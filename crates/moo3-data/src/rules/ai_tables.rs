@@ -3,6 +3,10 @@
 //! governor's values (`AIPlanet.txt`, table `PlanetAIValues`). See
 //! `docs/reverse-engineering/ai.md` and `planet-governor.md`.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x61b7e0: Reads AITables.
+
 use moo3_core::Fixed;
 
 use super::diplomacy::atoi;

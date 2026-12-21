@@ -8,6 +8,11 @@
 //! allocation. The application projects (`crate::projects`) run beside
 //! them at their own rate.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x55b580: Opens a school's fields.
+// - 0x55d250: The research total subtracted at the start (slider reset).
+
 use moo3_core::{Fixed, GameRng, StableHash, StateHasher};
 use moo3_data::rules::research::ResearchTables;
 use moo3_data::rules::tech::TechTree;

@@ -109,3 +109,122 @@ addr	row	verdict	port	note
 0x6c4b10	8.9	Covered	moo3-sim/src/specials.rs	Special slot 8: a planet special's effect on its region.
 0x6c4d30	8.9	Covered	moo3-sim/src/specials.rs	Special slot 9: a planet special's Effect each turn.
 0x6cb5c0	8.9	Covered	moo3-data/src/rules/race.rs	Adds the race picks' modifiers to the empire's copy of its race row.
+0x46ea70	8.10	Covered	moo3-sim/src/research_requests.rs	A battle's end: its results feed the research requests.
+0x49be50	8.10	Covered	moo3-sim/src/military_ai.rs	Order 73 (a task force's duty).
+0x4ac3c0	8.10	Covered	moo3-sim/src/state.rs	Turn step 2: computer empires give their orders.
+0x4c4ce0	8.10	Covered	moo3-sim/src/state.rs	The AI runs the same way while a player is waited for.
+0x4cb270	8.10	N/A		The planet screen's viceroy button (order 72 is ported).
+0x4cc0f0	8.10	Gap		The galaxy map's orders 66 and 68 (a person's colony and outpost targets). Not in the sim; a computer never sends them.
+0x559f20	8.10	Covered	moo3-sim/src/local_defence.rs	The empire's known technologies with a value.
+0x55bc50	8.10	Covered	moo3-sim/src/research_requests.rs	Technologies by state (another list).
+0x55bfe0	8.10	Covered	moo3-sim/src/research_requests.rs	Technologies by state (known, available, ...).
+0x58d400	8.10	Covered	moo3-sim/src/research_requests.rs	A research request's tag names and their worth.
+0x59d4d0	8.10	Covered	moo3-sim/src/ground.rs	tGroundForce constructor with its three bytes (type, experience, level).
+0x5b30b0	8.10	Covered	moo3-sim/src/military_ai.rs	Order 91: casus belli towards the empire drawn as the enemy.
+0x5b5500	8.10	Covered	moo3-sim/src/diplomacy.rs	A new relations record starts both sides at 1.
+0x61afc0	8.10	N/A		Starts the AI on its own thread (engine).
+0x61b190	8.10	Covered	moo3-sim/src/leaders.rs	AI slot 2: order 83 for a job with nobody in it.
+0x61b310	8.10	Gap		AI slot 14: order 21 with a value times 1000 (tAICommerce). Order 21 not traced or ported.
+0x61b7e0	8.10	Covered	moo3-data/src/rules/ai_tables.rs	Reads AITables.
+0x61c3c0	8.10	N/A		Constructor of an AI bureau.
+0x61ca30	8.10	Gap		Order sorting: by type, queue orders (0x2a to 0x50) by their second argument. The port runs orders in the order sent.
+0x61cb90	8.10	Gap		Order equality (slot 13): the same type, target and key arguments make the same order, so a re-issued order replaces the old one. The port applies every order it is sent.
+0x61ce10	8.10	Covered	moo3-sim/src/state.rs	Runs an order: finds its target, hands it over, logs it on the alternate path.
+0x61da10	8.10	N/A		Makes the empire's tAIEmpire object.
+0x61e230	8.10	Covered	moo3-sim/src/ai.rs	tAIEmpire slot 9: the empire's AI turn.
+0x620010	8.10	Covered	moo3-sim/src/finance_ai.rs	tAIEmpire slot 12: the military's band.
+0x620530	8.10	Gap		The foreign office's leader jobs (one per known empire); the port keeps none (leaders.md).
+0x623980	8.10	Covered	moo3-sim/src/military_ai.rs	tAIMilitary constructor: its border policy table (+0x1f0) at -1.
+0x624120	8.10	Covered	moo3-sim/src/leaders.rs	The military's leader jobs: asks for a leader for each empty one.
+0x624380	8.10	Covered	moo3-sim/src/ai.rs	tAIMilitary slot 10: deployments and build requests.
+0x624670	8.10	Covered	moo3-sim/src/settling.rs	Adds a planet to the request list when an empire's scan of it is raised.
+0x624e90	8.10	Covered	moo3-sim/src/settling.rs	Drops a planet from every empire's request list when it is taken.
+0x625a70	8.10	Covered	moo3-sim/src/settling.rs	A colony ship's target: the player's list first (empty for computers), else the draw the port makes.
+0x626210	8.10	Gap		Picks an outpost target from the player's list (orders 66, 68; not in the sim).
+0x626980	8.10	Gap		Drops entries of the player's target list with order 68 (not in the sim).
+0x626ad0	8.10	Gap		Re-aims colony task forces at the player's own target list. The list is filled only by the galaxy map's orders 66 and 68, which the sim does not have; a computer's list is always empty.
+0x626fa0	8.10	Gap		Re-aims outpost task forces at the player's list (orders 66, 68; not in the sim).
+0x629e90	8.10	Covered	moo3-sim/src/military_ai.rs	The first item a colony can build from its buildable list.
+0x62b670	8.10	Covered	moo3-sim/src/military_ai.rs	The 0.2-floor lottery over missions 0, 1, 3, 4 for an orbital ship.
+0x632470	8.10	Covered	moo3-sim/src/military_ai.rs	The least of a system's planets' defences.
+0x639640	8.10	N/A		The New Orions' cap on blocked colony ships: they only have starting designs, so it never scraps (new-orions.md).
+0x6427e0	8.10	Gap		Seeds the planet governor's goal map from the global list; the starting values are not ported (governor.rs).
+0x643050	8.10	Gap		The planet's average factory efficiency for the governor's ManufEff and OverProd terms; not ported (governor.rs).
+0x643190	8.10	Covered	moo3-sim/src/governor.rs	Governor's finish: request bookkeeping and the empire's planet-defence value.
+0x643af0	8.10	Gap		Sets each goal's starting value from the list's column for the empire's focus; not ported (governor.rs).
+0x643e30	8.10	Gap		Planet governor: with the viceroy on, scraps farms and mines the planet no longer needs (ScrpFPct, ScrpFAmt, KeepFPct, mineral rows). Not ported (planet-governor.md).
+0x651af0	8.10	Covered	moo3-sim/src/planet_buildings.rs	AI planet slot 19: puts a building of a technology in a region's area.
+0x651c10	8.10	N/A		AI planet slot 21: FLUBot items become robots; none in a shipped game (forced-labour.md).
+0x654ac0	8.10	N/A		Constructor of tAIResearch.
+0x654ca0	8.10	N/A		Notes each project's funding level for the project start, which never runs (ai.md).
+0x6552c0	8.10	N/A		Builds the research ministry's shared slider curves; nothing the sliders do reads them (ai.md).
+0x6562e0	8.10	Covered	moo3-sim/src/ai.rs	Order 19: the research goal's tag and weight.
+0x6575d0	8.10	Covered	moo3-sim/src/ai.rs	The research ministry's school map (sliders, fixed point, truncated).
+0x658040	8.10	Covered	moo3-sim/src/ai.rs	The school of an open field.
+0x6583e0	8.10	Covered	moo3-sim/src/ai.rs	Slider bands, made only for fields and schools ordered this turn, so a computer has none.
+0x659eb0	8.10	Covered	moo3-sim/src/ai.rs	Sector admirals: task forces by order 73 kind.
+0x659fd0	8.10	Covered	moo3-sim/src/settling.rs	A new scout from a free ship where the way starts.
+0x65b7d0	8.10	Covered	moo3-sim/src/ai.rs	Sector admiral turn: splits the sector's task forces by order 73 kind (explore, settle).
+0x65bea0	8.10	N/A		Constructor of tAISecurity.
+0x65e330	8.10	N/A		Constructor of the AI administration object; the port keeps no ministry objects.
+0x665b60	8.10	Covered	moo3-sim/src/shipyard.rs	A technology's queue list: adds the areas (case 2).
+0x678050	8.10	Covered	moo3-sim/src/finance_ai.rs	The finance adviser's income.
+0x678120	8.10	Covered	moo3-sim/src/finance_ai.rs	The finance adviser's expenses.
+0x6901b0	8.10	Covered	moo3-sim/src/research_requests.rs	A job's kind read back from its id, for the request bonus.
+0x692ba0	8.10	Covered	moo3-sim/src/system.rs	tPlanet constructor: the planet object and its roll in [0, 500).
+0x692e80	8.10	Covered	moo3-sim/src/system.rs	tPlanet constructor (second form): the same planet fields.
+0x696c30	8.10	Covered	moo3-sim/src/local_defence.rs	Planet slot 208: queues the MoblCent building.
+0x6a3790	8.10	Covered	moo3-sim/src/local_defence.rs	Planet slot 373: its missile, fire and fighter bases.
+0x6d3b40	8.10	Covered	moo3-sim/src/settling.rs	A free scout's star for the explore step.
+0x4be430	8.11	Covered	moo3-sim/src/government.rs	The new-game screen sets the difficulty that DifficultyModifiers reads.
+0x556500	8.11	N/A		Reads TechTables' SpeciesPrefs (21 species columns: favourite School_ID, TTL, TAR and a level for each of the six schools) into the tech handler (+0x128, 0x20 a species). Nothing reads it back: the only instructions touching those fields (Ghidra FieldRefs on +0x128 to +0x134) are this loader's, and its one caller is the tables loader 0x55a4a0. Loaded and never used, so the port needs nothing.
+0x55b580	8.11	Covered	moo3-sim/src/research.rs	Opens a school's fields.
+0x55d250	8.11	Covered	moo3-sim/src/research.rs	The research total subtracted at the start (slider reset).
+0x560c50	8.11	N/A		The research screen's turns-left estimate (research.md).
+0x59d7c0	8.11	Covered	moo3-sim/src/command.rs	Builds order 78 (break up a ground force, BreakUpForce).
+0x59deb0	8.11	Covered	moo3-sim/src/command.rs	Builds order 50 (a pool unit into a force; LoadTroops, GarrisonTroops).
+0x5ad010	8.11	N/A		The intelligence screen sends the office's settings (orders 9 to 13); the orders the sim has are cited in command.rs.
+0x5c1d30	8.11	Covered	moo3-sim/src/senate.rs	The computer's Senate orders (types 37 to 39).
+0x5c1f80	8.11	Covered	moo3-sim/src/senate.rs	The computer's Senate orders (types 37 to 39).
+0x66eb80	8.11	Covered	moo3-sim/src/economy.rs	Research area slot 18: its capacity.
+0x66ece0	8.11	Covered	moo3-sim/src/economy.rs	Research area slot 29: its efficiency, from BaseCapacity row 2.
+0x67f5e0	8.11	N/A		tResearchFieldEffect slot 4 (EvResFld: random progress in a school's fields); no shipped event or spy table uses EvResFld.
+0x688d00	8.11	N/A		tFunnelTables reads IntelligenceSpending (point costs, centralization penalties); only the screens turn AU into those points (spies.md).
+0x68acd0	8.11	N/A		Office slot 48: a copy of slot 37 (the mission roll and its outcomes) that rolls die row 4 (captured) instead of row 8. No call through the office's vtable slot 48 (+0xc0) exists: none of the 61 indirect +0xc0 calls is in office or spy code. Dead code.
+0x68c700	8.11	Covered	moo3-sim/src/spies.rs	Office slot 54: spies ordered in (+0x78 = 1) try to get into their target (slot 44) and go to status 2.
+0x68c7c0	8.11	Covered	moo3-sim/src/spies.rs	Office slot 55: each spy in the field acts (0x6cd5f0), fingered spies may lose it, and a spy out of luck is lost or may panic (+0x64).
+0x68cf70	8.11	N/A		Office slot 22: a d100 under 0x689200's chance counts an item against an empire; called only by slot 23, which has no caller (spies.md).
+0x68d310	8.11	N/A		Office slot 18: a points level from two leaders' skills; with slots 17 and 19, screens only.
+0x68d3f0	8.11	N/A		Office slot 17: AU into disinformation points; only the screens call it (spies.md).
+0x68d5d0	8.11	Covered	moo3-sim/src/command.rs	Office slot 36: sends the screen's pending insert, extract and retire orders (0x1d, 0x1c, 0x1e).
+0x68d970	8.11	Covered	moo3-sim/src/spies.rs	Office slot 8: takes a spy out of the office.
+0x68e0a0	8.11	N/A		Office slot 27: AU into covert operations points; screens only (spies.md).
+0x6ccb00	8.11	Covered	moo3-sim/src/spies.rs	A spy's loyalty with SpLoyal, at most 100.
+0x6ccba0	8.11	Covered	moo3-sim/src/spies.rs	A spy's luck with SpLuck.
+0x6ccd10	8.11	Covered	moo3-sim/src/spies.rs	A spy's cloak with SpCloak, held 1 to 10.
+0x6ccdc0	8.11	Covered	moo3-sim/src/spies.rs	How fingered a spy is, with SpyFingr.
+0x6cce70	8.11	Covered	moo3-sim/src/spies.rs	A spy's dagger with SpDagger, held 1 to 10.
+0x6d28a0	8.11	Covered	moo3-data/src/rules/spies.rs	The last of the spy tables' readers.
+0x417070	8.12	Covered	moo3-net/src/message.rs	Start-up: registers each event class with its tag, size and routing flag. The port's message numbers stand in for the tags.
+0x4a6190	8.12	Covered	moo3-net/src/commit.rs	Builds the local player's encrypted order buffer (EPCMDBUF, zlib then XOR key); the port commits a SHA-256 hash instead (turn-and-multiplayer.md).
+0x4a6350	8.12	Covered	moo3-net/src/turn.rs	Waits for every player's key (PCMDBUFK) before orders are read; the port's reveal step.
+0x4aa9a0	8.12	Covered	moo3-net/src/lobby.rs	Applies the galaxy's new-game choices (difficulty, size, specials, turn limit, the three seeds) and fills the random table.
+0x4aab60	8.12	Covered	moo3-net/src/lobby.rs	Applies one player's new-game choices (race, picks, banner, seat type) to the empire.
+0x4ae660	8.12	Covered	moo3-sim/src/state.rs	Reseeds from the three saved seeds and refills the 3,072-byte random table; the port gives each subsystem its own seeded stream instead (turn-and-multiplayer.md).
+0x4b1390	8.12	Gap		The autosave: every N turns (the setting from 0x4b0410) writes SaveGameFiles:AutoSaveHistory:AutoSave_%05d.gam. The port's client has no autosave.
+0x4c6920	8.12	N/A		The new-game screen's frame drawing.
+0x4c6a10	8.12	N/A		The new-game screen's window size and layout.
+0x4c6ac0	8.12	Covered	moo3-net/src/session.rs	A player who disconnects is handed to the AI (MLTPLRDC, "has disconnected, reverting to AI").
+0x4d0020	8.12	N/A		The playing screen's key and mouse handler.
+0x4d0760	8.12	N/A		The playing screen's frame update.
+0x4d0880	8.12	N/A		The playing screen's window size and layout.
+0x4d2100	8.12	Covered	moo3-sim/src/ground.rs	Turn step 13: ground battle clean-up (gcbtDone).
+0x4d21f0	8.12	Covered	moo3-sim/src/state.rs	Turn step 6: five empire phases (tEmpire slots 0x4f4 to 0x504), each over all 32 empires before the next.
+0x4d2390	8.12	Covered	moo3-sim/src/state.rs	The turn state machine: one step a frame, through orders, empire phases, battles, ground combat, ageing and the autosave. The port runs the same order in State::advance.
+0x4eb150	8.12	N/A		tPlayerConfigChoices destructor.
+0x6004b0	8.12	Covered	moo3-net/src/message.rs	Builds an event object from its 8-character tag when reading a buffer or socket. The port has its own numbered messages; it is not wire compatible with the original on purpose (turn-and-multiplayer.md).
+0x61d270	8.12	Gap		Fills the 104-entry order type table (0x9c5300): how many arguments make two orders the same, and an order group (0, 10, 12, 20). The port neither replaces a re-issued order nor sorts queue orders; the same gap as 8.10's 0x61cb90 and 0x61ca30.
+0x688fd0	8.12	N/A		tFunnelTables destructor.
+0x68fea0	8.12	Covered	moo3-sim/src/state.rs	Resolves a 32-bit object id and returns nothing if the object's id changed, so a stale order fails; the port's orders name their target and are rejected when it is gone.
+0x6eb550	8.12	Covered	moo3-net/src/wire.rs	Copies 1, 2, 4 or 8 bytes big-endian; the port's own format is little-endian on purpose.
+0x6fb020	8.12	Covered	moo3-net/src/turn.rs	The host passes each event on to its recipients but itself.

@@ -5,6 +5,8 @@
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):
 // - 0x67d100: Empire slot 252: finds a pool ground unit of a type and level for a force.
+// - 0x59d4d0: tGroundForce constructor with its three bytes (type, experience, level).
+// - 0x4d2100: Turn step 13: ground battle clean-up (gcbtDone).
 
 use moo3_core::{Fixed, GameRng};
 

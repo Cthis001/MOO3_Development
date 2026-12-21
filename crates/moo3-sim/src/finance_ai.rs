@@ -11,6 +11,12 @@
 //! heading for ruin; the port has no maintenance or robots, items 9 and
 //! 5).
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x620010: tAIEmpire slot 12: the military's band.
+// - 0x678050: The finance adviser's income.
+// - 0x678120: The finance adviser's expenses.
+
 use std::collections::BTreeMap;
 
 use moo3_core::{EmpireId, Fixed, GameRng};

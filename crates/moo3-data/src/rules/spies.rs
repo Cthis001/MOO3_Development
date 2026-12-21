@@ -8,6 +8,10 @@
 //! `0x6d14d0`, by position; see
 //! `docs/reverse-engineering/spies.md`.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x6d28a0: The last of the spy tables' readers.
+
 use moo3_core::Fixed;
 
 use super::diplomacy::atoi;

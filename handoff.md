@@ -3,7 +3,7 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in one place,
 [`docs/project-plan.md`](docs/project-plan.md) (row 7.14). The previous
-handoff (function coverage map, 2.14): `git show 8140e15:handoff.md`.
+handoff (functions checked against the port, 8.9 to 8.12): `git show 244c554:handoff.md`.
 
 ## What this thread did
 

@@ -25,9 +25,9 @@ Verdicts already given are kept in [`function-verdicts.tsv`](function-verdicts.t
 | 8.7 | QA | Ship designs and task forces | 57 | 9 | 9 | 8,485 |
 | 8.8 | QA | Leaders, Antarans and random events | 56 | 20 | 20 | 10,560 |
 | 8.9 | Direct | Economy: empire, sector, planet and DEA methods, colony requests | 233 | 33 | 0 | 26,343 |
-| 8.10 | Direct | Computer players (AI ministries, planet governor, AI commands) | 177 | 67 | 67 | 37,727 |
-| 8.11 | Direct | Research and espionage rolls (includes `SpeciesPrefs` and spy slot 48) | 65 | 29 | 29 | 12,819 |
-| 8.12 | Direct | Turn order, orders, new game setup and rule tables | 52 | 23 | 23 | 16,333 |
+| 8.10 | Direct | Computer players (AI ministries, planet governor, AI commands) | 134 | 24 | 0 | 21,823 |
+| 8.11 | Direct | Research and espionage rolls (includes `SpeciesPrefs` and spy slot 48) | 46 | 10 | 0 | 8,226 |
+| 8.12 | Direct | Turn order, orders, new game setup and rule tables | 38 | 9 | 0 | 5,484 |
 
 ## 8.1 (QA): Space combat: the computer's battle tactics and the combat screens
 
@@ -44,10 +44,10 @@ How to verify: Fight the same battle in both games (a loaded save, or `--battle`
 | ☐ | `0x46c410` | FUN_0046c410 | 1,545 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x52c5d0` | tSCD_MissleAttacksEffect_v2 | 1,512 | traced | tSCD_MissleAttacksEffect | combat-and-columns |  |  |
 | ☐ | `0x46fe40` | FUN_0046fe40 | 1,422 | traced |  | combat-and-columns |  |  |
-| ☐ | `0x4d9f00` | tGameStateSpaceCombat_v5 | 1,384 | traced | tGameStateSpaceCombat | combat-and-columns | moo3-client/main.rs |  |
+| ☐ | `0x4d9f00` | tGameStateSpaceCombat_v5 | 1,384 | traced | tGameStateSpaceCombat | combat-and-columns | moo3-net/session.rs, moo3-client/main.rs |  |
 | ☐ | `0x5a8fa0` | FUN_005a8fa0 | 1,242 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x4dbb70` | tGameStateStarMapTest_v2 | 1,142 | traced | `GalaxyConfigurationTestKeys`, `GalaxyConfigurations.txt` | combat-and-columns, ui-layouts |  |  |
-| ☐ | `0x4d9070` | tGameStateSpaceCombat_v2 | 1,126 | unseen | tGameStateSpaceCombat |  | moo3-client/main.rs |  |
+| ☐ | `0x4d9070` | tGameStateSpaceCombat_v2 | 1,126 | unseen | tGameStateSpaceCombat |  | moo3-net/session.rs, moo3-client/main.rs |  |
 | ☐ | `0x5434e0` | tSCAI_DestroyEverythingActionGoal_v2 | 977 | unseen | tSCAI_DestroyEverythingActionGoal |  | moo3-sim/battle.rs |  |
 | ☐ | `0x591ea0` | FUN_00591ea0 | 877 | unseen | `GCUTMili` |  |  |  |
 | ☐ | `0x543f30` | tSCAI_DestroyEverythingActionGoal_v4 | 850 | unseen | tSCAI_DestroyEverythingActionGoal |  | moo3-sim/battle.rs |  |
@@ -126,7 +126,7 @@ How to verify: Fight the same battle in both games (a loaded save, or `--battle`
 | ☐ | `0x4ffb10` | tMissileChassis_v0 | 197 | unseen | tMissileChassis |  | moo3-sim/designer.rs |  |
 | ☐ | `0x46ce50` | FUN_0046ce50 | 196 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x5461c0` | tSCAI_GroupRetreat_v7 | 195 | unseen | tSCAI_GroupRetreat |  |  |  |
-| ☐ | `0x4da470` | tGameStateSpaceCombat_v6 | 192 | unseen | tGameStateSpaceCombat |  | moo3-client/main.rs |  |
+| ☐ | `0x4da470` | tGameStateSpaceCombat_v6 | 192 | unseen | tGameStateSpaceCombat |  | moo3-net/session.rs, moo3-client/main.rs |  |
 | ☐ | `0x4ff720` | tFighterChassis_v0 | 189 | unseen | tFighterChassis |  | moo3-sim/designer.rs |  |
 | ☐ | `0x47a300` | tQuery_FireWeapons_v0 | 186 | unseen | tQuery_FireWeapons |  |  |  |
 | ☐ | `0x5a0250` | FUN_005a0250 | 181 | traced |  | combat-and-columns |  |  |
@@ -137,7 +137,7 @@ How to verify: Fight the same battle in both games (a loaded save, or `--battle`
 | ☐ | `0x500090` | tShipWeaponMountOption_v0 | 167 | unseen | tShipWeaponMountOption |  | moo3-sim/designer.rs |  |
 | ☐ | `0x544290` | tSCAI_DestroyEverythingActionGoal_v5 | 165 | unseen | tSCAI_DestroyEverythingActionGoal |  | moo3-sim/battle.rs |  |
 | ☐ | `0x526e20` | tSC_Weapon_v0 | 164 | unseen | tSC_Weapon |  | moo3-sim/combat.rs |  |
-| ☐ | `0x4da560` | tGameStateSpaceCombat_v8 | 161 | unseen | tGameStateSpaceCombat |  | moo3-client/main.rs |  |
+| ☐ | `0x4da560` | tGameStateSpaceCombat_v8 | 161 | unseen | tGameStateSpaceCombat |  | moo3-net/session.rs, moo3-client/main.rs |  |
 | ☐ | `0x46ef50` | tSCAI_ActionGoalBase_v0 | 159 | unseen | tSCAI_ActionGoalBase |  | moo3-sim/battle.rs |  |
 | ☐ | `0x5fb750` | tMissileChassisModification_v7 | 156 | traced | tMissileChassisModification | ship-designs | moo3-sim/designer.rs |  |
 | ☐ | `0x5fbd80` | tFighterChassisModification_v7 | 156 | traced | tFighterChassisModification | ship-designs | moo3-sim/designer.rs |  |
@@ -312,7 +312,7 @@ How to verify: Compare the SitRep lines, Victory tabs, Master's Notes and hidden
 | ☐ | `0x5cc4c0` | tSitrepReporter_v8 | 250 | unseen | tSitrepReporter |  | moo3-data/rules/sitrep.rs |  |
 | ☐ | `0x5cc760` | tStatementGenerator_v19 | 231 | unseen | tStatementGenerator |  |  |  |
 | ☐ | `0x4b9bb0` | tGameStateEndGame_v8 | 228 | unseen | tGameStateEndGame |  |  |  |
-| ☐ | `0x61d170` | tAICommandWithBuffer_v10 | 215 | traced | `TaskForceFormed` | sitreps |  |  |
+| ☐ | `0x61d170` | tAICommandWithBuffer_v10 | 215 | traced | `TaskForceFormed` | sitreps | moo3-sim/state.rs |  |
 
 Plus 19 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.tsv`; check them with their callers above.
 
@@ -411,73 +411,30 @@ How to verify: Read the function and the AI write-up; compare a computer empire'
 
 | ☐ | Address | Label | Bytes | Status | Reads / class | Write-ups | Look in | Verdict |
 |---|---|---|---:|---|---|---|---|---|
-| ☐ | `0x643e30` | FUN_00643e30 | 3,572 | traced |  | planet-governor |  |  |
-| ☐ | `0x65b7d0` | FUN_0065b7d0 | 1,635 | traced |  | ai |  |  |
-| ☐ | `0x665b60` | FUN_00665b60 | 1,206 | traced |  | planet-governor, ships-and-task-forces |  |  |
-| ☐ | `0x626ad0` | FUN_00626ad0 | 1,195 | traced |  | ai |  |  |
-| ☐ | `0x625a70` | FUN_00625a70 | 913 | traced |  | ai |  |  |
-| ☐ | `0x626210` | FUN_00626210 | 913 | traced |  | ai |  |  |
-| ☐ | `0x6552c0` | FUN_006552c0 | 845 | traced |  | ai |  |  |
-| ☐ | `0x626fa0` | FUN_00626fa0 | 826 | traced |  | ai |  |  |
-| ☐ | `0x4cb270` | FUN_004cb270 | 825 | traced |  | planet-governor |  |  |
-| ☐ | `0x61ce10` | tAICommandOneArg_v11 | 725 | unseen | tAICommand, tAICommandFiveArg |  |  |  |
-| ☐ | `0x6427e0` | FUN_006427e0 | 528 | traced |  | planet-governor |  |  |
-| ☐ | `0x623980` | FUN_00623980 | 521 | traced |  | ai |  |  |
-| ☐ | `0x61cb90` | tAICommandOneArg_v13 | 461 | unseen | tAICommand, tAICommandFiveArg |  |  |  |
-| ☐ | `0x62b670` | FUN_0062b670 | 458 | traced |  | ai |  |  |
-| ☐ | `0x58d400` | FUN_0058d400 | 456 | traced |  | ai |  |  |
-| ☐ | `0x6575d0` | FUN_006575d0 | 447 | traced |  | ai |  |  |
-| ☐ | `0x692ba0` | FUN_00692ba0 | 443 | traced |  | planet-governor, star-system-generation |  |  |
-| ☐ | `0x6583e0` | FUN_006583e0 | 437 | traced |  | ai |  |  |
-| ☐ | `0x46ea70` | FUN_0046ea70 | 427 | traced |  | ai, combat-and-columns |  |  |
-| ☐ | `0x5b5500` | FUN_005b5500 | 421 | traced |  | ai |  |  |
-| ☐ | `0x55bfe0` | FUN_0055bfe0 | 404 | traced |  | ai |  |  |
-| ☐ | `0x696c30` | FUN_00696c30 | 402 | traced |  | ai |  |  |
-| ☐ | `0x643af0` | FUN_00643af0 | 388 | traced |  | planet-governor |  |  |
-| ☐ | `0x6901b0` | FUN_006901b0 | 387 | traced |  | ai |  |  |
-| ☐ | `0x692e80` | FUN_00692e80 | 385 | traced |  | planet-governor |  |  |
-| ☐ | `0x624120` | tAIMilitary_v1 | 365 | unseen | tAIMilitary |  | moo3-data/gam/players.rs, moo3-sim/state.rs |  |
-| ☐ | `0x4cc0f0` | FUN_004cc0f0 | 342 | traced |  | ai |  |  |
-| ☐ | `0x61ca30` | tAICommandOneArg_v3 | 339 | unseen | tAICommand, tAICommandFiveArg |  |  |  |
-| ☐ | `0x626980` | FUN_00626980 | 335 | traced |  | ai |  |  |
-| ☐ | `0x65e330` | FUN_0065e330 | 321 | traced |  | ai |  |  |
-| ☐ | `0x643050` | FUN_00643050 | 316 | traced |  | planet-governor |  |  |
-| ☐ | `0x629e90` | FUN_00629e90 | 305 | traced |  | ai |  |  |
-| ☐ | `0x59d4d0` | FUN_0059d4d0 | 304 | traced |  | ai, ground-combat |  |  |
-| ☐ | `0x61b7e0` | FUN_0061b7e0 | 298 | traced | `AITables.txt` | combat-and-columns |  |  |
-| ☐ | `0x6a3790` | FUN_006a3790 | 283 | traced |  | ai, planet-governor |  |  |
-| ☐ | `0x659eb0` | FUN_00659eb0 | 281 | traced |  | ai |  |  |
-| ☐ | `0x639640` | FUN_00639640 | 279 | traced |  | ai, new-orions |  |  |
-| ☐ | `0x651c10` | tAIPlanet_v21 | 275 | traced | tAIPlanet | forced-labour, ground-combat | moo3-sim/homeworld.rs, moo3-data/gam/players.rs |  |
-| ☐ | `0x651af0` | tAIPlanet_v19 | 274 | unseen | tAIPlanet |  | moo3-sim/homeworld.rs, moo3-data/gam/players.rs |  |
-| ☐ | `0x61afc0` | FUN_0061afc0 | 264 | traced |  | ai |  |  |
-| ☐ | `0x6d3b40` | FUN_006d3b40 | 258 | traced |  | ai |  |  |
-| ☐ | `0x61da10` | FUN_0061da10 | 252 | traced |  | ai |  |  |
-| ☐ | `0x49be50` | FUN_0049be50 | 248 | traced |  | ai |  |  |
-| ☐ | `0x61b190` | tAICommerce_v2 | 245 | traced | tAIBudget, tAICensor | ai, leaders | moo3-data/gam/players.rs, moo3-sim/sharing.rs |  |
-| ☐ | `0x643190` | FUN_00643190 | 235 | traced |  | planet-governor |  |  |
-| ☐ | `0x658040` | FUN_00658040 | 231 | traced |  | ai |  |  |
-| ☐ | `0x4ac3c0` | FUN_004ac3c0 | 230 | traced |  | ai, turn-and-multiplayer |  |  |
-| ☐ | `0x559f20` | FUN_00559f20 | 217 | traced |  | ai |  |  |
-| ☐ | `0x632470` | FUN_00632470 | 217 | traced |  | ai |  |  |
-| ☐ | `0x659fd0` | FUN_00659fd0 | 213 | traced |  | ai |  |  |
-| ☐ | `0x654ac0` | FUN_00654ac0 | 208 | traced |  | ai |  |  |
-| ☐ | `0x624380` | tAIMilitary_v10 | 204 | traced | tAIMilitary | ai | moo3-data/gam/players.rs, moo3-sim/state.rs |  |
-| ☐ | `0x620530` | tAIForeignOffice_v1 | 203 | unseen | tAIForeignOffice |  | moo3-data/gam/players.rs |  |
-| ☐ | `0x678050` | FUN_00678050 | 202 | traced |  | ai, economy-turn |  |  |
-| ☐ | `0x61b310` | tAICommerce_v14 | 200 | traced | tAIBudget, tAICensor | ai | moo3-data/gam/players.rs, moo3-sim/sharing.rs |  |
-| ☐ | `0x4c4ce0` | tGameStateGenericWait_v10 | 199 | traced | tGameStateGenericWait | ai |  |  |
-| ☐ | `0x678120` | FUN_00678120 | 194 | traced |  | ai, economy-turn |  |  |
-| ☐ | `0x65bea0` | FUN_0065bea0 | 190 | traced |  | ai |  |  |
-| ☐ | `0x5b30b0` | FUN_005b30b0 | 189 | traced |  | ai |  |  |
-| ☐ | `0x654ca0` | FUN_00654ca0 | 187 | traced |  | ai |  |  |
-| ☐ | `0x624e90` | FUN_00624e90 | 178 | traced |  | ai |  |  |
-| ☐ | `0x55bc50` | FUN_0055bc50 | 177 | traced |  | ai |  |  |
-| ☐ | `0x624670` | FUN_00624670 | 177 | traced |  | ai |  |  |
-| ☐ | `0x620010` | tAIEmpire_v12 | 173 | traced | tAIEmpire | ai | moo3-data/gam/players.rs, moo3-sim/sharing.rs |  |
-| ☐ | `0x61e230` | tAIEmpire_v9 | 171 | traced | tAIEmpire | ai | moo3-data/gam/players.rs, moo3-sim/sharing.rs |  |
-| ☐ | `0x6562e0` | FUN_006562e0 | 169 | traced |  | ai |  |  |
-| ☐ | `0x61c3c0` | FUN_0061c3c0 | 158 | traced |  | ai |  |  |
+| ☑ | `0x643e30` | FUN_00643e30 | 3,572 | traced |  | planet-governor |  | **Gap**: Planet governor: with the viceroy on, scraps farms and mines the planet no longer needs (ScrpFPct, ScrpFAmt, KeepFPct, mineral rows). Not ported (planet-governor.md). |
+| ☑ | `0x626ad0` | FUN_00626ad0 | 1,195 | traced |  | ai |  | **Gap**: Re-aims colony task forces at the player's own target list. The list is filled only by the galaxy map's orders 66 and 68, which the sim does not have; a computer's list is always empty. |
+| ☑ | `0x626210` | FUN_00626210 | 913 | traced |  | ai |  | **Gap**: Picks an outpost target from the player's list (orders 66, 68; not in the sim). |
+| ☑ | `0x6552c0` | FUN_006552c0 | 845 | traced |  | ai |  | **N/A**: Builds the research ministry's shared slider curves; nothing the sliders do reads them (ai.md). |
+| ☑ | `0x626fa0` | FUN_00626fa0 | 826 | traced |  | ai |  | **Gap**: Re-aims outpost task forces at the player's list (orders 66, 68; not in the sim). |
+| ☑ | `0x4cb270` | FUN_004cb270 | 825 | traced |  | planet-governor |  | **N/A**: The planet screen's viceroy button (order 72 is ported). |
+| ☑ | `0x6427e0` | FUN_006427e0 | 528 | traced |  | planet-governor |  | **Gap**: Seeds the planet governor's goal map from the global list; the starting values are not ported (governor.rs). |
+| ☑ | `0x61cb90` | tAICommandOneArg_v13 | 461 | unseen | tAICommand, tAICommandFiveArg |  | moo3-sim/state.rs | **Gap**: Order equality (slot 13): the same type, target and key arguments make the same order, so a re-issued order replaces the old one. The port applies every order it is sent. |
+| ☑ | `0x643af0` | FUN_00643af0 | 388 | traced |  | planet-governor |  | **Gap**: Sets each goal's starting value from the list's column for the empire's focus; not ported (governor.rs). |
+| ☑ | `0x4cc0f0` | FUN_004cc0f0 | 342 | traced |  | ai |  | **Gap**: The galaxy map's orders 66 and 68 (a person's colony and outpost targets). Not in the sim; a computer never sends them. |
+| ☑ | `0x61ca30` | tAICommandOneArg_v3 | 339 | unseen | tAICommand, tAICommandFiveArg |  | moo3-sim/state.rs | **Gap**: Order sorting: by type, queue orders (0x2a to 0x50) by their second argument. The port runs orders in the order sent. |
+| ☑ | `0x626980` | FUN_00626980 | 335 | traced |  | ai |  | **Gap**: Drops entries of the player's target list with order 68 (not in the sim). |
+| ☑ | `0x65e330` | FUN_0065e330 | 321 | traced |  | ai |  | **N/A**: Constructor of the AI administration object; the port keeps no ministry objects. |
+| ☑ | `0x643050` | FUN_00643050 | 316 | traced |  | planet-governor |  | **Gap**: The planet's average factory efficiency for the governor's ManufEff and OverProd terms; not ported (governor.rs). |
+| ☑ | `0x639640` | FUN_00639640 | 279 | traced |  | ai, new-orions |  | **N/A**: The New Orions' cap on blocked colony ships: they only have starting designs, so it never scraps (new-orions.md). |
+| ☑ | `0x651c10` | tAIPlanet_v21 | 275 | traced | tAIPlanet | forced-labour, ground-combat | moo3-sim/planet_buildings.rs, moo3-sim/homeworld.rs | **N/A**: AI planet slot 21: FLUBot items become robots; none in a shipped game (forced-labour.md). |
+| ☑ | `0x61afc0` | FUN_0061afc0 | 264 | traced |  | ai |  | **N/A**: Starts the AI on its own thread (engine). |
+| ☑ | `0x61da10` | FUN_0061da10 | 252 | traced |  | ai |  | **N/A**: Makes the empire's tAIEmpire object. |
+| ☑ | `0x654ac0` | FUN_00654ac0 | 208 | traced |  | ai |  | **N/A**: Constructor of tAIResearch. |
+| ☑ | `0x620530` | tAIForeignOffice_v1 | 203 | unseen | tAIForeignOffice |  | moo3-data/gam/players.rs, moo3-sim/leaders.rs | **Gap**: The foreign office's leader jobs (one per known empire); the port keeps none (leaders.md). |
+| ☑ | `0x61b310` | tAICommerce_v14 | 200 | traced | tAIBudget, tAICensor | ai | moo3-sim/leaders.rs, moo3-data/gam/players.rs | **Gap**: AI slot 14: order 21 with a value times 1000 (tAICommerce). Order 21 not traced or ported. |
+| ☑ | `0x65bea0` | FUN_0065bea0 | 190 | traced |  | ai |  | **N/A**: Constructor of tAISecurity. |
+| ☑ | `0x654ca0` | FUN_00654ca0 | 187 | traced |  | ai |  | **N/A**: Notes each project's funding level for the project start, which never runs (ai.md). |
+| ☑ | `0x61c3c0` | FUN_0061c3c0 | 158 | traced |  | ai |  | **N/A**: Constructor of an AI bureau. |
 
 Plus 110 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.tsv`; check them with their callers above.
 
@@ -487,35 +444,16 @@ How to verify: Read the function; check the port reads the same tables and rolls
 
 | ☐ | Address | Label | Bytes | Status | Reads / class | Write-ups | Look in | Verdict |
 |---|---|---|---:|---|---|---|---|---|
-| ☐ | `0x556500` | FUN_00556500 | 1,260 | unseen | `School_ID`, `SpeciesPrefs` |  |  |  |
-| ☐ | `0x67f5e0` | tResearchFieldEffect_v4 | 937 | unseen | tResearchFieldEffect |  |  |  |
-| ☐ | `0x688d00` | tFunnelTables_v1 | 701 | traced | `CovertOpsCentralizationPenalty`, `CovertOpsCostPerPoint`, `DisinfoCentralizationPenalty`, `DisinfoCostPerPoint` | combat-and-columns, spies |  |  |
-| ☐ | `0x68acd0` | tIntelligenceOffices_v48 | 674 | unseen | tIntelligenceOffices |  | moo3-sim/spies.rs, moo3-sim/state.rs |  |
-| ☐ | `0x4be430` | FUN_004be430 | 584 | traced |  | government-unrest-research |  |  |
-| ☐ | `0x68d5d0` | tIntelligenceOffices_v36 | 558 | traced | tIntelligenceOffices | spies | moo3-sim/spies.rs, moo3-sim/state.rs |  |
-| ☐ | `0x68d3f0` | tIntelligenceOffices_v17 | 471 | traced | tIntelligenceOffices | spies | moo3-sim/spies.rs, moo3-sim/state.rs |  |
-| ☐ | `0x560c50` | FUN_00560c50 | 458 | traced |  | research |  |  |
-| ☐ | `0x68e0a0` | tIntelligenceOffices_v27 | 449 | traced | tIntelligenceOffices | spies | moo3-sim/spies.rs, moo3-sim/state.rs |  |
-| ☐ | `0x5ad010` | FUN_005ad010 | 295 | traced |  | spies |  |  |
-| ☐ | `0x5c1d30` | FUN_005c1d30 | 277 | traced |  | government-unrest-research, senate |  |  |
-| ☐ | `0x5c1f80` | FUN_005c1f80 | 274 | traced |  | government-unrest-research, senate |  |  |
-| ☐ | `0x6d28a0` | FUN_006d28a0 | 272 | traced |  | spies |  |  |
-| ☐ | `0x66ece0` | tResearchDEA_v29 | 252 | traced | tResearchDEA | economy-formulas, economy-turn | moo3-sim/economy.rs, moo3-sim/labour.rs |  |
-| ☐ | `0x66eb80` | tResearchDEA_v18 | 242 | traced | tResearchDEA | economy-formulas | moo3-sim/economy.rs, moo3-sim/labour.rs |  |
-| ☐ | `0x68c7c0` | tIntelligenceOffices_v55 | 226 | unseen | tIntelligenceOffices |  | moo3-sim/spies.rs, moo3-sim/state.rs |  |
-| ☐ | `0x55b580` | FUN_0055b580 | 211 | traced |  | research |  |  |
-| ☐ | `0x55d250` | FUN_0055d250 | 186 | traced |  | research |  |  |
-| ☐ | `0x68c700` | tIntelligenceOffices_v54 | 180 | unseen | tIntelligenceOffices |  | moo3-sim/spies.rs, moo3-sim/state.rs |  |
-| ☐ | `0x68d310` | tIntelligenceOffices_v18 | 176 | unseen | tIntelligenceOffices |  | moo3-sim/spies.rs, moo3-sim/state.rs |  |
-| ☐ | `0x59d7c0` | FUN_0059d7c0 | 175 | traced |  | government-unrest-research |  |  |
-| ☐ | `0x59deb0` | FUN_0059deb0 | 170 | traced |  | government-unrest-research |  |  |
-| ☐ | `0x6ccd10` | FUN_006ccd10 | 168 | traced |  | spies |  |  |
-| ☐ | `0x6cce70` | FUN_006cce70 | 168 | traced |  | spies |  |  |
-| ☐ | `0x68d970` | tIntelligenceOffices_v8 | 166 | unseen | tIntelligenceOffices |  | moo3-sim/spies.rs, moo3-sim/state.rs |  |
-| ☐ | `0x68cf70` | tIntelligenceOffices_v22 | 165 | unseen | tIntelligenceOffices |  | moo3-sim/spies.rs, moo3-sim/state.rs |  |
-| ☐ | `0x6ccba0` | FUN_006ccba0 | 163 | traced |  | spies |  |  |
-| ☐ | `0x6ccdc0` | FUN_006ccdc0 | 163 | traced |  | spies |  |  |
-| ☐ | `0x6ccb00` | FUN_006ccb00 | 158 | traced |  | spies |  |  |
+| ☑ | `0x556500` | FUN_00556500 | 1,260 | unseen | `School_ID`, `SpeciesPrefs` |  |  | **N/A**: Reads TechTables' SpeciesPrefs (21 species columns: favourite School_ID, TTL, TAR and a level for each of the six schools) into the tech handler (+0x128, 0x20 a species). Nothing reads it back: the only instructions touching those fields (Ghidra FieldRefs on +0x128 to +0x134) are this loader's, and its one caller is the tables loader 0x55a4a0. Loaded and never used, so the port needs nothing. |
+| ☑ | `0x67f5e0` | tResearchFieldEffect_v4 | 937 | unseen | tResearchFieldEffect |  |  | **N/A**: tResearchFieldEffect slot 4 (EvResFld: random progress in a school's fields); no shipped event or spy table uses EvResFld. |
+| ☑ | `0x688d00` | tFunnelTables_v1 | 701 | traced | `CovertOpsCentralizationPenalty`, `CovertOpsCostPerPoint`, `DisinfoCentralizationPenalty`, `DisinfoCostPerPoint` | combat-and-columns, spies |  | **N/A**: tFunnelTables reads IntelligenceSpending (point costs, centralization penalties); only the screens turn AU into those points (spies.md). |
+| ☑ | `0x68acd0` | tIntelligenceOffices_v48 | 674 | unseen | tIntelligenceOffices |  | moo3-sim/spies.rs, moo3-sim/state.rs | **N/A**: Office slot 48: a copy of slot 37 (the mission roll and its outcomes) that rolls die row 4 (captured) instead of row 8. No call through the office's vtable slot 48 (+0xc0) exists: none of the 61 indirect +0xc0 calls is in office or spy code. Dead code. |
+| ☑ | `0x68d3f0` | tIntelligenceOffices_v17 | 471 | traced | tIntelligenceOffices | spies | moo3-sim/spies.rs, moo3-sim/state.rs | **N/A**: Office slot 17: AU into disinformation points; only the screens call it (spies.md). |
+| ☑ | `0x560c50` | FUN_00560c50 | 458 | traced |  | research |  | **N/A**: The research screen's turns-left estimate (research.md). |
+| ☑ | `0x68e0a0` | tIntelligenceOffices_v27 | 449 | traced | tIntelligenceOffices | spies | moo3-sim/spies.rs, moo3-sim/state.rs | **N/A**: Office slot 27: AU into covert operations points; screens only (spies.md). |
+| ☑ | `0x5ad010` | FUN_005ad010 | 295 | traced |  | spies |  | **N/A**: The intelligence screen sends the office's settings (orders 9 to 13); the orders the sim has are cited in command.rs. |
+| ☑ | `0x68d310` | tIntelligenceOffices_v18 | 176 | unseen | tIntelligenceOffices |  | moo3-sim/spies.rs, moo3-sim/state.rs | **N/A**: Office slot 18: a points level from two leaders' skills; with slots 17 and 19, screens only. |
+| ☑ | `0x68cf70` | tIntelligenceOffices_v22 | 165 | unseen | tIntelligenceOffices |  | moo3-sim/spies.rs, moo3-sim/state.rs | **N/A**: Office slot 22: a d100 under 0x689200's chance counts an item against an empire; called only by slot 23, which has no caller (spies.md). |
 
 Plus 36 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.tsv`; check them with their callers above.
 
@@ -525,28 +463,14 @@ How to verify: Read the function; check the port runs the same step in the same 
 
 | ☐ | Address | Label | Bytes | Status | Reads / class | Write-ups | Look in | Verdict |
 |---|---|---|---:|---|---|---|---|---|
-| ☐ | `0x6004b0` | FUN_006004b0 | 3,728 | traced |  | turn-and-multiplayer |  |  |
-| ☐ | `0x417070` | FUN_00417070 | 1,802 | traced |  | turn-and-multiplayer |  |  |
-| ☐ | `0x61d270` | FUN_0061d270 | 1,529 | traced |  | orders-espionage-aging |  |  |
-| ☐ | `0x6fb020` | FUN_006fb020 | 932 | traced |  | turn-and-multiplayer |  |  |
-| ☐ | `0x4d2390` | tGameStateProcessGameTurn_v5 | 789 | traced | tGameStateProcessGameTurn | movies, turn-and-multiplayer | moo3-sim/battle.rs, moo3-sim/battle_missions.rs |  |
-| ☐ | `0x68fea0` | FUN_0068fea0 | 737 | traced |  | orders-espionage-aging |  |  |
-| ☐ | `0x4c6ac0` | tGameStateMooBase_v9 | 488 | unseen | tGameStateGenericWait, tGameStateMooBase |  | moo3-client/main.rs, moo3-sim/battle.rs |  |
-| ☐ | `0x4a6190` | FUN_004a6190 | 434 | traced |  | orders-espionage-aging |  |  |
-| ☐ | `0x4aab60` | tPlayerConfigChoices_v11 | 430 | unseen | tPlayerConfigChoices |  |  |  |
-| ☐ | `0x4aa9a0` | tGalaxyConfigChoices_v11 | 397 | unseen | tGalaxyConfigChoices |  |  |  |
-| ☐ | `0x4a6350` | FUN_004a6350 | 297 | traced |  | turn-and-multiplayer |  |  |
-| ☐ | `0x4b1390` | FUN_004b1390 | 285 | traced |  | save-files, turn-and-multiplayer |  |  |
-| ☐ | `0x4d0020` | tGameStatePlayingGame_v2 | 280 | unseen | tGameStatePlayingGame |  | moo3-client/main.rs |  |
-| ☐ | `0x4d21f0` | tGameStateProcessGameTurn_v13 | 238 | traced | tGameStateProcessGameTurn | spies, turn-and-multiplayer | moo3-sim/battle.rs, moo3-sim/battle_missions.rs |  |
-| ☐ | `0x4d2100` | tGameStateProcessGameTurn_v18 | 229 | traced | tGameStateProcessGameTurn | ground-combat, turn-and-multiplayer | moo3-sim/battle.rs, moo3-sim/battle_missions.rs |  |
-| ☐ | `0x4d0880` | tGameStatePlayingGame_v8 | 228 | unseen | tGameStatePlayingGame |  | moo3-client/main.rs |  |
-| ☐ | `0x6eb550` | FUN_006eb550 | 195 | traced |  | save-files, turn-and-multiplayer, ui-layouts |  |  |
-| ☐ | `0x4c6920` | tGameStateMakeGame_v5 | 191 | unseen | tGameStateMakeGame |  | moo3-sim/state.rs |  |
-| ☐ | `0x4d0760` | tGameStatePlayingGame_v6 | 168 | unseen | tGameStatePlayingGame |  | moo3-client/main.rs |  |
-| ☐ | `0x4c6a10` | tGameStateMakeGame_v8 | 161 | unseen | tGameStateMakeGame |  | moo3-sim/state.rs |  |
-| ☐ | `0x688fd0` | tFunnelTables_v2 | 160 | unseen | tFunnelTables |  |  |  |
-| ☐ | `0x4ae660` | FUN_004ae660 | 153 | traced |  | turn-and-multiplayer |  |  |
-| ☐ | `0x4eb150` | tPlayerConfigChoices_v0 | 152 | unseen | tPlayerConfigChoices |  |  |  |
+| ☑ | `0x61d270` | FUN_0061d270 | 1,529 | traced |  | orders-espionage-aging |  | **Gap**: Fills the 104-entry order type table (0x9c5300): how many arguments make two orders the same, and an order group (0, 10, 12, 20). The port neither replaces a re-issued order nor sorts queue orders; the same gap as 8.10's 0x61cb90 and 0x61ca30. |
+| ☑ | `0x4b1390` | FUN_004b1390 | 285 | traced |  | save-files, turn-and-multiplayer |  | **Gap**: The autosave: every N turns (the setting from 0x4b0410) writes SaveGameFiles:AutoSaveHistory:AutoSave_%05d.gam and drops the oldest. The port's client has no autosave. |
+| ☑ | `0x4d0020` | tGameStatePlayingGame_v2 | 280 | unseen | tGameStatePlayingGame |  | moo3-client/main.rs, moo3-net/session.rs | **N/A**: The playing screen's key and mouse handler. |
+| ☑ | `0x4d0880` | tGameStatePlayingGame_v8 | 228 | unseen | tGameStatePlayingGame |  | moo3-client/main.rs, moo3-net/session.rs | **N/A**: The playing screen's window size and layout. |
+| ☑ | `0x4c6920` | tGameStateMakeGame_v5 | 191 | unseen | tGameStateMakeGame |  | moo3-sim/state.rs | **N/A**: The new-game screen's frame drawing. |
+| ☑ | `0x4d0760` | tGameStatePlayingGame_v6 | 168 | unseen | tGameStatePlayingGame |  | moo3-client/main.rs, moo3-net/session.rs | **N/A**: The playing screen's frame update. |
+| ☑ | `0x4c6a10` | tGameStateMakeGame_v8 | 161 | unseen | tGameStateMakeGame |  | moo3-sim/state.rs | **N/A**: The new-game screen's window size and layout. |
+| ☑ | `0x688fd0` | tFunnelTables_v2 | 160 | unseen | tFunnelTables |  |  | **N/A**: tFunnelTables destructor. |
+| ☑ | `0x4eb150` | tPlayerConfigChoices_v0 | 152 | unseen | tPlayerConfigChoices |  | moo3-net/lobby.rs | **N/A**: tPlayerConfigChoices destructor. |
 
 Plus 29 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.tsv`; check them with their callers above.

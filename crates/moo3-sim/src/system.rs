@@ -8,6 +8,11 @@
 //!
 //! Not ported yet: star names, asteroid belts and nebulae.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x692ba0: tPlanet constructor: the planet object and its roll in [0, 500).
+// - 0x692e80: tPlanet constructor (second form): the same planet fields.
+
 use crate::economy::{Areas, Ledger};
 use moo3_core::{EmpireId, Fixed, GameRng, StableHash, StateHasher};
 use moo3_data::rules::homeworld::{HomeMoon, HomeworldTemplate};

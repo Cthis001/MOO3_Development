@@ -7,6 +7,12 @@
 //! [`StartGame`], and each machine builds its `GameState` from it and its
 //! own copy of the rules (the handshake already checked they match).
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x4aa9a0: Applies the galaxy's new-game choices (difficulty, size, specials, turn limit, the
+//   three seeds) and fills the random table.
+// - 0x4aab60: Applies one player's new-game choices (race, picks, banner, seat type) to the empire.
+
 use crate::message::Recipients;
 use crate::wire::{Reader, WireError, Writer};
 use moo3_sim::empire::Banner;

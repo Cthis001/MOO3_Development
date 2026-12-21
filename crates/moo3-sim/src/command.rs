@@ -28,6 +28,10 @@
 // - 0x6c38d0: Sector slot 82: sends order 47 (a task force with a mission byte pair and a name);
 //   FormTaskForce.
 // - 0x6c3d30: Sector slot 75: order 49 makes an empty ground force (LoadTroops, GarrisonTroops).
+// - 0x59d7c0: Builds order 78 (break up a ground force, BreakUpForce).
+// - 0x59deb0: Builds order 50 (a pool unit into a force; LoadTroops, GarrisonTroops).
+// - 0x68d5d0: Office slot 36: sends the screen's pending insert, extract and retire orders (0x1d,
+//   0x1c, 0x1e).
 
 use std::fmt;
 
