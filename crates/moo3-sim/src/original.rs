@@ -378,6 +378,7 @@ fn system(s: &gam::Star) -> StarSystem {
 pub fn galaxy(g: &gam::Galaxy, orion: Option<StarId>) -> Galaxy {
     let mut out = Galaxy {
         orion,
+        settings: g.settings,
         ..Galaxy::default()
     };
     let mut seen = std::collections::BTreeSet::new();

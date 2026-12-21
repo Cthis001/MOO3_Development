@@ -18,6 +18,7 @@ pub mod chat;
 pub mod choose_race;
 pub mod credits;
 pub mod dev_plans;
+pub mod dust;
 pub mod encyclopedia;
 pub mod formation_window;
 pub mod ground_window;

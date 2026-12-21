@@ -6034,6 +6034,9 @@ pub const PLANETS_LOCATION_SCREEN: &str = "Planets_Screen_Location";
 pub const PLANETS_MAP: &str = "plsLocG1";
 pub const PLANETS_MAP_STAR: f32 = 0.65;
 pub const PLANETS_MAP_ZOOM: f32 = 6.0 * PLANETS_MAP_STAR;
+/// How much larger the LOCATION map's star pictures are than 0.65 of the
+/// main map's opening size, measured on cthis's `Planets_location.png`.
+pub const PLANETS_MAP_GLOW: f32 = 1.1;
 
 const PLANET_DETAIL_TEMPLATES: [&str; 5] = [
     "PlanStat_Det_Queue",

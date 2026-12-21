@@ -591,7 +591,8 @@ the pictures and the captures. The window blends in linear light, so the
 pictures' soft edges are given linear alpha (`Image::glow`); otherwise
 each star shows a grey square. A star an empire holds has its name under
 it in that empire's colour (the `GalaxyLevel_SystemInfo` name style).
-The dust (`FlotsamTest1` to `3`) is not drawn yet.
+The dust (`FlotsamTest1` to `3`, `0x566900`) is drawn on the Planets
+LOCATION map (see that section) but not yet on the main map.
 
 ### The map's opening view (QA v10)
 
@@ -1851,9 +1852,10 @@ the lower box between the planet's information and
 
 The port draws each star's own picture (StarTest) fitted into the box,
 a quarter of the 0.65 scale. An owned star gets a dot in its owner's
-colour, and the picked planet's star gets a white box. The original's map
-can be dragged and zoomed; the port's cannot, and clicks inside it do
-nothing.
+colour, and the picked planet's star gets a white box. (Superseded by
+the "Dust, the picked star's name and no input" note below: the box is
+now the map's selection marker, and the original's map takes no input
+either.)
 
 QA v10 found the port's box dim and sparse. It now draws the map as the
 original's: 0.65 of the galaxy map, so its pictures at 0.65 and 0.65 of
@@ -1864,8 +1866,53 @@ box's edge left out.
 QA v14 found no lanes on it. Being the galaxy map's own display, it draws
 the lanes and off-road links the player knows as the map does. The port
 now draws them from the galaxy map's scene (`Scene::build_for`) under the
-stars, at 0.65 of their width and cut at the box's edge. The map's star
-names are not drawn there yet.
+stars, at 0.65 of their width and cut at the box's edge.
+
+**Dust, the picked star's name and no input (planets screen, part A).**
+
+* *Dust.* `0x4cc5e9` loads the map display's pictures (`0x565150`:
+  StarTest, `FlotsamTest1` to `3`, TestNebula, fleet icons) and builds it
+  in mode 2 (`0x566fd0` with 2). The build ends with `0x566900`: a dust
+  of specks laid out from the galaxy's own 15 settings (`0x9572bc`,
+  saved in the galaxy section, galaxy-generation.md "Settings") and the
+  first nebula's roll, with the original's small random numbers seeded
+  as for a nebula's clouds. Two specks for each bulge try (angle
+  `rng[0, 8192)`, radius `rng[0, bulge radius)`, height as the stars',
+  picture `rng[1, 4)`), four for each star place along each arm segment
+  (`rng[0, 2M)` either way about the segment's point, height
+  `rng[0, 15) - 7`), and, in a galaxy without arms and only while the map
+  holds fewer stars than the setting asks, two for each sprinkle try
+  (after two numbers drawn and thrown away). No nebula, no dust.
+  `tUIMapDisplay_v13` draws each speck at its picture's own size
+  whatever the zoom, while nebulae are shown (`+0xd8`, on in this
+  display), at brightness 0.65, rising to 1.15 where its entry of a slowly
+  turning sine table is above 0.75 (only on the higher detail settings
+  does the table turn). The port (`moo3_client::dust`) makes the same
+  specks (`moo3_sim::galaxy::Galaxy::settings`, from the save or from the
+  new game's shape row) and draws them under the lanes at the table's
+  first moment, no brighter than full.
+* *The picked star's name.* `0x4cd640` selects the picked planet's star
+  with `0x56edc0(star, 0, 1)`; the last flag makes it lay
+  `GalaxyLevel_SystemInfo` (never the sector panel) on the star and fill
+  its `StarNmeT` with the star's name. So the original shows the main
+  map's selection marker, the target with the name to its left
+  ("Barnard" in cthis's `Planets_location.png`). The port draws that
+  marker (the main map's `Hud::selection_at`) in place of its white box,
+  cut at the map's box.
+* *Glow.* The red stars' light in `Planets_location.png` falls off over
+  7 pixels from the middle against the port's 6 (median of 15 lone red
+  stars, profile 247 215 171 115 73 29 9 against 234 204 156 100 54 19 2),
+  so the LOCATION map's star pictures are drawn a tenth larger
+  (`PLANETS_MAP_GLOW`), which matches the profile.
+* *No drag or zoom.* The display's update (`tUIMapDisplay_v12`,
+  `0x567c00`) returns at once in mode 2, before it reads the arrow keys,
+  the wheel (`0x9eb986`), a drag (`0x9eba3d` bit `0x20`) or the star
+  under the mouse; the planets screen (`0x4ccdd0`) hooks nothing else to
+  the map. So the original's LOCATION map cannot be panned, zoomed or
+  clicked, and the port's is not either. (In the main map's mode the
+  wheel scales the view by `2 x frame time x 2/3` of itself a notch,
+  clamped to 1 to 6, and a drag moves it, kept inside the stars' box
+  from `0x566fd0` by `0x5678e0`.)
 
 **List order (QA v10).** `0x4c8760` builds the list with `0x4ce910`:
 `0x4ce690` walks every system in index order and each orbit from the

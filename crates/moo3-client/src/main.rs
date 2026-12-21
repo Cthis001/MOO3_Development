@@ -796,6 +796,8 @@ struct Hud {
     /// The map's star pictures by name, and the star names as drawn
     /// (by name, colour and scale), kept between frames.
     star_pictures: HashMap<String, Image>,
+    /// The map's dust pictures, `FlotsamTest1` to `3` ([`moo3_client::dust`]).
+    dust_pictures: Vec<Image>,
     star_labels: std::cell::RefCell<HashMap<LabelKey, Image>>,
     /// The map's task force pictures by name (`HumNavIcon` ...), read
     /// once.
@@ -1777,6 +1779,11 @@ impl Hud {
                 moo3_client::scene::use_star_pictures();
             }
         }
+        let dust_pictures: Vec<Image> = assets.as_mut().map_or_else(Vec::new, |a| {
+            (1..=moo3_client::dust::PICTURES)
+                .filter_map(|i| a.picture(&format!("Graphics/Junk/FlotsamTest{i}.png")).ok())
+                .collect()
+        });
         let name = layout.unwrap_or(main_screen::LAYOUT);
         let mut all = HashMap::new();
         if let Some(files) = install.and_then(|i| Assets::layouts(i).ok()) {
@@ -1824,6 +1831,7 @@ impl Hud {
             assets,
             fonts: HashMap::new(),
             star_pictures,
+            dust_pictures,
             star_labels: Default::default(),
             nav_icons: Default::default(),
             planet_globes: Default::default(),
@@ -6701,18 +6709,15 @@ impl Hud {
         if points.is_empty() {
             return out;
         }
-        // The galaxy map at 0.65 of its size (`0x4cc5e9`), centred on the
-        // picked planet's star (`0x4cd640`), or on the home star before a
-        // pick; stars past the box's edge are not drawn.
+        // The galaxy map at 0.65 of its size (`0x4cc5e9`). The original
+        // centres it on the picked planet's star (`0x4cd640`); its box
+        // shows the whole galaxy in cthis's screenshot of the LOCATION
+        // tab, so the port fits the galaxy, centred, no closer than the
+        // main map's opening scale times 0.65. The map display is made in
+        // mode 2, in which its update (`tUIMapDisplay_v12`, `0x567c00`)
+        // returns before reading the keys, the wheel, a drag or the star
+        // under the mouse: it cannot be panned or zoomed.
         let picked = self.planet_pick.map(|(star, _)| star);
-        let home = player
-            .and_then(|id| state.empire(id))
-            .and_then(|e| e.home)
-            .map(|s| s.0 as usize);
-        let _ = home;
-        // The original's box shows the whole galaxy (cthis's screenshot of
-        // its LOCATION tab), so the port fits it, centred, no closer than
-        // the main map's opening scale times 0.65.
         let (lo, hi) = points
             .iter()
             .fold(([f32::MAX; 2], [f32::MIN; 2]), |(lo, hi), (_, p)| {
@@ -6728,10 +6733,12 @@ impl Hud {
             .min(main_screen::PLANETS_MAP_ZOOM);
         // The whole map display is scaled by 0.65 (`0x4cc5e9` sets its
         // three scales), its star pictures with it: the main map's
-        // opening size times 0.65, whatever the fit. (Shrunk with the
-        // fit as well, they came out half the size of the original's
-        // and dim; cthis's QA report v16.)
-        let star_scale = MAP_STAR_AT_OPENING * main_screen::PLANETS_MAP_STAR;
+        // opening size times 0.65, whatever the fit, and a tenth more,
+        // measured on cthis's `Planets_location.png` (the red stars'
+        // light falls off over 7 pixels there, 6 in the port; QA v16
+        // found them duller).
+        let star_scale =
+            MAP_STAR_AT_OPENING * main_screen::PLANETS_MAP_STAR * main_screen::PLANETS_MAP_GLOW;
         let centre = [at[0] + size[0] / 2.0, at[1] + size[1] / 2.0];
         let inside = |spot: [f32; 2], half: [f32; 2]| {
             spot[0] - half[0] >= at[0]
@@ -6739,8 +6746,6 @@ impl Hud {
                 && spot[0] + half[0] <= at[0] + size[0]
                 && spot[1] + half[1] <= at[1] + size[1]
         };
-        // The lanes and off-road links the player knows, as the galaxy
-        // map draws them (the same `tUIMapDisplay`), cut at the box.
         let k = painter.scale;
         let px = size.map(|v| (v * k).round().max(1.0) as u32);
         let mut canvas = moo3_client::battle_canvas::Canvas::new(px);
@@ -6750,6 +6755,25 @@ impl Hud {
                 (size[1] / 2.0 + (p[1] - mid[1]) * fit) * k,
             ]
         };
+        // The faint dust under everything (`0x566900`): each speck at its
+        // picture's own size. The planets map is its own display, with
+        // nebulae (and so dust) shown, whatever the main map's `N` key.
+        if self.dust_pictures.len() == moo3_client::dust::PICTURES {
+            for (i, m) in moo3_client::dust::all(state).iter().enumerate() {
+                let Some(pic) = self.dust_pictures.get(usize::from(m.picture) - 1) else {
+                    continue;
+                };
+                canvas.picture(
+                    pic,
+                    to_box([m.at[0], m.at[1]]),
+                    k,
+                    moo3_client::dust::brightness(i).min(1.0),
+                    false,
+                );
+            }
+        }
+        // The lanes and off-road links the player knows, as the galaxy
+        // map draws them (the same `tUIMapDisplay`), cut at the box.
         for shape in &scene::Scene::build_for(state, player).shapes {
             if let scene::Shape::Line {
                 from,
@@ -6772,6 +6796,7 @@ impl Hud {
             at,
             size,
         });
+        let mut marker = None;
         for (star, p) in points {
             let spot = [
                 centre[0] + (p[0] - mid[0]) * fit,
@@ -6814,19 +6839,24 @@ impl Hud {
                 ));
             }
             if picked == Some(star.id.0 as usize) {
-                for (d, w) in [
-                    ([-7.0, -7.0], [14.0, 1.0]),
-                    ([-7.0, 6.0], [14.0, 1.0]),
-                    ([-7.0, -7.0], [1.0, 14.0]),
-                    ([6.0, -7.0], [1.0, 14.0]),
-                ] {
-                    out.push(solid(
-                        [255, 255, 255, 255],
-                        [spot[0] + d[0], spot[1] + d[1]],
-                        w,
-                    ));
-                }
+                marker = Some((star.id, spot));
             }
+        }
+        // The picked planet's star gets the map's selection marker
+        // (`0x4cd640` -> `0x56edc0` with its last flag set, so
+        // `GalaxyLevel_SystemInfo` and never the sector panel): the
+        // target and the star's name in `StarNmeT`, as on the main map,
+        // cut at the box.
+        if let Some((star, spot)) = marker {
+            let (lo, hi) = (at, [at[0] + size[0], at[1] + size[1]]);
+            out.extend(
+                self.selection_at(state, star, painter)
+                    .into_iter()
+                    .filter_map(|mut p| {
+                        p.at = [p.at[0] + spot[0], p.at[1] + spot[1]];
+                        clipped(p, lo, hi)
+                    }),
+            );
         }
         out
     }
@@ -7835,13 +7865,27 @@ impl Hud {
         let (Some(star), None) = (self.selected, &self.open) else {
             return Vec::new();
         };
-        let Some(layout) = self.all.get(&main_screen::SELECTION.to_ascii_lowercase()) else {
-            return Vec::new();
-        };
         let Some(at) = moo3_client::scene::star_point(state, star) else {
             return Vec::new();
         };
         let px = camera.to_screen(at);
+        let scale = painter.scale;
+        let mut out = self.selection_at(state, star, painter);
+        transform(&mut out, scale, px);
+        out
+    }
+
+    /// The selection marker (`GalaxyLevel_SystemInfo`) for `star`, in
+    /// layout units with the target's middle at 0, 0.
+    fn selection_at(
+        &self,
+        state: &GameState,
+        star: moo3_core::StarId,
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        let Some(layout) = self.all.get(&main_screen::SELECTION.to_ascii_lowercase()) else {
+            return Vec::new();
+        };
         let mut view = View::default();
         view.texts.insert(
             "SystNmeR".into(),
@@ -7852,15 +7896,8 @@ impl Hud {
                 .cloned()
                 .unwrap_or_default(),
         );
-        let scale = painter.scale;
-        let mut out = lay_out(layout, [0.0, 0.0], &view, painter);
         let c = main_screen::SELECTION_CENTRE;
-        transform(
-            &mut out,
-            scale,
-            [px[0] - c[0] * scale, px[1] - c[1] * scale],
-        );
-        out
+        lay_out(layout, [-c[0], -c[1]], &view, painter)
     }
 
     fn pictures(
