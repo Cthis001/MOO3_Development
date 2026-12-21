@@ -234,6 +234,9 @@ pub mod kind {
     pub const COLONY_SHIP_BLOCKED: &str = "ColonyShipBlocked";
     /// A planet lost to revolt (`0x6aeca0`): value 1 the planet.
     pub const REVOLT_PLANET_LEFT: &str = "RevoltPlanetLeft";
+    /// What a planet's revolts pulled down this turn (`0x699630`): value 1
+    /// the planet, value 2 how many buildings and areas went.
+    pub const REVOLT_DESTROY_BUILDINGS: &str = "RevoltDestroyBuildings";
     /// A system explored by a task force (`0x6d7070`): value 1 the star.
     pub const EXP_ENTIRE_SYSTEM: &str = "ExpEntireSystem";
     /// A bombardment (`0x6a5970`): value 1 the other empire, value 2 the

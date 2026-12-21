@@ -321,6 +321,9 @@ pub struct Empire {
     pub ruler: Option<crate::leaders::Ruler>,
     /// The plain leader in the empire's job of kind `0x2b` (`+0x238`).
     pub deputy: Option<crate::leaders::PlainLeader>,
+    /// A person's planet tax orders its AI keeps for a while, which hold
+    /// the viceroy back ([`crate::government::KeptTax`]).
+    pub kept_taxes: Vec<crate::government::KeptTax>,
     /// The plain leaders in the empire's other jobs: its home
     /// ministries, intelligence office, military and territorial
     /// administration.
@@ -499,6 +502,7 @@ impl Empire {
             labourers: Vec::new(),
             ruler: None,
             deputy: None,
+            kept_taxes: Vec::new(),
             jobs: crate::leaders::Jobs::default(),
             troop_pool: Vec::new(),
         }
@@ -666,6 +670,13 @@ impl StableHash for Empire {
         // their hashes.
         if !self.jobs.is_empty() {
             h.value(&self.jobs);
+        }
+        // Likewise only when a person has kept a tax order.
+        if !self.kept_taxes.is_empty() {
+            h.u32(self.kept_taxes.len() as u32);
+            for k in &self.kept_taxes {
+                h.value(k);
+            }
         }
         match self.home {
             Some(s) => {

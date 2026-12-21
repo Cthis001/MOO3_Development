@@ -231,3 +231,98 @@ fn compare_one_turn_with_the_next_save() {
         println!("{m}");
     }
 }
+
+/// Every owned planet's unrest (the highest of its regions' scores, whole
+/// points) and tax rate (thousandths) after one turn of the port, against
+/// the next save (row 9.8: the unrest differences pass 168 left). Run as
+/// the probe above, with `planet_unrest` for the test name.
+#[test]
+#[ignore = "measuring tool: needs MOO3_INSTALL_DIR with autosaves; run with --ignored --nocapture"]
+fn planet_unrest() {
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to an install with saves in SaveGameFiles");
+        return;
+    }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(Arc::new(moo3_sim::FleetRules::new(&rules, &designs))),
+        ..Default::default()
+    };
+    let mut loaded = Vec::new();
+    for path in &saves {
+        let data = std::fs::read(path).unwrap();
+        let file = path.display().to_string();
+        let state = GameState::from_original(&data, &file, &config).unwrap();
+        loaded.push((path.parent().map(Path::to_path_buf), file, state));
+    }
+    let (mut exact, mut of, mut taxes, mut gap) = (0u32, 0u32, 0u32, 0i64);
+    for pair in loaded.windows(2) {
+        let (dir, file, a) = &pair[0];
+        let (next_dir, next_file, b) = &pair[1];
+        let later = a.empires.len() == b.empires.len()
+            && a.empires
+                .iter()
+                .zip(&b.empires)
+                .all(|(x, y)| y.government_turns == x.government_turns + 1);
+        if dir != next_dir || a.galaxy.stars != b.galaxy.stars || !later {
+            continue;
+        }
+        let mut played = a.clone();
+        played.advance(&[]);
+        println!("{file} -> {next_file}");
+        for (si, (ours, theirs)) in played
+            .galaxy
+            .systems
+            .iter()
+            .zip(&b.galaxy.systems)
+            .enumerate()
+        {
+            let (Some(ours), Some(theirs)) = (ours, theirs) else {
+                continue;
+            };
+            for p in &ours.planets {
+                let Some(q) = theirs.planets.iter().find(|q| q.orbit == p.orbit) else {
+                    continue;
+                };
+                if p.owner.is_none() || p.owner != q.owner {
+                    continue;
+                }
+                let u = |p: &moo3_sim::system::Planet| {
+                    moo3_sim::government::planet_unrest(&p.body.regions).trunc()
+                };
+                let t = |p: &moo3_sim::system::Planet| {
+                    (p.tax_rate * moo3_core::Fixed::from_int(1000)).trunc()
+                };
+                of += 1;
+                exact += u32::from(u(p) == u(q));
+                taxes += u32::from(t(p) == t(q));
+                gap += (u(p) - u(q)).abs();
+                if u(p) != u(q) || t(p) != t(q) {
+                    let regions = |p: &moo3_sim::system::Planet| -> Vec<String> {
+                        p.body
+                            .regions
+                            .iter()
+                            .map(|r| format!("{:.2}/{}", r.unrest.to_f64(), r.unrest_state))
+                            .collect()
+                    };
+                    println!(
+                        "  star {si} orbit {} owner {:?}: unrest {}/{} tax {}/{} regions {:?} / {:?}",
+                        p.orbit,
+                        p.owner,
+                        u(p),
+                        u(q),
+                        t(p),
+                        t(q),
+                        regions(p),
+                        regions(q)
+                    );
+                }
+            }
+        }
+    }
+    println!("planet unrest exact {exact} of {of} (gap {gap}), tax rates exact {taxes} of {of}");
+}
