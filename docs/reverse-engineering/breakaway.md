@@ -126,9 +126,22 @@ colony").
 **The flag.** Step 8 of every empire's AI turn (`0x654780`, for computer
 empires and the local person alike) queues order 96 when the count is 0;
 order 96 (`tEmpire` slot 1) sets `+0x8c`. A local person with fewer than
-11 turns left gets an `EmpireBankrupt` report (not ported). The count is
-also read by the AI's ship budget (`0x636880`), which clears the flag the
-same way; the port does not.
+11 turns left gets an `EmpireBankrupt` report. Working the count out is
+what clears the flag, so every caller clears it.
+
+**Who works it out (9.5, 2026-12-21).** Every call through empire slot
+281 (`CALL [reg + 0x464]`): the end of the turn (`0x4ac190`) and the AI's
+step 8 (`0x654780`), both ported (`GameState::money_left`). The other
+calls through `+0x464` are on planets, whose slot 281 is a value (`0x6a6ce0`,
+`+0x168` times `+0xfc`): the battle's target choice `0x636880` (these notes
+once took it for an AI ship budget that read the empire's count) and
+`0x6a7a54`; `0x697aa0` (in the planet code, which divides the answer by
+100) is taken to be one too. So nothing more clears the flag.
+
+**Tribute (9.5).** Item 7 is the tribute paid over the game and the income's
+tribute received is the received total (`+0x33c`, slot 299); both are in
+the port's `cash_flow` now (see [diplomacy.md](diplomacy.md), "Tribute
+(9.5)").
 
 **The death.** At the end of the turn (`0x4ac190`), an empire that still
 holds its capital, has the flag (slot 283) and whose count is 0 loses

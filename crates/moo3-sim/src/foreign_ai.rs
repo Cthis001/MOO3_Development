@@ -825,6 +825,7 @@ mod tests {
             mods: Default::default(),
             gross_product: 0,
             research: 0,
+            taxes: 0,
             series: 0,
             member: false,
         };

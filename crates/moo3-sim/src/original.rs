@@ -641,6 +641,20 @@ fn message(
             out.value = fixed(*field_50);
         }
         small::MessageBody::Obligation(e) => out.against = of_slot(*e),
+        // A tribute's amount (`+0x50`), and the one a surrender carries.
+        small::MessageBody::Note {
+            field_50: Some(v), ..
+        } if m.kind == u32::from(crate::diplomacy::PAY_TRIBUTE) => {
+            out.tribute = i64::from(*v as i32)
+        }
+        small::MessageBody::Surrender(Some(t)) => {
+            if let small::MessageBody::Note {
+                field_50: Some(v), ..
+            } = &t.body
+            {
+                out.tribute = i64::from(*v as i32);
+            }
+        }
         small::MessageBody::Note { field_4c, .. } if m.kind == 14 => out.justified = *field_4c != 0,
         _ => {}
     }
@@ -1073,6 +1087,11 @@ pub fn empires(
         // `+0x7c`).
         m.labour_income = i64::from(e.accounts.field_00[31] as i32);
         m.owed = i64::from(e.budget_items[4]) + i64::from(e.budget_items[6]);
+        // Tribute received and paid over the game (`+0x33c`, `+0x340`),
+        // and budget item 7, which the next update pays.
+        m.tribute_received = i64::from(e.field_328[5] as i32);
+        m.tribute_paid = i64::from(e.field_328[6] as i32);
+        m.tribute_item = i64::from(e.budget_items[7]);
         m.transfers_lost = i64::from(e.field_108[1] as i32);
         let sectors = p.empire.sectors.iter().map(|(_, s)| s);
         let held = sectors.flat_map(|s| &s.systems);
