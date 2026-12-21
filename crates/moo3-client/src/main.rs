@@ -5611,9 +5611,13 @@ impl Hud {
         if let (Some(star), None, None, Some(me)) =
             (self.selected, &self.open, &self.system_view, player)
         {
-            let panel = self
-                .all
-                .get(&main_screen::SYSTEM_PANEL.to_ascii_lowercase());
+            // No panel, nothing on it to click (`0x56edc0`).
+            let panel = main_screen::panel_opens(state, star.0 as usize, player)
+                .then(|| {
+                    self.all
+                        .get(&main_screen::SYSTEM_PANEL.to_ascii_lowercase())
+                })
+                .flatten();
             if let Some(panel) = panel {
                 let origin = self
                     .panel_at
@@ -7590,6 +7594,10 @@ impl Hud {
         let (Some(star), None, None) = (self.selected, &self.open, &self.system_view) else {
             return Vec::new();
         };
+        // A star the player may not see into shows only the small marker.
+        if !main_screen::panel_opens(state, star.0 as usize, player) {
+            return Vec::new();
+        }
         let Some(layout) = self
             .all
             .get(&main_screen::SYSTEM_PANEL.to_ascii_lowercase())
