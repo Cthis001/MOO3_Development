@@ -4,6 +4,14 @@
 //! their numbers kept here but no body yet; decoding one is refused until
 //! that item defines it.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x417070: Start-up: registers each event class with its tag, size and routing flag. The port's
+//   message numbers stand in for the tags.
+// - 0x6004b0: Builds an event object from its 8-character tag when reading a buffer or socket. The
+//   port has its own numbered messages; it is not wire compatible with the original on purpose
+//   (turn-and-multiplayer.md).
+
 use crate::lobby::{self, LobbyChoice, LobbyState, StartGame};
 use crate::save::SaveGame;
 use crate::wire::{Reader, WireError, Writer};

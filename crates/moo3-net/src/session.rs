@@ -7,6 +7,11 @@
 //! `HostChange` messages), so every machine reaches the same answer
 //! without asking anyone.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x4c6ac0: A player who disconnects is handed to the AI (MLTPLRDC, "has disconnected, reverting
+//   to AI").
+
 use crate::lobby::{StartGame, HOST};
 use moo3_core::EmpireId;
 use moo3_sim::{Command, CommandBuffer, Controller, Issuer};

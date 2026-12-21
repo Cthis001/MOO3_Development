@@ -24,6 +24,12 @@
 //! host drops a player it hears nothing from for fifteen seconds
 //! ([`Seat::silence`]), during a turn or between turns.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x4a6350: Waits for every player's key (PCMDBUFK) before orders are read; the port's reveal
+//   step.
+// - 0x6fb020: The host passes each event on to its recipients but itself.
+
 use crate::battles::{client_round, host_round, needed, BattleSide, NoBattles, Round};
 use crate::commit::{commit_hash, new_salt, reveal_matches};
 use crate::conn::{Connection, NetError};

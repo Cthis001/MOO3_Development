@@ -11,6 +11,14 @@
 // - 0x4ac3c0: Turn step 2: computer empires give their orders.
 // - 0x4c4ce0: The AI runs the same way while a player is waited for.
 // - 0x61ce10: Runs an order: finds its target, hands it over, logs it on the alternate path.
+// - 0x4ae660: Reseeds from the three saved seeds and refills the 3,072-byte random table; the port
+//   gives each subsystem its own seeded stream instead (turn-and-multiplayer.md).
+// - 0x4d21f0: Turn step 6: five empire phases (tEmpire slots 0x4f4 to 0x504), each over all 32
+//   empires before the next.
+// - 0x4d2390: The turn state machine: one step a frame, through orders, empire phases, battles,
+//   ground combat, ageing and the autosave. The port runs the same order in State::advance.
+// - 0x68fea0: Resolves a 32-bit object id and returns nothing if the object's id changed, so a stale
+//   order fails; the port's orders name their target and are rejected when it is gone.
 
 use moo3_core::{stable_hash, EmpireId, Fixed, GameRng, StableHash, StateHasher};
 

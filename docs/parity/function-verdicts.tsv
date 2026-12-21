@@ -205,3 +205,26 @@ addr	row	verdict	port	note
 0x6ccdc0	8.11	Covered	moo3-sim/src/spies.rs	How fingered a spy is, with SpyFingr.
 0x6cce70	8.11	Covered	moo3-sim/src/spies.rs	A spy's dagger with SpDagger, held 1 to 10.
 0x6d28a0	8.11	Covered	moo3-data/src/rules/spies.rs	The last of the spy tables' readers.
+0x417070	8.12	Covered	moo3-net/src/message.rs	Start-up: registers each event class with its tag, size and routing flag. The port's message numbers stand in for the tags.
+0x4a6190	8.12	Covered	moo3-net/src/commit.rs	Builds the local player's encrypted order buffer (EPCMDBUF, zlib then XOR key); the port commits a SHA-256 hash instead (turn-and-multiplayer.md).
+0x4a6350	8.12	Covered	moo3-net/src/turn.rs	Waits for every player's key (PCMDBUFK) before orders are read; the port's reveal step.
+0x4aa9a0	8.12	Covered	moo3-net/src/lobby.rs	Applies the galaxy's new-game choices (difficulty, size, specials, turn limit, the three seeds) and fills the random table.
+0x4aab60	8.12	Covered	moo3-net/src/lobby.rs	Applies one player's new-game choices (race, picks, banner, seat type) to the empire.
+0x4ae660	8.12	Covered	moo3-sim/src/state.rs	Reseeds from the three saved seeds and refills the 3,072-byte random table; the port gives each subsystem its own seeded stream instead (turn-and-multiplayer.md).
+0x4b1390	8.12	Gap		The autosave: every N turns (the setting from 0x4b0410) writes SaveGameFiles:AutoSaveHistory:AutoSave_%05d.gam. The port's client has no autosave.
+0x4c6920	8.12	N/A		The new-game screen's frame drawing.
+0x4c6a10	8.12	N/A		The new-game screen's window size and layout.
+0x4c6ac0	8.12	Covered	moo3-net/src/session.rs	A player who disconnects is handed to the AI (MLTPLRDC, "has disconnected, reverting to AI").
+0x4d0020	8.12	N/A		The playing screen's key and mouse handler.
+0x4d0760	8.12	N/A		The playing screen's frame update.
+0x4d0880	8.12	N/A		The playing screen's window size and layout.
+0x4d2100	8.12	Covered	moo3-sim/src/ground.rs	Turn step 13: ground battle clean-up (gcbtDone).
+0x4d21f0	8.12	Covered	moo3-sim/src/state.rs	Turn step 6: five empire phases (tEmpire slots 0x4f4 to 0x504), each over all 32 empires before the next.
+0x4d2390	8.12	Covered	moo3-sim/src/state.rs	The turn state machine: one step a frame, through orders, empire phases, battles, ground combat, ageing and the autosave. The port runs the same order in State::advance.
+0x4eb150	8.12	N/A		tPlayerConfigChoices destructor.
+0x6004b0	8.12	Covered	moo3-net/src/message.rs	Builds an event object from its 8-character tag when reading a buffer or socket. The port has its own numbered messages; it is not wire compatible with the original on purpose (turn-and-multiplayer.md).
+0x61d270	8.12	Gap		Fills the 104-entry order type table (0x9c5300): how many arguments make two orders the same, and an order group (0, 10, 12, 20). The port neither replaces a re-issued order nor sorts queue orders; the same gap as 8.10's 0x61cb90 and 0x61ca30.
+0x688fd0	8.12	N/A		tFunnelTables destructor.
+0x68fea0	8.12	Covered	moo3-sim/src/state.rs	Resolves a 32-bit object id and returns nothing if the object's id changed, so a stale order fails; the port's orders name their target and are rejected when it is gone.
+0x6eb550	8.12	Covered	moo3-net/src/wire.rs	Copies 1, 2, 4 or 8 bytes big-endian; the port's own format is little-endian on purpose.
+0x6fb020	8.12	Covered	moo3-net/src/turn.rs	The host passes each event on to its recipients but itself.
