@@ -4596,6 +4596,143 @@ pub fn new_design_view(
     Some((v, parts))
 }
 
+/// The design panel's two tabs (`_desnAps`): CURRENT DESIGNS swaps its
+/// layout `Tab10006` into `Dest0006` in place of NEW DESIGN's
+/// (`Tab00006`, the one `ShipDesign_Ship` carries). The original opens
+/// on CURRENT DESIGNS: its flag `0x90b084` starts at 1 and `0x517320`
+/// then fills the list (`0x517cd0`, a `CurrentDesignEntry` for each
+/// design in `SR000000`) and picks a design, whose parts fill the
+/// bucket (`0x516b40`).
+pub const CURRENT_DESIGNS_TAB: &str = "Tab10006";
+pub const NEW_DESIGN_TAB: &str = "Tab00006";
+pub const DESIGN_TABS_AT: &str = "Dest0006";
+pub const CURRENT_DESIGN_LIST: &str = "SR000000";
+/// The strip that joins the open tab to its panel: under NEW DESIGN
+/// (`Srt00006`) and under CURRENT DESIGNS (`Srt10006`).
+pub const DESIGN_TAB_STRIPS: [&str; 2] = ["Srt00006", "Srt10006"];
+/// The two tabs' words (by their places in `_desnAps`) and their colours
+/// while CURRENT DESIGNS is open: NEW DESIGN grey, CURRENT DESIGNS white.
+pub const DESIGN_TAB_WORDS: [(&str, [u8; 3]); 2] = [
+    ("@0,0/@31,3", [156, 154, 156]),
+    ("@189,0/@17,3", [255, 255, 255]),
+];
+
+/// The designs CURRENT DESIGNS lists, by their place in the empire's
+/// designs: not deleted, and with Hide Obsolete ticked (as it opens) not
+/// obsolete.
+pub fn current_designs(e: &moo3_sim::Empire) -> Vec<usize> {
+    e.designs
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| !d.deleted && !d.obsolete)
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The CURRENT DESIGNS tab for the design at `pick` in
+/// [`current_designs`] (the first when `pick` is past the end): the
+/// list's names in `SR000000`, the tab's boxes ("ALL") and Hide Obsolete
+/// ticked (`Tab10006`'s view); the picked design's name, its size, class
+/// and mission, cost and speeds in TOP LEVEL DETAILS, its capacity, and
+/// its parts in the bucket as the original lists them: the armour first,
+/// then each part with its count, "01 Life Support". Returns the panel's
+/// view and bucket, the tab's view and list, and the picked line.
+pub fn current_design_view(
+    state: &GameState,
+    player: Option<EmpireId>,
+    names: &Names,
+    pick: usize,
+) -> Option<(View, Table, View, Table, Option<usize>)> {
+    let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
+    let shown = current_designs(e);
+    let mut tab = View::default();
+    for box_at in ["EUINRect@63,16", "EUINRect@63,40", "EUINRect@63,64"] {
+        tab.texts.insert(box_at.into(), "ALL".into());
+    }
+    tab.checks.insert("_chStl".into(), true);
+    let mut list = Table::new(CURRENT_DESIGN_LIST, &[0], &[]);
+    for &i in &shown {
+        list.rows.push(vec![e.designs[i].name.clone()]);
+    }
+    let mut v = View::default();
+    let mut bucket = Table::new("SDBucket", &[0], &[]);
+    let line = (!shown.is_empty()).then(|| pick.min(shown.len() - 1));
+    let Some(design) = line.and_then(|l| e.designs.get(shown[l])) else {
+        return Some((v, bucket, tab, list, None));
+    };
+    v.texts
+        .insert("DetlRect/@57,35".into(), design.name.clone());
+    let Some(d) = design.data.as_deref() else {
+        return Some((v, bucket, tab, list, line));
+    };
+    use moo3_data::ships::Item;
+    use moo3_sim::designer::{count_of, total, total_of};
+    let named = |k: fn(&Item) -> bool| {
+        d.frame
+            .iter()
+            .find(|c| k(&c.item))
+            .map(|c| part_name(names, c))
+            .unwrap_or_default()
+    };
+    let armour = [
+        named(|i| matches!(i, Item::ArmorClass { .. })),
+        named(|i| matches!(i, Item::ArmorThickness { .. })),
+    ];
+    let armour = armour
+        .iter()
+        .filter(|w| !w.is_empty())
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if !armour.is_empty() {
+        bucket.rows.push(vec![armour]);
+    }
+    for c in &d.items {
+        let name = part_name(names, c);
+        if !name.is_empty() {
+            bucket.rows.push(vec![format!("{:02} {name}", count_of(c))]);
+        }
+    }
+    let mission = state
+        .fleet_rules
+        .as_ref()
+        .and_then(|f| f.task_forces.ships.get(d.mission as usize))
+        .map(|m| m.name.clone())
+        .unwrap_or_default();
+    let kind = [
+        named(|i| matches!(i, Item::HullSize { .. })),
+        named(|i| matches!(i, Item::HullStyle { .. })),
+        mission,
+    ]
+    .into_iter()
+    .filter(|w| !w.is_empty())
+    .collect::<Vec<_>>()
+    .join("   ");
+    let t = |i| total_of(d, i).trunc();
+    let lines = [
+        kind,
+        format!("Cost: {} AU", t(total::COST)),
+        format!(
+            "System Speed: {} Gm/s  Warp Speed: {} LY/s",
+            t(total::SPEED),
+            t(total::WARP)
+        ),
+        String::new(),
+        String::new(),
+    ];
+    for (k, words) in ["@9,58", "@9,74", "@9,90", "@9,106", "@9,122"]
+        .iter()
+        .zip(lines)
+    {
+        v.texts.insert(format!("DetlRect/{k}"), words);
+    }
+    v.texts.insert(
+        "_capacit/@38,14".into(),
+        format!("{} / {}", t(total::USED), t(total::CAPACITY)),
+    );
+    Some((v, bucket, tab, list, line))
+}
+
 pub fn design_list(e: &moo3_sim::Empire) -> Table {
     let mut t = Table::new("SDBucket", &[0, 640, 820], &["DESIGN", "SIZE", "COST"]);
     for d in e.designs.iter().filter(|d| !d.deleted) {
@@ -4766,7 +4903,11 @@ pub fn victory_status(
         } else {
             "Not Discovered".to_owned()
         };
+        // The original's box names each X and who holds it; the
+        // layout's copy of what an X does is not shown (cthis's
+        // screenshots of the STATUS tab, QA report v16).
         t.insert(format!("AntrnX{k}R#2"), words);
+        t.insert(format!("AntrnX{k}R#3"), String::new());
     }
     let tf_name = |id: moo3_core::TaskForceId| {
         state
@@ -4787,6 +4928,9 @@ pub fn victory_status(
         ("ArcheolR", moo3_sim::antarans::phase::ARCHEOLOGY),
         ("InbondR", moo3_sim::antarans::phase::INBOUND),
     ];
+    // The table's first column is ACTIVITY in the original, and only
+    // the phases with an expedition in them have a line.
+    t.insert("Header1".into(), "ACTIVITY".into());
     for (rect, phase) in rows {
         let names: Vec<String> = state
             .antarans
@@ -4795,6 +4939,10 @@ pub fn victory_status(
             .filter(|x| x.empire == me && x.phase == phase)
             .map(|x| tf_name(x.task_force))
             .collect();
+        if names.is_empty() {
+            c.view.hide.push(rect.into());
+        }
+        let t = &mut c.view.texts;
         t.insert(format!("{rect}/TFsListR@100,0"), names.join(", "));
     }
     c
@@ -6754,6 +6902,43 @@ mod tests {
     }
 
     #[test]
+    fn current_designs_show_the_picked_design_and_its_parts() {
+        let bare = GameState::new(3, &moo3_sim::GalaxyConfig::default());
+        // A made-up game's designs carry no parts.
+        if let Some((_, bucket, ..)) =
+            current_design_view(&bare, Some(EmpireId(1)), &Names::default(), 0)
+        {
+            assert!(bucket.rows.is_empty());
+        }
+        let Some(state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = EmpireId(1);
+        let e = state.empire(me).unwrap();
+        let shown = current_designs(e);
+        assert!(!shown.is_empty());
+        // Past the end picks the last; every listed design is current.
+        let (v, bucket, tab, list, line) =
+            current_design_view(&state, Some(me), &Names::default(), usize::MAX).unwrap();
+        assert_eq!(line, Some(shown.len() - 1));
+        assert_eq!(list.rows.len(), shown.len());
+        assert!(tab.checks["_chStl"]);
+        let d = &e.designs[*shown.last().unwrap()];
+        assert!(!d.deleted && !d.obsolete);
+        assert_eq!(v.texts["DetlRect/@57,35"], d.name);
+        assert!(v.texts["DetlRect/@9,74"].starts_with("Cost: "));
+        // The armour first, then each part with its count: "01 Bridge".
+        let data = d.data.as_deref().unwrap();
+        assert!(bucket.rows.len() > 1);
+        assert!(bucket.rows.len() <= data.items.len() + 1);
+        assert!(bucket.rows[1..].iter().all(|r| {
+            let (n, name) = r[0].split_at(2);
+            n.parse::<u32>().is_ok() && name.starts_with(' ')
+        }));
+    }
+
+    #[test]
     fn the_new_design_tab_builds_and_adds_a_design() {
         // Without the ship rules there is nothing to design with.
         let bare = GameState::new(3, &moo3_sim::GalaxyConfig::default());
@@ -7769,6 +7954,11 @@ mod tests {
         assert_eq!(c.view.texts["CivsLftR"], others.to_string());
         assert_eq!(c.view.texts["AntrnX0R#2"], "Not Discovered");
         assert_eq!(c.view.texts[EXPEDITION_BOX], "None");
+        // As the original: no X's description, ACTIVITY over the first
+        // column, and no phase lines while no expedition is out.
+        assert_eq!(c.view.texts["AntrnX0R#3"], "");
+        assert_eq!(c.view.texts["Header1"], "ACTIVITY");
+        assert!(c.view.hide.iter().any(|h| h == "OutbondR"));
         // The box steps through the task forces that could go; sending
         // one puts it in the Outbound line.
         let first = next_expedition(&state, me, None, false).unwrap();
@@ -7794,6 +7984,7 @@ mod tests {
             .find(|t| t.id == first)
             .unwrap();
         assert!(c.view.texts["OutbondR/TFsListR@100,0"].contains(&tf.name));
+        assert!(!c.view.hide.iter().any(|h| h == "OutbondR"));
         // HISTORY: this turn's figures, from the power graph's snapshots.
         let view = HistoryView::default();
         let h = victory_history(&state, me, me, &view);

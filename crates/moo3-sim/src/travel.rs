@@ -465,6 +465,7 @@ mod tests {
     fn the_slowest_ship_sets_the_speed() {
         use crate::fleet::{Design, HullKind, Ship};
         let d = |v| Design {
+            data: None,
             name: String::new(),
             kind: HullKind::Star,
             mission: 0,

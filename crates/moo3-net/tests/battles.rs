@@ -55,6 +55,7 @@ fn game() -> GameState {
         visual: 0,
     };
     let design = |guns: usize, hull: i64| Design {
+        data: None,
         name: "W".into(),
         kind: HullKind::System,
         mission: 0,

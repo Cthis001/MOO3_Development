@@ -742,10 +742,13 @@ fn fleet_chosen(
 /// step with the zoom, down to small dots and never past the picture's
 /// own size.
 fn map_star_scale(zoom: f32, screen: f32) -> f32 {
-    const AT_OPENING: f32 = 0.55;
     let opening = moo3_client::camera::OPENING_ZOOM * screen.max(0.01);
-    (AT_OPENING * zoom / opening).clamp(0.2, 1.0)
+    (MAP_STAR_AT_OPENING * zoom / opening).clamp(0.2, 1.0)
 }
+
+/// The share of its picture a star takes on the galaxy map at its
+/// opening zoom ([`map_star_scale`]).
+const MAP_STAR_AT_OPENING: f32 = 0.55;
 
 /// A picture cut to the box `lo`..`hi` (window pixels); `None` when
 /// none of it is inside.
@@ -956,6 +959,11 @@ struct Hud {
     analysed: Option<EmpireId>,
     /// The shipyards' NEW DESIGN tab.
     new_design: main_screen::NewDesign,
+    /// Whether the shipyards' design panel shows CURRENT DESIGNS (as it
+    /// opens, `0x90b084`) rather than NEW DESIGN, and the line of its
+    /// list picked.
+    design_current: bool,
+    design_pick: usize,
     /// The planets screen's primary and secondary sorts.
     planet_sort: [usize; 2],
     /// The planets screen's ticked filters, a bit each ([`main_screen::PLANET_FILTERS`]).
@@ -1115,8 +1123,13 @@ impl moo3_client::screen::Painter for InstallPainter<'_> {
         // `-mf` does both (the technology screen's right-hand school box
         // `b3iii_2pb-m` and its CURRENT RESEARCH tab `b7iii_3_2pb-f`; the
         // port drew neither, so those panels showed dark).
+        // `-l` and `-r` turn it a quarter left or right (the victory
+        // screen's ANTARAN X'S box `b5v_1pb-l`, the Senate's bill box
+        // `b5iii_1pb-l`, a scroll bar laid across, `pic_scrollbar_1pb-r`;
+        // the port drew none of them, so the ANTARAN X'S box showed dark
+        // where the original's is light blue, QA report v16).
         let (base, how) = name.rsplit_once('-')?;
-        if how.is_empty() || !how.chars().all(|c| c == 'm' || c == 'f') {
+        if how.is_empty() || !how.chars().all(|c| matches!(c, 'm' | 'f' | 'l' | 'r')) {
             return None;
         }
         let mut p = self.assets.picture_named(base)?;
@@ -1125,6 +1138,12 @@ impl moo3_client::screen::Painter for InstallPainter<'_> {
         }
         if how.contains('f') {
             p = p.flipped();
+        }
+        if how.contains('l') {
+            p = p.turned_left();
+        }
+        if how.contains('r') {
+            p = p.turned_left().turned_left().turned_left();
         }
         Some(p)
     }
@@ -1695,6 +1714,7 @@ fn table(
                     | moo3_client::personnel::SPIES
                     | moo3_client::personnel::INSERT_LIST
                     | main_screen::FLEET_SHIPS
+                    | main_screen::CURRENT_DESIGN_LIST
             )
             .then_some(moo3_client::screen::TYPED_TEXT),
         };
@@ -1900,6 +1920,8 @@ impl Hud {
             budget_item: 0,
             analysed: None,
             new_design: Default::default(),
+            design_current: true,
+            design_pick: 0,
             planet_sort: [0, 0],
             planet_filters: 0,
             planet_scroll: 0,
@@ -2888,10 +2910,27 @@ impl Hud {
         if screen.name == main_screen::SHIPYARDS && self.ship_fleets {
             content = main_screen::ScreenContent::default();
             content.view.hide.push(main_screen::DESIGN_TAB_PANEL.into());
+        } else if screen.name == main_screen::SHIPYARDS && self.design_current {
+            if let Some((mut view, bucket, ..)) =
+                main_screen::current_design_view(state, player, &self.names, self.design_pick)
+            {
+                // CURRENT DESIGNS' own layout goes where NEW DESIGN's is.
+                view.hide.push(main_screen::NEW_DESIGN_TAB.into());
+                view.hide.push(main_screen::DESIGN_TAB_STRIPS[1].into());
+                // The open tab's words are white, the other's grey, as
+                // the original's (NEW DESIGN's layout copy has them the
+                // other way round).
+                for (words, colour) in main_screen::DESIGN_TAB_WORDS {
+                    view.colours.insert(words.into(), colour);
+                }
+                content.view = view;
+                content.tables = vec![bucket];
+            }
         } else if screen.name == main_screen::SHIPYARDS {
-            if let Some((view, parts)) =
+            if let Some((mut view, parts)) =
                 main_screen::new_design_view(state, player, &self.names, &self.new_design)
             {
+                view.hide.push(main_screen::DESIGN_TAB_STRIPS[0].into());
                 content.view = view;
                 content.tables = vec![parts];
             }
@@ -4759,6 +4798,14 @@ impl Hud {
                         self.ship_fleets = false;
                         return (true, None);
                     }
+                    Some(main_screen::CURRENT_DESIGNS_TAB) if !self.ship_fleets => {
+                        self.design_current = true;
+                        return (true, None);
+                    }
+                    Some(main_screen::NEW_DESIGN_TAB) if !self.ship_fleets => {
+                        self.design_current = false;
+                        return (true, None);
+                    }
                     _ => {}
                 }
                 if let Some((picks, order, close)) =
@@ -5324,7 +5371,21 @@ impl Hud {
                     _ => {}
                 }
             }
-            if screen.name == main_screen::SHIPYARDS && !self.ship_fleets {
+            if screen.name == main_screen::SHIPYARDS && !self.ship_fleets && self.design_current {
+                // A line of CURRENT DESIGNS' list picks its design.
+                if let Some((area, list)) = self.current_designs_list(state, player, origin) {
+                    if area.contains(q) {
+                        if let Some(row) = list.row_at(area.at[1], q[1]) {
+                            if row < list.rows.len() {
+                                self.design_pick = row;
+                                moo3_client::screen::set_pressed(moo3_client::screen::LIST_PICK);
+                                return (true, None);
+                            }
+                        }
+                    }
+                }
+            }
+            if screen.name == main_screen::SHIPYARDS && !self.ship_fleets && !self.design_current {
                 let hit = moo3_client::screen::hit(&tables, q);
                 let target = hit.and_then(|a| {
                     main_screen::DESIGN_BOXES
@@ -6207,6 +6268,11 @@ impl Hud {
             } else {
                 "ShipDesign_Ship"
             },
+            if self.design_current {
+                main_screen::CURRENT_DESIGNS_TAB
+            } else {
+                main_screen::NEW_DESIGN_TAB
+            },
         ]
         .into_iter()
         .filter(|t| !t.is_empty())
@@ -6253,6 +6319,9 @@ impl Hud {
         out.extend(content_pictures(screen, origin, &content, painter));
         if screen.name == "Sitrep_screen" {
             out.extend(self.sitrep_items(screen, origin, painter));
+        }
+        if screen.name == main_screen::SHIPYARDS && !self.ship_fleets && self.design_current {
+            out.extend(self.current_designs_tab(screen, origin, state, player, painter));
         }
         if screen.name == main_screen::PLANETS_SCREEN {
             out.extend(self.planet_lines(screen, origin, state, player, painter));
@@ -6497,6 +6566,83 @@ impl Hud {
 
     /// Where the LOCATION tab's map goes: `Planets_Location`'s place
     /// (`PlanHold` in `Planets_Screen_Location`) and its black box.
+    /// Where the shipyards' CURRENT DESIGNS tab goes (`Dest0006`, in the
+    /// design panel) and its layout.
+    fn current_designs_at(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+    ) -> Option<(&moo3_data::layout::Layout, [f32; 2])> {
+        let tab = self
+            .all
+            .get(&main_screen::CURRENT_DESIGNS_TAB.to_ascii_lowercase())?;
+        let at = moo3_client::screen::areas(screen, origin, &View::default())
+            .into_iter()
+            .find(|a| a.name == main_screen::DESIGN_TABS_AT)?
+            .at;
+        Some((tab, at))
+    }
+
+    /// CURRENT DESIGNS' list: its box and its table.
+    fn current_designs_list(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        origin: [f32; 2],
+    ) -> Option<(moo3_client::screen::Area, main_screen::Table)> {
+        let screen = self.all.get(&main_screen::SHIPYARDS.to_ascii_lowercase())?;
+        let (tab, at) = self.current_designs_at(screen, origin)?;
+        let (.., list, _) =
+            main_screen::current_design_view(state, player, &self.names, self.design_pick)?;
+        let area = moo3_client::screen::areas(tab, at, &View::default())
+            .into_iter()
+            .find(|a| a.name == main_screen::CURRENT_DESIGN_LIST)?;
+        Some((area, list))
+    }
+
+    /// The shipyards' CURRENT DESIGNS tab (`Tab10006`) in `Dest0006`:
+    /// its boxes, Hide Obsolete, and the list of designs with the picked
+    /// one lit, as `CurrentDesignEntry` lines.
+    fn current_designs_tab(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        let mut out = Vec::new();
+        let Some((tab, at)) = self.current_designs_at(screen, origin) else {
+            return out;
+        };
+        let Some((.., view, list, line)) =
+            main_screen::current_design_view(state, player, &self.names, self.design_pick)
+        else {
+            return out;
+        };
+        out.extend(lay_out(tab, at, &view, painter));
+        let area = moo3_client::screen::areas(tab, at, &View::default())
+            .into_iter()
+            .find(|a| a.name == main_screen::CURRENT_DESIGN_LIST);
+        if let (Some(area), Some(line)) = (area, line) {
+            // The picked line on the original's light blue.
+            let y = area.at[1] + main_screen::TOP + line as f32 * main_screen::LINE;
+            if y + main_screen::LINE <= area.at[1] + area.size[1] {
+                out.push(solid(
+                    [181, 211, 239, 255],
+                    [area.at[0], y - 1.0],
+                    [area.size[0], main_screen::LINE],
+                ));
+            }
+            let mut words = list;
+            words.rows.truncate(
+                ((area.size[1] - main_screen::TOP) / main_screen::LINE).max(0.0) as usize,
+            );
+            out.extend(table(painter, &area, &words));
+        }
+        out
+    }
+
     fn planets_map_box(&self, origin: [f32; 2]) -> Option<([f32; 2], [f32; 2])> {
         let whole = self
             .all
@@ -6580,9 +6726,12 @@ impl Hud {
         let fit = ((size[0] - 16.0) / span[0])
             .min((size[1] - 16.0) / span[1])
             .min(main_screen::PLANETS_MAP_ZOOM);
-        // Stars shrink with the map, as the original's small dots.
-        let star_scale =
-            main_screen::PLANETS_MAP_STAR * (fit / main_screen::PLANETS_MAP_ZOOM).clamp(0.35, 1.0);
+        // The whole map display is scaled by 0.65 (`0x4cc5e9` sets its
+        // three scales), its star pictures with it: the main map's
+        // opening size times 0.65, whatever the fit. (Shrunk with the
+        // fit as well, they came out half the size of the original's
+        // and dim; cthis's QA report v16.)
+        let star_scale = MAP_STAR_AT_OPENING * main_screen::PLANETS_MAP_STAR;
         let centre = [at[0] + size[0] / 2.0, at[1] + size[1] / 2.0];
         let inside = |spot: [f32; 2], half: [f32; 2]| {
             spot[0] - half[0] >= at[0]
@@ -6614,7 +6763,7 @@ impl Hud {
                     to_box(*from),
                     to_box(*to),
                     c,
-                    (width * PLANETS_MAP_SCALE).max(1.0) * k,
+                    (width * PLANETS_MAP_SCALE).max(1.5) * k,
                 );
             }
         }
