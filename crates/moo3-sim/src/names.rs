@@ -18,6 +18,19 @@
 //! The original loops until a name passes; the port gives up after
 //! [`MAX_TRIES`] tries and keeps the last one, so it can never hang.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x63d050: Switch case inside the leader name generator (letter pair counts); classifier misfiled
+//   it under tColonyRequest.
+// - 0x63d31f: Name generator case (letter pair counts).
+// - 0x63d474: Name generator case.
+// - 0x63d56f: Name generator case.
+// - 0x63d6c4: Name generator case.
+// - 0x63d7bf: Name generator case: weighted draw of the next letter.
+// - 0x63da3a: Name generator case.
+// - 0x63e82a: Name generator case.
+// - 0x63e94f: Name generator case: weighted pick, -999 for none.
+
 use std::collections::BTreeMap;
 
 use moo3_core::{GameRng, StableHash, StateHasher};

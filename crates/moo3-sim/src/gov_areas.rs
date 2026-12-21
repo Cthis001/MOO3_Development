@@ -14,6 +14,12 @@
 //! away, or the owner's; a planet's lookups read its own list, then its
 //! system's, then its empire's.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x678210: Empire slot 47: every planet's slot 48 (government areas, tax unrest), step 4 of
+//   aging.
+// - 0x699bb0: Planet slot 48: adds the tax unrest, then the areas' slot 5.
+
 use moo3_core::Fixed;
 use moo3_data::rules::dea::DeaTables;
 

@@ -211,7 +211,7 @@ and the autosaves and implemented in their own thread. Rerun `tools/re/coverage.
 | 8.6 | QA | SitReps, Victory screen, Master's Notes, what each empire can see | 38 (19) | Not started |
 | 8.7 | QA | Ship designs and task forces | 57 (9) | Not started |
 | 8.8 | QA | Leaders, Antarans and random events | 56 (20) | Not started |
-| 8.9 | Direct | Economy: `tEmpire`, `tSector`, `tPlanet`, DEA methods, colony requests | 310 (110) | Not started |
+| 8.9 | Direct | Economy: `tEmpire`, `tSector`, `tPlanet`, DEA methods, colony requests | 310 (110) | **Verdicts done** (2026-12-21, plan `plans/function-due-outs-direct.md`): all 110 listed checked, kept in `parity/function-verdicts.tsv`: 77 Covered (cited in the port; nine "colony request" cases were the leader name generator), 19 N/A (screens, save copying, unused spy effects, robots), 14 Gaps still open: reserve ship and pool unit orders 56, 76, 84; spy office orders 11 and 12; ship queues not cleared of deleted or obsolete designs (planet slots 68, 69); labourers in the empire tallies (slots 19, 20); the research share (slot 331); four empire values whose use is not traced (slots 98, 221, 330, 333). The 200 functions under 150 bytes are not checked |
 | 8.10 | Direct | Computer players: AI ministries, planet governor, AI commands | 177 (67) | Not started |
 | 8.11 | Direct | Research and espionage rolls (`TechTables`/`SpeciesPrefs` never read; spy slot 48, `0x68acd0`) | 65 (29) | Not started |
 | 8.12 | Direct | Turn order, orders, new game setup and rule tables | 52 (23) | Not started |

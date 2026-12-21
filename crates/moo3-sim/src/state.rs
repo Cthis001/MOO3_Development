@@ -5,6 +5,10 @@
 //! (`docs/reverse-engineering/turn-and-multiplayer.md`) and ends with a
 //! [`StateHash`] that every machine in a multiplayer game compares.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x6777c0: Empire slot 78: the empire's update after the orders.
+
 use moo3_core::{stable_hash, EmpireId, Fixed, GameRng, StableHash, StateHasher};
 
 use crate::ai;

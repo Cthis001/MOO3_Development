@@ -6,6 +6,11 @@
 //! another region, that pulls them. See
 //! `docs/reverse-engineering/migration.md`.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x6b7100: Migration over every system of an empire.
+// - 0x6b7270: Who leaves a planet and how many.
+
 use moo3_core::{EmpireId, Fixed, GameRng, StarId};
 use moo3_data::rules::MigrationTables;
 

@@ -33,6 +33,10 @@
 //! launch count of a fighter base (` NumLnch`; the battle launches one
 //! fighter a bay), and the planet's flags (`+0xd8`, `+0xd9`, `+0xc0`).
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x6644a0: Building slot 0: a modifier value by tag, with a default.
+
 use moo3_core::Fixed;
 use moo3_data::ships::{self, Item};
 

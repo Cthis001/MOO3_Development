@@ -4,6 +4,17 @@
 //! `docs/reverse-engineering/ai.md`, "Border policy" and "Defending
 //! colonies".
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x6791a0: Slot 111 clears the ready-ship tallies that slot 112 refills: the port counts afresh.
+// - 0x679470: Slot 112 ready ship count for expeditions.
+// - 0x6a8ef0: Planet slot 56: its PlanShld (same value).
+// - 0x6a91d0: Planet slot 59: MisBase, FireBase, FightBas over its buildings (New Orions' target
+//   value).
+// - 0x6c2aa0: Sector slot 78: counts ground units in the empire's forces for the reserve shares.
+// - 0x6c3100: Sector slot 65: count of colony and outpost ships ready in its task forces (the AI's
+//   settling count).
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use moo3_core::rng::GameRng;

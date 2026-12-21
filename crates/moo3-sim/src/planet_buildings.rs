@@ -3,6 +3,12 @@
 //! that technology's own `Tag_Values`. See
 //! `docs/reverse-engineering/economy-turn.md`, "Buildings (pass 91)".
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x6641d0: tBuildingBase constructor: a building from its technology.
+// - 0x6642a0: Building slot 1: its modifier tags of one key into a list.
+// - 0x6643b0: Building slot 2: all its modifier tags into a list.
+
 use moo3_core::{Fixed, StateHasher};
 
 use moo3_data::rules::PlacementWeights;

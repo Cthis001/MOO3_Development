@@ -3,6 +3,11 @@
 //! `docs/reverse-engineering/economy-turn.md`, "Scrapping what cannot be
 //! paid for".
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x66a030: Area slot 24: remove one building and return its scrap value (Cost x ScrapVal).
+// - 0x6aa060: Unpaid upkeep, category 3: areas by kind, u from BaseCost.
+
 use moo3_core::{Fixed, GameRng};
 
 use crate::economy::AreaKind;

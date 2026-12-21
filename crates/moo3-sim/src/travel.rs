@@ -3,6 +3,11 @@
 //!
 //! See `docs/reverse-engineering/ships-and-task-forces.md`.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x67c6c0: Empire slot 204: the first star of a lane route the empire knows.
+// - 0x67c770: Empire slot 203: a lane route for the empire.
+
 use moo3_core::{Fixed, StableHash, StarId, StateHasher};
 use moo3_data::rules::star_lane::WarpSpeedMultipliers;
 

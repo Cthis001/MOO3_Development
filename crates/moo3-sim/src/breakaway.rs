@@ -10,6 +10,11 @@
 //! it founds an empire of its own, a computer empire that starts with
 //! what its old empire knew.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x675c00: Empire slot 341: makes a planet the capital and moves the seat of government.
+// - 0x6761d0: Empire slot 90: takes a planet (breakaway, Guardian).
+
 use moo3_core::{EmpireId, StarId};
 
 use crate::empire::{Controller, Empire, MAX_EMPIRES, NEW_ORIONS};

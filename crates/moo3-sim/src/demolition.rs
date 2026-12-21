@@ -12,6 +12,12 @@
 //! areas are found. See `docs/reverse-engineering/economy-turn.md`,
 //! "Pulling areas down".
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x66a260: Area slot 21: remove marked buildings not yet built, sum their Cost.
+// - 0x66b530: Government area slot 21: remove the marked buildings, sum their Cost.
+// - 0x66b630: Government area slot 23: removes destroyed buildings.
+
 use moo3_core::{EmpireId, Fixed};
 
 use crate::economy::AreaKind;

@@ -1,6 +1,10 @@
 //! `racemodifiers.txt`, table `Racemod`: the playable races and the
 //! modifiers each one gets.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x6cb5c0: Adds the race picks' modifiers to the empire's copy of its race row.
+
 use super::{Ctx, RuleSet};
 use crate::error::Result;
 use crate::modifier::Modifier;

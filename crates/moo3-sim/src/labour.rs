@@ -6,6 +6,11 @@
 //! robots come only from items the shipped data never makes. See
 //! `docs/reverse-engineering/forced-labour.md`.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x6699d0: Area slot 1: each labourer's survival check.
+// - 0x669d80: Area slot 10: frees every labourer when the area has no owner.
+
 use moo3_core::{Fixed, GameRng, StateHasher};
 use moo3_data::rules::LabourRules;
 
