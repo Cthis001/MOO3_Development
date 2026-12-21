@@ -1,6 +1,6 @@
 # MOO3 rewrite: project plan and work breakdown
 
-Last updated: 2026-12-18. Update the status columns in the same PR that
+Last updated: 2026-12-21. Update the status columns in the same PR that
 finishes a deliverable.
 
 ## 1. Goal
@@ -216,6 +216,64 @@ and the autosaves and implemented in their own thread. Rerun `tools/re/coverage.
 | 8.11 | Direct | Research and espionage rolls (`TechTables`/`SpeciesPrefs` never read; spy slot 48, `0x68acd0`) | 65 (29) | **Verdicts done** (2026-12-21): all 29 listed checked (`parity/function-verdicts.tsv`): 19 Covered and cited, 10 N/A, no Gaps. `SpeciesPrefs` (`0x556500`) is read into the tech handler at `+0x128` but nothing ever reads those fields, so each species' favourite school does nothing in the original either. Spy slot 48 (`0x68acd0`) is a copy of slot 37 rolling die row 4 instead of 8, and nothing calls it (no call through the office's `+0xc0`). The rest N/A are screen-only (spy point costs, research turns-left) or event effects no shipped table uses (EvResFld). No rule changed. |
 | 8.12 | Direct | Turn order, orders, new game setup and rule tables | 52 (23) | **Verdicts done** (2026-12-21): all 23 listed checked (`parity/function-verdicts.tsv`): 14 Covered and cited, 7 N/A (screen frames, keys, window layout, destructors), 2 Gaps: the order type table (`0x61d270`: a re-issued order should replace the old one, queue orders sorted; the same gap as 8.10's order equality and sorting) and the autosave every N turns (`0x4b1390`, `AutoSaveHistory`; the port's client has none). The network event classes, the encrypted order buffers and the big-endian copies are covered by the port's own protocol, which is not wire compatible on purpose (`turn-and-multiplayer.md`). No rule changed. |
 
+### 9. RE audit due-outs (2026-12-21)
+
+From the bottom-up audit of the reverse engineering against main `27c7266`
+([`re-audit-2026-12-21.md`](parity/re-audit-2026-12-21.md); things only cthis can settle are in
+[`re-audit-unresolvable.md`](parity/re-audit-unresolvable.md), items U-01 to U-30). Each row is one
+thread: one goal, its findings listed in the audit's section named. Sizes: **S** one short PR,
+**M** one PR of a day's work, **L** a thread that may need two or three PRs. Overlaps are marked, not
+duplicated: the staged invasion and end-turn freeze, the Shipyards design and fleet tabs, and the
+visual QA rows 8.1 to 8.8 are other threads'; the 29 function Gaps stay in 8.9, 8.10 and 8.12. Each
+row keeps the original's behaviour (its bugs go to `original-bugs.md`), traces in Ghidra where the
+write-up is not enough, and cites exe addresses in the port so `tools/re/coverage.py` counts them.
+
+| ID | Track | Goal and scope | Findings (size) | Status |
+|---|---|---|---|---|
+| 9.1 | Docs | Notes out of date: plan rows 6.7, 3.6, 3.8, 4.7 and 8.9's spy orders; the `0x659fd0` verdict; the write-ups and code comments listed in the audit, section 6 | about 20 (S) | Not started |
+| 9.2 | Direct | Blockades: trace who writes system `+0x8c`; a blockaded system stops sharing food and minerals, spaceport trade and migration | 3 effects (M) | Not started |
+| 9.3 | Direct | Planet governor and colony build choices beyond 8.10's three Gaps: unscored goals (lush and rich regions, research, zones, `MilUni`, a person's requests), smaller gaps, the spending split's ministry requests, each colony's own hull limit and the shipyard module order (slot 206), ship ordering counts | 5 (M). 8.10's governor Gaps can ride along | Not started |
+| 9.4 | Direct | Computer settling, scouting and defence: scouts from free ships (`0x659fd0`), the settling list and routes, a colony task force's target a turn late, the defence gather's scan range and sort, bases in the planet value, the capital check's fleets and queued areas, force cuts' sector list | 7 (L) | Not started |
+| 9.5 | Direct | Computer money and policy: the spy money's one-more-spy test, tribute in the finance net, a multiplayer person's pinned bands, the bankruptcy flag (`0x636880`), whether the AI changes government or oppresses (trace) | 5 (S) | Not started |
+| 9.6 | Direct | Peoples and migration: one people per empire and race (CUSTOMIZE picks kept), migration's uninhabitable mark, species 5 hosts and loose regions, colony landings against migrants, population limits from areas, buildings and unrest state (3.5's "Still open") | 5 (M) | Not started |
+| 9.7 | Direct | Economy details: pulling down buildings (orders 25 to 27; the Planets screen's REMOVE needs it) and demolition refund and timing, upkeep simplifications, sharing's second list, `GCResrv`, modifier scopes (`0x667cb0`), zoning details, terraforming by the most numerous race, scrapping's leader, buildings that make ground units; the galaxy generation small traces | 13 (L) | Not started |
+| 9.8 | Direct | Unrest and revolts: a revolt destroys buildings (`0x6be950`, `RevoltDestroyBuildings`), the viceroy honours a queued tax order, the nine unexplained unrest differences (with 7.4) | 3 (M) | Not started |
+| 9.9 | Direct | Diplomacy and Senate rules: `MoralOutrage` on ending an enforced peace, research points from trade agreements and the senate's trade reaching research (likely a real loss today), last turn's war score, war counters (slots 308, 309), `PendingMessages`, Senate ties by power rank, a passed bill's `Start Sitrep`. 8.4 and 8.5 stay the QA | 7 (M) | Not started |
+| 9.10 | Direct | Reports the sim never posts: construction complete (2), task and ground force formed and disbanded (4), colony and outpost task forces christened and disbanded (3), tech project reports (6), spy reports (about 12), `LeaderDied`. Overlaps 8.6 (its QA checks the wording) | about 28 (M) | Not started |
+| 9.11 | Direct | Espionage rules: spy risk's relation and ranking terms (`0x689810`), spy effects on the ground unit pool (`0x67bba0` to `0x67be80`) | 2 (S) | Not started |
+| 9.12 | Direct | Space combat fire (8.1's Direct side): 1.5 s firing ticks with jitter, line of fire, homing missiles at the shooting goal's target, fighter launch count and return, the hit record's undecoded values, the detection AI's own timer | 6 (L) | Not started |
+| 9.13 | Direct | Space combat movement and missions: formation rings, shapes and easing, other task forces as obstacles and planet radius, the port's own rules for led battles, missions, finding battles' two checks, planets in battle, bombardment power and repeats, two people in one battle | 8 (L) | Not started |
+| 9.14 | Assets | Starbases and doom stars in battle: a QSM reader and drawing (26 models, 146 textures), their orbital task icons (18) | 190 files (L) | Not started |
+| 9.15 | Assets | Battle effects and sounds: shield hit flashes (90), explosions A, D, F and the ring (70), warp out (20), debris (9, `0x5abac0`), Guardian and New Orion models (2, drawn as human today), suns (22), the unplayed ship sounds, missile sounds, placed sounds | about 215 files, 4 sound items (L) | Not started |
+| 9.16 | Screen | Ground combat and bombardment presentation: unit pictures (150), bombardment animation (40) and sounds (9), the Phase 1 panels (trace first), the order of battle tree folding, the assembly screen's name box, quality badge and unit picture. 8.2 stays the QA | about 210 files, 8 layouts (L) | Not started |
+| 9.17 | Direct | Ground combat rules: dice reseeded from the planet's seed entry (`0x596a40`), battlefield rating, regions' own owners, the landing event (`0x49b7e0`). **Overlap:** the landing order before the space battle is the staged invasion thread's; start after it | 4 (M) | Not started |
+| 9.18 | Screen | Diplomacy exchange screen: `FO_Diplomacy_NewMsg_panel` and its seven templates (offer tree, race picture, EMPHASIS, SEND OFFER), `FO_DiplomaticInfo` and the relations meter, the ambassador's text from the nine `Diplo*` sheets, the message state icons. Covers 7.14's open F item; 8.4 stays the QA | 9 layouts, 9 sheets, 22 pictures (L) | Not started |
+| 9.19 | Assets | Ambassadors: the talking clips (142 Bink, U-28), political sounds (146), portraits (157), stills (17) and small leader pictures (35) on the 9.18 screen; the diplomacy animations option. After 9.18 | about 500 files (L) | Not started |
+| 9.20 | Screen | End game screen (`Screen_EndGame`, `EndGame_History`, `EndGame_OtherEmp`, `endgame_*` pictures) and the race pictures (`RaceS*`, second portraits), the computer empires' names, Race Picks from GAME MENU | 3 layouts, 54 files (M) | Not started |
+| 9.21 | Screen | Rollover help text: `HelpText.dat`'s tooltip on every control that has help, with the help text delay option | 1 layout (M) | Not started |
+| 9.22 | Screen | Hot keys panel (`MainUI_Hotkeys`, 243 nodes) and the keys it lists; check first which the port already has | 1 layout (M) | Not started |
+| 9.23 | Screen | Task force creation screen (`TaskForceScreen.dat`, 23 layouts, `0x4e01c0`) and DEPLOY TASK FORCE's dialog (trace), ship class task icons (64), formation pictures (19). **Overlap:** the Shipyards design and fleet tabs thread; start after it | 23 layouts, 90 files (L) | Not started |
+| 9.24 | Screen | Planet screen panels: ENVIRONMENT, DEMOGRAPHIC (population changes, unrest), CLASSIFICATIONS, RENAME, `Planet_SpaceForces_Panel`, the ring and the system's planets along the top, region terrain and DEA icons (38), small planet surfaces (145). Covers 7.14's open E items | 31 layouts, about 200 files (L) | Not started |
+| 9.25 | Screen | Planets screen leftovers from 7.10 (handoff of PR 465): planets row, `DEACnTmp` icons, terrain and fertility pictures, area outputs, REMOVE for buildings (needs 9.7), UNSCRAP, right-click picking, picked entry details, security buildings, LOCATION's faint dots and names | 11 (M) | Not started |
+| 9.26 | Screen | Star system screen: the `SystemOperational_*` battle-time panels (forces, bombard, invade, colonize, change combat location), the build queue panel, rename, shipyard capacity per planet, the spinning target ring (45 frames), sent and policy markers | 10 layouts, 59 files (M) | Not started |
+| 9.27 | Screen | Galaxy map leftovers: domination ring, contested system marker, fleet floatie, zoom band, task force icon frames, the side panel struts; compare the right-click menus with the original | 6 items, 15 files (M) | Not started |
+| 9.28 | Assets | Mouse cursors: the 18 `.cur` and `.ani` files for fleet and battle orders and edge scrolling, with the cursor type option | 18 files (S) | Not started |
+| 9.29 | Screen | Space combat frame: `SpaceCombatScreen` with its task force and planet info panels, timer, results and health bars, the follow button, bombard and invade from the battle; the scheduler's `ico_BS*` icons and the results' planet picture. Scheduler COMMIT and CEDEALL stay 8.1's | 13 layouts, 16 files (M) | Not started |
+| 9.30 | Screen | Interface details: the 24 unplayed interface sounds (scroll arrows, sliders, drop-downs, accordions, department panels), SitRep name links and new, continuing and ending markers, sitrep icons, `SitrepFilters`, encyclopedia search and section icons, lobby icons, Master's Notes on the screens that never ask | about 60 files (M) | Not started |
+| 9.31 | Screen | Personnel and intelligence: `Leader_Record`, `Leaders_Esp_Train`, `Leaders_Esp_Empire`, spy portraits (33), leader skill icons (22, check use first) | 4 layouts, 55 files (M) | Not started |
+| 9.32 | Screen | Technology, Empire and Victory leftovers: project status lines and scrolling, next turn's estimate, VIEW BY, school description, `Technology_screen2`; development plan LOAD and SAVE; `Victory_screen2` and `3`, the expedition templates, the newest history point; the science report sheets (`SciRep*`, 6) | 10 layouts, 6 sheets (M) | Not started |
+| 9.33 | Direct | Network screens and host migration: the `WaitPlyr` waiting screen, `NetworkDisconnected_Error`, host migration limits (4), the AI takes a dropped empire in the same turn, `.gam` games hosted and resumed. **Overlap:** 4.12's five LAN bugs; do them first or together | 8 (L) | Not started |
+| 9.34 | Direct | Save import leftovers: the header's turn minutes, turn limit, combats per turn and `0x97a034`; the Guardian; war losses and modifier logs; the punishment mark; choosing the slot of a LAN `.gam`; `.shp` unnamed fields. The autosave is 8.12's Gap | 6 (M) | Not started |
+| 9.35 | Direct | Events, Antarans and leaders (8.8's Direct side): the countdown by the path finder, Guardian planet troops, the artifact screen flag, the power ranking's missing terms, `MaxOrionReserves`, expeditions against the saves, the ruler's ability table, `gTaxColl*.98` | 8 (M) | Not started |
+| 9.36 | Direct | Ships and task forces (8.7's Direct side): the treaty stop test in travel, colony task forces without pods, two colony ships in one, reserve approximations, the AI's redesign (slot `0x110`, unused designs dropped), the turning ship model on every `VOXLDISP` hook. **Overlap:** the Shipyards thread for the model hooks | 6 (M) | Not started |
+| 9.37 | Direct | Fog of war in the sim: the AI and orders see only what their empire knows; the view gaps in fog-of-war.md (moons, regions, espionage, stealth, outposts, lane flags, wormholes) | about 10 (L) | Not started |
+| 9.38 | Verify | The 14 other spreadsheets no code reads (`IntelligenceParameters`, `IntelligenceSpending`, `Disinformation`, `MoleNames`, `LeaderBonus`, `CollateralDamage`, `Roadblocks`, `Effects`, `PlanetLabels`, `shipVisualInfo`, `Moo3Sounds`, `StmtInput`, `CheatCodes`, `PlanetImages`): read, hard-coded on purpose, or a gap | 14 (S) | Not started |
+| 9.39 | Verify | Verdicts for the 375 rule functions under 150 bytes in the Direct areas (economy 200, AI 110, research 12, espionage 24, turn, setup, tables and other 29): Covered, Gap or N/A in `function-verdicts.tsv`; Gaps to a row | 375 (L) | Not started |
+| 9.40 | Verify | The same for the 538 under 150 bytes in the QA areas (space combat 98, ground 40, galaxy 110, diplomacy 161, Senate 25, reports 20, ships 48, events 15, leaders 21), by reading, before each 8.x QA | 538 (L) | Not started |
+| 9.41 | Verify | The 50 same-data functions (space combat 24, rule tables 8, the rest scattered): check and cite, or Gap | 50 (S) | Not started |
+| 9.42 | Verify | Triage of the 2,288 unclassified functions (392 KB): class them by caller and data in `coverage.py`; list any rule code found (U-17) | 2,288 (L) | Not started |
+| 9.43 | Direct | GAME OPTIONS settings saved but doing nothing: UI animation speed, space combat detail, damage text, control shelf up, graphic detail beyond nebulae (help text delay, cursor and diplomacy animations are in 9.21, 9.28, 9.19) | 5 (S) | Not started |
+
 ## 5. Next up
 
 In this order (cthis may reorder):
@@ -233,6 +291,18 @@ In this order (cthis may reorder):
    probes assert their counts as floors so a drop fails; fix or relax
    `every_section_reads_exactly` for new turn-1 saves; then the computer
    opponents' wars and spies against the long game.
+6. **Section 9, the RE audit due-outs** (2026-12-21,
+   `parity/re-audit-2026-12-21.md`). One thread per row, in this order:
+   9.1 (stale notes, so threads do not redo done work); the likely real
+   losses 9.9 (trade research points), 9.5 and 9.8; then 9.10, 9.2, 9.11
+   and 9.3, 9.4; the screens that block play with 7.14 and 7.8: 9.24, 9.25
+   (after 9.7's building removal), 9.26, 9.18 then 9.19, 9.21, 9.20, 9.22;
+   9.23 and 9.36 after the Shipyards thread, 9.17 after the staged invasion
+   thread, 9.12, 9.13 and 9.29 with 8.1's QA; 9.33 with 4.12; the rest
+   (9.6, 9.7, 9.14 to 9.16, 9.27, 9.28, 9.30 to 9.32, 9.34, 9.35, 9.37,
+   9.43) as threads free up; the Verify rows 9.38 to 9.42 can run beside
+   any of them. cthis's answers to `parity/re-audit-unresolvable.md`
+   (U-01 to U-30) may add or close rows.
 
 ## 6. Risks
 
