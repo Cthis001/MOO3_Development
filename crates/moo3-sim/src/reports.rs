@@ -212,6 +212,9 @@ pub mod kind {
     /// A research field's level done (`0x55cf00`): value 1 the field,
     /// value 2 the level.
     pub const TECH_LEVEL: &str = "TechTheoreticalComplete";
+    /// A technology's project at 90% of its cost or more and not done
+    /// (`0x55e740`), each turn it stays there.
+    pub const TECH_PROTOTYPE: &str = "TechPrototype";
     /// Fewer than 11 turns of money left (`0x654780`): value 1 the turns.
     pub const EMPIRE_BANKRUPT: &str = "EmpireBankrupt";
     /// The military scraps forces its maintenance budget cannot pay for

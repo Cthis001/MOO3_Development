@@ -34,7 +34,18 @@ The report is filed (`0x5879a0`) as a `0x80`-byte entry on the list at
 `+0x44`/`+0x48`: the name, two numbers, four strings and a flag (`+0x78`).
 The report is also kept on a second list whether or not it has a row.
 The text is one of the row's three, picked with C `rand()` (`0x7bc1f0`)
-by the statement generator.
+by the statement generator: `tSitrepReporter` slot 8 (`0x5cc4c0`) picks
+the `%REPORT` column as `rand() % (columns - 4) + 4` (the row's seven
+columns less `Type`, `Priority`, `Class` and `Icon`, so one of
+`TextTag`..`TextTag3`) and keeps the pick in the report's `+0x78`, so a
+report reads the same each time it is drawn. Slots 3 and 10
+(`0x5cc000`, `0x5cc1f0`) put the report's values in for `%EVENT%`,
+`%RACE1%`, `%RACE2%`, `%SUBJECT%` and `%VALUE1%` to `%VALUE3%`.
+Which of the three a report shows is therefore random in the original
+and cannot be matched: the visual QA (plan 8.6) saw `StlTch01`
+("Our counter espionage agents inform us...") where the port showed
+`StlTch03`, and `DIPLO006` where it could show `DIPLO004` or `DIPLO005`,
+all three texts of one row.
 
 The four strings of the args block are at `+0x10`, `+0x28`, `+0x40` and
 `+0x58`. A planet's link (`0x587170`: `<H>` with its `planetID` and
@@ -155,7 +166,10 @@ planet's specials) are dropped. They are not part of the state hash.
 
 * **Research** (`0x55cf00`): a field that completes a level tells its
   empire `TechTheoreticalComplete`, with the field and the level it
-  completed (before the count goes up).
+  completed (before the count goes up). A funded project at 90% of its
+  cost or more and not done (`0x55e740`) tells it `TechPrototype`
+  (SITRF007, "Good news! ... ready to enter the prototype phase"), with
+  the technology, every turn it stays there (plan 8.6).
 * **Money** (`0x654780`, step 8 of an empire's AI turn): with fewer than
   11 turns until the treasury runs dry (empire slot 281) the empire hears
   `EmpireBankrupt`, with the turns.
@@ -202,6 +216,32 @@ the screen is drawn. Green, yellow and red show as such; events show
 yellow. What the sim does not report yet is still found by comparing
 the state before and after the turn (refused orders, planets won and
 lost some other way, task forces arrived, research levels, debt).
+
+## The port's texts against the original's (plan 8.6)
+
+Every report the sim raises is written from its `ReportType` row's own
+`wStrings` texts (`crates/moo3-data/examples/sitrep_ls.rs` prints all 291
+rows with their three texts). The client picks one of the three by the
+turn and the report's place, not by `rand()`. The client's own lines,
+from comparing the state before and after a turn, have no row in the
+original, which tells none of them:
+
+| Port line | Original |
+|---|---|
+| "An order was refused: ..." | none (the original refuses orders as they are given) |
+| "X is now ours", "X has been lost" | none; a colony landing is `NewColony`, a planet lost for want of people `LostPlanetPopDown`, a revolt `RevoltPlanetLeft` (all raised by the sim already) |
+| "<task force> arrived at X" | none |
+| "The treasury is in debt: N AU" | none; `EmpireBankrupt` warns with fewer than 11 turns of money left |
+| "Field reached level N" | `TechTheoreticalComplete` (SITRF008); the line is dropped as it told the same thing twice |
+
+Not raised yet, with their rows: `EntourageLeader` (`0x673340`; ENTLD001
+to 003, "Having heard tales of your Empire's success..."; needs the
+leader's generated name, plan 8.8), `TechStartProject` (`0x6574c0`,
+SITRF019), `TechProjectComplete`, `TechOverrun` and
+`TechPositiveOverrun` (`0x55e740`, `0x55ec90`). The original also writes
+technology, leader and planet names as links (`<H>` with `0x587410`,
+`0x587500`, `0x587170`), shown underlined and clickable; the port's text
+has no underline or link yet.
 
 ## Still to report
 

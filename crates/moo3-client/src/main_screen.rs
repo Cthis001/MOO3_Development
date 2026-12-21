@@ -3131,6 +3131,18 @@ pub fn diplomacy_content(
 
 /// The foreign office's ORION SENATE tab and its parts.
 pub const SENATE_TAB: &str = "FO_Orion_Senate_panel";
+/// The foreign office's ORION SENATE tab button (the layout's `OriSBtnR`,
+/// which `0x43bb50` finds by its tag `OriSnBtn`).
+pub const SENATE_BUTTON: &str = "OriSBtnR";
+
+/// Whether the foreign office's ORION SENATE tab opens for `me`
+/// (`0x43bb50`): an empire with no seat at all (`0x5c0c40` gives -1) sees
+/// the tab greyed (its slot `+0x8c`, words in colour 7) and
+/// it does nothing; an observer's seat (0) or better opens it. The
+/// senate itself sits from the first turn (`0x5c1000` from `0x4c62d0`).
+pub fn senate_tab_open(state: &GameState, me: EmpireId) -> bool {
+    state.senate.sits(me)
+}
 pub const SENATE_LAWS: &str = "LawsLstR";
 pub const SENATE_BILLS: &str = "BllsLstR";
 pub const SENATE_BILL: &str = "BillDtlR";
@@ -5539,6 +5551,9 @@ pub fn stance_label(r: &moo3_sim::diplomacy::Relation) -> &'static str {
 /// Unused cells and their lines are left out.
 fn foreign_office(state: &GameState, me: EmpireId, view: &mut View) {
     const CELLS: usize = 16;
+    if !senate_tab_open(state, me) {
+        view.buttons.insert(SENATE_BUTTON.into(), 3);
+    }
     if let Some(e) = state.empires.get(me.0 as usize) {
         view.texts.insert("EmpNameR".into(), e.name.clone());
     }
@@ -8197,6 +8212,19 @@ mod tests {
         assert!(c.tables[0].rows[2][0].starts_with("> "));
         // No election, no ballot.
         assert!(election_content(&state, Some(me), &[]).is_none());
+        // The ORION SENATE tab is greyed for an empire with no seat
+        // (`0x43bb50`), and opens for an observer or a member.
+        let greyed = |state: &GameState| {
+            let mut view = View::default();
+            foreign_office(state, me, &mut view);
+            view.buttons.get(SENATE_BUTTON) == Some(&3)
+        };
+        assert!(!greyed(&state));
+        state.senate.seats[1] = seat::OBSERVER;
+        assert!(senate_tab_open(&state, me) && !greyed(&state));
+        state.senate.seats[1] = seat::OUT;
+        assert!(!senate_tab_open(&state, me) && greyed(&state));
+        state.senate.seats[1] = seat::MEMBER;
         state.senate.election = true;
         state.senate.leaders = [Some(them), Some(me)];
         let ballot = ballot_order(&state, 1).unwrap();
