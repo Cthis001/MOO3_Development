@@ -3,7 +3,7 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in one place,
 [`docs/project-plan.md`](docs/project-plan.md) (rows 8.1 and 8.2). The
-previous handoffs: Senate tab and SitRep wording (8.5, 8.6), `git show 6678bcc:handoff.md`; QA report v16 screen fixes (7.14), `git show a7455b6:handoff.md`.
+previous handoffs: star panel (8.3), `git show 3cb03f9:handoff.md`; Senate tab and SitRep wording (8.5, 8.6), `git show 6678bcc:handoff.md`; QA report v16 screen fixes (7.14), `git show a7455b6:handoff.md`.
 
 ## What this thread did
 
