@@ -587,20 +587,41 @@ fn toward(heading: i64, by: Fixed) -> [Fixed; 2] {
 }
 
 fn length(v: [Fixed; 2]) -> Fixed {
-    let square = |f: Fixed| i128::from(f.raw()) * i128::from(f.raw());
-    let n = square(v[0]) + square(v[1]);
+    let x = floor_sqrt(squared(v));
+    Fixed::from_raw(i64::try_from(x).unwrap_or(i64::MAX))
+}
+
+/// The square of `v`'s length, in raw units squared.
+fn squared(v: [Fixed; 2]) -> u128 {
+    let square = |f: Fixed| {
+        let r = f.raw().unsigned_abs();
+        u128::from(r) * u128::from(r)
+    };
+    square(v[0]) + square(v[1])
+}
+
+/// The square root of `n`, rounded down. The float's root is only a
+/// first guess: whole-number steps make it exact, so it is the same on
+/// every machine. (Battles ask this many thousand times a second; Newton's
+/// steps on 128-bit numbers made a turn with a 130-ship battle take
+/// 40 seconds, plan row 8.2.)
+fn floor_sqrt(n: u128) -> u128 {
     if n == 0 {
-        return Fixed::ZERO;
+        return 0;
     }
-    // Newton's steps from above end at the root, rounded down.
-    let mut x = 1i128 << ((128 - n.leading_zeros()) / 2 + 1);
-    loop {
-        let next = (x + n / x) / 2;
-        if next >= x {
-            return Fixed::from_raw(i64::try_from(x).unwrap_or(i64::MAX));
-        }
-        x = next;
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss
+    )]
+    let mut x = (n as f64).sqrt() as u128;
+    while !matches!(x.checked_mul(x), Some(sq) if sq <= n) {
+        x -= 1;
     }
+    while (x + 1).checked_mul(x + 1).is_some_and(|sq| sq <= n) {
+        x += 1;
+    }
+    x
 }
 
 /// The heading that leads along `v`.
@@ -694,7 +715,21 @@ impl Map {
     }
 
     pub fn in_range(&self, a: usize, b: usize) -> bool {
-        self.distance(a, b) <= Fixed::from_int(self.pieces[a].range)
+        // As `distance(a, b) <= range`, with no square root: the length
+        // rounded down is at most `limit` when its square is below
+        // `(limit + 1)` squared.
+        let (p, q) = (&self.pieces[a], &self.pieces[b]);
+        let range = Fixed::from_int(p.range);
+        if range < Fixed::ZERO {
+            return false;
+        }
+        let limit = if q.planet {
+            range + Fixed::from_int(PLANET_SIZE)
+        } else {
+            range
+        };
+        let next = u128::from(limit.raw().unsigned_abs()) + 1;
+        squared([p.at[0] - q.at[0], p.at[1] - q.at[1]]) < next * next
     }
 
     /// The planets' middles.
@@ -906,6 +941,69 @@ mod tests {
         // Nothing to fear: as near as it goes.
         assert_eq!(best_range(gun(5_000), |_| Fixed::ZERO), 1_700);
         assert_eq!(best_range(|_| Fixed::ZERO, gun(5_000)), STAY_AWAY);
+    }
+
+    /// The square root the port used before plan row 8.2 (Newton's steps
+    /// from above), for the faster one to be checked against.
+    fn newton(n: u128) -> u128 {
+        if n == 0 {
+            return 0;
+        }
+        let n = n as i128;
+        let mut x = 1i128 << ((128 - n.leading_zeros()) / 2 + 1);
+        loop {
+            let next = (x + n / x) / 2;
+            if next >= x {
+                return x as u128;
+            }
+            x = next;
+        }
+    }
+
+    #[test]
+    fn the_fast_square_root_is_the_old_one() {
+        let mut rng = moo3_core::GameRng::new(82);
+        let mut cases: Vec<u128> = (0..2_000).collect();
+        for k in 1..62u32 {
+            let r = 1u128 << k;
+            cases.extend([r * r - 1, r * r, r * r + 1, r - 1, r, r + 1]);
+        }
+        for _ in 0..20_000 {
+            let raw = |rng: &mut moo3_core::GameRng| {
+                u128::from(rng.range_i64(0, i64::MAX).unsigned_abs() >> rng.range_i64(0, 40))
+            };
+            let (a, b) = (raw(&mut rng), raw(&mut rng));
+            cases.push(a * a + b * b);
+            cases.push(a * a);
+        }
+        for n in cases {
+            assert_eq!(floor_sqrt(n), newton(n), "{n}");
+        }
+    }
+
+    #[test]
+    fn in_range_is_the_distance_within_the_range() {
+        let mut rng = moo3_core::GameRng::new(8);
+        for _ in 0..20_000 {
+            let mut at = || {
+                [
+                    rng.range_i64(-40_000, 40_000),
+                    rng.range_i64(-40_000, 40_000),
+                ]
+            };
+            let (a, b) = (at(), at());
+            let range = rng.range_i64(-10, 12_000);
+            for planet in [false, true] {
+                let other = if planet {
+                    Piece::planet(1, b, 0)
+                } else {
+                    Piece::new(1, b, Fixed::ONE, 0)
+                };
+                let map = Map::new(vec![Piece::new(0, a, Fixed::ONE, range), other]);
+                let old = map.distance(0, 1) <= Fixed::from_int(range);
+                assert_eq!(map.in_range(0, 1), old, "{a:?} {b:?} {range} {planet}");
+            }
+        }
     }
 
     #[test]

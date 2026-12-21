@@ -1383,7 +1383,7 @@ pub fn form_colony_task_force(
 pub const COLONY_TASK_FORCE: u8 = 6;
 
 #[allow(clippy::too_many_arguments)]
-fn push_task_force(
+pub(crate) fn push_task_force(
     fleets: &mut Fleets,
     owner: EmpireId,
     star: StarId,

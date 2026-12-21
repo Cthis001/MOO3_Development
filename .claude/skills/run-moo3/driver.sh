@@ -15,6 +15,14 @@ case "$cmd" in
     ;;
   build)
     cargo build --release --workspace
+    # Which commit the exes are (the Linux PC's QA runs them from here).
+    stamp="${CARGO_TARGET_DIR:-target}/release/BUILD_COMMIT.txt"
+    {
+      echo "commit $(git rev-parse HEAD)$(git diff --quiet HEAD -- || echo ' (with uncommitted changes)')"
+      echo "subject $(git log -1 --format=%s)"
+      echo "built $(date '+%Y-%m-%d %H:%M') (cargo build --release --workspace)"
+    } > "$stamp"
+    cat "$stamp"
     ;;
   check)
     # What CI runs, in its order. CI is often blocked by billing, so this

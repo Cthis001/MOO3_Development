@@ -53,8 +53,8 @@ pub struct Staged {
 /// policy), and with `invade` puts
 /// [`TROOPS`] ground units aboard the first task force so that a Land
 /// Troops order on the defender's planet starts a ground battle, and
-/// gives the last task force an escort big enough to win the space
-/// battle there ([`ESCORT_MARGIN`]).
+/// adds an escort big enough to win the space battle there
+/// ([`ESCORT_MARGIN`], [`escort`]).
 ///
 /// Task forces whose ships all have a warp drive are taken: first those
 /// with an armed ship, then those with no colony or outpost ship (and no
@@ -172,12 +172,14 @@ fn hull_at(state: &GameState, owner: EmpireId, star: StarId) -> i64 {
 }
 
 /// For an invasion: adds ships of the attacker's strongest warship design
-/// (the most weapons, then the most hull points, then the first) to its
-/// last staged task force at `star` until its ships there carry
-/// [`ESCORT_MARGIN`] times the hull points of the defender's ships there
-/// (at most [`MOST_ESCORTS`]). The troops' own task force is left as it
-/// is: a landing disbands it before the space battle. Returns how many
-/// ships were added; none when the defender has no ships there.
+/// (the most weapons, then the most hull points, then the first) at
+/// `star`, until its ships there carry [`ESCORT_MARGIN`] times the hull
+/// points of the defender's ships there (at most [`MOST_ESCORTS`]), in
+/// new task forces of the last staged one's mission and size: as many as
+/// still fight in a battle ([`crate::battle::MOST_TASK_FORCES`] less the
+/// staged ones). The troops' own task force is left as it is: a landing
+/// disbands it before the space battle. Returns how many ships were added;
+/// none when the defender has no ships there.
 fn escort(
     state: &mut GameState,
     attacker: EmpireId,
@@ -213,28 +215,56 @@ fn escort(
     let Some(&tf) = chosen.last() else {
         return 0;
     };
-    let mut ours = hull_at(state, attacker, star);
-    let mut added = 0;
-    while ours < enemy * ESCORT_MARGIN && added < MOST_ESCORTS {
+    let (mission, size) = {
+        let t = &state.fleets.task_forces[tf.0 as usize];
+        (t.mission, t.size)
+    };
+    let ours = hull_at(state, attacker, star);
+    let short = (enemy * ESCORT_MARGIN - ours).max(0);
+    let count = usize::try_from((short + hull - 1) / hull)
+        .unwrap_or(0)
+        .min(MOST_ESCORTS);
+    // In as many task forces as a side brings to a battle besides the
+    // staged ones (the troops' too, which a landing disbands), so that
+    // they go after several enemies at once: one task force of 130 ships
+    // chases one enemy at a time and the battle runs out of time (plan
+    // row 8.2: 14 of the defender's 30 ships lost, against 29 of 30 now).
+    let room = crate::battle::MOST_TASK_FORCES
+        .saturating_sub(chosen.len())
+        .max(1);
+    let per = count.div_ceil(room).max(1);
+    let mut group = Vec::new();
+    for added in 1..=count {
         let id = moo3_core::ShipId(state.fleets.ships.len() as u32);
         state.fleets.ships.push(Ship {
             id,
             owner: attacker,
             design,
             star,
-            task_force: Some(tf),
+            task_force: None,
             gone: false,
             regroup: 0,
             settle: None,
         });
-        state.fleets.task_forces[tf.0 as usize]
-            .rings
-            .escorts
-            .push(id);
-        ours += hull;
-        added += 1;
+        group.push(id);
+        if group.len() == per || added == count {
+            crate::fleet::push_task_force(
+                &mut state.fleets,
+                attacker,
+                star,
+                mission,
+                size,
+                0,
+                None,
+                crate::fleet::Rings {
+                    core: std::mem::take(&mut group),
+                    escorts: Vec::new(),
+                    pickets: Vec::new(),
+                },
+            );
+        }
     }
-    added
+    count
 }
 
 /// The home star of the living empire nearest the attacker's home (by
