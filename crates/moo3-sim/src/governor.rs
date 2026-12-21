@@ -5,11 +5,12 @@
 //! at the place its priority earns. See
 //! `docs/reverse-engineering/planet-governor.md`.
 //!
-//! Only the goals the eight areas serve are scored. Not ported: the goal
-//! map's starting values (a list by the empire's focus), lush and rich
-//! regions, research (it reads empire fields not mapped yet), zones (the
-//! empire's level, empire `+0x208`, is not mapped; 1 skips them), the
-//! system and imperial seats, ships and terraforming, a person's area
+//! The goals the eight areas serve are scored, and the system and
+//! imperial seats' own goals ([`system_seat`], [`imperial_seat`], pass
+//! 102). Not ported: the goal map's starting values (a list by the
+//! empire's focus), lush and rich regions, research (it reads empire
+//! fields not mapped yet), zones (the empire's level, empire `+0x208`, is
+//! not mapped; 1 skips them), ships and terraforming, a person's area
 //! requests, `MilUni`, and the factory efficiency terms. Buildings are
 //! priced by [`building_priority`] (pass 93).
 

@@ -414,12 +414,16 @@ Population growth and limits also read the list (`MaxPop`, `MnMaxPop`,
 homeworlds hold 141 people at turn 30 instead of 131.
 
 The AI's slider nudges and order 93 are ported (see
-[`ai.md`](ai.md)). Not yet: ground unit levels, the AI's funding
-choices, the per-field "highest level"
-counters, field dependencies (none in the shipped data), technologies given
-by events (`0x55d5a0`), and the Antaran win. Our random numbers come from
-our own streams, so the same seed does not give the original's tree or
-rolls.
+[`ai.md`](ai.md)). Since ported (rechecked in plan 9.1): the best known
+ground unit equipment levels (`InfoGdWp`, `InfoGdSh`, `InfoGdAM`,
+`InfoGdAL`; `research.rs`, pass 197); the AI's funding choices (the
+research requests' lottery and goal, `research_requests.rs`, `ai::research`);
+each field's "highest level" counter (`research::Field::highest`);
+technologies given by events (`EvResApp`, `events.rs`) and by Antaran
+artifacts (`0x55d5a0`, `antarans.rs`); and the Antaran win
+(`victory::kind::ANTARAN`). Field dependencies need nothing: the shipped
+data has none. Our random numbers come from our own streams, so the same
+seed does not give the original's tree or rolls.
 
 ## Open items
 

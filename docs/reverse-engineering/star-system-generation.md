@@ -217,8 +217,10 @@ moons (`0x4116c0`).
   the homeworld's orbit (it replaces the chosen system's best planet) and
   the fourth-region ecosystem tweak are in [`population.md`](population.md).
 * What the terrain values mean.
-* Asteroid belts (`AsteroidFieldProb`, `AsteroidSizeProbCum`) and nebulae
-  (`NebulaEffects`, `0x40eec0`).
+* Asteroid belts and nebulae: settled. The original never reads
+  `AsteroidFieldProb` or the `AsteroidSize` tables, so it makes no belts,
+  and a nebula's `NebulaEffects` are gathered and thrown away
+  (`moo3_sim::galaxy`); a nebula is only drawn on the map.
 * Whether to keep the mass bug. Keeping it makes galaxies look like the
   original's; fixing it gives heavier stars, so larger planets, shorter
   ages and shorter years. The rewrite keeps it by default behind a rules

@@ -13,7 +13,6 @@
 // - 0x624e90: Drops a planet from every empire's request list when it is taken.
 // - 0x625a70: A colony ship's target: the player's list first (empty for computers), else the draw
 //   the port makes.
-// - 0x659fd0: A new scout from a free ship where the way starts.
 // - 0x6d3b40: A free scout's star for the explore step.
 
 use std::collections::VecDeque;

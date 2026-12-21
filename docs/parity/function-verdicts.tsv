@@ -58,7 +58,7 @@ addr	row	verdict	port	note
 0x678ff0	8.9	N/A		Empire slot 67: sets a per-turn flag on every reserve and task force ship; the port keeps no such flag.
 0x6791a0	8.9	Covered	moo3-sim/src/military_ai.rs	Slot 111 clears the ready-ship tallies that slot 112 refills: the port counts afresh.
 0x679470	8.9	Covered	moo3-sim/src/military_ai.rs	Slot 112 ready ship count for expeditions.
-0x679650	8.9	Gap		Empire slot 158: order 12 to the spy office (per-empire risk); not in the sim. Screen-only in the original.
+0x679650	8.9	Covered	moo3-sim/src/spies.rs	Empire slot 158: order 0xc to the spy office (operation points and their cost); Command::SpyOperations. Was marked a Gap (per-empire risk) until 9.1.
 0x679880	8.9	Gap		Empire slot 98: average of a planet value (planet slot 178) over its planets. Use not traced.
 0x67b700	8.9	N/A		Slot 149 (tSendActiveShipsToDelayBox): no spy mission or event table uses it (spies.md).
 0x67baf0	8.9	N/A		Empire slot 152 (destroy reserve ships): no table uses it (spies.md).
@@ -71,7 +71,7 @@ addr	row	verdict	port	note
 0x67c770	8.9	Covered	moo3-sim/src/travel.rs	Empire slot 203: a lane route for the empire.
 0x67ca10	8.9	Gap		Empire slot 221: removes an entry from its three-byte list at +0x300. Use not traced.
 0x67d100	8.9	Covered	moo3-sim/src/ground.rs	Empire slot 252: finds a pool ground unit of a type and level for a force.
-0x67d500	8.9	Gap		Empire slot 163: order 11 to the spy office (its items); the sim has orders 9 and 10 only. Screen-only in the original.
+0x67d500	8.9	Covered	moo3-sim/src/spies.rs	Empire slot 163: order 0xb to the spy office (buy item i); Command::SpyItem. Was marked a Gap until 9.1.
 0x67d5a0	8.9	Covered	moo3-sim/src/command.rs	Empire slot 165: order 22 with setting 0 and a level (war footing).
 0x67d860	8.9	Covered	moo3-sim/src/command.rs	Empire slot 161: sends order 9 (a spy office's settings).
 0x67d940	8.9	Covered	moo3-sim/src/command.rs	Empire slot 162: order 10, the spy office's focus.
@@ -163,7 +163,7 @@ addr	row	verdict	port	note
 0x658040	8.10	Covered	moo3-sim/src/ai.rs	The school of an open field.
 0x6583e0	8.10	Covered	moo3-sim/src/ai.rs	Slider bands, made only for fields and schools ordered this turn, so a computer has none.
 0x659eb0	8.10	Covered	moo3-sim/src/ai.rs	Sector admirals: task forces by order 73 kind.
-0x659fd0	8.10	Covered	moo3-sim/src/settling.rs	A new scout from a free ship where the way starts.
+0x659fd0	8.10	Gap		A new scout from a free ship where the way starts (ai.md, Scouting, step 3): not ported; ai.rs scout only sends explorer task forces it already has. Was marked Covered until 9.1; the code is plan 9.4.
 0x65b7d0	8.10	Covered	moo3-sim/src/ai.rs	Sector admiral turn: splits the sector's task forces by order 73 kind (explore, settle).
 0x65bea0	8.10	N/A		Constructor of tAISecurity.
 0x65e330	8.10	N/A		Constructor of the AI administration object; the port keeps no ministry objects.

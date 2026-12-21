@@ -121,7 +121,9 @@ pub struct Spies {
 /// risk above none, for each empire in contact (the New Orions want no
 /// more than their turn over 47, at most 5), as many again (at least 5)
 /// when it wants any, less the places it has. (The original adds one more when
-/// empire `+0x350` or `+0x354` is set, which nothing in the port sets.)
+/// empire `+0x350` or `+0x354` is set: the research goal's tag, which the
+/// port keeps as [`crate::empire::Empire::research_goal`] (order 19). This
+/// count does not add that one yet: plan 9.5.)
 fn spies_wanted(s: &Spies) -> i64 {
     let mut want = (s.risk + 1) * 2;
     if s.new_orions {

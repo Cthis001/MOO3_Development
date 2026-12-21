@@ -548,8 +548,9 @@ every colony counts the empire's largest hull. Differences: every free ship coun
 ships are those in task forces; the troop room is the task forces' only;
 the relation test reads stance neutral or war; a colony's build points
 are its industry; troops go to the military queue with the ships (since
-pass 98, as in the original); the turn-1 colony ships and local
-defence are left out; the draws use the AI stream. Missions without a
+pass 98, as in the original); the draws use the AI stream. The turn-1
+colony ships (`ai.rs` `first_colony_ships`, pass 154) and local defence
+(`local_defence.rs`, pass 152) run first, as in the original. Missions without a
 hull range (colony ships, 8) take the last design of the mission, as the
 original's size −1 does.
 
@@ -1578,8 +1579,9 @@ the game's turn counter over 47, and at most 5 (`0x9218e0`, `0x9218e8`).
 That times the empires in contact (`0x5b3660`: relations whose `+0xc`
 is above 0), less the places in the spy list (office slot 15, `+0xf0`,
 empty places too), plus as many again, at least 5, when the product is
-above 0 (`0x9218e4`; one more when empire `+0x350` or `+0x354` is set, which
-nothing in the port sets), is what it wants, `n`. If `n` is above 0 it
+above 0 (`0x9218e4`; one more when empire `+0x350` or `+0x354` is set: the
+research goal's tag, order 19, which the port keeps as `Empire::research_goal`
+but `finance_ai::spies_wanted` does not count yet), is what it wants, `n`. If `n` is above 0 it
 rolls 1 to 10 (`range(1, 11)` on the AI stream): money is `(r + 1)
 twentieths of `L`, plus `L / 2` on a 1, where `L` is what is left of `T`
 after the military's floor; at most `max(n, f) x` the dearest spy, `f`
