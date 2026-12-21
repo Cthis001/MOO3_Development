@@ -231,6 +231,43 @@ pub enum Ground {
     },
 }
 
+/// [`Ground::reach`]: whether ship `k` is in range of ship `i`'s guns.
+enum Reach {
+    Everywhere,
+    Table {
+        /// The piece of each ship, fighters launched since included.
+        of: Vec<usize>,
+        n: usize,
+        table: Vec<bool>,
+        /// [`Ground::between`] the pieces.
+        apart: Vec<Fixed>,
+    },
+}
+
+impl Reach {
+    fn has(&self, i: usize, k: usize) -> bool {
+        match self {
+            Self::Everywhere => true,
+            Self::Table { of, n, table, .. } => table[of[i] * n + of[k]],
+        }
+    }
+
+    /// [`Ground::between`] ships `i` and `k`.
+    fn between(&self, ground: &Ground, i: usize, k: usize) -> Fixed {
+        match self {
+            Self::Everywhere => ground.between(i, k),
+            Self::Table { of, n, apart, .. } => apart[of[i] * n + of[k]],
+        }
+    }
+
+    /// A fighter has left ship `i` ([`Ground::launched_from`]).
+    fn launched_from(&mut self, i: usize) {
+        if let Self::Table { of, .. } = self {
+            of.push(of[i]);
+        }
+    }
+}
+
 /// How long a gun with nothing in range waits before it looks again, in
 /// hundredths of a second.
 const LOOK_AGAIN: i64 = 25;
@@ -254,10 +291,21 @@ impl Ground {
         }
     }
 
-    fn in_range(&self, i: usize, k: usize) -> bool {
+    /// Which pieces are in range of which, while nothing moves: aiming
+    /// asks it for every enemy at every gun's every look.
+    fn reach(&self) -> Reach {
         match self {
-            Self::Flat(_) => true,
-            Self::Map { map, of, .. } => map.in_range(of[i], of[k]),
+            Self::Flat(_) => Reach::Everywhere,
+            Self::Map { map, of, .. } => {
+                let n = map.pieces.len();
+                let pairs = (0..n * n).map(|x| (x / n, x % n));
+                Reach::Table {
+                    of: of.clone(),
+                    n,
+                    table: pairs.clone().map(|(a, b)| map.in_range(a, b)).collect(),
+                    apart: pairs.map(|(a, b)| map.distance(a, b)).collect(),
+                }
+            }
         }
     }
 
@@ -1036,6 +1084,13 @@ pub fn resolve_on(
         // during it: ship fire and launches first, in ship order, then
         // arriving missiles in launch order.
         let living: Vec<usize> = (0..ships.len()).filter(|&i| ships[i].present()).collect();
+        // Nothing moves while the instant's guns fire.
+        let mut reach = ground.reach();
+        // The sides and pieces whose guns found nothing to aim at since
+        // the last shot or launch: the others there would find nothing
+        // either, and looking draws nothing ([`aim`] depends only on the
+        // side and the piece).
+        let mut blind: Vec<(u8, Option<usize>)> = Vec::new();
         for &i in &living {
             for m in 0..ships[i].mounts.len() {
                 if ships[i].mounts[m].ready_at != t {
@@ -1043,7 +1098,26 @@ pub fn resolve_on(
                 }
                 let weapon = ships[i].mounts[m].weapon;
                 // A weapon with no delay would fire forever at one instant.
-                let fired = shoot(&mut ships, &mut flying, i, &weapon, &ground, t, rng);
+                let key = (ships[i].side, ground.piece(i));
+                let fighter = ships[i].fighter;
+                let fired = if !fighter && blind.contains(&key) {
+                    None
+                } else {
+                    shoot(
+                        &mut ships,
+                        &mut flying,
+                        i,
+                        &weapon,
+                        (&ground, &reach),
+                        t,
+                        rng,
+                    )
+                };
+                match fired {
+                    Some(_) => blind.clear(),
+                    None if !fighter => blind.push(key),
+                    None => {}
+                }
                 ships[i].mounts[m].ready_at = match fired {
                     None => t + LOOK_AGAIN,
                     Some(_) => next_fire(t, &weapon).max(t + 1),
@@ -1070,6 +1144,7 @@ pub fn resolve_on(
                 ships[i].racks[r].ammo -= 1;
                 ships[i].racks[r].ready_at = next_fire(t, &rm.rack.warhead).max(t + 1);
                 let sent = launch(&ships, &mut flying, i, &rm.rack, &ground, t, rng);
+                blind.clear();
                 if let (Some(film), Some((to, lands))) = (film.as_deref_mut(), sent) {
                     film.note(t, Happening::Missiles { from: i, to, lands });
                 }
@@ -1092,6 +1167,7 @@ pub fn resolve_on(
                 let (side, group) = (ships[i].side, ships[i].group);
                 ships.push(CombatShip::launched(side, group, &bm.bay, t, flight));
                 ground.launched_from(i);
+                reach.launched_from(i);
                 gone.push(false);
                 if let Some(film) = film.as_deref_mut() {
                     film.actors.push(Actor {
@@ -1190,7 +1266,7 @@ fn aim(
     ships: &[CombatShip],
     flying: &[Missile],
     i: usize,
-    ground: &Ground,
+    (ground, guns): (&Ground, &Reach),
     t: i64,
     rng: &mut GameRng,
 ) -> Option<Target> {
@@ -1213,14 +1289,22 @@ fn aim(
         return pick(&group, rng).map(Target::Missile);
     }
     let reach = Fixed::from_int(STRIKE_RANGE);
-    let fighters: Vec<usize> = enemies(ships, side)
-        .into_iter()
+    // The enemies as [`enemies`] lists them (every gun of a big battle
+    // looks many times a second, so no list of them is made).
+    let foe = |k: &usize| ships[*k].present() && ships[*k].side != side;
+    let fighters: Vec<usize> = (0..ships.len())
+        .filter(foe)
         .filter(|&k| {
             let s = &ships[k];
-            let from = ground.between(i, k);
             s.fighter
                 && s.launched_at < t
-                && closing(from, FIGHTER_SPEED, s.launched_at, reach, t) <= near
+                && closing(
+                    guns.between(ground, i, k),
+                    FIGHTER_SPEED,
+                    s.launched_at,
+                    reach,
+                    t,
+                ) <= near
         })
         .collect();
     if let Some(&first) = fighters.first() {
@@ -1231,8 +1315,13 @@ fn aim(
             .collect();
         return pick(&group, rng).map(Target::Ship);
     }
-    let mut here = prey(ships, side);
-    here.retain(|&k| ground.in_range(i, k));
+    // As `prey`: fighters only when there is nothing else.
+    let big = (0..ships.len()).filter(foe).any(|k| !ships[k].fighter);
+    let mut here: Vec<usize> = (0..ships.len())
+        .filter(foe)
+        .filter(|&k| !big || !ships[k].fighter)
+        .filter(|&k| guns.has(i, k))
+        .collect();
     if here.iter().any(|&k| ground.is_after(i, k)) {
         here.retain(|&k| ground.is_after(i, k));
     }
@@ -1245,7 +1334,7 @@ fn shoot(
     flying: &mut [Missile],
     i: usize,
     weapon: &Weapon,
-    ground: &Ground,
+    (ground, guns): (&Ground, &Reach),
     t: i64,
     rng: &mut GameRng,
 ) -> Option<(Target, u8)> {
@@ -1254,7 +1343,7 @@ fn shoot(
     let aimed = if ships[i].fighter {
         pick(&prey(ships, side), rng).map(Target::Ship)
     } else {
-        aim(ships, flying, i, ground, t, rng)
+        aim(ships, flying, i, (ground, guns), t, rng)
     }?;
     let (at, target) = match aimed {
         Target::Missile(k) => {

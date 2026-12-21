@@ -13,6 +13,16 @@ if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 New-Item -ItemType Directory -Force $out | Out-Null
 Copy-Item target\dist\moo3-client.exe, target\dist\moo3-headless.exe $out
 Copy-Item tools\package\README.txt $out
+# Which commit the exes are, next to them and in the zip.
+$commit = git rev-parse HEAD
+git diff --quiet HEAD --; if ($LASTEXITCODE -ne 0) { $commit += ' (with uncommitted changes)' }
+$stamp = @(
+    "commit $commit",
+    "subject $(git log -1 --format=%s)",
+    "built $(Get-Date -Format 'yyyy-MM-dd HH:mm') (cargo build --profile dist -p moo3-client -p moo3-headless)"
+)
+$stamp | Set-Content -Encoding utf8 target\dist\BUILD_COMMIT.txt
+$stamp | Set-Content -Encoding utf8 (Join-Path $out BUILD_COMMIT.txt)
 $zip = Join-Path $root "dist\$name.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
 Compress-Archive -Path $out -DestinationPath $zip

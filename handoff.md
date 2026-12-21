@@ -1,148 +1,90 @@
-# Handoff: two parallel threads, 2026-12-21
-
-Two threads ran in parallel; both notes are kept. Part 1: Resolving
-Remaining Space Combats and battle staging fixes (8.1, 8.2, PR #467).
-Part 2: Planets screen A to D (7.10, PR #465).
-
-## Part 1: Resolving Remaining Space Combats, scheduler defaults, battle staging fixes (8.1, 8.2)
+# Handoff: staged invasion "no combat", END TURN freeze, build stamp (8.2), 2026-12-21
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in one place,
-[`docs/project-plan.md`](docs/project-plan.md) (rows 8.1 and 8.2). The
-previous handoffs: battle staging (8.1, 8.2), `git show 3d01db2:handoff.md`;
-star panel (8.3), `git show 3cb03f9:handoff.md`; Senate tab and SitRep
-wording (8.5, 8.6), `git show 6678bcc:handoff.md`.
+[`docs/project-plan.md`](docs/project-plan.md) (row 8.2). The previous
+handoffs: Resolving screen and staging escort (8.1, 8.2) together with the
+Planets screen A to D (7.10), `git show 27c7266:handoff.md` (its open
+points on the Planets screen, the scheduler and the six `original.rs`
+tests are still open); battle staging, `git show 3d01db2:handoff.md`.
 
-### What this thread did
+## What this thread did
 
-One PR from branch `claude/project-thread-wwmynj`, in two parts (two commits), not merged (merging needs cthis's yes). No player build.
+One PR from branch `claude/project-thread-jz0fxr`, not merged (merging
+needs cthis's yes). No player build.
 
-**Part 1: the "Resolving Remaining Space
-Combats" screen and the scheduler's default.**
+**A. Why a staged invasion showed "no combat occurred".** Reproduced on
+the turn-100 autosave (`C:\Users\c_thi\MOO3_RE\longrun\AutoSave_00100.gam`,
+the one the Linux QA uses) with a scratch probe and with the client's
+`--screenshot` clicks. The first turn after `--battle invade` fights
+(Assault against Defend: escort 0 lost, Khanvonno 14 of 30) and the
+ground combat window opens. The QA's SitRep, 131 ships against **18**,
+is the *second* turn: the first took 40 seconds on the window's thread,
+and the click and Enter made meanwhile ended the next turn too. In that
+turn the battle is fought but sinks nothing, so it reports `SBNoFight`
+(the original's rule, `0x468970`, already in `reports::battle`), and its
+`turn_done` replaced the first turn's ground combat window. So the rule
+was right; the double turn was the port's bug (part B).
 
-- Traced in the exe (write-up: `docs/reverse-engineering/ui-layouts.md`,
-  "Resolving Remaining Space Combats"): the screen is
-  `CombatSchedulerScreen.dat`'s `waiting` panel (`pic_waitingbkgd`, text
-  at 164,138, string `SCHWAIT0`), opened by `0x4883d0`. The original's
-  NEXT PHASE (`0x484c60`) opens it once every battle of the player's is
-  resolved, else asks `CEDEALL`; CEDE ALL (`0x484d20`) cedes and commits
-  the rest and opens it. The turn tick (`0x4b6430`) takes it down when
-  every battle is resolved and moves to bombardment (`SCHWAIT1`), then
-  ground (`SCHWAIT2`). No count or progress.
-- Client: the panel now also shows after NEXT PHASE or CEDE ALL, once the
-  battles the player chose to see are closed (`Hud::resolve_after`). In
-  `--screenshot` runs it shows after the click that put it up, and is gone
-  by the next click.
-- Text hooks' field 9 is the words' opacity (`0x72db40`):
-  `screen::text_opacity`. Only this panel's text has one below 1 (0.65),
-  which is why the original's words are lavender. Port and original now
-  match: `C:\Users\c_thi\MOO3_RE\resolving\compare_orig_port.png`.
-- Combat Scheduler rows start on Cede Control, as `0x4746c0` gives (2
-  unless the empire chose). The COMBAT ACTION buttons follow `0x4d0a50`
-  in both games (Intercept + Hold for fleets meeting where neither has
-  planets; Assault + Intercept + Blockade attacking a home): no change.
+The escort itself was one task force of 130 ships, which in the battle
+is one piece chasing one enemy at a time; it ran out of time. It now
+comes in as many task forces as a side brings to a battle
+(`battle::MOST_TASK_FORCES` less the staged ones: 8 here): 29 of 30
+sunk in the first turn. Still a DRAW at the time limit: one fast
+defender ship runs from (4177,-2099) to (-14620,-16987) and is not caught
+(the escort starts about 42,000 away). The next turn is won. A faster
+escort design was tried (same design picked, no change).
 
-**Part 2: `--battle` follow-ups.**
+**B. END TURN freeze and double advance.**
+- Hot spot: 38 of the 40 seconds were in `battle::aim`, 1.8 million
+  looks by guns with nothing in range, each taking a 128-bit Newton
+  square root per enemy. Now: `battle_map::in_range` compares squares
+  (exact), `length` uses a float first guess corrected to the exact floor
+  root, ranges and distances are worked out once an instant (`Reach`),
+  enemies are not listed into vectors, and a side's guns in a piece that
+  found nothing do not look again until a shot or launch changes
+  something (a look that finds nothing draws nothing). That turn: 42 s to
+  1.8 s, with the same state hash (`1f789a2a5c684675`, next turn
+  `3badef646907319e`) and the same battle film and reports. Tests
+  `the_fast_square_root_is_the_old_one`,
+  `in_range_is_the_distance_within_the_range`.
+- The client plays a local turn on its own thread
+  (`Session::begin_turn` / `finish_turn`, polled in `about_to_wait` by
+  `App::poll_turn`); the waiting panel shows "Resolving Remaining Space
+  Combats" meanwhile, clicks go to the panel, keys do nothing, and
+  END TURN does nothing while a turn is played. Test
+  `a_turn_on_its_thread_cannot_be_ended_twice` (also checks the turn is
+  the same as one played on the caller's thread). The `--turns` and
+  `--screenshot` paths still end turns on the main thread.
 
-- `--battle invade` adds an escort (`moo3_sim::staging::escort`): ships of
-  the attacker's most-armed warship design in its other staged task force
-  until its ships at the target carry 3 times the defender's hull points
-  (at most 200). Not in the troops' task force, which a landing disbands
-  before the space battle.
-- Staging skipped the New Orions only by luck (their home had no planet of
-  theirs in the fixture); with the original's rules it picked Orion. Now
-  it skips them by id.
-- `--battle` with neither `--load` nor `--galaxy` is refused with a clear
-  message: the test galaxy a new game gets then has no planets or ships.
-  The sim also says so (`staging_refuses_a_galaxy_with_no_planets`).
+**C. BUILD_COMMIT.txt.** `driver.sh build` now writes
+`target/release/BUILD_COMMIT.txt` (commit, subject, time; says so if the
+tree had uncommitted changes), and `tools/package/package.ps1` writes one
+into `target/dist` and the zip's folder before zipping. The main
+checkout's stamp now says 27c7266 (PR 467), which the exes are (built
+23:03 on 2026-12-20, two minutes after that merge); the old stamp is in
+the scratchpad only.
 
-### How it was checked
+## How it was checked
 
-- `driver.sh check` with `MOO3_INSTALL_DIR` (and `cargo test --workspace --no-fail-fast`): fmt, clippy
-  clean; all tests pass except six in `moo3-sim/tests/original.rs` that
-  compare with the install's `AutoSaveHistory` (`AutoSave_00195`/`196`),
-  which cthis's own play has overwritten (not touched here).
-- Part 2's new tests: `staged_invasions_bring_an_escort_that_wins`,
-  `real_staged_invasions_win_their_space_battle` (real rules, defender
-  given 25 more warships: the escort wins, 0 lost, 29 enemy lost, ground
-  battle fought), `staging_refuses_a_galaxy_with_no_planets`.
-- Screenshots in `C:\Users\c_thi\MOO3_RE\resolving`: `sched.png` (rows on
-  Cede Control), `after_next.png` (the panel after NEXT PHASE),
-  `control_next.png` (Control Combat, then NEXT PHASE: the battle),
-  `compare_orig_port.png`, `load100_invade_after.png` (turn-100 save).
+- `driver.sh check` with `MOO3_INSTALL_DIR`: fmt and clippy clean; the
+  only failures are the six known `moo3-sim/tests/original.rs` tests
+  that need the install's overwritten `AutoSaveHistory`. Full
+  `cargo test --workspace --no-fail-fast` results are in the PR.
+- Old against new code on the turn-100 save: identical state hashes and
+  report digests (battles with film, ground, reports).
+- Screenshots in `C:\Users\c_thi\MOO3_RE\invade82`: `after1.png` (the
+  scheduler, Assault picked), `after2.png` (NEXT PHASE: ground combat
+  window), `watch.png`, `intercept.png`/`intercept2.png` (Intercept: the
+  Resolving panel, then the ground window).
 
-### What is left / seen
+## Left open (next)
 
-- On the turn-100 autosave the staged invasion's space battle is a DRAW at
-  the time limit (escort 0 lost, Khanvonno 14 of 30 lost), also with twice
-  the escort: the other defenders are not reached in time. The ground
-  combat window opens. Worth a look in 8.1's QA (retreats? range?).
-- Not ported from the original's scheduler: per-battle COMMIT and the
-  CEDEALL question (the port fights the turn before the scheduler shows),
-  the panel's sound and twinkling stars, the bombardment and ground
-  versions, and its real length (it lasts until the others' battles end;
-  the port shows it 0.8 seconds).
-- The six `original.rs` tests need saves from `MOO3_RE\longrun` instead of
-  the install's overwritten `AutoSaveHistory`.
-
-## Part 2: Planets screen, parts A to D (7.10), 2026-12-21
-
-This file holds only the last thread's notes for the next one. Each thread
-replaces it; it is not a log. Status lives in one place,
-[`docs/project-plan.md`](docs/project-plan.md) (rows 7.10 and 5.10). The
-previous handoffs: battle staging (8.1, 8.2), `git show 3d01db2:handoff.md`
-(its open points on 8.2's landing order are still open); star panel (8.3),
-`git show 3cb03f9:handoff.md`; Senate tab and SitRep wording (8.5, 8.6),
-`git show 6678bcc:handoff.md`; QA report v16 (7.14), `git show a7455b6:handoff.md`.
-
-### What this thread did
-
-cthis asked for the planets screen first. Four parts, one commit each, all
-in one PR (#465) because the thread may push only to
-`claude/project-thread-4mcs1r`. No player build was made. Traces are in
-`docs/reverse-engineering/ui-layouts.md`.
-
-- **A, LOCATION map** (`7d731ca`): the original's background dust
-  (`0x566900`, new `dust.rs`, the galaxy's `settings` now kept), the
-  picked star's marker and name, glows 1.1 larger. No drag or zoom: the
-  original's map takes no input in that mode.
-- **B, planet information** (`ed7d771`): every field the sim supplies
-  (fertility, shipyard, specials, production, test tubes, research points,
-  DEA employment, productivity) and the REVENUE box as `0x576ac0` sums it
-  (new `spending::planet_spending` with expenses by kind). Tax arrows send
-  order 4 a percent at a time, 0 to 45%; Planet Econ AI sends order 72.
-- **C, PLANETARY INFRASTRUCTURE** (`73a6d93`): the list of PLANETARY: and
-  REGION n: with people, buildings, areas and zoned places; ADD TO REGION
-  zones a place for the drop-down's kind (order 62), changes a planned
-  place, or replaces an area of another kind (order 103); REMOVE THIS ITEM
-  marks an area to be pulled down (order 2) or clears a place. Queued
-  orders show at once.
-- **D, build list** (this commit): CURRENT BUILD ORDER entries take a click
-  to pick and a click on another to move the picked one there
-  (`MoveBuild`, as the original's drop at `0x575b40`); with an entry
-  picked BUILD ITEM reads SCRAP ITEM and removes it (`RemoveBuild`,
-  `0x5750e0`); the lock `LckMltQR` sends `SetRepeat` (order 102,
-  `0x576460`).
-
-### How it was checked
-
-- `driver.sh check` exit 0. Client tests with the install: 206 pass,
-  including new checks for each part's orders being accepted by the sim.
-- Before/after screenshots of the turn-100 autosave in
-  `C:\Users\c_thi\MOO3_RE\planets1` (`after_loc*`, `after_info*`,
-  `after_infra*`, `after_buildlist.png`).
-- The sim's save-gated tests (`moo3-sim/tests/original.rs`) failed during
-  this thread because cthis was playing the original and its
-  `SaveGameFiles` autosaves changed mid-run; nothing in the sim's rules
-  changed here (only a refactor of `production_points`). Rerun them with
-  the original closed.
-
-### Left open (next)
-
-- Planets screen: RENAME, the ENVIRONMENT and DEMOGRAPHIC panels, the
-  planets row on the list, `DEACnTmp` icons, terrain pictures, fertility
-  icons and area outputs, REMOVE for buildings (orders `0x19`-`0x1b`), the
-  build list's lock picture (its click works), right-click picking,
-  UNSCRAP, details for a picked entry, security buildings in the list.
-- cthis's wider ask: the 8.x verifications and the rest of their error
-  list (plan section 5).
+- The staged space battle is still a DRAW by one runaway ship; the
+  original's pursuit and placement are not compared (8.1).
+- The ground battle is lost (12 units against the home garrison): more
+  troops for staging if the QA wants a won invasion.
+- Not checked against the original: whether its window also blocks while
+  a turn resolves (it shows the scheduler's panel).
+- From the last handoff: Planets screen remainder (7.10), the six
+  `original.rs` tests, per-battle COMMIT and CEDEALL (8.1).
