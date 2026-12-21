@@ -29,10 +29,10 @@ Byte counts are the function's size in the exe, a rough measure of how much rule
 
 | Rule functions by status | Functions | Bytes | Share of rule bytes |
 |---|---:|---:|---:|
-| cited | 1,185 | 819,588 | 73% |
+| cited | 1,204 | 824,181 | 73% |
 | same-data | 51 | 48,533 | 4% |
-| traced | 573 | 151,140 | 13% |
-| unseen | 710 | 97,741 | 8% |
+| traced | 557 | 147,119 | 13% |
+| unseen | 707 | 97,169 | 8% |
 
 ## By subsystem
 
@@ -45,9 +45,9 @@ Byte counts are the function's size in the exe, a rough measure of how much rule
 | AI | 396 | 261 | 1 | 93 | 41 | 4,361 | 316 |
 | Ships and task forces | 132 | 74 | 1 | 23 | 34 | 3,262 | 84 |
 | Victory and reports | 99 | 57 | 4 | 21 | 17 | 3,158 | 197 |
-| Research | 61 | 34 | 3 | 16 | 8 | 2,681 | 33 |
-| Espionage | 102 | 60 | 1 | 24 | 17 | 2,465 | 76 |
+| Research | 61 | 43 | 3 | 7 | 8 | 2,681 | 33 |
 | Leaders | 74 | 41 | 0 | 16 | 17 | 2,127 | 54 |
+| Espionage | 102 | 70 | 1 | 17 | 14 | 1,893 | 76 |
 | Turn processing and orders | 40 | 5 | 0 | 23 | 12 | 1,842 | 106 |
 | Ground combat | 121 | 67 | 0 | 41 | 13 | 1,489 | 117 |
 | Other rules | 13 | 1 | 0 | 1 | 11 | 1,172 | 0 |
@@ -391,42 +391,9 @@ Plus 19 smaller ones (under 150 bytes, 1,288 bytes in all), listed in the full T
 |---|---|---:|---|---|---|---|
 | `0x556500` | FUN_00556500 | 1,260 | unseen | table loader | `School_ID`, `SpeciesPrefs` |  |
 | `0x67f5e0` | tResearchFieldEffect_v4 | 937 | unseen |  | tResearchFieldEffect |  |
-| `0x4be430` | FUN_004be430 | 584 | traced |  |  | government-unrest-research |
 | `0x560c50` | FUN_00560c50 | 458 | traced |  |  | research |
-| `0x5c1d30` | FUN_005c1d30 | 277 | traced |  |  | government-unrest-research, senate |
-| `0x5c1f80` | FUN_005c1f80 | 274 | traced |  |  | government-unrest-research, senate |
-| `0x66ece0` | tResearchDEA_v29 | 252 | traced |  | tResearchDEA | economy-formulas, economy-turn |
-| `0x66eb80` | tResearchDEA_v18 | 242 | traced |  | tResearchDEA | economy-formulas |
-| `0x55b580` | FUN_0055b580 | 211 | traced |  |  | research |
-| `0x55d250` | FUN_0055d250 | 186 | traced |  |  | research |
-| `0x59d7c0` | FUN_0059d7c0 | 175 | traced |  |  | government-unrest-research |
-| `0x59deb0` | FUN_0059deb0 | 170 | traced |  |  | government-unrest-research |
 
 Plus 12 smaller ones (under 150 bytes, 942 bytes in all), listed in the full TSV.
-
-### Espionage
-
-| Address | Label | Bytes | Status | Role | Reads / class | Write-ups |
-|---|---|---:|---|---|---|---|
-| `0x688d00` | tFunnelTables_v1 | 701 | traced | table loader | `CovertOpsCentralizationPenalty`, `CovertOpsCostPerPoint`, `DisinfoCentralizationPenalty`, `DisinfoCostPerPoint`, `IntelligenceSpending.txt` | combat-and-columns, spies |
-| `0x68acd0` | tIntelligenceOffices_v48 | 674 | unseen |  | tIntelligenceOffices |  |
-| `0x68d5d0` | tIntelligenceOffices_v36 | 558 | traced |  | tIntelligenceOffices | spies |
-| `0x68d3f0` | tIntelligenceOffices_v17 | 471 | traced |  | tIntelligenceOffices | spies |
-| `0x68e0a0` | tIntelligenceOffices_v27 | 449 | traced |  | tIntelligenceOffices | spies |
-| `0x5ad010` | FUN_005ad010 | 295 | traced |  |  | spies |
-| `0x6d28a0` | FUN_006d28a0 | 272 | traced |  |  | spies |
-| `0x68c7c0` | tIntelligenceOffices_v55 | 226 | unseen |  | tIntelligenceOffices |  |
-| `0x68c700` | tIntelligenceOffices_v54 | 180 | unseen |  | tIntelligenceOffices |  |
-| `0x68d310` | tIntelligenceOffices_v18 | 176 | unseen |  | tIntelligenceOffices |  |
-| `0x6ccd10` | FUN_006ccd10 | 168 | traced |  |  | spies |
-| `0x6cce70` | FUN_006cce70 | 168 | traced |  |  | spies |
-| `0x68d970` | tIntelligenceOffices_v8 | 166 | unseen |  | tIntelligenceOffices |  |
-| `0x68cf70` | tIntelligenceOffices_v22 | 165 | unseen |  | tIntelligenceOffices |  |
-| `0x6ccba0` | FUN_006ccba0 | 163 | traced |  |  | spies |
-| `0x6ccdc0` | FUN_006ccdc0 | 163 | traced |  |  | spies |
-| `0x6ccb00` | FUN_006ccb00 | 158 | traced |  |  | spies |
-
-Plus 24 smaller ones (under 150 bytes, 1,698 bytes in all), listed in the full TSV.
 
 ### Leaders
 
@@ -446,6 +413,20 @@ Plus 24 smaller ones (under 150 bytes, 1,698 bytes in all), listed in the full T
 | `0x68f3c0` | tLeaderFB_v25 | 152 | unseen |  | tLeaderEntourage, tLeaderFB |  |
 
 Plus 21 smaller ones (under 150 bytes, 1,589 bytes in all), listed in the full TSV.
+
+### Espionage
+
+| Address | Label | Bytes | Status | Role | Reads / class | Write-ups |
+|---|---|---:|---|---|---|---|
+| `0x688d00` | tFunnelTables_v1 | 701 | traced | table loader | `CovertOpsCentralizationPenalty`, `CovertOpsCostPerPoint`, `DisinfoCentralizationPenalty`, `DisinfoCostPerPoint`, `IntelligenceSpending.txt` | combat-and-columns, spies |
+| `0x68acd0` | tIntelligenceOffices_v48 | 674 | unseen |  | tIntelligenceOffices |  |
+| `0x68d3f0` | tIntelligenceOffices_v17 | 471 | traced |  | tIntelligenceOffices | spies |
+| `0x68e0a0` | tIntelligenceOffices_v27 | 449 | traced |  | tIntelligenceOffices | spies |
+| `0x5ad010` | FUN_005ad010 | 295 | traced |  |  | spies |
+| `0x68d310` | tIntelligenceOffices_v18 | 176 | unseen |  | tIntelligenceOffices |  |
+| `0x68cf70` | tIntelligenceOffices_v22 | 165 | unseen |  | tIntelligenceOffices |  |
+
+Plus 24 smaller ones (under 150 bytes, 1,698 bytes in all), listed in the full TSV.
 
 ### Turn processing and orders
 
@@ -622,7 +603,7 @@ Rule functions no Rust file cites, whose spreadsheet names the port reads. The m
 | moo3-client/nebula.rs | 9 | 29,508 |
 | moo3-sim/governor.rs | 15 | 29,309 |
 | moo3-sim/battle.rs | 23 | 28,053 |
-| moo3-sim/spies.rs | 72 | 26,461 |
+| moo3-sim/spies.rs | 80 | 27,853 |
 | moo3-sim/migration.rs | 20 | 26,089 |
 | moo3-client/main_screen.rs | 11 | 25,516 |
 | moo3-sim/fleet.rs | 42 | 23,898 |
@@ -630,32 +611,32 @@ Rule functions no Rust file cites, whose spreadsheet names the port reads. The m
 | moo3-sim/diplomacy.rs | 48 | 22,510 |
 | moo3-sim/reports.rs | 21 | 21,900 |
 | moo3-sim/homeworld.rs | 26 | 20,431 |
-| moo3-sim/research.rs | 19 | 19,112 |
+| moo3-sim/research.rs | 21 | 19,509 |
 | moo3-sim/battle_missions.rs | 11 | 18,884 |
 | moo3-sim/foreign_ai.rs | 28 | 18,409 |
-| moo3-sim/economy.rs | 42 | 17,584 |
+| moo3-sim/economy.rs | 44 | 18,078 |
 | moo3-sim/research_requests.rs | 15 | 15,870 |
+| moo3-sim/command.rs | 34 | 15,505 |
 | moo3-sim/exchange.rs | 15 | 15,258 |
 | moo3-sim/projects.rs | 24 | 14,951 |
 | moo3-client/battle_view.rs | 9 | 14,839 |
-| moo3-sim/command.rs | 31 | 14,602 |
 | moo3-sim/specials.rs | 39 | 13,837 |
 | moo3-sim/combat.rs | 10 | 13,403 |
 | moo3-sim/system.rs | 9 | 12,953 |
+| moo3-sim/senate.rs | 29 | 12,846 |
 | moo3-sim/settling.rs | 14 | 12,791 |
 | moo3-sim/galaxy.rs | 10 | 12,693 |
 | moo3-sim/names.rs | 31 | 12,401 |
 | moo3-sim/spending_ai.rs | 7 | 12,385 |
-| moo3-sim/senate.rs | 27 | 12,295 |
 | moo3-sim/improvements.rs | 8 | 10,563 |
+| moo3-sim/government.rs | 15 | 10,560 |
 | moo3-sim/lanes.rs | 6 | 10,442 |
 | moo3-sim/local_defence.rs | 16 | 10,359 |
 | moo3-sim/gov_areas.rs | 12 | 10,275 |
 | moo3-sim/spending.rs | 13 | 10,139 |
-| moo3-sim/government.rs | 14 | 9,976 |
+| moo3-data/rules/spies.rs | 11 | 9,794 |
 | moo3-sim/events.rs | 22 | 9,672 |
 | moo3-sim/planet_combat.rs | 3 | 9,617 |
-| moo3-data/rules/spies.rs | 10 | 9,522 |
 | moo3-sim/empire.rs | 15 | 9,411 |
 | moo3-data/rules/government.rs | 9 | 9,339 |
 | moo3-sim/finance_ai.rs | 16 | 9,164 |

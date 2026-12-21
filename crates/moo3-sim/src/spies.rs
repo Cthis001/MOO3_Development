@@ -19,6 +19,19 @@
 //! buildings, scandals, disinformation, moles,
 //! operation points, the leaders' spy skills, the AI's use of spies.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x68c700: Office slot 54: spies ordered in (+0x78 = 1) try to get into their target (slot 44)
+//   and go to status 2.
+// - 0x68c7c0: Office slot 55: each spy in the field acts (0x6cd5f0), fingered spies may lose it, and
+//   a spy out of luck is lost or may panic (+0x64).
+// - 0x68d970: Office slot 8: takes a spy out of the office.
+// - 0x6ccb00: A spy's loyalty with SpLoyal, at most 100.
+// - 0x6ccba0: A spy's luck with SpLuck.
+// - 0x6ccd10: A spy's cloak with SpCloak, held 1 to 10.
+// - 0x6ccdc0: How fingered a spy is, with SpyFingr.
+// - 0x6cce70: A spy's dagger with SpDagger, held 1 to 10.
+
 use moo3_core::hash::{StableHash, StateHasher};
 use moo3_core::{EmpireId, Fixed, GameRng, StarId};
 use moo3_data::rules::spies::{misc, row, MissionRow, SpyRules, CIRCLES, SKILLS};
