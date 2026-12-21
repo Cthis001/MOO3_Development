@@ -871,16 +871,50 @@ PLANETARY INFRASTRUCTURE (`PStrBtnR`, an `SMRTAPTR` to
 REGIONS AND STRUCTURES (`PlntBldg`, a `StrucTmp` template per region:
 terrain, fertility, its areas with their effects, its buildings), a
 drop-down of the area to add (`DEA2AddR`), ADD TO REGION (`AddToReg`),
-the selected item's name, count and details, and REMOVE THIS ITEM. The
-port lists each region with its ecosystem density, people, areas and
-buildings. The drop-down steps through the eight area kinds and then
-the buildings the game would accept on the planet (a right click goes
-back). ADD TO REGION puts an area at the end of the improvement queue
-(`BuildArea`) or a building at the end of its queue (`BuildBuilding`).
-The sim places an area in the region that suits it best when it is
-built, and picks a building's place when it is ordered, so the selected
-region is not used. The details give the cost with `mBuildAU` and how
-many are queued. Terrain, fertility and REMOVE are not wired.
+the selected item's name, count and details, and REMOVE THIS ITEM.
+
+How the original fills and works it (planets screen, part C,
+2026-12-21; the aperture's callback `0x583430`, a region's block
+`0x5815e0`, ADD TO REGION `0x582da0`, REMOVE THIS ITEM `0x57ffe0`, the
+drop-down `0x583270`):
+
+- The list is PLANETARY: (`PSTRPLNT`) with the planet's own buildings,
+  then for each region REGION n: (`PSTRREGN`) with its terrain picture,
+  a fertility icon (`ico_fertility00` to `04`) and the `PLFRT` word, its
+  people, its buildings and its areas (`DEANM` names, each with its
+  output), then the places zoned for it and not built
+  (`Planet_DEARequest_Template`, `0x580ff0`, with turns left).
+- The drop-down lists `DEATP` 1 to 7 as `PLTDEACF` ("%DEA%, %cost% PP",
+  the price from `0x664a70`): spaceports are never zoned.
+- ADD TO REGION has three modes by what is picked. On a region: the
+  first place with no kind (planet slot `0x384`) is zoned for the
+  region with the drop-down's kind (slot `0x350`, order 62 action 0, the
+  person's flag set), and a request line is added at once. On a request
+  line: its place's kind changes (slots `0x37c`, `0x360`; order 62 action
+  1). On a built area of another kind: order 103 (`0x67`) marks it to be
+  pulled down with the new kind zoned in its place. With nothing picked
+  the button is off; the drop-down's callback also turns it off when the
+  region has no room.
+- REMOVE THIS ITEM switches on the picked line's kind (a jump table of
+  five the decompiler does not recover); the port marks a built area to
+  be pulled down or takes the mark off (order 2) and clears a zoned
+  place (order 62 action 1 with kind 0, which also takes a queued area
+  out of the queue).
+
+The port draws the list as lines of text (no terrain picture or icons;
+the race word is the race's own, so HUMAN), picks a line with a click,
+scrolls it with its bar, and gives the orders above. The list and the
+details show this turn's orders at once (a planned place, "to pull
+down", "to become ..."), as the original adds its request line. The
+details give a region's people, ecosystem and unrest, an area's region
+and mark, or a place's state; with no line picked, the drop-down
+item's cost and how many are queued. Buildings stay in the drop-down
+after the seven kinds (a port addition: ADD TO REGION puts one at the
+end of its queue, `BuildBuilding`). Not done: the terrain pictures,
+fertility icons and area outputs, the region's habitability and growth
+lines in the details, ADD TO REGION greyed when the region is full
+(it gives nothing then), and buildings' REMOVE (orders `0x19` to `0x1b`
+are not in the sim).
 
 ## Technology screen
 

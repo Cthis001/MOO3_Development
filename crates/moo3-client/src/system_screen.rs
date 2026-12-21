@@ -287,7 +287,7 @@ fn list_word(names: &Names, list: &str, n: usize) -> Option<String> {
 }
 
 /// A race's name in the game's words (`RACE<species>_<race>`).
-fn race_name(names: &Names, species: i64, race: i64) -> Option<String> {
+pub fn race_name(names: &Names, species: i64, race: i64) -> Option<String> {
     names
         .strings
         .get(&format!("RACE{species}_{race:02}"))
