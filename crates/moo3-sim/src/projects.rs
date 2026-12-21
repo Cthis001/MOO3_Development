@@ -593,12 +593,16 @@ fn bonus(rules: &ResearchRules, p: &Project, two: bool, scores: &Scores) -> (i64
 }
 
 /// One turn of every funded project (`0x55e740`), then new projects
-/// (`0x55ba30`).
+/// (`0x55ba30`). Each project not finished but at 90% of its cost or more
+/// this turn is added to `prototypes` (by its technology's index): the
+/// original posts `TechPrototype` for it then (`0x55e740`, through `0x55e910`:
+/// `cost * 9 / 10 <= points < cost`, unsigned), every turn it stays there.
 pub fn turn(
     rules: &ResearchRules,
     research: &mut crate::research::Research,
     scores: &Scores,
     rng: &mut GameRng,
+    prototypes: &mut Vec<usize>,
 ) {
     for i in 0..research.apps.len() {
         let Some(mut p) = research.apps[i].project else {
@@ -629,6 +633,9 @@ pub fn turn(
         if p.points >= p.cost {
             finish(rules, research, i, p, scores);
             continue;
+        }
+        if (p.cost * 9) / 10 <= p.points {
+            prototypes.push(i);
         }
         research.apps[i].project = Some(p);
     }
@@ -996,16 +1003,25 @@ mod tests {
         // Eight short: not shown.
         assert!(res.apps[2].project.is_none());
         res.fields[0].level = 2;
-        turn(&r, &mut res, &Scores::default(), &mut rng);
+        turn(&r, &mut res, &Scores::default(), &mut rng, &mut Vec::new());
         let p = res.apps[1].project.unwrap();
         // 20 x 19 x 100 / 10000 = 3.8, cut to 3.
         assert_eq!((p.state, p.funding, p.rate), (state::AVAILABLE, FULL, 3));
-        for _ in 0..6 {
-            turn(&r, &mut res, &Scores::default(), &mut rng);
+        // Under 90% of the cost (18 of 20) no prototype is told; at 18,
+        // not yet done, it is (`TechPrototype`, `0x55e740`).
+        let mut protos = Vec::new();
+        for _ in 0..5 {
+            turn(&r, &mut res, &Scores::default(), &mut rng, &mut protos);
         }
+        assert!(protos.is_empty());
+        turn(&r, &mut res, &Scores::default(), &mut rng, &mut protos);
+        assert_eq!(protos, vec![1]);
         let p = res.apps[1].project.unwrap();
         assert_eq!((p.state, p.points, p.turns), (state::AVAILABLE, 18, 6));
-        turn(&r, &mut res, &Scores::default(), &mut rng);
+        // Done this turn: no prototype report.
+        protos.clear();
+        turn(&r, &mut res, &Scores::default(), &mut rng, &mut protos);
+        assert!(protos.is_empty());
         let p = res.apps[1].project.unwrap();
         assert_eq!(
             (p.state, p.points, p.turns, p.funding),
@@ -1070,7 +1086,7 @@ mod tests {
         };
         let mut rng = GameRng::stream(1, &[3]);
         let scores = Scores::default();
-        turn(&r, &mut res, &scores, &mut rng);
+        turn(&r, &mut res, &scores, &mut rng, &mut Vec::new());
         let p = res.apps[1].project.unwrap();
         // 60% done is past the half: the cost grows by 10%, and the share
         // is rolled again (19), so the rate is 110 x 19 / 100 = 20.
@@ -1080,7 +1096,7 @@ mod tests {
         );
         res.apps[1].project.as_mut().unwrap().points = 115;
         let before = res.fields[0].points;
-        turn(&r, &mut res, &scores, &mut rng);
+        turn(&r, &mut res, &scores, &mut rng, &mut Vec::new());
         let p = res.apps[1].project.unwrap();
         // Another 10% (of 110), then done at 135: half the 21 overrun
         // points and the 14 over the cost go to the field.

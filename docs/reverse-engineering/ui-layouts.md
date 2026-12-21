@@ -2355,8 +2355,15 @@ the drop-down choice's rollover.
 `0x56edc0` lays out `SectorLevel_SystemInfo` (a star the player has
 explored, at the near zoom) or `GalaxyLevel_SystemInfo` (the small marker)
 as one object, placed so that its ring (`AnimTarg`, 94 square at 0, 34) is
-on the star. The port always shows the panel for the selected star, with
-its ring on the star, and the small marker only without it.
+on the star. Which one goes by the map's names being on (`+0xe8`), the
+caller's fourth argument being 0 and the star's map entry flag (`+0x28`),
+the flag that names the star on the map ("Which stars the map names"
+above): an unexplored star no contacted empire holds a planet at gets only
+the small marker, ring and name, as an unexplored neutron star in the
+turn-100 save does (plan 8.3). The port shows the panel, with its ring on
+the star, when `main_screen::panel_opens` (that flag, `scene::star_label`)
+holds, and the small marker otherwise; with no panel its buttons take no
+clicks. The zoom band (`+0xe8`) is not ported.
 
 * `StarNmeT` is the name (an unexplored star's is its class instead);
   `StarTypT`, the title's second line, is the class from `0x490220`:
