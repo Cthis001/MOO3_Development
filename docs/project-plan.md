@@ -230,7 +230,7 @@ write-up is not enough, and cites exe addresses in the port so `tools/re/coverag
 
 | ID | Track | Goal and scope | Findings (size) | Status |
 |---|---|---|---|---|
-| 9.1 | Docs | Notes out of date: plan rows 6.7, 3.6, 3.8, 4.7 and 8.9's spy orders; the `0x659fd0` verdict; the write-ups and code comments listed in the audit, section 6 | about 20 (S) | Not started |
+| 9.1 | Docs | Notes out of date: plan rows 6.7, 3.6, 3.8, 4.7 and 8.9's spy orders; the `0x659fd0` verdict; the write-ups and code comments listed in the audit, section 6 | about 20 (S) | **Done** (#471): every note rechecked in the code and rewritten. Audit corrections: `0x679650` is order `0xc` (operation points), not risk; the `+0x350` spy count and `land_or_bombard` after planet battles are code gaps (9.5; no row yet for the second); asteroids need nothing; see `handoff.md` |
 | 9.2 | Direct | Blockades: trace who writes system `+0x8c`; a blockaded system stops sharing food and minerals, spaceport trade and migration | 3 effects (M) | Not started |
 | 9.3 | Direct | Planet governor and colony build choices beyond 8.10's three Gaps: unscored goals (lush and rich regions, research, zones, `MilUni`, a person's requests), smaller gaps, the spending split's ministry requests, each colony's own hull limit and the shipyard module order (slot 206), ship ordering counts | 5 (M). 8.10's governor Gaps can ride along | Not started |
 | 9.4 | Direct | Computer settling, scouting and defence: scouts from free ships (`0x659fd0`), the settling list and routes, a colony task force's target a turn late, the defence gather's scan range and sort, bases in the planet value, the capital check's fleets and queued areas, force cuts' sector list | 7 (L) | Not started |
