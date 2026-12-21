@@ -559,23 +559,62 @@ pub fn planned_building(
 /// ([`planned_building`], at its own shares) buys from its industry at
 /// `OverDriveProd` prices (slot 365, `0x6a12a0`).
 pub fn production_points(state: &crate::state::GameState, empire: moo3_core::EmpireId) -> i64 {
-    let Some(rules) = state.races.as_ref() else {
-        return 0;
+    state
+        .galaxy
+        .systems
+        .iter()
+        .flatten()
+        .flat_map(|s| &s.planets)
+        .filter(|p| p.owner == Some(empire))
+        .map(|p| planet_spending(state, p).1)
+        .sum()
+}
+
+/// What the planet screen's REVENUE box shows a planet paying this turn
+/// (`0x576ac0`): its queues' building at its shares (slot 193), its
+/// upkeep (slot 187), cleaning up after that building (slot 127 of the
+/// level slot 190 gives) and its gift to the treasury (slot 184).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Expenses {
+    pub production: i64,
+    pub maintenance: i64,
+    pub pollution: i64,
+    pub gift: i64,
+}
+
+impl Expenses {
+    /// EXPENSES: the four added up.
+    pub fn total(&self) -> i64 {
+        self.production + self.maintenance + self.pollution + self.gift
+    }
+}
+
+/// A planet's [`Expenses`] and its production points (planet slot 195,
+/// `0x69b4e0`, the build points that building buys from its industry),
+/// as [`production_points`] works them out for the top bar.
+pub fn planet_spending(
+    state: &crate::state::GameState,
+    planet: &crate::system::Planet,
+) -> (Expenses, i64) {
+    let (Some(rules), Some(owner)) = (state.races.as_ref(), planet.owner) else {
+        return (Expenses::default(), 0);
     };
-    let mods = state.empire_modifiers(empire);
+    let mods = state.empire_modifiers(owner);
     let level =
         usize::try_from(mods.add(crate::modifiers::Tag::new("OverProd")).round()).unwrap_or(0);
     let prices = &rules.dea.overdrive_production;
-    let mut sum = 0;
-    for s in state.galaxy.systems.iter().flatten() {
-        for p in s.planets.iter().filter(|p| p.owner == Some(empire)) {
-            let mut pollution = p.budget.pollution;
-            pollution.refresh(&p.economy, &rules.base_values, &mods);
-            let money = planned_building(prices, level, p, None, &pollution);
-            sum += buy_in_tiers(prices, level, p.economy.industry.trunc(), money).0;
-        }
-    }
-    sum
+    let mut pollution = planet.budget.pollution;
+    pollution.refresh(&planet.economy, &rules.base_values, &mods);
+    let production = planned_building(prices, level, planet, None, &pollution);
+    let points = buy_in_tiers(prices, level, planet.economy.industry.trunc(), production).0;
+    let b = &planet.budget;
+    let expenses = Expenses {
+        production,
+        maintenance: b.upkeep.iter().sum(),
+        pollution: pollution.cost(production),
+        gift: if b.gift_on { b.gift } else { 0 },
+    };
+    (expenses, points)
 }
 
 /// One turn of a planet's spending (slot 45): split the budget, buy

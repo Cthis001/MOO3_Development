@@ -1,71 +1,61 @@
-# Handoff: battle staging for combat QA (8.1, 8.2), 2026-12-21
+# Handoff: Planets screen, parts A to D (7.10), 2026-12-21
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in one place,
-[`docs/project-plan.md`](docs/project-plan.md) (rows 8.1 and 8.2). The
-previous handoffs: star panel (8.3), `git show 3cb03f9:handoff.md`; Senate tab and SitRep wording (8.5, 8.6), `git show 6678bcc:handoff.md`; QA report v16 screen fixes (7.14), `git show a7455b6:handoff.md`.
+[`docs/project-plan.md`](docs/project-plan.md) (rows 7.10 and 5.10). The
+previous handoffs: battle staging (8.1, 8.2), `git show 3d01db2:handoff.md`
+(its open points on 8.2's landing order are still open); star panel (8.3),
+`git show 3cb03f9:handoff.md`; Senate tab and SitRep wording (8.5, 8.6),
+`git show 6678bcc:handoff.md`; QA report v16 (7.14), `git show a7455b6:handoff.md`.
 
 ## What this thread did
 
-The cut sheet told QA to use `--battle` in the port, which did not exist.
-Now it does. One PR. No player build.
+cthis asked for the planets screen first. Four parts, one commit each, all
+in one PR (#465) because the thread may push only to
+`claude/project-thread-4mcs1r`. No player build was made. Traces are in
+`docs/reverse-engineering/ui-layouts.md`.
 
-- **Sim: `moo3_sim::staging::stage_battle(state, attacker, star, invade)`**
-  (`crates/moo3-sim/src/staging.rs`). Not a rule of the original: it edits
-  the state the way the sim's tests set up a battle. Deterministic (no
-  draws, no clock). Target: the given star, else the home star of the
-  nearest other empire that owns a planet there (skips the New Orions).
-  Moves the attacker's first two task forces whose ships all have warp
-  (armed first, then non-settlers, by id) there, clears their routes and
-  duties, sets the ships' star, has the attacker explore the system (so the
-  enemy planet's owner shows and a landing can be ordered), makes contact
-  if none, sets war and total war border policy on both sides. With
-  `invade`, 12 default troopers board the first task force and the result
-  names the defender's capital orbit.
-- **Client: `--battle space|invade` and `--battle-star N`**
-  (`crates/moo3-client/src/main.rs`). Applied after the game is made or
-  `--load`ed, before `--turns`. Attacker: the player (`--play`/`--load`),
-  else the first empire after the New Orions. Refused with `--host`,
-  `--join`, `--multiplayer`. `invade` also queues the player's Land Troops
-  on the defender's home planet. A staged game cannot be saved
-  (`Session::staged`; SAVE GAME shows "A STAGED BATTLE CANNOT BE SAVED"),
-  since its record would replay without the staging. Prints one line saying
-  what it staged.
-- **Screenshot mode opens the ground report window** once the combat
-  scheduler is done, as the window does after a turn (needed to see 8.2's
-  screen in a `--screenshot`).
-- **Cut sheet:** 8.1 and 8.2 "How to verify" in `tools/re/cut_sheet.py`
-  give the exact commands; `function-cut-sheet.md` regenerated from it.
-  The regenerated sheet also changed one 8.12 verdict line (the autosave
-  one, `0x4b1390`) because `function-verdicts.tsv` and the sheet differ
-  there ("and drops the oldest"); I kept the sheet's wording, so the tsv
-  still lacks those words.
-- Plan rows 8.1, 8.2: a "Staging ready" note (still Not started).
+- **A, LOCATION map** (`7d731ca`): the original's background dust
+  (`0x566900`, new `dust.rs`, the galaxy's `settings` now kept), the
+  picked star's marker and name, glows 1.1 larger. No drag or zoom: the
+  original's map takes no input in that mode.
+- **B, planet information** (`ed7d771`): every field the sim supplies
+  (fertility, shipyard, specials, production, test tubes, research points,
+  DEA employment, productivity) and the REVENUE box as `0x576ac0` sums it
+  (new `spending::planet_spending` with expenses by kind). Tax arrows send
+  order 4 a percent at a time, 0 to 45%; Planet Econ AI sends order 72.
+- **C, PLANETARY INFRASTRUCTURE** (`73a6d93`): the list of PLANETARY: and
+  REGION n: with people, buildings, areas and zoned places; ADD TO REGION
+  zones a place for the drop-down's kind (order 62), changes a planned
+  place, or replaces an area of another kind (order 103); REMOVE THIS ITEM
+  marks an area to be pulled down (order 2) or clears a place. Queued
+  orders show at once.
+- **D, build list** (this commit): CURRENT BUILD ORDER entries take a click
+  to pick and a click on another to move the picked one there
+  (`MoveBuild`, as the original's drop at `0x575b40`); with an entry
+  picked BUILD ITEM reads SCRAP ITEM and removes it (`RemoveBuild`,
+  `0x5750e0`); the lock `LckMltQR` sends `SetRepeat` (order 102,
+  `0x576460`).
 
 ## How it was checked
 
-- Tests in `crates/moo3-sim/tests/systems.rs`: `staged_battles_are_fought`
-  (person attacker: the scheduler lists it; computer attacker: fought at
-  once; same state hash on two runs), `staged_invasions_land`,
-  `staging_refuses_what_cannot_be_fought`, and
-  `real_staged_invasions_fight_on_the_ground` (needs the install: real
-  rules, the troops land and a ground battle is recorded).
-- `driver.sh check` with `MOO3_INSTALL_DIR` (result in the PR).
-- Screenshots in `C:\Users\c_thi\MOO3_RE\battle_staging` (PNG beside each
-  BMP): `space_new` (scheduler, new game, galaxy A), `space_next` (NEXT
-  PHASE: the battle screen, 2 ships against 4), `invade_system` (system
-  screen of the target), `invade_cede` / `invade_report` (ground combat
-  window, Kled I), `load100_space` and `load100_invade` (the original's
-  turn-100 autosave from `MOO3_RE/longrun`).
+- `driver.sh check` exit 0. Client tests with the install: 206 pass,
+  including new checks for each part's orders being accepted by the sim.
+- Before/after screenshots of the turn-100 autosave in
+  `C:\Users\c_thi\MOO3_RE\planets1` (`after_loc*`, `after_info*`,
+  `after_infra*`, `after_buildlist.png`).
+- The sim's save-gated tests (`moo3-sim/tests/original.rs`) failed during
+  this thread because cthis was playing the original and its
+  `SaveGameFiles` autosaves changed mid-run; nothing in the sim's rules
+  changed here (only a refactor of `production_points`). Rerun them with
+  the original closed.
 
-## What is left / seen
+## Left open (next)
 
-- **For 8.2 QA:** a landing is applied with the turn's orders, before the
-  space battle, and its task force disbands, so the troop carrier is not
-  in that space battle and the troops land under an enemy fleet. Check what
-  the original does (the original's landing event is `0x59f920`).
-- Staged starting fleets are small: the defender's home fleet usually wins
-  (DEFEAT). Use `--battle-star` or a later save for a fairer fight.
-- After an attacker is wiped out the pair can lose contact next turn
-  ("lost contact" sitrep): they are still hostile, so this is harmless.
-- The space and ground battle QA itself (rows 8.1, 8.2) is still to do.
+- Planets screen: RENAME, the ENVIRONMENT and DEMOGRAPHIC panels, the
+  planets row on the list, `DEACnTmp` icons, terrain pictures, fertility
+  icons and area outputs, REMOVE for buildings (orders `0x19`-`0x1b`), the
+  build list's lock picture (its click works), right-click picking,
+  UNSCRAP, details for a picked entry, security buildings in the list.
+- cthis's wider ask: the 8.x verifications and the rest of their error
+  list (plan section 5).

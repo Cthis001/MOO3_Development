@@ -50,6 +50,11 @@ fn the_map_comes_from_the_save() {
         assert!(orion.is_some(), "{file}");
         let m = moo3_sim::original::galaxy(&g, orion);
         assert_eq!(m.stars.len(), g.stars.len(), "{file}");
+        // The map's settings, for the dust: the fourth is the percent
+        // sprinkled (`0x409400`).
+        assert_eq!(m.settings, g.settings, "{file}");
+        assert_eq!(g.settings[0] as usize, g.stars.len(), "{file}");
+        assert_eq!(g.settings[3], 100 - g.settings[1] - g.settings[2], "{file}");
         assert_eq!(m.systems.len(), m.stars.len());
         assert_eq!(m.names.len(), m.stars.len());
         let n = m.stars.len() as u32;

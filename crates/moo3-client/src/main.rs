@@ -837,6 +837,8 @@ struct Hud {
     /// The map's star pictures by name, and the star names as drawn
     /// (by name, colour and scale), kept between frames.
     star_pictures: HashMap<String, Image>,
+    /// The map's dust pictures, `FlotsamTest1` to `3` ([`moo3_client::dust`]).
+    dust_pictures: Vec<Image>,
     star_labels: std::cell::RefCell<HashMap<LabelKey, Image>>,
     /// The map's task force pictures by name (`HumNavIcon` ...), read
     /// once.
@@ -1022,6 +1024,8 @@ struct Hud {
     /// picked in it.
     build_at: Option<(usize, u8)>,
     build_pick: Option<main_screen::BuildPick>,
+    /// The build list's picked CURRENT BUILD ORDER entry.
+    build_entry: Option<u8>,
     /// The technology screen shows its MATRIX tab, for this school.
     tech_matrix: bool,
     /// The planet the planet information screen shows.
@@ -1050,6 +1054,9 @@ struct Hud {
     fleet_picks: main_screen::FleetPicks,
     /// The panel's pick, by place in `main_screen::structure_offers`.
     info_area: usize,
+    /// REGIONS AND STRUCTURES' picked line and its first line shown.
+    info_line: Option<usize>,
+    info_first: usize,
     /// The foreign office shows its DIPLOMACY tab: this list, about this
     /// empire. The original keeps the tab between openings in a byte of
     /// its interface state (`+0x98` of `0x9d8d94`, field 8: 0 DIPLOMACY,
@@ -1818,6 +1825,11 @@ impl Hud {
                 moo3_client::scene::use_star_pictures();
             }
         }
+        let dust_pictures: Vec<Image> = assets.as_mut().map_or_else(Vec::new, |a| {
+            (1..=moo3_client::dust::PICTURES)
+                .filter_map(|i| a.picture(&format!("Graphics/Junk/FlotsamTest{i}.png")).ok())
+                .collect()
+        });
         let name = layout.unwrap_or(main_screen::LAYOUT);
         let mut all = HashMap::new();
         if let Some(files) = install.and_then(|i| Assets::layouts(i).ok()) {
@@ -1865,6 +1877,7 @@ impl Hud {
             assets,
             fonts: HashMap::new(),
             star_pictures,
+            dust_pictures,
             star_labels: Default::default(),
             nav_icons: Default::default(),
             planet_globes: Default::default(),
@@ -1971,6 +1984,7 @@ impl Hud {
             planet_details: 0,
             build_at: None,
             build_pick: None,
+            build_entry: None,
             tech_matrix: false,
             info_at: None,
             system_view: None,
@@ -1985,6 +1999,8 @@ impl Hud {
             expedition_pick: None,
             fleet_picks: main_screen::FleetPicks::default(),
             info_area: 0,
+            info_line: None,
+            info_first: 0,
             fo_diplomacy: true,
             fo_view: main_screen::DiplomacyView::Empires,
             fo_them: None,
@@ -2885,9 +2901,11 @@ impl Hud {
             content = main_screen::build_queue_content(
                 state,
                 player,
+                &self.names,
                 star,
                 orbit,
                 self.build_pick,
+                self.build_entry,
                 queued,
             )
             .unwrap_or_default();
@@ -2895,8 +2913,9 @@ impl Hud {
         if let (true, Some((star, orbit))) =
             (screen.name == main_screen::PLANET_INFO_SCREEN, self.info_at)
         {
-            content = main_screen::planet_info_content(state, player, &self.names, star, orbit)
-                .unwrap_or_default();
+            content =
+                main_screen::planet_info_content(state, player, &self.names, star, orbit, queued)
+                    .unwrap_or_default();
             if self.info_military {
                 content
                     .view
@@ -3293,6 +3312,7 @@ impl Hud {
         origin: [f32; 2],
         state: &GameState,
         player: Option<EmpireId>,
+        queued: &[Command],
     ) -> Option<(
         &moo3_data::layout::Layout,
         [f32; 2],
@@ -3316,6 +3336,9 @@ impl Hud {
             star,
             orbit,
             self.structure_pick(state, player)?,
+            self.info_line,
+            self.info_first,
+            queued,
         )?;
         Some((layout, at, content))
     }
@@ -4212,6 +4235,18 @@ impl Hud {
             .copied()
     }
 
+    /// REGIONS AND STRUCTURES' picked line, if it is still there.
+    fn structure_line(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<main_screen::StructureLine> {
+        let (star, orbit) = self.info_at?;
+        let lines = main_screen::structure_lines(state, player, &self.names, star, orbit, queued)?;
+        lines.get(self.info_line?).map(|(k, _)| *k)
+    }
+
     fn policy_panel(
         &self,
         screen: &moo3_data::layout::Layout,
@@ -5006,6 +5041,11 @@ impl Hud {
                     self.info_economics = false;
                     return (true, None);
                 }
+                if let (Some(a), Some(at)) = (moo3_client::screen::hit(&parts, q), self.info_at) {
+                    if let Some(order) = econ_control(&a.name, state, at, queued) {
+                        return (true, order);
+                    }
+                }
                 let arrow = main_screen::FUNDING
                     .iter()
                     .enumerate()
@@ -5027,7 +5067,7 @@ impl Hud {
             // The planet screen's PLANETARY INFRASTRUCTURE panel lies over
             // it, so it takes clicks first.
             if let Some((panel, at, structures)) =
-                self.structures_panel(screen, origin, state, player)
+                self.structures_panel(screen, origin, state, player, queued)
             {
                 let parts = moo3_client::screen::areas(panel, at, &structures.view);
                 let in_panel = parts.first().is_some_and(|a| a.contains(q));
@@ -5049,12 +5089,64 @@ impl Hud {
                     }
                     Some(main_screen::ADD_TO_REGION) => {
                         let pick = self.structure_pick(state, player);
-                        let order = self.info_at.zip(pick).and_then(|((star, orbit), pick)| {
-                            main_screen::structure_order(star, orbit, pick)
+                        let line = self.structure_line(state, player, queued);
+                        let order = self.info_at.zip(pick).and_then(|(at, pick)| {
+                            main_screen::structure_order(state, at, pick, line, queued)
+                        });
+                        return (true, order);
+                    }
+                    Some(main_screen::REMOVE_STRUCTURE) => {
+                        let line = self.structure_line(state, player, queued);
+                        let order = self.info_at.zip(line).and_then(|(at, line)| {
+                            main_screen::remove_order(state, at, line, queued)
                         });
                         return (true, order);
                     }
                     _ => {}
+                }
+                // REGIONS AND STRUCTURES: its scroll bar, or a line picked.
+                if let Some(a) = parts
+                    .iter()
+                    .find(|a| a.name == main_screen::STRUCTURE_LIST && a.contains(q))
+                {
+                    let total = self
+                        .info_at
+                        .and_then(|(star, orbit)| {
+                            main_screen::structure_lines(
+                                state,
+                                player,
+                                &self.names,
+                                star,
+                                orbit,
+                                queued,
+                            )
+                        })
+                        .map_or(0, |l| l.len());
+                    let shown = main_screen::STRUCTURE_ROWS;
+                    let first = self.info_first.min(total.saturating_sub(shown));
+                    if q[0] >= a.at[0] + a.size[0] - moo3_client::screen::SCROLL_ARROW {
+                        let by = moo3_client::screen::bar_step(
+                            q[1] - a.at[1],
+                            a.size[1],
+                            first,
+                            total,
+                            shown,
+                        );
+                        self.info_first = first
+                            .saturating_add_signed(by)
+                            .min(total.saturating_sub(shown));
+                        return (true, None);
+                    }
+                    if let Some(t) = structures
+                        .tables
+                        .iter()
+                        .find(|t| t.rect == main_screen::STRUCTURE_LIST)
+                    {
+                        if let Some(row) = t.row_at(a.at[1], q[1]) {
+                            self.info_line = Some(first + row);
+                        }
+                    }
+                    return (true, None);
                 }
                 if in_panel {
                     return (true, None);
@@ -5226,6 +5318,8 @@ impl Hud {
                 && opens.as_deref() == Some(main_screen::STRUCTURES_PANEL)
             {
                 self.info_structures = true;
+                self.info_line = None;
+                self.info_first = 0;
                 return (true, None);
             }
             if screen.name == main_screen::FINANCE_TABS[0].1 {
@@ -5276,10 +5370,38 @@ impl Hud {
                     self.formation = Some(Window::open(game, star, Goes::Planet(orbit)));
                     return (true, None);
                 }
-                if moo3_client::screen::hit(&tables, q)
-                    .is_some_and(|a| a.name == main_screen::BUILD_ITEM)
-                {
-                    return (true, main_screen::build_order(star, orbit, self.build_pick));
+                let hit = moo3_client::screen::hit(&tables, q).map(|a| a.name.clone());
+                match hit.as_deref() {
+                    Some(main_screen::BUILD_ITEM) => {
+                        // SCRAP ITEM with an entry picked.
+                        if let Some(entry) = self.build_entry.take() {
+                            let order =
+                                main_screen::scrap_order(state, (star, orbit), entry, queued);
+                            return (true, order);
+                        }
+                        return (true, main_screen::build_order(star, orbit, self.build_pick));
+                    }
+                    Some(main_screen::REPEAT_LOCK) => {
+                        return (
+                            true,
+                            main_screen::repeat_order(state, (star, orbit), queued),
+                        );
+                    }
+                    _ => {}
+                }
+                // The entries take drops and right clicks in the original
+                // (`DRAGDROP`, `RTMBHDLR`), not plain buttons.
+                let entry = tables.iter().find_map(|a| {
+                    let k = main_screen::BUILD_ENTRIES
+                        .iter()
+                        .position(|e| *e == a.name)?;
+                    a.contains(q).then_some(k as u8)
+                });
+                if let Some(k) = entry {
+                    let (pick, order) =
+                        main_screen::entry_click(state, (star, orbit), self.build_entry, k, queued);
+                    self.build_entry = pick;
+                    return (true, order);
                 }
                 let list = tables
                     .iter()
@@ -5291,6 +5413,7 @@ impl Hud {
                 if let (Some(list), Some(t)) = (list, content.tables.first()) {
                     if let Some(&d) = t.row_at(list.at[1], q[1]).and_then(|r| picks.get(r)) {
                         self.build_pick = Some(d);
+                        self.build_entry = None;
                     }
                     return (true, None);
                 }
@@ -5383,6 +5506,8 @@ impl Hud {
                             self.info_at = Some((star, orbit));
                             self.info_structures = false;
                             self.info_area = 0;
+                            self.info_line = None;
+                            self.info_first = 0;
                             self.open = Some(main_screen::PLANET_INFO.to_owned());
                         }
                         return (true, None);
@@ -5409,6 +5534,12 @@ impl Hud {
                     return (true, None);
                 }
                 let name = moo3_client::screen::hit(&tables, q).map(|a| a.name.clone());
+                if let Some(order) = name
+                    .as_deref()
+                    .and_then(|n| econ_control(n, state, at, queued))
+                {
+                    return (true, order);
+                }
                 let id = main_screen::shown_empire(state, player);
                 match (name.as_deref(), id) {
                     (Some(main_screen::PLANET_BACK), _) => {
@@ -5422,6 +5553,8 @@ impl Hud {
                         let back = b == main_screen::PLANET_PREVIOUS;
                         if let Some(next) = main_screen::step_planet(state, id, at, back) {
                             self.info_at = Some(next);
+                            self.info_line = None;
+                            self.info_first = 0;
                         }
                         return (true, None);
                     }
@@ -5743,6 +5876,7 @@ impl Hud {
                         self.open = Some(main_screen::BUILD_QUEUE.to_owned());
                         self.build_at = Some((star.0 as usize, orbit));
                         self.build_pick = None;
+                        self.build_entry = None;
                     }
                     return (true, order);
                 }
@@ -6433,7 +6567,9 @@ impl Hud {
             out.extend(content_pictures(panel, at, &content, painter));
             out.extend(self.matrix_pieces(panel, at, state, player, painter));
         }
-        if let Some((panel, at, content)) = self.structures_panel(screen, origin, state, player) {
+        if let Some((panel, at, content)) =
+            self.structures_panel(screen, origin, state, player, queued)
+        {
             out.extend(content_pictures(panel, at, &content, painter));
         }
         if let Some((panel, at, content)) =
@@ -6762,18 +6898,15 @@ impl Hud {
         if points.is_empty() {
             return out;
         }
-        // The galaxy map at 0.65 of its size (`0x4cc5e9`), centred on the
-        // picked planet's star (`0x4cd640`), or on the home star before a
-        // pick; stars past the box's edge are not drawn.
+        // The galaxy map at 0.65 of its size (`0x4cc5e9`). The original
+        // centres it on the picked planet's star (`0x4cd640`); its box
+        // shows the whole galaxy in cthis's screenshot of the LOCATION
+        // tab, so the port fits the galaxy, centred, no closer than the
+        // main map's opening scale times 0.65. The map display is made in
+        // mode 2, in which its update (`tUIMapDisplay_v12`, `0x567c00`)
+        // returns before reading the keys, the wheel, a drag or the star
+        // under the mouse: it cannot be panned or zoomed.
         let picked = self.planet_pick.map(|(star, _)| star);
-        let home = player
-            .and_then(|id| state.empire(id))
-            .and_then(|e| e.home)
-            .map(|s| s.0 as usize);
-        let _ = home;
-        // The original's box shows the whole galaxy (cthis's screenshot of
-        // its LOCATION tab), so the port fits it, centred, no closer than
-        // the main map's opening scale times 0.65.
         let (lo, hi) = points
             .iter()
             .fold(([f32::MAX; 2], [f32::MIN; 2]), |(lo, hi), (_, p)| {
@@ -6789,10 +6922,12 @@ impl Hud {
             .min(main_screen::PLANETS_MAP_ZOOM);
         // The whole map display is scaled by 0.65 (`0x4cc5e9` sets its
         // three scales), its star pictures with it: the main map's
-        // opening size times 0.65, whatever the fit. (Shrunk with the
-        // fit as well, they came out half the size of the original's
-        // and dim; cthis's QA report v16.)
-        let star_scale = MAP_STAR_AT_OPENING * main_screen::PLANETS_MAP_STAR;
+        // opening size times 0.65, whatever the fit, and a tenth more,
+        // measured on cthis's `Planets_location.png` (the red stars'
+        // light falls off over 7 pixels there, 6 in the port; QA v16
+        // found them duller).
+        let star_scale =
+            MAP_STAR_AT_OPENING * main_screen::PLANETS_MAP_STAR * main_screen::PLANETS_MAP_GLOW;
         let centre = [at[0] + size[0] / 2.0, at[1] + size[1] / 2.0];
         let inside = |spot: [f32; 2], half: [f32; 2]| {
             spot[0] - half[0] >= at[0]
@@ -6800,8 +6935,6 @@ impl Hud {
                 && spot[0] + half[0] <= at[0] + size[0]
                 && spot[1] + half[1] <= at[1] + size[1]
         };
-        // The lanes and off-road links the player knows, as the galaxy
-        // map draws them (the same `tUIMapDisplay`), cut at the box.
         let k = painter.scale;
         let px = size.map(|v| (v * k).round().max(1.0) as u32);
         let mut canvas = moo3_client::battle_canvas::Canvas::new(px);
@@ -6811,6 +6944,25 @@ impl Hud {
                 (size[1] / 2.0 + (p[1] - mid[1]) * fit) * k,
             ]
         };
+        // The faint dust under everything (`0x566900`): each speck at its
+        // picture's own size. The planets map is its own display, with
+        // nebulae (and so dust) shown, whatever the main map's `N` key.
+        if self.dust_pictures.len() == moo3_client::dust::PICTURES {
+            for (i, m) in moo3_client::dust::all(state).iter().enumerate() {
+                let Some(pic) = self.dust_pictures.get(usize::from(m.picture) - 1) else {
+                    continue;
+                };
+                canvas.picture(
+                    pic,
+                    to_box([m.at[0], m.at[1]]),
+                    k,
+                    moo3_client::dust::brightness(i).min(1.0),
+                    false,
+                );
+            }
+        }
+        // The lanes and off-road links the player knows, as the galaxy
+        // map draws them (the same `tUIMapDisplay`), cut at the box.
         for shape in &scene::Scene::build_for(state, player).shapes {
             if let scene::Shape::Line {
                 from,
@@ -6833,6 +6985,7 @@ impl Hud {
             at,
             size,
         });
+        let mut marker = None;
         for (star, p) in points {
             let spot = [
                 centre[0] + (p[0] - mid[0]) * fit,
@@ -6875,19 +7028,24 @@ impl Hud {
                 ));
             }
             if picked == Some(star.id.0 as usize) {
-                for (d, w) in [
-                    ([-7.0, -7.0], [14.0, 1.0]),
-                    ([-7.0, 6.0], [14.0, 1.0]),
-                    ([-7.0, -7.0], [1.0, 14.0]),
-                    ([6.0, -7.0], [1.0, 14.0]),
-                ] {
-                    out.push(solid(
-                        [255, 255, 255, 255],
-                        [spot[0] + d[0], spot[1] + d[1]],
-                        w,
-                    ));
-                }
+                marker = Some((star.id, spot));
             }
+        }
+        // The picked planet's star gets the map's selection marker
+        // (`0x4cd640` -> `0x56edc0` with its last flag set, so
+        // `GalaxyLevel_SystemInfo` and never the sector panel): the
+        // target and the star's name in `StarNmeT`, as on the main map,
+        // cut at the box.
+        if let Some((star, spot)) = marker {
+            let (lo, hi) = (at, [at[0] + size[0], at[1] + size[1]]);
+            out.extend(
+                self.selection_at(state, star, painter)
+                    .into_iter()
+                    .filter_map(|mut p| {
+                        p.at = [p.at[0] + spot[0], p.at[1] + spot[1]];
+                        clipped(p, lo, hi)
+                    }),
+            );
         }
         out
     }
@@ -7607,6 +7765,8 @@ impl Hud {
                     self.info_at = Some((v.star, orbit));
                     self.info_structures = false;
                     self.info_area = 0;
+                    self.info_line = None;
+                    self.info_first = 0;
                     self.open = Some(main_screen::PLANET_INFO.to_owned());
                 }
                 v.planet = Some(orbit);
@@ -7900,13 +8060,27 @@ impl Hud {
         let (Some(star), None) = (self.selected, &self.open) else {
             return Vec::new();
         };
-        let Some(layout) = self.all.get(&main_screen::SELECTION.to_ascii_lowercase()) else {
-            return Vec::new();
-        };
         let Some(at) = moo3_client::scene::star_point(state, star) else {
             return Vec::new();
         };
         let px = camera.to_screen(at);
+        let scale = painter.scale;
+        let mut out = self.selection_at(state, star, painter);
+        transform(&mut out, scale, px);
+        out
+    }
+
+    /// The selection marker (`GalaxyLevel_SystemInfo`) for `star`, in
+    /// layout units with the target's middle at 0, 0.
+    fn selection_at(
+        &self,
+        state: &GameState,
+        star: moo3_core::StarId,
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        let Some(layout) = self.all.get(&main_screen::SELECTION.to_ascii_lowercase()) else {
+            return Vec::new();
+        };
         let mut view = View::default();
         view.texts.insert(
             "SystNmeR".into(),
@@ -7917,15 +8091,8 @@ impl Hud {
                 .cloned()
                 .unwrap_or_default(),
         );
-        let scale = painter.scale;
-        let mut out = lay_out(layout, [0.0, 0.0], &view, painter);
         let c = main_screen::SELECTION_CENTRE;
-        transform(
-            &mut out,
-            scale,
-            [px[0] - c[0] * scale, px[1] - c[1] * scale],
-        );
-        out
+        lay_out(layout, [-c[0], -c[1]], &view, painter)
     }
 
     fn pictures(
@@ -10849,6 +11016,27 @@ fn dark_backing(at: [f32; 2], size: [f32; 2]) -> Placed {
     let mut image = moo3_client::image::Image::new(1, 1);
     image.rgba = vec![8, 12, 28, 255];
     Placed { image, at, size }
+}
+
+/// A click on an ECONOMICS panel's tax arrows or Planet Econ AI: `Some`
+/// with the order it gives (`None` when the rate is already at its end),
+/// or `None` for any other part.
+fn econ_control(
+    name: &str,
+    state: &GameState,
+    at: (usize, u8),
+    queued: &[Command],
+) -> Option<Option<Command>> {
+    match name {
+        main_screen::TAX_UP | main_screen::TAX_DOWN => Some(main_screen::tax_order(
+            state,
+            at,
+            name == main_screen::TAX_UP,
+            queued,
+        )),
+        main_screen::ECON_AI => Some(main_screen::viceroy_order(state, at, queued)),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

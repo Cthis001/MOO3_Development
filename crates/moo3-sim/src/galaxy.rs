@@ -189,6 +189,32 @@ impl GalaxyConfig {
 }
 
 impl GalaxyConfig {
+    /// The 15 numbers `0x409400` fills from the shape row, in the
+    /// original's order (galaxy-generation.md, "Settings"): stars, arm
+    /// and bulge percent, the percent sprinkled, the six arm numbers,
+    /// bulge radius, sprinkle radius, distance from an arm, the second
+    /// `Specials` value and the minimum separation.
+    pub fn settings(&self) -> [u32; 15] {
+        let w = |v: i64| v as u32;
+        [
+            self.star_count,
+            self.arm_percent,
+            self.bulge_percent,
+            100u32.saturating_sub(self.arm_percent + self.bulge_percent),
+            self.arms,
+            self.segments,
+            w(self.segment_length),
+            w(self.segment_rotation),
+            w(self.segment_length_increment),
+            w(self.segment_rotation_decrement),
+            w(self.bulge_radius),
+            w(self.sprinkle_radius),
+            w(self.max_from_arm),
+            w(self.lanes.as_ref().map_or(0, |l| l.black_hole_clearance)),
+            w(self.min_separation),
+        ]
+    }
+
     /// Use one of the original's star-lane rows (`H` to `N`), keeping the
     /// shape's black-hole clearance. Unchanged if the row has no lane
     /// settings.
@@ -270,6 +296,11 @@ pub struct Galaxy {
     /// Star names, indexed by star id; empty when the galaxy was made
     /// without the star sheet. See [`name_stars`].
     pub names: Vec<String>,
+    /// The map's 15 settings as the original keeps them (`0x9572bc`,
+    /// saved by `0x5feaa0`; see [`GalaxyConfig::settings`]). Only the
+    /// galaxy map's background dust reads them (`0x566900`,
+    /// `moo3_client::dust`); the rules never do, so they are not hashed.
+    pub settings: [u32; 15],
 }
 
 /// What the original calls a star it finds no name for.
@@ -644,6 +675,7 @@ impl Galaxy {
             antaran_x: Vec::new(),
             systems,
             names,
+            settings: config.settings(),
         }
     }
 
@@ -739,6 +771,25 @@ mod tests {
             columns: cols.map(String::from).to_vec(),
             rows: rows.iter().map(|r| r.map(String::from).to_vec()).collect(),
         }
+    }
+
+    #[test]
+    fn a_new_galaxy_keeps_the_original_s_map_settings() {
+        let config = GalaxyConfig {
+            arms: 2,
+            segments: 5,
+            segment_length: 25,
+            segment_rotation: 375,
+            arm_percent: 45,
+            bulge_percent: 25,
+            max_from_arm: 35,
+            ..GalaxyConfig::default()
+        };
+        let g = Galaxy::generate(&config, &mut GameRng::new(1));
+        assert_eq!(
+            g.settings,
+            [64, 45, 25, 30, 2, 5, 25, 375, 0, 0, 75, 100, 35, 0, 10]
+        );
     }
 
     #[test]
