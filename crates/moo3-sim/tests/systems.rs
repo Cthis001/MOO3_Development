@@ -3822,6 +3822,7 @@ fn ships_that_meet_fight() {
         mods: Default::default(),
         gross_product: 0,
         research: 0,
+        taxes: 0,
         series: 0,
         member: false,
     };
@@ -3970,6 +3971,7 @@ fn real_battles_file_research_requests() {
         mods: Default::default(),
         gross_product: 0,
         research: 0,
+        taxes: 0,
         series: 0,
         member: false,
     };
@@ -7309,6 +7311,7 @@ fn real_conquest_records_the_planets_value() {
         mods: Default::default(),
         gross_product: 0,
         research: 0,
+        taxes: 0,
         series: 0,
         member: false,
     };
@@ -8628,6 +8631,7 @@ fn a_computer_empire_chooses_an_enemy() {
         mods: Default::default(),
         gross_product: 0,
         research: 0,
+        taxes: 0,
         series: 0,
         member: false,
     };
@@ -9242,6 +9246,7 @@ fn real_transports_follow_the_attack() {
         mods: Default::default(),
         gross_product: 0,
         research: 0,
+        taxes: 0,
         series: 0,
         member: false,
     };
@@ -9757,6 +9762,7 @@ fn a_task_force_that_gets_away_turns_back() {
         mods: Default::default(),
         gross_product: 0,
         research: 0,
+        taxes: 0,
         series: 0,
         member: false,
     };

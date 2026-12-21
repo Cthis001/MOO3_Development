@@ -6594,8 +6594,8 @@ fn foreign_office(state: &GameState, me: EmpireId, view: &mut View) {
 
 /// The finance ledger's figures for `empire` (`0x420b50`, `0x420c40`):
 /// seven kinds of income and nine of expenses, by the lines of `BFINC`
-/// and `BFEXP`. What the port does not have yet (tribute, the economy's
-/// robots, scrapping) is 0.
+/// and `BFEXP`. What the port does not have yet (the economy's robots,
+/// scrapping) is 0.
 pub fn ledger(state: &GameState, empire: EmpireId) -> ([i64; 7], [i64; 9]) {
     let Some(e) = state.empire(empire) else {
         return ([0; 7], [0; 9]);
@@ -6605,7 +6605,8 @@ pub fn ledger(state: &GameState, empire: EmpireId) -> ([i64; 7], [i64; 9]) {
         l.taxes,
         e.trade_income.max(0),
         l.senate_trade,
-        0,
+        // Tribute received over the game (`+0x33c`).
+        e.tribute_received,
         e.labour_income,
         0,
         l.planet_gifts,
@@ -6621,7 +6622,8 @@ pub fn ledger(state: &GameState, empire: EmpireId) -> ([i64; 7], [i64; 9]) {
             .sum(),
         _ => 0,
     };
-    let tribute = (-e.trade_income).max(0);
+    // A trade deficit plus item 7, the tribute paid over the game.
+    let tribute = (-e.trade_income).max(0) + e.tribute_item;
     let interest = (-l.debt_interest).max(0);
     // The budget tab's items: military grants (1), additional research
     // (2), grants to planets (0) and unrest (3).
@@ -7735,6 +7737,13 @@ mod tests {
         let (income, expenses) = ledger(&state, me);
         assert_eq!(income, [30, 0, 0, 0, 20, 0, 0]);
         assert_eq!(expenses[6], 4, "a trade deficit is tribute paid");
+        state.empires[0].tribute_item = 6;
+        state.empires[0].tribute_received = 9;
+        let (income, expenses) = ledger(&state, me);
+        assert_eq!(expenses[6], 10, "and item 7");
+        assert_eq!(income[3], 9, "tribute received");
+        state.empires[0].tribute_item = 0;
+        state.empires[0].tribute_received = 0;
         assert_eq!(expenses[0], 3, "military maintenance is item 9");
         state.empires[0].labour_income = 0;
         state.empires[0].maintenance = 0;
@@ -7868,6 +7877,7 @@ mod tests {
             mods: Default::default(),
             gross_product: 0,
             research: 0,
+            taxes: 0,
             series: 0,
             member: false,
         };
@@ -7923,6 +7933,7 @@ mod tests {
             mods: Default::default(),
             gross_product: 0,
             research: 0,
+            taxes: 0,
             series: 0,
             member: false,
         };
@@ -9627,6 +9638,7 @@ mod tests {
             mods: Default::default(),
             gross_product: 0,
             research: 0,
+            taxes: 0,
             series: 0,
             member: false,
         };

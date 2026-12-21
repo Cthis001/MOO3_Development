@@ -1,178 +1,61 @@
-# Handoff: two parallel threads, 2026-12-21
-
-Two threads ran in parallel; both notes are kept. Part 1: RE audit (new plan section 9, PR #468). Part 2: Shipyards SHIP DESIGN and FLEETS tabs (8.7, PR #469).
-
-## Part 1: RE audit, the original's reverse engineering against the port (2026-12-21)
+# Handoff: computer money and policy (9.5), 2026-12-21
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in one place,
-[`docs/project-plan.md`](docs/project-plan.md) (new section 9). The previous
-handoff (two threads: Resolving Remaining Space Combats, 8.1 and 8.2, PR
-#467; Planets screen A to D, 7.10, PR #465) is `git show 27c7266:handoff.md`;
-its "left open" lists are now rows 8.1, 8.2 and 9.25.
+[`docs/project-plan.md`](docs/project-plan.md) (row 9.5 is Done). The
+previous handoff (RE audit, plan section 9, PR #468; Shipyards 8.7, PR
+#469) is `git show 0fbe66c:handoff.md`; its list of section 9 rows and the
+suggested order are still the guide.
 
-### What this thread did
+## What this thread did
 
-cthis asked for a bottom-up comparison of everything the reverse engineering
-found with where the port is, the plan updated with the findings, threads
-set to work on them, and a list of what cannot be resolved for cthis to
-review. Docs only: no code, no player build. Branch
-`claude/project-thread-pq4d5m`, pushed, no PR opened, nothing merged.
+One PR from branch `claude/project-thread-my63hx`, not merged (merging
+needs cthis's yes). No player build. Exe traces were run with the Ghidra
+scripts; their output is in `C:\Users\c_thi\MOO3_RE\out\r95`.
 
-- Ran `tools/re/coverage.py` and `cut_sheet.py` again on main: refreshed
-  `docs/parity/function-coverage.md` and `function-cut-sheet.md`.
-- Listed every asset of the install (3,776 game files in the loose folders
-  and eleven `.mob` archives) against what the port loads; every one of the
-  43 layout files and 509 layouts against what the client opens; and swept
-  every RE write-up, `original-bugs.md`, `manual-vs-game.md`, the decisions,
-  designs and plan for open items, each checked against `crates/`.
-- Wrote:
-  - [`docs/parity/re-audit-2026-12-21.md`](docs/parity/re-audit-2026-12-21.md):
-    the findings with sources (write-up section, exe address).
-  - [`docs/parity/re-audit-unresolvable.md`](docs/parity/re-audit-unresolvable.md):
-    30 items for cthis (U-01 to U-30): 3 cannot be done (GameSpy,
-    `Victory0_1.aif`, `textdrawA`), 5 about assets and screens the original
-    never uses, 9 traces that may never succeed, 13 decisions.
-  - Plan section 9 (rows 9.1 to 9.43) and "Next up" item 6.
-- Working files are in `C:\Users\c_thi\MOO3_RE\re_audit_2026-12-21`
-  (`assets-unused.tsv` lists all 1,996 unused files; `re-open-items.md`
-  every rule item with its source; `screens-audit.md`; `assets-audit.md`
-  with every layout the port opens; `function_coverage.tsv`).
+1. **Spy money's one more spy: ported.** Empire `+0x350`/`+0x354` is the
+   research goal's tag that order 19 stores (`0x674c30` case `0x13`). An
+   empire with a goal wants one spy more when it wants any (`0x61fa20`):
+   `finance_ai::Spies::goal`.
+2. **Tribute: ported, and the old note was wrong.** Each tribute has an
+   amount (`Message::tribute`): a kept promise pays the item's worth to the
+   sender over 18 (`0x5baba0`), an accepted surrender makes one from the
+   sender's taxes (`0x5c9630`, `0x5c97d0`), the AI's own pronouncements
+   carry 0. Each turn the payer's `+0x340` and the receiver's `+0x33c`
+   grow by it (`Empire::tribute_paid`, `tribute_received`). The adviser
+   makes the paid total item 7 and sends it with order 59
+   (`Command::TributeBudget`, tag 96); slot 78 pays item 7, so the payer
+   pays its whole total every turn and the receiver gets nothing
+   (original-bugs 92; 93 is the asked-for promise paying two thirds).
+   `cash_flow`, the adviser's net and `budget_available` count them. Saves'
+   totals, item 7 and each message's amount are read in. All hashed only
+   when not 0, so games without tribute hash as before.
+3. **Multiplayer pinned bands: nothing to port.** The test read as "more
+   than one person" is the turn counter (`1 < [0x9d8d94] + 0xa`), which
+   the port's person branch already does. Bands stay open: nothing files
+   requests 59 and 60.
+4. **Bankruptcy flag: nothing to port.** `0x636880` calls a planet's slot
+   281 (its value), not the empire's. The empire's count is worked out
+   only at the end of the turn and in the AI's step 8, both ported.
+5. **Government and oppression: nothing to port.** The order 1 and 8
+   builders are reached only from the player's screens.
 
-### Main numbers
+Docs: ai.md, breakaway.md, diplomacy.md ("Tribute (9.5)"),
+original-bugs.md (92, 93), the re-audit's 9.5 entry, plan row 9.5.
 
-- Rule functions: 2,523. Cited 1,224 (includes 153 Covered verdicts), Gap
-  29 (in 8.9, 8.10, 8.12), N/A 47, same data 50, unchecked 260 of 150
-  bytes or more (8.1 to 8.8) and 913 under 150 bytes (listed nowhere until
-  now: 9.39, 9.40). 2,288 exe functions are not classified at all (9.42).
-- Assets: 1,780 used, 1,979 unused, 17 unsure. Unused by kind: pictures
-  1,542, movies 150, sounds 181, 3D models 38, layout files 18,
-  spreadsheets 29, cursors 18, `.ifl` 3. Biggest groups: diplomacy
-  ambassadors (about 500: `Movies.mob` and `Sound/Political` are never
-  opened), starbases and doom stars (190, no QSM reader), battle effects
-  (about 215), ground unit and bombardment pictures (about 200), small
-  planet surfaces (145).
-- Screens: 43; 12 ported, 26 partial, 5 not ported (end game, task force
-  creation, rollover help, hot keys, network disconnected box).
-- Rule items open outside screens: 153, 45 of them in no plan row before.
+Checks: `cargo test -p moo3-sim` (all pass), `cargo clippy --workspace
+--all-targets -- -D warnings`, `cargo fmt --check`; with the install's
+rules, galaxy E 250 turns `--verify` matched every turn and galaxy D 150
+turns on 4 machines agreed.
 
-### The new rows, for starting threads (one row per thread)
+## For cthis or the next thread
 
-- 9.1 Docs: notes out of date (plan rows, a verdict, write-ups) (S)
-- 9.2 Direct: blockades (M)
-- 9.3 Direct: planet governor goals and colony build choices (M)
-- 9.4 Direct: computer settling, scouting and defence (L)
-- 9.5 Direct: computer money and policy (S)
-- 9.6 Direct: peoples and migration (M)
-- 9.7 Direct: economy details, incl. pulling down buildings (L)
-- 9.8 Direct: unrest and revolts (M)
-- 9.9 Direct: diplomacy and Senate rules (trade research points lost) (M)
-- 9.10 Direct: reports the sim never posts (M)
-- 9.11 Direct: espionage rules (S)
-- 9.12 Direct: space combat fire (L)
-- 9.13 Direct: space combat movement and missions (L)
-- 9.14 Assets: starbases and doom stars, QSM reader (L)
-- 9.15 Assets: battle effects and sounds (L)
-- 9.16 Screen: ground combat and bombardment presentation (L)
-- 9.17 Direct: ground combat rules (after the staged invasion thread) (M)
-- 9.18 Screen: diplomacy exchange screen and the ambassador's text (L)
-- 9.19 Assets: ambassador clips, voices and portraits (after 9.18) (L)
-- 9.20 Screen: end game screen and race pictures (M)
-- 9.21 Screen: rollover help text (M)
-- 9.22 Screen: hot keys panel (M)
-- 9.23 Screen: task force creation screen (after the Shipyards thread) (L)
-- 9.24 Screen: planet screen panels (L)
-- 9.25 Screen: Planets screen leftovers from 7.10 (M)
-- 9.26 Screen: star system screen battle and queue panels (M)
-- 9.27 Screen: galaxy map leftovers (M)
-- 9.28 Assets: mouse cursors (S)
-- 9.29 Screen: space combat frame (M)
-- 9.30 Screen: interface sounds, SitRep, encyclopedia details (M)
-- 9.31 Screen: personnel and intelligence panels and pictures (M)
-- 9.32 Screen: Technology, Empire and Victory leftovers (M)
-- 9.33 Direct: network screens and host migration (with 4.12) (L)
-- 9.34 Direct: save import leftovers (M)
-- 9.35 Direct: events, Antarans and leaders (M)
-- 9.36 Direct: ships and task forces (after the Shipyards thread) (M)
-- 9.37 Direct: fog of war in the sim (L)
-- 9.38 Verify: 14 spreadsheets no code reads (S)
-- 9.39 Verify: 375 small functions, Direct areas (L)
-- 9.40 Verify: 538 small functions, QA areas (L)
-- 9.41 Verify: 50 same-data functions (S)
-- 9.42 Verify: triage of 2,288 unclassified functions (L)
-- 9.43 Direct: options saved but doing nothing (S)
-
-Suggested order: plan section 5, item 6.
-
-### Notes for the next threads
-
-- The name test for layouts misses panels the port draws by hand without
-  naming them; each screen row should check the client before building.
-- Some "unused" pictures count as used only because an opened layout names
-  them (237); where the port hides that rect they are still not drawn.
-- Row 8.9's "spy office orders 11 and 12" Gap may be stale (the sim has
-  `SpyItem`, `SpyOperations`, `SpyRisk`); 9.1 rechecks it.
-
-## Part 2: Shipyards SHIP DESIGN tabs and FLEETS tab (8.7), 2026-12-21
-
-This file holds only the last thread's notes for the next one. Each thread
-replaces it; it is not a log. Status lives in one place,
-[`docs/project-plan.md`](docs/project-plan.md) (row 8.7). Previous
-handoffs: Resolving Remaining Space Combats and Planets screen A to D
-(8.1, 8.2, 7.10), `git show 27c7266:handoff.md`; battle staging,
-`git show 3d01db2:handoff.md`; star panel (8.3), `git show 3cb03f9:handoff.md`.
-
-### What this thread did
-
-One PR from branch `claude/shipyards-tabs-87`, not merged (merging needs
-cthis's yes). No player build. Plan: `docs/plans/8.7-shipyards.md`. Exe
-trace: `docs/reverse-engineering/ui-layouts.md`, "Shipyards: the design
-tabs and FLEETS, traced again (8.7)".
-
-- **SHIP DESIGN opens on NEW DESIGN.** `0x90b084` starts at 1 and 1 is
-  NEW DESIGN (`0x5179f0` sets it and fills the NEW DESIGN page with
-  `0x517320`); PR 462 read it the other way round. NEW DESIGN starts as a
-  copy of the empire's last design with a generated name (`SysCorOut077`).
-- **Both tabs' lower panes as the original.** The part list is the
-  original's bucket (`0x5094c0`): armour line, then `NN name`, at most
-  24 lines. CURRENT DESIGNS picks a design and its armour line, shows the
-  Size/Class/Mission/Cost/speed lines (`0x5006a0`), CLEAR QUEUED, and greys
-  CONFIRM.
-- **Shared code, same commit:** a picked part is lit and greys +, - and
-  REMOVE by its kind (`0x516630`); the size and mission ALL filters and
-  Hide Obsolete work; MARK OBSOLETE queues the new order
-  `Command::SetDesignObsolete` (tag 95; the AI's command `0x51`); the
-  capacity reads `used / capacity - 1` as the original (bug 91 in
-  `docs/original-bugs.md`).
-- **FLEETS tab:** the first line is picked when none is (`0x515440`), so
-  the ship list fills; costs are cut to whole numbers (fx_to_int); ship
-  rows of obsolete designs say OBSOLETE in red (`SDSRPLIO`); a ship row
-  click picks it; the six ship buttons show for the Reserves and system
-  lines only (`0x515a70`; none for the Delay Box).
-
-Screenshots of the turn-100 save (`MOO3_RE\longrun\AutoSave_00100.gam`),
-before and after: `C:\Users\c_thi\MOO3_RE\shipyards87\` (`before_*`,
-`afterB_*` after the design tabs, `afterC_*` after FLEETS; `shots.sh`
-takes them). Originals: `docs/Screenshot Audit/Project Screenshots/Shipyard Button/`.
-
-### Left for the next thread (row 8.7)
-
-- **The six ship buttons** (Scrap Ship, Scrap Design, Scrap Obsolete,
-  Cancel One, Cancel Design, Cancel All) stay greyed: in the original they
-  only mark counts in the client (`0x512a00` to `0x512a60`, "SCRAP: n")
-  sent with the turn, and the sim has no per-ship scrap order yet (see the
-  8.9 gap orders 56, 76, 84).
-- **No OBSOLETE marks in the turn-100 save:** the port does not read a
-  design's obsolete flag from the original's saves, so the original's red
-  OBSOLETE rows (its Fleets_reserves screenshot) do not show until a
-  design is marked in the port.
-- **SELECTED ITEM INFORMATION** is empty: the original fills it from
-  description templates (`0x500b80`, `0x516290`), not ported.
-- The Stealth filter box (stays ALL), MARK OBSOLETE with Shift (`+0x114`),
-  and a size or class change keeping the draft's parts.
-
-### Checks
-
-`driver.sh check` with `MOO3_INSTALL_DIR`: see the PR. Save-gated
-`moo3-sim/tests/original.rs` failures come from overwritten autosaves and
-are known; not chased.
+- Kept on purpose: a tribute payer's treasury loses the tribute paid over
+  the whole game every turn (original-bugs 92). A game where the computer
+  pays tribute for long will drain that empire; say if this should be
+  fixed instead.
+- Not traced: who files the requests of kinds 59 and 60 that pin budget
+  bands, and when empire slot 9 (`0x672960`, which clears the tribute
+  totals) runs.
+- The headless games do not show whether tribute came up; the unit tests
+  cover the paths.
