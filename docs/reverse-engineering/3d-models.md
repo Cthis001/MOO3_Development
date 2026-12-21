@@ -131,5 +131,7 @@ port shows the new design tab's so far (`View::models`).
 ## In the space battle
 
 `0x5a9ca0` draws the ships and `0x5abac0` the debris through the same
-code, with light and scale by the kind of object. Not ported yet
-(plan 6.5).
+code, with light and scale by the kind of object. Ported with plan 6.5:
+the battle view draws the ships and fighters as models, at each
+family's scale and four times that (`moo3-client/src/battle_view.rs`).
+The debris (`0x5abac0`) is not drawn yet.

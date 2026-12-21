@@ -92,8 +92,9 @@ kind of object in a new save gets that object added.
      then fourteen figures), and the gross product is the planet's
      political unit's `+0x34`. The advisers read them when the first
      turn opens; before, they saw zeros. The intelligence budget (budget item 8) is read too
-     (pass 129). Spies and their operations are not: no sample save has
-     any, so how their records map is not checked.
+     (pass 129). Spies load too (#361, `original::spies`): each office's
+     spies by place, its training line and the risk it sets on each
+     empire; the office's edge is worked out again each turn.
    * **5g, relations** (pass 127). `original::relations` fills each
      relation `establish` makes with the save's figures: stance,
      contact, relation and its base, the war and peace counts, the
@@ -226,8 +227,8 @@ prints what the port makes of a save beside the save's own fields
 (`--all` every empire, `--turn` one turn on, `--stars` every star,
 `--header` the header, game numbers and the senate's raw items).
 
-Still to read: spies (no sample has one), the relations' war losses this
-turn and their modifier logs.
+Still to read: the relations' war losses this turn and their modifier
+logs. (Spies load since #361.)
 
 Each stage is its own PR or several. Each is proved on the samples
 before the next starts. Stage 5 is checked by loading a sample, then
