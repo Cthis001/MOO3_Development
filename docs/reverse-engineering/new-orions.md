@@ -2,7 +2,8 @@
 
 Plan item 5.6. Pass 55 recorded what galaxy creation does for them; pass
 57 made the New Orions the port's empire 0 (see "In the port" below).
-The Guardian is not ported.
+The Guardian is ported too (`moo3_sim::guardian`; see
+[planet-specials.md](planet-specials.md)).
 
 ## The New Orions are empire 0
 
@@ -105,5 +106,12 @@ Defense Ships" pseudo task force (`0x46bd90`, `0x525970`), and
 * Their fields' starting levels, rolled as above on the galaxy's
   stream, before the projects open.
 
-Not yet: their eleven designs, reserves and smackdown, their AI (5.8), and the
-Guardian with the planet specials (`tSpecAntaranX`, `tSpecGuardian`).
+Added since: their designs and starting ships, from the species 19 rows
+of `StartShips.txt` (`FleetRules::start_rows`, `fleet.rs`); their AI
+(plan 5.8, `ai.rs`, `military_ai.rs`), with the smackdown, their
+punishment strike on an empire (`military_ai::smackdown`,
+`military_ai::smackdown_arrival`, `GameState::smackdown_arrivals`); and
+the Guardian with the planet specials (`moo3_sim::guardian`,
+`moo3_sim::specials`, `tSpecAntaranX` in `antarans.rs`). The reserve cap
+stays unported on purpose (above: it never scraps anything in the
+port).

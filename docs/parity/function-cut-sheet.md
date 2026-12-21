@@ -1,6 +1,6 @@
 # Verification cut sheet: original game-rule functions the port does not cite yet
 
-Made by `tools/re/cut_sheet.py` on 2026-12-20 from the coverage map ([`function-coverage.md`](function-coverage.md)). One section per due-out row of [`project-plan.md`](../project-plan.md) (8.1 to 8.12).
+Made by `tools/re/cut_sheet.py` on 2026-12-21 from the coverage map ([`function-coverage.md`](function-coverage.md)). One section per due-out row of [`project-plan.md`](../project-plan.md) (8.1 to 8.12).
 
 **QA** rows are checked by playing the original and the port side by side (the visual QA on the Linux PC). **Direct** rows are checked against the code and the autosaves, then fixed.
 
@@ -24,8 +24,8 @@ Verdicts already given are kept in [`function-verdicts.tsv`](function-verdicts.t
 | 8.6 | QA | SitReps, Victory screen, Master's Notes and what each empire can see | 37 | 17 | 17 | 17,323 |
 | 8.7 | QA | Ship designs and task forces | 57 | 9 | 9 | 8,485 |
 | 8.8 | QA | Leaders, Antarans and random events | 56 | 20 | 20 | 10,560 |
-| 8.9 | Direct | Economy: empire, sector, planet and DEA methods, colony requests | 233 | 33 | 0 | 26,343 |
-| 8.10 | Direct | Computer players (AI ministries, planet governor, AI commands) | 134 | 24 | 0 | 21,823 |
+| 8.9 | Direct | Economy: empire, sector, planet and DEA methods, colony requests | 231 | 31 | 0 | 26,009 |
+| 8.10 | Direct | Computer players (AI ministries, planet governor, AI commands) | 135 | 25 | 0 | 22,036 |
 | 8.11 | Direct | Research and espionage rolls (includes `SpeciesPrefs` and spy slot 48) | 46 | 10 | 0 | 8,226 |
 | 8.12 | Direct | Turn order, orders, new game setup and rule tables | 38 | 9 | 0 | 5,484 |
 
@@ -391,7 +391,6 @@ How to verify: Read the function, find the port's matching code (hint column), a
 | ☑ | `0x675940` | tEmpire_v20 | 195 | unseen | tEmpire |  | moo3-sim/ground.rs, moo3-sim/command.rs | **Gap**: Empire slot 20: adds labourers to the population tallies (PopulationPerFLU, 1 each). Not matched in the port. |
 | ☑ | `0x679880` | tEmpire_v98 | 195 | unseen | tEmpire |  | moo3-sim/ground.rs, moo3-sim/command.rs | **Gap**: Empire slot 98: average of a planet value (planet slot 178) over its planets. Use not traced. |
 | ☑ | `0x6a9510` | tPlanet_v68 | 185 | unseen | tPlanet |  | moo3-sim/economy.rs, moo3-sim/military_ai.rs | **Gap**: Planet slot 68: takes queue items of obsolete designs (+0xba) off the queues. Not seen in the port. |
-| ☑ | `0x679650` | tEmpire_v158 | 181 | unseen | tEmpire |  | moo3-sim/ground.rs, moo3-sim/command.rs | **Gap**: Empire slot 158: order 12 to the spy office (per-empire risk); not in the sim. Screen-only in the original. |
 | ☑ | `0x677080` | tEmpire_v72 | 180 | unseen | tEmpire |  | moo3-sim/ground.rs, moo3-sim/command.rs | **N/A**: Empire slot 72: writes its sectors to a byte buffer (save/network). |
 | ☑ | `0x67baf0` | tEmpire_v152 | 175 | unseen | tEmpire |  | moo3-sim/ground.rs, moo3-sim/command.rs | **N/A**: Empire slot 152 (destroy reserve ships): no table uses it (spies.md). |
 | ☑ | `0x67be80` | tEmpire_v156 | 168 | traced | tEmpire | ground-combat | moo3-sim/ground.rs, moo3-sim/command.rs | **N/A**: Empire slot 156 (destroy reserve ground units): no table uses it (spies.md). |
@@ -399,7 +398,6 @@ How to verify: Read the function, find the port's matching code (hint column), a
 | ☑ | `0x67edd0` | tSectorModifiersEffect_v9 | 158 | unseen | tSectorModifiersEffect |  | moo3-sim/events.rs | **N/A**: Sector modifiers effect slot 9: picks a planet of the target sector; EvSctMod is in no shipped event table (events.rs, Other). |
 | ☑ | `0x6788e0` | tEmpire_v336 | 154 | unseen | tEmpire |  | moo3-sim/ground.rs, moo3-sim/command.rs | **N/A**: Empire slot 336: robots' upkeep (Maintenance per robotic labourer); robots never exist in a shipped game. |
 | ☑ | `0x67ca10` | tEmpire_v221 | 154 | unseen | tEmpire |  | moo3-sim/ground.rs, moo3-sim/command.rs | **Gap**: Empire slot 221: removes an entry from its three-byte list at +0x300. Use not traced. |
-| ☑ | `0x67d500` | tEmpire_v163 | 153 | unseen | tEmpire |  | moo3-sim/ground.rs, moo3-sim/command.rs | **Gap**: Empire slot 163: order 11 to the spy office (its items); the sim has orders 9 and 10 only. Screen-only in the original. |
 
 Plus 200 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.tsv`; check them with their callers above.
 
@@ -427,6 +425,7 @@ How to verify: Read the function and the AI write-up; compare a computer empire'
 | ☑ | `0x651c10` | tAIPlanet_v21 | 275 | traced | tAIPlanet | forced-labour, ground-combat | moo3-sim/planet_buildings.rs, moo3-sim/homeworld.rs | **N/A**: AI planet slot 21: FLUBot items become robots; none in a shipped game (forced-labour.md). |
 | ☑ | `0x61afc0` | FUN_0061afc0 | 264 | traced |  | ai |  | **N/A**: Starts the AI on its own thread (engine). |
 | ☑ | `0x61da10` | FUN_0061da10 | 252 | traced |  | ai |  | **N/A**: Makes the empire's tAIEmpire object. |
+| ☑ | `0x659fd0` | FUN_00659fd0 | 213 | traced |  | ai |  | **Gap**: A new scout from a free ship where the way starts (ai.md, Scouting, step 3): not ported; ai.rs scout only sends explorer task forces it already has. Was marked Covered until 9.1; the code is plan 9.4. |
 | ☑ | `0x654ac0` | FUN_00654ac0 | 208 | traced |  | ai |  | **N/A**: Constructor of tAIResearch. |
 | ☑ | `0x620530` | tAIForeignOffice_v1 | 203 | unseen | tAIForeignOffice |  | moo3-data/gam/players.rs, moo3-sim/leaders.rs | **Gap**: The foreign office's leader jobs (one per known empire); the port keeps none (leaders.md). |
 | ☑ | `0x61b310` | tAICommerce_v14 | 200 | traced | tAIBudget, tAICensor | ai | moo3-sim/leaders.rs, moo3-data/gam/players.rs | **Gap**: AI slot 14: order 21 with a value times 1000 (tAICommerce). Order 21 not traced or ported. |
