@@ -14,6 +14,12 @@
 // - 0x6c2aa0: Sector slot 78: counts ground units in the empire's forces for the reserve shares.
 // - 0x6c3100: Sector slot 65: count of colony and outpost ships ready in its task forces (the AI's
 //   settling count).
+// - 0x49be50: Order 73 (a task force's duty).
+// - 0x5b30b0: Order 91: casus belli towards the empire drawn as the enemy.
+// - 0x623980: tAIMilitary constructor: its border policy table (+0x1f0) at -1.
+// - 0x629e90: The first item a colony can build from its buildable list.
+// - 0x62b670: The 0.2-floor lottery over missions 0, 1, 3, 4 for an orbital ship.
+// - 0x632470: The least of a system's planets' defences.
 
 use std::collections::{BTreeMap, BTreeSet};
 

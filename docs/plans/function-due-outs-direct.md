@@ -63,3 +63,4 @@ Filled in per row as each PR lands.
   the verdicts file; `tools/re/cite_verdicts.py` writes each Covered verdict as a comment block
   at the top of its port module. No rule changed: every gap needs more tracing (who calls the
   slot, what the order does) before it can be ported, so they are listed in the plan row.
+* **8.10**: 67 listed, 43 Covered, 11 N/A, 13 Gap (listed in the plan row). No rule changed.

@@ -8,6 +8,7 @@
 // - 0x6641d0: tBuildingBase constructor: a building from its technology.
 // - 0x6642a0: Building slot 1: its modifier tags of one key into a list.
 // - 0x6643b0: Building slot 2: all its modifier tags into a list.
+// - 0x651af0: AI planet slot 19: puts a building of a technology in a region's area.
 
 use moo3_core::{Fixed, StateHasher};
 

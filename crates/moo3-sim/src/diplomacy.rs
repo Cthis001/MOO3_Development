@@ -12,6 +12,10 @@
 //! as declaring war, and proposals of peace or a treaty, which the other
 //! empire answers.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x5b5500: A new relations record starts both sides at 1.
+
 use moo3_core::hash::{StableHash, StateHasher};
 use moo3_core::rng::GameRng;
 use moo3_core::{EmpireId, Fixed, StarId};

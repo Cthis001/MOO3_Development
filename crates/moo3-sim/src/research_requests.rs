@@ -7,6 +7,14 @@
 //! lottery ([`draw`]) between them and a few tickets that stand for
 //! nothing settles its goal for the turn ([`plan`]).
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x46ea70: A battle's end: its results feed the research requests.
+// - 0x55bc50: Technologies by state (another list).
+// - 0x55bfe0: Technologies by state (known, available, ...).
+// - 0x58d400: A research request's tag names and their worth.
+// - 0x6901b0: A job's kind read back from its id, for the request bonus.
+
 use crate::designer::Catalog;
 use crate::modifiers::Tag;
 use crate::projects::{self, state};

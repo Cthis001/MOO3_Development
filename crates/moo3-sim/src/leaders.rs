@@ -7,6 +7,8 @@
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):
 // - 0x693690: Planet slot 4: a planet leader's job kind (7, 0x15, 0x17; class 6, HallsofPower).
+// - 0x61b190: AI slot 2: order 83 for a job with nobody in it.
+// - 0x624120: The military's leader jobs: asks for a leader for each empty one.
 
 use crate::modifiers::Entry;
 use moo3_core::{EmpireId, Fixed, GameRng, StableHash, StateHasher};

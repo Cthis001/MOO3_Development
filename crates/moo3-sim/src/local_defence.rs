@@ -6,6 +6,12 @@
 //! The empire's border and threatened stars ([`frontier`]) come from how
 //! far its lanes lead out of its own systems.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x559f20: The empire's known technologies with a value.
+// - 0x696c30: Planet slot 208: queues the MoblCent building.
+// - 0x6a3790: Planet slot 373: its missile, fire and fighter bases.
+
 use crate::building::{design_near, hull_range};
 use crate::command::Command;
 use crate::fleet::{Design, HullKind};
