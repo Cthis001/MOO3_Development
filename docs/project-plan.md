@@ -203,8 +203,8 @@ and the autosaves and implemented in their own thread. Rerun `tools/re/coverage.
 
 | ID | Track | Area | Functions (listed) | Status |
 |---|---|---|---|---|
-| 8.1 | QA | Space combat: the computer's battle tactics (`tSCAI_*`) and the combat screens | 207 (109) | Not started |
-| 8.2 | QA | Ground combat and invasions | 54 (14) | Not started |
+| 8.1 | QA | Space combat: the computer's battle tactics (`tSCAI_*`) and the combat screens | 207 (109) | Not started. **Staging ready** (2026-12-21): `moo3-client --battle space` (with `--play` or `--load SAVE`, optional `--battle-star N`) puts the player's first two warship task forces at the nearest enemy home at war, so the next turn opens the combat scheduler and battle screen (`moo3_sim::staging`; commands in the cut sheet). A staged game does not save |
+| 8.2 | QA | Ground combat and invasions | 54 (14) | Not started. **Staging ready** (2026-12-21): `moo3-client --battle invade` also puts 12 ground units aboard and orders the landing on the enemy homeworld; after the scheduler the ground combat window opens. Seen while staging, for the QA: a landing is applied with the turn's orders, before the space battle, so the landing task force is gone from that battle (check against the original) |
 | 8.3 | QA | Special stars and star systems (black holes, neutron stars, wormholes, system effects) | 157 (47) | Not started |
 | 8.4 | QA | Diplomacy: exchange screen, treaties, punishments and their messages (`tDiploMatic`) | 196 (35) | Not started |
 | 8.5 | QA | Orion Senate | 34 (9) | Not started |

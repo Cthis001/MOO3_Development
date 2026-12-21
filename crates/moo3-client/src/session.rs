@@ -19,6 +19,9 @@ pub struct Session {
     /// The last turn played here: the state before it and its orders, so
     /// it can be played again with an order given in one of its battles.
     last: Option<(GameState, Vec<CommandBuffer>)>,
+    /// `--battle` staged a battle in it ([`moo3_sim::staging`]): its
+    /// record would replay without the staging, so it is not saved.
+    pub staged: bool,
 }
 
 impl Session {
@@ -30,6 +33,7 @@ impl Session {
             record: None,
             auto_run: None,
             last: None,
+            staged: false,
         }
     }
 

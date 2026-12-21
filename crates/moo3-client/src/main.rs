@@ -1,6 +1,6 @@
 //! The game's window.
 //!
-//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE]`
+//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--battle space|invade [--battle-star N]] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE]`
 //!
 //! Shows the galaxy map of a new game: stars, star lanes, the empires'
 //! systems (a ring in their colour) and task forces. Drag to pan, scroll
@@ -30,6 +30,18 @@
 //! beside the program, and in GOG's default folder. GAME MENU's Save Game and Load Game keep
 //! games in [`moo3_client::saves::dir`]; `--load` opens one at the start,
 //! by its name there or by its path.
+//!
+//! `--battle space` stages a space battle for QA (plan row 8.1), in a new
+//! game or a `--load`ed one, before `--turns`: the player's empire (with
+//! `--play` or `--load`; else the first empire) sends its first two
+//! warship task forces to the nearest other empire's home star (or to
+//! star `--battle-star N`), and the two go to war, so the next turn
+//! fights there ([`moo3_sim::staging`]). `--battle invade` also puts
+//! ground troops aboard the first task force and, for the player, orders
+//! them down on the defender's home planet (row 8.2; the system screen
+//! shows it as Invade). A staged game is not the
+//! game its save would replay, so it cannot be saved; it cannot be
+//! played over the network either.
 
 mod audio;
 mod render;
@@ -51,7 +63,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 const USAGE: &str =
-    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE] [--menu]";
+    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE] [--menu] [--battle space|invade [--battle-star N]]";
 
 struct Args {
     seed: u64,
@@ -89,6 +101,11 @@ struct Args {
     /// Whether `--seed` was given (a game made from the menu is otherwise
     /// seeded from the clock).
     seed_given: bool,
+    /// `--battle`: stage a space battle (`Some(false)`) or an invasion
+    /// (`Some(true)`) for QA.
+    battle: Option<bool>,
+    /// `--battle-star`: where to stage it.
+    battle_star: Option<u32>,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -114,6 +131,8 @@ fn parse_args() -> Result<Args, String> {
         load: None,
         menu: false,
         seed_given: false,
+        battle: None,
+        battle_star: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -157,6 +176,20 @@ fn parse_args() -> Result<Args, String> {
             "--multiplayer" => args.multiplayer = true,
             "--load" => args.load = Some(value("--load")?),
             "--menu" => args.menu = true,
+            "--battle" => {
+                args.battle = Some(match value("--battle")?.as_str() {
+                    "space" => false,
+                    "invade" => true,
+                    v => return Err(format!("--battle takes space or invade, not {v}")),
+                })
+            }
+            "--battle-star" => {
+                args.battle_star = Some(
+                    value("--battle-star")?
+                        .parse()
+                        .map_err(|e| format!("--battle-star: {e}"))?,
+                )
+            }
             "--layout" => args.layout = Some(value("--layout")?),
             "--open" => args.open = Some(value("--open")?),
             "--click" => {
@@ -191,7 +224,15 @@ fn parse_args() -> Result<Args, String> {
     if args.host.is_some() && args.join.is_some() {
         return Err("--host and --join cannot go together".into());
     }
+    if args.battle.is_some() && (args.host.is_some() || args.join.is_some() || args.multiplayer) {
+        // Only this machine's game would be staged.
+        return Err("--battle cannot go with a network game".into());
+    }
+    if args.battle_star.is_some() && args.battle.is_none() {
+        return Err("--battle-star needs --battle".into());
+    }
     args.menu |= !args.play
+        && args.battle.is_none()
         && args.load.is_none()
         && args.host.is_none()
         && args.join.is_none()
@@ -9162,6 +9203,10 @@ impl App {
                     self.hud.saves = None;
                     None
                 }
+                // Its save would replay the game without the staging.
+                Act::Save(_) if self.session.staged => {
+                    Some("A STAGED BATTLE CANNOT BE SAVED".to_owned())
+                }
                 Act::Save(path) => match &self.session.record {
                     None => Some("NETWORK GAMES DO NOT SAVE YET".to_owned()),
                     Some(record) => match saves::write(&path, &{
@@ -10148,7 +10193,7 @@ fn main() -> ExitCode {
     }
     let networked = !args.multiplayer && (args.host.is_some() || args.join.is_some());
     let record;
-    let (state, player, net) = if let Some(wanted) = &args.load {
+    let (mut state, player, net) = if let Some(wanted) = &args.load {
         match load_game(wanted, args.install.as_deref()) {
             Ok((state, player, save)) => {
                 record = Some(save);
@@ -10208,6 +10253,46 @@ fn main() -> ExitCode {
         record = Some(moo3_net::SaveGame::new(v.build, v.data, start));
         (state, player, None)
     };
+    // `--battle`: stage a battle before any `--turns`.
+    let staged = match args.battle {
+        Some(invade) => {
+            // The player's empire, else the first (slot 0 is the New Orions).
+            let attacker =
+                player.or_else(|| state.empires.iter().skip(1).find(|e| e.alive).map(|e| e.id));
+            let star = args.battle_star.map(moo3_core::StarId);
+            let staged = attacker
+                .ok_or_else(|| "no empire to attack with".to_owned())
+                .and_then(|a| moo3_sim::staging::stage_battle(&mut state, a, star, invade));
+            match staged {
+                Ok(b) => {
+                    eprintln!(
+                        "staged {} at star {} ({}) against empire {}, task forces {:?}{}",
+                        if invade {
+                            "an invasion"
+                        } else {
+                            "a space battle"
+                        },
+                        b.star.0,
+                        state
+                            .galaxy
+                            .names
+                            .get(b.star.0 as usize)
+                            .map_or("", String::as_str),
+                        b.defender.0,
+                        b.task_forces.iter().map(|t| t.0).collect::<Vec<_>>(),
+                        b.orbit
+                            .map_or(String::new(), |o| format!(", land at orbit {o}")),
+                    );
+                    Some(b)
+                }
+                Err(e) => {
+                    eprintln!("error: --battle: {e}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        None => None,
+    };
     let mut hud = Hud::load(
         install.as_ref(),
         player.and_then(|e| state.empire(e)).map_or(1, |e| e.flag),
@@ -10231,6 +10316,18 @@ fn main() -> ExitCode {
     hud.new_game_notes(record.as_ref());
     hud.saved_sitrep(record.as_ref(), &session.state, session.player);
     session.record = record;
+    session.staged = staged.is_some();
+    // A staged invasion has the player's landing ordered already (it shows
+    // as Invade on the system screen, where it can be taken back).
+    if let Some(b) = staged.filter(|_| player.is_some()) {
+        if let Some(orbit) = b.orbit {
+            session.queue(Command::LandTroops {
+                task_force: b.task_forces[0],
+                star: b.star,
+                orbit,
+            });
+        }
+    }
     let mut net = net;
     for _ in 0..args.turns {
         match &mut net {
@@ -10377,6 +10474,9 @@ fn main() -> ExitCode {
             for act in std::mem::take(&mut hud.save_acts) {
                 use moo3_client::saves::{self, Act};
                 match (act, &session.record) {
+                    (Act::Save(_), _) if session.staged => {
+                        eprintln!("error: a staged battle cannot be saved");
+                    }
                     (Act::Save(path), Some(record)) => match saves::write(&path, record) {
                         Ok(()) => hud.saves = None,
                         Err(e) => eprintln!("error: saving: {e}"),
@@ -10412,6 +10512,19 @@ fn main() -> ExitCode {
                 for order in moo3_client::orders::send(&session.state, me, from, to) {
                     session.queue(order);
                 }
+            }
+        }
+        // As the window does once no battle is on screen: the player's
+        // first ground battle of the turn opens its window, here after the
+        // combat scheduler is done (its report at the start).
+        if let (None, None, false, Some(me)) = (&hud.ground, &hud.battle, hud.scheduling, player) {
+            if !hud.ground_reports.is_empty() && !session.auto_running() {
+                let record = hud.ground_reports.remove(0);
+                let none = moo3_data::Strings::default();
+                let strings = hud.strings.as_ref().unwrap_or(&none);
+                use moo3_client::ground_window::{Report, Window};
+                let report = Report::new(&record, me, &hud.radio, strings);
+                hud.ground = report.map(|r| Window::after(&record, me, r));
             }
         }
         let routes = moo3_client::orders::planned_routes(&session.state, session.queued());
