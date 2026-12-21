@@ -3,7 +3,11 @@ plan's due-out rows 8.1 to 8.12, each marked QA (check in the original and the p
 side) or Direct (check against the code and the autosaves, then implement).
 
 Usage (from the repo root, after tools/re/coverage.py):
-  python tools/re/cut_sheet.py %USERPROFILE%/MOO3_RE/out/function_coverage.tsv docs/parity/function-cut-sheet.md
+  python tools/re/cut_sheet.py %USERPROFILE%/MOO3_RE/out/function_coverage.tsv docs/parity/function-cut-sheet.md [docs/parity/function-verdicts.tsv]
+
+The optional verdicts file (address, row, verdict, port file, note; tab separated) holds the
+verdicts already given. A function with one is ticked and shows it. A Covered function is cited in
+the port, so the coverage map no longer lists it; Gap and N/A ones stay, ticked.
 """
 import collections, csv, re, sys, datetime
 
@@ -61,6 +65,10 @@ GROUPS = [
 
 def main():
     tsv, out = sys.argv[1:3]
+    verdicts = {}
+    if len(sys.argv) > 3:
+        for v in csv.DictReader(open(sys.argv[3], encoding='utf-8'), delimiter='\t'):
+            verdicts[v['addr']] = v
     rows = list(csv.DictReader(open(tsv, encoding='utf-8'), delimiter='\t'))
     # where the port already covers a class: files citing any method of it
     cls_files = collections.defaultdict(collections.Counter)
@@ -98,12 +106,16 @@ def main():
       'write-up explains it but no port code cites it. "Look in" names the port files that already '
       'cite other methods of the same class, or read the same data: the likeliest place for it.')
     w('')
-    w('| Row | Track | Area | Functions | Listed | Bytes |')
-    w('|---|---|---|---:|---:|---:|')
+    w('Verdicts already given are kept in [`function-verdicts.tsv`](function-verdicts.tsv) and shown '
+      'here ticked (☑). "Open" counts the listed functions without one.')
+    w('')
+    w('| Row | Track | Area | Functions | Listed | Open | Bytes |')
+    w('|---|---|---|---:|---:|---:|---:|')
     for g in GROUPS:
         rs = groups[g[0]]
-        w(f'| {g[0]} | {g[1]} | {g[2]} | {len(rs)} | {sum(1 for r in rs if int(r["size"]) >= MIN_ROW)} '
-          f'| {sum(int(r["size"]) for r in rs):,} |')
+        big = [r for r in rs if int(r["size"]) >= MIN_ROW]
+        w(f'| {g[0]} | {g[1]} | {g[2]} | {len(rs)} | {len(big)} '
+          f'| {sum(1 for r in big if r["addr"] not in verdicts)} | {sum(int(r["size"]) for r in rs):,} |')
     for g in GROUPS:
         rs = sorted(groups[g[0]], key=lambda r: -int(r['size']))
         big = [r for r in rs if int(r['size']) >= MIN_ROW]
@@ -120,8 +132,10 @@ def main():
             hint += [f for f in r['same_data'].split() if f not in hint][:2]
             ev = ', '.join(f'`{x}`' for x in r['sheet_names'].split()[:4]) or ', '.join(cls[:2])
             docs = ', '.join(d[:-3] for d in r['docs'].split())
-            w(f'| ☐ | `{r["addr"]}` | {r["label"]} | {int(r["size"]):,} | {r["status"]} | {ev} | {docs} '
-              f'| {", ".join(hint)} | |')
+            v = verdicts.get(r['addr'])
+            tick, say = ('☑', f'**{v["verdict"]}**: {v["note"]}') if v else ('☐', '')
+            w(f'| {tick} | `{r["addr"]}` | {r["label"]} | {int(r["size"]):,} | {r["status"]} | {ev} | {docs} '
+              f'| {", ".join(hint)} | {say.replace("|", "/")} |')
         rest = len(rs) - len(big)
         if rest:
             w('')

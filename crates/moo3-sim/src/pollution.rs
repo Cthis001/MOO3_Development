@@ -2,6 +2,10 @@
 //! to 132, `0x6a0540` to `0x6a0c80`). See
 //! `docs/reverse-engineering/economy-turn.md`, "Pollution (pass 173)".
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x66a920: Area slot 31: PollutionMess row for the planet's pollution.
+
 use moo3_core::{Fixed, StableHash, StateHasher};
 
 use crate::economy::{BaseValues, Ledger};

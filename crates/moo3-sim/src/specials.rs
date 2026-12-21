@@ -6,6 +6,13 @@
 //! This part places them and keeps them on their regions and planets;
 //! what they do comes later.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x6c4910: Special slot 7: its modifier tags of one key.
+// - 0x6c4a20: Special slot 23: all its modifier tags.
+// - 0x6c4b10: Special slot 8: a planet special's effect on its region.
+// - 0x6c4d30: Special slot 9: a planet special's Effect each turn.
+
 use std::sync::Arc;
 
 use moo3_core::Fixed;

@@ -4,6 +4,10 @@
 //!
 //! See `docs/reverse-engineering/leaders.md`.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x693690: Planet slot 4: a planet leader's job kind (7, 0x15, 0x17; class 6, HallsofPower).
+
 use crate::modifiers::Entry;
 use moo3_core::{EmpireId, Fixed, GameRng, StableHash, StateHasher};
 

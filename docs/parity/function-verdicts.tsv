@@ -1,0 +1,111 @@
+addr	row	verdict	port	note
+0x578540	8.9	N/A		Planet economics screen (DEA panel, tax and gift buttons): drawing and controls only.
+0x58c890	8.9	N/A		Reads PlanetImages (file name and group label): pictures for the screens.
+0x63d050	8.9	Covered	moo3-sim/src/names.rs	Switch case inside the leader name generator (letter pair counts); classifier misfiled it under tColonyRequest.
+0x63d31f	8.9	Covered	moo3-sim/src/names.rs	Name generator case (letter pair counts).
+0x63d474	8.9	Covered	moo3-sim/src/names.rs	Name generator case.
+0x63d56f	8.9	Covered	moo3-sim/src/names.rs	Name generator case.
+0x63d6c4	8.9	Covered	moo3-sim/src/names.rs	Name generator case.
+0x63d7bf	8.9	Covered	moo3-sim/src/names.rs	Name generator case: weighted draw of the next letter.
+0x63da3a	8.9	Covered	moo3-sim/src/names.rs	Name generator case.
+0x63e82a	8.9	Covered	moo3-sim/src/names.rs	Name generator case.
+0x63e94f	8.9	Covered	moo3-sim/src/names.rs	Name generator case: weighted pick, -999 for none.
+0x6641d0	8.9	Covered	moo3-sim/src/planet_buildings.rs	tBuildingBase constructor: a building from its technology.
+0x6642a0	8.9	Covered	moo3-sim/src/planet_buildings.rs	Building slot 1: its modifier tags of one key into a list.
+0x6643b0	8.9	Covered	moo3-sim/src/planet_buildings.rs	Building slot 2: all its modifier tags into a list.
+0x6644a0	8.9	Covered	moo3-sim/src/planet_combat.rs	Building slot 0: a modifier value by tag, with a default.
+0x667e80	8.9	N/A		Area slot 36: builds the area's tooltip text.
+0x6699d0	8.9	Covered	moo3-sim/src/labour.rs	Area slot 1: each labourer's survival check.
+0x669d80	8.9	Covered	moo3-sim/src/labour.rs	Area slot 10: frees every labourer when the area has no owner.
+0x669ea0	8.9	Covered	moo3-sim/src/economy.rs	Area slot 14: counts its labourers by race and species.
+0x66a030	8.9	Covered	moo3-sim/src/scrapping.rs	Area slot 24: remove one building and return its scrap value (Cost x ScrapVal).
+0x66a260	8.9	Covered	moo3-sim/src/demolition.rs	Area slot 21: remove marked buildings not yet built, sum their Cost.
+0x66a610	8.9	Covered	moo3-sim/src/upkeep.rs	Area slot 20: the area's upkeep, its kind's base plus its buildings' Cost; 0 when the area is off.
+0x66a920	8.9	Covered	moo3-sim/src/pollution.rs	Area slot 31: PollutionMess row for the planet's pollution.
+0x66aaa0	8.9	Covered	moo3-sim/src/economy.rs	Farm area capacity (area slot 18).
+0x66b530	8.9	Covered	moo3-sim/src/demolition.rs	Government area slot 21: remove the marked buildings, sum their Cost.
+0x66b630	8.9	Covered	moo3-sim/src/demolition.rs	Government area slot 23: removes destroyed buildings.
+0x66c8b0	8.9	Covered	moo3-sim/src/economy.rs	Industry area capacity (area slot 18).
+0x66c9c0	8.9	Covered	moo3-sim/src/economy.rs	Industry area slot 44: the second input's capacity (ManuCapB).
+0x66d120	8.9	Covered	moo3-sim/src/economy.rs	Military area capacity (area slot 18).
+0x66dc20	8.9	Covered	moo3-sim/src/economy.rs	Mining area capacity (area slot 18), same shape as farm and industry.
+0x66e2d0	8.9	Covered	moo3-sim/src/economy.rs	Recreation area capacity (area slot 18).
+0x66f3a0	8.9	N/A		Each spaceport's share of the planet's trade: only shown (economy-turn.md).
+0x672960	8.9	Covered	moo3-sim/src/fleet.rs	Empire slot 9: runs its sectors' slot 9 and empties the seen task force lists (0x6240b0).
+0x672c30	8.9	Covered	moo3-sim/src/government.rs	Empire slot 74: the starting government.
+0x673a20	8.9	Covered	moo3-sim/src/spending.rs	Empire slot 77: the treasury and research points from the planets' ledgers.
+0x674300	8.9	Gap		Empire slot 331: sets the research share (+0x678) from three budget sums at +0x5a0..0x5b0 (100 - (100 - s)^2/100). The port has no research share (economy-turn.md).
+0x6744a0	8.9	Gap		Empire slot 330: sqrt(planets / 5) / 10 with more than 5 planets, kept at +0x658. Use not traced.
+0x674aa0	8.9	Covered	moo3-sim/src/command.rs	Empire slot 270: builds order 59, a budget item's slider (the finance adviser and the person).
+0x674b70	8.9	Covered	moo3-sim/src/command.rs	Empire slot 271: order 60, a budget slider's share.
+0x675840	8.9	Gap		Empire slot 19: sector value by kind; kind 8 adds labourers (PopulationPerFLU). Not matched in the port.
+0x675940	8.9	Gap		Empire slot 20: adds labourers to the population tallies (PopulationPerFLU, 1 each). Not matched in the port.
+0x675c00	8.9	Covered	moo3-sim/src/breakaway.rs	Empire slot 341: makes a planet the capital and moves the seat of government.
+0x675d10	8.9	Covered	moo3-sim/src/capital.rs	Empire slot 14: on a new seat of government, sums the old capital's ImpeSeat and moves it (slot 341).
+0x6761d0	8.9	Covered	moo3-sim/src/breakaway.rs	Empire slot 90: takes a planet (breakaway, Guardian).
+0x676a60	8.9	Gap		Empire slot 239: order 76 with 1 on a reserve ship. The sim has no orders for reserve ships (the FLEETS tab's reserve buttons, 7.14 G).
+0x676b50	8.9	Gap		Empire slot 240: order 76 with 0 on a reserve ship (see slot 239).
+0x677080	8.9	N/A		Empire slot 72: writes its sectors to a byte buffer (save/network).
+0x6772a0	8.9	Covered	moo3-sim/src/economy.rs	Empire slot 31: the same over its sectors.
+0x6774c0	8.9	Covered	moo3-sim/src/spending.rs	Empire slot 208: research points (planets' sum, less the research share, plus 0x6775c0 and AddReseE). The share (+0x678) is not ported, as economy-turn.md says.
+0x6777c0	8.9	Covered	moo3-sim/src/state.rs	Empire slot 78: the empire's update after the orders.
+0x678210	8.9	Covered	moo3-sim/src/gov_areas.rs	Empire slot 47: every planet's slot 48 (government areas, tax unrest), step 4 of aging.
+0x678400	8.9	Gap		Empire slot 234: order 84 for each pool ground unit with a mark, order 56 for each marked reserve ship, then every sector's slot 91. Orders 56, 84 not traced or ported.
+0x678660	8.9	Gap		Empire slot 333: 15 plus a leader's skill (job 2), times 1.2 under government 3 and 1.5 under 4. Use not traced.
+0x6788e0	8.9	N/A		Empire slot 336: robots' upkeep (Maintenance per robotic labourer); robots never exist in a shipped game.
+0x678a70	8.9	N/A		Empire slot 254: the robotic labourers' level (RoboTech); robots never exist in a shipped game (forced-labour.md).
+0x678c60	8.9	Covered	moo3-sim/src/command.rs	Empire slot 164: reads a policy setting by number (order 22's settings: war footing, savings, press freedom, ...).
+0x678ff0	8.9	N/A		Empire slot 67: sets a per-turn flag on every reserve and task force ship; the port keeps no such flag.
+0x6791a0	8.9	Covered	moo3-sim/src/military_ai.rs	Slot 111 clears the ready-ship tallies that slot 112 refills: the port counts afresh.
+0x679470	8.9	Covered	moo3-sim/src/military_ai.rs	Slot 112 ready ship count for expeditions.
+0x679650	8.9	Gap		Empire slot 158: order 12 to the spy office (per-empire risk); not in the sim. Screen-only in the original.
+0x679880	8.9	Gap		Empire slot 98: average of a planet value (planet slot 178) over its planets. Use not traced.
+0x67b700	8.9	N/A		Slot 149 (tSendActiveShipsToDelayBox): no spy mission or event table uses it (spies.md).
+0x67baf0	8.9	N/A		Empire slot 152 (destroy reserve ships): no table uses it (spies.md).
+0x67bba0	8.9	N/A		Empire slot 153 (delay active ground units): no table uses it (spies.md).
+0x67bd70	8.9	N/A		Slot 155 (destroy active ground units): no table uses it (spies.md).
+0x67be80	8.9	N/A		Empire slot 156 (destroy reserve ground units): no table uses it (spies.md).
+0x67bf30	8.9	Covered	moo3-sim/src/events.rs	Empire power (slot 255): events::power.
+0x67c450	8.9	Covered	moo3-sim/src/events.rs	Empire slot 322: looks over the entourage for EvLdrMod and never finds one, so the event does nothing (events.rs, Leader).
+0x67c6c0	8.9	Covered	moo3-sim/src/travel.rs	Empire slot 204: the first star of a lane route the empire knows.
+0x67c770	8.9	Covered	moo3-sim/src/travel.rs	Empire slot 203: a lane route for the empire.
+0x67ca10	8.9	Gap		Empire slot 221: removes an entry from its three-byte list at +0x300. Use not traced.
+0x67d100	8.9	Covered	moo3-sim/src/ground.rs	Empire slot 252: finds a pool ground unit of a type and level for a force.
+0x67d500	8.9	Gap		Empire slot 163: order 11 to the spy office (its items); the sim has orders 9 and 10 only. Screen-only in the original.
+0x67d5a0	8.9	Covered	moo3-sim/src/command.rs	Empire slot 165: order 22 with setting 0 and a level (war footing).
+0x67d860	8.9	Covered	moo3-sim/src/command.rs	Empire slot 161: sends order 9 (a spy office's settings).
+0x67d940	8.9	Covered	moo3-sim/src/command.rs	Empire slot 162: order 10, the spy office's focus.
+0x67edd0	8.9	N/A		Sector modifiers effect slot 9: picks a planet of the target sector; EvSctMod is in no shipped event table (events.rs, Other).
+0x682d90	8.9	N/A		Robotic labourers' survival; robots never exist in a shipped game (forced-labour.md).
+0x693010	8.9	Covered	moo3-sim/src/economy.rs	Sets colony +0x1f8 (planet slot 136) to -1 each turn; the first read fills it.
+0x693430	8.9	Covered	moo3-sim/src/economy.rs	Planet slot 9: clears the colony's turn tallies (ledger fields) before the turn.
+0x693690	8.9	Covered	moo3-sim/src/leaders.rs	Planet slot 4: a planet leader's job kind (7, 0x15, 0x17; class 6, HallsofPower).
+0x6959b0	8.9	N/A		Planet slot 20: adds the planet to a report tally (counts, people, a share): the empire report screen.
+0x699bb0	8.9	Covered	moo3-sim/src/gov_areas.rs	Planet slot 48: adds the tax unrest, then the areas' slot 5.
+0x6a8ef0	8.9	Covered	moo3-sim/src/military_ai.rs	Planet slot 56: its PlanShld (same value).
+0x6a91d0	8.9	Covered	moo3-sim/src/military_ai.rs	Planet slot 59: MisBase, FireBase, FightBas over its buildings (New Orions' target value).
+0x6a9430	8.9	Gap		Planet slot 69: takes queue items of a deleted ship design off the planet's three queues (order 61 to clear). Check the port's DeleteDesign leaves no queued ships of it.
+0x6a9510	8.9	Gap		Planet slot 68: takes queue items of obsolete designs (+0xba) off the queues. Not seen in the port.
+0x6aa060	8.9	Covered	moo3-sim/src/scrapping.rs	Unpaid upkeep, category 3: areas by kind, u from BaseCost.
+0x6b1200	8.9	N/A		Moon slot 17: the moon's display name (star name, Roman numeral, letter).
+0x6b44f0	8.9	Covered	moo3-sim/src/economy.rs	Zeroes the colony's +0x30 tally each turn.
+0x6b5e70	8.9	Covered	moo3-sim/src/economy.rs	Clears a colony ledger before the turn's sums.
+0x6b7100	8.9	Covered	moo3-sim/src/migration.rs	Migration over every system of an empire.
+0x6b7270	8.9	Covered	moo3-sim/src/migration.rs	Who leaves a planet and how many.
+0x6c2aa0	8.9	Covered	moo3-sim/src/military_ai.rs	Sector slot 78: counts ground units in the empire's forces for the reserve shares.
+0x6c2d60	8.9	N/A		Sector slot 72: writes the sector's planets to a byte buffer (save/network).
+0x6c3060	8.9	Covered	moo3-sim/src/fleet.rs	Sector slot 70: deletes its task forces marked to disband, after a ship is destroyed.
+0x6c3100	8.9	Covered	moo3-sim/src/military_ai.rs	Sector slot 65: count of colony and outpost ships ready in its task forces (the AI's settling count).
+0x6c31b0	8.9	Covered	moo3-sim/src/fleet.rs	Sector slot 30: troop room of its task forces' ships (TrpCap) plus the system's.
+0x6c3250	8.9	N/A		Sector slot 67: sets a per-turn flag on its ships (as empire slot 67); the port keeps no such flag.
+0x6c32f0	8.9	Covered	moo3-sim/src/fleet.rs	Sector slot 99: registers each of its task forces at the place it is (deep space, a star and its neighbours, a lane); the port keeps the place on the task force.
+0x6c3640	8.9	Covered	moo3-sim/src/command.rs	Sector slot 74: order 46 makes the task force object in the sector's list (FormTaskForce).
+0x6c3710	8.9	Covered	moo3-sim/src/command.rs	Sector slot 81: sends order 46 (an empty task force at a place, the builder 0x5a27d0); the port forms task forces with FormTaskForce.
+0x6c38d0	8.9	Covered	moo3-sim/src/command.rs	Sector slot 82: sends order 47 (a task force with a mission byte pair and a name); FormTaskForce.
+0x6c3d30	8.9	Covered	moo3-sim/src/command.rs	Sector slot 75: order 49 makes an empty ground force (LoadTroops, GarrisonTroops).
+0x6c4320	8.9	Covered	moo3-sim/src/economy.rs	Sector slot 31: jobs filled over jobs, summed over its planets (planet slot 31).
+0x6c4910	8.9	Covered	moo3-sim/src/specials.rs	Special slot 7: its modifier tags of one key.
+0x6c4a20	8.9	Covered	moo3-sim/src/specials.rs	Special slot 23: all its modifier tags.
+0x6c4b10	8.9	Covered	moo3-sim/src/specials.rs	Special slot 8: a planet special's effect on its region.
+0x6c4d30	8.9	Covered	moo3-sim/src/specials.rs	Special slot 9: a planet special's Effect each turn.
+0x6cb5c0	8.9	Covered	moo3-data/src/rules/race.rs	Adds the race picks' modifiers to the empire's copy of its race row.

@@ -3,6 +3,11 @@
 //! colony `+0xa0` to `+0xa6`). See
 //! `docs/reverse-engineering/economy-turn.md`, "Planet upkeep (pass 171)".
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x66a610: Area slot 20: the area's upkeep, its kind's base plus its buildings' Cost; 0 when the
+//   area is off.
+
 use moo3_core::Fixed;
 
 use crate::modifiers::{Modifiers, Tag};

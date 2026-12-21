@@ -3,6 +3,15 @@
 //!
 //! See `docs/reverse-engineering/ships-and-task-forces.md`.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x672960: Empire slot 9: runs its sectors' slot 9 and empties the seen task force lists
+//   (0x6240b0).
+// - 0x6c3060: Sector slot 70: deletes its task forces marked to disband, after a ship is destroyed.
+// - 0x6c31b0: Sector slot 30: troop room of its task forces' ships (TrpCap) plus the system's.
+// - 0x6c32f0: Sector slot 99: registers each of its task forces at the place it is (deep space, a
+//   star and its neighbours, a lane); the port keeps the place on the task force.
+
 use crate::combat::WeaponRow;
 use moo3_core::{EmpireId, Fixed, GameRng, ShipId, StableHash, StarId, StateHasher, TaskForceId};
 use moo3_data::rules::fleet::{StartTaskForce, TaskForceRules};

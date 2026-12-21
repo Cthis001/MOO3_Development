@@ -11,6 +11,24 @@
 //! The enum grows as the simulation does; each variant gets a stable tag
 //! that is never reused.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x674aa0: Empire slot 270: builds order 59, a budget item's slider (the finance adviser and the
+//   person).
+// - 0x674b70: Empire slot 271: order 60, a budget slider's share.
+// - 0x678c60: Empire slot 164: reads a policy setting by number (order 22's settings: war footing,
+//   savings, press freedom, ...).
+// - 0x67d5a0: Empire slot 165: order 22 with setting 0 and a level (war footing).
+// - 0x67d860: Empire slot 161: sends order 9 (a spy office's settings).
+// - 0x67d940: Empire slot 162: order 10, the spy office's focus.
+// - 0x6c3640: Sector slot 74: order 46 makes the task force object in the sector's list
+//   (FormTaskForce).
+// - 0x6c3710: Sector slot 81: sends order 46 (an empty task force at a place, the builder 0x5a27d0);
+//   the port forms task forces with FormTaskForce.
+// - 0x6c38d0: Sector slot 82: sends order 47 (a task force with a mission byte pair and a name);
+//   FormTaskForce.
+// - 0x6c3d30: Sector slot 75: order 49 makes an empty ground force (LoadTroops, GarrisonTroops).
+
 use std::fmt;
 
 use moo3_core::{EmpireId, ShipId, StarId, TaskForceId};

@@ -2,6 +2,10 @@
 //!
 //! See `docs/reverse-engineering/ground-combat.md`.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x67d100: Empire slot 252: finds a pool ground unit of a type and level for a force.
+
 use moo3_core::{Fixed, GameRng};
 
 use crate::projects::ceil;

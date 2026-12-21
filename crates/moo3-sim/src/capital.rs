@@ -3,6 +3,11 @@
 //! its planets becomes the capital. See `docs/reverse-engineering/ai.md`,
 //! "The capital check".
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x675d10: Empire slot 14: on a new seat of government, sums the old capital's ImpeSeat and moves
+//   it (slot 341).
+
 use moo3_core::{EmpireId, Fixed, StarId};
 
 use crate::economy::AreaKind;

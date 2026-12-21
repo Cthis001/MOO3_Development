@@ -8,6 +8,12 @@
 //! money (category 4, spent by `crate::terraform`), and the grants an
 //! empire gives. Pollution clean-up is not built yet, so it costs nothing.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x673a20: Empire slot 77: the treasury and research points from the planets' ledgers.
+// - 0x6774c0: Empire slot 208: research points (planets' sum, less the research share, plus 0x6775c0
+//   and AddReseE). The share (+0x678) is not ported, as economy-turn.md says.
+
 use moo3_core::{Fixed, StableHash, StateHasher};
 
 /// Spending categories (colony `+0x90`, one 16-bit share each).

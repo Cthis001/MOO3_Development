@@ -29,17 +29,17 @@ Byte counts are the function's size in the exe, a rough measure of how much rule
 
 | Rule functions by status | Functions | Bytes | Share of rule bytes |
 |---|---:|---:|---:|
-| cited | 1,065 | 780,280 | 69% |
+| cited | 1,142 | 803,684 | 71% |
 | same-data | 51 | 48,533 | 4% |
-| traced | 644 | 177,721 | 15% |
-| unseen | 759 | 110,468 | 9% |
+| traced | 613 | 165,680 | 14% |
+| unseen | 713 | 99,105 | 8% |
 
 ## By subsystem
 
 | Subsystem | Rule functions | cited | same data | traced | unseen | Unseen bytes | Helpers |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Economy and population | 475 | 163 | 2 | 105 | 205 | 30,100 | 195 |
 | Space combat | 329 | 98 | 24 | 89 | 118 | 23,260 | 538 |
+| Economy and population | 475 | 240 | 2 | 74 | 159 | 18,737 | 195 |
 | Diplomacy | 282 | 85 | 1 | 48 | 148 | 17,124 | 124 |
 | Galaxy and specials | 242 | 81 | 4 | 63 | 94 | 13,620 | 93 |
 | AI | 396 | 218 | 1 | 133 | 44 | 5,725 | 316 |
@@ -59,123 +59,6 @@ Byte counts are the function's size in the exe, a rough measure of how much rule
 ## Gaps, by subsystem
 
 Each list holds the subsystem's **unseen** and **traced** functions, biggest first. "Reads" is the spreadsheet names it uses (up to six); "class" is the game class whose vtable holds it. A label other than `FUN_...` was given in Ghidra by an earlier pass.
-
-### Economy and population
-
-| Address | Label | Bytes | Status | Role | Reads / class | Write-ups |
-|---|---|---:|---|---|---|---|
-| `0x578540` | FUN_00578540 | 1,572 | traced |  |  | economy-turn |
-| `0x67bf30` | tEmpire_v255 | 1,271 | traced |  | tEmpire | random-events |
-| `0x6791a0` | tEmpire_v111 | 718 | unseen |  | tEmpire |  |
-| `0x672960` | tEmpire_v9 | 712 | traced |  | tEmpire | ai |
-| `0x673a20` | tEmpire_v77 | 699 | traced |  | tEmpire | economy-turn, fog-of-war, orders-espionage-aging, planet-specials |
-| `0x6c2aa0` | tSector_v78 | 689 | traced |  | tSector | ai |
-| `0x6777c0` | tEmpire_v78 | 677 | traced |  | tEmpire | ai, economy-turn, ships-and-task-forces, spies, ui-layouts |
-| `0x693010` | FUN_00693010 | 612 | traced |  |  | economy-turn |
-| `0x66a030` | tResearchDEA_v24 | 549 | unseen |  | tFarmDEA, tGovDEA |  |
-| `0x6c4b10` | tSpecialImp_v8 | 536 | traced |  | tSpecAbandonedColony, tSpecAntaranX | planet-specials |
-| `0x678400` | tEmpire_v234 | 527 | unseen |  | tEmpire |  |
-| `0x58c890` | FUN_0058c890 | 508 | traced | table loader | `File_Name`, `Group_Label`, `PlanetImages` | combat-and-columns |
-| `0x679470` | tEmpire_v112 | 437 | traced |  | tEmpire | ai |
-| `0x67b700` | tEmpire_v149 | 435 | unseen |  | tEmpire |  |
-| `0x6c3710` | tSector_v81 | 433 | unseen |  | tSector |  |
-| `0x6c32f0` | tSector_v99 | 420 | unseen |  | tSector |  |
-| `0x674300` | tEmpire_v331 | 402 | unseen |  | tEmpire |  |
-| `0x6c3d30` | tSector_v75 | 400 | traced |  | tSector | ai, ground-combat |
-| `0x67d5a0` | tEmpire_v165 | 379 | traced |  | tEmpire | ai, ui-layouts |
-| `0x66f3a0` | FUN_0066f3a0 | 377 | traced |  |  | economy-turn |
-| `0x6c38d0` | tSector_v82 | 367 | unseen |  | tSector |  |
-| `0x6cb5c0` | FUN_006cb5c0 | 366 | traced |  |  | economy-turn, government-unrest-research |
-| `0x6b5e70` | FUN_006b5e70 | 362 | traced |  |  | economy-turn |
-| `0x63e94f` | caseD_1 | 355 | unseen |  | tColonyRequest |  |
-| `0x6b1200` | tMoon_v17 | 354 | unseen |  | tMoon |  |
-| `0x6b7270` | FUN_006b7270 | 345 | traced |  |  | migration |
-| `0x6959b0` | tPlanet_v20 | 338 | unseen |  | tPlanet |  |
-| `0x693690` | tPlanet_v4 | 326 | traced |  | tPlanet | economy-turn, leaders |
-| `0x6a91d0` | tPlanet_v59 | 321 | traced |  | tPlanet | ai |
-| `0x6aa060` | FUN_006aa060 | 319 | traced |  |  | economy-turn |
-| `0x6b7100` | FUN_006b7100 | 317 | traced |  |  | migration |
-| `0x675d10` | tEmpire_v14 | 315 | unseen |  | tEmpire |  |
-| `0x678210` | tEmpire_v47 | 305 | traced |  | tEmpire | government-unrest-research |
-| `0x67bba0` | tEmpire_v153 | 302 | traced |  | tEmpire | ground-combat |
-| `0x682d90` | FUN_00682d90 | 298 | traced |  |  | forced-labour |
-| `0x63d7bf` | caseD_1 | 277 | unseen |  | tColonyRequest |  |
-| `0x6c4d30` | tSpecialImp_v9 | 273 | traced |  | tSpecAbandonedColony, tSpecAntaranX | planet-specials |
-| `0x678660` | tEmpire_v333 | 272 | unseen |  | tEmpire |  |
-| `0x667e80` | tResearchDEA_v36 | 269 | unseen |  | tFarmDEA, tGovDEA |  |
-| `0x66aaa0` | tFarmDEA_v18 | 269 | traced |  | tFarmDEA | economy-formulas |
-| `0x66c8b0` | tIndustryDEA_v18 | 269 | traced |  | tIndustryDEA | economy-formulas |
-| `0x66dc20` | tMineDEA_v18 | 269 | unseen |  | tMineDEA |  |
-| `0x6772a0` | tEmpire_v31 | 269 | unseen |  | tEmpire |  |
-| `0x6642a0` | tBuildingBase_v1 | 268 | unseen |  | tBuildingBase |  |
-| `0x669ea0` | tDEA_v14 | 268 | unseen |  | tDEA, tFarmDEA |  |
-| `0x6c4910` | tSpecialImp_v7 | 268 | unseen |  | tSpecAbandonedColony, tSpecAntaranX |  |
-| `0x675c00` | tEmpire_v341 | 263 | traced |  | tEmpire | ai, breakaway, galaxy-generation |
-| `0x67bd70` | tEmpire_v155 | 260 | unseen |  | tEmpire |  |
-| `0x63d31f` | caseD_1 | 259 | unseen |  | tColonyRequest |  |
-| `0x63d050` | caseD_1 | 257 | unseen |  | tColonyRequest |  |
-| `0x63d56f` | caseD_1 | 257 | unseen |  | tColonyRequest |  |
-| `0x672c30` | tEmpire_v74 | 255 | traced |  | tEmpire | breakaway |
-| `0x6744a0` | tEmpire_v330 | 251 | unseen |  | tEmpire |  |
-| `0x675840` | tEmpire_v19 | 249 | unseen |  | tEmpire |  |
-| `0x66b530` | tGovDEA_v21 | 248 | unseen |  | tGovDEA |  |
-| `0x6c2d60` | tSector_v72 | 246 | unseen |  | tSector |  |
-| `0x66e2d0` | tRecDEA_v18 | 242 | unseen |  | tRecDEA |  |
-| `0x6643b0` | tBuildingBase_v2 | 240 | unseen |  | tBuildingBase |  |
-| `0x6b44f0` | FUN_006b44f0 | 240 | traced |  |  | economy-turn |
-| `0x6c4a20` | tSpecialImp_v23 | 240 | unseen |  | tSpecAbandonedColony, tSpecAntaranX |  |
-| `0x6761d0` | tEmpire_v90 | 238 | traced |  | tEmpire | breakaway, planet-specials |
-| `0x676a60` | tEmpire_v239 | 238 | unseen |  | tEmpire |  |
-| `0x676b50` | tEmpire_v240 | 238 | unseen |  | tEmpire |  |
-| `0x6c4320` | tSector_v31 | 238 | unseen |  | tSector |  |
-| `0x66a260` | tResearchDEA_v21 | 228 | unseen |  | tFarmDEA, tIndustryDEA |  |
-| `0x6a8ef0` | tPlanet_v56 | 228 | traced |  | tPlanet | ai |
-| `0x678ff0` | tEmpire_v67 | 223 | unseen |  | tEmpire |  |
-| `0x678c60` | tEmpire_v164 | 219 | unseen |  | tEmpire |  |
-| `0x66c9c0` | tIndustryDEA_v44 | 215 | unseen |  | tIndustryDEA |  |
-| `0x6774c0` | tEmpire_v208 | 211 | unseen |  | tEmpire |  |
-| `0x678a70` | tEmpire_v254 | 209 | unseen |  | tEmpire |  |
-| `0x67d860` | tEmpire_v161 | 209 | unseen |  | tEmpire |  |
-| `0x6641d0` | FUN_006641d0 | 208 | traced |  |  | economy-turn |
-| `0x63e82a` | caseD_1 | 207 | unseen |  | tColonyRequest |  |
-| `0x66a610` | tResearchDEA_v20 | 206 | unseen |  | tFarmDEA, tGovDEA |  |
-| `0x693430` | tPlanet_v9 | 204 | unseen |  | tPlanet |  |
-| `0x669d80` | tDEA_v10 | 201 | unseen |  | tDEA, tFarmDEA |  |
-| `0x6644a0` | tBuildingBase_v0 | 200 | unseen |  | tBuildingBase |  |
-| `0x66d120` | tMilitaryDEA_v18 | 197 | unseen |  | tMilitaryDEA |  |
-| `0x6a9430` | tPlanet_v69 | 197 | unseen |  | tPlanet |  |
-| `0x675940` | tEmpire_v20 | 195 | unseen |  | tEmpire |  |
-| `0x679880` | tEmpire_v98 | 195 | unseen |  | tEmpire |  |
-| `0x6c3640` | tSector_v74 | 195 | traced |  | tSector | ground-combat |
-| `0x674aa0` | tEmpire_v270 | 188 | unseen |  | tEmpire |  |
-| `0x674b70` | tEmpire_v271 | 188 | traced |  | tEmpire | ui-layouts |
-| `0x699bb0` | tPlanet_v48 | 187 | traced |  | tPlanet | economy-turn, government-unrest-research |
-| `0x6a9510` | tPlanet_v68 | 185 | unseen |  | tPlanet |  |
-| `0x679650` | tEmpire_v158 | 181 | unseen |  | tEmpire |  |
-| `0x677080` | tEmpire_v72 | 180 | unseen |  | tEmpire |  |
-| `0x67d100` | tEmpire_v252 | 179 | unseen |  | tEmpire |  |
-| `0x67c450` | tEmpire_v322 | 177 | unseen |  | tEmpire |  |
-| `0x6c3100` | tSector_v65 | 176 | unseen |  | tSector |  |
-| `0x67baf0` | tEmpire_v152 | 175 | unseen |  | tEmpire |  |
-| `0x67be80` | tEmpire_v156 | 168 | traced |  | tEmpire | ground-combat |
-| `0x63d474` | caseD_1 | 164 | unseen |  | tColonyRequest |  |
-| `0x63d6c4` | caseD_1 | 164 | unseen |  | tColonyRequest |  |
-| `0x67c6c0` | tEmpire_v204 | 161 | unseen |  | tEmpire |  |
-| `0x6c31b0` | tSector_v30 | 160 | unseen |  | tSector |  |
-| `0x6c3060` | tSector_v70 | 159 | unseen |  | tSector |  |
-| `0x6c3250` | tSector_v67 | 159 | unseen |  | tSector |  |
-| `0x63da3a` | caseD_1 | 158 | unseen |  | tColonyRequest |  |
-| `0x66a920` | tResearchDEA_v31 | 158 | unseen |  | tFarmDEA, tGovDEA |  |
-| `0x67edd0` | tSectorModifiersEffect_v9 | 158 | unseen |  | tSectorModifiersEffect |  |
-| `0x67c770` | tEmpire_v203 | 157 | unseen |  | tEmpire |  |
-| `0x6699d0` | tDEA_v1 | 155 | traced |  | tDEA, tFarmDEA | forced-labour |
-| `0x66b630` | tGovDEA_v23 | 155 | unseen |  | tGovDEA |  |
-| `0x6788e0` | tEmpire_v336 | 154 | unseen |  | tEmpire |  |
-| `0x67ca10` | tEmpire_v221 | 154 | unseen |  | tEmpire |  |
-| `0x67d500` | tEmpire_v163 | 153 | unseen |  | tEmpire |  |
-| `0x67d940` | tEmpire_v162 | 153 | unseen |  | tEmpire |  |
-
-Plus 200 smaller ones (under 150 bytes, 16,521 bytes in all), listed in the full TSV.
 
 ### Space combat
 
@@ -292,6 +175,46 @@ Plus 200 smaller ones (under 150 bytes, 16,521 bytes in all), listed in the full
 | `0x53dd20` | tSCD_SetTaskForceLayerFormation_v11 | 151 | traced |  | tSCD_SetTaskForceLayerFormation | combat-and-columns |
 
 Plus 98 smaller ones (under 150 bytes, 8,409 bytes in all), listed in the full TSV.
+
+### Economy and population
+
+| Address | Label | Bytes | Status | Role | Reads / class | Write-ups |
+|---|---|---:|---|---|---|---|
+| `0x578540` | FUN_00578540 | 1,572 | traced |  |  | economy-turn |
+| `0x678400` | tEmpire_v234 | 527 | unseen |  | tEmpire |  |
+| `0x58c890` | FUN_0058c890 | 508 | traced | table loader | `File_Name`, `Group_Label`, `PlanetImages` | combat-and-columns |
+| `0x67b700` | tEmpire_v149 | 435 | unseen |  | tEmpire |  |
+| `0x674300` | tEmpire_v331 | 402 | unseen |  | tEmpire |  |
+| `0x66f3a0` | FUN_0066f3a0 | 377 | traced |  |  | economy-turn |
+| `0x6b1200` | tMoon_v17 | 354 | unseen |  | tMoon |  |
+| `0x6959b0` | tPlanet_v20 | 338 | unseen |  | tPlanet |  |
+| `0x67bba0` | tEmpire_v153 | 302 | traced |  | tEmpire | ground-combat |
+| `0x682d90` | FUN_00682d90 | 298 | traced |  |  | forced-labour |
+| `0x678660` | tEmpire_v333 | 272 | unseen |  | tEmpire |  |
+| `0x667e80` | tResearchDEA_v36 | 269 | unseen |  | tFarmDEA, tGovDEA |  |
+| `0x67bd70` | tEmpire_v155 | 260 | unseen |  | tEmpire |  |
+| `0x6744a0` | tEmpire_v330 | 251 | unseen |  | tEmpire |  |
+| `0x675840` | tEmpire_v19 | 249 | unseen |  | tEmpire |  |
+| `0x6c2d60` | tSector_v72 | 246 | unseen |  | tSector |  |
+| `0x676a60` | tEmpire_v239 | 238 | unseen |  | tEmpire |  |
+| `0x676b50` | tEmpire_v240 | 238 | unseen |  | tEmpire |  |
+| `0x678ff0` | tEmpire_v67 | 223 | unseen |  | tEmpire |  |
+| `0x678a70` | tEmpire_v254 | 209 | unseen |  | tEmpire |  |
+| `0x6a9430` | tPlanet_v69 | 197 | unseen |  | tPlanet |  |
+| `0x675940` | tEmpire_v20 | 195 | unseen |  | tEmpire |  |
+| `0x679880` | tEmpire_v98 | 195 | unseen |  | tEmpire |  |
+| `0x6a9510` | tPlanet_v68 | 185 | unseen |  | tPlanet |  |
+| `0x679650` | tEmpire_v158 | 181 | unseen |  | tEmpire |  |
+| `0x677080` | tEmpire_v72 | 180 | unseen |  | tEmpire |  |
+| `0x67baf0` | tEmpire_v152 | 175 | unseen |  | tEmpire |  |
+| `0x67be80` | tEmpire_v156 | 168 | traced |  | tEmpire | ground-combat |
+| `0x6c3250` | tSector_v67 | 159 | unseen |  | tSector |  |
+| `0x67edd0` | tSectorModifiersEffect_v9 | 158 | unseen |  | tSectorModifiersEffect |  |
+| `0x6788e0` | tEmpire_v336 | 154 | unseen |  | tEmpire |  |
+| `0x67ca10` | tEmpire_v221 | 154 | unseen |  | tEmpire |  |
+| `0x67d500` | tEmpire_v163 | 153 | unseen |  | tEmpire |  |
+
+Plus 200 smaller ones (under 150 bytes, 16,521 bytes in all), listed in the full TSV.
 
 ### Diplomacy
 
@@ -733,104 +656,104 @@ Rule functions no Rust file cites, whose spreadsheet names the port reads. The m
 | Port module | Rule functions cited | Bytes |
 |---|---:|---:|
 | moo3-sim/ai.rs | 43 | 66,185 |
-| moo3-sim/state.rs | 84 | 55,175 |
+| moo3-sim/state.rs | 85 | 55,852 |
 | moo3-sim/designer.rs | 60 | 45,971 |
-| moo3-sim/military_ai.rs | 56 | 36,251 |
-| moo3-sim/ground.rs | 77 | 35,305 |
+| moo3-sim/military_ai.rs | 62 | 38,820 |
+| moo3-sim/ground.rs | 78 | 35,484 |
 | moo3-client/main.rs | 13 | 31,664 |
 | moo3-sim/battle_map.rs | 22 | 30,181 |
 | moo3-client/nebula.rs | 9 | 29,508 |
 | moo3-sim/governor.rs | 14 | 29,074 |
 | moo3-sim/battle.rs | 23 | 28,053 |
 | moo3-sim/spies.rs | 72 | 26,461 |
+| moo3-sim/migration.rs | 20 | 26,089 |
 | moo3-client/main_screen.rs | 11 | 25,516 |
-| moo3-sim/migration.rs | 18 | 25,427 |
+| moo3-sim/fleet.rs | 42 | 23,898 |
 | moo3-sim/tests/systems.rs | 14 | 23,038 |
-| moo3-sim/fleet.rs | 38 | 22,447 |
 | moo3-sim/diplomacy.rs | 47 | 22,089 |
 | moo3-sim/reports.rs | 21 | 21,900 |
 | moo3-sim/homeworld.rs | 26 | 20,431 |
 | moo3-sim/research.rs | 19 | 19,112 |
 | moo3-sim/battle_missions.rs | 11 | 18,884 |
 | moo3-sim/foreign_ai.rs | 28 | 18,409 |
+| moo3-sim/economy.rs | 42 | 17,584 |
 | moo3-sim/exchange.rs | 15 | 15,258 |
 | moo3-sim/projects.rs | 24 | 14,951 |
 | moo3-client/battle_view.rs | 9 | 14,839 |
+| moo3-sim/command.rs | 31 | 14,602 |
 | moo3-sim/research_requests.rs | 10 | 14,019 |
-| moo3-sim/economy.rs | 29 | 13,930 |
+| moo3-sim/specials.rs | 39 | 13,837 |
 | moo3-sim/combat.rs | 10 | 13,403 |
 | moo3-sim/galaxy.rs | 10 | 12,693 |
-| moo3-sim/specials.rs | 35 | 12,520 |
+| moo3-sim/names.rs | 31 | 12,401 |
 | moo3-sim/spending_ai.rs | 7 | 12,385 |
 | moo3-sim/senate.rs | 27 | 12,295 |
 | moo3-sim/system.rs | 7 | 12,125 |
-| moo3-sim/command.rs | 21 | 11,871 |
 | moo3-sim/settling.rs | 9 | 11,052 |
 | moo3-sim/improvements.rs | 8 | 10,563 |
 | moo3-sim/lanes.rs | 6 | 10,442 |
-| moo3-sim/names.rs | 22 | 10,303 |
-| moo3-sim/gov_areas.rs | 10 | 9,783 |
-| moo3-sim/government.rs | 13 | 9,721 |
+| moo3-sim/gov_areas.rs | 12 | 10,275 |
+| moo3-sim/spending.rs | 13 | 10,139 |
+| moo3-sim/government.rs | 14 | 9,976 |
+| moo3-sim/events.rs | 22 | 9,672 |
+| moo3-sim/planet_combat.rs | 3 | 9,617 |
 | moo3-data/rules/spies.rs | 10 | 9,522 |
 | moo3-sim/local_defence.rs | 13 | 9,457 |
-| moo3-sim/planet_combat.rs | 2 | 9,417 |
 | moo3-sim/empire.rs | 15 | 9,411 |
 | moo3-data/rules/government.rs | 9 | 9,339 |
-| moo3-sim/spending.rs | 11 | 9,229 |
 | moo3-sim/finance_ai.rs | 13 | 8,595 |
-| moo3-sim/events.rs | 20 | 8,224 |
 | moo3-sim/building.rs | 12 | 7,990 |
 | moo3-client/ground_window.rs | 5 | 7,916 |
+| moo3-sim/leaders.rs | 18 | 7,292 |
 | moo3-sim/senate_ai.rs | 14 | 6,971 |
-| moo3-sim/leaders.rs | 17 | 6,966 |
 | moo3-sim/guardian.rs | 8 | 6,876 |
 | moo3-sim/antarans.rs | 18 | 6,827 |
 | moo3-data/rules/research.rs | 1 | 6,770 |
+| moo3-sim/planet_buildings.rs | 16 | 6,599 |
 | moo3-sim/budget.rs | 2 | 6,354 |
 | moo3-sim/force_cuts.rs | 10 | 6,301 |
 | moo3-sim/radio.rs | 4 | 6,184 |
 | moo3-data/rules/fleet.rs | 18 | 5,887 |
-| moo3-sim/planet_buildings.rs | 13 | 5,883 |
+| moo3-data/rules/race.rs | 4 | 5,789 |
 | moo3-data/rules/dea.rs | 4 | 5,451 |
-| moo3-data/rules/race.rs | 3 | 5,423 |
 | moo3-data/rules/diplomacy.rs | 2 | 5,404 |
 | moo3-sim/colonize.rs | 7 | 5,396 |
 | moo3-client/system_screen.rs | 6 | 5,392 |
 | moo3-sim/battle_orders.rs | 4 | 5,331 |
 | moo3-data/gam/players.rs | 7 | 5,194 |
+| moo3-sim/labour.rs | 9 | 5,062 |
 | moo3-data/rules/modifier_scale.rs | 3 | 5,038 |
 | moo3-sim/planet_value.rs | 5 | 4,720 |
-| moo3-sim/labour.rs | 7 | 4,706 |
 | moo3-data/rules/start.rs | 3 | 4,653 |
 | moo3-sim/zoning.rs | 10 | 4,627 |
 | moo3-data/rules/specials.rs | 8 | 4,521 |
 | moo3-sim/start.rs | 3 | 4,503 |
 | moo3-sim/shipyard.rs | 8 | 4,494 |
+| moo3-sim/breakaway.rs | 10 | 4,484 |
 | moo3-data/rules/ground.rs | 13 | 4,444 |
-| moo3-sim/breakaway.rs | 8 | 3,983 |
+| moo3-sim/demolition.rs | 4 | 4,271 |
 | moo3-data/rules/population.rs | 3 | 3,923 |
 | moo3-data/ships.rs | 1 | 3,874 |
 | moo3-client/movie.rs | 1 | 3,744 |
-| moo3-sim/demolition.rs | 1 | 3,640 |
 | moo3-sim/population.rs | 7 | 3,640 |
 | moo3-sim/sharing.rs | 4 | 3,629 |
 | moo3-data/rules/effects.rs | 1 | 3,622 |
 | moo3-sim/destroy.rs | 6 | 3,126 |
 | moo3-data/rules/leader.rs | 5 | 2,854 |
+| moo3-sim/travel.rs | 11 | 2,850 |
 | moo3-client/formation_window.rs | 2 | 2,834 |
 | moo3-sim/tests/original.rs | 3 | 2,680 |
 | moo3-data/rules/senate.rs | 1 | 2,635 |
 | moo3-client/options.rs | 1 | 2,586 |
 | moo3-data/rules/homeworld.rs | 1 | 2,585 |
-| moo3-sim/travel.rs | 9 | 2,532 |
 | moo3-data/rules/masters_notes.rs | 4 | 2,341 |
 | moo3-data/rules/events.rs | 3 | 1,975 |
 | moo3-sim/original.rs | 3 | 1,970 |
 | moo3-data/rules/plans.rs | 1 | 1,959 |
 | moo3-data/rules/radio.rs | 3 | 1,947 |
 | moo3-client/sitrep.rs | 4 | 1,929 |
-| moo3-sim/upkeep.rs | 2 | 1,714 |
-| moo3-sim/pollution.rs | 4 | 1,538 |
+| moo3-sim/upkeep.rs | 3 | 1,920 |
+| moo3-sim/pollution.rs | 5 | 1,696 |
 | moo3-data/rules/labour.rs | 1 | 1,503 |
 | moo3-sim/masters_notes.rs | 4 | 1,499 |
 | moo3-sim/spaceports.rs | 2 | 1,468 |
@@ -845,9 +768,10 @@ Rule functions no Rust file cites, whose spreadsheet names the port reads. The m
 | moo3-data/music.rs | 1 | 1,161 |
 | moo3-data/rules/interest.rs | 2 | 1,085 |
 | moo3-core/fixed.rs | 6 | 1,085 |
+| moo3-sim/capital.rs | 3 | 950 |
+| moo3-sim/scrapping.rs | 2 | 868 |
 | moo3-data/rules/sitrep.rs | 2 | 788 |
 | moo3-sim/victory.rs | 3 | 686 |
-| moo3-sim/capital.rs | 2 | 635 |
 | moo3-sim/modifiers.rs | 4 | 616 |
 | moo3-sim/gifts.rs | 4 | 607 |
 | moo3-sim/terraform.rs | 5 | 575 |

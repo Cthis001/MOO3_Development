@@ -9,6 +9,12 @@
 //! turn's power ranking, and is a weighted pick among the table's good or
 //! bad rows. What it does depends on its class.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x67bf30: Empire power (slot 255): events::power.
+// - 0x67c450: Empire slot 322: looks over the entourage for EvLdrMod and never finds one, so the
+//   event does nothing (events.rs, Leader).
+
 use moo3_core::{EmpireId, Fixed, GameRng, StableHash, StarId, StateHasher};
 use moo3_data::modifier::{parse_one, Op};
 use moo3_data::rules::events::{EventRow, EventRules, PowerRules};

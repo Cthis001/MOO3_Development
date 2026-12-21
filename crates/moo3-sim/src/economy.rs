@@ -9,6 +9,22 @@
 //! product. Not yet: taxes, buildings, and the values the original keeps
 //! on regions and colonies that start at 1 (see [`Conditions`]).
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x669ea0: Area slot 14: counts its labourers by race and species.
+// - 0x66aaa0: Farm area capacity (area slot 18).
+// - 0x66c8b0: Industry area capacity (area slot 18).
+// - 0x66c9c0: Industry area slot 44: the second input's capacity (ManuCapB).
+// - 0x66d120: Military area capacity (area slot 18).
+// - 0x66dc20: Mining area capacity (area slot 18), same shape as farm and industry.
+// - 0x66e2d0: Recreation area capacity (area slot 18).
+// - 0x6772a0: Empire slot 31: the same over its sectors.
+// - 0x693010: Sets colony +0x1f8 (planet slot 136) to -1 each turn; the first read fills it.
+// - 0x693430: Planet slot 9: clears the colony's turn tallies (ledger fields) before the turn.
+// - 0x6b44f0: Zeroes the colony's +0x30 tally each turn.
+// - 0x6b5e70: Clears a colony ledger before the turn's sums.
+// - 0x6c4320: Sector slot 31: jobs filled over jobs, summed over its planets (planet slot 31).
+
 use moo3_core::{Fixed, StableHash, StateHasher};
 use moo3_data::rules::dea::{DeaTables, READ_AREAS};
 use moo3_data::rules::population::PopulationTables;
