@@ -1,71 +1,80 @@
-# Handoff: battle staging for combat QA (8.1, 8.2), 2026-12-21
+# Handoff: Resolving Remaining Space Combats, scheduler defaults, battle staging fixes (8.1, 8.2), 2026-12-21
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in one place,
 [`docs/project-plan.md`](docs/project-plan.md) (rows 8.1 and 8.2). The
-previous handoffs: star panel (8.3), `git show 3cb03f9:handoff.md`; Senate tab and SitRep wording (8.5, 8.6), `git show 6678bcc:handoff.md`; QA report v16 screen fixes (7.14), `git show a7455b6:handoff.md`.
+previous handoffs: battle staging (8.1, 8.2), `git show 3d01db2:handoff.md`;
+star panel (8.3), `git show 3cb03f9:handoff.md`; Senate tab and SitRep
+wording (8.5, 8.6), `git show 6678bcc:handoff.md`.
 
 ## What this thread did
 
-The cut sheet told QA to use `--battle` in the port, which did not exist.
-Now it does. One PR. No player build.
+Two PRs, neither merged (merging needs cthis's yes). No player build.
 
-- **Sim: `moo3_sim::staging::stage_battle(state, attacker, star, invade)`**
-  (`crates/moo3-sim/src/staging.rs`). Not a rule of the original: it edits
-  the state the way the sim's tests set up a battle. Deterministic (no
-  draws, no clock). Target: the given star, else the home star of the
-  nearest other empire that owns a planet there (skips the New Orions).
-  Moves the attacker's first two task forces whose ships all have warp
-  (armed first, then non-settlers, by id) there, clears their routes and
-  duties, sets the ships' star, has the attacker explore the system (so the
-  enemy planet's owner shows and a landing can be ordered), makes contact
-  if none, sets war and total war border policy on both sides. With
-  `invade`, 12 default troopers board the first task force and the result
-  names the defender's capital orbit.
-- **Client: `--battle space|invade` and `--battle-star N`**
-  (`crates/moo3-client/src/main.rs`). Applied after the game is made or
-  `--load`ed, before `--turns`. Attacker: the player (`--play`/`--load`),
-  else the first empire after the New Orions. Refused with `--host`,
-  `--join`, `--multiplayer`. `invade` also queues the player's Land Troops
-  on the defender's home planet. A staged game cannot be saved
-  (`Session::staged`; SAVE GAME shows "A STAGED BATTLE CANNOT BE SAVED"),
-  since its record would replay without the staging. Prints one line saying
-  what it staged.
-- **Screenshot mode opens the ground report window** once the combat
-  scheduler is done, as the window does after a turn (needed to see 8.2's
-  screen in a `--screenshot`).
-- **Cut sheet:** 8.1 and 8.2 "How to verify" in `tools/re/cut_sheet.py`
-  give the exact commands; `function-cut-sheet.md` regenerated from it.
-  The regenerated sheet also changed one 8.12 verdict line (the autosave
-  one, `0x4b1390`) because `function-verdicts.tsv` and the sheet differ
-  there ("and drops the oldest"); I kept the sheet's wording, so the tsv
-  still lacks those words.
-- Plan rows 8.1, 8.2: a "Staging ready" note (still Not started).
+**PR 1, branch `claude/remaining-combats`: the "Resolving Remaining Space
+Combats" screen and the scheduler's default.**
+
+- Traced in the exe (write-up: `docs/reverse-engineering/ui-layouts.md`,
+  "Resolving Remaining Space Combats"): the screen is
+  `CombatSchedulerScreen.dat`'s `waiting` panel (`pic_waitingbkgd`, text
+  at 164,138, string `SCHWAIT0`), opened by `0x4883d0`. The original's
+  NEXT PHASE (`0x484c60`) opens it once every battle of the player's is
+  resolved, else asks `CEDEALL`; CEDE ALL (`0x484d20`) cedes and commits
+  the rest and opens it. The turn tick (`0x4b6430`) takes it down when
+  every battle is resolved and moves to bombardment (`SCHWAIT1`), then
+  ground (`SCHWAIT2`). No count or progress.
+- Client: the panel now also shows after NEXT PHASE or CEDE ALL, once the
+  battles the player chose to see are closed (`Hud::resolve_after`). In
+  `--screenshot` runs it shows after the click that put it up, and is gone
+  by the next click.
+- Text hooks' field 9 is the words' opacity (`0x72db40`):
+  `screen::text_opacity`. Only this panel's text has one below 1 (0.65),
+  which is why the original's words are lavender. Port and original now
+  match: `C:\Users\c_thi\MOO3_RE\resolving\compare_orig_port.png`.
+- Combat Scheduler rows start on Cede Control, as `0x4746c0` gives (2
+  unless the empire chose). The COMBAT ACTION buttons follow `0x4d0a50`
+  in both games (Intercept + Hold for fleets meeting where neither has
+  planets; Assault + Intercept + Blockade attacking a home): no change.
+
+**PR 2, branch `claude/battle-staging-fixes`: `--battle` follow-ups.**
+
+- `--battle invade` adds an escort (`moo3_sim::staging::escort`): ships of
+  the attacker's most-armed warship design in its other staged task force
+  until its ships at the target carry 3 times the defender's hull points
+  (at most 200). Not in the troops' task force, which a landing disbands
+  before the space battle.
+- Staging skipped the New Orions only by luck (their home had no planet of
+  theirs in the fixture); with the original's rules it picked Orion. Now
+  it skips them by id.
+- `--battle` with neither `--load` nor `--galaxy` is refused with a clear
+  message: the test galaxy a new game gets then has no planets or ships.
+  The sim also says so (`staging_refuses_a_galaxy_with_no_planets`).
 
 ## How it was checked
 
-- Tests in `crates/moo3-sim/tests/systems.rs`: `staged_battles_are_fought`
-  (person attacker: the scheduler lists it; computer attacker: fought at
-  once; same state hash on two runs), `staged_invasions_land`,
-  `staging_refuses_what_cannot_be_fought`, and
-  `real_staged_invasions_fight_on_the_ground` (needs the install: real
-  rules, the troops land and a ground battle is recorded).
-- `driver.sh check` with `MOO3_INSTALL_DIR` (result in the PR).
-- Screenshots in `C:\Users\c_thi\MOO3_RE\battle_staging` (PNG beside each
-  BMP): `space_new` (scheduler, new game, galaxy A), `space_next` (NEXT
-  PHASE: the battle screen, 2 ships against 4), `invade_system` (system
-  screen of the target), `invade_cede` / `invade_report` (ground combat
-  window, Kled I), `load100_space` and `load100_invade` (the original's
-  turn-100 autosave from `MOO3_RE/longrun`).
+- `driver.sh check` with `MOO3_INSTALL_DIR` on each branch: fmt, clippy
+  clean; all tests pass except six in `moo3-sim/tests/original.rs` that
+  compare with the install's `AutoSaveHistory` (`AutoSave_00195`/`196`),
+  which cthis's own play has overwritten (not touched by either PR).
+- PR 2's new tests: `staged_invasions_bring_an_escort_that_wins`,
+  `real_staged_invasions_win_their_space_battle` (real rules, defender
+  given 25 more warships: the escort wins, 0 lost, 29 enemy lost, ground
+  battle fought), `staging_refuses_a_galaxy_with_no_planets`.
+- Screenshots in `C:\Users\c_thi\MOO3_RE\resolving`: `sched.png` (rows on
+  Cede Control), `after_next.png` (the panel after NEXT PHASE),
+  `control_next.png` (Control Combat, then NEXT PHASE: the battle),
+  `compare_orig_port.png`, `load100_invade_after.png` (turn-100 save).
 
 ## What is left / seen
 
-- **For 8.2 QA:** a landing is applied with the turn's orders, before the
-  space battle, and its task force disbands, so the troop carrier is not
-  in that space battle and the troops land under an enemy fleet. Check what
-  the original does (the original's landing event is `0x59f920`).
-- Staged starting fleets are small: the defender's home fleet usually wins
-  (DEFEAT). Use `--battle-star` or a later save for a fairer fight.
-- After an attacker is wiped out the pair can lose contact next turn
-  ("lost contact" sitrep): they are still hostile, so this is harmless.
-- The space and ground battle QA itself (rows 8.1, 8.2) is still to do.
+- On the turn-100 autosave the staged invasion's space battle is a DRAW at
+  the time limit (escort 0 lost, Khanvonno 14 of 30 lost), also with twice
+  the escort: the other defenders are not reached in time. The ground
+  combat window opens. Worth a look in 8.1's QA (retreats? range?).
+- Not ported from the original's scheduler: per-battle COMMIT and the
+  CEDEALL question (the port fights the turn before the scheduler shows),
+  the panel's sound and twinkling stars, the bombardment and ground
+  versions, and its real length (it lasts until the others' battles end;
+  the port shows it 0.8 seconds).
+- The six `original.rs` tests need saves from `MOO3_RE\longrun` instead of
+  the install's overwritten `AutoSaveHistory`.
