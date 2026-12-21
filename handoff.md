@@ -1,148 +1,110 @@
-# Handoff: two parallel threads, 2026-12-21
-
-Two threads ran in parallel; both notes are kept. Part 1: Resolving
-Remaining Space Combats and battle staging fixes (8.1, 8.2, PR #467).
-Part 2: Planets screen A to D (7.10, PR #465).
-
-## Part 1: Resolving Remaining Space Combats, scheduler defaults, battle staging fixes (8.1, 8.2)
+# Handoff: RE audit, the original's reverse engineering against the port (2026-12-21)
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in one place,
-[`docs/project-plan.md`](docs/project-plan.md) (rows 8.1 and 8.2). The
-previous handoffs: battle staging (8.1, 8.2), `git show 3d01db2:handoff.md`;
-star panel (8.3), `git show 3cb03f9:handoff.md`; Senate tab and SitRep
-wording (8.5, 8.6), `git show 6678bcc:handoff.md`.
+[`docs/project-plan.md`](docs/project-plan.md) (new section 9). The previous
+handoff (two threads: Resolving Remaining Space Combats, 8.1 and 8.2, PR
+#467; Planets screen A to D, 7.10, PR #465) is `git show 27c7266:handoff.md`;
+its "left open" lists are now rows 8.1, 8.2 and 9.25.
 
-### What this thread did
+## What this thread did
 
-One PR from branch `claude/project-thread-wwmynj`, in two parts (two commits), not merged (merging needs cthis's yes). No player build.
+cthis asked for a bottom-up comparison of everything the reverse engineering
+found with where the port is, the plan updated with the findings, threads
+set to work on them, and a list of what cannot be resolved for cthis to
+review. Docs only: no code, no player build. Branch
+`claude/project-thread-pq4d5m`, pushed, no PR opened, nothing merged.
 
-**Part 1: the "Resolving Remaining Space
-Combats" screen and the scheduler's default.**
+- Ran `tools/re/coverage.py` and `cut_sheet.py` again on main: refreshed
+  `docs/parity/function-coverage.md` and `function-cut-sheet.md`.
+- Listed every asset of the install (3,776 game files in the loose folders
+  and eleven `.mob` archives) against what the port loads; every one of the
+  43 layout files and 509 layouts against what the client opens; and swept
+  every RE write-up, `original-bugs.md`, `manual-vs-game.md`, the decisions,
+  designs and plan for open items, each checked against `crates/`.
+- Wrote:
+  - [`docs/parity/re-audit-2026-12-21.md`](docs/parity/re-audit-2026-12-21.md):
+    the findings with sources (write-up section, exe address).
+  - [`docs/parity/re-audit-unresolvable.md`](docs/parity/re-audit-unresolvable.md):
+    30 items for cthis (U-01 to U-30): 3 cannot be done (GameSpy,
+    `Victory0_1.aif`, `textdrawA`), 5 about assets and screens the original
+    never uses, 9 traces that may never succeed, 13 decisions.
+  - Plan section 9 (rows 9.1 to 9.43) and "Next up" item 6.
+- Working files are in `C:\Users\c_thi\MOO3_RE\re_audit_2026-12-21`
+  (`assets-unused.tsv` lists all 1,996 unused files; `re-open-items.md`
+  every rule item with its source; `screens-audit.md`; `assets-audit.md`
+  with every layout the port opens; `function_coverage.tsv`).
 
-- Traced in the exe (write-up: `docs/reverse-engineering/ui-layouts.md`,
-  "Resolving Remaining Space Combats"): the screen is
-  `CombatSchedulerScreen.dat`'s `waiting` panel (`pic_waitingbkgd`, text
-  at 164,138, string `SCHWAIT0`), opened by `0x4883d0`. The original's
-  NEXT PHASE (`0x484c60`) opens it once every battle of the player's is
-  resolved, else asks `CEDEALL`; CEDE ALL (`0x484d20`) cedes and commits
-  the rest and opens it. The turn tick (`0x4b6430`) takes it down when
-  every battle is resolved and moves to bombardment (`SCHWAIT1`), then
-  ground (`SCHWAIT2`). No count or progress.
-- Client: the panel now also shows after NEXT PHASE or CEDE ALL, once the
-  battles the player chose to see are closed (`Hud::resolve_after`). In
-  `--screenshot` runs it shows after the click that put it up, and is gone
-  by the next click.
-- Text hooks' field 9 is the words' opacity (`0x72db40`):
-  `screen::text_opacity`. Only this panel's text has one below 1 (0.65),
-  which is why the original's words are lavender. Port and original now
-  match: `C:\Users\c_thi\MOO3_RE\resolving\compare_orig_port.png`.
-- Combat Scheduler rows start on Cede Control, as `0x4746c0` gives (2
-  unless the empire chose). The COMBAT ACTION buttons follow `0x4d0a50`
-  in both games (Intercept + Hold for fleets meeting where neither has
-  planets; Assault + Intercept + Blockade attacking a home): no change.
+## Main numbers
 
-**Part 2: `--battle` follow-ups.**
+- Rule functions: 2,523. Cited 1,224 (includes 153 Covered verdicts), Gap
+  29 (in 8.9, 8.10, 8.12), N/A 47, same data 50, unchecked 260 of 150
+  bytes or more (8.1 to 8.8) and 913 under 150 bytes (listed nowhere until
+  now: 9.39, 9.40). 2,288 exe functions are not classified at all (9.42).
+- Assets: 1,780 used, 1,979 unused, 17 unsure. Unused by kind: pictures
+  1,542, movies 150, sounds 181, 3D models 38, layout files 18,
+  spreadsheets 29, cursors 18, `.ifl` 3. Biggest groups: diplomacy
+  ambassadors (about 500: `Movies.mob` and `Sound/Political` are never
+  opened), starbases and doom stars (190, no QSM reader), battle effects
+  (about 215), ground unit and bombardment pictures (about 200), small
+  planet surfaces (145).
+- Screens: 43; 12 ported, 26 partial, 5 not ported (end game, task force
+  creation, rollover help, hot keys, network disconnected box).
+- Rule items open outside screens: 153, 45 of them in no plan row before.
 
-- `--battle invade` adds an escort (`moo3_sim::staging::escort`): ships of
-  the attacker's most-armed warship design in its other staged task force
-  until its ships at the target carry 3 times the defender's hull points
-  (at most 200). Not in the troops' task force, which a landing disbands
-  before the space battle.
-- Staging skipped the New Orions only by luck (their home had no planet of
-  theirs in the fixture); with the original's rules it picked Orion. Now
-  it skips them by id.
-- `--battle` with neither `--load` nor `--galaxy` is refused with a clear
-  message: the test galaxy a new game gets then has no planets or ships.
-  The sim also says so (`staging_refuses_a_galaxy_with_no_planets`).
+## The new rows, for starting threads (one row per thread)
 
-### How it was checked
+- 9.1 Docs: notes out of date (plan rows, a verdict, write-ups) (S)
+- 9.2 Direct: blockades (M)
+- 9.3 Direct: planet governor goals and colony build choices (M)
+- 9.4 Direct: computer settling, scouting and defence (L)
+- 9.5 Direct: computer money and policy (S)
+- 9.6 Direct: peoples and migration (M)
+- 9.7 Direct: economy details, incl. pulling down buildings (L)
+- 9.8 Direct: unrest and revolts (M)
+- 9.9 Direct: diplomacy and Senate rules (trade research points lost) (M)
+- 9.10 Direct: reports the sim never posts (M)
+- 9.11 Direct: espionage rules (S)
+- 9.12 Direct: space combat fire (L)
+- 9.13 Direct: space combat movement and missions (L)
+- 9.14 Assets: starbases and doom stars, QSM reader (L)
+- 9.15 Assets: battle effects and sounds (L)
+- 9.16 Screen: ground combat and bombardment presentation (L)
+- 9.17 Direct: ground combat rules (after the staged invasion thread) (M)
+- 9.18 Screen: diplomacy exchange screen and the ambassador's text (L)
+- 9.19 Assets: ambassador clips, voices and portraits (after 9.18) (L)
+- 9.20 Screen: end game screen and race pictures (M)
+- 9.21 Screen: rollover help text (M)
+- 9.22 Screen: hot keys panel (M)
+- 9.23 Screen: task force creation screen (after the Shipyards thread) (L)
+- 9.24 Screen: planet screen panels (L)
+- 9.25 Screen: Planets screen leftovers from 7.10 (M)
+- 9.26 Screen: star system screen battle and queue panels (M)
+- 9.27 Screen: galaxy map leftovers (M)
+- 9.28 Assets: mouse cursors (S)
+- 9.29 Screen: space combat frame (M)
+- 9.30 Screen: interface sounds, SitRep, encyclopedia details (M)
+- 9.31 Screen: personnel and intelligence panels and pictures (M)
+- 9.32 Screen: Technology, Empire and Victory leftovers (M)
+- 9.33 Direct: network screens and host migration (with 4.12) (L)
+- 9.34 Direct: save import leftovers (M)
+- 9.35 Direct: events, Antarans and leaders (M)
+- 9.36 Direct: ships and task forces (after the Shipyards thread) (M)
+- 9.37 Direct: fog of war in the sim (L)
+- 9.38 Verify: 14 spreadsheets no code reads (S)
+- 9.39 Verify: 375 small functions, Direct areas (L)
+- 9.40 Verify: 538 small functions, QA areas (L)
+- 9.41 Verify: 50 same-data functions (S)
+- 9.42 Verify: triage of 2,288 unclassified functions (L)
+- 9.43 Direct: options saved but doing nothing (S)
 
-- `driver.sh check` with `MOO3_INSTALL_DIR` (and `cargo test --workspace --no-fail-fast`): fmt, clippy
-  clean; all tests pass except six in `moo3-sim/tests/original.rs` that
-  compare with the install's `AutoSaveHistory` (`AutoSave_00195`/`196`),
-  which cthis's own play has overwritten (not touched here).
-- Part 2's new tests: `staged_invasions_bring_an_escort_that_wins`,
-  `real_staged_invasions_win_their_space_battle` (real rules, defender
-  given 25 more warships: the escort wins, 0 lost, 29 enemy lost, ground
-  battle fought), `staging_refuses_a_galaxy_with_no_planets`.
-- Screenshots in `C:\Users\c_thi\MOO3_RE\resolving`: `sched.png` (rows on
-  Cede Control), `after_next.png` (the panel after NEXT PHASE),
-  `control_next.png` (Control Combat, then NEXT PHASE: the battle),
-  `compare_orig_port.png`, `load100_invade_after.png` (turn-100 save).
+Suggested order: plan section 5, item 6.
 
-### What is left / seen
+## Notes for the next threads
 
-- On the turn-100 autosave the staged invasion's space battle is a DRAW at
-  the time limit (escort 0 lost, Khanvonno 14 of 30 lost), also with twice
-  the escort: the other defenders are not reached in time. The ground
-  combat window opens. Worth a look in 8.1's QA (retreats? range?).
-- Not ported from the original's scheduler: per-battle COMMIT and the
-  CEDEALL question (the port fights the turn before the scheduler shows),
-  the panel's sound and twinkling stars, the bombardment and ground
-  versions, and its real length (it lasts until the others' battles end;
-  the port shows it 0.8 seconds).
-- The six `original.rs` tests need saves from `MOO3_RE\longrun` instead of
-  the install's overwritten `AutoSaveHistory`.
-
-## Part 2: Planets screen, parts A to D (7.10), 2026-12-21
-
-This file holds only the last thread's notes for the next one. Each thread
-replaces it; it is not a log. Status lives in one place,
-[`docs/project-plan.md`](docs/project-plan.md) (rows 7.10 and 5.10). The
-previous handoffs: battle staging (8.1, 8.2), `git show 3d01db2:handoff.md`
-(its open points on 8.2's landing order are still open); star panel (8.3),
-`git show 3cb03f9:handoff.md`; Senate tab and SitRep wording (8.5, 8.6),
-`git show 6678bcc:handoff.md`; QA report v16 (7.14), `git show a7455b6:handoff.md`.
-
-### What this thread did
-
-cthis asked for the planets screen first. Four parts, one commit each, all
-in one PR (#465) because the thread may push only to
-`claude/project-thread-4mcs1r`. No player build was made. Traces are in
-`docs/reverse-engineering/ui-layouts.md`.
-
-- **A, LOCATION map** (`7d731ca`): the original's background dust
-  (`0x566900`, new `dust.rs`, the galaxy's `settings` now kept), the
-  picked star's marker and name, glows 1.1 larger. No drag or zoom: the
-  original's map takes no input in that mode.
-- **B, planet information** (`ed7d771`): every field the sim supplies
-  (fertility, shipyard, specials, production, test tubes, research points,
-  DEA employment, productivity) and the REVENUE box as `0x576ac0` sums it
-  (new `spending::planet_spending` with expenses by kind). Tax arrows send
-  order 4 a percent at a time, 0 to 45%; Planet Econ AI sends order 72.
-- **C, PLANETARY INFRASTRUCTURE** (`73a6d93`): the list of PLANETARY: and
-  REGION n: with people, buildings, areas and zoned places; ADD TO REGION
-  zones a place for the drop-down's kind (order 62), changes a planned
-  place, or replaces an area of another kind (order 103); REMOVE THIS ITEM
-  marks an area to be pulled down (order 2) or clears a place. Queued
-  orders show at once.
-- **D, build list** (this commit): CURRENT BUILD ORDER entries take a click
-  to pick and a click on another to move the picked one there
-  (`MoveBuild`, as the original's drop at `0x575b40`); with an entry
-  picked BUILD ITEM reads SCRAP ITEM and removes it (`RemoveBuild`,
-  `0x5750e0`); the lock `LckMltQR` sends `SetRepeat` (order 102,
-  `0x576460`).
-
-### How it was checked
-
-- `driver.sh check` exit 0. Client tests with the install: 206 pass,
-  including new checks for each part's orders being accepted by the sim.
-- Before/after screenshots of the turn-100 autosave in
-  `C:\Users\c_thi\MOO3_RE\planets1` (`after_loc*`, `after_info*`,
-  `after_infra*`, `after_buildlist.png`).
-- The sim's save-gated tests (`moo3-sim/tests/original.rs`) failed during
-  this thread because cthis was playing the original and its
-  `SaveGameFiles` autosaves changed mid-run; nothing in the sim's rules
-  changed here (only a refactor of `production_points`). Rerun them with
-  the original closed.
-
-### Left open (next)
-
-- Planets screen: RENAME, the ENVIRONMENT and DEMOGRAPHIC panels, the
-  planets row on the list, `DEACnTmp` icons, terrain pictures, fertility
-  icons and area outputs, REMOVE for buildings (orders `0x19`-`0x1b`), the
-  build list's lock picture (its click works), right-click picking,
-  UNSCRAP, details for a picked entry, security buildings in the list.
-- cthis's wider ask: the 8.x verifications and the rest of their error
-  list (plan section 5).
+- The name test for layouts misses panels the port draws by hand without
+  naming them; each screen row should check the client before building.
+- Some "unused" pictures count as used only because an opened layout names
+  them (237); where the port hides that rect they are still not drawn.
+- Row 8.9's "spy office orders 11 and 12" Gap may be stale (the sim has
+  `SpyItem`, `SpyOperations`, `SpyRisk`); 9.1 rechecks it.

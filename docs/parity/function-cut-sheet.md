@@ -21,7 +21,7 @@ Verdicts already given are kept in [`function-verdicts.tsv`](function-verdicts.t
 | 8.3 | QA | Special stars and star systems (black holes, neutron stars, wormholes, system effects) | 157 | 47 | 47 | 22,006 |
 | 8.4 | QA | Diplomacy: the exchange screen, treaties, punishments and their messages | 196 | 35 | 35 | 24,277 |
 | 8.5 | QA | Orion Senate | 34 | 9 | 9 | 5,895 |
-| 8.6 | QA | SitReps, Victory screen, Master's Notes and what each empire can see | 38 | 19 | 19 | 22,933 |
+| 8.6 | QA | SitReps, Victory screen, Master's Notes and what each empire can see | 37 | 17 | 17 | 17,323 |
 | 8.7 | QA | Ship designs and task forces | 57 | 9 | 9 | 8,485 |
 | 8.8 | QA | Leaders, Antarans and random events | 56 | 20 | 20 | 10,560 |
 | 8.9 | Direct | Economy: empire, sector, planet and DEA methods, colony requests | 233 | 33 | 0 | 26,343 |
@@ -65,7 +65,7 @@ How to verify: Fight the same battle in both games (a loaded save, or `--battle`
 | ☐ | `0x552740` | tSCAI_DetectionAI_v1 | 589 | traced | tSCAI_DetectionAI | combat-and-columns |  |  |
 | ☐ | `0x472380` | FUN_00472380 | 570 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x51f960` | FUN_0051f960 | 567 | traced |  | combat-and-columns |  |  |
-| ☐ | `0x475350` | FUN_00475350 | 509 | traced |  | combat-and-columns |  |  |
+| ☐ | `0x475350` | FUN_00475350 | 509 | traced |  | combat-and-columns, ui-layouts |  |  |
 | ☐ | `0x46f2b0` | FUN_0046f2b0 | 508 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x546680` | FUN_00546680 | 491 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x5ab040` | FUN_005ab040 | 480 | traced |  | combat-and-columns |  |  |
@@ -237,7 +237,7 @@ How to verify: Make and answer offers (trade, peace, war, tribute, punishment) i
 | ☐ | `0x5b3170` | tCivRelationship_v1 | 621 | traced | tCivRelationship | diplomacy, government-unrest-research |  |  |
 | ☐ | `0x5cb1e0` | FUN_005cb1e0 | 619 | traced | `Diplo`, `DiploExcuses.txt`, `DiploFormatLists.txt`, `DiploOffers.txt` | combat-and-columns |  |  |
 | ☐ | `0x5caf90` | tDiploMatic_v3 | 580 | unseen | tDiploMatic |  |  |  |
-| ☐ | `0x5ccda0` | tDiploMatic_v5 | 525 | unseen | tDiploMatic, tSitrepReporter |  | moo3-data/rules/sitrep.rs |  |
+| ☐ | `0x5ccda0` | tDiploMatic_v5 | 525 | unseen | tDiploMatic, tSitrepReporter |  | moo3-data/rules/sitrep.rs, moo3-data/examples/sitrep_ls.rs |  |
 | ☐ | `0x5b3850` | FUN_005b3850 | 461 | traced |  | diplomacy |  |  |
 | ☐ | `0x5be560` | FUN_005be560 | 416 | traced |  | diplomacy |  |  |
 | ☐ | `0x5b5320` | FUN_005b5320 | 357 | traced |  | diplomacy |  |  |
@@ -249,17 +249,17 @@ How to verify: Make and answer offers (trade, peace, war, tribute, punishment) i
 | ☐ | `0x5c4640` | tOrionSenateBill_v6 | 304 | unseen | tCeasePunishment, tCommendation |  |  |  |
 | ☐ | `0x5cb450` | tDiploMatic_v10 | 303 | unseen | tDiploMatic |  |  |  |
 | ☐ | `0x5c4f90` | tCeasePunishment_v3 | 299 | unseen | tCeasePunishment |  |  |  |
-| ☐ | `0x5cc940` | tDiploMatic_v2 | 298 | unseen | tDiploMatic, tSitrepReporter |  | moo3-data/rules/sitrep.rs |  |
+| ☐ | `0x5cc940` | tDiploMatic_v2 | 298 | unseen | tDiploMatic, tSitrepReporter |  | moo3-data/rules/sitrep.rs, moo3-data/examples/sitrep_ls.rs |  |
 | ☐ | `0x5cd100` | tStatementGenerator_v21 | 292 | unseen | `Format` |  |  |  |
 | ☐ | `0x5b5200` | FUN_005b5200 | 280 | traced |  | diplomacy |  |  |
 | ☐ | `0x5cbcb0` | FUN_005cbcb0 | 280 | unseen | `Attaboy`, `Embassy`, `Reason`, `State` |  |  |  |
-| ☐ | `0x5ccb90` | tDiploMatic_v13 | 245 | unseen | tDiploMatic, tSitrepReporter |  | moo3-data/rules/sitrep.rs |  |
+| ☐ | `0x5ccb90` | tDiploMatic_v13 | 245 | unseen | tDiploMatic, tSitrepReporter |  | moo3-data/rules/sitrep.rs, moo3-data/examples/sitrep_ls.rs |  |
 | ☐ | `0x5cad50` | tDiploMatic_v1 | 237 | unseen | tDiploMatic |  |  |  |
 | ☐ | `0x5c92e0` | tPayTributeToYouMessage_v1 | 224 | unseen | tPayTributeToYouMessage |  | moo3-sim/exchange.rs, moo3-sim/diplomacy.rs |  |
 | ☐ | `0x5c9200` | tPayTributeToYouMessage_v2 | 217 | unseen | tPayTributeToYouMessage |  | moo3-sim/exchange.rs, moo3-sim/diplomacy.rs |  |
 | ☐ | `0x5caeb0` | tDiploMatic_v15 | 217 | unseen | tDiploMatic |  |  |  |
 | ☐ | `0x5b9be0` | tTechnologyExchangeItem_v10 | 204 | unseen | tTechnologyExchangeItem |  |  |  |
-| ☐ | `0x5cd390` | tDiploMatic_v14 | 200 | unseen | tDiploMatic, tSitrepReporter |  | moo3-data/rules/sitrep.rs |  |
+| ☐ | `0x5cd390` | tDiploMatic_v14 | 200 | unseen | tDiploMatic, tSitrepReporter |  | moo3-data/rules/sitrep.rs, moo3-data/examples/sitrep_ls.rs |  |
 | ☐ | `0x5c9630` | tConditionalSurrenderMessage_v4 | 197 | unseen | tConditionalSurrenderMessage |  | moo3-sim/foreign_ai.rs, moo3-sim/exchange.rs |  |
 | ☐ | `0x5c97d0` | tUnconditionalSurrenderMessage_v4 | 197 | unseen | tUnconditionalSurrenderMessage |  | moo3-sim/foreign_ai.rs, moo3-sim/exchange.rs |  |
 | ☐ | `0x403730` | tWarpLanePosition_v1 | 191 | unseen | tWarpLanePosition |  | moo3-sim/travel.rs |  |
@@ -294,7 +294,6 @@ How to verify: Compare the SitRep lines, Victory tabs, Master's Notes and hidden
 
 | ☐ | Address | Label | Bytes | Status | Reads / class | Write-ups | Look in | Verdict |
 |---|---|---|---:|---|---|---|---|---|
-| ☐ | `0x572b30` | FUN_00572b30 | 5,445 | traced |  | masters-notes |  |  |
 | ☐ | `0x442050` | FUN_00442050 | 3,269 | traced |  | masters-notes |  |  |
 | ☐ | `0x55d730` | FUN_0055d730 | 1,616 | traced |  | fog-of-war |  |  |
 | ☐ | `0x627e30` | FUN_00627e30 | 1,514 | traced | `OutpostTFChristened` | ai |  |  |
@@ -303,18 +302,17 @@ How to verify: Compare the SitRep lines, Victory tabs, Master's Notes and hidden
 | ☐ | `0x486a30` | FUN_00486a30 | 1,333 | traced |  | combat-and-columns, masters-notes, music |  |  |
 | ☐ | `0x484dd0` | FUN_00484dd0 | 1,329 | traced |  | combat-and-columns, masters-notes, music |  |  |
 | ☐ | `0x591970` | FUN_00591970 | 1,211 | traced | `GroundForceFormed` | ai, ui-layouts |  |  |
-| ☐ | `0x5cc000` | tSitrepReporter_v3 | 475 | unseen | tSitrepReporter |  | moo3-data/rules/sitrep.rs |  |
+| ☐ | `0x5cc000` | tSitrepReporter_v3 | 475 | traced | tSitrepReporter | sitreps | moo3-data/rules/sitrep.rs, moo3-data/examples/sitrep_ls.rs |  |
 | ☐ | `0x665980` | FUN_00665980 | 470 | unseen | `ConstructionComplete`, `MiltConstructionComplete` |  |  |  |
-| ☐ | `0x5cc1f0` | tSitrepReporter_v10 | 360 | unseen | tSitrepReporter |  | moo3-data/rules/sitrep.rs |  |
+| ☐ | `0x5cc1f0` | tSitrepReporter_v10 | 360 | traced | tSitrepReporter | sitreps | moo3-data/rules/sitrep.rs, moo3-data/examples/sitrep_ls.rs |  |
 | ☐ | `0x5879a0` | FUN_005879a0 | 346 | traced |  | sitreps |  |  |
-| ☐ | `0x6574c0` | FUN_006574c0 | 260 | traced | `TechStartProject` | ai |  |  |
+| ☐ | `0x6574c0` | FUN_006574c0 | 260 | traced | `TechStartProject` | ai, sitreps |  |  |
 | ☐ | `0x4b9a20` | tGameStateEndGame_v5 | 257 | unseen | tGameStateEndGame |  |  |  |
-| ☐ | `0x5cc4c0` | tSitrepReporter_v8 | 250 | unseen | tSitrepReporter |  | moo3-data/rules/sitrep.rs |  |
 | ☐ | `0x5cc760` | tStatementGenerator_v19 | 231 | unseen | tStatementGenerator |  |  |  |
 | ☐ | `0x4b9bb0` | tGameStateEndGame_v8 | 228 | unseen | tGameStateEndGame |  |  |  |
 | ☐ | `0x61d170` | tAICommandWithBuffer_v10 | 215 | traced | `TaskForceFormed` | sitreps | moo3-sim/state.rs |  |
 
-Plus 19 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.tsv`; check them with their callers above.
+Plus 20 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.tsv`; check them with their callers above.
 
 ## 8.7 (QA): Ship designs and task forces
 
@@ -464,7 +462,7 @@ How to verify: Read the function; check the port runs the same step in the same 
 | ☐ | Address | Label | Bytes | Status | Reads / class | Write-ups | Look in | Verdict |
 |---|---|---|---:|---|---|---|---|---|
 | ☑ | `0x61d270` | FUN_0061d270 | 1,529 | traced |  | orders-espionage-aging |  | **Gap**: Fills the 104-entry order type table (0x9c5300): how many arguments make two orders the same, and an order group (0, 10, 12, 20). The port neither replaces a re-issued order nor sorts queue orders; the same gap as 8.10's 0x61cb90 and 0x61ca30. |
-| ☑ | `0x4b1390` | FUN_004b1390 | 285 | traced |  | save-files, turn-and-multiplayer |  | **Gap**: The autosave: every N turns (the setting from 0x4b0410) writes SaveGameFiles:AutoSaveHistory:AutoSave_%05d.gam and drops the oldest. The port's client has no autosave. |
+| ☑ | `0x4b1390` | FUN_004b1390 | 285 | traced |  | save-files, turn-and-multiplayer |  | **Gap**: The autosave: every N turns (the setting from 0x4b0410) writes SaveGameFiles:AutoSaveHistory:AutoSave_%05d.gam. The port's client has no autosave. |
 | ☑ | `0x4d0020` | tGameStatePlayingGame_v2 | 280 | unseen | tGameStatePlayingGame |  | moo3-client/main.rs, moo3-net/session.rs | **N/A**: The playing screen's key and mouse handler. |
 | ☑ | `0x4d0880` | tGameStatePlayingGame_v8 | 228 | unseen | tGameStatePlayingGame |  | moo3-client/main.rs, moo3-net/session.rs | **N/A**: The playing screen's window size and layout. |
 | ☑ | `0x4c6920` | tGameStateMakeGame_v5 | 191 | unseen | tGameStateMakeGame |  | moo3-sim/state.rs | **N/A**: The new-game screen's frame drawing. |

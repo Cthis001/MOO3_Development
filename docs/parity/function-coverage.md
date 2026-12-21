@@ -19,20 +19,20 @@ Byte counts are the function's size in the exe, a rough measure of how much rule
 
 | Kind | Functions | Bytes |
 |---|---:|---:|
-| Game rules | 2,519 | 1,117,002 |
+| Game rules | 2,523 | 1,119,020 |
 | Small methods of game classes (under 64 bytes) | 1,429 | 29,416 |
-| Helpers of rule code | 2,028 | 322,614 |
+| Helpers of rule code | 2,026 | 321,653 |
 | Save and network field copiers | 739 | 189,017 |
-| Engine plumbing | 4,114 | 1,100,510 |
+| Engine plumbing | 4,112 | 1,099,452 |
 | Third-party libraries | 1,493 | 490,927 |
-| Not classified (shared, or no evidence either way) | 2,288 | 391,766 |
+| Not classified (shared, or no evidence either way) | 2,288 | 391,767 |
 
 | Rule functions by status | Functions | Bytes | Share of rule bytes |
 |---|---:|---:|---:|
-| cited | 1,218 | 835,030 | 74% |
-| same-data | 51 | 48,533 | 4% |
-| traced | 546 | 137,585 | 12% |
-| unseen | 704 | 95,854 | 8% |
+| cited | 1,224 | 846,894 | 75% |
+| same-data | 50 | 44,297 | 3% |
+| traced | 548 | 133,060 | 11% |
+| unseen | 701 | 94,769 | 8% |
 
 ## By subsystem
 
@@ -41,17 +41,17 @@ Byte counts are the function's size in the exe, a rough measure of how much rule
 | Space combat | 329 | 98 | 24 | 89 | 118 | 23,260 | 538 |
 | Economy and population | 475 | 240 | 2 | 74 | 159 | 18,737 | 195 |
 | Diplomacy | 282 | 85 | 1 | 48 | 148 | 17,124 | 124 |
-| Galaxy and specials | 242 | 81 | 4 | 63 | 94 | 13,620 | 93 |
+| Galaxy and specials | 242 | 82 | 3 | 63 | 94 | 13,620 | 93 |
 | AI | 396 | 261 | 1 | 93 | 41 | 4,361 | 316 |
 | Ships and task forces | 132 | 74 | 1 | 23 | 34 | 3,262 | 84 |
-| Victory and reports | 99 | 57 | 4 | 21 | 17 | 3,158 | 197 |
-| Research | 61 | 43 | 3 | 7 | 8 | 2,681 | 33 |
+| Research | 62 | 44 | 3 | 7 | 8 | 2,681 | 33 |
 | Leaders | 74 | 41 | 0 | 16 | 17 | 2,127 | 54 |
+| Victory and reports | 100 | 59 | 4 | 23 | 14 | 2,073 | 195 |
 | Espionage | 102 | 70 | 1 | 17 | 14 | 1,893 | 76 |
 | Ground combat | 121 | 67 | 0 | 41 | 13 | 1,489 | 117 |
 | Turn processing and orders | 40 | 17 | 0 | 12 | 11 | 1,354 | 106 |
 | Other rules | 13 | 1 | 0 | 1 | 11 | 1,172 | 0 |
-| Senate | 58 | 24 | 0 | 21 | 13 | 1,072 | 19 |
+| Senate | 60 | 26 | 0 | 21 | 13 | 1,072 | 19 |
 | New game setup | 7 | 3 | 2 | 0 | 2 | 233 | 9 |
 | Events, Antarans, New Orions | 73 | 50 | 0 | 20 | 3 | 231 | 55 |
 | Modifiers and rule tables | 15 | 6 | 8 | 0 | 1 | 80 | 12 |
@@ -94,7 +94,7 @@ Each list holds the subsystem's **unseen** and **traced** functions, biggest fir
 | `0x552740` | tSCAI_DetectionAI_v1 | 589 | traced |  | tSCAI_DetectionAI | combat-and-columns |
 | `0x472380` | FUN_00472380 | 570 | traced |  |  | combat-and-columns |
 | `0x51f960` | FUN_0051f960 | 567 | traced |  |  | combat-and-columns |
-| `0x475350` | FUN_00475350 | 509 | traced |  |  | combat-and-columns |
+| `0x475350` | FUN_00475350 | 509 | traced |  |  | combat-and-columns, ui-layouts |
 | `0x46f2b0` | FUN_0046f2b0 | 508 | traced |  |  | combat-and-columns |
 | `0x546680` | FUN_00546680 | 491 | traced |  |  | combat-and-columns |
 | `0x5ab040` | FUN_005ab040 | 480 | traced |  |  | combat-and-columns |
@@ -359,32 +359,6 @@ Plus 110 smaller ones (under 150 bytes, 8,401 bytes in all), listed in the full 
 
 Plus 48 smaller ones (under 150 bytes, 3,769 bytes in all), listed in the full TSV.
 
-### Victory and reports
-
-| Address | Label | Bytes | Status | Role | Reads / class | Write-ups |
-|---|---|---:|---|---|---|---|
-| `0x572b30` | FUN_00572b30 | 5,445 | traced |  |  | masters-notes |
-| `0x442050` | FUN_00442050 | 3,269 | traced |  |  | masters-notes |
-| `0x55d730` | FUN_0055d730 | 1,616 | traced |  |  | fog-of-war |
-| `0x627e30` | FUN_00627e30 | 1,514 | traced |  | `OutpostTFChristened` | ai |
-| `0x4deef0` | FUN_004deef0 | 1,433 | traced |  |  | masters-notes |
-| `0x4acc40` | FUN_004acc40 | 1,403 | traced |  |  | masters-notes, movies |
-| `0x486a30` | FUN_00486a30 | 1,333 | traced |  |  | combat-and-columns, masters-notes, music |
-| `0x484dd0` | FUN_00484dd0 | 1,329 | traced |  |  | combat-and-columns, masters-notes, music |
-| `0x591970` | FUN_00591970 | 1,211 | traced |  | `GroundForceFormed` | ai, ui-layouts |
-| `0x5cc000` | tSitrepReporter_v3 | 475 | unseen |  | tSitrepReporter |  |
-| `0x665980` | FUN_00665980 | 470 | unseen |  | `ConstructionComplete`, `MiltConstructionComplete` |  |
-| `0x5cc1f0` | tSitrepReporter_v10 | 360 | unseen |  | tSitrepReporter |  |
-| `0x5879a0` | FUN_005879a0 | 346 | traced |  |  | sitreps |
-| `0x6574c0` | FUN_006574c0 | 260 | traced |  | `TechStartProject` | ai |
-| `0x4b9a20` | tGameStateEndGame_v5 | 257 | unseen |  | tGameStateEndGame |  |
-| `0x5cc4c0` | tSitrepReporter_v8 | 250 | unseen | table loader | tSitrepReporter |  |
-| `0x5cc760` | tStatementGenerator_v19 | 231 | unseen |  | tStatementGenerator |  |
-| `0x4b9bb0` | tGameStateEndGame_v8 | 228 | unseen |  | tGameStateEndGame |  |
-| `0x61d170` | tAICommandWithBuffer_v10 | 215 | traced |  | `TaskForceFormed` | sitreps |
-
-Plus 19 smaller ones (under 150 bytes, 1,288 bytes in all), listed in the full TSV.
-
 ### Research
 
 | Address | Label | Bytes | Status | Role | Reads / class | Write-ups |
@@ -413,6 +387,30 @@ Plus 12 smaller ones (under 150 bytes, 942 bytes in all), listed in the full TSV
 | `0x68f3c0` | tLeaderFB_v25 | 152 | unseen |  | tLeaderEntourage, tLeaderFB |  |
 
 Plus 21 smaller ones (under 150 bytes, 1,589 bytes in all), listed in the full TSV.
+
+### Victory and reports
+
+| Address | Label | Bytes | Status | Role | Reads / class | Write-ups |
+|---|---|---:|---|---|---|---|
+| `0x442050` | FUN_00442050 | 3,269 | traced |  |  | masters-notes |
+| `0x55d730` | FUN_0055d730 | 1,616 | traced |  |  | fog-of-war |
+| `0x627e30` | FUN_00627e30 | 1,514 | traced |  | `OutpostTFChristened` | ai |
+| `0x4deef0` | FUN_004deef0 | 1,433 | traced |  |  | masters-notes |
+| `0x4acc40` | FUN_004acc40 | 1,403 | traced |  |  | masters-notes, movies |
+| `0x486a30` | FUN_00486a30 | 1,333 | traced |  |  | combat-and-columns, masters-notes, music |
+| `0x484dd0` | FUN_00484dd0 | 1,329 | traced |  |  | combat-and-columns, masters-notes, music |
+| `0x591970` | FUN_00591970 | 1,211 | traced |  | `GroundForceFormed` | ai, ui-layouts |
+| `0x5cc000` | tSitrepReporter_v3 | 475 | traced |  | tSitrepReporter | sitreps |
+| `0x665980` | FUN_00665980 | 470 | unseen |  | `ConstructionComplete`, `MiltConstructionComplete` |  |
+| `0x5cc1f0` | tSitrepReporter_v10 | 360 | traced |  | tSitrepReporter | sitreps |
+| `0x5879a0` | FUN_005879a0 | 346 | traced |  |  | sitreps |
+| `0x6574c0` | FUN_006574c0 | 260 | traced |  | `TechStartProject` | ai, sitreps |
+| `0x4b9a20` | tGameStateEndGame_v5 | 257 | unseen |  | tGameStateEndGame |  |
+| `0x5cc760` | tStatementGenerator_v19 | 231 | unseen |  | tStatementGenerator |  |
+| `0x4b9bb0` | tGameStateEndGame_v8 | 228 | unseen |  | tGameStateEndGame |  |
+| `0x61d170` | tAICommandWithBuffer_v10 | 215 | traced |  | `TaskForceFormed` | sitreps |
+
+Plus 20 smaller ones (under 150 bytes, 1,373 bytes in all), listed in the full TSV.
 
 ### Espionage
 
@@ -525,7 +523,6 @@ Rule functions no Rust file cites, whose spreadsheet names the port reads. The m
 |---|---|---:|---|---|
 | `0x500b80` | FUN_00500b80 | 14,391 | `AccDisEn`, `ArmorVal`, `Deflects`, `NearDamg` | moo3-data/rules/combat.rs, moo3-data/rules/fleet.rs, moo3-data/ships.rs |
 | `0x556a00` | FUN_00556a00 | 4,631 | `Application_Class`, `Field_Dependencies`, `Global_Tags`, `IconName` | moo3-data/rules/plans.rs, moo3-data/rules/race.rs, moo3-data/rules/tech.rs |
-| `0x409400` | FUN_00409400 | 4,236 | `Arm_Descript`, `Chance_Descript`, `Distances`, `Init_Zoom` | moo3-data/rules/galaxy.rs, moo3-data/rules/specials.rs, moo3-sim/specials.rs |
 | `0x419030` | FUN_00419030 | 3,554 | `Base Priority`, `Holy War`, `Limited War`, `Modifier Scale` | moo3-data/rules/modifier_scale.rs |
 | `0x4bcc60` | FUN_004bcc60 | 3,058 | `RacePickPoints`, `RacePicks` | moo3-data/rules/race.rs |
 | `0x555690` | FUN_00555690 | 2,725 | `Field_Dependencies`, `IconName`, `Research_Cost_Exponent_Base`, `Research_Cost_Multiplier` | moo3-data/rules/plans.rs, moo3-data/rules/race.rs, moo3-data/rules/tech.rs |
@@ -580,38 +577,39 @@ Rule functions no Rust file cites, whose spreadsheet names the port reads. The m
 | Port module | Rule functions cited | Bytes |
 |---|---:|---:|
 | moo3-sim/ai.rs | 51 | 69,760 |
-| moo3-sim/state.rs | 92 | 58,923 |
+| moo3-sim/state.rs | 94 | 60,242 |
 | moo3-sim/designer.rs | 60 | 45,971 |
 | moo3-sim/military_ai.rs | 68 | 40,758 |
 | moo3-sim/ground.rs | 80 | 36,017 |
-| moo3-client/main.rs | 13 | 31,664 |
+| moo3-client/main.rs | 15 | 34,261 |
+| moo3-client/main_screen.rs | 16 | 33,760 |
+| moo3-client/dust.rs | 5 | 33,191 |
 | moo3-sim/battle_map.rs | 22 | 30,181 |
 | moo3-client/nebula.rs | 9 | 29,508 |
 | moo3-sim/governor.rs | 15 | 29,309 |
 | moo3-sim/battle.rs | 23 | 28,053 |
 | moo3-sim/spies.rs | 80 | 27,853 |
 | moo3-sim/migration.rs | 20 | 26,089 |
-| moo3-client/main_screen.rs | 11 | 25,516 |
 | moo3-sim/fleet.rs | 42 | 23,898 |
 | moo3-sim/tests/systems.rs | 14 | 23,038 |
 | moo3-sim/diplomacy.rs | 48 | 22,510 |
-| moo3-sim/reports.rs | 21 | 21,900 |
+| moo3-sim/reports.rs | 22 | 22,343 |
 | moo3-sim/homeworld.rs | 26 | 20,431 |
 | moo3-sim/research.rs | 21 | 19,509 |
 | moo3-sim/battle_missions.rs | 11 | 18,884 |
+| moo3-sim/galaxy.rs | 12 | 18,662 |
 | moo3-sim/foreign_ai.rs | 28 | 18,409 |
 | moo3-sim/economy.rs | 44 | 18,078 |
 | moo3-sim/research_requests.rs | 15 | 15,870 |
+| moo3-sim/projects.rs | 25 | 15,827 |
 | moo3-sim/command.rs | 34 | 15,505 |
 | moo3-sim/exchange.rs | 15 | 15,258 |
-| moo3-sim/projects.rs | 24 | 14,951 |
 | moo3-client/battle_view.rs | 9 | 14,839 |
 | moo3-sim/specials.rs | 39 | 13,837 |
 | moo3-sim/combat.rs | 10 | 13,403 |
 | moo3-sim/system.rs | 9 | 12,953 |
 | moo3-sim/senate.rs | 29 | 12,846 |
 | moo3-sim/settling.rs | 14 | 12,791 |
-| moo3-sim/galaxy.rs | 10 | 12,693 |
 | moo3-sim/names.rs | 31 | 12,401 |
 | moo3-sim/spending_ai.rs | 7 | 12,385 |
 | moo3-sim/improvements.rs | 8 | 10,563 |
@@ -630,6 +628,7 @@ Rule functions no Rust file cites, whose spreadsheet names the port reads. The m
 | moo3-client/ground_window.rs | 5 | 7,916 |
 | moo3-sim/leaders.rs | 20 | 7,902 |
 | moo3-sim/senate_ai.rs | 14 | 6,971 |
+| moo3-sim/tests/original.rs | 4 | 6,916 |
 | moo3-sim/guardian.rs | 8 | 6,876 |
 | moo3-sim/planet_buildings.rs | 17 | 6,873 |
 | moo3-sim/antarans.rs | 18 | 6,827 |
@@ -667,16 +666,15 @@ Rule functions no Rust file cites, whose spreadsheet names the port reads. The m
 | moo3-data/rules/leader.rs | 5 | 2,854 |
 | moo3-sim/travel.rs | 11 | 2,850 |
 | moo3-client/formation_window.rs | 2 | 2,834 |
-| moo3-sim/tests/original.rs | 3 | 2,680 |
 | moo3-data/rules/senate.rs | 1 | 2,635 |
 | moo3-client/options.rs | 1 | 2,586 |
 | moo3-data/rules/homeworld.rs | 1 | 2,585 |
+| moo3-client/sitrep.rs | 5 | 2,372 |
 | moo3-data/rules/masters_notes.rs | 4 | 2,341 |
 | moo3-data/rules/events.rs | 3 | 1,975 |
 | moo3-sim/original.rs | 3 | 1,970 |
 | moo3-data/rules/plans.rs | 1 | 1,959 |
 | moo3-data/rules/radio.rs | 3 | 1,947 |
-| moo3-client/sitrep.rs | 4 | 1,929 |
 | moo3-sim/upkeep.rs | 3 | 1,920 |
 | moo3-sim/pollution.rs | 5 | 1,696 |
 | moo3-data/rules/labour.rs | 1 | 1,503 |
@@ -711,5 +709,8 @@ Rule functions no Rust file cites, whose spreadsheet names the port reads. The m
 | moo3-data/rules/mod.rs | 1 | 434 |
 | moo3-data/rules/combat.rs | 1 | 345 |
 | moo3-core/rng.rs | 1 | 332 |
+| moo3-data/examples/sitrep_ls.rs | 1 | 250 |
 | moo3-net/wire.rs | 1 | 195 |
+| moo3-client/menu.rs | 1 | 193 |
+| moo3-client/scene.rs | 1 | 193 |
 | moo3-data/gam/small.rs | 2 | 107 |
