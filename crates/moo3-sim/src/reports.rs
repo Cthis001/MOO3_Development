@@ -192,6 +192,9 @@ pub mod kind {
     pub const DECLINED_OFFER: &str = "DeclinedOffer";
     pub const COUNTER_OFFER: &str = "CounterOffer";
     pub const ACCEPTED_OFFER: &str = "AcceptedOffer";
+    /// The galaxy's diplomacy (`0x5be770`): pronouncements read this
+    /// turn other than broken agreements and wars. No values.
+    pub const PENDING_MESSAGES: &str = "PendingMessages";
     /// The senate's bills: value 1 the bill.
     pub const BILL_PROPOSED: &str = "BillProposed";
     pub const BILL_SECONDED: &str = "BillSeconded";
