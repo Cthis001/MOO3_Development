@@ -205,7 +205,7 @@ and the autosaves and implemented in their own thread. Rerun `tools/re/coverage.
 |---|---|---|---|---|
 | 8.1 | QA | Space combat: the computer's battle tactics (`tSCAI_*`) and the combat screens | 207 (109) | Not started |
 | 8.2 | QA | Ground combat and invasions | 54 (14) | Not started |
-| 8.3 | QA | Special stars and star systems (black holes, neutron stars, wormholes, system effects) | 157 (47) | Not started |
+| 8.3 | QA | Special stars and star systems (black holes, neutron stars, wormholes, system effects) | 157 (47) | **In progress** (2026-12-21, plan `plans/8.3-star-panel.md`): a click on a star opens the system panel (`SectorLevel_SystemInfo`) only when the map names the star (`0x56edc0` reads the map entry flag `+0x28` set by `0x565380`: explored by the player, or a planet there held by an empire in contact), else only the ring and name (`GalaxyLevel_SystemInfo`), as the original did on the turn-100 neutron star (visual QA); `main_screen::panel_opens`, test `only_stars_the_map_names_open_the_system_panel`, screenshots `MOO3_RE/qa83`. The 47 listed functions (`tNeutronStar`, `tBlackHole`), travel past and effects on ships are not checked yet |
 | 8.4 | QA | Diplomacy: exchange screen, treaties, punishments and their messages (`tDiploMatic`) | 196 (35) | Not started |
 | 8.5 | QA | Orion Senate | 34 (9) | Not started |
 | 8.6 | QA | SitReps, Victory screen, Master's Notes, what each empire can see | 38 (19) | Not started |
