@@ -7,6 +7,15 @@
 //! of them (`0x6248f0`), weighted by what the planet is worth to the
 //! colonists aboard (planet slot `0x264`, `0x6a81e0`), and is sent there.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x624670: Adds a planet to the request list when an empire's scan of it is raised.
+// - 0x624e90: Drops a planet from every empire's request list when it is taken.
+// - 0x625a70: A colony ship's target: the player's list first (empty for computers), else the draw
+//   the port makes.
+// - 0x659fd0: A new scout from a free ship where the way starts.
+// - 0x6d3b40: A free scout's star for the explore step.
+
 use std::collections::VecDeque;
 
 use moo3_core::{EmpireId, Fixed, GameRng, StarId};

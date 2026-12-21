@@ -13,6 +13,10 @@
 //! requests, `MilUni`, and the factory efficiency terms. Buildings are
 //! priced by [`building_priority`] (pass 93).
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x643190: Governor's finish: request bookkeeping and the empire's planet-defence value.
+
 use moo3_core::{Fixed, GameRng};
 use moo3_data::rules::PlanetAiValues;
 

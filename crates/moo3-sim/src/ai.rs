@@ -5,6 +5,19 @@
 //! Its orders never cross the network. It must be deterministic: random
 //! choices come from `state.rng(streams::AI, empire)`.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x61e230: tAIEmpire slot 9: the empire's AI turn.
+// - 0x624380: tAIMilitary slot 10: deployments and build requests.
+// - 0x6562e0: Order 19: the research goal's tag and weight.
+// - 0x6575d0: The research ministry's school map (sliders, fixed point, truncated).
+// - 0x658040: The school of an open field.
+// - 0x6583e0: Slider bands, made only for fields and schools ordered this turn, so a computer has
+//   none.
+// - 0x659eb0: Sector admirals: task forces by order 73 kind.
+// - 0x65b7d0: Sector admiral turn: splits the sector's task forces by order 73 kind (explore,
+//   settle).
+
 use moo3_core::{EmpireId, Fixed, GameRng};
 
 use crate::command::Command;

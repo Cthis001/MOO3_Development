@@ -8,6 +8,9 @@
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):
 // - 0x6777c0: Empire slot 78: the empire's update after the orders.
+// - 0x4ac3c0: Turn step 2: computer empires give their orders.
+// - 0x4c4ce0: The AI runs the same way while a player is waited for.
+// - 0x61ce10: Runs an order: finds its target, hands it over, logs it on the alternate path.
 
 use moo3_core::{stable_hash, EmpireId, Fixed, GameRng, StableHash, StateHasher};
 

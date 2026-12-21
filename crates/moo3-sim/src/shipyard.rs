@@ -4,6 +4,10 @@
 //! The ship queue is the colony's queue 1 (colony `+0x34`), paid from
 //! spending category 2. See `docs/reverse-engineering/ships-and-task-forces.md`.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x665b60: A technology's queue list: adds the areas (case 2).
+
 use moo3_core::{Fixed, StableHash, StateHasher};
 
 /// Most ships one queue item builds (`0x666e70` treats 0 or more than 10
