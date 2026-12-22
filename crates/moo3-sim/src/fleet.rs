@@ -183,6 +183,14 @@ impl CombatProfile {
 }
 
 impl Design {
+    /// Whether its ships are hidden on the galaxy screen: a `Cloaking`
+    /// total above 1 (`0x49f4d0`).
+    pub fn cloaked(&self) -> bool {
+        self.data
+            .as_deref()
+            .is_some_and(|d| tag_sum(d, b"Cloaking").is_some_and(|v| v > Fixed::ONE))
+    }
+
     /// `weapons` is the `WeaponsTable`, for the shots and fire delay the
     /// design does not store.
     pub fn from_data(d: &moo3_data::ShipDesign, weapons: &[WeaponRow]) -> Self {
@@ -233,6 +241,12 @@ fn bombard_power(d: &moo3_data::ShipDesign) -> Fixed {
 /// total, anything else adds to it. The total is truncated to a whole
 /// number. 0 when no item has the tag.
 fn tag_total(d: &moo3_data::ShipDesign, tag: &[u8; 8]) -> i64 {
+    tag_sum(d, tag).map_or(0, Fixed::trunc)
+}
+
+/// [`tag_total`] before it is cut to a whole number; `None` when no part
+/// has the tag.
+fn tag_sum(d: &moo3_data::ShipDesign, tag: &[u8; 8]) -> Option<Fixed> {
     use moo3_data::ships::Item;
     let mut total: Option<Fixed> = None;
     for c in &d.items {
@@ -256,7 +270,7 @@ fn tag_total(d: &moo3_data::ShipDesign, tag: &[u8; 8]) -> i64 {
             });
         }
     }
-    total.map_or(0, Fixed::trunc)
+    total
 }
 
 impl StableHash for Design {

@@ -856,7 +856,9 @@ pub fn deploy(
                 .is_some_and(|s| s.planets.iter().any(|p| p.owner == Some(owner)))
         })
     };
-    // The threats at its systems (the gather's `F` map and `+0x2c` sum).
+    // The threats at its systems (the gather's `F` map and `+0x2c` sum),
+    // from the task forces it sees (`0x631dd0`).
+    let sight = crate::sight::of_empire(state, me);
     let mine = tech_level(state, &races.research, me);
     let mut threats: BTreeMap<usize, Fixed> = BTreeMap::new();
     for tf in &state.fleets.task_forces {
@@ -868,7 +870,7 @@ pub fn deploy(
             _ => state.diplomacy.hostile(me, tf.owner),
         };
         let star = tf.travel.as_ref().map_or(tf.star, |l| l.to).0 as usize;
-        if !fights || !planet_of(star, me) {
+        if !fights || !planet_of(star, me) || !sight.sees(tf, crate::sight::cloaked(state, tf)) {
             continue;
         }
         let factor = tech_factor(mine, tech_level(state, &races.research, tf.owner));

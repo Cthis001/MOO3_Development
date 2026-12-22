@@ -5259,6 +5259,34 @@ fn real_computer_empires_defend_their_systems() {
         None,
     )
     .expect("a squadron forms");
+    // On its way there, it counts only once the home system sees it, 140
+    // along the lane (`0x4a38f0`, `0x6af060`).
+    let from = s
+        .galaxy
+        .lanes
+        .iter()
+        .find_map(|l| match (l.from == home, l.to == home) {
+            (true, _) => Some(l.to),
+            (_, true) => Some(l.from),
+            _ => None,
+        })
+        .expect("a lane to its home");
+    let coming = |left: i64| {
+        let mut s = s.clone();
+        for tf in s.fleets.task_forces.iter_mut().filter(|t| t.owner == them) {
+            tf.star = from;
+            tf.travel = Some(moo3_sim::travel::Leg {
+                to: home,
+                progress: moo3_core::Fixed::from_int(1000 - left),
+                total: moo3_core::Fixed::from_int(1000),
+            });
+        }
+        moo3_sim::military_ai::deploy(&s, me, &[], &mut moo3_core::GameRng::new(3))
+            .iter()
+            .any(defends)
+    };
+    assert!(coming(100), "in sight of its home");
+    assert!(!coming(500), "too far to see");
     let orders = moo3_sim::military_ai::deploy(&s, me, &[], &mut rng);
     // Free task forces are sent before any is formed.
     assert!(
