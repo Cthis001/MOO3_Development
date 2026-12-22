@@ -1201,7 +1201,13 @@ Port choices:
 
 * a battle starts as Control Combat;
 * a row has no COMMIT: NEXT PHASE commits them all, so it does not ask;
-* the strength shown is each side's ship count;
+* the strength shown (`0x471710`, `Scheduled::strength`) is each side's
+  ships in the battle: the live ships of its task forces, less any that
+  got away, and its system ships there. When a side's mission is Assault
+  Planet, the owner of the planet it attacks gets 1 for the planet and 1
+  for each of the planet's orbital ships. The port does not know which
+  planet an orbital ship is at, so it counts all the owner has at the
+  star. On QA's turn-200 KLACKON save, Pinell is 11 against 19 in both;
 * SYSTEM VIEW for SELECTED BATTLE and the time remaining are not used,
   in a network game (pass 213) the scheduler comes up when the turn's
   battles start (plan 4.8), the battles open from its NEXT PHASE, and a
