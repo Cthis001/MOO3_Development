@@ -1,57 +1,58 @@
-# Handoff: the diplomacy exchange screens (plan 9.18), 2026-12-22
+# Handoff: Pay Tribute in Gift and Exchange Items (QA row 8.4), 2026-12-22
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The previous handoff (U-10's
-agreements and star sets, cthis's answers to U-01 to U-30) is
-`git show fd7f77f:handoff.md`; its open points still stand.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
+diplomacy exchange screens, plan 9.18) is `git show 15e51f6:handoff.md`; its
+open points and gotchas still stand.
 
 ## What this thread did
 
-Branch `claude/project-thread-3fy5nd`, one pull request, not merged (merging
-needs cthis's yes). No player build. Plan:
-[`docs/plans/9.18-diplomacy-exchange.md`](docs/plans/9.18-diplomacy-exchange.md).
+Branch `claude/project-thread-m3ctjn`, one pull request, not merged (merging
+needs cthis's yes). Plan:
+[`docs/plans/8.4-saved-power-places.md`](docs/plans/8.4-saved-power-places.md).
 
-* **`crates/moo3-sim/src/offers.rs`** lists what a player is offered to send,
-  by the original's conditions. It is read-only: `can_send`, the orders and
-  the turn are as they were.
-* **`crates/moo3-client/src/diplomacy_screen.rs`** holds the whole DIPLOMACY
-  tab: in-box, new exchange, items to trade, incoming messages. It draws and
-  takes clicks, and gives back a `Command`. The old one-list screens are gone
-  from `main_screen.rs`.
-* The window and `--click X,Y,double` now tell the hud of a double click
-  (`Hud::double`). `--size WxH` sets the size `--screenshot` draws at, so
-  `800x600` can be laid over cthis's screenshots of the original.
-* `View::fades` (how opaque a rect's pictures are) and `View::still` (a scroll
-  bar with nothing to scroll) are new in `screen.rs`.
-* A relation's name (here and in the FOREIGN MATRIX) goes by the agreements
-  held, as `0x42f1d0`, not by the stance: some saves hold stance 1 with no
-  treaty, and the port called that a Non-Aggression Pact.
-* The write-up is in `ui-layouts.md`, "Foreign office: diplomacy".
+* QA saw Pay Tribute in the player's column where the original's was empty.
+  The rule (`0x5babd0`) was ported right. The places in the power ranking it
+  reads were wrong: loading a save worked them out again with a formula that
+  lacks terms, instead of taking the newest entry of the save's power graph.
+* `Events::keep_history` now takes that entry's power and places. A save
+  without any still has them worked out.
+* On QA's save (Human against QX-214-ZEID) the saved places are 7 and 4, too
+  close for tribute with ten empires, so both Gift lists are empty.
+* The original does offer Pay Tribute to an empire placed far enough above.
+  In that same save QA saw it in the original for Vasta (place 2, with Spinal
+  Mount) and the New Orions (place 1), and nothing for QX-214-ZEID. The port's
+  Gift lists match all three.
 
 ## Not done
 
-* The ambassador's words: the message's name shows instead (row 9.58).
-* `FO_DiplomaticInfo` (row 9.57). Tooltips, which the port has nowhere.
-* **Not seen in the original:** View Incoming Messages (no screenshot of it is
-  on this PC, so it follows the traced code and the layout only), and whether
-  the row after a goods name that wraps moves down (the port's does not, so
-  the two overlap). QA row 8.4 can settle both.
+* The formula's missing terms (row 9.35). Once a turn is played the port's
+  own places are used again, and Pay Tribute can be listed for the wrong
+  empire. A game started in the port has the same fault from turn 1.
+* The ambassador's words (row 9.58).
+* Gift toward Elishos in QA's save has the right two rows, but "Impose
+  Sanctions: QX-214-ZEID" wraps in the port and not in the original. The
+  row's width (150) is the layout's; the port draws the condensed font about
+  5% too wide. That touches every screen, so it is its own row (9.59).
 
-## Gotchas
+## The QA build
 
-* `driver.sh check` with `MOO3_INSTALL_DIR` set stops at six tests of
-  `moo3-sim/tests/original.rs`. They fail on main too: the install's autosaves
-  were overwritten (row 9.55). Run the rest with `--no-fail-fast`.
-* `chat_runs_beside_the_turns` (`moo3-net/tests/loopback.rs`) failed once with
-  a connection reset, then passed 38 times running; it also passed 39 times on
-  main. This work does not touch `moo3-net`.
-* To see an incoming message: `--load MOO3_RE\longrun\AutoSave_00054.gam
-  --play --turns 1`, then click FOREIGN OFFICE and double click the box.
-* Traces, pictures and screenshots are in `C:\Users\c_thi\MOO3_RE\fo918`
-  (`shots`, `shot.sh`).
+Main `15e51f6` (PR 479) was built into the main checkout's `target\release`
+on 2026-12-22 08:19 local. It does not have this fix. It was built from a
+worktree with `CARGO_TARGET_DIR`, so the main checkout's own files are still
+at `9185f13`; `BUILD_COMMIT.txt` says what the exes are.
+
+## Checked
+
+* `cargo fmt`, clippy and the workspace tests pass. A new game's state hash
+  (seed 7, 50 turns) is the same as main's.
+* With the install, the same six tests of `moo3-sim/tests/original.rs` fail
+  with and without the fix (row 9.55).
+* One turn against the autosaves (`longrun`): total differences move by 2% or
+  less either way.
 
 ## Next
 
-Section 5 of the plan ("Next up") is unchanged. 9.19 (the ambassadors' clips)
-builds on this screen.
+After the merge: a new QA build, then QA goes on with row 8.4 (treaties,
+punishments).

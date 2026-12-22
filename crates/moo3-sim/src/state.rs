@@ -448,10 +448,12 @@ impl GameState {
                 state.spies.office_mut(EmpireId(i as u32)).budget = item;
             }
         }
+        // The HISTORY graph's turns so far, as the save keeps them. The
+        // newest has the power and places in force; they are worked out
+        // only for a save without any.
         state.snapshot_power();
-        // The HISTORY graph's turns so far, as the save keeps them.
-        state.events.history =
-            crate::original::power_history(&small.power, &e.slots, &state.empires);
+        let history = crate::original::power_history(&small.power, &e.slots, &state.empires);
+        state.events.keep_history(history);
         // A person's starting task forces are formed by the military's
         // turn step (`tAIMilitary_v9`, `0x6242e0`: on turn 1, for an
         // empire a person plays, `0x6383b0`), after the turn-1 autosave is
