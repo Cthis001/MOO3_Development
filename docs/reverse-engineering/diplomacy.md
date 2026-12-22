@@ -567,6 +567,39 @@ slot 207, `+0x110`, for research), divided by `MinimumMaxValue` and
 rounded up (`0x6f3bb0`), times `MinimumMaxValue`. The value starts at
 `StartingValue`.
 
+**The star sets.** An empire keeps six sets of stars in a row from
+`+0x35c`, `0x10` bytes each, and every save holds them. Each has an add, a
+remove and a read slot (empire slots 183 to 200). Two are the ones above:
+
+* `+0x35c` (slots 183 to 185), **systems it shares**. When an empire gets
+  its first planet at a star (system slot 74, `0x6d9d60`, its count of
+  planets becoming 1), star slot 38 (`0x6d5860`) adds the star to its set
+  and to that of every other empire with planets there. Two ways of taking
+  a planet skip the call: loading a save, and a new empire's capital
+  (`0x675c00`). A planet that changes hands leaves its old owner first
+  (`0x6a2c40`), so taking a system's only planet shares nothing. Nothing
+  calls the remove slot (184): a star stays when either empire leaves.
+* `+0x39c` (slots 195 to 197), **stars one jump away**. Empire slot 9
+  (`0x672960`) empties it every turn, and each system's turn (`0x6db9c0`,
+  the pass that marks who has been seen) adds every star one link from the
+  empire's planets where another empire in slots 0 to 31 has planets.
+  Wormholes count (`tWormHole` slot 15, `0x6dd870`, returns 0); off-road
+  links do not (`0x6dd780` returns 1). So it goes by who owned what at the
+  start of the last turn.
+
+Of the others, `+0x36c` and `+0x37c` are the threatened and border stars
+(`ai.md`), `+0x38c` is added to by star slot 50 (`0x6d6e50`), and `+0x3ac`
+holds the `+0x39c` stars whose lanes are not all enclosed (star slot 37).
+
+The sender's presence (star slot 29, `0x6d7920`) is any system object of
+its own there. Those exist for its regions as well as its planets: the
+long game's saves hold 421 systems with no planet, each with regions of the
+empire's.
+
+Checked against the saves of the long game (71 saves) and three shorter
+runs: working `+0x35c` on from one save to the next matches 944 of 944
+empire turns, and `+0x39c` from the owners one save earlier 943 of 943.
+
 **Kept** (`0x5b2b90`, see pass 46): an agreement of a kind already held
 (an improvement counting as the kind it improves) goes to that one
 (slot 28, `0x5ca080`): when larger, the held one takes the new size, and
@@ -600,9 +633,11 @@ held within -1 and 1. Then:
 ### What the port does
 
 `SendMessage` takes kinds 25 to 30; the size is worked out when the
-order is applied. The port counts no shared or nearby systems (the two
-star sets are not identified), so `ShareSystem` and `OneJumpAway` add
-nothing. The trade multiplier is 1. The original spends `+0x110` in the
+order is applied. The two star sets are `Empire::shared_stars` and
+`Empire::near_stars` (`trade_stars.rs`), read from an original save when
+one is loaded. Of the agreements proposed between two of the original's
+saves, 121 of 121 have the save's size, 104 without the
+sets (`trade_sizes` in `autosave_compare.rs`). The trade multiplier is 1. The original spends `+0x110` in the
 next turn's step after the orders (`0x4ac530` calls `0x55cf00`), after
 slot 77 set it in the ageing and the diplomacy step added to it, so these
 points (and the senate's trade's, slot 307) reach the fields. The port

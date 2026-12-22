@@ -7880,6 +7880,7 @@ mod tests {
             taxes: 0,
             series: 0,
             member: false,
+            stars: Default::default(),
         };
         let mut r = d::new_relation(&Default::default(), &party(1), &party(2), 1);
         assert_eq!(stance_label(&r), "Diplomatic Channels");
@@ -7936,6 +7937,7 @@ mod tests {
             taxes: 0,
             series: 0,
             member: false,
+            stars: Default::default(),
         };
         let me = EmpireId(1);
         // In contact with 3 and 0 (empire order), not with 2.
@@ -9641,6 +9643,7 @@ mod tests {
             taxes: 0,
             series: 0,
             member: false,
+            stars: Default::default(),
         };
         let rules = state.races.as_ref().unwrap().diplomacy.clone();
         // In contact with empire 2 only.
