@@ -148,8 +148,14 @@ impl Canvas {
             return;
         }
         let corner = [0, 1].map(|i| (at[i] - size[i] / 2.0).round() as i32);
-        for y in 0..size[1] as i32 {
-            for x in 0..size[0] as i32 {
+        // Only the part that shows.
+        let whole = self.size();
+        let shown = |i: usize| {
+            let last = (size[i] as i32).min(whole[i] as i32 - corner[i]);
+            (-corner[i]).max(0)..last
+        };
+        for y in shown(1) {
+            for x in shown(0) {
                 let sx = ((x as f32 / large) as u32).min(p.width - 1);
                 let sy = ((y as f32 / large) as u32).min(p.height - 1);
                 let i = (sy * p.width + sx) as usize * 4;
@@ -171,8 +177,9 @@ impl Canvas {
     }
 
     /// A picture as light with its middle at `at`, `large` times its size,
-    /// turned by `angle` (radians, clockwise on the screen).
-    pub fn turned(&mut self, p: &Image, at: [f32; 2], large: f32, angle: f32) {
+    /// turned by `angle` (radians, clockwise on the screen), as bright as
+    /// `light`.
+    pub fn turned(&mut self, p: &Image, at: [f32; 2], large: f32, angle: f32, light: f32) {
         let half = [p.width as f32 * large / 2.0, p.height as f32 * large / 2.0];
         let reach = half[0].hypot(half[1]);
         if large <= 0.0 || p.width == 0 || p.height == 0 || !self.shows(at, reach) {
@@ -180,8 +187,14 @@ impl Canvas {
         }
         let (s, c) = angle.sin_cos();
         let r = reach.ceil() as i32;
-        for y in -r..=r {
-            for x in -r..=r {
+        // Only the part that shows.
+        let whole = self.size();
+        let shown = |i: usize| {
+            let (low, high) = (-at[i] - 1.0, whole[i] - at[i] + 1.0);
+            (-r).max(low as i32)..=r.min(high as i32)
+        };
+        for y in shown(1) {
+            for x in shown(0) {
                 let (fx, fy) = (x as f32, y as f32);
                 // Back into the picture: turned the other way.
                 let u = (fx * c + fy * s + half[0]) / large;
@@ -199,57 +212,65 @@ impl Canvas {
                         spot[0],
                         spot[1],
                         [r, g, b].map(f32::from),
-                        f32::from(a) / 255.0,
+                        f32::from(a) / 255.0 * light,
                     );
                 }
             }
         }
     }
 
-    /// A beam from `a` to `b`, `wide` pixels across, as light: the
-    /// picture's width runs along it, repeated every `tile` pixels and
-    /// slid on by `slid` (`laid` is the two), and its height across it.
+    /// A beam from `a` to `b` as light: `wide` pixels across at `a` and
+    /// `narrow` of that at `b`. The picture's height runs along it, its top
+    /// toward `b`, `laid` times over the whole and slid on toward `b` by
+    /// `slid` of its height; `lights` is how bright each end is.
     pub fn beam(
         &mut self,
-        a: [f32; 2],
-        b: [f32; 2],
+        [a, b]: [[f32; 2]; 2],
         p: &Image,
-        wide: f32,
-        laid: (f32, f32),
-        alpha: f32,
+        [wide, narrow]: [f32; 2],
+        (laid, slid): (f32, f32),
+        lights: [f32; 2],
     ) {
-        let (tile, slid) = laid;
         let along = [b[0] - a[0], b[1] - a[1]];
         let long = along[0].hypot(along[1]);
-        if long < 1.0 || wide <= 0.0 || tile <= 0.0 || p.width == 0 || p.height == 0 {
-            return;
-        }
-        let middle = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
-        if !self.shows(middle, long / 2.0 + wide) {
+        if long < 1.0 || wide <= 0.0 || p.width == 0 || p.height == 0 {
             return;
         }
         let dir = [along[0] / long, along[1] / long];
-        let across = [-dir[1], dir[0]];
-        let (w, h) = (p.width as f32, p.height as f32);
         let wide = wide.max(1.0);
-        let mut t = 0.0;
-        while t <= long {
-            let sx = (((t + slid) / tile).rem_euclid(1.0) * w) as u32;
-            let mut d = -wide / 2.0;
-            while d <= wide / 2.0 {
-                let sy = (((d / wide) + 0.5) * h).clamp(0.0, h - 1.0) as u32;
-                let i = (sy * p.width + sx.min(p.width - 1)) as usize * 4;
-                if let Some(&[r, g, bl, al]) = p.rgba.get(i..i + 4) {
-                    if al > 0 {
-                        let x = (a[0] + dir[0] * t + across[0] * d).round() as i32;
-                        let y = (a[1] + dir[1] * t + across[1] * d).round() as i32;
-                        let color = [r, g, bl].map(f32::from);
-                        self.add(x, y, color, f32::from(al) / 255.0 * alpha);
-                    }
+        // Along its longer way a pixel at a time, only the part in the
+        // picture, and across the other.
+        let size = self.size();
+        let main = usize::from(dir[1].abs() > dir[0].abs());
+        let other = 1 - main;
+        let reach = wide / 2.0 / dir[main].abs() + 1.0;
+        let end = |i: usize, v: f32| v.clamp(-1.0, size[i] + 1.0) as i32;
+        let from = end(main, a[main].min(b[main]) - reach);
+        let to = end(main, a[main].max(b[main]) + reach);
+        let (w, h) = (p.width as f32, p.height as f32);
+        for m in from..=to {
+            let k = (m as f32 - a[main]) / along[main];
+            let middle = a[other] + along[other] * k;
+            for o in end(other, middle - reach)..=end(other, middle + reach) {
+                let mut at = [0.0; 2];
+                (at[main], at[other]) = (m as f32 - a[main], o as f32 - a[other]);
+                let k = (at[0] * dir[0] + at[1] * dir[1]) / long;
+                let off = at[1] * dir[0] - at[0] * dir[1];
+                let across = off / (wide * (1.0 + (narrow - 1.0) * k)) + 0.5;
+                if !(0.0..=1.0).contains(&k) || !(0.0..1.0).contains(&across) {
+                    continue;
                 }
-                d += 1.0;
+                let sx = ((across * w) as u32).min(p.width - 1);
+                let turn = (slid + laid * (1.0 - k)).rem_euclid(1.0);
+                let sy = ((turn * h) as u32).min(p.height - 1);
+                let i = (sy * p.width + sx) as usize * 4;
+                if let Some(&[r, g, bl, al]) = p.rgba.get(i..i + 4) {
+                    let light = lights[0] + (lights[1] - lights[0]) * k;
+                    let (x, y) = if main == 0 { (m, o) } else { (o, m) };
+                    let color = [r, g, bl].map(f32::from);
+                    self.add(x, y, color, f32::from(al) / 255.0 * light);
+                }
             }
-            t += 1.0;
         }
     }
 
@@ -338,11 +359,11 @@ mod tests {
     fn a_turned_picture_turns() {
         let at = |c: &Canvas, x: usize, y: usize| c.image.rgba[(y * 40 + x) * 4];
         let mut c = Canvas::new([40, 40]);
-        c.turned(&half_lit(), [20.0, 20.0], 2.0, 0.0);
+        c.turned(&half_lit(), [20.0, 20.0], 2.0, 0.0, 1.0);
         assert!(at(&c, 14, 20) > 0 && at(&c, 26, 20) == 0);
         // Half a turn puts the lit half on the right.
         let mut c = Canvas::new([40, 40]);
-        c.turned(&half_lit(), [20.0, 20.0], 2.0, PI);
+        c.turned(&half_lit(), [20.0, 20.0], 2.0, PI, 1.0);
         assert!(at(&c, 14, 20) == 0 && at(&c, 26, 20) > 0);
     }
 
@@ -351,10 +372,14 @@ mod tests {
         let mut c = Canvas::new([40, 40]);
         let mut p = half_lit();
         p.rgba.iter_mut().for_each(|v| *v = 255);
-        c.beam([5.0, 20.0], [35.0, 20.0], &p, 4.0, (8.0, 0.0), 1.0);
-        let lit_at = |x: usize, y: usize| c.image.rgba[(y * 40 + x) * 4] > 0;
-        assert!(lit_at(5, 20) && lit_at(20, 21) && lit_at(35, 20));
-        assert!(!lit_at(20, 25) && !lit_at(38, 20) && !lit_at(2, 20));
+        let ends = [[5.0, 20.0], [35.0, 20.0]];
+        c.beam(ends, &p, [8.0, 0.5], (4.0, 0.0), [1.0, 0.5]);
+        let at = |x: usize, y: usize| c.image.rgba[(y * 40 + x) * 4];
+        assert!(at(5, 20) > 0 && at(20, 21) > 0 && at(35, 20) > 0);
+        assert!(at(20, 25) == 0 && at(38, 20) == 0 && at(2, 20) == 0);
+        // Narrower and dimmer at the target.
+        assert!(at(6, 23) > 0 && at(34, 23) == 0);
+        assert!(at(34, 20) < at(6, 20));
     }
 
     #[test]
