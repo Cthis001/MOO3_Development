@@ -6049,23 +6049,18 @@ pub fn relation_colour(level: usize) -> [u8; 3] {
         .map(|v| (u16::from(v) * 255 / 31) as u8)
 }
 
-/// How the foreign office's legend names a relation.
+/// How the foreign office's legend names a relation (`0x42f1d0`): short of
+/// war and an enforced peace, by the agreements held, not by the stance,
+/// which can say treaty (1) when none is.
 pub fn stance_label(r: &moo3_sim::diplomacy::Relation) -> &'static str {
-    use moo3_sim::diplomacy::{Stance, DEFENSIVE_ALLIANCE, FULL_ALLIANCE};
-    match r.stance {
-        Stance::War => "At War",
-        Stance::EnforcedPeace => "Enforced Peace",
-        // Either alliance (`0x42f1d0`: kinds 22 and 23).
-        Stance::Treaty
-            if r.treaty
-                .as_ref()
-                .is_some_and(|t| matches!(t.kind, DEFENSIVE_ALLIANCE | FULL_ALLIANCE)) =>
-        {
-            "Alliance"
-        }
-        Stance::Treaty => "Non-Aggression Pact",
-        Stance::Neutral if !r.trade.is_empty() => "Trade Agreement",
-        Stance::Neutral => "Diplomatic Channels",
+    use moo3_sim::diplomacy::{Stance, DEFENSIVE_ALLIANCE, FULL_ALLIANCE, NON_AGGRESSION_PACT};
+    match (r.stance, r.treaty.as_ref().map(|t| t.kind)) {
+        (Stance::War, _) => "At War",
+        (Stance::EnforcedPeace, _) => "Enforced Peace",
+        (_, Some(DEFENSIVE_ALLIANCE | FULL_ALLIANCE)) => "Alliance",
+        (_, Some(NON_AGGRESSION_PACT)) => "Non-Aggression Pact",
+        _ if !r.trade.is_empty() => "Trade Agreement",
+        _ => "Diplomatic Channels",
     }
 }
 
@@ -7432,7 +7427,16 @@ mod tests {
             false,
         ));
         assert_eq!(stance_label(&r), "Trade Agreement");
+        // The stance alone names no treaty.
         r.stance = Stance::Treaty;
+        assert_eq!(stance_label(&r), "Trade Agreement");
+        r.treaty = Some(Message::new(
+            d::NON_AGGRESSION_PACT,
+            EmpireId(1),
+            EmpireId(2),
+            0,
+            false,
+        ));
         assert_eq!(stance_label(&r), "Non-Aggression Pact");
         r.treaty = Some(Message::new(
             d::FULL_ALLIANCE,

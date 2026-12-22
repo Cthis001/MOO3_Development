@@ -1151,7 +1151,7 @@ impl Exchange {
             .replace("%total%", &count.to_string());
         v.texts.insert("MsgNaviR".into(), banner);
         // The original's own words when it has no quote; the quote itself
-        // is not ported yet (plan 9.45).
+        // is not ported yet (plan 9.58).
         v.texts.insert("MsgTranR".into(), game.kind(m.kind));
         for rect in ["MsgNaviR", "MsgTranR"] {
             v.fades.insert(rect.into(), 0.5);
