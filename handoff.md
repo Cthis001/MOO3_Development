@@ -10,7 +10,7 @@ its open points still stand.
 
 Item 5 of U-10 only, following
 [`docs/plans/9.44-intelligence-open-border.md`](docs/plans/9.44-intelligence-open-border.md).
-Branch `claude/project-thread-woyf38`, one PR, not merged (merging needs
+Branch `claude/project-thread-woyf38`, PR #477, not merged (merging needs
 cthis's yes). No player build.
 
 1. **Intelligence (27)** shares exploration: each turn every star one of the

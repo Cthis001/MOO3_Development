@@ -273,7 +273,7 @@ write-up is not enough, and cites exe addresses in the port so `tools/re/coverag
 | 9.41 | Verify | The 50 same-data functions (space combat 24, rule tables 8, the rest scattered): check and cite, or Gap | 50 (S) | Not started |
 | 9.42 | Verify | Triage of the 2,288 unclassified functions (392 KB): class them by caller and data in `coverage.py`; list any rule code found (U-17) | 2,288 (L) | Not started |
 | 9.43 | Direct | GAME OPTIONS settings saved but doing nothing: UI animation speed, space combat detail, damage text, control shelf up, graphic detail beyond nebulae (help text delay, cursor and diplomacy animations are in 9.21, 9.28, 9.19) | 5 (S) | Not started |
-| 9.44 | Direct | What intelligence and open-border agreements do (U-10, item 5 only; plan `docs/plans/9.44-intelligence-open-border.md`) | 3 (S) | Done: intelligence shares explored systems each turn (ported); an open border is only a 1.3 trade multiplier (already so); the multiplier is reset before planets trade (ported). Kept: `original-bugs.md` 98, 99 |
+| 9.44 | Direct | What intelligence and open-border agreements do (U-10, item 5 only; plan `docs/plans/9.44-intelligence-open-border.md`) | 3 (S) | Done (PR #477): intelligence shares explored systems each turn (ported); an open border is only a 1.3 trade multiplier (already so); the multiplier is reset before planets trade (ported). Kept: `original-bugs.md` 98, 99 |
 
 ## 5. Next up
 
