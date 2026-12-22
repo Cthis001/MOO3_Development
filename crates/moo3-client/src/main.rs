@@ -1,6 +1,6 @@
 //! The game's window.
 //!
-//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--battle space|invade [--battle-star N]] (with --load or --galaxy) [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE]`
+//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--battle space|invade [--battle-star N]] (with --load or --galaxy) [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE [--size WxH]]`
 //!
 //! Shows the galaxy map of a new game: stars, star lanes, the empires'
 //! systems (a ring in their colour) and task forces. Drag to pan, scroll
@@ -66,7 +66,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 const USAGE: &str =
-    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE] [--menu] [--battle space|invade [--battle-star N]] (--battle with --load SAVE or --galaxy KEY)";
+    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE [--size WxH]] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE] [--menu] [--battle space|invade [--battle-star N]] (--battle with --load SAVE or --galaxy KEY)";
 
 struct Args {
     seed: u64,
@@ -83,6 +83,8 @@ struct Args {
     clicks: Vec<([f32; 2], bool, bool)>,
     /// Where the pointer rests for `--screenshot`.
     hover: Option<[f32; 2]>,
+    /// How big the picture `--screenshot` takes is.
+    size: [f32; 2],
     /// Host a network game on this port (or `address:port`), for this
     /// many players in all.
     host: Option<String>,
@@ -124,6 +126,7 @@ fn parse_args() -> Result<Args, String> {
         open: None,
         clicks: Vec::new(),
         hover: None,
+        size: [1280.0, 800.0],
         host: None,
         players: 2,
         join: None,
@@ -208,6 +211,14 @@ fn parse_args() -> Result<Args, String> {
                 let right = v.ends_with(",right");
                 let double = v.ends_with(",double");
                 args.clicks.push((at, right, double));
+            }
+            "--size" => {
+                let v = value("--size")?;
+                let by: Vec<f32> = v.split('x').filter_map(|p| p.trim().parse().ok()).collect();
+                match by[..] {
+                    [w, h] if w >= 1.0 && h >= 1.0 => args.size = [w, h],
+                    _ => return Err(format!("--size takes WxH, not {v}")),
+                }
             }
             "--hover" => {
                 let v = value("--hover")?;
@@ -1080,14 +1091,14 @@ struct Hud {
     /// 1 ORION SENATE, 2 FOREIGN MATRIX, read at `0x43bbc9`), which starts
     /// at 0 (`0x4b2d88`), so the screen first opens on DIPLOMACY.
     fo_diplomacy: bool,
-    fo_view: main_screen::DiplomacyView,
-    fo_them: Option<EmpireId>,
+    /// The DIPLOMACY tab: its in-box, a new exchange or their messages.
+    fo_exchange: moo3_client::diplomacy_screen::Exchange,
+    /// The click being handled is the second of a double click.
+    double: bool,
     /// The empire whose messages VIEW INCOMING opened: its race's
     /// diplomatic theme plays until the foreign office closes
     /// (`0x434eb0`, `0x42fb30`).
     fo_theme: Option<EmpireId>,
-    /// The offer being put together there.
-    fo_draft: main_screen::Draft,
     /// The foreign office shows its ORION SENATE tab, with this bill
     /// picked.
     fo_senate: bool,
@@ -2021,10 +2032,9 @@ impl Hud {
             info_line: None,
             info_first: 0,
             fo_diplomacy: true,
-            fo_view: main_screen::DiplomacyView::Empires,
-            fo_them: None,
+            fo_exchange: Default::default(),
+            double: false,
             fo_theme: None,
-            fo_draft: Default::default(),
             fo_senate: false,
             personnel: moo3_client::personnel::Picks::first(),
             fo_bill: None,
@@ -2795,7 +2805,6 @@ impl Hud {
         {
             self.fo_senate = false;
             self.fo_diplomacy = true;
-            self.fo_view = main_screen::DiplomacyView::Empires;
         }
     }
 
@@ -4034,153 +4043,72 @@ impl Hud {
         Some((out, lines))
     }
 
-    /// The foreign office's DIPLOMACY in-box, where it goes, and what it
-    /// shows, while that tab is chosen.
-    fn diplomacy_panel(
+    /// Where the foreign office's DIPLOMACY panels go, while that tab is
+    /// chosen.
+    fn diplomacy_at(
         &self,
         screen: &moo3_data::layout::Layout,
         origin: [f32; 2],
+    ) -> Option<[f32; 2]> {
+        if screen.name != main_screen::FOREIGN_OFFICE || !self.fo_diplomacy {
+            return None;
+        }
+        moo3_client::screen::areas(screen, origin, &View::default())
+            .into_iter()
+            .find(|a| a.name == main_screen::FOREIGN_PANEL_AT)
+            .map(|a| a.at)
+    }
+
+    /// The DIPLOMACY tab, its panels at `at`, after a click at `q`, and
+    /// what that did.
+    fn diplomacy_press(
+        &self,
+        at: [f32; 2],
+        q: [f32; 2],
+        right: bool,
         state: &GameState,
         player: Option<EmpireId>,
         queued: &[Command],
     ) -> Option<(
-        &moo3_data::layout::Layout,
-        [f32; 2],
-        main_screen::ScreenContent,
+        moo3_client::diplomacy_screen::Exchange,
+        moo3_client::diplomacy_screen::Click,
     )> {
-        if screen.name != main_screen::FOREIGN_OFFICE || !self.fo_diplomacy {
-            return None;
-        }
-        let layout = self
-            .all
-            .get(&main_screen::DIPLOMACY_PANEL.to_ascii_lowercase())?;
-        let at = moo3_client::screen::areas(screen, origin, &View::default())
-            .into_iter()
-            .find(|a| a.name == main_screen::FOREIGN_PANEL_AT)?
-            .at;
-        let none = main_screen::Draft::default();
-        let draft = if self.fo_draft.turn == state.turn {
-            &self.fo_draft
-        } else {
-            &none
-        };
-        let content = main_screen::diplomacy_content(
+        let game = moo3_client::diplomacy_screen::Game {
             state,
-            &self.names,
+            names: &self.names,
             player,
-            self.fo_view,
-            self.fo_them,
             queued,
-            draft,
-        )?;
-        Some((layout, at, content))
+        };
+        let mut exchange = self.fo_exchange.clone();
+        let done = exchange.click(&game, &self.all, at, q, self.double && !right)?;
+        Some((exchange, done))
     }
 
-    /// The DIPLOMACY in-box's empires as the original draws them
-    /// (`0x4355a0`): each a `DipEmprR` box with its race's picture,
-    /// framed in its relation's colour, with its waiting messages counted
-    /// and the picked empire's box glowing.
-    fn inbox_boxes(
-        &self,
-        panel: &moo3_data::layout::Layout,
-        at: [f32; 2],
+    /// The mouse wheel over a list of the DIPLOMACY tab at window point
+    /// `p`: whether it scrolled one.
+    fn diplomacy_wheel(
+        &mut self,
+        p: [f32; 2],
+        by: isize,
         state: &GameState,
         player: Option<EmpireId>,
-        painter: &mut InstallPainter<'_>,
-    ) -> Vec<Placed> {
-        let mut out = Vec::new();
-        let Some(me) = main_screen::shown_empire(state, player) else {
-            return out;
+        queued: &[Command],
+    ) -> bool {
+        let spot = self
+            .open_content(state, player, queued)
+            .and_then(|(screen, origin, _)| self.diplomacy_at(screen, origin));
+        let Some(spot) = spot else {
+            return false;
         };
-        let Some(list) = moo3_client::screen::areas(panel, at, &View::default())
-            .into_iter()
-            .find(|a| a.name == main_screen::DIPLOMACY_LIST)
-        else {
-            return out;
+        let (scale, at) = self.fit;
+        let q = [(p[0] - at[0]) / scale, (p[1] - at[1]) / scale];
+        let game = moo3_client::diplomacy_screen::Game {
+            state,
+            names: &self.names,
+            player,
+            queued,
         };
-        let Some(node) = moo3_client::screen::child_named(
-            panel,
-            main_screen::DIPLOMACY_LIST,
-            main_screen::INBOX_BOX,
-        ) else {
-            return out;
-        };
-        let count = self.strings.as_ref().and_then(|s| s.get("FODMSGCF"));
-        for (i, b) in main_screen::inbox_boxes(state, me).into_iter().enumerate() {
-            let (col, row) = (
-                i % main_screen::INBOX_COLUMNS,
-                i / main_screen::INBOX_COLUMNS,
-            );
-            let to = [
-                list.at[0] + col as f32 * main_screen::INBOX_STEP[0],
-                list.at[1] + row as f32 * main_screen::INBOX_STEP[1],
-            ];
-            if to[1] + main_screen::INBOX_SIZE[1] > list.at[1] + list.size[1] + 1.0 {
-                break;
-            }
-            // The box and its frame in the relation's colour (`RelBordG`),
-            // then the race picture inside the frame (`DipRaceG`), then
-            // the count of waiting messages over it (`MsgsCntR`). The
-            // pending glow (`PndGlowG`, the rect's last picture) shows
-            // only on the picked box.
-            let mut view = View::default();
-            view.pictures
-                .insert(main_screen::INBOX_BOX.into(), String::new());
-            view.tints
-                .insert(format!("{}/c4white2_1pb", main_screen::INBOX_BOX), b.colour);
-            view.hide.push("MsgsCntR".into());
-            view.hide.push("StatIcnR".into());
-            out.extend(moo3_client::screen::lay_out_node_at(
-                panel, node, to, &view, painter,
-            ));
-            if let Some(p) = b
-                .picture
-                .as_deref()
-                .and_then(|p| moo3_client::screen::Painter::picture(painter, p))
-            {
-                out.push(Placed {
-                    image: p,
-                    at: [to[0] + 2.0, to[1] + 2.0],
-                    size: [
-                        main_screen::INBOX_SIZE[0] - 4.0,
-                        main_screen::INBOX_SIZE[1] - 4.0,
-                    ],
-                });
-            }
-            let counter =
-                moo3_client::screen::child_named(panel, main_screen::INBOX_BOX, "MsgsCntR");
-            if let (true, Some(c)) = (b.messages > 0, counter) {
-                let words = count.map_or_else(
-                    || format!("{} Msgs", b.messages),
-                    |w| w.replace("%numMsgs%", &b.messages.to_string()),
-                );
-                let mut v = View::default();
-                v.texts.insert("MsgsCntR".into(), words);
-                let pos = c.position().unwrap_or_default();
-                out.extend(moo3_client::screen::lay_out_node_at(
-                    panel,
-                    c,
-                    [to[0] + pos[0], to[1] + pos[1]],
-                    &v,
-                    painter,
-                ));
-            }
-            if self.fo_them == Some(b.empire) {
-                if let Some(glow) =
-                    moo3_client::screen::Painter::picture(painter, "pic_dipbox_glow")
-                {
-                    out.push(Placed {
-                        image: glow,
-                        at: [to[0] - 1.0, to[1] - 1.0],
-                        size: [
-                            main_screen::INBOX_SIZE[0] + 2.0,
-                            main_screen::INBOX_SIZE[1] + 2.0,
-                        ],
-                    });
-                }
-            }
-        }
-        out
+        self.fo_exchange.wheel(&game, &self.all, spot, q, by)
     }
 
     /// Whether the foreign office is the screen open.
@@ -4816,6 +4744,18 @@ impl Hud {
         if let Some(order) = self.personnel_click(q, right, state, player, queued) {
             return (true, order);
         }
+        // The emphasis list of a diplomatic exchange hangs over the bottom
+        // bar's tabs, and a click anywhere closes it.
+        if self.fo_exchange.menu_open() && self.fo_diplomacy && self.foreign_office_open() {
+            let done = self
+                .open_content(state, player, queued)
+                .and_then(|(screen, origin, _)| self.diplomacy_at(screen, origin))
+                .and_then(|at| self.diplomacy_press(at, q, right, state, player, queued));
+            if let Some((exchange, _)) = done {
+                self.fo_exchange = exchange;
+                return (true, None);
+            }
+        }
         if let Some((screen, origin, content)) = self.open_content(state, player, queued) {
             let tables = moo3_client::screen::areas(screen, origin, &View::default());
             // The screen's own CLOSE button.
@@ -5300,8 +5240,8 @@ impl Hud {
                     Some(main_screen::DIPLOMACY_TAB) => {
                         self.fo_senate = false;
                         self.fo_diplomacy = true;
-                        self.fo_view = main_screen::DiplomacyView::Empires;
-                        self.fo_draft = Default::default();
+                        self.fo_exchange.close();
+                        self.fo_theme = None;
                         return (true, None);
                     }
                     Some(main_screen::MATRIX_TAB) => {
@@ -5362,86 +5302,12 @@ impl Hud {
                     }
                 }
             }
-            if let Some((panel, at, inbox)) =
-                self.diplomacy_panel(screen, origin, state, player, queued)
-            {
-                let parts = moo3_client::screen::areas(panel, at, &inbox.view);
-                let name = moo3_client::screen::hit(&parts, q).map(|a| a.name.clone());
-                match name.as_deref() {
-                    Some(main_screen::NEW_EXCHANGE) if self.fo_them.is_some() => {
-                        // A second press lists what can be offered.
-                        self.fo_draft = Default::default();
-                        self.fo_view = match self.fo_view {
-                            main_screen::DiplomacyView::Compose => {
-                                main_screen::DiplomacyView::Offer
-                            }
-                            _ => main_screen::DiplomacyView::Compose,
-                        };
-                        return (true, None);
-                    }
-                    Some(main_screen::VIEW_INCOMING) if self.fo_them.is_some() => {
-                        self.fo_view = main_screen::DiplomacyView::Incoming;
-                        self.fo_draft = Default::default();
-                        // With messages from them, their theme plays.
-                        let me = main_screen::shown_empire(state, player);
-                        if let (Some(me), Some(them)) = (me, self.fo_them) {
-                            if main_screen::has_incoming(state, me, them) {
-                                self.fo_theme = Some(them);
-                            }
-                        }
-                        return (true, None);
-                    }
-                    _ => {}
-                }
-                let list = parts
-                    .iter()
-                    .find(|a| a.name == main_screen::DIPLOMACY_LIST && a.contains(q));
-                // The empires' boxes.
-                if let (Some(list), main_screen::DiplomacyView::Empires) = (list, self.fo_view) {
-                    let all = main_screen::shown_empire(state, player)
-                        .map(|me| main_screen::diplomacy_empires(state, me))
-                        .unwrap_or_default();
-                    let at = main_screen::inbox_box_at(list.at, q);
-                    if let Some(&them) = at.and_then(|i| all.get(i)) {
-                        self.fo_them = Some(them);
-                        self.fo_draft = Default::default();
-                    }
-                    return (true, None);
-                }
-                if let (Some(list), Some(t)) = (list, inbox.tables.first()) {
-                    let row = t.row_at(list.at[1], q[1]);
-                    if self.fo_view == main_screen::DiplomacyView::Empires {
-                        let all = main_screen::shown_empire(state, player)
-                            .map(|me| main_screen::diplomacy_empires(state, me))
-                            .unwrap_or_default();
-                        if let Some(&them) = row.and_then(|r| all.get(r)) {
-                            self.fo_them = Some(them);
-                            self.fo_draft = Default::default();
-                        }
-                        return (true, None);
-                    }
-                    use main_screen::DiplomacyPick;
-                    let pick =
-                        row.and_then(|r| main_screen::diplomacy_pick(self.fo_view, t, r, right));
-                    let turn = state.turn;
-                    if self.fo_draft.turn != turn {
-                        self.fo_draft = Default::default();
-                    }
-                    let mut order = None;
-                    match pick {
-                        Some(DiplomacyPick::Order(c)) => order = Some(c),
-                        Some(DiplomacyPick::Draft(c)) => {
-                            self.fo_draft.order = Some(c);
-                            self.fo_draft.turn = turn;
-                            self.fo_view = main_screen::DiplomacyView::Offer;
-                        }
-                        Some(DiplomacyPick::NextPage) => {
-                            self.fo_draft.page += 1;
-                            self.fo_draft.turn = turn;
-                        }
-                        None => {}
-                    }
-                    return (true, order);
+            if let Some(at) = self.diplomacy_at(screen, origin) {
+                let done = self.diplomacy_press(at, q, right, state, player, queued);
+                if let Some((exchange, done)) = done {
+                    self.fo_exchange = exchange;
+                    self.fo_theme = done.theme.unwrap_or(self.fo_theme);
+                    return (true, done.order);
                 }
             }
             if screen.name == main_screen::PLANET_INFO_SCREEN
@@ -6796,13 +6662,14 @@ impl Hud {
             // The rows, and an open drop-down's list, over the rest.
             out.extend(self.fleet_items(panel, at, &content.view, state, player, queued, painter));
         }
-        if let Some((panel, at, content)) =
-            self.diplomacy_panel(screen, origin, state, player, queued)
-        {
-            out.extend(content_pictures(panel, at, &content, painter));
-            if self.fo_view == main_screen::DiplomacyView::Empires {
-                out.extend(self.inbox_boxes(panel, at, state, player, painter));
-            }
+        if let Some(at) = self.diplomacy_at(screen, origin) {
+            let game = moo3_client::diplomacy_screen::Game {
+                state,
+                names: &self.names,
+                player,
+                queued,
+            };
+            out.extend(self.fo_exchange.pieces(&game, &self.all, at, painter));
         }
         if let Some((panel, at, content)) = self.senate_panel(screen, origin, state, player, queued)
         {
@@ -8516,6 +8383,8 @@ struct App {
     pressed_at: Option<[f32; 2]>,
     /// The star last clicked and when, to tell a double click.
     last_star_click: Option<(moo3_core::StarId, std::time::Instant)>,
+    /// Where and when the last left press was, for double clicks.
+    last_press: Option<([f32; 2], std::time::Instant)>,
     error: Option<String>,
 }
 
@@ -10280,6 +10149,17 @@ impl ApplicationHandler for App {
                 let pressed = state == ElementState::Pressed;
                 self.front_held = pressed && button == MouseButton::Left;
                 moo3_client::screen::take_pressed();
+                if pressed {
+                    let now = std::time::Instant::now();
+                    let left = button == MouseButton::Left;
+                    let near = |p: [f32; 2]| (0..2).all(|i| (p[i] - self.cursor[i]).abs() < 4.0);
+                    self.hud.double = left
+                        && self
+                            .last_press
+                            .is_some_and(|(p, t)| near(p) && now.duration_since(t) < DOUBLE_CLICK);
+                    // A third press starts another pair.
+                    self.last_press = (left && !self.hud.double).then_some((self.cursor, now));
+                }
                 let (used, order) = if pressed {
                     self.hud.click(
                         self.cursor,
@@ -10442,6 +10322,18 @@ impl ApplicationHandler for App {
                     self.hud.planet_scroll = (now + by).max(0) as usize;
                     self.refresh();
                     return;
+                }
+                if self.hud.foreign_office_open() && self.hud.fo_diplomacy {
+                    let by = (-steps * 3.0).round() as isize;
+                    let (state, player) = (&self.session.state, self.session.player);
+                    let queued = self.session.queued();
+                    if self
+                        .hud
+                        .diplomacy_wheel(self.cursor, by, state, player, queued)
+                    {
+                        self.refresh();
+                        return;
+                    }
                 }
                 self.camera.zoom_at(self.cursor, 1.15_f32.powf(steps));
                 self.moved_map();
@@ -10828,13 +10720,14 @@ fn main() -> ExitCode {
         // START GAME can make another game here.
         let mut player = player;
         let mut scene = Scene::build_for(&session.state, player);
-        let mut camera = Camera::new([1280.0, 800.0]);
+        let mut camera = Camera::new(args.size);
         open_view(&mut camera, &scene, &session.state, player);
         for &(at, right, double) in &args.clicks {
             // The Resolving panel a click put up has gone by the next.
             hud.resolving = None;
             // Laying out first places the screens for the click.
             hud.pictures(&session.state, player, session.queued(), &camera);
+            hud.double = double;
             let (used, order) = hud.click(at, right, &session.state, player, session.queued());
             for order in order.into_iter().chain(hud.ground_orders.drain(..)) {
                 session.queue(order);
@@ -11090,6 +10983,7 @@ fn main() -> ExitCode {
         dragging: false,
         pressed_at: None,
         last_star_click: None,
+        last_press: None,
         error: None,
     };
     let event_loop = match EventLoop::new() {

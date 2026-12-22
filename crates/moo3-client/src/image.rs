@@ -112,6 +112,14 @@ impl Image {
         out
     }
 
+    /// `alpha` (0 to 1) as opaque as it was.
+    pub fn fade(&mut self, alpha: f32) {
+        let k = alpha.clamp(0.0, 1.0);
+        for a in self.rgba.iter_mut().skip(3).step_by(4) {
+            *a = (f32::from(*a) * k).round() as u8;
+        }
+    }
+
     pub fn mirrored(&self) -> Image {
         let mut out = self.clone();
         let w = self.width as usize;
@@ -183,10 +191,7 @@ pub struct Placed {
 impl Placed {
     /// The picture `alpha` (0 to 1) as opaque as it was: for fades.
     pub fn fade(&mut self, alpha: f32) {
-        let k = alpha.clamp(0.0, 1.0);
-        for a in self.image.rgba.iter_mut().skip(3).step_by(4) {
-            *a = (f32::from(*a) * k).round() as u8;
-        }
+        self.image.fade(alpha);
     }
 
     /// The picture stretched over `at`/`size` the way the original's
