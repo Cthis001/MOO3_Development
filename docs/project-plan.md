@@ -273,6 +273,7 @@ write-up is not enough, and cites exe addresses in the port so `tools/re/coverag
 | 9.41 | Verify | The 50 same-data functions (space combat 24, rule tables 8, the rest scattered): check and cite, or Gap | 50 (S) | Not started |
 | 9.42 | Verify | Triage of the 2,288 unclassified functions (392 KB): class them by caller and data in `coverage.py`; list any rule code found (U-17) | 2,288 (L) | Not started |
 | 9.43 | Direct | GAME OPTIONS settings saved but doing nothing: UI animation speed, space combat detail, damage text, control shelf up, graphic detail beyond nebulae (help text delay, cursor and diplomacy animations are in 9.21, 9.28, 9.19) | 5 (S) | Not started |
+| 9.44 | Screen | Original-bug fix ([original-bugs.md](original-bugs.md) row 96), not parity: draw the unfinished civilisation overlay on settled planets in the planet view. `PopMap01` to `05` laid over the terrain map by how settled the planet is (the step per level to be chosen and written down), shown only where `defaultPlanetDay`'s alpha is opaque, with `defaultPlanetNight`'s lights on the dark side; an option to turn it off. Mock-ups of the blends in `MOO3_RE\re_audit_2026-12-21\popmap`. After 9.24 (planet screen panels) | 7 files (M) | Not started |
 
 ## 5. Next up
 
