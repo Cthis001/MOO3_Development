@@ -3,7 +3,10 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before (Pay
-Tribute, plan 8.4) is `git show e6fbc93:handoff.md`.
+Tribute, plan 8.4) is `git show e6fbc93:handoff.md`. Battle strengths and
+the battle list (also 8.1, pull request 482) went in at the same time; that
+thread's notes, whose open points and gotchas still stand, are
+`git show e0a6f61:handoff.md`.
 
 ## What this thread did
 
@@ -33,8 +36,6 @@ pull requests.
   versions of the scheduler are not ported.
 * Whether the original's "left" counts ships that retreated was not traced.
   The port counts them as left.
-* The strengths (180 ships against 19 at Pinell) are the thread "Fix battle
-  strengths and combat counts", not this one.
 * Neither part was played between two machines.
 
 ## Checked
