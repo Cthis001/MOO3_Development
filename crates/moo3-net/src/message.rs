@@ -433,6 +433,7 @@ mod tests {
                     combat_timer: crate::Settings::COMBAT_TIMER,
                     specials: 2,
                     turn_timer: Some(12),
+                    combats: Some(3),
                 },
                 slots: vec![
                     crate::lobby::Slot {
@@ -477,6 +478,7 @@ mod tests {
                     combat_timer: crate::Settings::COMBAT_TIMER,
                     specials: crate::Settings::SPECIALS,
                     turn_timer: crate::Settings::TURN_TIMER,
+                    combats: crate::Settings::COMBATS,
                 },
                 seed: 77,
                 empires: vec![moo3_sim::EmpireSetup {

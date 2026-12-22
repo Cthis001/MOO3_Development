@@ -1,58 +1,44 @@
-# Handoff: Pay Tribute in Gift and Exchange Items (QA row 8.4), 2026-12-22
+# Handoff: the combat scheduler as the original's (QA row 8.1), 2026-12-22
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
-diplomacy exchange screens, plan 9.18) is `git show 15e51f6:handoff.md`; its
-open points and gotchas still stand.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (Pay
+Tribute, plan 8.4) is `git show e6fbc93:handoff.md`.
 
 ## What this thread did
 
-Branch `claude/project-thread-m3ctjn`, one pull request, not merged (merging
-needs cthis's yes). Plan:
-[`docs/plans/8.4-saved-power-places.md`](docs/plans/8.4-saved-power-places.md).
+Branch `claude/project-thread-2kzaez`. Plan:
+[`docs/plans/8.1-combat-screens.md`](docs/plans/8.1-combat-screens.md), two
+pull requests. This is the first, the scheduler:
 
-* QA saw Pay Tribute in the player's column where the original's was empty.
-  The rule (`0x5babd0`) was ported right. The places in the power ranking it
-  reads were wrong: loading a save worked them out again with a formula that
-  lacks terms, instead of taking the newest entry of the save's power graph.
-* `Events::keep_history` now takes that entry's power and places. A save
-  without any still has them worked out.
-* On QA's save (Human against QX-214-ZEID) the saved places are 7 and 4, too
-  close for tribute with ten empires, so both Gift lists are empty.
-* The original does offer Pay Tribute to an empire placed far enough above.
-  In that same save QA saw it in the original for Vasta (place 2, with Spinal
-  Mount) and the New Orions (place 1), and nothing for QX-214-ZEID. The port's
-  Gift lists match all three.
+* The header counts the combats left to control or watch. That is the game's
+  "combats per turn" setting, not a number of battles. It is now in the
+  game's settings (save version 9, protocol 11: both ends of a network game
+  need this build) and is read from the original's saves.
+* Rows have the star's picture, the participation icon, computer players in
+  green and COMMIT. They no longer give the outcome away. NEXT PHASE asks
+  before ceding open battles.
+* After a battle the scheduler comes back with the row finished (ships left
+  and brought, badge). The port's own results list, where a click watched a
+  battle again, is gone; the original has none.
+* A screenshot run's right click (`--click X,Y,right`) closes the battle on
+  the screen, so the finished row can be captured.
 
 ## Not done
 
-* The formula's missing terms (row 9.35). Once a turn is played the port's
-  own places are used again, and Pay Tribute can be listed for the wrong
-  empire. A game started in the port has the same fault from turn 1.
-* The ambassador's words (row 9.58).
-* Gift toward Elishos in QA's save has the right two rows, but "Impose
-  Sanctions: QX-214-ZEID" wraps in the port and not in the original. The
-  row's width (150) is the layout's; the port draws the condensed font about
-  5% too wide. That touches every screen, so it is its own row (9.59).
-
-## The QA build
-
-Main `15e51f6` (PR 479) was built into the main checkout's `target\release`
-on 2026-12-22 08:19 local. It does not have this fix. It was built from a
-worktree with `CARGO_TARGET_DIR`, so the main checkout's own files are still
-at `9185f13`; `BUILD_COMMIT.txt` says what the exes are.
+* The battle view: outlines, one health bar a group, countdown, damage
+  numbers, the command panel. It is the plan's second pull request.
+* SYSTEM VIEW for the selected battle stays grey. The bombardment and ground
+  versions of the scheduler are not ported.
+* Whether the original's "left" counts ships that retreated was not traced.
+  The port counts them as left.
+* The strengths (180 ships against 19 at Pinell) are the thread "Fix battle
+  strengths and combat counts", not this one.
 
 ## Checked
 
-* `cargo fmt`, clippy and the workspace tests pass. A new game's state hash
-  (seed 7, 50 turns) is the same as main's.
-* With the install, the same six tests of `moo3-sim/tests/original.rs` fail
-  with and without the fix (row 9.55).
-* One turn against the autosaves (`longrun`): total differences move by 2% or
-  less either way.
-
-## Next
-
-After the merge: a new QA build, then QA goes on with row 8.4 (treaties,
-punishments).
+* fmt, clippy and the workspace tests pass without the install; the client,
+  data and net tests pass with it. With the install, the same six tests of
+  `moo3-sim/tests/original.rs` fail as on main (row 9.55).
+* Screenshots on the QA's turn-200 KLACKON save next to its pictures of the
+  original: `MOO3_RE/combat81/shots`.

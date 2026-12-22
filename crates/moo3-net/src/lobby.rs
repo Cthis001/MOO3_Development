@@ -46,6 +46,9 @@ pub struct Settings {
     /// Minutes each turn may take before it ends by itself (the
     /// original's `0x9c7124`); `None` for no limit (`0x9c7128`).
     pub turn_timer: Option<u32>,
+    /// How many space battles a player may watch or control each turn
+    /// (the original's `0x97a038`); `None` for no limit (-1).
+    pub combats: Option<u32>,
 }
 
 impl Settings {
@@ -60,6 +63,8 @@ impl Settings {
     pub const TURN_TIMER: Option<u32> = None;
     pub const VICTORIES: [bool; 3] = [true; 3];
     pub const COMBAT_TIMER: Option<u32> = Some(5);
+    /// START NEW GAME's own default (`0x4c2a70`).
+    pub const COMBATS: Option<u32> = Some(5);
 
     /// A galaxy with every other setting at its default.
     pub fn new(galaxy: &str, stars: Option<u32>, difficulty: u8) -> Settings {
@@ -73,6 +78,7 @@ impl Settings {
             combat_timer: Self::COMBAT_TIMER,
             specials: Self::SPECIALS,
             turn_timer: Self::TURN_TIMER,
+            combats: Self::COMBATS,
         }
     }
 }
@@ -408,6 +414,7 @@ pub(crate) fn put_settings(w: &mut Writer, s: &Settings) {
     }
     w.u8(s.specials);
     put_minutes(w, s.turn_timer);
+    put_minutes(w, s.combats);
 }
 
 fn put_minutes(w: &mut Writer, m: Option<u32>) {
@@ -426,7 +433,8 @@ pub(crate) fn get_settings(r: &mut Reader) -> Result<Settings, WireError> {
 
 /// Settings as a save of `version` wrote them: from version 2 with the
 /// events, victories and combat timer, from 6 the specials setting
-/// (Average before), from 7 the turn timer (none before).
+/// (Average before), from 7 the turn timer (none before), from 9 the
+/// combats per turn (the default before).
 fn get_settings_of(r: &mut Reader, version: u16) -> Result<Settings, WireError> {
     let rest = version >= 2;
     let galaxy = r.string()?;
@@ -450,6 +458,9 @@ fn get_settings_of(r: &mut Reader, version: u16) -> Result<Settings, WireError> 
     }
     if version >= 7 {
         s.turn_timer = if get_flag(r)? { Some(r.u32()?) } else { None };
+    }
+    if version >= 9 {
+        s.combats = if get_flag(r)? { Some(r.u32()?) } else { None };
     }
     Ok(s)
 }
@@ -656,6 +667,7 @@ mod tests {
             combat_timer: Settings::COMBAT_TIMER,
             specials: Settings::SPECIALS,
             turn_timer: Settings::TURN_TIMER,
+            combats: Settings::COMBATS,
         }
     }
 
