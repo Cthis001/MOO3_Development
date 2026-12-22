@@ -1,47 +1,32 @@
-# Handoff: the combat screens as the original's (QA row 8.1), 2026-12-22
+# Handoff: the shared QA build rebuilt from main, 2026-12-22
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (Pay
-Tribute, plan 8.4) is `git show e6fbc93:handoff.md`. Battle strengths and
-the battle list (also 8.1, pull request 482) went in at the same time; that
-thread's notes, whose open points and gotchas still stand, are
-`git show e0a6f61:handoff.md`.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
+combat screens, plan 8.1, whose open points still stand) is
+`git show 5833bd4:handoff.md`.
 
 ## What this thread did
 
-Branch `claude/project-thread-2kzaez`. Plan:
-[`docs/plans/8.1-combat-screens.md`](docs/plans/8.1-combat-screens.md), two
-pull requests.
-
-* The scheduler (pull request 481): combats left, star pictures, COMMIT on
-  each row, the CEDEALL question, and after a battle the scheduler again
-  with the row finished. "Combats per turn" is in the game's settings now
-  (save version 9, protocol 11: both ends of a network game need it).
-* The battle view (the second): the original's camera, outlines, one health
-  bar a group, countdown, damage numbers, end words and command panel. How
-  the original does each is in "How a battle is drawn" in
-  `docs/reverse-engineering/combat-and-columns.md`.
-* The film of a battle has a new event, `Happening::Hurt`, for the numbers.
-  It changes no battle, save or state hash.
-* For pictures: `--battle-time SECONDS` shows a battle that far in;
-  `--click X,Y` in a battle picks or works the panel, and
-  `--click X,Y,right` closes it.
-
-## Not done
-
-* Detection: the original hides the health bar of an enemy not yet seen.
-* Picking several task forces at once, and the camera following them.
-* SYSTEM VIEW for the selected battle stays grey. The bombardment and ground
-  versions of the scheduler are not ported.
-* Whether the original's "left" counts ships that retreated was not traced.
-  The port counts them as left.
-* Neither part was played between two machines.
+* Rebuilt the shared folder's `target\release`, which the QA on the Linux
+  PC runs, from main at `5833bd4` (pull request 483). It now has pull
+  requests 481, 482 and 483; the build before was `e6fbc93` (480).
+  `BUILD_COMMIT.txt` there names the commit.
+* Brought the shared checkout's `main` up to `5833bd4`; it was 11 commits
+  behind.
+* No code changed. The release zip was not rebuilt.
 
 ## Checked
 
-* fmt, clippy and the workspace tests pass without the install; the client,
-  data and net tests pass with it. With the install, the same six tests of
-  `moo3-sim/tests/original.rs` fail as before this work (row 9.55).
-* Screenshots on the QA's turn-200 KLACKON save next to its pictures of the
-  original: `MOO3_RE/combat81/shots`.
+* `BUILD_COMMIT.txt` shows `5833bd4` with no uncommitted changes, and the
+  client, headless and relay exes are from this build (13:01).
+* The client loads `Saves\qa_saves_v13\KLACKON_Turn_0200.gam` with the
+  install and without `--battle space`: the star map draws at turn 200,
+  with the Master's Notes box open over it. The headless exe plays 50 turns.
+* No battle was opened and no tests were run in this thread.
+
+## Next
+
+The QA rechecks row 8.1 on the turn-200 KLACKON save, without
+`--battle space`: press TURN, and the next turn should have the one battle
+at Pinell.
