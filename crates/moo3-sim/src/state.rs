@@ -941,6 +941,7 @@ impl GameState {
                 draws: 0,
             },
         };
+        self.diplomacy.reset_trade();
         let mut conflicts = Vec::new();
         let mut owners = self.owners();
         for phase in Phase::ALL {
@@ -2699,6 +2700,15 @@ impl GameState {
         );
         let told = std::mem::take(&mut self.diplomacy.reports);
         self.reports.extend(told);
+        // Intelligence agreements share what each side explored
+        // (`0x5ca6f0`), in the relations' order.
+        let sharing = std::mem::take(&mut self.diplomacy.sharing);
+        if !sharing.is_empty() {
+            for (a, b) in sharing {
+                self.fog.share(&mut self.galaxy, a, b);
+            }
+            self.pay_discoveries();
+        }
         // Trade agreements' income waits for the next turn's start (empire
         // `+0x334`); their research points add to this turn's (`+0x110`),
         // which are spent in the next ([`Empire::research_carry`]).

@@ -10778,6 +10778,80 @@ fn spaceports_bring_in_money() {
     assert!(both.2 >= alone.2);
 }
 
+/// The relations' trade multiplier (sanctions, an embargo, an open
+/// border) is back at 1 before the orders (`0x5bebf0`), so planets of two
+/// empires trade in full whatever the last turn left there; and an
+/// intelligence agreement shares what the two have explored, with no
+/// report.
+#[test]
+fn trade_multipliers_start_afresh_and_intelligence_shares_the_map() {
+    use moo3_sim::diplomacy::{Message, INTELLIGENCE_TRADE};
+    use moo3_sim::economy::AreaKind;
+    let mut s = calm_world(|rules| {
+        let names = std::iter::repeat_n(String::new(), 18);
+        rules.dea.base_values = names.map(|n| (n, Fixed::ZERO)).collect();
+        for v in [2, 1, 1, 1, 1, 1] {
+            let v = Fixed::from_int(v);
+            rules.dea.base_values.push((String::new(), v));
+        }
+        rules.dea.population_req[7] = [Fixed::ZERO; 2];
+    });
+    let (me, them) = (s.empires[1].id, s.empires[2].id);
+    let (star, orbit) = home_planet(&s, 1);
+    // The other empire has a planet like the home planet beside it.
+    let mut twin = planet_at(&mut s, star, orbit).clone();
+    twin.orbit = (0..20)
+        .find(|o| {
+            let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
+            system.planets.iter().all(|p| p.orbit != *o)
+        })
+        .unwrap();
+    twin.budget = Default::default();
+    twin.owner = Some(them);
+    let second = twin.orbit;
+    let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+    system.planets.push(twin);
+    for orbit in [orbit, second] {
+        let p = planet_at(&mut s, star, orbit);
+        let region = p.body.regions.iter_mut();
+        let region = region.max_by_key(|r| r.population).unwrap();
+        region.areas.0[2] = Some(AreaKind::Spaceport);
+    }
+    s.advance(&[]);
+    assert!(s.diplomacy.relation(me, them).unwrap().contact > 0);
+    let trade = |mult: i64| {
+        let mut s = s.clone();
+        s.diplomacy.relation_mut(me, them).unwrap().trade_mult = Fixed::from_int(mult);
+        s.advance(&[]);
+        planet_at(&mut s, star, orbit).economy.trade
+    };
+    assert!(trade(1) > 0);
+    assert_eq!(trade(0), trade(1), "an embargo's multiplier is gone");
+
+    // Each knows a star the other does not.
+    let unknown: Vec<_> = (0..s.galaxy.stars.len() as u32)
+        .map(moo3_core::StarId)
+        .filter(|&x| !s.fog.is_explored(me, x) && !s.fog.is_explored(them, x))
+        .take(3)
+        .collect();
+    s.fog.explore(&mut s.galaxy, me, unknown[0]);
+    s.fog.explore(&mut s.galaxy, them, unknown[1]);
+    let mut apart = s.clone();
+    apart.advance(&[]);
+    assert!(!apart.fog.is_explored(them, unknown[0]));
+    let deal = Message::new(INTELLIGENCE_TRADE, them, me, 3, false);
+    let r = s.diplomacy.relation_mut(me, them).unwrap();
+    r.war_declaration = None;
+    r.trade.push(deal);
+    let report = s.advance(&[]);
+    for e in [me, them] {
+        assert!(s.fog.is_explored(e, unknown[0]) && s.fog.is_explored(e, unknown[1]));
+        assert!(!s.fog.is_explored(e, unknown[2]));
+    }
+    let told = moo3_sim::reports::kind::EXP_ENTIRE_SYSTEM;
+    assert!(report.reports.iter().all(|r| r.kind != told));
+}
+
 /// A task force with a planet destroyer destroys an empire's planet: its
 /// people, areas and buildings go, nobody can live there again, its
 /// troops go home, and both empires hear of it.

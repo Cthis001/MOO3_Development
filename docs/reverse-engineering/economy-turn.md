@@ -697,8 +697,10 @@ demand = sum over the others o of o's worth
 trade += trunc(sum over g of sqrt(demand) x g's worth x rate)
 ```
 
-`rel` is the two empires' trade multiplier (`+0x170`, 1 without a record;
-sanctions and embargoes lower it, see [`diplomacy.md`](diplomacy.md)). The
+`rel` is the two empires' trade multiplier (`+0x170`, 1 without a record).
+Sanctions and embargoes lower it, but it is always 1 here: it is reset
+before the turn's orders, and the relations set it again only after planets
+have traded (row 99, see [`diplomacy.md`](diplomacy.md)). The
 rate is `System Trade` (1) within the system, where the planet's own worth
 is taken out of the others first, and `InterstellarTrade` (0.5) x
 `PortDistanceDiminish` further away. It always reads that table's row 4
