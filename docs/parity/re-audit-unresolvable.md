@@ -39,7 +39,7 @@ Each needs a Ghidra find that has failed so far. The port's current guess stays 
 | U-13 | When labourers survive (the caller of area slot 1, `0x6699d0`) | forced-labour.md "Losing them" | Keep the port's timing; recheck against a save with labourers |
 | U-14 | Report posts whose name is passed at run time (`0x588630`, `0x8d9d80`) | `MOO3_RE/sitrep_callers.txt` | Leave; 8.6's QA will show if a report is missing |
 | U-15 | The New Orions' punishment strike route (`0x6d3f40`, flags 4) | ai.md "The New Orions' punishment" | Keep the port's route |
-| U-16 | A building's working flag (`+0x1d`) that nothing clears | economy-turn.md "Buildings" | Keep as now. cthis decided (2026-12-22): keep it for now; noted in plan row 10.3 ("1.3 plans") as a feature to design, [original-bugs.md](../original-bugs.md) row 98 |
+| U-16 | A building's working flag (`+0x1d`) that nothing clears | economy-turn.md "Buildings" | Keep as now. cthis decided (2026-12-22): keep it for now; noted in plan row 10.3 ("1.3 plans") as a feature to design, [original-bugs.md](../original-bugs.md) row 100 |
 | U-17 | 2,288 unclassified exe functions (392 KB) | coverage map | 9.42 triages them by caller; some will stay unclassified (shared code); accept that |
 
 ## D. Decisions for cthis
