@@ -283,6 +283,7 @@ original showed; each row says how to turn it off where that matters.
 | ID | Track | Goal and scope | Findings (size) | Status |
 |---|---|---|---|---|
 | 10.1 | Screen | Original-bug fix ([original-bugs.md](original-bugs.md) row 96), not parity: draw the unfinished civilisation overlay on settled planets in the planet view. `PopMap01` to `05` laid over the terrain map by how settled the planet is (the step per level to be chosen and written down), shown only where `defaultPlanetDay`'s alpha is opaque, with `defaultPlanetNight`'s lights on the dark side; an option to turn it off. Mock-ups of the blends in `MOO3_RE\re_audit_2026-12-21\popmap`. After 9.24 (planet screen panels) | 7 files (M) | Not started |
+| 10.2 | Screen | Original-bug fix ([original-bugs.md](original-bugs.md) row 97), not parity: let an empire ignore a Senate law. First trace `tIgnoreLawStatus` and `Icon_SenateIgnore` in Ghidra (who builds the status, whether the law list ever draws the icon, whether anything sets slot 323's map) and write it into `senate.md`. Then an "ignore this law" toggle on the Senate screen with the `HTFOLIGN` question, the icon on ignored laws, the law's `Modifiers` skipped and the existing `IgnorLaw` -5 casus belli from every other member; whether computer players may ignore laws is decided and written down in the PR | trace, then 1 control (M) | Not started |
 
 ### 11. 2.0 plans
 
