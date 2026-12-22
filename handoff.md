@@ -34,7 +34,8 @@ Write-ups: `diplomacy.md` ("What intelligence and open borders do"),
 - **U-10's row** in `docs/parity/re-audit-unresolvable.md` is not edited
   here, because PR 475 (open) changes the same line. Once both are merged,
   take item 5 out of that row and point it at plan 9.44.
-- Bug rows are numbered 98 and 99 because PR 475 uses 96 and 97.
+- Bug rows 98 and 99 sit above row 95 so that this PR and PR 475 (rows 96
+  and 97) merge without a conflict; put them in order once both are in.
 - The other U-10 items are untouched.
 
 ## Gotchas
