@@ -987,8 +987,11 @@ has a planet and that this empire has explored.
   * If this empire already attacks that one (the gather's mask), it is
     doubled.
   * If a star is in the empire's `+0x35c` set it is tripled, or if it is
-    in its `+0x38c` set it is multiplied by 1.5. Nothing in the code
-    fills either set, so the port leaves both empty.
+    in its `+0x38c` set it is multiplied by 1.5. The port applies
+    neither yet. Both sets are filled: `+0x35c` holds the systems it
+    shares with another empire (`Empire::shared_stars`; see "The star
+    sets" in [`diplomacy.md`](diplomacy.md)), and star slot 50
+    (`0x6d6e50`) adds to `+0x38c`, whose rule is not written up.
 * **The draw.** One empire is drawn from the squared weighted list with
   a `0.2` floor. Unless the two are at war:
   * a casus belli band above 10 gives up;

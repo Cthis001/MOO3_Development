@@ -576,6 +576,7 @@ mod tests {
             taxes: 0,
             series: 0,
             member: false,
+            stars: Default::default(),
         };
         let (lo, hi) = if a < b { (a, b) } else { (b, a) };
         if let Some(r) = state.diplomacy.relation_mut(a, b) {
