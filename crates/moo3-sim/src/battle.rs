@@ -44,7 +44,7 @@ use crate::combat::{
     damage_rate, fire, flight_time, next_fire, Bay, Defenses, Rack, Shot, Weapon, WeaponRow,
     BAY_RELAUNCH, FIGHTER_SPEED, MISSILE_SPEED, PLANET_STRIKE_RANGE, STRIKE_RANGE,
 };
-use crate::film::{Actor, ActorKind, Film, Happening};
+use crate::film::{Actor, ActorKind, Film, Happening, Taken};
 use crate::fleet::CombatProfile;
 
 /// One weapon mount and when it can fire next.
@@ -1125,7 +1125,7 @@ pub fn resolve_on(
                 volleys += u32::from(fired.is_some());
                 if let (Some(film), Some(target)) = (film.as_deref_mut(), fired) {
                     let what = match target {
-                        (Target::Ship(to), struck) => Happening::Shot {
+                        (Target::Ship(to), (struck, _)) => Happening::Shot {
                             from: i,
                             to,
                             visual: weapon.visual,
@@ -1134,6 +1134,9 @@ pub fn resolve_on(
                         (Target::Missile(_), _) => Happening::Intercept { from: i },
                     };
                     film.note(t, what);
+                    if let (Target::Ship(to), (_, taken)) = target {
+                        film.hurt(t, taken.hurt(to));
+                    }
                 }
             }
             for r in 0..ships[i].racks.len() {
@@ -1185,7 +1188,12 @@ pub fn resolve_on(
         flying = later;
         for m in now {
             match explode(&mut ships, &m, &ground, t, rng) {
-                Burst::Hit => volleys += 1,
+                Burst::Hit(k, taken) => {
+                    volleys += 1;
+                    if let Some(film) = film.as_deref_mut() {
+                        film.hurt(t, taken.hurt(k));
+                    }
+                }
                 Burst::After(next) => flying.push(*next),
                 Burst::Lost => {}
             }
@@ -1337,7 +1345,7 @@ fn shoot(
     (ground, guns): (&Ground, &Reach),
     t: i64,
     rng: &mut GameRng,
-) -> Option<(Target, u8)> {
+) -> Option<(Target, (u8, Taken))> {
     let side = ships[i].side;
     let reach = Fixed::from_int(STRIKE_RANGE);
     let aimed = if ships[i].fighter {
@@ -1366,11 +1374,13 @@ fn shoot(
         }
     };
     let volley = fire(weapon, &Shot::at(at), rng);
-    let mut struck = 0;
+    let (mut struck, mut taken) = (0, Taken::default());
     for _ in 0..volley.hits {
-        struck |= crate::film::struck::of(&target.take(weapon.hit(volley.damage, t), rng));
+        let r = target.take(weapon.hit(volley.damage, t), rng);
+        struck |= crate::film::struck::of(&r);
+        taken.add(&r);
     }
-    Some((aimed, struck))
+    Some((aimed, (struck, taken)))
 }
 
 /// A rack of ship `i` launches: as many missiles as its warhead has
@@ -1421,8 +1431,8 @@ fn launch(
 
 /// What becomes of a missile that got through.
 enum Burst {
-    /// It went off.
-    Hit,
+    /// It went off at this one, and what that took.
+    Hit(usize, Taken),
     /// What it was sent at is gone: it flies on at the nearest enemy.
     After(Box<Missile>),
     /// Nothing is left to go after.
@@ -1480,10 +1490,12 @@ fn explode(
         return Burst::Lost;
     };
     let volley = fire(&m.warhead, &Shot::at(m.reach.min(m.way)), rng);
+    let mut taken = Taken::default();
     for _ in 0..volley.hits {
-        ships[k].defenses.take(m.warhead.hit(volley.damage, t), rng);
+        let hit = m.warhead.hit(volley.damage, t);
+        taken.add(&ships[k].defenses.take(hit, rng));
     }
-    Burst::Hit
+    Burst::Hit(k, taken)
 }
 
 /// Two empires that fight at a star this turn.
@@ -3353,6 +3365,7 @@ mod tests {
         let lost = r.ships.iter().filter(|s| !s.alive()).count();
         assert_eq!(count(|e| matches!(e, Happening::Lost { .. })), lost);
         assert!(count(|e| matches!(e, Happening::Shot { .. })) > 0);
+        assert!(count(|e| matches!(e, Happening::Hurt { by: 1.., .. })) > 0);
         // With engines that do not run they never meet.
         let ground = lay_out(&ships, &[Fixed::ZERO; 4], &[], GameRng::new(5));
         let r = resolve_on(

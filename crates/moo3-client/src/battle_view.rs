@@ -15,20 +15,20 @@ use moo3_data::rules::PlanetPictures;
 use moo3_sim::battle::BattleRecord;
 pub use moo3_sim::battle_orders::{Order, Party};
 use moo3_sim::combat::FIGHTER_SPEED;
-use moo3_sim::film::{struck, ActorKind, Film, Happening, FRAME};
+use moo3_sim::film::{struck, ActorKind, Film, Happening, Part, FRAME};
 use moo3_sim::GameState;
 
 use crate::assets::Assets;
 use crate::battle_canvas::Canvas;
 use crate::image::Image;
 
-/// The camera's limits (`0x52f470`) and where it starts (`0x52f270`):
-/// layout pixels a unit of distance, and angles in radians. The original
-/// stops zooming out at 0.025, which cuts off the widest battles.
-const ZOOM: [f32; 2] = [0.0125, 0.3];
+/// The camera's limits (`0x52f470`) and where a battle starts it
+/// (`0x52f270`, and `0x4d84a0` for the height): layout pixels a unit of
+/// distance, and angles in radians.
+const ZOOM: [f32; 2] = [0.025, 0.3];
 const START_ZOOM: f32 = 0.12;
 const ABOVE: [f32; 2] = [0.04 * PI, 0.5 * PI];
-const START_ABOVE: f32 = PI / 8.0;
+const START_ABOVE: f32 = 0.075 * PI;
 const START_TURN: f32 = PI - PI / 3.0;
 
 /// The grid on the ground (`0x5a9880`): a line every this far, out to the
@@ -53,9 +53,29 @@ const SHIP_SCALE: [[f32; 7]; 8] = [
 const SHIPS: f32 = 0.7;
 const FIGHTERS: f32 = 0.125;
 const MODELS: f32 = 4.0;
-/// Ships do not shrink below their size at this zoom, so a battle seen
-/// whole still shows them. The original lets them.
-const SMALLEST: f32 = 0.1;
+
+/// The outline round a task force or planet (`0x537040`): a five-pointed
+/// shape a quarter larger than this at its front and back points
+/// (`0x536bc0`), or for a planet at every point (`0x536760`).
+const OUTLINE: f32 = 1_100.0;
+const WIDER: f32 = 1.25;
+/// Its two colours, in 31sts, for the player's own, an enemy's and the
+/// one picked, and how much brighter it is under the mouse.
+const OWN_LINES: [[f32; 3]; 2] = [[3.0, 10.0, 3.0], [2.0, 6.0, 2.0]];
+const ENEMY_LINES: [[f32; 3]; 2] = [[10.0, 3.0, 3.0], [6.0, 2.0, 4.0]];
+const PICKED_LINES: [[f32; 3]; 2] = [[20.0, 20.0, 10.0], [7.0, 7.0, 2.0]];
+const LIT: f32 = 10.0;
+
+/// How long a battle's number shows, the wait before it does (`0x5ad140`),
+/// how far it rises in layout pixels and its size in points.
+const NUMBER: f32 = 7.0;
+const NUMBER_WAIT: f32 = 1.25;
+const NUMBER_RISE: f32 = 150.0;
+pub const NUMBER_POINTS: f32 = 10.0;
+
+/// The words at the end (`0x4d8af0`): their size in points when grown,
+/// and how long that takes.
+const RESULT_POINTS: f32 = 72.0;
 
 /// Seconds a beam shows, an explosion lasts and a ship that gets away
 /// takes to fade. Provisional.
@@ -124,6 +144,16 @@ enum Look {
 /// camera's height and of its size.
 type Pose = (String, String, i32, i32, i32);
 
+/// What a task force's box in the panel says ([`View::facts`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Facts {
+    pub damage: i64,
+    pub range: i64,
+    pub volleys: u32,
+    pub fighters: u8,
+    pub speed: i64,
+}
+
 /// The battle on the screen.
 pub struct View {
     film: Film,
@@ -149,8 +179,15 @@ pub struct View {
     zoom: f32,
     above: f32,
     turn: f32,
-    /// The camera keeps the fighting in view until the player moves it.
-    follow: bool,
+    /// Who watches, whose task forces the camera starts over.
+    me: Option<EmpireId>,
+    /// The battle's clock in seconds, counted down in the corner; none
+    /// without a limit.
+    clock: Option<u32>,
+    /// What the mouse is over.
+    pub hover: Option<usize>,
+    /// The task force whose lines the panel's box shows.
+    pub detail: Option<usize>,
     models: BTreeMap<Pose, Option<Image>>,
     pictures: BTreeMap<String, Option<Image>>,
 }
@@ -262,13 +299,13 @@ fn looks(
     kinds.enumerate().map(look).collect()
 }
 
-/// The middle of the box around some places.
-fn middle(spots: &[[f32; 2]]) -> [f32; 2] {
-    [0, 1].map(|i| {
-        let all = spots.iter().map(|s| s[i]);
-        let low = all.clone().fold(f32::MAX, f32::min);
-        (low + all.fold(f32::MIN, f32::max)) / 2.0
-    })
+/// A health bar's colour.
+pub fn health_colour(health: f32) -> [f32; 3] {
+    match health {
+        h if h < 0.25 => [165.0, 0.0, 0.0],
+        h if h < 0.5 => [165.0, 165.0, 0.0],
+        _ => [0.0, 165.0, 0.0],
+    }
 }
 
 fn apart(a: [f32; 2], b: [f32; 2]) -> f32 {
@@ -374,12 +411,183 @@ impl View {
             zoom: START_ZOOM,
             above: START_ABOVE,
             turn: START_TURN,
-            follow: true,
+            me: None,
+            clock: None,
+            hover: None,
+            detail: None,
             models: BTreeMap::new(),
             pictures: BTreeMap::new(),
         };
-        (view.focus, view.zoom) = view.framing();
+        view.start_camera();
         Some(view)
+    }
+
+    /// The battle as `me` sees it, with the game's combat timer in
+    /// minutes.
+    pub fn seen_by(mut self, me: Option<EmpireId>, minutes: Option<u32>) -> View {
+        self.me = me;
+        self.clock = minutes.map(|m| m * 60);
+        self.start_camera();
+        self
+    }
+
+    /// The camera as a battle starts it (`0x4d84a0`): over the middle of
+    /// the player's own task forces.
+    fn start_camera(&mut self) {
+        let mine: Vec<EmpireId> = self.me.into_iter().collect();
+        let mut pieces = self.pieces_of(&mine);
+        if pieces.is_empty() {
+            // Only planets, or someone else's battle.
+            let actors = self.film.actors.iter().enumerate();
+            let own =
+                actors.filter(|(i, _)| mine.is_empty() || mine.contains(&owner(&self.film, *i)));
+            pieces = own.map(|(_, a)| a.piece).collect();
+            pieces.sort_unstable();
+            pieces.dedup();
+        }
+        let n = pieces.len().max(1) as f32;
+        let all = pieces.iter().map(|&p| self.spot(p).0);
+        let sum = all.fold([0.0; 2], |a, b| [a[0] + b[0], a[1] + b[1]]);
+        self.focus = sum.map(|v| v / n);
+        self.zoom = START_ZOOM;
+        self.above = START_ABOVE;
+        self.turn = START_TURN;
+    }
+
+    /// The seconds left on the battle's clock.
+    pub fn time_left(&self) -> Option<u32> {
+        let gone = self.time.min(self.length()) as u32;
+        self.clock.map(|c| c.saturating_sub(gone))
+    }
+
+    /// How the battle ended for the player, once it is over: the words'
+    /// tag and English, and their size in points, which grows in a quarter
+    /// of a second (`0x4d8af0`).
+    pub fn result(&self) -> Option<(&'static str, &'static str, f32)> {
+        let age = self.time - self.length();
+        if age <= 0.0 {
+            return None;
+        }
+        let words = match self.outcome(self.me) {
+            Some(true) => ("SCHVICTR", "VICTORY"),
+            Some(false) => ("SCHDFEAT", "DEFEAT"),
+            None if self.time_left() == Some(0) => ("SPBTIMEO", "DRAW /pTIME OUT"),
+            None => ("SCHDRAW", "DRAW"),
+        };
+        let left = (1.0 - age * 2.0).max(0.01);
+        let size = (RESULT_POINTS / left - RESULT_POINTS).clamp(1.0, RESULT_POINTS);
+        Some((words.0, words.1, size))
+    }
+
+    /// Whether `me`'s side won; none for a draw.
+    fn outcome(&self, me: Option<EmpireId>) -> Option<bool> {
+        let (winner, me) = (self.winner?, me?);
+        let sides = self.sides();
+        Some(sides.iter().any(|s| s.contains(&winner) && s.contains(&me)))
+    }
+
+    /// The numbers over the battle now (`0x5ab930`): the words, the middle
+    /// of their top in window pixels, their colour and how opaque they
+    /// are. Red is off the hull, yellow the armor, blue the shield.
+    pub fn numbers(&self, size: [f32; 2], scale: f32) -> Vec<(String, [f32; 2], [u8; 3], f32)> {
+        let lens = self.lens(size, scale);
+        let from = self.time - NUMBER_WAIT - NUMBER;
+        let time = |e: &(i64, Happening)| e.0 as f32 / 100.0;
+        let first = self.film.events.partition_point(|e| time(e) < from);
+        let mut out = Vec::new();
+        for e in &self.film.events[first..] {
+            let age = (self.time - time(e) - NUMBER_WAIT) / NUMBER;
+            if age < 0.0 {
+                break;
+            }
+            let (_, Happening::Hurt { who, from, by }) = *e else {
+                continue;
+            };
+            let Some(a) = self.film.actors.get(who) else {
+                continue;
+            };
+            // It takes `age / 30` off every frame past a quarter; at
+            // thirty frames a second that is this.
+            let faded = (age * age - 0.0625).max(0.0) * NUMBER / 2.0;
+            if faded >= 1.0 || matches!(a.kind, ActorKind::Fighter { .. }) {
+                continue;
+            }
+            let spot = lens.spot(self.spot_at(a.piece, time(e)).0);
+            let colour = match from {
+                Part::Hull => [255, 0, 0],
+                Part::Armor => [255, 255, 0],
+                Part::Shield => [0, 0, 255],
+            };
+            let at = [spot[0], spot[1] - NUMBER_RISE * age * scale];
+            out.push((format!("-{by}"), at, colour, 1.0 - faded));
+        }
+        out
+    }
+
+    /// A task force's lines for the panel's box (`0x4d6650`), from its
+    /// ships still there: the damage a second they are thought to do, the
+    /// furthest any shoots, the missile volleys left, whether its fighters
+    /// are in their bays (1), out (2) or it has none (0), and the slowest
+    /// one's speed.
+    pub fn facts(&self, state: &GameState, piece: usize) -> Facts {
+        use moo3_core::Fixed;
+        use moo3_sim::combat::{damage_rate, Shot};
+        let near = Shot::at(Fixed::from_int(moo3_sim::battle::ESTIMATE_DISTANCE));
+        let mut f = Facts::default();
+        let mut damage = Fixed::ZERO;
+        let now = self.time * 100.0;
+        let past = |e: &&(i64, Happening)| e.0 as f32 <= now;
+        for (i, a) in self.film.actors.iter().enumerate() {
+            if a.piece != piece || !self.here(i) {
+                continue;
+            }
+            let sent = self.film.events.iter().take_while(past);
+            let sent =
+                sent.filter(|e| matches!(e.1, Happening::Missiles { from, .. } if from == i));
+            let sent = sent.count() as u32;
+            let (owner, design) = match a.kind {
+                ActorKind::Ship { owner, design, .. } => (owner, design),
+                ActorKind::Fighter { .. } => {
+                    f.fighters = 2;
+                    continue;
+                }
+                // A planet's missile base has a hundred volleys.
+                ActorKind::Planet { index, .. } => {
+                    let star = state.galaxy.systems.get(self.star.0 as usize);
+                    let planet = star.and_then(|s| s.as_ref()?.planets.get(index));
+                    let [missiles, _, fighters] =
+                        planet.map_or([0; 3], crate::system_screen::base_counts);
+                    if missiles > 0 {
+                        f.volleys = 100u32.saturating_sub(sent);
+                    }
+                    f.fighters = f.fighters.max(u8::from(fighters > 0));
+                    continue;
+                }
+            };
+            let Some(p) = state.design(owner, design).map(|d| &d.combat) else {
+                continue;
+            };
+            for w in &p.mounts {
+                damage += damage_rate(w, &near);
+            }
+            f.range = f
+                .range
+                .max(moo3_sim::battle_map::longest_range(p.mounts.iter()));
+            if !p.bays.is_empty() {
+                f.fighters = f.fighters.max(1);
+            }
+            let sent = sent.div_ceil(p.racks.len().max(1) as u32);
+            let ammo = p.racks.iter().map(|r| r.ammo).max().unwrap_or(0);
+            f.volleys = f.volleys.max(ammo.saturating_sub(sent));
+            let speed = p.speed.round();
+            f.speed = if f.speed == 0 {
+                speed
+            } else {
+                f.speed.min(speed)
+            };
+        }
+        f.damage = damage.round();
+        f
     }
 
     pub fn star(&self) -> StarId {
@@ -419,6 +627,19 @@ impl View {
         out
     }
 
+    /// Whether a piece is `me`'s: a task force, a lone ship or a planet.
+    pub fn is_of(&self, piece: usize, me: EmpireId) -> bool {
+        self.first(piece)
+            .is_some_and(|i| owner(&self.film, i) == me)
+    }
+
+    /// Whether any of a piece is still in the battle.
+    pub fn stands(&self, piece: usize) -> bool {
+        self.pieces()
+            .iter()
+            .any(|&i| self.film.actors[i].piece == piece)
+    }
+
     /// How many ships a piece has left, and its health from 0 to 1.
     pub fn strength(&self, piece: usize) -> (usize, f32) {
         let actors = self.film.actors.iter().enumerate();
@@ -426,6 +647,14 @@ impl View {
             a.piece == piece && matches!(a.kind, ActorKind::Ship { .. }) && self.here(*i)
         });
         (ships.count(), self.spot(piece).2)
+    }
+
+    /// A planet's picture, by its climate.
+    pub fn planet_picture(&self, piece: usize) -> Option<&str> {
+        match &self.looks[self.first(piece)?] {
+            Look::Planet { picture, .. } => picture.as_deref(),
+            Look::Model { .. } => None,
+        }
     }
 
     /// The side a piece fights on.
@@ -442,7 +671,10 @@ impl View {
         self.zoom = from.zoom;
         self.above = from.above;
         self.turn = from.turn;
-        self.follow = from.follow;
+        self.me = from.me;
+        self.clock = from.clock;
+        self.hover = from.hover;
+        self.detail = from.detail;
         self.selected = from.selected;
         self.aim = from.aim;
     }
@@ -554,17 +786,10 @@ impl View {
             }
         }
         if due(self.length()) {
-            let end = match (self.winner, me) {
-                (None, _) | (_, None) => "draw",
-                (Some(w), Some(m))
-                    if self
-                        .sides()
-                        .iter()
-                        .any(|s| s.contains(&w) && s.contains(&m)) =>
-                {
-                    "win"
-                }
-                _ => "loss",
+            let end = match self.outcome(me) {
+                None => "draw",
+                Some(true) => "win",
+                Some(false) => "loss",
             };
             out.push(end.into());
         }
@@ -605,23 +830,16 @@ impl View {
         if !self.paused {
             self.time = (self.time + seconds).min(self.length() + BLAST);
         }
-        if self.follow {
-            let (focus, zoom) = self.framing();
-            let k = 1.0 - (-seconds * 1.5).exp();
-            self.focus = between(self.focus, focus, k);
-            self.zoom += (zoom - self.zoom) * k;
-        }
     }
 
     pub fn restart(&mut self) {
         self.time = 0.0;
         self.paused = false;
-        self.follow = true;
+        self.start_camera();
     }
 
     /// Slide the ground by layout pixels.
     pub fn pan(&mut self, by: [f32; 2]) {
-        self.follow = false;
         let right = -by[0] / self.zoom;
         let away = by[1] / self.zoom / self.above.sin();
         let (s, c) = self.turn.sin_cos();
@@ -637,7 +855,6 @@ impl View {
     }
 
     pub fn zoom_by(&mut self, times: f32) {
-        self.follow = false;
         self.zoom = (self.zoom * times).clamp(ZOOM[0], ZOOM[1]);
     }
 
@@ -661,7 +878,11 @@ impl View {
     /// Where a task force or planet is, its heading in radians and its
     /// health from 0 to 1.
     fn spot(&self, piece: usize) -> ([f32; 2], f32, f32) {
-        let at = self.time.min(self.length()) * 100.0 / FRAME as f32;
+        self.spot_at(piece, self.time)
+    }
+
+    fn spot_at(&self, piece: usize, time: f32) -> ([f32; 2], f32, f32) {
+        let at = time.min(self.length()) * 100.0 / FRAME as f32;
         let last = self.film.frames.len().saturating_sub(1);
         let i = (at as usize).min(last);
         let get = |i: usize| self.film.frames.get(i).and_then(|f| f.get(piece));
@@ -729,37 +950,6 @@ impl View {
         )
     }
 
-    /// The camera's place and zoom that show every ship, and the planet
-    /// nearest to them.
-    fn framing(&self) -> ([f32; 2], f32) {
-        let mut spots: Vec<[f32; 2]> = Vec::new();
-        let mut planets: Vec<[f32; 2]> = Vec::new();
-        let mut seen = Vec::new();
-        for (i, a) in self.film.actors.iter().enumerate() {
-            if seen.contains(&a.piece) || !self.here(i) {
-                continue;
-            }
-            seen.push(a.piece);
-            match a.kind {
-                ActorKind::Planet { .. } => planets.push(self.spot(a.piece).0),
-                _ => spots.push(self.spot(a.piece).0),
-            }
-        }
-        if spots.is_empty() {
-            spots.extend(planets.first());
-        } else {
-            let from = middle(&spots);
-            let far = |p: &[f32; 2]| apart(*p, from);
-            spots.extend(planets.iter().min_by(|a, b| far(a).total_cmp(&far(b))));
-        }
-        if spots.is_empty() {
-            return (self.focus, self.zoom);
-        }
-        let focus = middle(&spots);
-        let far = spots.iter().map(|&s| apart(s, focus)).fold(0.0, f32::max);
-        (focus, (340.0 / (far + 900.0)).clamp(ZOOM[0], START_ZOOM))
-    }
-
     /// Draw the battle for a window of `size` pixels, `scale` of them a
     /// layout pixel.
     pub fn draw(
@@ -789,6 +979,7 @@ impl View {
             let ends = [[-edge, at], [edge, at]].map(|p| lens.spot(p));
             canvas.line(ends[0], ends[1], GRID_COLOR, 1.0);
         }
+        self.outlines(&mut canvas, &lens, scale);
         // The farthest first.
         let mut order: Vec<(f32, usize)> = (0..self.film.actors.len())
             .filter(|&i| self.here(i) || self.fading(i).is_some())
@@ -800,26 +991,61 @@ impl View {
         }
         self.fire(assets, effects, &mut canvas, &lens, scale);
         self.bars(&mut canvas, &lens, scale);
-        self.ring(&mut canvas, &lens, scale);
         canvas.image
     }
 
-    /// A green ring around the task force picked.
-    fn ring(&self, canvas: &mut Canvas, lens: &Lens, scale: f32) {
-        let Some(piece) = self.selected else {
-            return;
-        };
-        if self.first(piece).is_none_or(|i| !self.here(i)) {
-            return;
-        }
-        let at = lens.spot(self.spot(piece).0);
-        let r = PICK * scale;
-        let point = |k: usize| {
-            let (s, c) = (k as f32 / 24.0 * TAU).sin_cos();
-            [at[0] + c * r, at[1] + s * r * lens.above.sin().max(0.3)]
-        };
-        for k in 0..24 {
-            canvas.line(point(k), point(k + 1), [0.0, 220.0, 0.0], 1.5 * scale);
+    /// The task forces, lone ships and planets here now: each one's first
+    /// actor.
+    fn pieces(&self) -> Vec<usize> {
+        let mut seen = Vec::new();
+        let actors = self.film.actors.iter().enumerate();
+        actors
+            .filter(|(i, a)| {
+                let fighter = matches!(a.kind, ActorKind::Fighter { .. });
+                let new = !fighter && self.here(*i) && !seen.contains(&a.piece);
+                if new {
+                    seen.push(a.piece);
+                }
+                new
+            })
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// The outline round each task force and planet (`0x537040`), its
+    /// first point ahead.
+    fn outlines(&self, canvas: &mut Canvas, lens: &Lens, scale: f32) {
+        for i in self.pieces() {
+            let a = &self.film.actors[i];
+            let (at, heading, _) = self.spot(a.piece);
+            let mine = self.me.is_some_and(|me| owner(&self.film, i) == me);
+            let mut lines = match self.selected == Some(a.piece) {
+                true => PICKED_LINES,
+                false if mine => OWN_LINES,
+                false => ENEMY_LINES,
+            };
+            if self.hover == Some(a.piece) {
+                lines[0] = lines[0].map(|v| (v + LIT).min(31.0));
+            }
+            let lines = lines.map(|l| l.map(|v| v * 255.0 / 31.0));
+            let far = |k: usize| match self.looks[i] {
+                Look::Planet { radius, .. } => radius * WIDER,
+                Look::Model { .. } if k == 1 || k == 4 => OUTLINE,
+                Look::Model { .. } => OUTLINE * WIDER,
+            };
+            let point = |k: usize| {
+                let (s, c) = ((k % 5) as f32 * TAU / 5.0 - heading).sin_cos();
+                let r = far(k % 5);
+                lens.spot([at[0] + r * s, at[1] + r * c])
+            };
+            for k in 0..5 {
+                let (from, to) = (point(k), point(k + 1));
+                canvas.line(from, to, lines[0], scale);
+                for by in [1.0, 2.0] {
+                    let aside = |p: [f32; 2]| [p[0] + by * scale, p[1] + by * scale];
+                    canvas.line(aside(from), aside(to), lines[1], scale);
+                }
+            }
         }
     }
 
@@ -846,7 +1072,7 @@ impl View {
                 object,
                 scale: own,
             } => {
-                let room = own * self.zoom.max(SMALLEST) * scale;
+                let room = own * self.zoom * scale;
                 if !canvas.shows(spot, 200.0 * room) {
                     return;
                 }
@@ -964,35 +1190,34 @@ impl View {
         self.film.events = events;
     }
 
-    /// Each task force's and planet's health over it, as `healthBarsX`
-    /// has it: red below a quarter, yellow below a half, else green. The
-    /// frame is its empire's colour.
+    /// Each task force's and planet's health under it, one bar a group, as
+    /// `healthBarsX` has it (`0x4d85b0`): red below a quarter, yellow below
+    /// a half, else green, in a grey frame.
     fn bars(&self, canvas: &mut Canvas, lens: &Lens, scale: f32) {
-        let mut seen = Vec::new();
-        for (i, a) in self.film.actors.iter().enumerate() {
-            let fighter = matches!(a.kind, ActorKind::Fighter { .. });
-            if fighter || seen.contains(&a.piece) || !self.here(i) {
-                continue;
-            }
-            seen.push(a.piece);
-            let (at, _, health) = self.spot(a.piece);
-            let up = match self.looks[i] {
-                Look::Planet { radius, .. } => radius * self.zoom + 8.0,
-                Look::Model { .. } => 22.0,
+        // Wider the nearer the camera, lower the higher it is.
+        let near = ((self.zoom - ZOOM[0]) / (ZOOM[1] - ZOOM[0])).max(0.08);
+        let high = (self.above - ABOVE[0]) / (ABOVE[1] - ABOVE[0]);
+        for i in self.pieces() {
+            let (at, _, health) = self.spot(self.film.actors[i].piece);
+            let (wide, down) = match self.looks[i] {
+                Look::Planet { radius, .. } => (140.0, radius * self.zoom + 8.0),
+                Look::Model { .. } => (135.0, 600.0 * (1.0 + high) * self.zoom),
             };
             let spot = lens.spot(at);
-            let (w, h) = (40.0 * scale, 5.0 * scale);
-            let corner = [spot[0] - w / 2.0, spot[1] - up * scale - h];
-            canvas.fill(corner, [w, h], self.colors[i]);
-            let inner = [w - 2.0 * scale, h - 2.0 * scale];
-            let corner = corner.map(|v| v + scale);
-            canvas.fill(corner, inner, [10.0; 3]);
-            let color = match health {
-                h if h < 0.25 => [165.0, 0.0, 0.0],
-                h if h < 0.5 => [165.0, 165.0, 0.0],
-                _ => [0.0, 165.0, 0.0],
-            };
-            canvas.fill(corner, [inner[0] * health, inner[1]], color);
+            let (w, h) = (wide * near * 2.0 * scale, 6.0 * scale);
+            let corner = [spot[0] - w / 2.0, spot[1] + down * scale];
+            const FRAME_GREY: [f32; 3] = [132.0; 3];
+            for (at, size) in [
+                ([0.0, 0.0], [w, scale]),
+                ([0.0, h - scale], [w, scale]),
+                ([0.0, 0.0], [scale, h]),
+                ([w - scale, 0.0], [scale, h]),
+            ] {
+                canvas.fill([corner[0] + at[0], corner[1] + at[1]], size, FRAME_GREY);
+            }
+            let inside = [(w - 4.0 * scale) * health, 2.0 * scale];
+            let corner = corner.map(|v| v + 2.0 * scale);
+            canvas.fill(corner, inside, health_colour(health));
         }
     }
 
@@ -1083,6 +1308,14 @@ mod tests {
                         to: 0,
                         visual: 7,
                         struck: struck::SHIELD | struck::HULL,
+                    },
+                ),
+                (
+                    200,
+                    Happening::Hurt {
+                        who: 0,
+                        from: Part::Hull,
+                        by: 59,
                     },
                 ),
                 (800, Happening::Lost { who: 1 }),
@@ -1220,8 +1453,8 @@ mod tests {
     }
 
     #[test]
-    fn the_camera_shows_every_ship_and_moves_with_the_mouse() {
-        let mut v = battle();
+    fn the_camera_starts_over_the_players_ships_and_moves_with_the_mouse() {
+        let mut v = battle().seen_by(Some(EmpireId(1)), Some(10));
         let lens = |v: &View| Lens {
             middle: [400.0, 300.0],
             focus: v.focus,
@@ -1229,10 +1462,8 @@ mod tests {
             turn: v.turn,
             above: v.above,
         };
-        for piece in 0..3 {
-            let [x, y] = lens(&v).spot(v.spot(piece).0);
-            assert!((0.0..800.0).contains(&x) && (0.0..600.0).contains(&y));
-        }
+        assert_eq!(v.focus, v.spot(0).0);
+        assert_eq!((v.zoom, v.above), (START_ZOOM, START_ABOVE));
         // What was under the mouse stays under it.
         let before = lens(&v).spot([0.0, 0.0]);
         v.pan([30.0, -20.0]);
@@ -1246,8 +1477,43 @@ mod tests {
     }
 
     #[test]
+    fn numbers_come_up_red_rise_and_fade() {
+        let mut v = battle().seen_by(Some(EmpireId(1)), None);
+        let at = |v: &mut View, t: f32| {
+            v.time = t;
+            v.numbers([800.0, 600.0], 1.0)
+        };
+        // Hit at two seconds; it shows a moment later.
+        assert!(at(&mut v, 3.0).is_empty());
+        let new = at(&mut v, 3.3);
+        assert_eq!(new.len(), 1);
+        assert_eq!((new[0].0.as_str(), new[0].2), ("-59", [255, 0, 0]));
+        assert_eq!(new[0].3, 1.0);
+        let later = at(&mut v, 6.0);
+        assert!(later[0].1[1] < new[0].1[1] && later[0].3 < 1.0);
+        assert!(at(&mut v, 9.0).is_empty());
+    }
+
+    #[test]
+    fn the_clock_counts_down_and_the_end_says_who_won() {
+        let mut v = battle().seen_by(Some(EmpireId(1)), Some(10));
+        assert_eq!(v.time_left(), Some(600));
+        assert_eq!(v.result(), None);
+        v.time = 5.5;
+        assert_eq!(v.time_left(), Some(595));
+        v.time = 11.0;
+        assert_eq!(v.result(), Some(("SCHVICTR", "VICTORY", 72.0)));
+        let mut v = v.seen_by(Some(EmpireId(2)), None);
+        assert_eq!(v.result(), Some(("SCHDFEAT", "DEFEAT", 72.0)));
+        assert_eq!(v.time_left(), None);
+        v.winner = None;
+        assert_eq!(v.result().map(|r| r.0), Some("SCHDRAW"));
+    }
+
+    #[test]
     fn a_click_finds_the_place_and_the_task_force_under_it() {
-        let v = battle();
+        let mut v = battle();
+        v.zoom = ZOOM[0];
         let size = [800.0, 600.0];
         let lens = v.lens(size, 1.0);
         for at in [[0.0, 0.0], [1_000.0, -2_500.0]] {
@@ -1262,6 +1528,11 @@ mod tests {
             Some(Party::TaskForce(moo3_core::TaskForceId(1)))
         );
         assert_eq!(v.side_of(2), Some(1));
+        assert!(v.is_of(1, EmpireId(2)) && !v.is_of(1, EmpireId(1)));
+        assert!(v.stands(1));
+        v.time = 8.1;
+        assert!(!v.stands(1) && v.stands(0));
+        v.time = 0.0;
         assert_eq!(v.moment(), Some(1));
     }
 

@@ -1,23 +1,44 @@
-//! The command panel under a space battle the player leads
-//! (`SpaceCombatScreen2`): the five orders for the task force picked, the
-//! general retreat, the player's task forces in the battle, and what the
-//! one picked has left. The buttons' callbacks are `0x4d73d0` to
-//! `0x4d7550`; see "Orders in a battle" in
+//! The command panel under a space battle (`SpaceCombatScreen2`): the
+//! five orders for the task force picked, the general retreat, the task
+//! forces picked as pictures, and a box about the one clicked there. A
+//! click on its heading bar puts it away (`SpaceCombatScreen`) and brings
+//! it back, as the CONTROL SHELF option sets it. The buttons' callbacks
+//! are `0x4d73d0` to `0x4d7550`; see "The battle view" in
 //! `docs/reverse-engineering/combat-and-columns.md`.
 
-use moo3_core::EmpireId;
+use std::collections::HashMap;
+
 use moo3_data::layout::Layout;
+use moo3_data::Strings;
 use moo3_sim::GameState;
 
-use crate::battle_view::{Aim, Party, View as Battle};
+use crate::battle_view::{health_colour, Aim, Party, View as Battle};
 use crate::image::{Image, Placed};
-use crate::screen::{self, Align, Painter, TextStyle, View};
+use crate::screen::{self, Painter, View};
 
-pub const LAYOUT: &str = "SpaceCombatScreen2";
+const UP: &str = "SpaceCombatScreen2";
+const DOWN: &str = "SpaceCombatScreen";
+const TILE: &str = "SpaceCombat_TaskForce_Template";
+const FORCE_BOX: &str = "SpaceCombat_TaskForceInfo_Panel";
+const PLANET_BOX: &str = "SpaceCombat_PlanetInfo_Panel";
+/// The countdown and the words at the end.
+const TIMER: &str = "timer";
+const RESULTS: &str = "results";
+/// The countdown is red and flashes for its last seconds.
+const HURRY: u32 = 10;
+/// Its colours (`0x4d9d80`).
+const TICKING: [u8; 3] = [123; 3];
+const HURRIED: [u8; 3] = [255, 0, 0];
+
+/// The game's layouts, by name in small letters.
+pub type Layouts = HashMap<String, Layout>;
+
+fn find<'a>(all: &'a Layouts, name: &str) -> Option<&'a Layout> {
+    all.get(&name.to_ascii_lowercase())
+}
+
 /// Where the panel starts, in layout pixels from the top.
-pub const TOP: f32 = 464.0;
-/// A row of the task force list.
-const ROW: f32 = 16.0;
+const TOP: f32 = 464.0;
 /// The buttons, and the keys they stand for (the labels' letters in
 /// brackets; G and the general retreat are the port's).
 pub const BUTTONS: [(&str, char); 6] = [
@@ -30,56 +51,64 @@ pub const BUTTONS: [(&str, char); 6] = [
 ];
 const LIST: &str = "TFrcList";
 const INFO: &str = "InfoTxtR";
+/// A picture's size in the list.
+const TILE_SIZE: [f32; 2] = [43.0, 50.0];
 
 /// What a click on the panel is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hit {
     /// The button for this key.
     Button(char),
-    /// A row of the task force list.
-    Row(usize),
+    /// The picture of the task force picked.
+    Tile,
+    /// The heading bar.
+    Bar,
+    /// Elsewhere on the panel.
+    Nothing,
 }
 
-/// What is at `q` (layout pixels) when the list has `rows` rows.
-pub fn hit(layout: &Layout, q: [f32; 2], rows: usize) -> Option<Hit> {
+/// What is at `q` (layout pixels) on the panel, up or down, if it is on it.
+pub fn hit(all: &Layouts, up: bool, q: [f32; 2]) -> Option<Hit> {
+    let layout = find(all, if up { UP } else { DOWN })?;
+    let bar = [181.0, if up { TOP } else { 600.0 } - 22.0];
+    let on = |at: [f32; 2], size: [f32; 2]| (0..2).all(|i| q[i] >= at[i] && q[i] < at[i] + size[i]);
+    if on(bar, [438.0, 24.0]) {
+        return Some(Hit::Bar);
+    }
+    if !up || q[1] < TOP {
+        return None;
+    }
     let areas = screen::areas(layout, [0.0, 0.0], &View::default());
     for a in areas.iter().filter(|a| a.contains(q)) {
         if let Some(&(_, key)) = BUTTONS.iter().find(|b| b.0 == a.name) {
             return Some(Hit::Button(key));
         }
+        if a.name == LIST && on(a.at, TILE_SIZE) {
+            return Some(Hit::Tile);
+        }
     }
-    let list = areas.iter().find(|a| a.name == LIST)?;
-    let i = ((q[1] - list.at[1]) / ROW).floor();
-    let inside = list.contains(q) && i >= 0.0 && (i as usize) < rows;
-    inside.then_some(Hit::Row(i as usize))
+    Some(Hit::Nothing)
 }
 
-/// Each button's frame: lit for the order that waits for its place or
-/// enemy, greyed with no task force picked.
-fn frames(battle: &Battle, picked: bool) -> Vec<(&'static str, u8)> {
+/// Each button's frame: down for the order that waits for its place or
+/// enemy. The original does not grey them with nothing picked.
+fn frames(battle: &Battle) -> Vec<(&'static str, u8)> {
     let waiting = |key| match key {
         'm' => battle.aim == Some(Aim::Move),
         'a' => battle.aim == Some(Aim::Attack),
         'p' => battle.aim == Some(Aim::Patrol),
         _ => false,
     };
+    let frame = |key| if waiting(key) { 2 } else { 0 };
     BUTTONS
         .iter()
-        .map(|&(name, key)| {
-            let frame = match key {
-                'g' => 0,
-                _ if !picked => 3,
-                _ if waiting(key) => 2,
-                _ => 0,
-            };
-            (name, frame)
-        })
+        .map(|&(name, key)| (name, frame(key)))
         .collect()
 }
 
-/// A task force's name, or what a ship on its own is.
-pub fn name(state: &GameState, party: Option<Party>) -> String {
-    match party {
+/// A task force's name, a ship's design or a planet's name.
+fn name(state: &GameState, battle: &Battle, piece: usize) -> String {
+    match battle.party(piece) {
         Some(Party::TaskForce(t)) => state
             .fleets
             .task_forces
@@ -91,103 +120,189 @@ pub fn name(state: &GameState, party: Option<Party>) -> String {
             .get(s.0 as usize)
             .and_then(|s| state.design(s.owner, s.design))
             .map_or_else(|| "Ship".to_owned(), |d| d.name.clone()),
-        Some(Party::Planet(_)) => "Planet".to_owned(),
+        Some(Party::Planet(i)) => {
+            crate::main_screen::planet_name(state, battle.star().0 as usize, usize::from(i))
+        }
         None => String::new(),
     }
 }
 
-/// The lines about the task force picked, and what the order that waits
-/// wants.
-pub fn info(battle: &Battle, state: &GameState, picked: Option<usize>) -> Vec<String> {
-    let Some(p) = picked else {
-        return vec![
-            "Pick a task force: click it,".to_owned(),
-            "or its name, or press Tab.".to_owned(),
-        ];
-    };
-    let (ships, health) = battle.strength(p);
-    let mut out = vec![
-        format!("Name: {}", name(state, battle.party(p))),
-        format!("Ships: {ships}"),
-        format!("Health: {}%", (health * 100.0).round()),
-    ];
-    out.push(
-        match battle.aim {
-            Some(Aim::Move) => "Click where it goes.",
-            Some(Aim::Attack) => "Click the enemy to attack.",
-            Some(Aim::Patrol) => "Click the far end of its patrol.",
-            None => "Give it an order below or with a key.",
-        }
-        .to_owned(),
-    );
-    out
-}
-
-/// A line of words with its top-left at `at`, in layout pixels.
-fn words(painter: &mut dyn Painter, text: &str, at: [f32; 2], colour: [u8; 3]) -> Option<Placed> {
-    let style = TextStyle {
-        words: String::new(),
-        key: None,
-        size: 8.0,
-        font: 1,
-        align: Align::Left,
-        valign: Align::Left,
-        wrap: false,
-        breaks: false,
-        one_line: false,
-        inset: 0.0,
-        drop: 0.0,
-        colour: Some(colour),
-    };
-    let image = painter.text(text, &style)?;
-    let size = [image.width, image.height].map(|v| v as f32 / painter.scale());
-    Some(Placed { image, at, size })
-}
-
-/// The panel for `me`'s side of the battle, in layout pixels.
-pub fn pictures(
-    layout: &Layout,
+/// The box about a task force or planet (`0x4d6650`): its layout and the
+/// words after each line's title.
+fn details(
     battle: &Battle,
     state: &GameState,
-    me: EmpireId,
+    strings: Option<&Strings>,
+    piece: usize,
+) -> (&'static str, View) {
+    let mut view = View::default();
+    let f = battle.facts(state, piece);
+    let mut set = |rect: &str, words: String| {
+        view.texts.insert(format!("{rect}#2"), words);
+    };
+    set("TFrcNmeR", name(state, battle, piece));
+    set("TFMisslR", f.volleys.to_string());
+    let (key, or) = match f.fighters {
+        0 => ("SPBFGT01", "None"),
+        1 => ("SPBFGT00", "In Bay"),
+        _ => ("SPBFGT03", "Fueling"),
+    };
+    let word = strings.and_then(|s| s.get(key)).unwrap_or(or);
+    set("TFFghtrR", word.to_owned());
+    if let Some(Party::Planet(i)) = battle.party(piece) {
+        let bases = state
+            .galaxy
+            .systems
+            .get(battle.star().0 as usize)
+            .and_then(|s| s.as_ref()?.planets.get(usize::from(i)))
+            .map_or([0; 3], crate::system_screen::base_counts);
+        for (rect, n) in ["MslBaseR", "BemBaseR", "FgtBaseR"].into_iter().zip(bases) {
+            set(rect, n.to_string());
+        }
+        return (PLANET_BOX, view);
+    }
+    let mission = match battle.party(piece) {
+        Some(Party::TaskForce(t)) => state
+            .fleets
+            .task_forces
+            .get(t.0 as usize)
+            .and_then(|t| {
+                let rules = &state.fleet_rules.as_ref()?.task_forces;
+                rules.missions.get(usize::from(t.mission))
+            })
+            .map(|m| m.name.clone()),
+        _ => None,
+    };
+    set("TFrcMsnR", mission.unwrap_or_default());
+    set("TFMxDmgR", f.damage.to_string());
+    set("TFMxRngR", f.range.to_string());
+    set("TFrcSpdR", f.speed.to_string());
+    (FORCE_BOX, view)
+}
+
+/// The picture of a task force or planet (`0x4d6590`).
+fn tile(battle: &Battle, state: &GameState, piece: usize) -> View {
+    use crate::system_screen::{MISSION_ICONS, SYSTEM_SHIP_ICON};
+    let mut view = View::default();
+    let icon = match battle.party(piece) {
+        Some(Party::TaskForce(t)) => {
+            let force = state.fleets.task_forces.get(t.0 as usize);
+            let icon = force.and_then(|t| MISSION_ICONS.get(usize::from(t.mission)));
+            icon.copied().unwrap_or(SYSTEM_SHIP_ICON).to_owned()
+        }
+        Some(Party::Planet(_)) => battle
+            .planet_picture(piece)
+            .map(|p| format!("{p}_s"))
+            .unwrap_or_default(),
+        _ => SYSTEM_SHIP_ICON.to_owned(),
+    };
+    view.pictures.insert("TFrcIcnR".into(), icon);
+    view
+}
+
+fn fill(at: [f32; 2], size: [f32; 2], colour: [u8; 4]) -> Placed {
+    let mut image = Image::new(1, 1);
+    image.rgba.copy_from_slice(&colour);
+    Placed { image, at, size }
+}
+
+/// The panel, in layout pixels.
+pub fn pictures(
+    all: &Layouts,
+    up: bool,
+    battle: &Battle,
+    state: &GameState,
+    strings: Option<&Strings>,
     painter: &mut dyn Painter,
 ) -> Vec<Placed> {
-    let mine = battle.pieces_of(&[me]);
-    let picked = battle.selected.filter(|p| mine.contains(p));
+    let Some(layout) = find(all, if up { UP } else { DOWN }) else {
+        return Vec::new();
+    };
+    let picked = battle.selected;
     let mut view = View::default();
-    for (name, frame) in frames(battle, picked.is_some()) {
+    for (name, frame) in frames(battle) {
         view.buttons.insert(name.to_owned(), frame);
     }
     let mut out = screen::lay_out(layout, [0.0, 0.0], &view, painter);
+    let Some(piece) = picked.filter(|&p| up && battle.stands(p)) else {
+        return out;
+    };
     let areas = screen::areas(layout, [0.0, 0.0], &view);
-    if let Some(list) = areas.iter().find(|a| a.name == LIST) {
-        let rows = (list.size[1] / ROW).floor().max(1.0) as usize;
-        for (k, &p) in mine.iter().enumerate().take(rows) {
-            let top = [list.at[0], list.at[1] + ROW * k as f32];
-            if Some(p) == picked {
-                let mut lit = Image::new(1, 1);
-                lit.rgba.copy_from_slice(&[40, 90, 40, 255]);
-                out.push(Placed {
-                    image: lit,
-                    at: top,
-                    size: [list.size[0], ROW],
-                });
-            }
-            let (ships, _) = battle.strength(p);
-            let line = format!("{} ({ships})", name(state, battle.party(p)));
-            out.extend(words(
-                painter,
-                &line,
-                [top[0] + 4.0, top[1] + 2.0],
-                [235, 235, 220],
-            ));
+    let area = |name: &str| areas.iter().find(|a| a.name == name).map(|a| a.at);
+    if let (Some(at), Some(layout)) = (area(LIST), find(all, TILE)) {
+        // The template stands at (10, 10) in its file.
+        let origin = at.map(|v| v - 10.0);
+        out.extend(screen::lay_out(
+            layout,
+            origin,
+            &tile(battle, state, piece),
+            painter,
+        ));
+        let health = battle.strength(piece).1;
+        let [r, g, b] = health_colour(health).map(|v| v as u8);
+        let bar = [at[0] + 6.0, at[1] + 39.0];
+        out.push(fill(bar, [30.0 * health, 3.0], [r, g, b, 255]));
+        if battle.detail == Some(piece) {
+            out.push(fill(at, TILE_SIZE, [255, 255, 255, 60]));
         }
     }
-    if let Some(box_) = areas.iter().find(|a| a.name == INFO) {
-        for (k, line) in info(battle, state, picked).iter().enumerate() {
-            let at = [box_.at[0] + 6.0, box_.at[1] + 6.0 + ROW * k as f32];
-            out.extend(words(painter, line, at, [235, 235, 220]));
+    if let (Some(at), true) = (area(INFO), battle.detail == Some(piece)) {
+        let (name, view) = details(battle, state, strings, piece);
+        if let Some(layout) = find(all, name) {
+            out.extend(screen::lay_out(layout, at, &view, painter));
         }
     }
     out
+}
+
+/// The battle's countdown in the corner and, when it is over, how it
+/// ended (`0x4d8af0`), in layout pixels.
+pub fn clock(
+    all: &Layouts,
+    battle: &Battle,
+    strings: Option<&Strings>,
+    painter: &mut dyn Painter,
+) -> Vec<Placed> {
+    let mut out = Vec::new();
+    if let (Some(layout), Some(left)) = (find(all, TIMER), battle.time_left()) {
+        let mut view = View::default();
+        let words = format!("{}:{:02}", left / 60, left % 60);
+        view.texts.insert("timerR".into(), words);
+        let colour = if left <= HURRY { HURRIED } else { TICKING };
+        view.colours.insert("timerR".into(), colour);
+        if left > HURRY || left == 0 || battle.time.fract() < 0.5 {
+            out.extend(screen::lay_out(layout, [0.0; 2], &view, painter));
+        }
+    }
+    if let (Some(layout), Some((key, or, size))) = (find(all, RESULTS), battle.result()) {
+        let mut view = View::default();
+        let words = strings.and_then(|s| s.get(key)).unwrap_or(or);
+        view.texts.insert(String::new(), words.to_owned());
+        view.points.insert(String::new(), size);
+        out.extend(screen::lay_out(layout, [0.0; 2], &view, painter));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bar_is_found_up_and_down() {
+        let layout = || Layout {
+            name: String::new(),
+            nodes: Vec::new(),
+            flags: 0,
+        };
+        let all: Layouts = [UP, DOWN]
+            .map(|n| (n.to_ascii_lowercase(), layout()))
+            .into_iter()
+            .collect();
+        assert_eq!(hit(&all, true, [400.0, 450.0]), Some(Hit::Bar));
+        assert_eq!(hit(&all, false, [400.0, 590.0]), Some(Hit::Bar));
+        assert_eq!(hit(&all, false, [400.0, 450.0]), None);
+        assert_eq!(hit(&all, true, [50.0, 500.0]), Some(Hit::Nothing));
+        assert_eq!(hit(&all, true, [50.0, 300.0]), None);
+    }
 }
