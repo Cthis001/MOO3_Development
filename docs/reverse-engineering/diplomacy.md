@@ -41,7 +41,7 @@ A side block:
 | `+0xc` to `+0x12` | Four counters, probably turns since the last proposal of each kind (peace, treaty, trade, exchange) |
 | `+0x14` to `+0x1e` | Core reactions `CRTreaty`, `CRPeaceT`, `CRTradeM`, `CRExchng`, `CRDipGon`, `CRLarges` |
 | `+0x20` | Diplomacy has broken down (below) |
-| `+0x30` | Border policy: 0 quiet front, 1 defensive front, 2 total war (starts at 1; 4 when there is no record; see `ai.md`, "Border policy") |
+| `+0x30` | Border policy: 0 quiet front, 1 defensive front, 2 total war, 3 holy war (starts at 1; read as 4 when there is no record; see `ai.md`, "Border policy") |
 | `+0x2c` | "This means war" count (`MeansWar` modifiers from messages, never below 0) |
 | `+0x2e` | The count at which the empire is ready to declare war |
 | `+0x3a` on | War losses: troops, hulls, population, planet value, planets (`WarLossValues`) |
@@ -209,8 +209,8 @@ during the systems' and empires' own turns.
    5. War losses: troops x 2, hulls x 1, population x 4, planet value x
       0.01 and planets x 4 (`WarLossValues`), summed; when above 0 its
       square root, times `VictimMult` 1.5, raises the side's casus belli
-      (lowers it when not at war, or when the side's `+0x30` is 3,
-      perhaps a holy war), and times `EnemyOfEnemyMult` becomes `DiploPts`
+      (lowers it when not at war, or when the side's border policy,
+      `+0x30`, is 3, a holy war), and times `EnemyOfEnemyMult` becomes `DiploPts`
       between the other empire and every empire at war with this one
       (`0x5bdd60`) that it is in contact with. Before the war, the same losses times the
       `MeansWar` column add to the "means war" count. See pass 47.
@@ -487,7 +487,7 @@ as step 5 of the side turn above, in this order: the war score
 (`+0x38`, last turn's kept at `+0x40`) is the sum; its square root, times
 `VictimMult`, goes to the casus belli through `0x5b4b50` (so damped and
 multiplied by `PositvCB` like any other), negated (`0x6f4380`) when the
-stance is not war; the root times `EnemyOfEnemyMult` is `DiploPts`
+stance is not war or the side's border policy is 3 (`0x5b46e5`; below); the root times `EnemyOfEnemyMult` is `DiploPts`
 (source `EnemEnem`) through `0x5b1fa0` between the empire responsible
 and each empire in `0x5bdd60`'s list for this one other than it, in
 contact with it. The "means war" part truncates each product but
@@ -502,10 +502,49 @@ a planet records one planet and its value to the old owner (pass 108,
 `planet_value::planet_value` worked out before the battle, as the
 original reads the figure from its last economy turn). The side turn
 weighs them as above, with `0x5bdd60` read as the empires at war with
-the victim. Not ported: the bases, the forces lost at a conquest, the
-unidentified callers (population) and the side's `+0x30` exception.
+the victim. Not ported: the bases, the forces lost at a conquest and the
+unidentified callers (population).
 Last turn's score is kept (`Side::last_war_score`, plan 9.9); nothing
 found reads it.
+
+### A holy war (re-audit U-10, item 1)
+
+The side's `+0x30` that turns the losses round is its border policy, and
+3 is the value `MilitaryAI.txt` `AdvantageNeeded` calls `Holy War` (the
+comment over `DefaultBorderPolicy` lists only 0 to 2). In a war, losses
+normally raise the victim's casus belli, towards wanting peace; in a holy
+war they lower it, towards "demand extermination".
+
+What sets it, from every reference to the field and its accessors:
+
+* the side's constructor (`0x5b5500`) writes 1;
+* `0x5be0b0` writes 0 to 3 and refuses anything else. Its only caller is
+  order 32 (`0x674c30`), and the only builder of order 32 found is
+  `0x637ce0`, called only by the military AI's border policy step
+  (`0x6378f0`).
+
+So 3 comes from that step alone: at war the default is 2, and a computer
+empire at 2 draws "raise" with weight 7 + 2 - band, which is above 0 while
+its casus belli band is 8 or lower. A person's empire only ever takes the
+stance's default, so its losses are never turned round. A change of
+stance starts the policy again from the default, and "lower" (weight
+3 + band - 8) takes it back to 2 when the band is 6 or higher. Losses in
+a holy war lower the band, so they keep it going.
+
+The writers meant it: the comment over `WarLossValues` in
+`BaseRelations.txt` (line 124) says the casus belli goes up at war, and
+down when not at war or in a holy war. This is a policy towards one other
+empire, not the empire-wide war stance of the same name (Peace and
+Prosperity to Holy War, `EconUnrest`), and has nothing to do with religion.
+
+The original's own saves agree (the long game's autosaves, turns 30 to
+100): 315 of the 450 sides at war have policy 3. Between two turns at
+the same policy with a war score above 100, the casus belli moved by +7.6
+on average at total war (5 cases) and by -2.2 in a holy war (17 cases);
+with no losses, by -1.8 and -0.6.
+
+The port's military AI reached 3 already (`military_ai::border_policy`);
+`war_losses` now reads it (`diplomacy::HOLY_WAR_FRONT`).
 
 ## Pass 48: trade agreements
 
