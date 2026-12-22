@@ -1046,6 +1046,52 @@ tags have no words, and `ESUARMW3` and `RSEDWO01` to `RSEDWO03` (an
 attacker thrown off the planet) have no voice. The defender's plan rows
 are one off from row 1 on, as there is no `D_VE`.
 
+### When the campaign-complete lines play (rechecked 2026-12-22)
+
+`0x599f00` picks the `TextByResults` row by the battle's result, not by
+the row headings, which are the wrong way round:
+
+* The attacker took the planet (attacker result `+0xa0` = 99: no
+  defending units left after the rally, or the defender's plan is
+  Surrender): row 4, headed "Campaign Complete (Defender wins)", whose
+  tags (`RSEAW*`, aggressor wins) say the planet fell.
+* The attack was thrown off (defender result `+0x190` = 99: no attacking
+  units left, or the attacker's plan is Surrender): row 3, headed
+  "Campaign Complete (Aggressor wins)", tags `RSEDW*` (defender wins).
+
+The column is `[0, 3)` when the listener (the local player,
+`0x599c40`) is the attacker and `[3, 6)` when it is the defender, so
+"Listener 1 to 3" are the attacker's three lines and "Opponent 1 to 3"
+the defender's, whoever listens. What each side hears:
+
+| Result | Attacker hears (columns 0 to 2) | Defender hears (columns 3 to 5) |
+|---|---|---|
+| Planet taken (row 4) | `RSEAWO01` to `03`: "This world is ours now!" | `RSEAWL01` to `03`: "The planet is lost to us for now" |
+| Attack thrown off (row 3) | `RSEDWO01` to `03`: "We cannot take this planet" (no voice: the files are `RSEDWW01` to `03`) | `RSEDWL01` to `03`: "The enemy is in complete retreat" |
+
+Row 2 (Surrender) is never picked. The report is built only when a
+person watches the ground battle, for that person.
+
+### Tags the tables misname
+
+Checked against `EnglishSound.mob` and `wsRadioShow.txt`. The original
+plays the tag as written, so each of these is silent or repeated there:
+
+| Table, row, column | Tag in the table | What exists |
+|---|---|---|
+| `TextByResults`, row 3, columns 0 to 2 | `RSEDWO01` to `03` (words, no voice) | voices `RSEDWW01` to `03` (no words) |
+| `TextByUnitType`, Armor, column 2 | `ESUARMW3` (words, no voice) | voice `RSUARMW3` (no words) |
+| `TextByUnitType`, Infantry, column 2 | `RSUINFW2` again | `RSUINFW3` (words and voice) |
+| `TextByUnitType`, Battleoids, columns 0 and 1 | `RSUBARW2` twice | `RSUBARW1` (words, no voice); `RSUBARW2`, `3` have voices but no words |
+| `TextByListenerBattlePlan`, Spread Defense | Fortify's `RSTFRW01`, `02`, `RSTFRL01` twice | `RSTSDW01`, `02`, `RSTSDL01`, `02` (words and voices) |
+| `TextByListenerBattlePlan`, Fortify, Lose2 | `RSTFRL01` again | `RSTFRL02` (words, no voice) |
+| `TextByListenerBattlePlan`, Harass, Lose2 | `RSTHAL01` again | `RSTHAL02` (words, no voice) |
+| `TextByListenerBattlePlan`, Trap, Win2 | `RSTTRW01` again | `RSTTRW02` (words, no voice) |
+
+The port plays the tables as the original does (`moo3_sim::radio`);
+mapping these to the files that exist would be a fix of the original's
+data (re-audit-unresolvable.md, U-04).
+
 The port records each ground battle in the turn's report
 (`ground::GroundRecord`, with a copy of the battle's stream once it is
 over) and picks the lines with `radio::report`. After the turn, each
