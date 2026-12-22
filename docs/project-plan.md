@@ -275,6 +275,23 @@ write-up is not enough, and cites exe addresses in the port so `tools/re/coverag
 | 9.43 | Direct | GAME OPTIONS settings saved but doing nothing: UI animation speed, space combat detail, damage text, control shelf up, graphic detail beyond nebulae (help text delay, cursor and diplomacy animations are in 9.21, 9.28, 9.19) | 5 (S) | Not started |
 | 9.44 | Screen | Original-bug fix ([original-bugs.md](original-bugs.md) row 96), not parity: draw the unfinished civilisation overlay on settled planets in the planet view. `PopMap01` to `05` laid over the terrain map by how settled the planet is (the step per level to be chosen and written down), shown only where `defaultPlanetDay`'s alpha is opaque, with `defaultPlanetNight`'s lights on the dark side; an option to turn it off. Mock-ups of the blends in `MOO3_RE\re_audit_2026-12-21\popmap`. After 9.24 (planet screen panels) | 7 files (M) | Not started |
 
+### 10. 2.0 plans
+
+Additions beyond parity, for after the port matches the original: screens the original laid out but never
+opens (U-08 in [`re-audit-unresolvable.md`](parity/re-audit-unresolvable.md)), chosen by cthis on
+2026-12-22. They are not the original's behaviour, so they wait for parity and must not change a game
+that does not open them. Each is built from the original's unused layout in `DataTags.mob`, wired to rules
+the port already has where they exist; anything new is designed and written down in the row's PR. The IFP
+system is ignored: IFP costs, IFP spending and IFP-paid actions in these layouts are left out. Mock-ups of
+the layouts, drawn by the port's layout renderer, are outside the repo in
+`C:\Users\c_thi\MOO3_RE\re_audit_2026-12-21\u08` (`shots\`, `layout_*.txt`).
+
+| ID | Track | Goal and scope | Findings (size) | Status |
+|---|---|---|---|---|
+| 10.1 | Screen | Social Relations screen (`DataTags/SocialRelations/SocialRelations.dat`, layout `SocialRelationsScreen`; mock-up `shots\SocialRelationsScreen.png`, `Tab10002.png`, `UnrestBox.png`). UNREST tab: planets by stability with details, push and pull factors (`Tab00002`), sort by and filter (planets in revolt, in unrest), unrest by location and by factor (`UnrestByLocation`, `UnrestByFactors`). RACE / FORCED LABOR tab (`Tab10002`): general forced labour policy (general, domestic aliens, persecuted ethoses, forced labour in the military), race relations (different species, same species different race), organic and robotic costs with a net-increase graph (`OrganicRoboticCosts*`). Unrest and forced labour read the port's existing rules (5.7, 9.8); policies with no rule behind them are designed in the PR | 21 layouts (L) | Not started |
+| 10.2 | Screen | War Office screen (`DataTags/WarOffice/WarOffice.dat`, layout `WarOffice_Screen`; mock-ups `shots\WarOffice_*.png`). POLICIES tab with ARMY and TASK FORCES (army formations, support unit levels, task force size, defence, security and compensation ratios), SHIP DESIGN (ratio of mission types, design philosophy, hull space, specials, hull sizes, speed to mass, defensive weapons), STRATEGY and REPAIRS (offensive and defensive objectives and strategy, repair settings) and BORDERS (per empire: rules of engagement, force level, naval balance); BASE DESIGN tab (`WarOffice_BaseDesign_Panel`). The settings steer the port's computer military and designer for the player's own empire (5.8, the AI designer), as standing orders | 9 layouts (L) | Not started |
+| 10.3 | Screen | Reserves screen (`DataTags/Reserves/Reserves.dat`, layout `ReservesScreen`; mock-ups `shots\ReservesScreen.png`, `Tab00001.png`, `Tab10001.png`). FLEET RESERVES and ARMY RESERVES tabs: ships and units in ready reserve, in reserve delay, under construction and outbound, the reserves list, scrap selected and scrap all, the selected item's details and the reserve admiral or general, reserve and army reserve maintenance costs, standard entry delay variables and modifiers, shipyard replacement and refit capacity (hull sizes per turn). Reads the port's existing reserve and upkeep rules; delays and refit capacity not in the rules are designed in the PR | 5 layouts (M) | Not started |
+
 ## 5. Next up
 
 In this order (cthis may reorder):
