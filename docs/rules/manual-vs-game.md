@@ -275,8 +275,11 @@ choice about. Decide once and record it in code.
    military *under*-spending reuses `UnrestPerExcess` and so lowers unrest
    instead of using `UnrestPerDeficit`; the `Societal Corruption` row is
    zeroed in code; the `TechAdvance` row ("formula in code") has no handler.
-   Proposed decision: follow the sheet for under-spending, keep the other two
-   as the exe does (off), and say so in the in-game help.
+   Decided by cthis (2026-12-22), replacing the earlier proposal: the port keeps
+   the original (none of the three applies, as nothing calls the spending kinds);
+   plan row 10.4 ("1.3 plans") later adds military spending unrest as the sheet
+   intends (`UnrestPerDeficit` under the floor) and tech advance unrest as a small
+   portion of it. Societal Corruption stays off.
 
 ## Once not confirmed, now answered
 
