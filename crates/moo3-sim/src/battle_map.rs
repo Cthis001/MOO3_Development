@@ -231,6 +231,9 @@ pub struct Piece {
     goal: Option<[Fixed; 2]>,
     /// A person tells it what to do; until then it stays where it is.
     pub led: bool,
+    /// Its side is a person's from the scheduler on ([`Map::hold`]), and
+    /// not only since an order.
+    pub held: bool,
     /// The other end of its patrol.
     patrol: Option<[Fixed; 2]>,
     /// On indirect fire or carrier orders ([`Cover`]).
@@ -285,6 +288,7 @@ impl Piece {
             after: None,
             goal: None,
             led: false,
+            held: false,
             patrol: None,
             cover: None,
             path: Vec::new(),
@@ -690,6 +694,19 @@ fn crosses(a: Point, b: Point, c: Point, r: i64) -> bool {
 }
 
 impl Map {
+    /// A person controls `side` from now on: its pieces stop where they
+    /// are and wait for orders (`0x5434e0` gives them no movement). One
+    /// that already has an order keeps it.
+    pub fn hold(&mut self, side: u8) {
+        for p in self.pieces.iter_mut().filter(|p| p.side == side) {
+            p.held = true;
+            if !p.led {
+                p.led = true;
+                p.stop();
+            }
+        }
+    }
+
     /// Face every piece that moves toward the star, as they start.
     pub fn new(pieces: Vec<Piece>) -> Self {
         let mut pieces = pieces;

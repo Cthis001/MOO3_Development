@@ -25,7 +25,10 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// the turn timer; older saves have none. Version 8 added the Master's
 /// notes the player has seen; older saves have seen none. Version 9 added
 /// the combats per turn; older saves have START NEW GAME's default.
-pub(crate) const VERSION: u16 = 9;
+/// Version 10 added the order that says how a person takes part in a battle
+/// (`Command::TakePart`), which older builds cannot read; older saves have
+/// none, and their battles play as they did.
+pub(crate) const VERSION: u16 = 10;
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]

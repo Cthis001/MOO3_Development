@@ -162,6 +162,15 @@ pub enum Command {
         against: EmpireId,
         mission: u8,
     },
+    /// The issuer watches (or with `control`, leads their side of) this
+    /// turn's space battle at `star` against `against`, from `at`
+    /// hundredths of a second into it. See [`crate::battle_orders::Part`].
+    TakePart {
+        star: StarId,
+        against: EmpireId,
+        control: bool,
+        at: u32,
+    },
     /// Put units from the issuer's pool aboard a task force as a new
     /// ground force (orders 49 and 50). `units` are pool indexes, and
     /// `level` is what the force is formed as: a division 0, a corps 1
@@ -723,6 +732,7 @@ impl Command {
             Self::ClearDuty { .. } => 94,
             Self::SetDesignObsolete { .. } => 95,
             Self::TributeBudget { .. } => 96,
+            Self::TakePart { .. } => 97,
         }
     }
 }
@@ -1233,6 +1243,17 @@ impl CommandBuffer {
                     w.extend(against.0.to_le_bytes());
                     w.push(*mission);
                 }
+                Command::TakePart {
+                    star,
+                    against,
+                    control,
+                    at,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.extend(against.0.to_le_bytes());
+                    w.push(u8::from(*control));
+                    w.extend(at.to_le_bytes());
+                }
                 Command::BattleOrder {
                     star,
                     at,
@@ -1583,6 +1604,12 @@ impl CommandBuffer {
                     star: StarId(r.u32()?),
                     against: EmpireId(r.u32()?),
                     mission: r.u8()?,
+                },
+                97 => Command::TakePart {
+                    star: StarId(r.u32()?),
+                    against: EmpireId(r.u32()?),
+                    control: r.u8()? != 0,
+                    at: r.u32()?,
                 },
                 78 => Command::GroundWeapons {
                     star: StarId(r.u32()?),
@@ -2069,6 +2096,12 @@ mod tests {
             star: StarId(9),
             against: EmpireId(3),
             mission: 4,
+        })
+        .push(Command::TakePart {
+            star: StarId(9),
+            against: EmpireId(3),
+            control: true,
+            at: 250,
         })
         .push(Command::BattleOrder {
             star: StarId(9),

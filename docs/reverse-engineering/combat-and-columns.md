@@ -849,10 +849,21 @@ start, kept between 0.025 and 0.3; turned by 120 degrees; 22.5 degrees
 above the ground, kept between 7.2 and 90. It looks at a point 200 up, the
 height ships fly at, shown at 400, 300 of the 800 by 600 screen. There is
 no perspective: `x = 400 + zoom * across` and
-`y = 300 - zoom * (sin(above) * along + cos(above) * (z - 200))`. It
-follows the middle of the selected task forces. A battle opens over the
-middle of the player's own task forces at 13.5 degrees (`0x4d84a0`, which
-overwrites the constructor's angle).
+`y = 300 - zoom * (sin(above) * along + cos(above) * (z - 200))`. A
+battle opens over the middle of the player's own task forces at 13.5
+degrees (`0x4d84a0`, which overwrites the constructor's angle), with
+nothing selected.
+
+After that the camera stays where it is until the player moves it. No code
+frames or zooms it by itself. It follows task forces only when told to:
+the list it follows (the handler's `+0x1b8`) is set by `0x5326d0` alone,
+from the follow key's switch (`0x4d7f00`, action 0xb: off at the start,
+then the selected task forces, and again when the selection changes) and
+from the key that goes through the task forces one by one (`0x4d8020`,
+action 0xc). Following, it closes twice the distance a second, its step
+growing by at most 150 units a second. The number key of a group already
+selected brings it over them once (`0x4d8250`), and action 0x22 puts it
+above the star, looking down.
 
 **Ground** (`0x5a9880`): dark green lines (5-5-5 colour `0x00a0`) every
 3400 units from -68000 to 68000 both ways, and stars in random directions.
@@ -969,7 +980,7 @@ These are the port's own, not traced:
 * one task force is picked at a time, so the list has one picture, and
   picking another empire's shows nothing;
 * the fighters read "Fueling" once any of them is out;
-* the camera does not follow the task force picked;
+* the camera has no follow keys (plan 9.29), so it never follows;
 * a battle can be paused (SPACE), which shows PAUSED at the top;
 * a damage number fades by the clock, as it does at 30 frames a second;
 * the light on the ships.
@@ -1044,15 +1055,39 @@ None of them works once the battle is over (combat `+0x1a4`).
 
 | Order | Code | What it does |
 | --- | --- | --- |
-| Move | `0x534a40` with flag 0, then the click `0x535820` | Clears the task force's own AIs (`0x544c90`) and gives it waypoint movement (`0x545a70`) to the place clicked, firing at anything in range on the way (`0x54a5d0`, `0x54a7d0`). |
+| Move | `0x534a40` with flag 0, then the click `0x535820` | Clears the task force's own AIs (`0x544c90`) and gives it waypoint movement (`0x545a70`) to the place clicked, firing on the way (`0x54a5d0`, `0x54a7d0`) at missiles and fighters only: the flag for any target (`+0x5c`) is 0 here, and 1 for Patrol and Halt. |
 | Patrol | `0x534a40` with flag 1, then `0x535820` | The same with two waypoints, the place clicked and where it is, round and round. |
 | Attack | `0x534900`, then `0x534b50` | Targets the enemy clicked. Most task forces attack it as one group (`0x546680`) and fire at anything besides; those of kinds 2 and 3 use indirect fire or their carriers (`0x54bb20`); a planet or base fires at it first. |
 | Halt | `0x5360f0` | Clears its AIs; one on the move makes for a point 600 ahead (`0x90c878`) and stops there. It still fires at anything in range. |
 | Retreat | `0x5364e0` | Each task force not already going clears its AIs and makes for a point 10000 ahead (`0x90c87c`, GroupRetreat `0x546080`). It is away like any other that retreats. |
 | General retreat | `0x4d7550` | Picks every task force of the player's still there and not going, then retreats them all. |
 
-A battle a person leads runs to the whole combat timer, where one nobody
-plays stops at half of it (the combat's `+0x2b`, see "The real-time battle").
+A battle a person controls or watches runs to the whole combat timer, where
+one nobody plays stops at half of it (the combat's `+0x2b`, set through
+`0x46b250` by the scheduler at `0x467cf9`; see "The real-time battle").
+
+### A side someone controls (QA 8.1)
+
+`0x46b050` looks at how each player of a side takes part (0 control, 1
+watch, 2 cede) and sets the side's `+0x39` when none of them controls.
+`0x46caa0` hands that to the side's AI, whose first goals (`0x5445d0`)
+are one of two lists:
+
+* **Nobody controls it** (`0x5438c0`): the computer leads, watched or not,
+  as in "Who attacks whom".
+* **Someone controls it** (`0x5434e0`): each task force only gets
+  detection and firing at anything in range. It has no movement, so it
+  keeps its place and heading until it gets an order, however far off the
+  enemy is; it does not turn or chase. Task forces on the indirect fire and
+  carrier missions (2 and 3) then launch only at what their guns reach
+  (`+0x5a` 0, `0x54aa60`); others with launchers launch at the nearest
+  enemy at any distance. System ships still orbit.
+
+The step that finds new targets and weighs a retreat every 5 seconds
+(`0x544340`) does nothing for a controlled side, so it never retreats
+unless told to. When an order is done the task force stays where it is
+(`0x545f60`); nothing gives it back to the computer. Orders of someone who
+only watches are refused.
 
 ### What the port does
 
@@ -1071,9 +1106,16 @@ turn" in [`multiplayer-protocol.md`](../design/multiplayer-protocol.md)).
 
 These are the port's own:
 
-* A battle is led once its owner gives an order in it; until then, and for
-  every task force without an order, the computer fights it as before,
-  including the side's retreat rule.
+* The scheduler's Control Combat and Watch are commands too
+  (`Command::TakePart`, tag 97): COMMIT plays the turn again with it. A
+  controlled side holds its place, fires at what is in range and never
+  retreats by itself, as above; a watched one is the computer's, with the
+  whole timer. A battle without the command (older saves) goes as before:
+  the computer leads until an order, and every task force without one.
+* In a network battle another person is in, control counts from the host's
+  clock, not from the start: they may have watched that far already.
+* A task force on the move, or attacking, fires at anything in range, not
+  only at missiles and fighters.
 * Orders are checked only in the battle: one for a battle or task force
   that is not there, or for someone else's task force, does nothing.
 * A retreat makes for a point 10000 away from the middle of the enemy,

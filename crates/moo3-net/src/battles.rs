@@ -28,6 +28,11 @@
 //! through only for a battle no other person is in; where two people
 //! meet, the computer's missions stand (the port's choice: the original
 //! asks both in its scheduler, which the port does not share).
+//!
+//! How a person takes part (`Command::TakePart`) goes the same way too. In a
+//! battle no other person is in it counts from the battle's start, as in
+//! the original; where another person may be watching already, from the
+//! host's clock (the port's choice, for the same reason).
 
 use crate::conn::Connection;
 use crate::message::Message;
@@ -41,8 +46,8 @@ use std::time::{Duration, Instant};
 /// What a person does next in a turn's battles.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BattleMove {
-    /// Orders for the battles (only `Command::BattleOrder` and
-    /// `Command::BattleMission`).
+    /// Orders for the battles (only `Command::BattleOrder`,
+    /// `Command::BattleMission` and `Command::TakePart`).
     Orders(Vec<Command>),
     /// They are done with the battles.
     Done,
@@ -129,7 +134,7 @@ fn battle_orders(b: &CommandBuffer) -> Result<u8, TurnError> {
     let only = b.commands.iter().all(|c| {
         matches!(
             c,
-            Command::BattleOrder { .. } | Command::BattleMission { .. }
+            Command::BattleOrder { .. } | Command::BattleMission { .. } | Command::TakePart { .. }
         )
     });
     match (b.issuer, only) {
@@ -147,6 +152,39 @@ fn stamp(b: &mut CommandBuffer, clock: u32) {
     }
 }
 
+/// Whether a person other than `empire` is in the battle at `star`
+/// (`people` are the game's people); none when there is no such battle.
+fn others_in(
+    star: moo3_core::StarId,
+    schedule: &[moo3_sim::battle_missions::Scheduled],
+    people: &BTreeSet<u8>,
+    empire: u8,
+) -> Option<bool> {
+    let row = schedule.iter().find(|r| r.star == star)?;
+    Some(row.sides.iter().flatten().any(|e| {
+        let id = u8::try_from(e.0).unwrap_or(u8::MAX);
+        id != empire && people.contains(&id)
+    }))
+}
+
+/// Move up to `clock` when `empire` takes part in a battle that another
+/// person is in: they may be watching it already.
+fn stamp_parts(
+    b: &mut CommandBuffer,
+    schedule: &[moo3_sim::battle_missions::Scheduled],
+    people: &BTreeSet<u8>,
+    empire: u8,
+    clock: u32,
+) {
+    for c in &mut b.commands {
+        if let Command::TakePart { star, at, .. } = c {
+            if others_in(*star, schedule, people, empire) != Some(false) {
+                *at = (*at).max(clock);
+            }
+        }
+    }
+}
+
 /// Drop from `b` every mission for a battle that a person other than
 /// `empire` is in (`people` are the game's people).
 fn missions_alone(
@@ -159,14 +197,7 @@ fn missions_alone(
         let Command::BattleMission { star, .. } = c else {
             return true;
         };
-        let Some(row) = schedule.iter().find(|r| r.star == *star) else {
-            return false;
-        };
-        let others = row.sides.iter().flatten().any(|e| {
-            let id = u8::try_from(e.0).unwrap_or(u8::MAX);
-            id != empire && people.contains(&id)
-        });
-        !others
+        others_in(*star, schedule, people, empire) == Some(false)
     });
 }
 
@@ -254,6 +285,8 @@ pub(crate) fn host_round(
                 continue;
             }
             stamp(&mut orders, clock(start));
+            let schedule = &round.report.schedule;
+            stamp_parts(&mut orders, schedule, &people, empire, clock(start));
             let tick = Message::BattleTick {
                 turn,
                 orders: orders.clone(),
@@ -410,6 +443,18 @@ mod tests {
         let mut b = buffer(2, 5, vec![mission(3), mission(7), mission(9), order(10)]);
         missions_alone(&mut b, &schedule, &people, 2);
         assert_eq!(b.commands, vec![mission(3), order(10)]);
+        // Who controls a battle alone does so from its start; with
+        // another person in it, from the clock.
+        let part = |star: u32, at: u32| Command::TakePart {
+            star: StarId(star),
+            against: EmpireId(4),
+            control: true,
+            at,
+        };
+        let mut b = buffer(2, 5, vec![part(3, 0), part(7, 0)]);
+        assert_eq!(battle_orders(&b).ok(), Some(2));
+        stamp_parts(&mut b, &schedule, &people, 2, 400);
+        assert_eq!(b.commands, vec![part(3, 0), part(7, 400)]);
     }
 
     #[test]
