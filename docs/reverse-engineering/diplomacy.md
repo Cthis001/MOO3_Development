@@ -531,6 +531,12 @@ stance starts the policy again from the default, and "lower" (weight
 3 + band - 8) takes it back to 2 when the band is 6 or higher. Losses in
 a holy war lower the band, so they keep it going.
 
+The writers meant it: the comment over `WarLossValues` in
+`BaseRelations.txt` (line 124) says the casus belli goes up at war, and
+down when not at war or in a holy war. This is a policy towards one other
+empire, not the empire-wide war stance of the same name (Peace and
+Prosperity to Holy War, `EconUnrest`), and has nothing to do with religion.
+
 The original's own saves agree (the long game's autosaves, turns 30 to
 100): 315 of the 450 sides at war have policy 3. Between two turns at
 the same policy with a war score above 100, the casus belli moved by +7.6
