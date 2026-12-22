@@ -85,6 +85,7 @@ pub mod start;
 pub mod state;
 pub mod system;
 pub mod terraform;
+pub mod trade_stars;
 pub mod travel;
 pub mod upkeep;
 pub mod victory;

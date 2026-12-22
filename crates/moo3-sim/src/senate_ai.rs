@@ -670,6 +670,7 @@ mod tests {
             taxes: 0,
             series: 0,
             member: true,
+            stars: Default::default(),
         }
     }
 

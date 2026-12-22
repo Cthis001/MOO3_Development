@@ -824,6 +824,7 @@ mod tests {
             taxes: 0,
             series: 0,
             member: false,
+            stars: Default::default(),
         };
         let parties = [party(0), party(1), party(2), party(3)];
         let [me, ally, x, y] = [0, 1, 2, 3].map(EmpireId);
