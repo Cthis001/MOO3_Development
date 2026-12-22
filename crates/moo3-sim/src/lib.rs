@@ -57,6 +57,7 @@ pub mod migration;
 pub mod military_ai;
 pub mod modifiers;
 pub mod names;
+pub mod offers;
 pub mod original;
 pub mod piracy;
 pub mod planet_buildings;

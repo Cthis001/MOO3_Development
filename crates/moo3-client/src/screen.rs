@@ -282,6 +282,9 @@ pub struct View {
     /// (`PFlagShk`): where they start and how long they are, as parts of
     /// their track.
     pub thumbs: std::collections::BTreeMap<String, [f32; 2]>,
+    /// Scroll bars, by the same names, with nothing to scroll: they show
+    /// no thumb and their arrows are greyed.
+    pub still: Vec<String>,
     /// Rects (by name) whose tiles stored at opacity 0 stay unseen: the
     /// game shows them at run time (the technology matrix's lit and
     /// ghosted boxes, `TechApp%d`, `GhostedR`).
@@ -311,6 +314,10 @@ pub struct View {
     /// layouts say 0 (black) but show (235, 235, 220) on cthis's
     /// screenshot of the original (plan 7.14, E1).
     pub light: bool,
+    /// How opaque the game makes a rect's pictures (`BINFODSP`, `+0x40`)
+    /// at run time, by its name or as `parent/name`: the highlight of a
+    /// list's row, 0 unless it is picked.
+    pub fades: std::collections::BTreeMap<String, f32>,
 }
 
 /// A `BINFODSP`'s placement byte, its last (`+0x44`, read by
@@ -688,9 +695,11 @@ fn place(
         .copied()
         .unwrap_or_else(|| rect.size().unwrap_or_default());
     // A scroll bar's thumb sits where the view says along its track.
-    if let Some(&[start, length]) =
-        hook_tag(layout, rect, "SCRLTHMB").and_then(|t| view.thumbs.get(&t))
-    {
+    let thumb = hook_tag(layout, rect, "SCRLTHMB");
+    if thumb.as_ref().is_some_and(|t| view.still.contains(t)) {
+        return;
+    }
+    if let Some(&[start, length]) = thumb.and_then(|t| view.thumbs.get(&t)) {
         let track = TRACK.with(std::cell::Cell::get);
         let along = usize::from(track[1] > track[0]);
         let across = 1 - along;
@@ -999,7 +1008,8 @@ fn place(
             };
             let h = strip.height / 4;
             let x = guide(&strip);
-            let image = strip.crop(x, 0, strip.width.saturating_sub(x), h);
+            let frame = if is_still(layout, hook, view) { 3 } else { 0 };
+            let image = strip.crop(x, frame * h, strip.width.saturating_sub(x), h);
             out.push(Placed { image, at, size });
         } else if class == "SPCBKI32" {
             // A spinner's step button: four frames (normal, lit, pressed,
@@ -1050,10 +1060,22 @@ fn place(
             else {
                 continue;
             };
-            let image = match tint_of(layout, rect, &name, picture_name(hook), view) {
+            let mut image = match tint_of(layout, rect, &name, picture_name(hook), view) {
                 Some(c) => tinted(image, c),
                 None => image,
             };
+            if ICONS.contains(&class) && !view.fades.is_empty() {
+                let bare = parent.split('@').next().unwrap_or(parent);
+                let fade = view
+                    .fades
+                    .get(&format!("{bare}/{name}"))
+                    .or_else(|| view.fades.get(&name));
+                match fade {
+                    Some(&a) if a <= 0.0 => continue,
+                    Some(&a) => image.fade(a),
+                    None => {}
+                }
+            }
             // A picture the game sets at run time fills its rect.
             if set.is_some() && size[0] > 0.0 && size[1] > 0.0 && !view.placed.contains(&name) {
                 let image = match view.cover.get(&name) {
@@ -1216,6 +1238,25 @@ fn place(
 thread_local! {
     /// The words' colour a tab sets for the rects inside it.
     static TAB_WORDS: std::cell::Cell<Option<[u8; 3]>> = const { std::cell::Cell::new(None) };
+}
+
+/// Whether a scroll bar's arrow (`TMADJBTN`) is of a bar with nothing to
+/// scroll: it names the thumb's hook, which names the bar.
+fn is_still(layout: &Layout, arrow: &Node, view: &View) -> bool {
+    let tag = |hook: &Node| {
+        hook.values.iter().find_map(|v| match v {
+            Value::Tag(t) => Some(t.text()),
+            _ => None,
+        })
+    };
+    let Some(name) = tag(arrow).filter(|_| !view.still.is_empty()) else {
+        return false;
+    };
+    let mut hooks = layout.nodes.iter();
+    hooks
+        .find(|n| n.class.text() == "SCRLTHMB" && n.name.text() == name)
+        .and_then(tag)
+        .is_some_and(|bar| view.still.contains(&bar))
 }
 
 /// The name a rect's hook of `class` carries (a scrolling box's list, a

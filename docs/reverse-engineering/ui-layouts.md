@@ -717,26 +717,54 @@ with the picked empire's name and flag in its header, a box per empire
 icon), and Initiate New Diplomatic Exchange (`InitXchR`, which opens
 `FO_Diplomacy_NewMsg_panel`) and View Incoming Messages (`ViewIncR`).
 
-The port lays the in-box in `FODstRct` in place of the matrix
-(`ForMaRct`) and draws one list in `DipEmpsR`. The list shows the
-empires in contact, with their stance and how many of their messages
-were read this turn; a click picks one. View Incoming Messages lists that
-empire's messages: a click accepts one and a right click refuses it
-(`ReplyMessage`, statuses 4 and 0). Initiate New Diplomatic Exchange
-lists the kinds the sim can send (`can_send`, named from
-`ForeignRelations`), and a click sends one (`SendMessage`, not
-justified). Both use `State` emphasis (3). DIPLOMACY again goes back to
-the empires. The new-message panel, emphasis and stalling are not wired.
+The port draws both in `FODstRct` in place of the matrix (`ForMaRct`), all in
+`crates/moo3-client/src/diplomacy_screen.rs` (plan 9.18), traced from the
+in-box (`0x4355a0`), a new exchange (`0x432480`) and the incoming messages
+(`0x434370`), and measured on cthis's screenshots of the original.
 
-Pressed again, Initiate New Diplomatic Exchange lists what can be given and
-demanded (`offer_table`), 13 things to a page, with a last row that turns
-the page. A click sends one thing as a gift or a demand. A right click puts
-it in the offer, or takes it out, up to three on each side; the offer so
-far is the first row, which a click sends (a gift, a demand or an exchange
-by what is in it) and a right click drops. Under each proposal in the
-in-box, Make a counter-offer opens the same list with only what the other
-empire could add. The offer (`Draft`) is kept by the client and dropped at
-the end of the turn.
+**In-box.** Both buttons are greyed until an empire is picked, and View
+Incoming Messages while it has sent nothing. The picked box is lit
+(`c4white_semi`). `PndGlowG` (`pic_dipbox_glow`) shows until all of the
+empire's messages have been looked at, not on the picked box. `StatIcnG` is
+`ico_dip_replied` once every message that wants an answer has one, else
+`ico_dip_initiated` when an exchange was sent this turn. A double click opens
+the messages while one is unanswered, else a new exchange. A pronouncement or
+gift is never marked answered, so it always counts as waiting.
+
+**The panel** (`NewDMsgR`):
+
+* `MsgTrRct` holds a tree of the kinds (`MsgTypeHeader`, `MsgTypeText`
+  templates) or, for a message, the list of answers (`MsgResponse`). What is
+  listed is `moo3_sim::offers`; the table is in
+  `docs/plans/9.18-diplomacy-exchange.md`.
+* Rows as measured: a header 17 high, its words 8 in from the list with the
+  arrow (`but_turndownarrow2`, black `but_turndownarrow` for goods) before
+  them; the rows under it 14 in, the kinds 18 apart and the goods 16; a pixel
+  under each branch. A goods name too long for its row wraps under it. Whether
+  the original then moves the next row down is not seen; the port does not.
+* A list with nothing to scroll shows no thumb and greyed arrows.
+* `MsgEmphR` is a drop-down of `PREMP` (new) or `RPEMP` (answers). Its rows
+  hang under it, over the bottom bar: a black edge and the fill of the sixth
+  frame of `pulldn_menu`.
+* The two flags beside it (`PlrFlag0`, `PlrFlag1`) are both the other
+  empire's. In the trade pane `PlyFlag1` is the player's and `PlyFlag3`
+  theirs.
+* `MsgStffR` is the ambassador (`pic_dip_<race>00`), or the trade pane
+  (`TrdeItmR`) over it for Gift, Demand, Exchange Items and a counter-offer.
+* The kinds' names are the strings `DP...` that `ForeignRelations`' second
+  column names (its own headings say `Exhange Items`); races' are the lists
+  `RACE1` on.
+
+**Rules of use.** One new exchange an empire a turn. What has been sent, new
+or answer, opens again locked. Picking another kind clears the items chosen;
+three a side. ADD SELECTED turns to REMOVE SELECTED on a chosen item, which
+goes back to the end of its category. Exchange Items (`ViewItmR`) shows what a
+message trades and drops the answer picked. After an answer the next
+unanswered message shows, else the in-box.
+
+Left out: the tooltips (`SRMOVRTX`), which the port has nowhere yet; the
+ambassador's words (plan 9.58), for which the message's name shows;
+`FO_DiplomaticInfo` (plan 9.57).
 
 ## Foreign office: Orion Senate
 
@@ -1876,8 +1904,8 @@ each empire the viewer is in contact with. The boxes stack across
   (`0x42f170` gives the race's place).
 * `RelBordG`, the frame, takes the relation's colour.
 * `MsgsCntT` counts the waiting messages (`FODMSGCF`, `%numMsgs%`).
-* `StatIcnG` is `ico_dip_initiated` or `ico_dip_replied`. The port does
-  not show it yet.
+* `StatIcnG` is `ico_dip_initiated` or `ico_dip_replied` (see "Foreign
+  office: diplomacy").
 
 `0x42f1d0` sorts a relation into the legend's six kinds:
 
