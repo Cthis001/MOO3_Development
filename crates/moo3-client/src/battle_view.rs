@@ -77,17 +77,45 @@ pub const NUMBER_POINTS: f32 = 10.0;
 /// and how long that takes.
 const RESULT_POINTS: f32 = 72.0;
 
-/// Seconds a beam shows, an explosion lasts and a ship that gets away
-/// takes to fade. Provisional.
+/// Seconds a shot with no row of its own shows, a lost ship's explosion
+/// lasts and a ship that gets away takes to fade. The port's own.
 const BEAM: f32 = 0.3;
 /// The most of a jump in time that is heard, in seconds.
 const SOUNDS_BACK: f32 = 0.5;
 const BLAST: f32 = 2.0;
 const FADE: f32 = 1.0;
 
-/// A hit's picture is drawn this much of its size (and its row's
-/// `H_Scale`); a shot's at its row's `A_Scale`. Provisional.
-const HIT: f32 = 0.3;
+/// A bolt is drawn as if the camera were no farther than this
+/// (`0x90c74c`), and a beam than this (`0x90c6d0`).
+const BOLT_ZOOM: f32 = 0.2;
+const BEAM_ZOOM: f32 = 0.5;
+/// How bright weapons' pictures are at most (`0x90c688`).
+const BRIGHT: f32 = 0.99;
+/// A beam narrows and dims to this at its target, or dims to this when it
+/// misses, and ends this far short of what a shield covers
+/// (`0x90c75c`, `0x90c70c`, `0x90c744`).
+const BEAM_END: f32 = 0.6;
+const BEAM_MISS: f32 = 0.4;
+const BEAM_SHORT: f32 = 30.0;
+/// How far a shot that misses goes on, and over how much more of its way a
+/// bolt then fades (`0x90c750`, `0x90c758`).
+const PAST: f32 = 1_500.0;
+const PAST_FADE: f32 = 500.0;
+/// The longest any shot flies, in seconds: across the battle at the
+/// slowest row's speed, with room.
+const FLIGHT: f32 = 40.0;
+
+/// The pictures of a hit: the base of their names, how many and how many
+/// a second. A shield's (`0x539150`: it draws one of seven for its sound
+/// and then always shows this one), the hull's (`0x539390`) and what armor
+/// blocked of a missile (`0x5392d0`); a shot's armor hit is its row's.
+const SHIELD_HIT: (&str, i64, f64) = ("ShieldHitC", 15, 20.0);
+const HULL_HIT: (&str, i64, f64) = ("ExploB", 15, 20.0);
+const MISSILE_ARMOR_HIT: (&str, i64, f64) = ("ExploC", 15, 20.0);
+/// The size of a hit's picture for each step of its target's class
+/// (`0x90c768`): fighters are class 1 and ships 5 to 11 (`0x915d48`,
+/// `0x46c410`), and an explosion is never drawn below its own size.
+const HIT_STEP: f32 = 0.625;
 
 /// The picture of an effect `age` seconds in: its base name when it has
 /// one picture, else `base_NN` counting from 01 at `fps` a second. A shot
@@ -166,6 +194,8 @@ pub struct View {
     pub aim: Option<Aim>,
     looks: Vec<Look>,
     colors: Vec<[f32; 3]>,
+    /// How large a hit on each actor is drawn.
+    hits: Vec<f32>,
     /// Where each ship stands in its task force: ahead and to its left.
     places: Vec<[f32; 2]>,
     /// When each actor is gone, and whether it got away.
@@ -226,6 +256,12 @@ fn formation(count: usize, ring: usize, all: usize) -> Vec<[f32; 2]> {
             [tip - row * step, aside]
         })
         .collect()
+}
+
+/// A shield's sound: the original draws one of 0 to 7 (7 is A again).
+fn shield_sound(t: f32, by: usize) -> String {
+    let pick = ((t * 100.0) as usize + by) % 8 % 7;
+    format!("ShieldHit{}", char::from(b'A' + pick as u8))
 }
 
 /// The empire an actor belongs to: a fighter's is its carrier's.
@@ -299,6 +335,27 @@ fn looks(
     kinds.enumerate().map(look).collect()
 }
 
+/// How large a hit on this is drawn, against its picture
+/// ([`HIT_STEP`]). A planet's class is not traced: the port draws its hits
+/// as the largest ship's.
+fn hit_size(state: &GameState, kind: ActorKind) -> f32 {
+    let class = match kind {
+        ActorKind::Ship { owner, design, .. } => {
+            let size = state.design(owner, design).map_or(1, |d| d.hull_size);
+            5 + ((size - 1).max(0) / 2).min(6)
+        }
+        ActorKind::Fighter { .. } => 1,
+        ActorKind::Planet { .. } => 11,
+    };
+    class as f32 * HIT_STEP
+}
+
+/// The angle that turns a picture's top to point along `way` on the
+/// screen.
+fn heads(way: [f32; 2]) -> f32 {
+    way[1].atan2(way[0]) + PI / 2.0
+}
+
 /// A health bar's colour.
 pub fn health_colour(health: f32) -> [f32; 3] {
     match health {
@@ -359,6 +416,8 @@ impl View {
                 [c[0], c[1], c[2]].map(|v| v * 255.0)
             })
             .collect();
+        let hits = film.actors.iter().map(|a| hit_size(state, a.kind));
+        let hits = hits.collect();
         let mut places = vec![[0.0; 2]; count];
         let mut forces: BTreeMap<usize, [Vec<usize>; 3]> = BTreeMap::new();
         for (i, a) in film.actors.iter().enumerate() {
@@ -402,6 +461,7 @@ impl View {
             aim: None,
             looks,
             colors,
+            hits,
             places,
             ends,
             strikes,
@@ -754,31 +814,42 @@ impl View {
             match what {
                 Happening::Shot {
                     from: by,
+                    to: at,
                     visual,
                     struck,
-                    ..
                 } => {
+                    if t + FLIGHT < from {
+                        continue;
+                    }
                     let effect = effects.iter().find(|e| e.id == i64::from(visual));
                     if let (true, Some(e)) = (due(t), effect) {
                         out.push(e.attack_sound.clone());
                     }
-                    let lands = t + if effect.is_some_and(|e| e.beam) {
-                        0.0
-                    } else {
-                        BEAM
-                    };
+                    let lands = t + effect.map_or(BEAM, |e| self.reaches(e, by, at, t));
                     if !due(lands) {
                         continue;
                     }
                     if struck & struck::ARMOR != 0 {
                         out.extend(effect.map(|e| e.hit_sound.clone()));
                     } else if struck & struck::SHIELD != 0 {
-                        // The original draws one of 0 to 7 (7 is A again).
-                        let pick = ((t * 100.0) as usize + by) % 8 % 7;
-                        out.push(format!("ShieldHit{}", char::from(b'A' + pick as u8)));
+                        out.push(shield_sound(t, by));
                     }
                     if struck & struck::HULL != 0 {
                         out.push("HullHit".into());
+                    }
+                }
+                // A missile sounds for each part it hit (`0x52c5d0`).
+                Happening::Burst {
+                    from: by, struck, ..
+                } if due(t) => {
+                    if struck & struck::HULL != 0 {
+                        out.push("HullHit".into());
+                    }
+                    if struck & struck::ARMOR != 0 {
+                        out.push("ArmorHit".into());
+                    }
+                    if struck & struck::SHIELD != 0 {
+                        out.push(shield_sound(t, by));
                     }
                 }
                 Happening::Lost { .. } if due(t) => out.push("StackExplode".into()),
@@ -901,15 +972,19 @@ impl View {
 
     /// Where an actor is, and the way it faces.
     fn place(&self, i: usize) -> ([f32; 2], f32) {
+        self.place_at(i, self.time)
+    }
+
+    fn place_at(&self, i: usize, time: f32) -> ([f32; 2], f32) {
         let Some(a) = self.film.actors.get(i) else {
             return ([0.0; 2], 0.0);
         };
         if let ActorKind::Fighter { from, at } = a.kind {
             if from < i {
-                return self.flight(i, from, at as f32 / 100.0);
+                return self.flight(i, from, at as f32 / 100.0, time);
             }
         }
-        let (at, heading, _) = self.spot(a.piece);
+        let (at, heading, _) = self.spot_at(a.piece, time);
         let [ahead, left] = self.places[i];
         let (s, c) = heading.sin_cos();
         let off = [-s * ahead - c * left, c * ahead - s * left];
@@ -918,36 +993,45 @@ impl View {
 
     /// A fighter flies from its carrier to its first target and then
     /// circles whatever it fires at.
-    fn flight(&self, i: usize, from: usize, launched: f32) -> ([f32; 2], f32) {
-        let (home, facing) = self.place(from);
+    fn flight(&self, i: usize, from: usize, launched: f32, time: f32) -> ([f32; 2], f32) {
+        let (home, facing) = self.place_at(from, time);
         let Some(strikes) = self.strikes.get(&i).filter(|s| !s.is_empty()) else {
             // It never got to fire: straight out.
-            let far = (self.time - launched) * FIGHTER_SPEED.to_f64() as f32;
+            let far = (time - launched) * FIGHTER_SPEED.to_f64() as f32;
             let (s, c) = facing.sin_cos();
             return ([home[0] - s * far, home[1] + c * far], facing);
         };
         let first = strikes[0].0;
-        let now = strikes.iter().rposition(|s| s.0 <= self.time);
+        let now = strikes.iter().rposition(|s| s.0 <= time);
         let target = strikes[now.unwrap_or(0)].1;
         // A target launched after it would lead back here.
         let there = if target < i {
-            self.place(target).0
+            self.place_at(target, time).0
         } else {
             let piece = self.film.actors.get(target).map_or(0, |a| a.piece);
-            self.spot(piece).0
+            self.spot_at(piece, time).0
         };
-        let angle = i as f32 * 2.4 + (self.time - first).max(0.0) * 1.5;
+        let angle = i as f32 * 2.4 + (time - first).max(0.0) * 1.5;
         let (s, c) = angle.sin_cos();
         let round = [there[0] + c * 350.0, there[1] + s * 350.0];
         if now.is_some() {
             return (round, angle);
         }
-        let k = (self.time - launched) / (first - launched).max(0.01);
+        let k = (time - launched) / (first - launched).max(0.01);
         let way = [round[0] - home[0], round[1] - home[1]];
         (
             between(home, round, k.clamp(0.0, 1.0)),
             (-way[0]).atan2(way[1]),
         )
+    }
+
+    /// How long a shot fired at `t` takes to reach what it was fired at: a
+    /// beam none, a bolt as its row's speed has it.
+    fn reaches(&self, e: &WeaponEffect, from: usize, to: usize, t: f32) -> f32 {
+        if e.beam || e.speed <= 0.0 {
+            return 0.0;
+        }
+        apart(self.place_at(from, t).0, self.place_at(to, t).0) / e.speed as f32
     }
 
     /// Draw the battle for a window of `size` pixels, `scale` of them a
@@ -1088,6 +1172,120 @@ impl View {
         }
     }
 
+    /// A beam `age` seconds after it was fired (`0x52aea0`). One that
+    /// misses runs on past its target.
+    #[allow(clippy::too_many_arguments)]
+    fn beam(
+        &mut self,
+        assets: &mut Assets,
+        canvas: &mut Canvas,
+        lens: &Lens,
+        scale: f32,
+        e: &WeaponEffect,
+        (from, to): (usize, usize),
+        struck: u8,
+        age: f32,
+    ) {
+        let left = BRIGHT - age / e.duration.max(0.01) as f32;
+        if left <= 0.0 {
+            return;
+        }
+        let (home, there) = (self.place(from).0, self.place(to).0);
+        let (a, mut b) = (lens.spot(home), lens.spot(there));
+        let long = apart(a, b).max(1.0);
+        let on = |by: f32| between(a, b, 1.0 + by * lens.zoom / long);
+        b = match struck {
+            0 => on(PAST),
+            s if s & struck::SHIELD != 0 => on(-BEAM_SHORT),
+            _ => b,
+        };
+        // Fewer turns of its picture the farther the camera is.
+        let zoom = self.zoom.max(BEAM_ZOOM);
+        let few = (1.0 - (BEAM_ZOOM - self.zoom).max(0.0)).powi(2);
+        let slid = ((age * e.scroll as f32).round() % 100.0) / 100.0;
+        let end = if struck == 0 { BEAM_MISS } else { BEAM_END };
+        let name = frame(&e.texture, e.frames, e.fps, age, true);
+        if let Some(p) = name.and_then(|n| self.picture(assets, &n)) {
+            let laid = few * apart(home, there) / p.height.max(1) as f32 * e.compression as f32;
+            let wide = [e.width as f32 * zoom * scale, BEAM_END];
+            canvas.beam([a, b], p, wide, (laid, slid), [left, left * end]);
+        }
+    }
+
+    /// A bolt fired at `t`, on its way from where the shooter was then to
+    /// where the target is (`0x52a190`), its picture's top ahead. One that
+    /// misses flies on past and fades.
+    #[allow(clippy::too_many_arguments)]
+    fn bolt(
+        &mut self,
+        assets: &mut Assets,
+        canvas: &mut Canvas,
+        lens: &Lens,
+        scale: f32,
+        e: &WeaponEffect,
+        (from, to): (usize, usize),
+        struck: u8,
+        t: f32,
+    ) {
+        let age = self.time - t;
+        let far = self.reaches(e, from, to, t) * e.speed as f32;
+        let gone = age * e.speed as f32;
+        let past = gone - far;
+        let light = match struck {
+            0 if past > PAST => BRIGHT - (past - PAST) / PAST_FADE,
+            0 => BRIGHT,
+            _ if past < 0.0 => BRIGHT,
+            _ => 0.0,
+        };
+        if light <= 0.0 {
+            return;
+        }
+        let (home, there) = (self.place_at(from, t).0, self.place(to).0);
+        let at = between(home, there, gone / apart(home, there).max(1.0));
+        let (a, b) = (lens.spot(home), lens.spot(there));
+        let large = e.scale as f32 * self.zoom.max(BOLT_ZOOM) * scale;
+        let name = frame(&e.texture, e.frames, e.fps, age, true);
+        if let Some(p) = name.and_then(|n| self.picture(assets, &n)) {
+            let angle = heads([b[0] - a[0], b[1] - a[1]]);
+            canvas.turned(p, lens.spot(at), large, angle, light);
+        }
+    }
+
+    /// A hit's pictures (`0x539150`, `0x539390`, `0x5392d0`), as light: a
+    /// shield's on the target, turned to the shooter; what armor blocked
+    /// and a hull hit as explosions where the target was when hit.
+    #[allow(clippy::too_many_arguments)]
+    fn hit(
+        &mut self,
+        assets: &mut Assets,
+        canvas: &mut Canvas,
+        lens: &Lens,
+        (from, to): (usize, usize),
+        struck: u8,
+        armor: (&str, i64, f64),
+        landed: f32,
+    ) {
+        let since = self.time - landed;
+        let size = self.hits.get(to).copied().unwrap_or(1.0);
+        let then = lens.spot(self.place_at(to, landed).0);
+        let show = |(base, frames, fps): (&str, i64, f64)| frame(base, frames, fps, since, false);
+        if struck & struck::SHIELD != 0 {
+            let (a, b) = (lens.spot(self.place(from).0), lens.spot(self.place(to).0));
+            if let Some(p) = show(SHIELD_HIT).and_then(|n| self.picture(assets, &n)) {
+                let angle = heads([a[0] - b[0], a[1] - b[1]]);
+                canvas.turned(p, b, size * lens.zoom, angle, BRIGHT);
+            }
+        }
+        for (bit, pictures) in [(struck::ARMOR, armor), (struck::HULL, HULL_HIT)] {
+            if struck & bit == 0 {
+                continue;
+            }
+            if let Some(p) = show(pictures).and_then(|n| self.picture(assets, &n)) {
+                canvas.picture(p, then, size.max(1.0) * lens.zoom, BRIGHT, true);
+            }
+        }
+    }
+
     /// Beams, missiles and explosions.
     fn fire(
         &mut self,
@@ -1098,7 +1296,6 @@ impl View {
         scale: f32,
     ) {
         let now = self.time;
-        let near = (self.zoom / START_ZOOM).max(0.7) * scale;
         let events = std::mem::take(&mut self.film.events);
         for &(t, what) in &events {
             let t = t as f32 / 100.0;
@@ -1116,34 +1313,23 @@ impl View {
                     let Some(e) = effects.iter().find(|e| e.id == i64::from(visual)) else {
                         continue;
                     };
-                    let (a, b) = (lens.spot(self.place(from).0), lens.spot(self.place(to).0));
-                    let flight = if e.beam { 0.0 } else { BEAM };
-                    if e.beam && age < e.duration as f32 {
-                        let name = frame(&e.texture, e.frames, e.fps, age, true);
-                        let left = 1.0 - age / e.duration as f32;
-                        let wide = e.width as f32 * lens.zoom;
-                        let tile = wide / (e.compression as f32).max(0.05);
-                        let slid = e.scroll as f32 * age * lens.zoom;
-                        if let Some(p) = name.and_then(|n| self.picture(assets, &n)) {
-                            canvas.beam(a, b, p, wide, (tile, slid), left);
-                        }
-                    } else if !e.beam && age < flight {
-                        let k = age / flight;
-                        let at = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
-                        let name = frame(&e.texture, e.frames, e.fps, age, true);
-                        // The pictures' heads face left: turned to fly on.
-                        let angle = (b[1] - a[1]).atan2(b[0] - a[0]) - PI;
-                        if let Some(p) = name.and_then(|n| self.picture(assets, &n)) {
-                            canvas.turned(p, at, e.scale as f32 * near, angle);
-                        }
+                    if age > FLIGHT {
+                        continue;
                     }
-                    let since = age - flight;
-                    if struck != 0 && since >= 0.0 {
-                        let name = frame(&e.hit_texture, e.hit_frames, e.hit_fps, since, false);
-                        if let Some(p) = name.and_then(|n| self.picture(assets, &n)) {
-                            canvas.picture(p, b, e.hit_scale as f32 * HIT * near, 1.0, true);
-                        }
+                    if e.beam {
+                        self.beam(assets, canvas, lens, scale, e, (from, to), struck, age);
+                    } else {
+                        self.bolt(assets, canvas, lens, scale, e, (from, to), struck, t);
                     }
+                    let landed = t + self.reaches(e, from, to, t);
+                    if struck != 0 && now >= landed {
+                        let armor = (e.hit_texture.as_str(), e.hit_frames, e.hit_fps);
+                        self.hit(assets, canvas, lens, (from, to), struck, armor, landed);
+                    }
+                }
+                Happening::Burst { from, to, struck } if age < BLAST => {
+                    let armor = MISSILE_ARMOR_HIT;
+                    self.hit(assets, canvas, lens, (from, to), struck, armor, t);
                 }
                 Happening::Shot { from, to, .. } if age < BEAM => {
                     let (a, b) = (lens.spot(self.place(from).0), lens.spot(self.place(to).0));
@@ -1163,10 +1349,6 @@ impl View {
                         let head = along(age);
                         canvas.line(along(age - 0.4), head, [150.0, 90.0, 30.0], 2.0 * scale);
                         canvas.glow(head, 3.0 * scale, [255.0, 230.0, 180.0], 1.0);
-                    } else if now < lands + BEAM {
-                        let left = 1.0 - (now - lands) / BEAM;
-                        let at = lens.spot(self.place(to).0);
-                        canvas.glow(at, 8.0 * scale, [255.0, 170.0, 80.0], left);
                     }
                 }
                 Happening::Lost { who } if age < BLAST => {
@@ -1422,9 +1604,11 @@ mod tests {
         let heard = |from, to| v.sounds(from, to, &effects, me);
         assert!(heard(0.0, 1.9).is_empty());
         assert_eq!(heard(1.9, 2.0), ["s_zap"]);
-        // A bolt lands a moment later: a shield took some, so one of the
-        // shield sounds, and the hull was hit.
-        let landed = heard(2.0, 2.4);
+        // It has 18,000 units to fly at 5,000 a second. Then a shield took
+        // some, so one of the shield sounds, and the hull was hit.
+        assert!((v.reaches(&effects[0], 1, 0, 2.0) - 3.6).abs() < 0.01);
+        assert!(heard(2.0, 2.4).is_empty());
+        let landed = heard(5.4, 5.7);
         assert_eq!(landed.len(), 2, "{landed:?}");
         assert!(landed[0].starts_with("ShieldHit"));
         assert_eq!(landed[1], "HullHit");
@@ -1437,6 +1621,33 @@ mod tests {
         assert!(heard(0.0, 7.0).is_empty());
         // A look with no effect makes no shot sound.
         assert_eq!(v.sounds(1.9, 2.0, &[], me), Vec::<String>::new());
+    }
+
+    /// Pictures' tops point the way they are turned, and a hit is as
+    /// large as its target's class.
+    #[test]
+    fn hits_are_turned_and_sized() {
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-5;
+        assert!(near(heads([0.0, -1.0]), 0.0));
+        assert!(near(heads([1.0, 0.0]), PI / 2.0));
+        let v = battle();
+        // A made-up design is the smallest hull, class 5.
+        assert_eq!(v.hits, [5.0 * HIT_STEP, 5.0 * HIT_STEP, 11.0 * HIT_STEP]);
+    }
+
+    /// A missile sounds for each part it hit.
+    #[test]
+    fn a_missile_sounds_where_it_goes_off() {
+        let mut v = battle();
+        let burst = Happening::Burst {
+            from: 1,
+            to: 0,
+            struck: struck::SHIELD | struck::ARMOR | struck::HULL,
+        };
+        v.film.events.insert(2, (300, burst));
+        let heard = v.sounds(2.9, 3.0, &[], None);
+        assert_eq!(heard[..2], ["HullHit", "ArmorHit"]);
+        assert!(heard[2].starts_with("ShieldHit"));
     }
 
     #[test]
