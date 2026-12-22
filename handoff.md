@@ -21,8 +21,11 @@ needs cthis's yes). Plan:
 * On QA's save (Human against QX-214-ZEID) the saved places are 7 and 4, too
   close for tribute with ten empires, so both Gift lists are empty.
 * The original does offer Pay Tribute to an empire placed far enough above.
-  In that same save the rule gives it for Vasta (place 2) and the New Orions
-  (place 1). QA could confirm this in the original.
+  In that same save QA saw it in the original for Vasta (place 2, with Spinal
+  Mount) and the New Orions (place 1), and nothing for QX-214-ZEID. The port's
+  Gift lists match all three.
+* In that save the port's Gift list for Elishos has a name that wraps
+  (Impose Sanctions: QX-214-ZEID), so QA can compare wrapping there.
 
 ## Not done
 
