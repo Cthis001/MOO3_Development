@@ -1282,7 +1282,7 @@ missiles in flight). When neither side can, the battle ends
    (empire slot 85) of an empire on the side.
 2. Over the enemy empires: the lowest casus belli (`0x5c0640`) and the
    highest border policy (`0x5be080`: 0 quiet front, 1 defensive front,
-   2 total war, 4 with no record). The inner loop's cursor is not set
+   2 total war, 3 holy war, 4 with no record). The inner loop's cursor is not set
    back for the side's second empire, so only its first empire is
    compared (bug 32).
 3. Summed over the side's task forces that are not gone, retreating or

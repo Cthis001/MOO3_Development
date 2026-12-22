@@ -733,7 +733,9 @@ Differences from the original:
 Every empire keeps a border policy towards each empire it has a record
 with: the side's `+0x30` (`0x5be080` reads it, 4 without a record;
 order 32 sets it, `0x5be0b0`). `MilitaryAI.txt` names the values: 0
-quiet front, 1 defensive front, 2 total war (3 is reachable too). A new
+quiet front, 1 defensive front, 2 total war; 3 is a holy war (its
+`AdvantageNeeded` row), reached only by a computer empire at war. War
+losses then lower the casus belli (`diplomacy.md`, "A holy war"). A new
 record starts both sides at 1 (`0x5b5500`).
 
 `0x6378a0`, in the AI's slot 9 after the territory's think, runs

@@ -479,8 +479,8 @@ pub fn choose(
         };
         return (prefer(code, open), planet);
     }
-    // Border policy 3 is never set; the original answers it all the same.
-    if policy == 3 {
+    // A holy war.
+    if policy == crate::diplomacy::HOLY_WAR_FRONT {
         let code = if ours == 0 || found {
             ASSAULT
         } else {
