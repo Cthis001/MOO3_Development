@@ -25,7 +25,7 @@ it leads. Today's answers win over earlier notes in the same row.
   original, 9.50 breakaways reuse a dead empire's slot with its history kept, 9.51 diplomacy roll
   timing as the original, 9.52 reproduce the stale garrison lists, 9.53 developer switches as
   command-line flags, 9.54 convert the Bink movies so FFmpeg is not needed, 9.55 point
-  `original.rs` tests at `MOO3_RE\longrun`.
+  `original.rs` tests at `MOO3_RE\longrun`, 9.56 no automatic retreat for a person's side (U-21).
 - Changed: 8.8 (task force leaders and `LeaderStats` reader, else N/A), 9.20 (`pic_<race>2` are the
   START NEW GAME portraits), 9.42 (find where the unclassified functions link up).
 
@@ -52,8 +52,7 @@ it leads. Today's answers win over earlier notes in the same row.
   "The two star lists"), and what agreements 27 and 28 exchange (PR #477, row 9.44).
 - PR #477 and this PR both change the U-10 line of `re-audit-unresolvable.md`; whichever merges
   second resolves that one line.
-- U-01 asks to remove "all reference to gamespy": row 9.46 covers the code and the port's docs; ask
-  cthis whether the RE notes that describe the original's exe keep their mention.
+- U-01: row 9.46 removes GameSpy from the port's code and docs only; cthis: the RE notes keep theirs.
 
 ## Part 1: computer money and policy (9.5), 2026-12-21
 
