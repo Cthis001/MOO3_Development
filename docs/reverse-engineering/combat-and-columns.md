@@ -842,7 +842,9 @@ above the ground, kept between 7.2 and 90. It looks at a point 200 up, the
 height ships fly at, shown at 400, 300 of the 800 by 600 screen. There is
 no perspective: `x = 400 + zoom * across` and
 `y = 300 - zoom * (sin(above) * along + cos(above) * (z - 200))`. It
-follows the middle of the selected task forces.
+follows the middle of the selected task forces. A battle opens over the
+middle of the player's own task forces at 13.5 degrees (`0x4d84a0`, which
+overwrites the constructor's angle).
 
 **Ground** (`0x5a9880`): dark green lines (5-5-5 colour `0x00a0`) every
 3400 units from -68000 to 68000 both ways, and stars in random directions.
@@ -878,8 +880,58 @@ index (columns) and atmosphere (rows), each the first step that is not
 below the planet's value, else the last; `TerrainFiles` has the pictures of
 each kind. A destroyed planet has `PIANSSFire3`.
 
-**Health bars** (`healthBarsX`, 80 by 6): green from a half up, yellow
-below it, red below the lower limit (`0x906078`).
+**Health bars** (`0x4d85b0`, layout `healthBarsX`): one a task force,
+planet or base, never one a ship. The player's always show, another's only
+once it has been seen (`+0x21`, set by detection, `0x53cf90`). With
+`f = max(0.08, (zoom - 0.025) / 0.275)` the bar is `270 * f` wide (`280 * f`
+for a planet, `100 * f` for a base) and 6 high, centred `(600 + 600 * t) *
+zoom` pixels below the place, where `t` runs from 0 at the lowest angle to
+1 straight down. A 1 pixel grey frame (132, 132, 132) holds a bar 2 high:
+red (20, 0, 0 of 31) under a quarter, yellow (20, 20, 0) under a half, else
+green (0, 20, 0).
+
+**Outlines** (`0x537040`). A task force has a five-pointed line on the
+ground: point `i` is at angle `i * 72 degrees - heading` and radius 1375,
+or 1100 for points 1 and 4 (`0x536bc0`). A planet's or base's is a regular
+pentagon (`0x536760`). The line is drawn once in the first colour and again
+1 and 2 pixels beside it in the second (of 31):
+
+| Whose | First | Second |
+|---|---|---|
+| the player's | 3, 10, 3 | 2, 6, 2 |
+| an enemy's | 10, 3, 3 | 6, 2, 4 |
+| neutral | 10, 10, 10 | 3, 3, 3 |
+| selected | 20, 20, 10 | 7, 7, 2 |
+
+Under the mouse the first is 10 brighter. Missiles and fighters have none.
+
+**Countdown** (`0x4d9d80`, each second in the view's frame `0x4d8290`):
+layout `timer`, minutes and seconds left of the game's combat timer, in
+grey (15, 15, 15); from ten seconds red and flashing. No timer, no
+countdown. The timer is the game setting `0x97a030`, not in a save.
+
+**Damage numbers** (`0x470a30`, `0x5ad140`, `0x5ab930`), with the DAMAGE
+TEXT option (`0x97a070`). Each volley or missile that hits something other
+than a missile or fighter gives one number: what the hull lost in red if
+that is above 1, else what the armor lost in yellow, else the shield in
+blue. It is rounded, with a minus sign, 10 points, over the place the
+target was when hit. It appears 1.25 seconds later and lasts 7, rising 150
+pixels over them; past a quarter of that it loses `age / 30` of its opacity
+every frame, so it is gone near the middle.
+
+**The end** (`0x4d8af0`). VICTORY, DEFEAT, DRAW or, when time ran out,
+`SPBTIMEO`, in layout `results`, growing to 72 points in a quarter of a second.
+
+**The panel** is `SpaceCombatScreen2`, or only its heading bar
+(`SpaceCombatScreen`) as the CONTROL SHELF option (`0x97a069`) or a click
+on the bar sets it. TASK FORCES IN BATTLE lists the task forces SELECTED,
+up to 12, so it opens empty. Each is a `SpaceCombat_TaskForce_Template`:
+its mission's icon (`0x4d6590`) or the planet's picture, and its health.
+Clicking one lights it and fills the box beside it (`0x4d6650`), from
+`SpaceCombat_TaskForceInfo_Panel` or `SpaceCombat_PlanetInfo_Panel`: the
+estimated damage (`+0xc8`), the longest range (`+0xd0`), the slowest ship's
+speed (`+0x30`), the most missile volleys any ship has left (`+0xdc`) and
+the fighters (`SPBFGT00`, `03` or `01`).
 
 ### What the port shows
 
@@ -899,9 +951,15 @@ These are the port's own, not traced:
   whatever they fire at (shots are drawn from the weapons' own rows, see
   "Weapons' pictures" below, and a shot with none as a 0.3-second line);
 * the planet's own number picks its row of `TerrainFiles`;
-* health bars are 40 by 5, framed in the empire's colour;
-* the camera keeps the whole battle in view until it is moved, goes out to
-  0.0125, and ships stop shrinking at 0.1, so that they can be seen;
+* every enemy's health bar shows, as the port's battles have no detection;
+* a planet's outline is a quarter wider than the port's own planet, and its
+  health bar is just under it;
+* one task force is picked at a time, so the list has one picture, and
+  picking another empire's shows nothing;
+* the fighters read "Fueling" once any of them is out;
+* the camera does not follow the task force picked;
+* a battle can be paused (SPACE), which shows PAUSED at the top;
+* a damage number fades by the clock, as it does at 30 frames a second;
 * the light on the ships.
 
 ### Weapons' pictures (pass 211)

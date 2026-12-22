@@ -4,7 +4,7 @@
 
 use crate::battle_map::{Map, Point};
 use crate::battle_orders::Party;
-use moo3_core::EmpireId;
+use moo3_core::{EmpireId, Fixed};
 
 /// Hundredths of a second between two of a film's frames.
 pub const FRAME: i64 = 20;
@@ -72,6 +72,43 @@ pub struct Spot {
     pub health: u16,
 }
 
+/// The part of a ship a number is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    Shield,
+    Armor,
+    Hull,
+}
+
+/// A volley's damage, by the part that took it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Taken {
+    shield: Fixed,
+    armor: Fixed,
+    hull: Fixed,
+}
+
+impl Taken {
+    pub(crate) fn add(&mut self, r: &crate::combat::HitResult) {
+        self.shield += r.shielded.unwrap_or(Fixed::ZERO);
+        self.armor += r.armored.unwrap_or(Fixed::ZERO);
+        self.hull += r.hull;
+    }
+
+    /// The number shown: only one, and only above a point.
+    pub(crate) fn hurt(&self, who: usize) -> Option<Happening> {
+        let parts = [
+            (Part::Hull, self.hull),
+            (Part::Armor, self.armor),
+            (Part::Shield, self.shield),
+        ];
+        let one = Fixed::from_int(1);
+        let (from, by) = parts.into_iter().find(|p| p.1 > one)?;
+        let by = u32::try_from(by.round()).unwrap_or(u32::MAX);
+        Some(Happening::Hurt { who, from, by })
+    }
+}
+
 /// Something that happened. The numbers are actors'.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Happening {
@@ -92,6 +129,14 @@ pub enum Happening {
         from: usize,
         to: usize,
         lands: i64,
+    },
+    /// What a volley's hits took from a ship or planet, in points: from
+    /// its hull if it reached that, else its armor, else its shield, as
+    /// the original's numbers over a battle have it (`0x470a30`).
+    Hurt {
+        who: usize,
+        from: Part,
+        by: u32,
     },
     Lost {
         who: usize,
@@ -119,6 +164,11 @@ impl Film {
         if self.events.last() != Some(&(t, what)) {
             self.events.push((t, what));
         }
+    }
+
+    /// Note a number: two alike at one moment are two numbers.
+    pub(crate) fn hurt(&mut self, t: i64, what: Option<Happening>) {
+        self.events.extend(what.map(|w| (t, w)));
     }
 
     /// Is it time for another frame by `t`? Then when.

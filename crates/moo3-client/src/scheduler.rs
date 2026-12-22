@@ -204,6 +204,9 @@ pub fn click(p: [f32; 2], rows: &[Row], first: usize) -> Option<Click> {
 /// Where the player is in the turn's space phase.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Phase {
+    /// Whose phase it is, and the combat timer in minutes, if any.
+    pub me: Option<EmpireId>,
+    pub timer: Option<u32>,
     /// Battles the player may still watch or control this turn; none for
     /// no limit (`0x9d91e8`).
     pub combats: Option<u32>,

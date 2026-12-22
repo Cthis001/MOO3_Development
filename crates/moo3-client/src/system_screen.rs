@@ -995,27 +995,10 @@ pub fn planet_forces_content(
         .map(|f| f.units.len())
         .sum();
     t.insert("GrdUnitR#2".into(), units.to_string());
-    // The bases by their buildings' names (the original reads the
-    // planet's ` MisBase`, `FireBase` and `FightBas` counts, `+0x78`).
-    let count = |prefixes: &[&str]| {
-        p.buildings
-            .iter()
-            .filter(|b| {
-                let name = b.to_string();
-                let name = name.trim();
-                prefixes.iter().any(|x| name.starts_with(x))
-            })
-            .count()
-    };
-    t.insert("MslBaseR#2".into(), count(&["MisBase"]).to_string());
-    t.insert(
-        "BemBaseR#2".into(),
-        count(&["BeamBase", "FireBase"]).to_string(),
-    );
-    t.insert(
-        "FgtBaseR#2".into(),
-        count(&["FightBas", "SpaceBas"]).to_string(),
-    );
+    let bases = base_counts(p);
+    for (rect, n) in ["MslBaseR", "BemBaseR", "FgtBaseR"].into_iter().zip(bases) {
+        t.insert(format!("{rect}#2"), n.to_string());
+    }
     // Orbitals: the holder's ships with orbital hulls at the star.
     let orbitals = p.owner.map_or(0, |o| {
         let designs = state.empire(o).map(|e| &e.designs);
@@ -1033,6 +1016,27 @@ pub fn planet_forces_content(
     });
     t.insert("OrbitalR#2".into(), orbitals.to_string());
     Some(c)
+}
+
+/// A planet's missile, beam and fighter bases, by their buildings' names
+/// (the original reads the planet's ` MisBase`, `FireBase` and `FightBas`
+/// counts, `+0x78`).
+pub fn base_counts(p: &moo3_sim::system::Planet) -> [usize; 3] {
+    let count = |prefixes: &[&str]| {
+        p.buildings
+            .iter()
+            .filter(|b| {
+                let name = b.to_string();
+                let name = name.trim();
+                prefixes.iter().any(|x| name.starts_with(x))
+            })
+            .count()
+    };
+    [
+        count(&["MisBase"]),
+        count(&["BeamBase", "FireBase"]),
+        count(&["FightBas", "SpaceBas"]),
+    ]
 }
 
 /// Where entry `k` of a forces list goes, from the list's corner: two to
