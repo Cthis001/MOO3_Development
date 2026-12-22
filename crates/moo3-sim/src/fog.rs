@@ -190,6 +190,20 @@ impl Fog {
         true
     }
 
+    /// Two empires share what they explored (`0x403f80` with 1, an
+    /// intelligence agreement's turn): each star only one of them has
+    /// explored is explored by the other, with no report.
+    pub fn share(&mut self, galaxy: &mut Galaxy, a: EmpireId, b: EmpireId) {
+        for s in 0..self.explored.len() {
+            let star = StarId(s as u32);
+            match (self.is_explored(a, star), self.is_explored(b, star)) {
+                (false, true) => self.explore(galaxy, a, star),
+                (true, false) => self.explore(galaxy, b, star),
+                _ => false,
+            };
+        }
+    }
+
     /// Owners see their planets in full and have explored their systems
     /// (what a planet does when it changes hands, around `0x69d8b8`).
     pub fn claim_owned(&mut self, galaxy: &mut Galaxy) {

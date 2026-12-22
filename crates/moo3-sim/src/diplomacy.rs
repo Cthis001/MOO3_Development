@@ -495,6 +495,10 @@ pub struct Diplomacy {
     /// contact ([`count_wars`]) and cleared by the empire's slot 9 after
     /// the computer players' orders ([`Diplomacy::clear_counters`]).
     pub counters: Vec<[i32; 3]>,
+    /// Pairs whose intelligence agreement had its turn, sender first, in
+    /// order, for the state to take ([`crate::fog::Fog::share`]); not
+    /// hashed.
+    pub sharing: Vec<(EmpireId, EmpireId)>,
 }
 
 /// The war counters' places in [`Diplomacy::counters`].
@@ -513,6 +517,16 @@ fn key(a: EmpireId, b: EmpireId) -> (EmpireId, EmpireId) {
 }
 
 impl Diplomacy {
+    /// Every relation's trade multiplier goes back to 1, before the orders
+    /// (`0x5bebf0`, step 4 of the turn). Planets trade before the
+    /// relations' turns, so sanctions, embargoes and open borders never
+    /// reach their trade.
+    pub fn reset_trade(&mut self) {
+        for r in &mut self.relations {
+            r.trade_mult = Fixed::ONE;
+        }
+    }
+
     /// Empire slot 309 (`0x67de80`): the number of wars its relations'
     /// last turns counted (`+0x5c8`), not the relations at war now.
     pub fn wars(&self, e: EmpireId) -> i64 {
@@ -1178,7 +1192,7 @@ pub fn relation_turn(
         let (low, high) = if b < a { (b, a) } else { (a, b) };
         drift(rules, rng, &mut r.relation, &mut r.change, low);
         drift(rules, rng, &mut r.relation, &mut r.change, high);
-        ongoing(r, lo, hi, rng, gains);
+        turned.sharing = ongoing(r, lo, hi, rng, gains);
         let target = r.relation;
         for s in &mut r.sides {
             drift(
@@ -1259,6 +1273,8 @@ pub struct Turned {
     pub pending: [bool; 2],
     /// Declarations of war that ended an enforced peace.
     pub outrage: Vec<Outrage>,
+    /// The two share what they explored (an intelligence agreement).
+    pub sharing: Option<(EmpireId, EmpireId)>,
 }
 
 /// A declaration of war that ended an enforced peace (`0x5b34a0`).
@@ -1405,7 +1421,7 @@ pub fn roll(m: &Modifier, rng: &mut GameRng) -> Rolled {
 /// `0x5b1fa0`: apply a modifier to the relation between `a` and `b`.
 /// `DiploPts` changes the relation ([`diplomacy_points`]); `EnfPeace`
 /// imposes that many turns of enforced peace if more than are left;
-/// `TradeAmt` (`*=`) scales trade, which is not ported; anything else
+/// `TradeAmt` (`*=`) scales [`Relation::trade_mult`]; anything else
 /// goes to `a`'s view of `b` ([`side_modifier`]).
 pub fn relation_modifier(r: &mut Relation, a: &Party, b: &Party, m: &Rolled) {
     if m.tag == Tag::new("DiploPts") {
@@ -1545,8 +1561,19 @@ pub fn start_war(r: &mut Relation) -> bool {
 /// Each agreement's turn (slot 18, during the drift): every message in
 /// force that does not lapse applies its `OngoingMods`, sender first.
 /// The declaration of war, the peace, the treaty, then the pronouncements
-/// and trade agreements.
-fn ongoing(r: &mut Relation, lo: &Party, hi: &Party, rng: &mut GameRng, gains: &mut Vec<Gain>) {
+/// and trade agreements, in the order they were made (so an open border's
+/// `TradeAmt` reaches only an economic agreement made after it).
+/// Returns the empires sharing what they explored, sender first: an
+/// intelligence agreement's whole turn (`0x5ca6f0`), which applies no
+/// modifiers, moves no value and draws nothing.
+fn ongoing(
+    r: &mut Relation,
+    lo: &Party,
+    hi: &Party,
+    rng: &mut GameRng,
+    gains: &mut Vec<Gain>,
+) -> Option<(EmpireId, EmpireId)> {
+    let mut sharing = None;
     let mut lists: Vec<(EmpireId, Vec<Rolled>)> = Vec::new();
     let held = [&r.war_declaration, &r.peace, &r.treaty];
     for m in held.into_iter().flatten().chain(&r.pronouncements) {
@@ -1574,6 +1601,10 @@ fn ongoing(r: &mut Relation, lo: &Party, hi: &Party, rng: &mut GameRng, gains: &
         }
     }
     for n in 0..r.trade.len() {
+        if r.trade[n].kind == INTELLIGENCE_TRADE {
+            sharing = Some((r.trade[n].from, r.trade[n].to));
+            continue;
+        }
         let (from, list) = (r.trade[n].from, r.trade[n].list(3).to_vec());
         let (a, b) = if from == lo.id { (lo, hi) } else { (hi, lo) };
         for x in &list {
@@ -1581,6 +1612,7 @@ fn ongoing(r: &mut Relation, lo: &Party, hi: &Party, rng: &mut GameRng, gains: &
         }
         trade_turn(r, n, a, b, rng, gains);
     }
+    sharing
 }
 
 /// What a trade agreement paid an empire this turn: AU (empire
@@ -1626,6 +1658,9 @@ impl Gain {
 ///   empires' research points, is research for both; a loss is taken
 ///   from both incomes. The two gain `DiploPts` of payment x 50 / those
 ///   points + 1 (just 1 when nothing is paid).
+///
+/// An open border has only its `OngoingMods` and its value's move. An
+/// intelligence agreement does not come here ([`ongoing`]).
 fn trade_turn(
     r: &mut Relation,
     n: usize,
@@ -2356,6 +2391,7 @@ pub fn diplomacy_turn(
             continue;
         };
         let turned = relation_turn(r, rules, lo, hi, rng, &mut gains, &mut diplomacy.reports);
+        diplomacy.sharing.extend(turned.sharing);
         let ids = [lo.id, hi.id];
         if let Some(counted) = turned.counted {
             for (e, add) in ids.into_iter().zip(counted) {
@@ -3419,6 +3455,56 @@ mod tests {
         let mut gains = Vec::new();
         trade_turn(&mut rel, 0, &a, &b, &mut rng, &mut gains);
         assert!(gains.iter().all(|g| g.income < 0 && g.research == 0));
+    }
+
+    #[test]
+    fn an_intelligence_agreement_only_shares_exploration() {
+        let r = rules();
+        let (a, b) = (party(0, 0, 0), party(1, 0, 0));
+        let mut rel = new_relation(&r, &a, &b, 1);
+        let mut m = Message::new(INTELLIGENCE_TRADE, b.id, a.id, 3, false);
+        m.size = 40;
+        m.value = Fixed::ONE.div_int(2);
+        rel.trade.push(m);
+        let before = rel.clone();
+        let mut gains = Vec::new();
+        let (mut rng, mut same) = (GameRng::new(5), GameRng::new(5));
+        let sharing = ongoing(&mut rel, &a, &b, &mut rng, &mut gains);
+        assert_eq!(sharing, Some((b.id, a.id)), "the sender first");
+        assert_eq!(rel, before, "its value stays");
+        assert!(gains.is_empty());
+        assert_eq!(rng.range_i64(1, 1000), same.range_i64(1, 1000), "no dice");
+    }
+
+    #[test]
+    fn an_open_border_raises_only_a_later_economic_agreement() {
+        let r = rules();
+        let (mut a, mut b) = (party(0, 0, 0), party(1, 0, 0));
+        a.gross_product = 1000;
+        b.gross_product = 1000;
+        let paid = |kinds: [u8; 2]| {
+            let mut rel = new_relation(&r, &a, &b, 1);
+            for k in kinds {
+                let mut m = Message::new(k, a.id, b.id, 3, false);
+                m.size = 100;
+                m.value = Fixed::ONE;
+                m.mods = vec![Vec::new(); 4];
+                if k == OPEN_BORDER_TRADE {
+                    m.mods[3].push(Rolled {
+                        tag: Tag::new("TradeAmt"),
+                        op: Op::Mul,
+                        value: Fixed::from_int(13).div_int(10),
+                    });
+                }
+                rel.trade.push(m);
+            }
+            let mut gains = Vec::new();
+            ongoing(&mut rel, &a, &b, &mut GameRng::new(5), &mut gains);
+            assert!(rel.trade_mult > Fixed::ONE);
+            gains[0].income
+        };
+        assert_eq!(paid([ECONOMIC_TRADE, OPEN_BORDER_TRADE]), 100);
+        assert!(paid([OPEN_BORDER_TRADE, ECONOMIC_TRADE]) >= 129);
     }
 
     #[test]

@@ -28,7 +28,7 @@ order. The fields we know:
 | `+0x2c`, `+0x30` | Two more message objects; `+0x30` is the treaty in force |
 | `+0x40`, `+0xd0` | Each side's view of the other, `0x90` bytes: the lower id's at `+0x40` (`0x5b3780`) |
 | `+0x164`/`+0x168` | A log of the modifiers applied to the relation |
-| `+0x170` | A trade multiplier (`TradeAmt`), reset to 1 each turn |
+| `+0x170` | A trade multiplier (`TradeAmt`), reset to 1 before each turn's orders and again at the start of the relation's turn |
 
 A side block:
 
@@ -627,8 +627,8 @@ held within -1 and 1. Then:
   above 0 both get it as research points (slot 307: `+0x110` and
   `+0x13c`), and `DiploPts` is `pay x 50 / smaller research + 1`,
   otherwise 1, from the receiver to the sender.
-* Intelligence (`0x5ca6f0`) and open borders: the value moves; what
-  intelligence exchanges is not traced.
+* Intelligence (`0x5ca6f0`) and open borders (`0x5ca150`): see "What
+  intelligence and open borders do" below.
 
 ### What the port does
 
@@ -637,7 +637,7 @@ order is applied. The two star sets are `Empire::shared_stars` and
 `Empire::near_stars` (`trade_stars.rs`), read from an original save when
 one is loaded. Of the agreements proposed between two of the original's
 saves, 121 of 121 have the save's size, 104 without the
-sets (`trade_sizes` in `autosave_compare.rs`). The trade multiplier is 1. The original spends `+0x110` in the
+sets (`trade_sizes` in `autosave_compare.rs`). The original spends `+0x110` in the
 next turn's step after the orders (`0x4ac530` calls `0x55cf00`), after
 slot 77 set it in the ageing and the diplomacy step added to it, so these
 points (and the senate's trade's, slot 307) reach the fields. The port
@@ -645,6 +645,50 @@ spends a turn's points in its own ageing, so it keeps what the diplomacy
 adds (`Empire::research_carry`) and adds it to the next turn's points
 (plan 9.9; before, the next turn's points overwrote them).
 `MinTradeAmt` and `ImprovementReq` are read by the AI, not ported.
+
+### What intelligence and open borders do (plan 9.44)
+
+**Intelligence (27) shares exploration.** Its slot 18 (`0x5ca6f0`) is one
+call, `0x403f80(sender, receiver, 1)`, the routine a breakaway empire gets
+its parent's map from ([breakaway.md](breakaway.md)). It walks every star
+and reads both empires' exploration levels (star slot 51). Where the sender
+has none (-1) and the receiver has 2, the sender explores the star (slot
+52, with the flag that posts `ExpEntireSystem` at 0); otherwise the same
+the other way. So each turn both know every system either has explored, with
+all that exploring gives: a surface scan of the planets, the lanes, and any
+specials found there. Planets seen in full, ships and technologies are not
+shared. Unlike its siblings the slot calls neither `0x5b7ba0` nor
+`0x5ca150`: no `OngoingMods`, no dice, and its value never moves from
+`StartingValue`. The relations run in order, so stars learnt from one
+partner pass on to the next in the same turn when that pair comes later.
+
+**Open border (28) is only a trade multiplier.** Its slot 18 is `0x5ca150`
+itself: `OngoingMods`, which the shipped rules give `TradeAmt*=1.3`, and the
+value's move, which nothing pays by. The name promises passage, but every
+reader of the kept agreements (relation `+0x38`) was checked and none asks
+for kind 28 except the offer's own check that it is not held already
+(`0x5ca9e0`). The rest count any agreement alike: stance 1, and the
+interface's trade icon (`0x42f1d0`, `0x42f350`).
+
+**Where the multiplier reaches.** `+0x170` has two readers: the economic
+agreement's payment (`0x5ca330`) and the planets' port trade (`0x69e7f0`,
+through `0x5be700`). It is set back to 1 twice: at the start of the
+relation's turn (`0x5b2420`) and in step 4 of the turn, before the orders
+(`0x4ac0a0` to `0x5bebf0` to `0x5b1be0`, which also clears the losses).
+Planets trade in step 14, before the relations' turns (`0x4ac190`), so
+port trade always reads 1: sanctions, embargoes and open borders do not
+touch it (original-bugs 99). In the relation's turn agreements run in the
+order they were made, so an open border raises an economic agreement only
+when it is the older of the two. The computer offers one only when an
+economic agreement is held, so its own never raise anything
+(original-bugs 98).
+
+**The port.** `diplomacy::ongoing` hands an intelligence agreement's pair to
+the state, which calls `Fog::share` after the relations' turns, in their
+order; before, it drew a roll and moved the value like the others, and
+shared nothing. `Diplomacy::reset_trade` runs at the start of
+`GameState::advance`; before, last turn's multiplier was still there when
+planets traded. Open borders already did what the original's do.
 
 ## Pass 49: sanctions, embargoes and ending agreements
 
