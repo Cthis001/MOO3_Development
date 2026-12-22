@@ -309,7 +309,13 @@ fn start_state_from(
 ) -> Result<GameState, String> {
     let config = game_config(&start.settings, install)?;
     match original {
-        Some(data) => GameState::from_original(data, "the original's save", &config),
+        // Opening it to play lists every task force again, as the original
+        // does (bug 104).
+        Some(data) => {
+            let mut state = GameState::from_original(data, "the original's save", &config)?;
+            state.fleets.relist();
+            Ok(state)
+        }
         None => Ok(GameState::with_empires(start.seed, &config, &start.empires)),
     }
 }

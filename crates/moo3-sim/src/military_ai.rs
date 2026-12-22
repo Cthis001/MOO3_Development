@@ -887,7 +887,7 @@ pub fn deploy(
     let mut free: Vec<Force> = Vec::new();
     let mut deployed_free = Fixed::ZERO;
     let mut deployed_defending = Fixed::ZERO;
-    for tf in &state.fleets.task_forces {
+    for tf in state.fleets.listed() {
         // Only those on the military's list are looked at: its own made
         // since its last orders ([`crate::fleet::TaskForce::fresh`]).
         // One that got away from a battle is left out (`+0x2c`).
@@ -939,7 +939,7 @@ pub fn deploy(
     // Its task forces with units aboard, whatever their duty, by where
     // they are going (`E`).
     let mut carriers: BTreeMap<usize, Vec<Carrier>> = BTreeMap::new();
-    for tf in &state.fleets.task_forces {
+    for tf in state.fleets.listed() {
         let units: usize = tf.troops.iter().map(|f| f.units.len()).sum();
         if tf.owner != me || !tf.fresh || !tf.active() || tf.blocked || units == 0 {
             continue;

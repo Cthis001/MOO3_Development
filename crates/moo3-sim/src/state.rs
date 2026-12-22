@@ -3472,9 +3472,7 @@ impl GameState {
         // Then every empire's slot 9 empties its military's lists
         // (`0x6240b0`): a task force made from here on is new to the
         // military's next orders.
-        for tf in &mut self.fleets.task_forces {
-            tf.fresh = false;
-        }
+        self.fleets.empty_lists();
         // Slot 9 also clears the war counters (`+0x5c8` to `+0x5d0`).
         self.diplomacy.clear_counters();
         // The AI's last step checks the treasury (order 96).

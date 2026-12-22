@@ -838,6 +838,11 @@ turn.
   keeps the flag `TaskForce::fresh`, set by every new task force, read
   from the save's list, and cleared for every task force once the
   computer players' orders are made.
+* **After a load** the military's list holds every task force of the
+  empire, the saved ones first and so twice (`0x6108c0` makes each with
+  the constructor, `0x49bc30`, `0x49e520`, `0x631d80`; original bug 104).
+  The port does this when an original save is opened to play
+  (`Fleets::relist`).
 * **What an empire sees** (`0x4a38f0`, ported in `moo3_sim::sight`). The
   scan clears nothing and sets the mask of each task force it reaches
   (`0x49e520`). At a star where the empire has a system or a task force it
