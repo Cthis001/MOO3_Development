@@ -24,8 +24,6 @@ needs cthis's yes). Plan:
   In that same save QA saw it in the original for Vasta (place 2, with Spinal
   Mount) and the New Orions (place 1), and nothing for QX-214-ZEID. The port's
   Gift lists match all three.
-* In that save the port's Gift list for Elishos has a name that wraps
-  (Impose Sanctions: QX-214-ZEID), so QA can compare wrapping there.
 
 ## Not done
 
@@ -33,6 +31,10 @@ needs cthis's yes). Plan:
   own places are used again, and Pay Tribute can be listed for the wrong
   empire. A game started in the port has the same fault from turn 1.
 * The ambassador's words (row 9.58).
+* Gift toward Elishos in QA's save has the right two rows, but "Impose
+  Sanctions: QX-214-ZEID" wraps in the port and not in the original. The
+  row's width (150) is the layout's; the port draws the condensed font about
+  5% too wide. That touches every screen, so it is its own row (9.59).
 
 ## The QA build
 
@@ -52,5 +54,5 @@ at `9185f13`; `BUILD_COMMIT.txt` says what the exes are.
 
 ## Next
 
-After the merge: a new QA build, then QA goes on with row 8.4 (long item
-names, treaties, punishments).
+After the merge: a new QA build, then QA goes on with row 8.4 (treaties,
+punishments).
