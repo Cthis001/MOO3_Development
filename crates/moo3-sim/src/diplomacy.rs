@@ -103,8 +103,8 @@ pub struct Side {
     /// before any. The AI does not send the same kind twice running.
     pub last_sent: u8,
     /// This empire's border policy towards the other (`+0x30`, order 32):
-    /// [`QUIET_FRONT`], [`DEFENSIVE_FRONT`], [`TOTAL_WAR_FRONT`], 3, or
-    /// [`NO_POLICY`]. A new record starts at a defensive front. The
+    /// [`QUIET_FRONT`], [`DEFENSIVE_FRONT`], [`TOTAL_WAR_FRONT`],
+    /// [`HOLY_WAR_FRONT`] or [`NO_POLICY`]. A new record starts at a defensive front. The
     /// military AI sets it (`0x6378f0`) and fights by it.
     pub border_policy: u8,
     /// The stance this empire's military last saw with the other (the
@@ -144,6 +144,10 @@ pub const QUIET_FRONT: u8 = 0;
 pub const DEFENSIVE_FRONT: u8 = 1;
 /// [`Side::border_policy`]: total war.
 pub const TOTAL_WAR_FRONT: u8 = 2;
+/// [`Side::border_policy`]: a holy war (`MilitaryAI.txt` `AdvantageNeeded`
+/// names it), one above total war. Only a computer empire at war gets
+/// there ([`crate::military_ai::border_policy`]).
+pub const HOLY_WAR_FRONT: u8 = 3;
 /// [`Side::border_policy`]: none (`0x5be080` without a record).
 pub const NO_POLICY: u8 = 4;
 
@@ -1313,13 +1317,11 @@ pub fn end_enforced_peace(
 /// (`WarLossValues` `Factor`) make the war score. When it is above 0 its
 /// square root, times `VictimMult`, raises this empire's casus belli
 /// against the other (in contact only; it lowers it when they are not at
-/// war); and the root times `EnemyOfEnemyMult` becomes `DiploPts`
+/// war, or when this empire fights a holy war, [`HOLY_WAR_FRONT`]); and the root times `EnemyOfEnemyMult` becomes `DiploPts`
 /// between the other empire and every empire at war with this one that
 /// it is in contact with, which the caller applies (returned with
 /// [`Thanks`]). Before a war, each
-/// loss times its `MeansWar` adds to the "this means war" count. (The
-/// original also lowers instead of raises when the side's `+0x30` is 3,
-/// not ported.)
+/// loss times its `MeansWar` adds to the "this means war" count.
 fn war_losses(
     r: &mut Relation,
     i: usize,
@@ -1354,7 +1356,7 @@ fn war_losses(
     let root = score.sqrt();
     if r.contact != 0 {
         let mut v = root * f(5);
-        if r.stance != Stance::War {
+        if r.stance != Stance::War || r.sides[i].border_policy == HOLY_WAR_FRONT {
             v = -v;
         }
         let m = Rolled {
@@ -3292,6 +3294,22 @@ mod tests {
         assert_eq!(thanks.len(), 1);
         assert_eq!(thanks[0].by, b.id);
         assert_eq!(thanks[0].points.value, Fixed::from_int(4));
+        // In a holy war the same losses lower it: 6 the other way, a
+        // third of it when falling.
+        let mut rel = new_relation(&r, &a, &b, 1);
+        rel.stance = Stance::War;
+        rel.sides[0].border_policy = HOLY_WAR_FRONT;
+        rel.sides[0].losses.troops = 8;
+        war_losses(&mut rel, 0, &r, &a, &b, &mut Vec::new());
+        assert_eq!(rel.sides[0].war_score, Fixed::from_int(16));
+        assert_eq!(rel.sides[0].casus_belli, -2);
+        // Only the victim's own policy counts.
+        let mut rel = new_relation(&r, &a, &b, 1);
+        rel.stance = Stance::War;
+        rel.sides[1].border_policy = HOLY_WAR_FRONT;
+        rel.sides[0].losses.troops = 8;
+        war_losses(&mut rel, 0, &r, &a, &b, &mut Vec::new());
+        assert_eq!(rel.sides[0].casus_belli, 6);
         // Not at war: the grievance goes down, and a lost planet means war.
         let mut rel = new_relation(&r, &a, &b, 1);
         rel.sides[1].losses.planets = 1;

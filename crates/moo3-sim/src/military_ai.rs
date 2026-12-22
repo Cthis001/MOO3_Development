@@ -2917,4 +2917,31 @@ mod tests {
         assert!(up[0] > 100, "{up:?}");
         assert_eq!(up[1], 0);
     }
+
+    /// At war the policy may go one above its default, total war: a holy
+    /// war (3), when the casus belli is 0 or lower (band 8 or less).
+    #[test]
+    fn a_holy_war_comes_from_total_war_at_a_low_casus_belli() {
+        use crate::diplomacy::{HOLY_WAR_FRONT, TOTAL_WAR_FRONT};
+        let mut rng = GameRng::new(4);
+        let mut holy = |stance, seen, cb| {
+            (0..200)
+                .filter(|_| {
+                    let d = diplomacy(stance, seen, TOTAL_WAR_FRONT, cb);
+                    let c = border_policy(&rules(), &BARS, &d, EmpireId(1), EmpireId(2), &mut rng);
+                    c.policy == Some(HOLY_WAR_FRONT)
+                })
+                .count()
+        };
+        assert!(holy(Stance::War, 3, -200) > 60);
+        assert_eq!(holy(Stance::War, 3, 50), 0);
+        // Not at war, total war is above the default already.
+        assert_eq!(holy(Stance::Neutral, 2, -200), 0);
+        // It never goes higher.
+        for _ in 0..200 {
+            let d = diplomacy(Stance::War, 3, HOLY_WAR_FRONT, -200);
+            let c = border_policy(&rules(), &BARS, &d, EmpireId(1), EmpireId(2), &mut rng);
+            assert_eq!(c.policy, None);
+        }
+    }
 }
