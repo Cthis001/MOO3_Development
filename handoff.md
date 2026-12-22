@@ -1,39 +1,53 @@
-# Handoff: QA build of main at PR 479, 2026-12-22
+# Handoff: Pay Tribute in Gift and Exchange Items (QA row 8.4), 2026-12-22
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The previous handoff (the
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
 diplomacy exchange screens, plan 9.18) is `git show 15e51f6:handoff.md`; its
 open points and gotchas still stand.
 
 ## What this thread did
 
-Built main at `15e51f6` (PR 479) with `driver.sh build` into the main
-checkout's `target\release`, the folder the Linux PC's QA reads over the
-`MOO3_Development` share. It replaces the build of `9185f13` (PR 470), so it
-adds PRs 471 to 479. No code changed.
+Branch `claude/project-thread-m3ctjn`, one pull request, not merged (merging
+needs cthis's yes). Plan:
+[`docs/plans/8.4-saved-power-places.md`](docs/plans/8.4-saved-power-places.md).
 
-`BUILD_COMMIT.txt` there says `15e51f6`, built 2026-12-22 08:19 local.
-SHA-256 of `moo3-client.exe` starts `130CE3DF93E4B1BF`.
+* QA saw Pay Tribute in the player's column where the original's was empty.
+  The rule (`0x5babd0`) was ported right. The places in the power ranking it
+  reads were wrong: loading a save worked them out again with a formula that
+  lacks terms, instead of taking the newest entry of the save's power graph.
+* `Events::keep_history` now takes that entry's power and places. A save
+  without any still has them worked out.
+* On QA's save (Human against QX-214-ZEID) the saved places are 7 and 4, too
+  close for tribute with ten empires, so both Gift lists are empty.
+* The original does offer Pay Tribute to an empire placed far enough above.
+  In that same save the rule gives it for Vasta (place 2) and the New Orions
+  (place 1). QA could confirm this in the original.
 
-Checked on the published files: they read back through the share from this
-PC; `moo3-headless --galaxy D --seed 7 --turns 20 --verify` finished; the
-client loaded `longrun\AutoSave_00054.gam` and drew the FOREIGN OFFICE in-box,
-with an empire selected too. The exchange and incoming message panels were not
-opened, the full tests were not run, and nothing was launched from the Linux
-PC.
+## Not done
 
-## Gotchas
+* The formula's missing terms (row 9.35). Once a turn is played the port's
+  own places are used again, and Pay Tribute can be listed for the wrong
+  empire. A game started in the port has the same fault from turn 1.
+* The ambassador's words (row 9.58).
 
-* It was built from a worktree with `CARGO_TARGET_DIR` set to the main
-  checkout's `target`. The main checkout's own files were not pulled and are
-  still at `9185f13`; `BUILD_COMMIT.txt`, not that checkout, says what the
-  exes are.
-* The player zip was not rebuilt. The last one is `a7455b6` (PR 462).
-* Row 9.18 in the plan still says "PR open"; PR 479 is merged.
+## The QA build
+
+Main `15e51f6` (PR 479) was built into the main checkout's `target\release`
+on 2026-12-22 08:19 local. It does not have this fix. It was built from a
+worktree with `CARGO_TARGET_DIR`, so the main checkout's own files are still
+at `9185f13`; `BUILD_COMMIT.txt` says what the exes are.
+
+## Checked
+
+* `cargo fmt`, clippy and the workspace tests pass. A new game's state hash
+  (seed 7, 50 turns) is the same as main's.
+* With the install, the same six tests of `moo3-sim/tests/original.rs` fail
+  with and without the fix (row 9.55).
+* One turn against the autosaves (`longrun`): total differences move by 2% or
+  less either way.
 
 ## Next
 
-QA row 8.4 (diplomacy) on the Linux PC with this build. Two things only the
-original can settle: how View Incoming Messages looks, and whether the row
-after a goods name that wraps moves down (the port's overlaps).
+After the merge: a new QA build, then QA goes on with row 8.4 (long item
+names, treaties, punishments).

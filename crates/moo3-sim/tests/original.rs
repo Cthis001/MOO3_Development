@@ -1437,3 +1437,31 @@ fn saved_bills_and_laws_load() {
     }
     eprintln!("{checked} senate items checked");
 }
+
+/// The power and places in force are the newest the save's power graph
+/// holds (`0x6b9cf0`), not worked out again.
+#[test]
+fn places_are_the_saves_own() {
+    use std::sync::Arc;
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: no .gam files in the install's SaveGameFiles");
+        return;
+    }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(Arc::new(moo3_sim::FleetRules::new(&rules, &designs))),
+        ..Default::default()
+    };
+    for path in &saves {
+        let data = std::fs::read(path).unwrap();
+        let file = path.display().to_string();
+        let state = moo3_sim::GameState::from_original(&data, &file, &config).unwrap();
+        let newest = state.events.history.last().unwrap();
+        assert_eq!(state.events.ranks, newest.ranks, "{file}");
+        assert_eq!(state.events.power, newest.power, "{file}");
+    }
+}

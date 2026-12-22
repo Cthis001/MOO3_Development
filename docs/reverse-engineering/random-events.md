@@ -132,5 +132,10 @@ column into `0x9c5f08`, a missing cell reading as 1):
 * planet shields and bases (the sectors' slots 55 and 58, times the last
   two values; not ported, no buildings).
 
+A loaded save's newest entry gives the port its power and places
+(`Events::keep_history`); they are not worked out again until a turn is
+played. The missing terms make the port's own places differ from the saves'
+(plan row 9.35).
+
 The rankings also settle ties in the senate and feed the spies' risk
 (both still read none in the port).

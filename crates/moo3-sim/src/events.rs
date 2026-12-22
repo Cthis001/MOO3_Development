@@ -147,6 +147,18 @@ impl Default for Events {
     }
 }
 
+impl Events {
+    /// Take over a save's power graph. Its newest entry is the snapshot in
+    /// force (`0x6b9cf0`), so the power and places come from it.
+    pub fn keep_history(&mut self, history: Vec<PowerTurn>) {
+        if let Some(newest) = history.last() {
+            self.power = newest.power;
+            self.ranks = newest.ranks;
+        }
+        self.history = history;
+    }
+}
+
 fn hash_entries(h: &mut StateHasher, v: &[Entry]) {
     h.u64(v.len() as u64);
     for e in v {
@@ -851,6 +863,24 @@ mod tests {
         host.0.clear();
         tick(&mut ev, &planets, &mut host, &mut rng);
         assert!(host.0.iter().all(|l| !l.starts_with("report")));
+    }
+
+    #[test]
+    fn a_loaded_history_gives_the_places_in_force() {
+        let mut old = PowerTurn::default();
+        old.ranks[1] = 9;
+        let mut new = PowerTurn::default();
+        new.power[1] = Fixed::from_int(15);
+        new.ranks[1] = 4;
+        let mut events = Events::default();
+        events.ranks[1] = 7;
+        // With nothing saved, the figures worked out stay.
+        events.keep_history(Vec::new());
+        assert_eq!(events.ranks[1], 7);
+        events.keep_history(vec![old, new]);
+        assert_eq!(events.ranks[1], 4);
+        assert_eq!(events.power[1], Fixed::from_int(15));
+        assert_eq!(events.history.len(), 2);
     }
 
     #[test]
