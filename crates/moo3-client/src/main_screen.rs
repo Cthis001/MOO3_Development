@@ -1328,28 +1328,6 @@ fn owned_ledgers(
         .map(|p| &p.economy)
 }
 
-/// The space combat results (`combatResults`): one entry (`resEntry`, 745
-/// by 90 at 21, 292 in its layout) a battle, stacked from `COMBAT_TOP`.
-pub const COMBAT_RESULTS: &str = "combatResults";
-pub const COMBAT_ENTRY: &str = "resEntry";
-pub const COMBAT_ENTRY_AT: [f32; 2] = [21.0, 292.0];
-pub const COMBAT_ENTRY_SIZE: [f32; 2] = [745.0, 90.0];
-pub const COMBAT_TOP: f32 = 60.0;
-pub const COMBAT_STEP: f32 = 95.0;
-/// As many entries as fit above the bottom buttons.
-pub const COMBAT_SHOWN: usize = 5;
-
-/// Which of `shown` entries a layout point is on.
-pub fn combat_entry(at: [f32; 2], shown: usize) -> Option<usize> {
-    let [x, y] = [at[0] - COMBAT_ENTRY_AT[0], at[1] - COMBAT_TOP];
-    if !(0.0..COMBAT_ENTRY_SIZE[0]).contains(&x) || y < 0.0 {
-        return None;
-    }
-    let i = (y / COMBAT_STEP) as usize;
-    let on = y - i as f32 * COMBAT_STEP < COMBAT_ENTRY_SIZE[1];
-    (on && i < shown.min(COMBAT_SHOWN)).then_some(i)
-}
-
 /// The battles of the turn `viewer` fought in, its own side first.
 pub fn own_battles(
     battles: &[moo3_sim::battle::BattleRecord],
@@ -1400,58 +1378,6 @@ pub fn battle_mood(
         std::cmp::Ordering::Greater => Mood::Victory,
         std::cmp::Ordering::Equal => Mood::Buildup,
     })
-}
-
-/// One battle's results entry, seen by the side listed first: the
-/// system, each side's empire, ships, hull points (the port's measure of
-/// strength), losses and planets, and victory, defeat or a draw.
-pub fn combat_result_content(
-    state: &GameState,
-    b: &moo3_sim::battle::BattleRecord,
-) -> ScreenContent {
-    let mut c = ScreenContent::default();
-    let name = |id: EmpireId| state.empire(id).map(|e| e.name.clone()).unwrap_or_default();
-    let star = state
-        .galaxy
-        .names
-        .get(b.star.0 as usize)
-        .cloned()
-        .unwrap_or_else(|| format!("Star {}", b.star.0));
-    let t = &mut c.view.texts;
-    t.insert("SysNameR/@0,5".into(), star);
-    t.insert("FriendsR/@169,7".into(), b.hull[0].to_string());
-    t.insert("HostileR/@173,7".into(), b.hull[1].to_string());
-    t.insert("AllysBkg/@21,1".into(), String::new());
-    // The port's labels run wider than the original's: move the numbers
-    // clear of "Allied Strength:" and "Enemy Strength:".
-    c.view.shift.insert("@169,7".into(), [14.0, 0.0]);
-    c.view.shift.insert("@173,7".into(), [14.0, 0.0]);
-    t.insert("AllysBkg/@156,1".into(), String::new());
-    let (result, picture) = match b.winner {
-        Some(w) if w == b.empires[0] => ("VICTORY", "pic_victorycircle"),
-        Some(_) => ("DEFEAT", "pic_defeatcircle"),
-        None => ("DRAW", "pic_drawcircle"),
-    };
-    t.insert("BitmapsR/@0,27".into(), result.into());
-    c.view.pictures.insert("BitmapsR".into(), picture.into());
-    for (side, rect) in [(0, "AllysRct"), (1, "HostlRct")] {
-        let count = |n: u32, one: &str| match n {
-            1 => format!("1 {one}"),
-            n => format!("{n} {one}s"),
-        };
-        let mut table = Table::new(rect, &[0, 600], &["", ""]);
-        let names: Vec<String> = std::iter::once(b.empires[side])
-            .chain(b.allies[side].iter().map(|a| a.empire))
-            .map(name)
-            .collect();
-        table.headings = vec![names.join(" + "), count(b.ships[side], "ship")];
-        table.rows.push(vec![
-            format!("{} lost", b.lost[side]),
-            count(b.planets[side], "planet"),
-        ]);
-        c.tables.push(table);
-    }
-    c
 }
 
 /// The screen a network game shows while the other players finish their
@@ -7015,17 +6941,6 @@ mod tests {
         assert_eq!(fit([1600.0, 900.0]), (1.5, [200.0, 0.0]));
     }
 
-    #[test]
-    fn a_click_finds_its_battle() {
-        assert_eq!(combat_entry([100.0, 70.0], 2), Some(0));
-        assert_eq!(combat_entry([100.0, 160.0], 2), Some(1));
-        // Between two, past the last, and beside them.
-        assert_eq!(combat_entry([100.0, 152.0], 2), None);
-        assert_eq!(combat_entry([100.0, 260.0], 2), None);
-        assert_eq!(combat_entry([10.0, 70.0], 2), None);
-        assert_eq!(combat_entry([100.0, 70.0 + 95.0 * 5.0], 9), None);
-    }
-
     fn region(people: i64, unrest_state: u8) -> moo3_sim::system::Region {
         moo3_sim::system::Region {
             holder: None,
@@ -8493,18 +8408,6 @@ mod tests {
     #[test]
     fn combat_results_show_the_viewers_side_first() {
         use moo3_sim::battle::BattleRecord;
-        use moo3_sim::{Controller, EmpireSetup, GalaxyConfig};
-        let setups: Vec<_> = (0..3)
-            .map(|i| EmpireSetup {
-                name: format!("E{i}"),
-                controller: Controller::Ai,
-                start: Default::default(),
-                race: 0,
-                banner: Default::default(),
-                picks: None,
-            })
-            .collect();
-        let state = GameState::with_empires(5, &GalaxyConfig::default(), &setups);
         let (a, b, c) = (EmpireId(1), EmpireId(2), EmpireId(3));
         let star = moo3_core::StarId(2);
         let battles = [
@@ -8538,20 +8441,6 @@ mod tests {
         assert_eq!(mine.len(), 1);
         assert_eq!(mine[0].empires, [b, a]);
         assert_eq!((mine[0].ships, mine[0].hull), ([1, 3], [80, 300]));
-        let view = combat_result_content(&state, &mine[0]);
-        // A made-up galaxy names no stars.
-        assert_eq!(view.view.texts["SysNameR/@0,5"], "Star 2");
-        assert_eq!(view.view.texts["FriendsR/@169,7"], "80");
-        assert_eq!(view.view.texts["BitmapsR/@0,27"], "DEFEAT");
-        assert_eq!(view.view.pictures["BitmapsR"], "pic_defeatcircle");
-        let ours = &view.tables[0];
-        assert_eq!(
-            ours.headings,
-            [state.empires[2].name.clone(), "1 ship".into()]
-        );
-        assert_eq!(ours.rows[0], ["1 lost", "1 planet"]);
-        let draw = combat_result_content(&state, &own_battles(&battles, c)[0]);
-        assert_eq!(draw.view.texts["BitmapsR/@0,27"], "DRAW");
         assert!(own_battles(&battles, EmpireId(4)).is_empty());
         // The results' music: a won and a drawn battle, victory; one
         // lost, defeat; one drawn, a draw counts as won.
@@ -8586,9 +8475,6 @@ mod tests {
         let theirs = own_battles(&[joined], c);
         assert_eq!(theirs[0].empires, [b, a]);
         assert_eq!(battle_mood(&theirs, c), Some(Mood::Defeat));
-        let view = combat_result_content(&state, &theirs[0]);
-        let names = format!("{} + {}", state.empires[2].name, state.empires[3].name);
-        assert_eq!(view.tables[0].headings[0], names);
     }
 
     #[test]

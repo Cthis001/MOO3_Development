@@ -174,6 +174,7 @@ mod tests {
                 combat_timer: Settings::COMBAT_TIMER,
                 specials: Settings::SPECIALS,
                 turn_timer: Settings::TURN_TIMER,
+                combats: Settings::COMBATS,
             },
             seed: 1,
             empires: Vec::new(),

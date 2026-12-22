@@ -125,6 +125,7 @@ impl Choices {
         s.combat_timer = (!self.flags[0]).then_some(u32::from(self.counters[3]));
         // Minutes per game turn, unless "no game turn limit".
         s.turn_timer = (!self.flags[1]).then_some(u32::from(self.counters[1]));
+        s.combats = (!self.flags[2]).then_some(u32::from(self.counters[2]));
         s
     }
 
@@ -481,6 +482,7 @@ mod tests {
         assert_eq!((s.difficulty, s.events), (0, 1));
         assert_eq!(s.victories, [true; 3]);
         assert_eq!(s.combat_timer, Some(5));
+        assert_eq!(s.combats, Some(5));
         assert_eq!(Choices::default().computers(), 8);
     }
 

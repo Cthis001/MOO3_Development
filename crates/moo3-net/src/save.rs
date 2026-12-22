@@ -23,8 +23,9 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// (CUSTOMIZE); older saves have none. Version 6 added the specials
 /// setting; older saves play Average, as they were made. Version 7 added
 /// the turn timer; older saves have none. Version 8 added the Master's
-/// notes the player has seen; older saves have seen none.
-pub(crate) const VERSION: u16 = 8;
+/// notes the player has seen; older saves have seen none. Version 9 added
+/// the combats per turn; older saves have START NEW GAME's default.
+pub(crate) const VERSION: u16 = 9;
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -222,6 +223,7 @@ mod tests {
                 combat_timer: Settings::COMBAT_TIMER,
                 specials: Settings::SPECIALS,
                 turn_timer: Settings::TURN_TIMER,
+                combats: Settings::COMBATS,
             },
             seed: 5,
             empires: (0..2)
@@ -296,6 +298,7 @@ mod tests {
         start.settings.events = 2;
         start.settings.victories = [true, false, true];
         start.settings.combat_timer = None;
+        start.settings.combats = None;
         let save = SaveGame::new([1; 32], [2; 32], start.clone());
         let back = SaveGame::decode(&save.encode()).unwrap();
         assert_eq!(back.start.settings, start.settings);
@@ -303,9 +306,9 @@ mod tests {
         // combat timer, which load as the defaults.
         let mut settings = Writer::default();
         crate::lobby::put_settings(&mut settings, &start.settings);
-        // The events, victories, no combat timer, the specials and no turn
-        // timer.
-        let rest = 1 + 3 + 1 + 1 + 1;
+        // The events, victories, no combat timer, the specials, no turn
+        // timer and no limit on combats.
+        let rest = 1 + 3 + 1 + 1 + 1 + 1;
         let old_settings = &settings.0[..settings.0.len() - rest];
         let bytes = save.encode();
         let at = 8 + 2 + 32 + 32;
@@ -328,6 +331,7 @@ mod tests {
         assert_eq!(back.start.settings.events, Settings::EVENTS);
         assert_eq!(back.start.settings.victories, Settings::VICTORIES);
         assert_eq!(back.start.settings.combat_timer, Settings::COMBAT_TIMER);
+        assert_eq!(back.start.settings.combats, Settings::COMBATS);
         let unpicked: Vec<_> = start
             .empires
             .iter()

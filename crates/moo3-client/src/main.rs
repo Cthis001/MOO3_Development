@@ -324,7 +324,12 @@ fn import_game(
     install: Option<&str>,
 ) -> Result<(GameState, Option<EmpireId>, moo3_net::SaveGame), String> {
     let data = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let settings = moo3_net::Settings::new("A", None, DIFFICULTY);
+    let mut settings = moo3_net::Settings::new("A", None, DIFFICULTY);
+    // The save's own combats per turn, -1 for no limit (`0x4b1a28`).
+    let header = moo3_data::gam::Save::parse("save", &data).and_then(|s| s.header("save"));
+    if let Ok(h) = header {
+        settings.combats = u32::try_from(h.settings[5]).ok();
+    }
     let mut start = moo3_net::StartGame {
         settings,
         seed: 0,
@@ -907,9 +912,6 @@ struct Hud {
     /// once the battles the player chose to see are done (`0x484c60`,
     /// `0x484d20`).
     resolving: Option<std::time::Instant>,
-    /// NEXT PHASE was pressed: the panel above shows once the last battle
-    /// the player chose to see is closed.
-    resolve_after: bool,
     /// The main menu or CHOOSE PLAYER RACE, while up, and what a click on
     /// them asked for.
     front: Option<Front>,
@@ -944,21 +946,22 @@ struct Hud {
     /// When the combat scheduler came up and its time limit, if the
     /// options give it one.
     schedule_clock: Option<(std::time::Instant, moo3_client::scheduler::Clock)>,
-    /// The space battles the player fought last turn, its side first,
-    /// shown until a click or Escape.
+    /// The space battles the player fought last turn, its side first, for
+    /// the combat scheduler's finished rows.
     combat: Vec<moo3_sim::battle::BattleRecord>,
     /// The combat scheduler's rows for the turn's battles with the player
-    /// in them, whether the screen is up, the battles still to show after
-    /// it (with whether the player only watches them), a new mission to
-    /// play the turn again with, and the missions' names.
+    /// in them, whether the screen is up, how far the player is on it, a
+    /// new mission to play the turn again with, and the missions' names and
+    /// the screen's other words.
     schedule: Vec<moo3_client::scheduler::Row>,
     /// How each weapon's shots look in a battle (`SCD_Effects`).
     shot_looks: Vec<moo3_data::rules::effects::WeaponEffect>,
     scheduling: bool,
-    to_show: std::collections::VecDeque<(moo3_core::StarId, bool)>,
+    phase: moo3_client::scheduler::Phase,
     watch_only: bool,
     mission_out: Option<Command>,
     mission_names: [String; 5],
+    schedule_words: [String; 7],
     /// The battle being watched, over everything else, and which picture
     /// each planet has in one.
     battle: Option<moo3_client::battle_view::View>,
@@ -1926,7 +1929,6 @@ impl Hud {
             waiting: false,
             playing: false,
             resolving: None,
-            resolve_after: false,
             front: None,
             front_act: None,
             race_list,
@@ -1953,9 +1955,13 @@ impl Hud {
                 .and_then(|r| moo3_data::rules::effects::load(&r).ok())
                 .unwrap_or_default(),
             scheduling: false,
-            to_show: Default::default(),
+            phase: Default::default(),
             watch_only: false,
             mission_out: None,
+            schedule_words: moo3_client::scheduler::WORDS.map(|(tag, plain)| {
+                let word = strings.as_ref().and_then(|s| s.get(tag));
+                word.unwrap_or(plain).to_owned()
+            }),
             mission_names: moo3_client::scheduler::MISSION_TAGS.map(|(tag, plain)| {
                 strings
                     .as_ref()
@@ -2337,47 +2343,129 @@ impl Hud {
         out
     }
 
-    /// The command panel's layout, when the player may give orders in the
-    /// battle shown and has task forces there.
     /// The combat scheduler, over the whole window.
     fn schedule_pictures(&self, state: &GameState, painter: &mut InstallPainter) -> Vec<Placed> {
         use moo3_client::scheduler as sch;
         let mut out = Vec::new();
-        let (Some(screen), Some(entry)) = (
-            self.all.get(&sch::LAYOUT.to_ascii_lowercase()),
-            self.all.get(&sch::ENTRY.to_ascii_lowercase()),
-        ) else {
+        let layout = |name: &str| self.all.get(&name.to_ascii_lowercase());
+        let (Some(screen), Some(entry)) = (layout(sch::LAYOUT), layout(sch::ENTRY)) else {
             return out;
         };
-        let left = self
+        let time = self
             .schedule_clock
             .map(|(began, clock)| clock.shown(began.elapsed().as_secs()));
-        let content = sch::screen_content(self.schedule.len(), left);
+        let phase = &self.phase;
+        let shown = sch::Screen {
+            combats: phase.combats,
+            time,
+            rows: self.schedule.len(),
+            first: phase.first,
+            done: self.schedule.iter().all(|r| r.done),
+        };
+        // Nothing of the map shows round the screen.
+        out.push(self.blackout());
+        let content = sch::screen_content(shown, &self.schedule_words);
         out.extend(content_pictures(screen, [0.0, 0.0], &content, painter));
-        for (i, row) in self.schedule.iter().take(sch::SHOWN).enumerate() {
-            let star = state
-                .galaxy
-                .names
-                .get(row.battle.star.0 as usize)
-                .cloned()
-                .unwrap_or_else(|| format!("Star {}", row.battle.star.0));
-            let content = sch::row_content(state, row, &self.mission_names, star);
-            out.extend(content_pictures(
-                entry,
-                sch::row_origin(i),
-                &content,
-                painter,
-            ));
+        let rows = self.schedule.iter().enumerate();
+        for (place, (i, row)) in rows.skip(phase.first).take(sch::SHOWN).enumerate() {
+            let (layout_of, (content, names)) = if row.done {
+                let record = self.battle_of(row);
+                (
+                    layout(sch::RESULT),
+                    sch::result_content(state, row, record, &self.schedule_words),
+                )
+            } else {
+                let content = sch::row_content(state, row, &self.mission_names);
+                (Some(entry), content)
+            };
+            let Some(entry) = layout_of else {
+                continue;
+            };
+            let origin = sch::row_origin(place);
+            out.extend(content_pictures(entry, origin, &content, painter));
+            let areas = moo3_client::screen::areas(entry, origin, &View::default());
+            for n in names {
+                let within = areas.iter().find(|a| a.name == n.within);
+                let (Some(area), Some(l)) = (within, layout(n.layout)) else {
+                    continue;
+                };
+                let root = l.roots().next().and_then(|r| r.position());
+                let root = root.unwrap_or_default();
+                let at = [
+                    area.at[0] - root[0],
+                    area.at[1] - root[1] + sch::NAME_HIGH * n.at as f32,
+                ];
+                out.extend(lay_out(l, at, &n.view, painter));
+            }
+            if let Some(l) = layout(sch::OUTLINE).filter(|_| i == phase.picked) {
+                out.extend(lay_out(
+                    l,
+                    sch::outline_origin(place),
+                    &View::default(),
+                    painter,
+                ));
+            }
+        }
+        if phase.asking {
+            let word = |tag: &str, plain: &str| {
+                let word = self.names.strings.get(tag).unwrap_or(plain);
+                word.trim().to_owned()
+            };
+            let (yes, no) = (word("CMNYES", "YES"), word("CMNNO", "NO"));
+            let words = self.schedule_words[5].trim();
+            out.extend(moo3_client::question::pictures(words, [&yes, &no], painter));
         }
         out
+    }
+
+    /// Black over the whole window, in layout coordinates.
+    fn blackout(&self) -> Placed {
+        let (scale, at) = self.fit;
+        let mut image = Image::new(1, 1);
+        image.rgba = vec![0, 0, 0, 255];
+        Placed {
+            image,
+            at: at.map(|v| -v / scale),
+            size: [
+                main_screen::WIDTH + 2.0 * at[0] / scale,
+                main_screen::HEIGHT + 2.0 * at[1] / scale,
+            ],
+        }
+    }
+
+    /// The battle a scheduler's row is for, if one was fought.
+    fn battle_of(
+        &self,
+        row: &moo3_client::scheduler::Row,
+    ) -> Option<&moo3_sim::battle::BattleRecord> {
+        let of = |b: &&moo3_sim::battle::BattleRecord| {
+            b.star == row.battle.star && b.side_of(row.against).is_some()
+        };
+        self.combat.iter().find(of)
     }
 
     /// A click on the combat scheduler.
     fn schedule_click(&mut self, q: [f32; 2], state: &GameState) {
         use moo3_client::scheduler::{self as sch, Click};
-        match sch::click(q, self.schedule.len()) {
-            Some(Click::Mode(i, mode)) => self.schedule[i].mode = mode,
-            Some(Click::Mission(i, b)) => {
+        if self.phase.asking {
+            if let Some(yes) = moo3_client::question::answer(q) {
+                self.phase.asking = false;
+                if yes {
+                    self.cede_all();
+                }
+            }
+            return;
+        }
+        let Some(click) = sch::click(q, &self.schedule, self.phase.first) else {
+            return;
+        };
+        // Whatever is pressed on a row picks it (`0x484940`).
+        if let Click::Mode(i, _) | Click::Mission(i, _) | Click::Commit(i) | Click::Row(i) = click {
+            self.phase.picked = i;
+        }
+        match click {
+            Click::Mode(i, mode) => self.schedule[i].mode = mode,
+            Click::Mission(i, b) => {
                 let row = &self.schedule[i];
                 if let Some(&m) = row.missions.get(b).filter(|&&m| m != row.mission()) {
                     self.mission_out = Some(Command::BattleMission {
@@ -2387,61 +2475,96 @@ impl Hud {
                     });
                 }
             }
-            Some(Click::CedeAll) => self.cede_all(state),
-            Some(Click::NextPhase) => self.next_phase(state),
-            None => {}
-        }
-    }
-
-    /// CEDE CONTROL AND COMMIT ALL REMAINING BATTLES, pressed or when the
-    /// scheduler's time runs out.
-    fn cede_all(&mut self, state: &GameState) {
-        for r in &mut self.schedule {
-            r.mode = moo3_client::scheduler::Mode::Cede;
-        }
-        self.next_phase(state);
-    }
-
-    /// Close the scheduler and show the battles the player takes part in,
-    /// one after another. Once none is left to show, the others resolve:
-    /// "Resolving Remaining Space Combats" shows, as the original's NEXT
-    /// PHASE (`0x484c60`) and CEDE ALL (`0x484d20`) show it once the
-    /// player's own battles are done.
-    fn next_phase(&mut self, state: &GameState) {
-        use moo3_client::scheduler::Mode;
-        self.scheduling = false;
-        self.to_show = self
-            .schedule
-            .iter()
-            .filter(|r| r.mode != Mode::Cede)
-            .map(|r| (r.battle.star, r.mode == Mode::Watch))
-            .collect();
-        self.resolve_after = true;
-        self.show_next_battle(state);
-    }
-
-    /// Close the battle shown, and show the next one the player chose to.
-    fn close_battle(&mut self, state: &GameState) {
-        self.battle = None;
-        self.show_next_battle(state);
-    }
-
-    fn show_next_battle(&mut self, state: &GameState) {
-        while self.battle.is_none() {
-            let Some((star, watch)) = self.to_show.pop_front() else {
-                if std::mem::take(&mut self.resolve_after) {
-                    self.resolving = Some(std::time::Instant::now() + RESOLVING_SHOWN);
+            Click::Commit(i) => self.commit_battle(i, state),
+            Click::Row(_) => {}
+            Click::Scroll(down) => self.scroll_schedule(if down { 1 } else { -1 }),
+            Click::CedeAll => {
+                if self.schedule.iter().any(|r| !r.done) {
+                    self.cede_all();
                 }
-                return;
-            };
-            let record = self.combat.iter().find(|b| b.star == star);
-            self.battle = record.and_then(|b| {
-                moo3_client::battle_view::View::new(state, b, self.planet_pictures.as_ref())
-            });
-            self.watch_only = watch;
+            }
+            // NEXT PHASE (`0x484c60`) asks about battles still open.
+            Click::NextPhase => {
+                if self.schedule.iter().all(|r| r.done) {
+                    self.end_phase();
+                } else {
+                    self.phase.asking = true;
+                }
+            }
         }
     }
 
+    /// The scheduler's list, `by` rows on.
+    fn scroll_schedule(&mut self, by: i64) {
+        let most = self
+            .schedule
+            .len()
+            .saturating_sub(moo3_client::scheduler::SHOWN);
+        let first = self.phase.first as i64 + by;
+        self.phase.first = first.clamp(0, most as i64) as usize;
+    }
+
+    /// A row's COMMIT (`0x483a40`): a ceded battle is finished at once; one
+    /// to watch or control opens, and uses up one of the turn's combats.
+    fn commit_battle(&mut self, i: usize, state: &GameState) {
+        use moo3_client::scheduler::{self as sch, Mode};
+        if !sch::commit(&mut self.schedule, i, !self.phase.ceded) {
+            return;
+        }
+        self.phase.ceded |= i > 0;
+        self.phase.combats = self.phase.combats.map(|n| n.saturating_sub(1));
+        let row = &self.schedule[i];
+        self.watch_only = row.mode == Mode::Watch;
+        self.battle = self.battle_of(row).and_then(|b| {
+            moo3_client::battle_view::View::new(state, b, self.planet_pictures.as_ref())
+        });
+        self.phase.showing = Some(i);
+        self.scheduling = false;
+        // Called off: there is nothing to see.
+        if self.battle.is_none() {
+            self.close_battle();
+        }
+    }
+
+    /// CEDE CONTROL AND COMMIT ALL REMAINING BATTLES (`0x484d20`), pressed,
+    /// answered to NEXT PHASE's question, or when the scheduler's time or
+    /// the turn's combats run out.
+    fn cede_all(&mut self) {
+        self.end_phase();
+    }
+
+    /// The space phase is over: "Resolving Remaining Space Combats" shows
+    /// while the others' battles resolve.
+    fn end_phase(&mut self) {
+        self.scheduling = false;
+        self.schedule.clear();
+        self.combat.clear();
+        self.phase = Default::default();
+        self.resolving = Some(std::time::Instant::now() + RESOLVING_SHOWN);
+    }
+
+    /// The scheduler is up: with no combats left it cedes the rest itself
+    /// (`0x47fb69`).
+    fn schedule_up(&mut self) {
+        self.scheduling = true;
+        if self.phase.combats == Some(0) {
+            self.cede_all();
+        }
+    }
+
+    /// Close the battle shown: back to the scheduler, its row finished.
+    fn close_battle(&mut self) {
+        self.battle = None;
+        if let Some(i) = self.phase.showing.take() {
+            if let Some(row) = self.schedule.get_mut(i) {
+                row.done = true;
+            }
+            self.schedule_up();
+        }
+    }
+
+    /// The command panel's layout, when the player may give orders in the
+    /// battle shown and has task forces there.
     fn battle_panel(&self, player: Option<EmpireId>) -> Option<&moo3_data::layout::Layout> {
         let view = self.battle.as_ref()?;
         let me = player?;
@@ -2789,8 +2912,17 @@ impl Hud {
             .player
             .map(|me| moo3_client::scheduler::rows(&report.schedule, me, &self.schedule))
             .unwrap_or_default();
-        self.scheduling = session.can_replay() && !self.schedule.is_empty();
-        self.to_show.clear();
+        self.phase = moo3_client::scheduler::Phase {
+            combats: session
+                .record
+                .as_ref()
+                .map_or(moo3_net::Settings::COMBATS, |r| r.start.settings.combats),
+            ..Default::default()
+        };
+        self.scheduling = false;
+        if session.can_replay() && !self.schedule.is_empty() {
+            self.schedule_up();
+        }
         self.sitrep_scroll = 0;
         self.sitrep = match session.player {
             Some(me) => {
@@ -4622,20 +4754,6 @@ impl Hud {
             self.schedule_click(q, state);
             return (true, None);
         }
-        // A click on one of the combat results shows that battle; any
-        // other closes them.
-        if !self.combat.is_empty() && !self.confirm_exit {
-            self.watch_only = false;
-            let hit = main_screen::combat_entry(q, self.combat.len());
-            let battle = hit.and_then(|i| self.combat.get(i));
-            self.battle = battle.and_then(|b| {
-                moo3_client::battle_view::View::new(state, b, self.planet_pictures.as_ref())
-            });
-            if self.battle.is_none() {
-                self.combat.clear();
-            }
-            return (true, None);
-        }
         // The exit question takes every click while it is up.
         if self.confirm_exit {
             if let Some(panel) = self.all.get(&main_screen::EXIT_PANEL.to_ascii_lowercase()) {
@@ -6295,34 +6413,6 @@ impl Hud {
         let mut out = Vec::new();
         if self.scheduling {
             return self.schedule_pictures(state, painter);
-        }
-        let results = self
-            .all
-            .get(&main_screen::COMBAT_RESULTS.to_ascii_lowercase());
-        if let Some(results) = results {
-            let shown = &self.combat[..self.combat.len().min(main_screen::COMBAT_SHOWN)];
-            if !shown.is_empty() {
-                let [x, _] = main_screen::COMBAT_ENTRY_AT;
-                let tall = main_screen::COMBAT_STEP * shown.len() as f32;
-                out.push(dark_backing(
-                    [x - 5.0, main_screen::COMBAT_TOP - 5.0],
-                    [755.0, tall + 20.0],
-                ));
-                if shown.iter().any(|b| b.film.is_some()) {
-                    let middle = [
-                        main_screen::WIDTH / 2.0,
-                        main_screen::COMBAT_TOP + tall + 5.0,
-                    ];
-                    let words = "CLICK A BATTLE TO WATCH IT, OR ANYWHERE ELSE TO CLOSE";
-                    out.extend(line(painter, words, 9.0, middle, None));
-                }
-            }
-            for (i, b) in shown.iter().enumerate() {
-                let top = main_screen::COMBAT_TOP + main_screen::COMBAT_STEP * i as f32;
-                let content = main_screen::combat_result_content(state, b);
-                let origin = [0.0, top - main_screen::COMBAT_ENTRY_AT[1]];
-                out.extend(content_pictures(results, origin, &content, painter));
-            }
         }
         out.extend(self.encyclopedia_pieces(painter));
         if self.menu {
@@ -8517,7 +8607,7 @@ impl App {
                 }
             }
             if view.finished() {
-                self.hud.close_battle(&self.session.state);
+                self.hud.close_battle();
             }
             self.refresh();
         }
@@ -8530,7 +8620,9 @@ impl App {
     /// its radio report: a line at a time, each as long as its voice.
     fn play_ground_report(&mut self, event_loop: &ActiveEventLoop) {
         const STEP: std::time::Duration = std::time::Duration::from_millis(100);
-        let free = self.hud.ground.is_none() && self.hud.battle.is_none();
+        // The ground phase comes after the space one (`0x9d8d94+0xac`'s
+        // phase byte), so its battles wait for the scheduler.
+        let free = self.hud.ground.is_none() && self.hud.battle.is_none() && !self.hud.scheduling;
         let me = self.session.player;
         if let (true, Some(me), false) = (free, me, self.session.auto_running()) {
             if !self.hud.ground_reports.is_empty() {
@@ -8618,7 +8710,7 @@ impl App {
                         Key::Named(NamedKey::Space) => view.paused = !view.paused,
                         Key::Named(NamedKey::Home) => view.restart(),
                         Key::Named(NamedKey::Escape) => {
-                            self.hud.close_battle(&self.session.state);
+                            self.hud.close_battle();
                             self.refresh();
                         }
                         Key::Named(NamedKey::Tab) => key = Some('\t'),
@@ -8808,11 +8900,13 @@ impl App {
     /// in the battle as it now goes.
     fn show_turn(&mut self, before: &GameState, report: &TurnReport) {
         let open = self.hud.open.clone();
-        let (scheduling, to_show) = (self.hud.scheduling, self.hud.to_show.clone());
+        let (scheduling, phase) = (self.hud.scheduling, self.hud.phase.clone());
+        let resolving = self.hud.resolving;
         self.hud.turn_done(before, &self.session, report);
         self.hud.open = open;
         self.hud.scheduling = scheduling;
-        self.hud.to_show = to_show;
+        self.hud.phase = phase;
+        self.hud.resolving = resolving;
         let Some(old) = self.hud.battle.take() else {
             return;
         };
@@ -8838,9 +8932,16 @@ impl App {
             self.show_turn(&before, &report);
             if self.fight.is_none() {
                 // The scheduler comes first when the player has a battle
-                // to schedule; its NEXT PHASE opens the battles.
-                self.hud.scheduling = !self.hud.schedule.is_empty();
-                if !self.hud.scheduling {
+                // to schedule; COMMIT there opens the battles.
+                let settings = self.session.record.as_ref().map(|r| &r.start.settings);
+                self.hud.phase = moo3_client::scheduler::Phase {
+                    combats: settings.map_or(moo3_net::Settings::COMBATS, |s| s.combats),
+                    ..Default::default()
+                };
+                let any = !self.hud.schedule.is_empty();
+                if any {
+                    self.hud.schedule_up();
+                } else {
                     let first = self.hud.combat.first();
                     let pictures = self.hud.planet_pictures.as_ref();
                     self.hud.battle = first.and_then(|b| {
@@ -9675,7 +9776,15 @@ impl App {
         // (`tGameStateSpaceCombat_v4`, `0x4d9d30`).
         let mood = match &self.hud.battle {
             Some(_) => Mood::Conflict,
-            None => main_screen::battle_mood(&self.hud.combat, me).unwrap_or(Mood::Navigation),
+            // The scheduler's goes by the battles already finished on it.
+            None if self.hud.scheduling => {
+                let done = self.hud.schedule.iter().filter(|r| r.done);
+                let fought: Vec<_> = done
+                    .filter_map(|r| self.hud.battle_of(r).cloned())
+                    .collect();
+                main_screen::battle_mood(&fought, me).unwrap_or(Mood::Buildup)
+            }
+            None => Mood::Navigation,
         };
         // The other empire's own race, for its messages.
         let theirs = self
@@ -9799,7 +9908,7 @@ impl App {
         let elapsed = now.duration_since(began);
         if clock.up(elapsed.as_secs()) {
             self.hud.schedule_clock = None;
-            self.hud.cede_all(&self.session.state);
+            self.hud.cede_all();
             self.refresh();
             return;
         }
@@ -10308,6 +10417,11 @@ impl ApplicationHandler for App {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 / 50.0,
                 };
+                if self.hud.scheduling {
+                    self.hud.scroll_schedule((-steps).round() as i64);
+                    self.refresh();
+                    return;
+                }
                 if self.hud.open.as_deref() == Some(main_screen::SITREP) {
                     let by = (-steps).round() as i64;
                     let now = self.hud.sitrep_scroll as i64;
@@ -10437,7 +10551,10 @@ impl ApplicationHandler for App {
                     // Not over the ground battle window or the ground force
                     // screen, which would lose what is set on it.
                     Key::Named(NamedKey::Enter | NamedKey::Space) => {
-                        if self.hud.ground.is_none() && self.hud.formation.is_none() {
+                        if self.hud.ground.is_none()
+                            && self.hud.formation.is_none()
+                            && !self.hud.scheduling
+                        {
                             self.end_turn();
                         }
                     }
@@ -10451,9 +10568,8 @@ impl ApplicationHandler for App {
                         self.refresh();
                     }
                     Key::Named(NamedKey::Escape) => {
-                        let had_combat = !self.hud.combat.is_empty();
-                        self.hud.combat.clear();
-                        if had_combat
+                        if std::mem::take(&mut self.hud.phase.asking)
+                            || self.hud.scheduling
                             || self.hud.ground.take().is_some()
                             || self.hud.formation.take().is_some()
                             || std::mem::take(&mut self.hud.confirm_new)
@@ -10725,6 +10841,11 @@ fn main() -> ExitCode {
         for &(at, right, double) in &args.clicks {
             // The Resolving panel a click put up has gone by the next.
             hud.resolving = None;
+            // A right click ends the battle on the screen.
+            if right && hud.battle.is_some() {
+                hud.close_battle();
+                continue;
+            }
             // Laying out first places the screens for the click.
             hud.pictures(&session.state, player, session.queued(), &camera);
             hud.double = double;
@@ -10734,9 +10855,9 @@ fn main() -> ExitCode {
             }
             if let Some(mission) = hud.mission_out.take() {
                 if let Some((before, report)) = session.replay_turn(vec![mission]) {
-                    let keep = (hud.scheduling, hud.to_show.clone());
+                    let keep = (hud.scheduling, hud.phase.clone());
                     hud.turn_done(&before, &session, &report);
-                    (hud.scheduling, hud.to_show) = keep;
+                    (hud.scheduling, hud.phase) = keep;
                 }
             }
             // The front screens lead on to each other here too.
@@ -10962,6 +11083,7 @@ fn main() -> ExitCode {
                 combat_timer: moo3_net::Settings::COMBAT_TIMER,
                 specials: moo3_net::Settings::SPECIALS,
                 turn_timer: moo3_net::Settings::TURN_TIMER,
+                combats: moo3_net::Settings::COMBATS,
             },
             seed: args.seed,
             at: args.host.clone().map_or_else(
