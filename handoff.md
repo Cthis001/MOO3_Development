@@ -1,12 +1,28 @@
-# Handoff: both fleets stay in view (QA row 8.1), 2026-12-22
+# Handoff: release build of 42507b6, 2026-12-22
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
-battle view's recheck, whose open points still stand unless named here) is
-`git show ef6426d:handoff.md`.
+[`docs/project-plan.md`](docs/project-plan.md).
 
 ## What this thread did
+
+Built only; no code or plan row changed.
+
+* The main checkout was fast-forwarded to `42507b6` (PR 485).
+* `driver.sh build` wrote the shared `target\release`;
+  `BUILD_COMMIT.txt` there reads `42507b6`, built 2026-12-22 15:49.
+* The new headless program played 20 turns with the install's rules, and the
+  new client wrote a screenshot; both exited cleanly. No test suite was run.
+* The player zip was not rebuilt.
+
+## Next
+
+Nothing follows from the build itself. The notes of the thread before (PR 485,
+QA row 8.1) still stand and are kept below.
+
+# Kept from the thread before: both fleets stay in view (QA row 8.1)
+
+## What that thread did
 
 Branch `claude/project-thread-7m256d`. Plan:
 [`docs/plans/8.1-battle-camera.md`](docs/plans/8.1-battle-camera.md).
