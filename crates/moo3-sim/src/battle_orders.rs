@@ -48,14 +48,31 @@ pub struct Given {
     pub order: Order,
 }
 
-/// The orders people gave in the turn's battles. A battle is the
-/// computer's to fight until someone gives an order in it, and a task force
-/// with no order goes on as the computer has it.
+/// The orders people gave in the turn's battles. A side nobody controls
+/// ([`Part`]) is the computer's to fight, and there a task force with no
+/// order goes on as the computer has it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BattleOrders {
     pub given: Vec<Given>,
     /// The missions people chose in the combat scheduler.
     pub missions: Vec<Chosen>,
+    /// How people take part in the battles they did not cede.
+    pub parts: Vec<Part>,
+}
+
+/// A person watches or controls the battle at `star` against `against`
+/// (the scheduler's participation, `tCombatSchedulerActions` kind 2). Either
+/// way it runs to the whole combat timer (`0x467cf9`). A side a person
+/// controls holds where it is until it is told otherwise, and does not
+/// retreat of itself (`0x5434e0`, `0x544340`). A battle ceded has none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Part {
+    pub by: EmpireId,
+    pub star: StarId,
+    pub against: EmpireId,
+    pub control: bool,
+    /// From when, in hundredths of a second: 0 from the start.
+    pub at: i64,
 }
 
 /// A person's mission for their side of the battle at `star` against
@@ -84,6 +101,13 @@ impl StableHash for BattleOrders {
             h.u32(m.against.0);
             h.u8(m.mission);
         }
+        for p in &self.parts {
+            h.u32(p.by.0);
+            h.u32(p.star.0);
+            h.u32(p.against.0);
+            h.u8(u8::from(p.control));
+            h.i64(p.at);
+        }
     }
 }
 
@@ -104,4 +128,6 @@ pub struct Lead {
     pub pieces: Vec<usize>,
     /// When, to which piece, and what, the earliest first.
     pub tasks: Vec<(i64, usize, Task)>,
+    /// From when each side is a person's to lead ([`Part`]).
+    pub held: [Option<i64>; 2],
 }

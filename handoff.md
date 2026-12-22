@@ -1,59 +1,53 @@
-# Handoff: the battle view's recheck (QA row 8.1), 2026-12-22
+# Handoff: both fleets stay in view (QA row 8.1), 2026-12-22
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
-combat screens, whose open points still stand) is
-`git show 5833bd4:handoff.md`.
+battle view's recheck, whose open points still stand unless named here) is
+`git show ef6426d:handoff.md`.
 
 ## What this thread did
 
-Branch `claude/project-thread-8i8nk9`. Plan:
-[`docs/plans/8.1-battle-view-finish.md`](docs/plans/8.1-battle-view-finish.md).
+Branch `claude/project-thread-7m256d`. Plan:
+[`docs/plans/8.1-battle-camera.md`](docs/plans/8.1-battle-camera.md).
 
-* **Timer.** `import_game` reads the save header's `settings[0]` (seconds,
-  -1 for no limit) into the game's settings. QA's KLACKON save has 600. An
-  unplayed battle of an imported game now stops at half of its own timer.
-* **Command panel.** `hud.lead` was set once before the click loop of a
-  `--screenshot` run, so a turn ended by `--click` never got the panel. The
-  played window always had it, also in build 5833bd4.
-* **Shots and hits.** Traced and redrawn: "Weapons' pictures" in
-  `docs/reverse-engineering/combat-and-columns.md`. QA's pale sparkles were
-  the first volley's bolts, drawn five times too large.
-* **Damage numbers** always worked: they rise over whatever was hit, and in
-  Pinell's first half minute that is a planet right of what the camera
-  shows. Pan to it, or look near the end.
-* **NEXT PHASE**: `0x484c60` asks CEDEALL while any row's state (`+0x28`) is
-  below 7, as the port does.
+* **Cause.** The port had the computer lead a side until its owner gave an
+  order. In the original a side someone controls has no movement at all
+  until told: "A side someone controls" in
+  `docs/reverse-engineering/combat-and-columns.md`.
+* **Fix.** COMMIT on Control Combat or Watch sends `Command::TakePart` and
+  plays the turn again with it. A controlled side holds its place, fires at
+  what is in range and never retreats by itself.
+* **Camera.** Traced; the port's was already right. Nothing was added.
+* **Pinell** (QA's turn-200 KLACKON save): controlled with no order 0 of 11
+  left, as the original; ceded or watched 1 of 11. Over 24 other seeds a
+  controlled fleet lost all 11 each time.
 
-The film has a new event, `Happening::Burst` (a missile that landed). It
-changes no battle, save or state hash.
+## Saves and network
 
-## Saves
-
-A port save made from an imported game keeps the timer in its own settings.
-One made before this has 5 minutes there, still loads to the same hash, and
-keeps 5:00; load the `.gam` again for the save's own timer. The test
-`an_original_save_loads_plays_and_saves` checks both.
+Save version 10, protocol 12. Older saves load and play on to the same
+hashes (two 90-turn games, 100 turns further with both builds). Older builds
+cannot read new saves.
 
 ## Not done
 
-* Pinell ends 1/11, the original's 0/11, played, watched or ceded, with
-  either timer: the last ship gets away. Whether the original counts ships
-  that retreated as left is not traced.
-* A planet's or base's class (the size of its hits) and the original's
-  explosion of a lost ship; the port's own stand in.
-* START NEW GAME's "no limit" box for the combat timer: `0x4538b0` applies
-  the one for combats per turn but was not seen to apply this one. Not
-  followed up, so not in `docs/original-bugs.md`.
-* No picture of the original at the same moment of a volley was at hand:
-  the hits rest on the decompilation.
+* QA's frames of the original mid-volley were not at hand here, only a
+  description: purple clouds, violet-white bolts, yellow and red numbers over
+  the task force. The port shows the same kinds; the pictures themselves were
+  not set side by side, and the original was not run here. The
+  first hit there is at 12 seconds; in the port it depends on the roll for
+  the start places (0 to 85 seconds over 24 seeds, 57 on this save).
+* A task force on the move or attacking fires at anything in range; the
+  original's only at missiles and fighters.
+* A computer side's system ships chase; the original's orbit.
+* The follow keys (row 9.29).
 
 ## Checked
 
 * fmt, clippy and the workspace tests pass without the install; the client,
-  data and net tests pass with it. With the install, six tests of
-  `moo3-sim/tests/original.rs` fail, as before this work (row 9.55).
-* On the QA scene with `--click` and in the played window (1920 by 1200):
-  panel, 10:00, bolts, beams, hits and numbers. Pictures:
-  `MOO3_RE/bv81/shots` (`fx_before_after.png`, `beam.png`, `win.png`).
+  net and data tests pass with it. With the install, the same six
+  tests of `moo3-sim/tests/original.rs` fail as before (row 9.55).
+* Pinell at 0, 3, 6, 10, 20, 30, 45 seconds and through a volley (66 to 78),
+  with `--click` and in the played window (1920 by 1200): both formations
+  stay in place on screen. Pictures: `MOO3_RE/cam81/shots`
+  (`before_after.png`, `sheet_window.png`, `sheet_v.png`).

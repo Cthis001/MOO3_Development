@@ -2519,11 +2519,48 @@ impl Hud {
             moo3_client::battle_view::View::new(state, b, self.planet_pictures.as_ref())
                 .map(|v| v.seen_by(self.phase.me, self.phase.timer))
         });
+        // The turn is played again with it: whoever controls the battle has
+        // their side wait for orders, and either way it runs to the whole
+        // combat timer. What opens here is the battle as it was until then.
+        let part = Command::TakePart {
+            star: row.battle.star,
+            against: row.against,
+            control: row.mode == Mode::Control,
+            at: 0,
+        };
         self.phase.showing = Some(i);
         self.scheduling = false;
         // Called off: there is nothing to see.
         if self.battle.is_none() {
             self.close_battle();
+        } else {
+            self.mission_out = Some(part);
+        }
+    }
+
+    /// The last turn as it now turns out (`before` is the state it started
+    /// from), without closing what is open: the battle watched goes on from
+    /// where it was in the battle as it now goes.
+    fn turn_again(&mut self, before: &GameState, session: &Session, report: &TurnReport) {
+        let open = self.open.clone();
+        let (scheduling, phase) = (self.scheduling, self.phase.clone());
+        let resolving = self.resolving;
+        self.turn_done(before, session, report);
+        self.open = open;
+        self.scheduling = scheduling;
+        self.phase = phase;
+        self.resolving = resolving;
+        let Some(old) = self.battle.take() else {
+            return;
+        };
+        let star = old.star();
+        let record = self.combat.iter().find(|b| b.star == star);
+        let pictures = self.planet_pictures.as_ref();
+        let new =
+            record.and_then(|b| moo3_client::battle_view::View::new(&session.state, b, pictures));
+        if let Some(mut new) = new {
+            new.carry(&old);
+            self.battle = Some(new);
         }
     }
 
@@ -8909,26 +8946,7 @@ impl App {
     /// closing what is open: the battle watched goes on from where it was
     /// in the battle as it now goes.
     fn show_turn(&mut self, before: &GameState, report: &TurnReport) {
-        let open = self.hud.open.clone();
-        let (scheduling, phase) = (self.hud.scheduling, self.hud.phase.clone());
-        let resolving = self.hud.resolving;
-        self.hud.turn_done(before, &self.session, report);
-        self.hud.open = open;
-        self.hud.scheduling = scheduling;
-        self.hud.phase = phase;
-        self.hud.resolving = resolving;
-        let Some(old) = self.hud.battle.take() else {
-            return;
-        };
-        let star = old.star();
-        let record = self.hud.combat.iter().find(|b| b.star == star);
-        let pictures = self.hud.planet_pictures.as_ref();
-        let new = record
-            .and_then(|b| moo3_client::battle_view::View::new(&self.session.state, b, pictures));
-        if let Some(mut new) = new {
-            new.carry(&old);
-            self.hud.battle = Some(new);
-        }
+        self.hud.turn_again(before, &self.session, report);
     }
 
     /// A network turn's battles (plan 4.8): show each new outcome, open the
@@ -10877,9 +10895,7 @@ fn main() -> ExitCode {
             }
             if let Some(mission) = hud.mission_out.take() {
                 if let Some((before, report)) = session.replay_turn(vec![mission]) {
-                    let keep = (hud.scheduling, hud.phase.clone());
-                    hud.turn_done(&before, &session, &report);
-                    (hud.scheduling, hud.phase) = keep;
+                    hud.turn_again(&before, &session, &report);
                 }
             }
             // The front screens lead on to each other here too.

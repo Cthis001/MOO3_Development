@@ -339,6 +339,28 @@ impl Ground {
         }
     }
 
+    /// A person controls `side` from now on ([`Map::hold`]).
+    fn hold(&mut self, side: u8) {
+        if let Self::Map { map, .. } = self {
+            map.hold(side);
+        }
+    }
+
+    /// Does ship `i` keep its missiles and fighters for enemies its guns
+    /// reach? A task force on indirect fire or carrier orders does while
+    /// a person controls it and has not sent it after anyone: its
+    /// fire-at-anything order is made without the indirect flag (`0x5434e0`),
+    /// and then only looks within range (`0x54aa60`).
+    fn spares(&self, i: usize) -> bool {
+        match self {
+            Self::Flat(_) => false,
+            Self::Map { map, of, .. } => {
+                let p = &map.pieces[of[i]];
+                p.held && p.cover.is_some() && p.after.is_none()
+            }
+        }
+    }
+
     /// Is ship `i`'s task force on cover orders?
     fn covers(&self, i: usize) -> bool {
         match self {
@@ -974,6 +996,17 @@ pub fn resolve_on(
     // goal is made (`0x5449ba`).
     let mut end_at = [0, 1].map(|_| next_look(0, ai));
     let mut decided: Option<u8> = None;
+    // The sides people control, which do not retreat of themselves
+    // (`0x544340` does nothing for them).
+    let mut held = lead.held;
+    for side in 0..2u8 {
+        let s = usize::from(side);
+        if held[s].is_some_and(|at| at <= 0) {
+            held[s] = None;
+            ground.hold(side);
+            watch.check_at[s] = None;
+        }
+    }
     while sides_left(&ships).len() > 1 {
         // The next instant something happens: a mount or rack on a living
         // ship comes ready, or a missile arrives.
@@ -1000,6 +1033,7 @@ pub fn resolve_on(
             .copied()
             .chain(watch.told.iter().map(|w| w.2))
             .chain(tasks.peek().map(|w| w.0))
+            .chain(held.into_iter().flatten())
             .chain(end_at)
             .fold(fire_at, i64::min);
         if t > time_limit {
@@ -1059,6 +1093,14 @@ pub fn resolve_on(
             break;
         }
         ground.advance(&ships, t);
+        for side in 0..2u8 {
+            let s = usize::from(side);
+            if held[s] == Some(t) {
+                held[s] = None;
+                ground.hold(side);
+                watch.check_at[s] = None;
+            }
+        }
         while let Some(&(_, p, task)) = tasks.peek().filter(|w| w.0 <= t) {
             tasks.next();
             // One with nothing left, or on its way out, hears nothing.
@@ -1146,9 +1188,13 @@ pub fn resolve_on(
                 if rm.ready_at != t || rm.ammo == 0 {
                     continue;
                 }
+                if ground.spares(i) && !sees(&ships, &reach, i) {
+                    ships[i].racks[r].ready_at = t + LOOK_AGAIN;
+                    continue;
+                }
                 ships[i].racks[r].ammo -= 1;
                 ships[i].racks[r].ready_at = next_fire(t, &rm.rack.warhead).max(t + 1);
-                let sent = launch(&ships, &mut flying, i, &rm.rack, &ground, t, rng);
+                let sent = launch(&ships, &mut flying, i, &rm.rack, (&ground, &reach), t, rng);
                 blind.clear();
                 if let (Some(film), Some((to, lands))) = (film.as_deref_mut(), sent) {
                     film.note(t, Happening::Missiles { from: i, to, lands });
@@ -1159,6 +1205,10 @@ pub fn resolve_on(
             for b in 0..ships[i].bays.len() {
                 let bm = ships[i].bays[b];
                 if bm.ready_at != t {
+                    continue;
+                }
+                if ground.spares(i) && !sees(&ships, &reach, i) {
+                    ships[i].bays[b].ready_at = t + LOOK_AGAIN;
                     continue;
                 }
                 ships[i].bays[b].ready_at = t + BAY_RELAUNCH;
@@ -1394,6 +1444,12 @@ fn shoot(
     Some((aimed, (struck, taken)))
 }
 
+/// Whether any enemy ship or planet is within ship `i`'s guns' reach.
+fn sees(ships: &[CombatShip], guns: &Reach, i: usize) -> bool {
+    let prey = prey(ships, ships[i].side);
+    prey.into_iter().any(|k| guns.has(i, k))
+}
+
 /// A rack of ship `i` launches: as many missiles as its warhead has
 /// shots, all sent at one enemy's task force. Which, and when they land.
 fn launch(
@@ -1401,7 +1457,7 @@ fn launch(
     flying: &mut Vec<Missile>,
     i: usize,
     rack: &Rack,
-    ground: &Ground,
+    (ground, guns): (&Ground, &Reach),
     t: i64,
     rng: &mut GameRng,
 ) -> Option<(usize, i64)> {
@@ -1410,6 +1466,9 @@ fn launch(
     // under cover.
     if (ground.led(i) || ground.covers(i)) && targets.iter().any(|&k| ground.is_after(i, k)) {
         targets.retain(|&k| ground.is_after(i, k));
+    }
+    if ground.spares(i) {
+        targets.retain(|&k| guns.has(i, k));
     }
     let aim = pick(&targets, rng)?;
     let reach = Fixed::from_int(if ships[aim].planet {
@@ -2133,7 +2192,20 @@ pub fn fight_scheduled_battles(
             })
         };
         let rules = [rule(&owners[0], &owners[1]), rule(&owners[1], &owners[0])];
-        // Someone leads it once they give an order in it.
+        // How the people in it take part. Someone also leads it once they
+        // give an order in it, as in games saved before they said how.
+        let mut held = [None; 2];
+        let mut played = false;
+        for p in orders.parts.iter().filter(|p| p.star == c.star) {
+            let side = (0..2).find(|&i| owners[i].contains(&p.by));
+            let Some(i) = side.filter(|&i| owners[1 - i].contains(&p.against)) else {
+                continue;
+            };
+            played = true;
+            if p.control {
+                held[i] = Some(held[i].map_or(p.at, |h: i64| h.min(p.at)));
+            }
+        }
         let leads = |g: &&crate::battle_orders::Given| g.star == c.star;
         let led = orders
             .given
@@ -2197,7 +2269,7 @@ pub fn fight_scheduled_battles(
             }
         }
         let timer = state.fleets.combat_timer;
-        let limit = if led {
+        let limit = if led || played {
             led_time_limit(timer)
         } else {
             time_limit(timer)
@@ -2214,7 +2286,10 @@ pub fn fight_scheduled_battles(
             }
         };
         let parties: Vec<(EmpireId, Party)> = (0..ships.len()).map(party).collect();
-        let lead = lead(&ships, &ground, &parties, &orders, c.star);
+        let lead = Lead {
+            held,
+            ..lead(&ships, &ground, &parties, &orders, c.star)
+        };
         // Only for someone to watch.
         let watched = owners.iter().flatten().any(|&o| {
             state
@@ -3501,6 +3576,126 @@ mod tests {
         assert_eq!((r.volleys, r.winner), (0, None));
     }
 
+    /// A side a person controls holds where it is until it is told
+    /// otherwise, fires at what comes in range and does not break off
+    /// (`0x5434e0`, `0x544340`).
+    #[test]
+    fn a_controlled_side_holds_until_told() {
+        let grouped = |side: u8, g: u32, hull: i64| {
+            let mut s = ship(side, 3, hull);
+            for m in &mut s.mounts {
+                m.weapon.accuracy_start = f(1_000);
+                m.weapon.accuracy_end = f(5_100);
+            }
+            s.group = Some(g);
+            s
+        };
+        let fight = |hulls: [i64; 2], held: Option<i64>, speeds: [i64; 2], rule: bool| {
+            let ships = vec![grouped(0, 0, hulls[0]), grouped(1, 1, hulls[1])];
+            let ground = lay_out(&ships, &speeds.map(f), &[], GameRng::new(5));
+            let mut film = Film {
+                actors: ground.actors(
+                    &ships,
+                    |i| Party::Planet(i as u8),
+                    |i| ActorKind::Planet {
+                        owner: EmpireId(0),
+                        index: i,
+                    },
+                ),
+                ..Film::default()
+            };
+            let lead = Lead {
+                held: [held, None],
+                ..Lead::default()
+            };
+            let quiet = RetreatRule {
+                casus_belli: 0,
+                border_policy: 0,
+            };
+            let r = resolve_on(
+                ships,
+                ground,
+                60_000,
+                ([rule.then_some(quiet), None], &lead),
+                [&mut GameRng::new(3), &mut GameRng::new(9)],
+                Some(&mut film),
+            );
+            let moved = |p: usize, frames: &[Vec<crate::film::Spot>]| {
+                frames.iter().any(|x| x[p].at != frames[0][p].at)
+            };
+            (moved(0, &film.frames), moved(1, &film.frames), film, r)
+        };
+        // The enemy cannot come: nobody meets, and nobody moves.
+        let (us, them, _, r) = fight([400, 400], Some(0), [1500, 0], false);
+        assert_eq!(
+            (us, them, r.volleys, r.ended_at > 59_000),
+            (false, false, 0, true)
+        );
+        // It comes: the side fires from where it stands.
+        let (us, them, film, r) = fight([800, 400], Some(0), [1500, 1500], false);
+        assert!(!us && them && r.winner.is_some(), "{r:?}");
+        let ours = |e: &(i64, Happening)| matches!(e.1, Happening::Shot { from: 0, .. });
+        assert!(film.events.iter().any(ours));
+        // Taken over later, it moves until then and no longer.
+        let (us, _, film, _) = fight([400, 400], Some(1_000), [1500, 0], false);
+        assert!(us);
+        let at = 1_000 / crate::film::FRAME as usize + 1;
+        assert!(film.frames[at..].iter().all(|x| x[0] == film.frames[at][0]));
+        // Hopelessly outgunned, the computer breaks off; a person's side
+        // stays until it is told to go.
+        let weak = |held| {
+            let mut ships = vec![grouped(0, 0, 100_000)];
+            ships.extend((1..9).map(|_| grouped(1, 1, 100_000)));
+            let speeds = vec![f(1500); ships.len()];
+            let ground = lay_out(&ships, &speeds, &[], GameRng::new(5));
+            let lead = Lead {
+                held: [held, None],
+                ..Lead::default()
+            };
+            let rule = RetreatRule {
+                casus_belli: 0,
+                border_policy: 0,
+            };
+            resolve_on(
+                ships,
+                ground,
+                30_000,
+                ([Some(rule), None], &lead),
+                [&mut GameRng::new(3), &mut GameRng::new(9)],
+                None,
+            )
+            .ships[0]
+                .retreated
+        };
+        assert_eq!((weak(None), weak(Some(0))), (true, false));
+    }
+
+    /// A controlled task force on indirect fire orders keeps its missiles
+    /// for what its guns reach, until it is sent after someone.
+    #[test]
+    fn a_controlled_launcher_waits_for_a_target() {
+        let fight = |held: Option<i64>, tasks: Vec<(i64, usize, Task)>| {
+            let mut mine = launcher(0, 5, 4_000);
+            mine.group = Some(0);
+            mine.cover = true;
+            let mut foe = ship(1, 0, 4_000);
+            foe.group = Some(1);
+            let ships = vec![mine, foe];
+            let ground = lay_out(&ships, &[f(1500), Fixed::ZERO], &[], GameRng::new(5));
+            let lead = Lead {
+                held: [held, None],
+                tasks,
+                ..Lead::default()
+            };
+            let rngs = [&mut GameRng::new(3), &mut GameRng::new(9)];
+            let r = resolve_on(ships, ground, 6_000, ([None; 2], &lead), rngs, None);
+            r.ships[0].racks[0].ammo
+        };
+        assert!(fight(None, Vec::new()) < 5);
+        assert_eq!(fight(Some(0), Vec::new()), 5);
+        assert!(fight(Some(0), vec![(100, 0, Task::Attack(1))]) < 5);
+    }
+
     /// A led side does what it is told, when it is told, and no more.
     #[test]
     fn a_led_side_follows_its_orders() {
@@ -3534,6 +3729,7 @@ mod tests {
             let lead = Lead {
                 pieces: vec![0, 1],
                 tasks: tasks.to_vec(),
+                ..Lead::default()
             };
             let r = resolve_on(
                 ships.clone(),

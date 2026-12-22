@@ -3658,6 +3658,7 @@ impl GameState {
                 | Command::GroundPlan { .. }
                 | Command::BattleOrder { .. }
                 | Command::BattleMission { .. }
+                | Command::TakePart { .. }
                 | Command::GroundWeapons { .. }
                 | Command::SendMessage { .. }
                 | Command::CallAlly { .. }
@@ -4513,6 +4514,28 @@ impl GameState {
                     star: *star,
                     against: *against,
                     mission: *mission,
+                });
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::TakePart {
+                    star,
+                    against,
+                    control,
+                    at,
+                },
+            ) => {
+                // As a mission: the last word counts, in a battle that is
+                // there.
+                let parts = &mut self.fleets.battle_orders.parts;
+                parts.retain(|p| !(p.by == id && p.star == *star && p.against == *against));
+                parts.push(crate::battle_orders::Part {
+                    by: id,
+                    star: *star,
+                    against: *against,
+                    control: *control,
+                    at: i64::from(*at),
                 });
                 Ok(())
             }
