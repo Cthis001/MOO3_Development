@@ -1378,6 +1378,22 @@ fn planet_modifiers(
     mods
 }
 
+/// What a planet of `empire` adds up for one tag, over the race, the
+/// empire, the planet's events and specials and its buildings.
+pub(crate) fn planet_tag(
+    state: &crate::GameState,
+    empire: EmpireId,
+    planet: &Planet,
+    tag: Tag,
+) -> Fixed {
+    let (Some(rules), Some(e)) = (state.races.as_deref(), state.empire(empire)) else {
+        return Fixed::ZERO;
+    };
+    rules.race_for(e.id, e.race).map_or(Fixed::ZERO, |info| {
+        planet_modifiers(&info, rules, &e.effects(), planet).add(tag)
+    })
+}
+
 /// The economy context for a race's planet with `mods`.
 fn planet_context<'a>(
     rules: &'a RaceRules,

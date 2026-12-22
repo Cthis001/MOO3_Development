@@ -808,8 +808,8 @@ turn.
   it is heading for (`tWarpLanePosition` slot 5, `0x4038a0`, returns
   `+8`), so one on its way to a system counts there already (7.4; once
   read as having no star). The scan only lists those it sees, so a task
-  force far out on a long lane may not count yet; the port counts every
-  one heading for the star. Under enforced peace, a task force counts once the peace has
+  force far out on a long lane does not count yet ("What an empire sees"
+  below). Under enforced peace, a task force counts once the peace has
   run out, if it is at a star where this empire has a system (`0x74`,
   `0x12c`). Under enforced peace with 1 to 3 turns left, it is only noted
   (`G`). With any other stance, it counts if the two fight when they
@@ -837,9 +837,28 @@ turn.
   duty, and a free one is given a target or disbanded then. The port
   keeps the flag `TaskForce::fresh`, set by every new task force, read
   from the save's list, and cleared for every task force once the
-  computer players' orders are made. The threats are still taken from
-  every task force at a star where the empire has a planet (the scan's
-  range is not ported).
+  computer players' orders are made.
+* **After a load** the military's list holds every task force of the
+  empire, the saved ones first and so twice (`0x6108c0` makes each with
+  the constructor, `0x49bc30`, `0x49e520`, `0x631d80`; original bug 104).
+  The port does this when an original save is opened to play
+  (`Fleets::relist`).
+* **What an empire sees** (`0x4a38f0`, ported in `moo3_sim::sight`). The
+  scan clears nothing and sets the mask of each task force it reaches
+  (`0x49e520`). At a star where the empire has a system or a task force it
+  sees every one (`0x4a3030`). Then it goes out from each of its systems
+  (`0x4a33c0`, `0x4a31e0`) with a range (system slot `0x218`, `0x6dc3d0`)
+  of 140 plus the `OffSensr` of its planet, the best of its planets
+  (`0x6af060`), in the units of a lane's cost. It takes only lanes it
+  knows, never off-road ones, and goes on to the next star when the lane
+  costs no more than what is left. On a lane it sees a task force when the
+  range covers the whole lane, or more of it than the task force is away
+  from that end (`0x4a2da0`). A task force whose ships all have `Cloaking`
+  above 1 is seen only at the empire's own stars (`0x49e590`). The saves
+  keep the masks (task force `+0x1c`). Against 72 of them, of 744 task
+  forces on a lane to one of an empire's stars the port has 730 right: all
+  466 the original sees, and 14 it does not. All 258 at such a star are
+  right.
 * **Its own task forces.** These are placed at their destination
   (`0x49de00`), at the turn they get there (`0x49cc80`). One whose duty
   (order 73, `+0x20`) is to defend a threatened system counts as that

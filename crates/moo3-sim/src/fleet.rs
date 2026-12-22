@@ -183,6 +183,14 @@ impl CombatProfile {
 }
 
 impl Design {
+    /// Whether its ships are hidden on the galaxy screen: a `Cloaking`
+    /// total above 1 (`0x49f4d0`).
+    pub fn cloaked(&self) -> bool {
+        self.data
+            .as_deref()
+            .is_some_and(|d| tag_sum(d, b"Cloaking").is_some_and(|v| v > Fixed::ONE))
+    }
+
     /// `weapons` is the `WeaponsTable`, for the shots and fire delay the
     /// design does not store.
     pub fn from_data(d: &moo3_data::ShipDesign, weapons: &[WeaponRow]) -> Self {
@@ -233,6 +241,12 @@ fn bombard_power(d: &moo3_data::ShipDesign) -> Fixed {
 /// total, anything else adds to it. The total is truncated to a whole
 /// number. 0 when no item has the tag.
 fn tag_total(d: &moo3_data::ShipDesign, tag: &[u8; 8]) -> i64 {
+    tag_sum(d, tag).map_or(0, Fixed::trunc)
+}
+
+/// [`tag_total`] before it is cut to a whole number; `None` when no part
+/// has the tag.
+fn tag_sum(d: &moo3_data::ShipDesign, tag: &[u8; 8]) -> Option<Fixed> {
     use moo3_data::ships::Item;
     let mut total: Option<Fixed> = None;
     for c in &d.items {
@@ -256,7 +270,7 @@ fn tag_total(d: &moo3_data::ShipDesign, tag: &[u8; 8]) -> i64 {
             });
         }
     }
-    total.map_or(0, Fixed::trunc)
+    total
 }
 
 impl StableHash for Design {
@@ -726,6 +740,9 @@ pub struct Fleets {
     pub combat_timer: Option<u32>,
     /// This turn's orders for the space battles.
     pub battle_orders: crate::battle_orders::BattleOrders,
+    /// Task forces on their military's list twice, until the computer
+    /// players have given their orders ([`Fleets::relist`]).
+    pub listed_twice: Vec<TaskForceId>,
 }
 
 impl Fleets {
@@ -889,6 +906,45 @@ impl StableHash for Fleets {
         h.bool(self.combat_timer.is_some());
         h.u32(self.combat_timer.unwrap_or(0));
         h.value(&self.battle_orders);
+        // Only the turn an original save is opened has any.
+        for t in &self.listed_twice {
+            h.value(t);
+        }
+    }
+}
+
+impl Fleets {
+    /// Put every task force on its military's list, as the original does
+    /// when it loads a save (bug 104): it makes each one with the
+    /// constructor (`0x6108c0`, `0x49bc30`), which lists it, after it read
+    /// the saved lists. One a saved list held is then listed twice.
+    pub fn relist(&mut self) {
+        let active = |t: &&mut TaskForce| t.active();
+        self.listed_twice.clear();
+        for tf in self.task_forces.iter_mut().filter(active) {
+            if tf.fresh {
+                self.listed_twice.push(tf.id);
+            }
+            tf.fresh = true;
+        }
+    }
+
+    /// Empty every military's lists (`0x6240b0`): a task force made from
+    /// here on is new to its military's next orders.
+    pub fn empty_lists(&mut self) {
+        for tf in &mut self.task_forces {
+            tf.fresh = false;
+        }
+        self.listed_twice.clear();
+    }
+
+    /// The task forces in the order their militaries' lists hold them,
+    /// those listed twice first and again.
+    pub fn listed(&self) -> impl Iterator<Item = &TaskForce> {
+        self.listed_twice
+            .iter()
+            .filter_map(|t| self.task_forces.get(t.0 as usize))
+            .chain(&self.task_forces)
     }
 }
 
@@ -1432,6 +1488,46 @@ pub(crate) fn push_task_force(
 mod tests {
     use super::*;
 
+    /// Opening an original save lists every task force, those made since
+    /// their military's last orders twice.
+    #[test]
+    fn a_loaded_save_lists_every_task_force_and_the_new_ones_twice() {
+        let tf = |id: u32, fresh| TaskForce {
+            id: TaskForceId(id),
+            owner: EmpireId(1),
+            name: String::new(),
+            mission: 0,
+            size: 0,
+            stealth: 0,
+            star: StarId(0),
+            rings: Rings::default(),
+            travel: None,
+            route: Vec::new(),
+            colonize: None,
+            disbanded: false,
+            disbanding: false,
+            scrapping: false,
+            expedition: false,
+            duty: None,
+            last_star: None,
+            blocked: false,
+            fresh,
+            strike_orbit: None,
+            troops: Vec::new(),
+        };
+        let mut fleets = Fleets {
+            task_forces: vec![tf(0, false), tf(1, true), tf(2, false)],
+            ..Default::default()
+        };
+        let listed =
+            |f: &Fleets| -> Vec<u32> { f.listed().filter(|t| t.fresh).map(|t| t.id.0).collect() };
+        assert_eq!(listed(&fleets), [1]);
+        fleets.relist();
+        assert_eq!(listed(&fleets), [1, 0, 1, 2]);
+        fleets.empty_lists();
+        assert!(listed(&fleets).is_empty());
+    }
+
     #[test]
     fn a_disbanded_ship_waits_by_speed_and_systems() {
         let f = Fixed::from_int;
@@ -1651,6 +1747,7 @@ mod tests {
             task_forces: vec![task_force(ids(3), vec![ShipId(3)])],
             combat_timer: None,
             battle_orders: Default::default(),
+            listed_twice: Vec::new(),
         };
         let mut rng = GameRng::new(5);
         // Six draws over four ships: four go, then the rings are empty.
@@ -1674,6 +1771,7 @@ mod tests {
             task_forces: vec![task_force(vec![ShipId(0)], vec![ShipId(1)])],
             combat_timer: None,
             battle_orders: Default::default(),
+            listed_twice: Vec::new(),
         };
         let mut drawn = None;
         for seed in 0..50 {
@@ -1748,6 +1846,7 @@ mod tests {
             }],
             combat_timer: None,
             battle_orders: Default::default(),
+            listed_twice: Vec::new(),
         };
         assert_eq!(fleets.troop_capacity(0, &d), 9, "the fighter carries none");
         fleets.cap_troops(0, &d);

@@ -139,12 +139,14 @@ and a strength:
    the planet's range (not divided). With the shipped numbers that never
    happens.
 
-Nothing calls it. The one call through `+0x4b8` in the whole program
+Nothing calls it. (The scan that tells a computer empire's military which
+task forces it knows has a range of its own, 140 along the lanes:
+`ai.md`, "Defending colonies", "What an empire sees".) The one call through `+0x4b8` in the whole program
 (`0x673a30`, in empire slot 77) is on an empire, where the slot is the
 debt figure (`0x67b290`); the planet's slot sits at `0x92ac2c` and no
 code reads that entry. The two table getters (`0x686950`, `0x686830`)
 are called only from the planet's sensor. So the shipped game never uses
-sensor range, on the galaxy screen or anywhere else, and the port leaves
+this sensor range, and the port leaves
 it out: the client shows other empires' task forces only where the
 viewer has a planet or a task force of its own (`scene::in_sight`).
 

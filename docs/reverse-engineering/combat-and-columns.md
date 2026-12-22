@@ -1213,7 +1213,7 @@ The rows start on Cede Control, as the original's (`0x4746c0`).
   player's own name on the friends' first line with `ico_BSCede`, `ico_BSWatch`
   or `ico_BSFight` for the way they take part; the allies and enemies below
   from the templates `allyEnt` and `enemyEnt`, computer players in green
-  (`0x769330(0, 15, 0)`); each side's ships; COMMIT, and no other status.
+  (`0x769330(0, 15, 0)`); each side's strength; COMMIT, and no other status.
 * A finished row (`0x482a80`) is `resEntry` ("Combat results" in
   [ui-layouts.md](ui-layouts.md)).
 * COMMIT (`0x483a40`) picks the row. The first battle committed to watch or
@@ -1223,6 +1223,15 @@ The rows start on Cede Control, as the original's (`0x4746c0`).
   (`pic_selcombatentry_2pb`) is drawn round it, the top row's at first.
 * SYSTEM VIEW starts grey and is lit when a row on Assault Planet is
   pressed. It opens the system's screen to choose the planet.
+* The strength shown (`0x471710`, `Scheduled::strength`) is each side's
+  ships in the battle: the live ships of its task forces, less any that
+  got away, and its system ships there. When a side's mission is Assault
+  Planet, the owner of the planet it attacks gets 1 for the planet and 1
+  for each of the planet's orbital ships. The port does not know which
+  planet an orbital ship is at, so it counts all the owner has at the
+  star. On QA's turn-200 KLACKON save, Pinell is 11 against 19 in both.
+  QA's notes have the original's finished row as DEFEAT, 0/11 and 19/19;
+  the port loses 10 there with 1 away and the enemy loses none.
 
 The port plays the turn first, so a row keeps what came of its battle to
 itself until it is committed (`Row::done`). Ceded, it is finished at once.
@@ -1233,7 +1242,7 @@ asks `CEDEALL` in the original's yes or no box (`question.rs`, `0x7294d0`:
 `pic_errorwindow` 400 by 200 in the middle, the words at 166, 14, YES at 184
 and NO at 284, 153). The setting is `Settings::combats` (save version 9,
 protocol 11), read from the original's save header. Finished rows give the
-ships not lost against those brought. The original's own count of what is
+strength brought, less the ships lost, against the strength brought. The original's own count of what is
 left (battle `+0x158`, `+0x168`, `+0x178`) was not followed to its source, so
 ships that retreated may count otherwise there.
 

@@ -472,11 +472,9 @@ pub fn row_content(
         v.radio.insert("CmbtActR".into(), i);
     }
     let (mine, theirs) = (row.side, 1 - row.side);
-    let ships = &row.battle.ships;
-    v.texts
-        .insert("FriendsR/@105,4".into(), ships[mine].to_string());
-    v.texts
-        .insert("HostileR/@105,4".into(), ships[theirs].to_string());
+    let strength = |i: usize| row.battle.strength_of(i).to_string();
+    v.texts.insert("FriendsR/@105,4".into(), strength(mine));
+    v.texts.insert("HostileR/@105,4".into(), strength(theirs));
     v.texts
         .insert("AllysBkg/@23,2".into(), empire_name(state, row.me));
     let icon = ["ico_BSCede", "ico_BSWatch", "ico_BSFight"][mode];
@@ -508,8 +506,8 @@ fn result(record: Option<&BattleRecord>, side: usize) -> (usize, &'static str) {
     }
 }
 
-/// A finished row (`0x482a80`): each side's and each empire's ships left
-/// and brought, and the badge. `record` is the player's battle, if one was
+/// A finished row (`0x482a80`): each side's and each empire's strength left
+/// and brought (the original's "0 / 11" and "19 / 19" at Pinell), and the badge. `record` is the player's battle, if one was
 /// fought.
 pub fn result_content(
     state: &GameState,
@@ -521,26 +519,33 @@ pub fn result_content(
     let v = &mut c.view;
     star(state, row.battle.star, v);
     let me = row.me;
-    let of = |left: u32, brought: u32| format!("{left} / {brought}");
+    // The strength brought, less the ships lost.
+    let of = |brought: usize, lost: u32| {
+        let left = brought.saturating_sub(lost as usize);
+        format!("{left} / {brought}")
+    };
     // The record's own sides, which may be the other way round.
     let mine = record.and_then(|b| b.side_of(me)).unwrap_or(row.side);
-    let whole = |i: usize, scheduled: usize| match record {
-        Some(b) => of(b.ships[i].saturating_sub(b.lost[i]), b.ships[i]),
-        None => of(scheduled as u32, scheduled as u32),
+    let whole = |i: usize, scheduled: usize| {
+        let lost = record.map_or(0, |b| b.lost[i]);
+        of(row.battle.strength_of(scheduled), lost)
     };
-    let ships = row.battle.ships;
     v.texts
-        .insert("FriendsR/@169,7".into(), whole(mine, ships[row.side]));
-    v.texts.insert(
-        "HostileR/@173,7".into(),
-        whole(1 - mine, ships[1 - row.side]),
-    );
+        .insert("FriendsR/@169,7".into(), whole(mine, row.side));
+    v.texts
+        .insert("HostileR/@173,7".into(), whole(1 - mine, 1 - row.side));
     let shares = |i: usize, scheduled: usize| -> Vec<(EmpireId, String)> {
         match record {
             Some(b) => b
                 .shares(i)
                 .iter()
-                .map(|a| (a.empire, of(a.ships.saturating_sub(a.lost), a.ships)))
+                .map(|a| {
+                    let side = &row.battle.sides[scheduled];
+                    let at = side.iter().position(|&e| e == a.empire);
+                    let brought = at.and_then(|n| row.battle.strength[scheduled].get(n));
+                    let brought = brought.copied().unwrap_or(a.ships as usize);
+                    (a.empire, of(brought, a.lost))
+                })
                 .collect(),
             None => {
                 let side = &row.battle.sides[scheduled];
@@ -621,6 +626,8 @@ mod tests {
             empires: [EmpireId(1), EmpireId(2)],
             sides: [vec![EmpireId(1)], vec![EmpireId(2), EmpireId(4)]],
             ships: [2, 3],
+            // Side 0 also has the planet under assault.
+            strength: [vec![3], vec![2, 1]],
             open: [[false, true, false, true, false], open],
             computer: [3, 1],
             missions: [3, 1],
@@ -725,13 +732,13 @@ mod tests {
         };
         let (c, names) = result_content(&state, &row, Some(&b), &words);
         assert_eq!(c.view.texts["FriendsR/@169,7"], "0 / 3");
-        assert_eq!(c.view.texts["HostileR/@173,7"], "2 / 2");
+        assert_eq!(c.view.texts["HostileR/@173,7"], "3 / 3");
         assert_eq!(c.view.texts["AllysBkg/@156,1"], "0 / 1");
         assert_eq!(c.view.texts["BitmapsR/@0,27"], "DEFEAT");
         assert_eq!(c.view.pictures["BitmapsR"], "pic_defeatcircle");
         assert_eq!(names.len(), 2);
         assert_eq!(names[0].view.texts["FrndEntR#2"], "0 / 2");
-        assert_eq!(names[1].view.texts["HstlEntR#2"], "2 / 2");
+        assert_eq!(names[1].view.texts["HstlEntR#2"], "3 / 3");
         b.winner = None;
         let badge =
             |r| result_content(&state, &row, r, &words).0.view.texts["BitmapsR/@0,27"].clone();
