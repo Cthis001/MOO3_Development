@@ -651,6 +651,14 @@ kept in `Fleets::combat_timer` and hashed): auto-resolved battles stop
 at half the timer, at least two minutes. The resolver keeps its own
 firing (every mount when ready).
 
+**In a save**: the timer is the first of the header's settings (`+0x20`),
+in seconds; the loader `0x4b19b0` copies it to `0x97a030`. START NEW GAME
+(`0x4538b0`) makes it from its minutes times 60, and `0x453a20` and
+`0x46caa0` take -1 as no limit. The port reads it with an imported save
+(`import_game`), in minutes. A port save keeps the timer in its own
+settings, so one made from an import before this was read keeps its 5
+minutes and still plays again to the same game.
+
 ## Where the sides start (pass 202)
 
 `0x4762d0` (the last step of stage 1, `0x46bf70`) places the task forces.
@@ -908,7 +916,8 @@ Under the mouse the first is 10 brighter. Missiles and fighters have none.
 **Countdown** (`0x4d9d80`, each second in the view's frame `0x4d8290`):
 layout `timer`, minutes and seconds left of the game's combat timer, in
 grey (15, 15, 15); from ten seconds red and flashing. No timer, no
-countdown. The timer is the game setting `0x97a030`, not in a save.
+countdown. The timer is the game setting `0x97a030`, which a save holds
+(600, ten minutes, in QA's turn-200 KLACKON save).
 
 **Damage numbers** (`0x470a30`, `0x5ad140`, `0x5ab930`), with the DAMAGE
 TEXT option (`0x97a070`). Each volley or missile that hits something other
@@ -946,9 +955,12 @@ These are the port's own, not traced:
 * 150 units of spacing for each ship in a wedge, and the test screen's
   shapes;
 * planets' sizes: `250 + 50 * size` units across half of one;
-* explosions (`ExploE0030` to `0059`) for 2 seconds, missiles as lights,
-  and the way fighters fly: straight to their first target, then round
-  whatever they fire at (shots are drawn from the weapons' own rows, see
+* a lost ship's explosion (`ExploE0030` to `0059`, for 2 seconds: the
+  original's ship tumbles for 1 to 1.75 seconds among small `ExploB`
+  explosions, with a shock wave `RWave01` for the big ones and debris,
+  `0x539570`, `0x52cbc0`), missiles as lights, and the way
+  fighters fly: straight to their first target, then round whatever they
+  fire at (shots are drawn from the weapons' own rows, see
   "Weapons' pictures" below, and a shot with none as a 0.3-second line);
 * the planet's own number picks its row of `TerrainFiles`;
 * every enemy's health bar shows, as the port's battles have no detection;
@@ -974,20 +986,52 @@ and so on, played at `A_FPS`. The hit's pictures (`HitTextureFileBase`,
 `ExploC` for every bolt and `ExploB` for every beam, 15 at 15 a second)
 are under `Space Combat/Explosions/`.
 
-* A bolt's picture (64 by 64, one 256 by 256) is drawn at `A_Scale` of its
-  size and flies `A_Speed` world units a second.
-* A beam's picture (64 by 64) is laid along the beam, `A_Width` world
-  units across, repeated as `A_Comp` says and slid along at `A_Scroll`
-  world units a second. The beam lasts `A_Duration` seconds.
+**The shots** (read again for QA 8.1; `zoom` is the camera's pixels a unit,
+`+0x14`, 0.12 as a battle starts):
 
-The port draws them so (`battle_view`'s `fire`, `Canvas::{turned, beam}`):
-a bolt turned to the way it flies, its pictures going round; a beam from
-the shooter to the target, fading over its duration; and, where the shot
-struck anything, the hit's pictures once at the target. Its own choices:
-a bolt takes 0.3 seconds to arrive whatever its speed, as the sounds have
-it; a picture's head faces left; one picture repeats along a beam every
-`A_Width / A_Comp`; and a hit is drawn at 0.3 of its size times
-`H_Scale`.
+* **A bolt** (`0x52a190`) is drawn at its picture's size times `A_Scale`
+  times `zoom`, or times 0.2 when that is more (`0x90c74c`): a 64-pixel
+  `Photon` is under 8 pixels across. It flies `A_Speed` units a second from
+  where the shooter was toward where the target is, its picture's top
+  ahead, and hits when it has flown the distance. One that misses (result
+  bit 1) goes on 1500 units past and fades over 500 more.
+* **A beam** (`0x52aea0`) is `A_Width` times `zoom` across, or times 0.5
+  (`0x90c6d0`), which is more at every zoom the camera has. It narrows and
+  dims to 0.6 at the target, and all of it fades over `A_Duration`. The
+  picture's height runs along it, repeated `distance / height * A_Comp`
+  times (fewer with the camera far: times `(0.5 + zoom)` squared) and sliding
+  toward the target at `A_Scroll` hundredths of itself a second. It ends 30
+  units short of a target whose shield took some, and runs on 1500 past one
+  it misses, dimming to 0.4. It hits at once.
+
+**The hits.** Each result bit adds a picture of its own, so one shot can
+show three:
+
+| Bit | Picture | Where |
+| --- | --- | --- |
+| 2, a shield took some (`0x539150`) | always `ShieldHitC_01` to `_15`, 20 a second (the draw of seven is only for the sound) | on the target, turned so its top faces the shooter (`0x52bad0`) |
+| 4, armor blocked | the row's hit picture (`ExploC` for bolts, `ExploB` for beams, 15 a second); a missile's is `ExploC` at 20 (`0x5392d0`) | where the target was when hit (`0x52c0a0`) |
+| 8, the hull was hit (`0x539390`) | always `ExploB`, white to orange, 20 a second | the same |
+
+Their size is the picture's (128 pixels) times `zoom` times 0.625 of the
+target's class (`0x90c768`), worked out every frame, so `H_Scale` is never
+used. The class is the object's first byte (table `0x915d48`): 1 for a
+fighter, 5 to 11 for the seven ship models (`0x46c410`). An explosion is at
+least its own size, and on the Guardian a shield hit is 15 times and an
+explosion 7. Everything here is added to the screen as light, at 0.99, with
+no tint and no transparency (`0x778d10` mode `0x34`, beams `0x74`; the
+rasteriser `0x755110`, `0x753ac0`: bits `0x10` add, `0x40` repeat).
+
+The port draws them so (`battle_view`'s `bolt`, `beam` and `hit`,
+`Canvas::{turned, beam, picture}`). The film has each missile that lands and
+its result bits (`Happening::Burst`). Its own choices: a planet's hits are
+drawn as the largest ship's (its class is not traced); hits are drawn over
+ships and planets whatever is in front, where the original tests depth; a
+bolt's flight is measured as it is fired; and the Guardian has no size of
+its own. Before this the port drew bolts and hits by layout pixels, whatever
+the zoom: bolts five times too large (QA's pale green sparkles were the
+`Photon` bolts of the first volley, on the ships that fired them), beams a
+quarter as wide, and only the row's picture for any hit.
 
 ## Orders in a battle (pass 204)
 
@@ -1237,7 +1281,8 @@ each battle the player is in as a `comEntry` row:
 
 CEDE CONTROL AND COMMIT ALL REMAINING BATTLES (`0x475350`) cedes every
 battle not yet decided, and NEXT PHASE (`0x484c60`) asks the same
-(`CEDEALL`) unless every battle is committed. A choice goes out as a
+(`CEDEALL`, answered by `0x484d80`) while any row's state (`+0x28`) is
+below 7; else it shows `SCHWAIT0`. A choice goes out as a
 `tCombatSchedulerActions` message: kind 2 the mode, kind 3 the mission,
 kind 4 the planet target; once every side has committed, kind 1 pairs
 the missions ("Battle missions" above).
@@ -1289,7 +1334,9 @@ The rows start on Cede Control, as the original's (`0x4746c0`).
   planet an orbital ship is at, so it counts all the owner has at the
   star. On QA's turn-200 KLACKON save, Pinell is 11 against 19 in both.
   QA's notes have the original's finished row as DEFEAT, 0/11 and 19/19;
-  the port loses 10 there with 1 away and the enemy loses none.
+  the port loses 10 there with 1 away and the enemy loses none, played,
+  watched or ceded. The save's own timer (ten minutes) does not change
+  that: the battle is over after 59 seconds.
 
 The port plays the turn first, so a row keeps what came of its battle to
 itself until it is committed (`Row::done`). Ceded, it is finished at once.
@@ -1347,10 +1394,10 @@ options' space combat effects (`SpaceCombatSoundEffectsVolume`).
 
 The port's film keeps each shot's `Visual` and its result bits
 (`Happening::Shot { visual, struck }`, `film::struck`). The battle view
-(`View::sounds`) plays them as time passes. A bolt lands 0.3 seconds after
-it fires, which is how long the view draws a shot; a beam lands at once.
-A lost ship sounds `StackExplode` whatever destroyed it, and missiles make
-no sound of their own yet. The sounds are not placed in the battle: every
+(`View::sounds`) plays them as time passes. A bolt lands when it has flown
+the distance at its row's `A_Speed`; a beam lands at once. A missile that
+lands sounds for each part it hit. A lost ship sounds `StackExplode`
+whatever destroyed it. The sounds are not placed in the battle: every
 one plays at the same volume, in both ears. The shield sound is picked from
 the shot's time and the shooter, not drawn. A jump in the battle's time
 sounds only its last half second.

@@ -181,6 +181,8 @@ struct Missile {
     /// The task force that launched it, or the ship or planet when it is
     /// in none. What one launches at an instant flies together.
     from: (Option<u32>, usize),
+    /// The ship or planet itself, for the film.
+    launcher: usize,
     launched_at: i64,
     arrive_at: i64,
     /// How far it had to go when it was launched.
@@ -1188,9 +1190,18 @@ pub fn resolve_on(
         flying = later;
         for m in now {
             match explode(&mut ships, &m, &ground, t, rng) {
-                Burst::Hit(k, taken) => {
+                Burst::Hit(k, struck, taken) => {
                     volleys += 1;
                     if let Some(film) = film.as_deref_mut() {
+                        let from = m.launcher;
+                        film.note(
+                            t,
+                            Happening::Burst {
+                                from,
+                                to: k,
+                                struck,
+                            },
+                        );
                         film.hurt(t, taken.hurt(k));
                     }
                 }
@@ -1414,6 +1425,7 @@ fn launch(
             Some(g) => (Some(g), 0),
             None => (None, i),
         },
+        launcher: i,
         launched_at: t,
         arrive_at: t + flight_time(way, MISSILE_SPEED),
         way: distance,
@@ -1431,8 +1443,8 @@ fn launch(
 
 /// What becomes of a missile that got through.
 enum Burst {
-    /// It went off at this one, and what that took.
-    Hit(usize, Taken),
+    /// It went off at this one, the hits' result bits and what they took.
+    Hit(usize, u8, Taken),
     /// What it was sent at is gone: it flies on at the nearest enemy.
     After(Box<Missile>),
     /// Nothing is left to go after.
@@ -1490,12 +1502,14 @@ fn explode(
         return Burst::Lost;
     };
     let volley = fire(&m.warhead, &Shot::at(m.reach.min(m.way)), rng);
-    let mut taken = Taken::default();
+    let (mut struck, mut taken) = (0, Taken::default());
     for _ in 0..volley.hits {
         let hit = m.warhead.hit(volley.damage, t);
-        taken.add(&ships[k].defenses.take(hit, rng));
+        let r = ships[k].defenses.take(hit, rng);
+        struck |= crate::film::struck::of(&r);
+        taken.add(&r);
     }
-    Burst::Hit(k, taken)
+    Burst::Hit(k, struck, taken)
 }
 
 /// Two empires that fight at a star this turn.
@@ -3611,6 +3625,28 @@ mod tests {
         assert_eq!(r.ships[0].racks[0].ammo, 0);
     }
 
+    /// The film has where each missile went off and what it hit.
+    #[test]
+    fn missiles_that_land_are_filmed() {
+        let mut film = Film::default();
+        let r = resolve_on(
+            vec![launcher(0, 1, 1000), ship(1, 0, 40)],
+            Ground::Flat(f(STRIKE_RANGE + 5_000)),
+            60_000,
+            ([None; 2], &Lead::default()),
+            [&mut GameRng::new(1), &mut GameRng::new(9)],
+            Some(&mut film),
+        );
+        let landed = |e: &&(i64, Happening)| matches!(e.1, Happening::Burst { .. });
+        let burst = Happening::Burst {
+            from: 0,
+            to: 1,
+            struck: crate::film::struck::HULL,
+        };
+        let landed: Vec<_> = film.events.iter().filter(landed).copied().collect();
+        assert_eq!(landed, [(r.ended_at, burst)]);
+    }
+
     #[test]
     fn a_rack_runs_out() {
         let r = resolve(
@@ -3737,6 +3773,7 @@ mod tests {
         let m = Missile {
             side: 0,
             from: (None, 0),
+            launcher: 0,
             launched_at: 0,
             arrive_at: 400,
             way: f(5000),

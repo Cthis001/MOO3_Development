@@ -130,6 +130,13 @@ pub enum Happening {
         to: usize,
         lands: i64,
     },
+    /// A missile launched by `from` went off at `to`, and what its hits
+    /// did ([`struck`]).
+    Burst {
+        from: usize,
+        to: usize,
+        struck: u8,
+    },
     /// What a volley's hits took from a ship or planet, in points: from
     /// its hull if it reached that, else its armor, else its shield, as
     /// the original's numbers over a battle have it (`0x470a30`).

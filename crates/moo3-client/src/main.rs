@@ -328,6 +328,14 @@ fn start_state_from(
     }
 }
 
+/// The original's combat timer (`0x97a030`, the first of a save's header
+/// settings) in minutes: it is kept in seconds, made from the START NEW
+/// GAME screen's minutes (`0x4538b0`), and -1 is no limit (`0x453a20`,
+/// `0x46caa0`).
+fn combat_minutes(seconds: i32) -> Option<u32> {
+    u32::try_from(seconds).ok().map(|s| s / 60)
+}
+
 /// A game from one of the original's saves (`.gam`, plan 7.5), with its
 /// record: the save's bytes are the start, so a save of it plays the
 /// turns again from there. The rules are a galaxy shape's (any: the
@@ -339,9 +347,11 @@ fn import_game(
 ) -> Result<(GameState, Option<EmpireId>, moo3_net::SaveGame), String> {
     let data = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut settings = moo3_net::Settings::new("A", None, DIFFICULTY);
-    // The save's own combats per turn, -1 for no limit (`0x4b1a28`).
+    // The save's own combat timer and combats per turn (`0x4b19b0`).
     let header = moo3_data::gam::Save::parse("save", &data).and_then(|s| s.header("save"));
     if let Ok(h) = header {
+        settings.combat_timer = combat_minutes(h.settings[0]);
+        // -1 is no limit (`0x4b1a28`).
         settings.combats = u32::try_from(h.settings[5]).ok();
     }
     let mut start = moo3_net::StartGame {
@@ -10838,11 +10848,13 @@ fn main() -> ExitCode {
     if let Some(path) = &args.screenshot {
         // START GAME can make another game here.
         let mut player = player;
-        hud.lead = session.can_replay() && net.is_none();
         let mut scene = Scene::build_for(&session.state, player);
         let mut camera = Camera::new(args.size);
         open_view(&mut camera, &scene, &session.state, player);
         for &(at, right, double) in &args.clicks {
+            // As the window has it (`App::refresh`): a turn an earlier
+            // click ended can be fought again with orders.
+            hud.lead = session.can_replay() && net.is_none();
             // The Resolving panel a click put up has gone by the next.
             hud.resolving = None;
             // A right click ends the battle on the screen.
@@ -11009,6 +11021,7 @@ fn main() -> ExitCode {
                 }
             }
         }
+        hud.lead = session.can_replay() && net.is_none();
         // As the window does once no battle is on screen: the player's
         // first ground battle of the turn opens its window, here after the
         // combat scheduler is done (its report at the start).
@@ -11352,6 +11365,13 @@ fn econ_control(
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_saves_combat_timer_is_in_seconds() {
+        assert_eq!(combat_minutes(600), Some(10));
+        assert_eq!(combat_minutes(300), Some(5));
+        assert_eq!(combat_minutes(-1), None);
+    }
+
     /// One of the original's saves loads, plays a turn, saves and loads
     /// again to the same game.
     #[test]
@@ -11370,6 +11390,12 @@ mod tests {
         assert_eq!(state.turn, first.turns);
         let me = player.unwrap();
         assert_eq!(state.empires[me.0 as usize].controller, Controller::Human);
+        // The save's own combat timer, for the turn and the record alike.
+        let data = record.original.clone().unwrap();
+        let header = moo3_data::gam::Save::parse("save", &data).and_then(|s| s.header("save"));
+        let timer = combat_minutes(header.unwrap().settings[0]);
+        assert_eq!(state.fleets.combat_timer, timer);
+        assert_eq!(record.start.settings.combat_timer, timer);
         // The listing names the player's race.
         assert_eq!(
             moo3_client::saves::player_slot(&record).map(u32::from),
@@ -11383,6 +11409,18 @@ mod tests {
         let (again, _, back) = load_game(&path.to_string_lossy(), None).unwrap();
         assert_eq!(again.state_hash(), state.state_hash());
         assert_eq!(back.original, record.original);
+        // A game imported before the timer was read has five minutes in its
+        // record, and still plays again with them.
+        let mut old = moo3_net::SaveGame::new(record.build, record.data, record.start.clone());
+        old.original = Some(data);
+        old.start.settings.combat_timer = Some(5);
+        let mut state = start_state_from(&old.start, old.original.as_deref(), None).unwrap();
+        let r = state.advance(&[]);
+        old.record(&[], r.hash.full);
+        moo3_client::saves::write(&path, &old).unwrap();
+        let (again, _, _) = load_game(&path.to_string_lossy(), None).unwrap();
+        assert_eq!(again.fleets.combat_timer, Some(5));
+        assert_eq!(again.state_hash(), state.state_hash());
         let _ = std::fs::remove_dir_all(&dir);
         // The Master's notes the original's save says the player saw.
         let mut hud = Hud::load(Some(&install), 1, None);
