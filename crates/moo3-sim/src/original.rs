@@ -1100,6 +1100,17 @@ pub fn empires(
             .filter(|(_, _, s)| !s.planets.is_empty())
             .map(|&(_, star, _)| moo3_core::StarId(u32::from(star)))
             .collect();
+        // The first and fifth of the six star sets at `+0x35c`.
+        let stars = |i: usize| {
+            let set = e.field_35c.get(i).into_iter().flatten();
+            let mut v: Vec<_> = set
+                .map(|&(star, _)| moo3_core::StarId(u32::from(star)))
+                .collect();
+            v.sort_unstable();
+            v
+        };
+        m.shared_stars = stars(0);
+        m.near_stars = stars(4);
         m.research = i64::from(e.field_108[2]);
         m.war_footing = u8::try_from(e.field_13c[4]).unwrap_or(0);
         m.spending_policy = u8::try_from(e.field_13c[5]).unwrap_or(crate::empire::BALANCED);
