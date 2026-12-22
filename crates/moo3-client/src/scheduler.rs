@@ -242,11 +242,11 @@ pub fn row_content(
         v.radio.insert("CmbtActR".into(), i);
     }
     let (mine, theirs) = (row.side, 1 - row.side);
-    let ships = &row.battle.ships;
+    let strength = &row.battle.strength;
     v.texts
-        .insert("FriendsR/@105,4".into(), ships[mine].to_string());
+        .insert("FriendsR/@105,4".into(), strength[mine].to_string());
     v.texts
-        .insert("HostileR/@105,4".into(), ships[theirs].to_string());
+        .insert("HostileR/@105,4".into(), strength[theirs].to_string());
     v.texts.insert("AllysBkg/@23,2".into(), String::new());
     let status = match row.battle.came {
         Came::Fought(_) => "BATTLE",
@@ -299,6 +299,7 @@ mod tests {
             empires: [EmpireId(1), EmpireId(2)],
             sides: [vec![EmpireId(1)], vec![EmpireId(2), EmpireId(4)]],
             ships: [2, 3],
+            strength: [2, 4],
             open: [[false, true, false, true, false], open],
             computer: [3, 1],
             missions: [3, 1],

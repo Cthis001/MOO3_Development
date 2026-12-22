@@ -1574,6 +1574,7 @@ fn plan(
         targets[i] = t;
     }
     let computer = missions;
+    let strength = strengths(state, star, sides, planets, missions, targets);
     // A person's choice, where it is open to their side.
     for i in 0..2 {
         let mine = chosen.iter().rev().find(|m| {
@@ -1615,6 +1616,7 @@ fn plan(
                 empires: [owners[0][0], owners[1][0]],
                 sides: owners.clone(),
                 ships: [sides[0].len(), sides[1].len()],
+                strength,
                 open,
                 computer,
                 missions: went,
@@ -1669,6 +1671,46 @@ fn plan(
         outcome: Outcome::Fight,
         scheduled: None,
     }
+}
+
+/// The strength the combat scheduler shows for each side (`0x471710`, as
+/// find battles ends): the ships in its task forces and its system ships.
+/// When the computer's mission for a side (side 0 first) is to assault a
+/// planet, the planet's owner gets one more for the planet and one for
+/// each of its orbital ships (planet slots `0x27c` and `0x280`), which
+/// count nowhere else. The port does not know which planet an orbital ship
+/// is at, so it takes all of the owner's at the star.
+fn strengths(
+    state: &crate::GameState,
+    star: StarId,
+    sides: &[Vec<usize>; 2],
+    planets: &[Vec<(EmpireId, usize)>; 2],
+    missions: [u8; 2],
+    targets: [Option<usize>; 2],
+) -> [usize; 2] {
+    let orbital = |s: &crate::fleet::Ship| {
+        state
+            .design(s.owner, s.design)
+            .is_some_and(|d| d.kind == crate::fleet::HullKind::Orbital)
+    };
+    let ships = &state.fleets.ships;
+    let mut out = [0, 1].map(|i| sides[i].iter().filter(|&&s| !orbital(&ships[s])).count());
+    let target = (0..2)
+        .find(|&i| missions[i] == crate::battle_missions::ASSAULT)
+        .and_then(|i| targets[i]);
+    let held = target.and_then(|t| {
+        (0..2).find_map(|i| {
+            let &(owner, _) = planets[i].iter().find(|&&(_, p)| p == t)?;
+            Some((i, owner))
+        })
+    });
+    if let Some((side, owner)) = held {
+        out[side] += 1 + ships
+            .iter()
+            .filter(|s| !s.gone && s.star == star && s.owner == owner && orbital(s))
+            .count();
+    }
+    out
 }
 
 /// The record of a battle one side won without a fight: what each side
@@ -3116,6 +3158,59 @@ mod tests {
         let found = find_battles(&s);
         assert_eq!(found.len(), 1);
         fight_scheduled_battles(&mut s, &found)
+    }
+
+    /// The scheduler's strength is a ship count, with the assaulted planet
+    /// and its orbital ships for the planet's owner only.
+    #[test]
+    fn an_assaulted_planet_adds_to_its_owners_strength() {
+        use crate::battle_missions::{ASSAULT, BLOCKADE, DEFEND};
+        use crate::fleet::{Design, HullKind, Ship};
+        let mut s = crate::GameState::new(1, &Default::default());
+        s.fleets = Default::default();
+        let ai = crate::empire::Controller::Ai;
+        for id in 0..3 {
+            let mut e = crate::empire::Empire::new(EmpireId(id), String::new(), ai, 0, None);
+            e.designs = [HullKind::System, HullKind::Orbital]
+                .map(|kind| Design {
+                    data: None,
+                    name: String::new(),
+                    kind,
+                    mission: 0,
+                    warp_speed: Fixed::ZERO,
+                    colony_pods: 0,
+                    outpost_pods: 0,
+                    troop_capacity: 0,
+                    hull_size: 0,
+                    bombard: Fixed::ZERO,
+                    cost: Fixed::ZERO,
+                    deleted: false,
+                    obsolete: false,
+                    combat: Default::default(),
+                })
+                .to_vec();
+            s.empires.push(e);
+        }
+        // Empire 1 has two ships there; empire 2 three and two orbitals.
+        for (owner, design) in [(1, 0), (1, 0), (2, 0), (2, 0), (2, 0), (2, 1), (2, 1)] {
+            s.fleets.ships.push(Ship {
+                id: moo3_core::ShipId(s.fleets.ships.len() as u32),
+                owner: EmpireId(owner),
+                design,
+                star: StarId(5),
+                task_force: None,
+                gone: false,
+                regroup: 0,
+                settle: None,
+            });
+        }
+        let star = StarId(5);
+        let sides = [1, 2].map(|e| ships_at(&s, star, &[EmpireId(e)]));
+        let planets = [vec![], vec![(EmpireId(2), 0)]];
+        let shown = |missions, targets| strengths(&s, star, &sides, &planets, missions, targets);
+        assert_eq!(shown([ASSAULT, DEFEND], [Some(0), None]), [2, 3 + 1 + 2]);
+        // No assault: neither the planet nor its orbital ships count.
+        assert_eq!(shown([BLOCKADE, DEFEND], [None, None]), [2, 3]);
     }
 
     /// A person's mission takes the place of the computer's when it is
