@@ -1,6 +1,59 @@
-# Handoff: five parallel threads, 2026-12-21
+# Handoff: six parallel threads, 2026-12-21 and 22
 
-Five threads ran in parallel; all notes are kept. Part 1: computer money and policy (9.5, PR #473). Part 2: out-of-date notes (9.1, PR #471). Part 3: staged invasion "no combat", END TURN freeze, build stamp (8.2, PR #470). Part 4: Diplomacy and Senate rule gaps (9.9, PR #472). Part 5: unrest and revolts (9.8, PR #474).
+Five threads ran in parallel; all notes are kept. Part 1: computer money and policy (9.5, PR #473). Part 2: out-of-date notes (9.1, PR #471). Part 3: staged invasion "no combat", END TURN freeze, build stamp (8.2, PR #470). Part 4: Diplomacy and Senate rule gaps (9.9, PR #472). Part 5: unrest and revolts (9.8, PR #474). Part 6: cthis's answers to the RE audit's U-01 to U-30 (PR #475).
+
+## Part 6: cthis's answers to the RE audit's open items (U-01 to U-30), 2026-12-22
+
+Docs only, on branch `claude/project-thread-pq4d5m` (PR #475, not merged: merging needs cthis's
+yes). cthis went through every item of
+[`docs/parity/re-audit-unresolvable.md`](docs/parity/re-audit-unresolvable.md) in the project
+thread; each row there now ends with **Decision (cthis, 2026-12-22)**, his words quoted, and where
+it leads. Today's answers win over earlier notes in the same row.
+
+### Plan changes ([`docs/project-plan.md`](docs/project-plan.md))
+
+- New section **10. "1.3 plans"** (unfinished parts of the original, finished as original-bug
+  fixes; none starts until the port reproduces the original stably, U-18): 10.1 the PopMap urban
+  overlay (Deferred: likely a later mod), 10.2 ignoring a Senate law (trace first), 10.3 buildings
+  that stop working (Deferred, design), 10.4 unrest from military spending and tech advances, 10.5
+  the stale garrison lists' fix.
+- New section **11. "2.0 plans"**: 11.1 Social Relations, 11.2 War Office, 11.3 Reserves screens
+  from the original's unused layouts, without IFP (mock-ups in `MOO3_RE\re_audit_2026-12-21\u08`).
+- New section 9 rows (9.44 is PR #477's): 9.45 the general Ghidra search's named targets, 9.46
+  remove GameSpy and design internet play through Steam or Discord, 9.47 `textdrawD` and the radio
+  report's misnamed voice tags, 9.48 per-planet battle reports, 9.49 outposts unowned as the
+  original, 9.50 breakaways reuse a dead empire's slot with its history kept, 9.51 diplomacy roll
+  timing as the original, 9.52 reproduce the stale garrison lists, 9.53 developer switches as
+  command-line flags, 9.54 convert the Bink movies so FFmpeg is not needed, 9.55 point
+  `original.rs` tests at `MOO3_RE\longrun`.
+- Changed: 8.8 (task force leaders and `LeaderStats` reader, else N/A), 9.20 (`pic_<race>2` are the
+  START NEW GAME portraits), 9.42 (find where the unclassified functions link up).
+
+### Other docs
+
+- [`docs/original-bugs.md`](docs/original-bugs.md): rows 96 (PopMap overlay), 97 (no law can be
+  ignored), 100 (buildings never stop working), 101 (stale garrison lists), 102 (cork screw beam's
+  one frame); row 6 points to 10.4; "Fixed rather than kept" lists the radio tags (9.47). Rows 98
+  and 99 are PR #477's.
+- U-07 and the audit's asset list: PopMap and `default*` point to row 96; frame tiles may be used
+  by the port's scaled screens.
+- `docs/rules/manual-vs-game.md` "Data quirks" item 7: the old proposal replaced by cthis's U-19
+  decision.
+- `docs/reverse-engineering/ground-combat.md`: when the campaign-complete radio lines play, and the
+  tags the tables misname.
+- Outside the repo: `MOO3_RE\re_audit_2026-12-21\u07` (U-07 pictures), `popmap` (overlay
+  mock-ups), `u08` (the unused screens drawn by the port's layout renderer).
+
+### For the next thread
+
+- Three U-10 searches were handed to their own thread: the holy-war `+0x30` == 3 case (cthis: a
+  dedicated deep dive on war losses; "holy war doesn't make sense"), the trade star sets
+  `+0x35c` / `+0x39c` (hint: the sibling border and threatened sets `+0x37c` / `+0x36c` in ai.md
+  "The two star lists"), and what agreements 27 and 28 exchange (PR #477, row 9.44).
+- PR #477 and this PR both change the U-10 line of `re-audit-unresolvable.md`; whichever merges
+  second resolves that one line.
+- U-01 asks to remove "all reference to gamespy": row 9.46 covers the code and the port's docs; ask
+  cthis whether the RE notes that describe the original's exe keep their mention.
 
 ## Part 1: computer money and policy (9.5), 2026-12-21
 
