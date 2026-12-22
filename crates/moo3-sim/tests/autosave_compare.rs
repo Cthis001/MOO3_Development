@@ -326,3 +326,92 @@ fn planet_unrest() {
     }
     println!("planet unrest exact {exact} of {of} (gap {gap}), tax rates exact {taxes} of {of}");
 }
+
+/// The sizes of the trade agreements proposed in a turn against what the
+/// port works out from the save before it, with the star sets
+/// (`Empire::shared_stars`, `near_stars`) and without them, and both sets
+/// after one turn of the port against the next save's (U-10). Run as the
+/// probe above, with `trade_sizes` for the test name.
+#[test]
+#[ignore = "measuring tool: needs MOO3_INSTALL_DIR with autosaves; run with --ignored --nocapture"]
+fn trade_sizes() {
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to an install with saves in SaveGameFiles");
+        return;
+    }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(Arc::new(moo3_sim::FleetRules::new(&rules, &designs))),
+        ..Default::default()
+    };
+    let load = |path: &PathBuf| {
+        let data = std::fs::read(path).unwrap();
+        GameState::from_original(&data, &path.display().to_string(), &config).unwrap()
+    };
+    let offers = |s: &GameState| -> Vec<moo3_sim::diplomacy::Message> {
+        let sides = s.diplomacy.relations.iter().flat_map(|r| &r.sides);
+        sides
+            .flat_map(|side| &side.read)
+            .filter(|m| moo3_sim::diplomacy::trade_column(m.kind).is_some())
+            .cloned()
+            .collect()
+    };
+    let (mut with, mut without, mut of) = (0u32, 0u32, 0u32);
+    let (mut shared, mut near, mut empires) = (0u32, 0u32, 0u32);
+    let mut last: Option<(&PathBuf, GameState)> = None;
+    for path in &saves {
+        let b = load(path);
+        let pair = last.take().filter(|(p, a)| {
+            p.parent() == path.parent()
+                && a.galaxy.stars == b.galaxy.stars
+                && b.turn == a.turn + 1
+                && a.empires.len() == b.empires.len()
+        });
+        if let Some((_, a)) = pair {
+            let old = offers(&a);
+            let mut bare = a.clone();
+            for e in &mut bare.empires {
+                e.shared_stars.clear();
+                e.near_stars.clear();
+            }
+            for m in offers(&b) {
+                // One sent this turn, not an answer coming back.
+                let back = |o: &&moo3_sim::diplomacy::Message| (o.kind, o.from) == (m.kind, m.from);
+                if old.iter().any(|o| back(&o) && o.to == m.to) {
+                    continue;
+                }
+                let size = |s: &GameState| s.trade_offer(m.kind, m.from, m.to).map(|t| t.0);
+                let (ours, before) = (size(&a), size(&bare));
+                of += 1;
+                with += u32::from(ours == Some(m.size));
+                without += u32::from(before == Some(m.size));
+                if ours != Some(m.size) || before != Some(m.size) {
+                    println!(
+                        "  turn {} kind {} {:?} to {:?}: {ours:?}, without the sets {before:?}, save {}",
+                        b.turn, m.kind, m.from, m.to, m.size
+                    );
+                }
+            }
+            let mut played = a;
+            played.advance(&[]);
+            for (x, y) in played.empires.iter().zip(&b.empires) {
+                empires += 1;
+                shared += u32::from(x.shared_stars == y.shared_stars);
+                near += u32::from(x.near_stars == y.near_stars);
+                if x.near_stars != y.near_stars {
+                    println!(
+                        "  turn {} {}: near {:?}, save {:?}",
+                        b.turn, x.name, x.near_stars, y.near_stars
+                    );
+                }
+            }
+        }
+        last = Some((path, b));
+    }
+    println!("sizes exact {with} of {of}, without the star sets {without}");
+    println!("after a turn: shared {shared} and near {near} of {empires} empires' sets exact");
+}

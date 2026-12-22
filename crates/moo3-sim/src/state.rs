@@ -944,6 +944,7 @@ impl GameState {
         self.diplomacy.reset_trade();
         let mut conflicts = Vec::new();
         let mut owners = self.owners();
+        let mut known = self.empires.len();
         for phase in Phase::ALL {
             match phase {
                 Phase::ApplyOrders => self.apply_orders(orders, &mut report),
@@ -975,7 +976,10 @@ impl GameState {
                 Phase::EmpirePhases => self.spy_phases(),
             }
             self.new_rates(&owners);
-            owners = self.owners();
+            let now = self.owners();
+            crate::trade_stars::note_shared(&mut self.empires, &owners, &now, known);
+            known = self.empires.len();
+            owners = now;
             report.phases.push(phase);
         }
         self.deaths();
@@ -1354,6 +1358,7 @@ impl GameState {
             for i in 0..self.empires.len() {
                 self.empires[i].systems = self.system_order(self.empires[i].id);
             }
+            crate::trade_stars::note_near(&mut self.empires, &self.galaxy);
             // Each empire's forced labour (`0x6838d0`) comes before its
             // planets' turns.
             let facts = self.labour_facts(rules);
@@ -3339,6 +3344,20 @@ impl GameState {
         }
     }
 
+    /// The size and starting value of a trade agreement of `kind` that
+    /// `from` offers `to` now ([`crate::diplomacy::trade_size`]); `None`
+    /// for the kinds that have none.
+    pub fn trade_offer(&self, kind: u8, from: EmpireId, to: EmpireId) -> Option<(u32, Fixed)> {
+        let col = crate::diplomacy::trade_column(kind)?;
+        let rules = self.races.as_ref()?;
+        Some(crate::diplomacy::trade_size(
+            &rules.diplomacy.trade[col],
+            col == 1,
+            &self.party(rules, self.empire(from)?),
+            &self.party(rules, self.empire(to)?),
+        ))
+    }
+
     /// What diplomacy reads about an empire.
     pub(crate) fn party(&self, rules: &RaceRules, e: &Empire) -> crate::diplomacy::Party {
         let info = rules.race_for(e.id, e.race);
@@ -3373,6 +3392,7 @@ impl GameState {
             taxes: e.ledger.taxes,
             series: crate::government::series(e.government),
             member: self.senate.sits(e.id),
+            stars: crate::trade_stars::TradeStars::of(&self.galaxy, e),
         }
     }
 
@@ -4019,19 +4039,8 @@ impl GameState {
             ) => {
                 let mut message =
                     crate::diplomacy::Message::new(*kind, id, *to, *emphasis, *justified);
-                if let (Some(col), Some(rules)) =
-                    (crate::diplomacy::trade_column(*kind), self.races.clone())
-                {
-                    let from = self.empire(id).map(|e| self.party(&rules, e));
-                    let other = self.empire(*to).map(|e| self.party(&rules, e));
-                    if let (Some(from), Some(other)) = (from, other) {
-                        (message.size, message.value) = crate::diplomacy::trade_size(
-                            &rules.diplomacy.trade[col],
-                            col == 1,
-                            &from,
-                            &other,
-                        );
-                    }
+                if let Some(terms) = self.trade_offer(*kind, id, *to) {
+                    (message.size, message.value) = terms;
                 }
                 if !crate::diplomacy::can_send(*kind) {
                     return Err(Rejection::Invalid(format!(

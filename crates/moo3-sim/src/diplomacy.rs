@@ -859,6 +859,8 @@ pub struct Party {
     pub series: u8,
     /// Whether it has a seat in the Orion Senate (`0x5c0c40` above -1).
     pub member: bool,
+    /// The stars a trade agreement's size counts.
+    pub stars: crate::trade_stars::TradeStars,
 }
 
 fn tag_total(mods: &Modifiers, tag: &str) -> i32 {
@@ -2147,12 +2149,12 @@ fn improve(t: &mut Message, new: &Message, terms: &[TradeTerms; 2]) {
 /// The size of a trade agreement `from` proposes to `to` (`0x5c9d90`,
 /// slot 26, when the proposal is made): `BaseValue`, plus `SameSpecies`
 /// for the same species family and `SameGovSeries` for governments of
-/// the same series, times the smaller of the two empires' gross products
+/// the same series, `ShareSystem` for each system the receiver shares
+/// where the sender has one (to 2) and `OneJumpAway` for each star one lane
+/// from the receiver's (to 4), times the smaller of the two empires' gross products
 /// (research points for a research agreement), divided by
 /// `MinimumMaxValue` and rounded up, times `MinimumMaxValue`. Its value
-/// starts at `StartingValue`. (`ShareSystem` and `OneJumpAway` count
-/// systems in two of the empires' star sets, `+0x35c` and `+0x39c`, not
-/// identified: the port counts none.)
+/// starts at `StartingValue`.
 pub fn trade_size(terms: &TradeTerms, research: bool, from: &Party, to: &Party) -> (u32, Fixed) {
     let mut base = fixed_from_f64(terms.base);
     if from.species == to.species {
@@ -2161,6 +2163,9 @@ pub fn trade_size(terms: &TradeTerms, research: bool, from: &Party, to: &Party) 
     if from.series == to.series {
         base += fixed_from_f64(terms.same_series);
     }
+    let (shared, near) = to.stars.met_by(&from.stars);
+    base += fixed_from_f64(terms.share_system) * Fixed::from_int(shared);
+    base += fixed_from_f64(terms.one_jump_away) * Fixed::from_int(near);
     let least = if research {
         from.research.min(to.research)
     } else {
@@ -2588,6 +2593,7 @@ mod tests {
             taxes: 0,
             series: 0,
             member: false,
+            stars: Default::default(),
         }
     }
 
@@ -3356,6 +3362,14 @@ mod tests {
         a.research = 100;
         b.research = 900;
         assert_eq!(trade_size(&terms(), true, &a, &b).0, 20);
+        // Neighbours trade more: 0.01 + 2 x 0.005 + 1 x 0.0025 of 4000 is
+        // 90, five steps. The receiver's sets count, not the sender's.
+        let stars = |v: &[u32]| v.iter().map(|&s| moo3_core::StarId(s)).collect::<Vec<_>>();
+        a.stars.systems = stars(&[1, 2, 3, 4]);
+        b.stars.shared = stars(&[1, 2, 3]);
+        b.stars.near = stars(&[4, 9]);
+        assert_eq!(trade_size(&terms(), false, &a, &b).0, 100);
+        assert_eq!(trade_size(&terms(), false, &b, &a).0, 40);
         // Improving: the new 20 starts at -0.1, the old 20 keeps 0.5.
         let mut old = Message::new(ECONOMIC_TRADE, a.id, b.id, 3, false);
         old.size = 20;

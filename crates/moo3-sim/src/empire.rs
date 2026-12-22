@@ -238,6 +238,13 @@ pub struct Empire {
     /// (its sectors' lists); [`crate::GameState::system_order`] adds any
     /// newer ones.
     pub systems: Vec<moo3_core::StarId>,
+    /// Stars where it had planets beside another empire's (`+0x35c`, see
+    /// [`crate::trade_stars::note_shared`]), in star order.
+    pub shared_stars: Vec<moo3_core::StarId>,
+    /// Stars one lane from its planets where another empire had planets at
+    /// its last turn (`+0x39c`, see [`crate::trade_stars::note_near`]), in
+    /// star order.
+    pub near_stars: Vec<moo3_core::StarId>,
     /// The Heavy Foot of Government (`+0x28`): what the empire's size
     /// multiplies its building prices, upkeep and spies' pay by
     /// ([`crate::upkeep::heavy_foot`]), 1 for a small one. Worked out at
@@ -476,6 +483,8 @@ impl Empire {
             tribute_paid: 0,
             tribute_item: 0,
             systems: Vec::new(),
+            shared_stars: Vec::new(),
+            near_stars: Vec::new(),
             heavy_foot: Fixed::ONE,
             asks: Vec::new(),
             government_turns: crate::government::CHANGE_TURNS,
@@ -564,6 +573,16 @@ impl StableHash for Empire {
         h.u32(self.systems.len() as u32);
         for s in &self.systems {
             h.u32(s.0);
+        }
+        // Only stars noted are hashed, so games without them hash as before.
+        for (code, set) in [(0x4e, &self.shared_stars), (0x6e, &self.near_stars)] {
+            if !set.is_empty() {
+                h.u8(code);
+                h.u32(set.len() as u32);
+                for s in set {
+                    h.u32(s.0);
+                }
+            }
         }
         // The next turn pays it.
         h.i64(self.ledger.debt_interest);

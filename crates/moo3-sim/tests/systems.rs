@@ -3996,6 +3996,7 @@ fn ships_that_meet_fight() {
         taxes: 0,
         series: 0,
         member: false,
+        stars: Default::default(),
     };
     moo3_sim::diplomacy::establish(
         &mut s.diplomacy,
@@ -4145,6 +4146,7 @@ fn real_battles_file_research_requests() {
         taxes: 0,
         series: 0,
         member: false,
+        stars: Default::default(),
     };
     moo3_sim::diplomacy::establish(
         &mut s.diplomacy,
@@ -7485,6 +7487,7 @@ fn real_conquest_records_the_planets_value() {
         taxes: 0,
         series: 0,
         member: false,
+        stars: Default::default(),
     };
     if s.diplomacy.relation(me, them).is_none() {
         moo3_sim::diplomacy::establish(
@@ -8805,6 +8808,7 @@ fn a_computer_empire_chooses_an_enemy() {
         taxes: 0,
         series: 0,
         member: false,
+        stars: Default::default(),
     };
     moo3_sim::diplomacy::establish(
         &mut s.diplomacy,
@@ -9420,6 +9424,7 @@ fn real_transports_follow_the_attack() {
         taxes: 0,
         series: 0,
         member: false,
+        stars: Default::default(),
     };
     moo3_sim::diplomacy::establish(
         &mut s.diplomacy,
@@ -9936,6 +9941,7 @@ fn a_task_force_that_gets_away_turns_back() {
         taxes: 0,
         series: 0,
         member: false,
+        stars: Default::default(),
     };
     moo3_sim::diplomacy::establish(
         &mut s.diplomacy,
