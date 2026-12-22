@@ -32,9 +32,12 @@ the original without it.
 
 ## Not done
 
-* The player's 11 ships lose at Pinell when the port fights the battle itself
-  (10 lost, 1 gets away). The original's outcome was not seen, so this is not
-  checked.
+* The result at Pinell is one ship off. QA's notes on the original (row 8.1,
+  turn-200 capture, entered with Control Combat) have the finished row as
+  DEFEAT, KLACKON 0/11 and the enemy 19/19. When the port fights the battle
+  itself it is the same defeat, the enemy losing none, but 10 are lost and 1
+  gets away. How the original counts a ship that got away, or the battle's
+  rolls, may explain it; neither is checked.
 * 14 of 744 task forces on a lane to an empire's star are seen by the port and
   not by the original. Lane knowledge is the likely reason: the port asks for
   one end explored, the original has a second test (`0x6dcda0`) not matched.
@@ -47,6 +50,7 @@ the original without it.
 
 * Pull request 481 (the scheduler's layout) also changes `scheduler.rs`,
   `combat-and-columns.md`, row 8.1 and this file. Whichever goes second has to
-  merge them; keep `strength`, not `ships`, in the row.
+  merge them. Not merged when this was written: its rows, the finished ones
+  too, still read `ships` and must switch to `strength`, or Pinell reads 18.
 * Do not relist in `GameState::from_original`: the autosave comparisons use it,
   and their saves were never reloaded. Turns 196 to 199 get much worse with it.

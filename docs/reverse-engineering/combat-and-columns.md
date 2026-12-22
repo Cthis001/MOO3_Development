@@ -1207,7 +1207,9 @@ Port choices:
   Planet, the owner of the planet it attacks gets 1 for the planet and 1
   for each of the planet's orbital ships. The port does not know which
   planet an orbital ship is at, so it counts all the owner has at the
-  star. On QA's turn-200 KLACKON save, Pinell is 11 against 19 in both;
+  star. On QA's turn-200 KLACKON save, Pinell is 11 against 19 in both.
+  QA's notes have the original's finished row as DEFEAT, 0/11 and 19/19;
+  the port loses 10 there with 1 away and the enemy loses none;
 * SYSTEM VIEW for SELECTED BATTLE and the time remaining are not used,
   in a network game (pass 213) the scheduler comes up when the turn's
   battles start (plan 4.8), the battles open from its NEXT PHASE, and a
