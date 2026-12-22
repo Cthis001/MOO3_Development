@@ -291,6 +291,9 @@ pub struct View {
     pub unlit: Vec<String>,
     /// Rects, by name, whose words are cut at their right edge.
     pub clip: Vec<String>,
+    /// Rects, by name, whose words the original draws at another size than
+    /// the layout's points give here.
+    pub points: std::collections::BTreeMap<String, f32>,
     /// Colours the game tints a rect's white pictures with at run time
     /// (`tBitmapInfoDisplay` and tile colour, `+0x4c`): by the rect's
     /// name, `name#n` (the n-th rect of that name) or `name/picture`.
@@ -369,6 +372,12 @@ fn icon(image: Image, at: [f32; 2], size: [f32; 2], mode: u8) -> Placed {
         }
     }
     Placed::at(image, p)
+}
+
+/// One of a button picture's four stacked frames, without its guide line.
+pub(crate) fn frame(strip: &Image, i: u32) -> Image {
+    let (x, h) = (guide(strip), strip.height / 4);
+    strip.crop(x, i.min(3) * h, strip.width.saturating_sub(x), h)
 }
 
 /// 1 when a button picture's first column is the editor's guide line
@@ -502,7 +511,7 @@ fn text_lines(
     lines
 }
 
-fn place_text(
+pub(crate) fn place_text(
     at: [f32; 2],
     size: [f32; 2],
     words: &str,
@@ -695,7 +704,7 @@ fn place(
         .copied()
         .unwrap_or_else(|| rect.size().unwrap_or_default());
     // A scroll bar's thumb sits where the view says along its track.
-    let thumb = hook_tag(layout, rect, "SCRLTHMB");
+    let thumb = hook_tag(layout, rect, "SCRLTHMB").or_else(|| hook_tag(layout, rect, "SDYNTHMB"));
     if thumb.as_ref().is_some_and(|t| view.still.contains(t)) {
         return;
     }
@@ -1124,6 +1133,9 @@ fn place(
             if view.red.contains(&name) {
                 style.colour = Some(BROKEN_RULE);
             }
+            if let Some(&points) = view.points.get(&name) {
+                style.size = points;
+            }
             let bare_parent = parent.split('@').next().unwrap_or(parent);
             let by_place = format!("{bare_parent}/{name}@{},{}", pos[0], pos[1]);
             let coloured = view
@@ -1253,8 +1265,9 @@ fn is_still(layout: &Layout, arrow: &Node, view: &View) -> bool {
         return false;
     };
     let mut hooks = layout.nodes.iter();
+    let thumb = |n: &Node| matches!(n.class.text().as_str(), "SCRLTHMB" | "SDYNTHMB");
     hooks
-        .find(|n| n.class.text() == "SCRLTHMB" && n.name.text() == name)
+        .find(|n| thumb(n) && n.name.text() == name)
         .and_then(tag)
         .is_some_and(|bar| view.still.contains(&bar))
 }

@@ -65,8 +65,8 @@ waiting, it plays mood 4 keyed by **that empire's** species and race,
 then opens the first unanswered one. Nothing else plays mood 4. The
 theme goes on until the diplomacy screen closes (`0x42fb30`, mood 5).
 
-The port plays the results' mood while its battle results (the
-`combatResults` entries) show, Conflict while a battle is watched (pass
+The port plays the results' mood while the combat scheduler shows, by the
+battles finished on it so far, Conflict while a battle is watched (pass
 206), and the map music otherwise. VIEW INCOMING on the foreign office's
 DIPLOMACY tab plays the picked empire's diplomatic theme when it has
 messages there (`main_screen::has_incoming`), until the foreign office

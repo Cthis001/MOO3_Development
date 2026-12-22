@@ -817,12 +817,16 @@ text at 0, 5 and a planet picture in `PlntBmpR`), the allied side
 `HostlRct`), and the result (`ResultR`/`BitmapsR`: `pic_victorycircle`,
 `pic_defeatcircle` or `pic_drawcircle` with a word over it).
 
-The port stacks one entry a battle from y 60, 95 apart, five at most, on
-a dark backing, after a turn in which the player fought. The strength is
-the side's hull points at the start, the port's own measure. Each list
-gives the empire, its ships, the ships it lost and its planets in the
-battle. The numbers move 14 to the right of their labels, which run
-wider in the port's fonts. The planet picture is not drawn yet.
+It is the combat scheduler's row for a finished battle (`0x482a80`), not a
+screen of its own. The numbers are ships, left and brought ("0 / 11"), for
+the whole side in the heading and for each empire in the lists. The player's
+own line is in the header (`AllysBkg`, the name at 21, 1 and the count at
+156, 1), the allies and enemies below it from the templates `resAllyEnt` and
+`resEnemyEnt`. The badge's words are `SCHVICTR`, `SCHDFEAT`, `SCHDRAW`, or
+`SCHNONE` "NO COMBAT" on the draw badge when the battle was never fought
+(`+0x1b5`). The picture is the star's, as in the open row. The port draws the
+same (`scheduler::result_content`, plan 8.1). Its own list of the results
+after the scheduler, which the original does not have, is gone.
 
 ## Planet information
 
@@ -2212,15 +2216,13 @@ and Blockade Planet; the port's rule is the same.
 
 The port: `Hud::resolving`, drawn from the install's `waiting` layout and
 `SCHWAIT0`, for `RESOLVING_SHOWN` (0.8 seconds): after a turn with no
-battle of the player's, and after NEXT PHASE or CEDE ALL once the
-battles the player chose to see are closed (`Hud::resolve_after`). The
-port plays the turn's battles before the scheduler shows, so it has no
-per-battle COMMIT (the row's COMMIT stays hidden) and NEXT PHASE shows
-the chosen battles, then the panel; it does not ask `CEDEALL`. Rows start
-on Cede Control as the original's do. The text's opacity is read for
-every text (`screen::text_opacity`). Not ported: the sound, the twinkle
-movies, the bombardment and ground versions. A network game's player in
-no battle still sees the plainer "waiting for the other players".
+battle of the player's, and when the space phase ends (NEXT PHASE with every
+battle done, or CEDE ALL). COMMIT and the `CEDEALL` question are in
+[combat-and-columns.md](combat-and-columns.md), "The combat scheduler". The
+text's opacity is read for every text (`screen::text_opacity`). Not ported:
+the sound, the twinkle movies, the bombardment and ground versions. A
+network game's player in no battle still sees the plainer "waiting for the
+other players".
 
 ## Main screens filled out (6.9, 6.10)
 

@@ -137,6 +137,7 @@ fn main() -> ExitCode {
             combat_timer: moo3_net::Settings::COMBAT_TIMER,
             specials: moo3_net::Settings::SPECIALS,
             turn_timer: moo3_net::Settings::TURN_TIMER,
+            combats: moo3_net::Settings::COMBATS,
         },
     };
     let mut config = if settings.galaxy.is_empty() {

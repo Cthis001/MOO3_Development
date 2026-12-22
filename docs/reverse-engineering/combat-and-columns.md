@@ -1193,15 +1193,37 @@ the battle. `TurnReport::schedule` lists each battle with a person in it
 (`battle_missions::Scheduled`: the sides, their ships, open and computer
 missions, the missions gone in with, and whether it was fought, called
 off or won without a fight). The client's `moo3_client::scheduler` draws
-the rows over the window, from the layouts, and after NEXT PHASE shows
-each battle the player watches (without the command panel) or controls,
-in turn, before the results.
+the rows over the window, from the layouts.
 
-Port choices:
+The rows start on Cede Control, as the original's (`0x4746c0`).
 
-* a battle starts as Control Combat;
-* a row has no COMMIT: NEXT PHASE commits them all, so it does not ask;
-* the strength shown (`0x471710`, `Scheduled::strength`) is each side's
+**The screen traced again (plan 8.1, 2026-12-22).**
+
+* The header, `CSBTLEFT` "COMBATS LEFT TO CONTROL OR WATCH:", is not a
+  count of battles. It is the game's "combats per turn" setting
+  (`0x97a038`, copied to `0x9d91e8`), shown while above 0. COMMIT lowers it
+  by one for a battle to watch or control. At 0 the screen presses CEDE ALL
+  itself (`0x47fb69`). With no limit (-1) it shows nothing.
+* TIME REMAINING and the time show only with a time limit (`0x97a034`). The
+  time turns red (`0x769680(0)`) at 10 seconds.
+* A row draws by its battle's state (`0x47fe60`). Not committed
+  (`0x47ff30`): the star's picture in `PlntBmpR` (`0x491780`: `B`
+  `BlueWhiteSun`, `K` `OrangeSun`, `O` `PurpleWhiteSun`, `M` `RedSun`, `A`
+  `WhiteSun`, `G` `YellowSun`, `F` `YellowWhiteSun`, all with `_sm`); the
+  player's own name on the friends' first line with `ico_BSCede`, `ico_BSWatch`
+  or `ico_BSFight` for the way they take part; the allies and enemies below
+  from the templates `allyEnt` and `enemyEnt`, computer players in green
+  (`0x769330(0, 15, 0)`); each side's strength; COMMIT, and no other status.
+* A finished row (`0x482a80`) is `resEntry` ("Combat results" in
+  [ui-layouts.md](ui-layouts.md)).
+* COMMIT (`0x483a40`) picks the row. The first battle committed to watch or
+  control cedes and commits every open one above it; `0x9eb9a0` counts those
+  and stops it happening again, so from the top row it has not happened yet.
+* Any press on a row picks it (`0x484940`); `outline`
+  (`pic_selcombatentry_2pb`) is drawn round it, the top row's at first.
+* SYSTEM VIEW starts grey and is lit when a row on Assault Planet is
+  pressed. It opens the system's screen to choose the planet.
+* The strength shown (`0x471710`, `Scheduled::strength`) is each side's
   ships in the battle: the live ships of its task forces, less any that
   got away, and its system ships there. When a side's mission is Assault
   Planet, the owner of the planet it attacks gets 1 for the planet and 1
@@ -1209,15 +1231,31 @@ Port choices:
   planet an orbital ship is at, so it counts all the owner has at the
   star. On QA's turn-200 KLACKON save, Pinell is 11 against 19 in both.
   QA's notes have the original's finished row as DEFEAT, 0/11 and 19/19;
-  the port loses 10 there with 1 away and the enemy loses none;
-* SYSTEM VIEW for SELECTED BATTLE and the time remaining are not used,
-  in a network game (pass 213) the scheduler comes up when the turn's
-  battles start (plan 4.8), the battles open from its NEXT PHASE, and a
-  mission goes to every machine with the battle orders; the host takes
-  one only for a battle no other person is in, and where two people meet
-  the computer's missions stand. The battles' clock runs from the start,
-  so a person still in the scheduler a few seconds after the battles end
-  by it is taken as done.
+  the port loses 10 there with 1 away and the enemy loses none.
+
+The port plays the turn first, so a row keeps what came of its battle to
+itself until it is committed (`Row::done`). Ceded, it is finished at once.
+To watch or control, the battle view opens, and when it closes the scheduler
+comes back with the row finished. `scheduler::Phase` holds the rest: the
+combats left, the row picked, the question. NEXT PHASE with open battles
+asks `CEDEALL` in the original's yes or no box (`question.rs`, `0x7294d0`:
+`pic_errorwindow` 400 by 200 in the middle, the words at 166, 14, YES at 184
+and NO at 284, 153). The setting is `Settings::combats` (save version 9,
+protocol 11), read from the original's save header. Finished rows give the
+strength brought, less the ships lost, against the strength brought. The original's own count of what is
+left (battle `+0x158`, `+0x168`, `+0x178`) was not followed to its source, so
+ships that retreated may count otherwise there.
+
+Not ported: SYSTEM VIEW (always grey), the timer's flashing, the rows'
+in-progress state (`0x481750`; a battle is done before the row redraws), and
+the bombardment and ground versions of the screen.
+
+In a network game (pass 213) the scheduler comes up when the turn's
+battles start (plan 4.8), and a mission goes to every machine with the
+battle orders; the host takes one only for a battle no other person is in,
+and where two people meet the computer's missions stand. The battles' clock
+runs from the start, so a person still in the scheduler a few seconds after
+the battles end by it is taken as done.
 
 ## Battle sounds (pass 206)
 

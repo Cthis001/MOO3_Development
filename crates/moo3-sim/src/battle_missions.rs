@@ -237,10 +237,10 @@ pub struct Scheduled {
     pub sides: [Vec<EmpireId>; 2],
     /// How many ships each side has there.
     pub ships: [usize; 2],
-    /// The strength the scheduler shows for each side (`0x471710`): its
-    /// ships and system ships, and for the owner of a planet under assault
+    /// The strength the scheduler shows (`0x471710`), for each empire of
+    /// each side in the order of `sides`: its ships and system ships, and for the owner of a planet under assault
     /// the planet itself and its orbital ships.
-    pub strength: [usize; 2],
+    pub strength: [Vec<usize>; 2],
     /// The missions each side may take.
     pub open: [Open; 2],
     /// The computer's mission for each side.
@@ -252,6 +252,11 @@ pub struct Scheduled {
 }
 
 impl Scheduled {
+    /// The strength shown for a whole side.
+    pub fn strength_of(&self, side: usize) -> usize {
+        self.strength[side].iter().sum()
+    }
+
     /// The side an empire is on.
     pub fn side_of(&self, empire: EmpireId) -> Option<usize> {
         (0..2).find(|&i| self.sides[i].contains(&empire))

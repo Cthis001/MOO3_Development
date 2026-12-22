@@ -32,6 +32,10 @@ the original without it.
 
 ## Not done
 
+* From the scheduler's thread (pull request 481, `git show
+  fef35df:handoff.md`): the battle view is that plan's second pull request
+  (`docs/plans/8.1-combat-screens.md`); SYSTEM VIEW for the selected battle and
+  the bombardment and ground versions of the scheduler are not ported.
 * The result at Pinell is one ship off. QA's notes on the original (row 8.1,
   turn-200 capture, entered with Control Combat) have the finished row as
   DEFEAT, KLACKON 0/11 and the enemy 19/19. When the port fights the battle
@@ -48,9 +52,8 @@ the original without it.
 
 ## Gotchas
 
-* Pull request 481 (the scheduler's layout) also changes `scheduler.rs`,
-  `combat-and-columns.md`, row 8.1 and this file. Whichever goes second has to
-  merge them. Not merged when this was written: its rows, the finished ones
-  too, still read `ships` and must switch to `strength`, or Pinell reads 18.
+* `Scheduled::strength` is per empire, in the order of `sides`; `strength_of`
+  is a side's sum. Finished rows show it less the ships lost, so Pinell's enemy
+  reads 19 / 19 as in the original. `ships` stays the plain count.
 * Do not relist in `GameState::from_original`: the autosave comparisons use it,
   and their saves were never reloaded. Turns 196 to 199 get much worse with it.

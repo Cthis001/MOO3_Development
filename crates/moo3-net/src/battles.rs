@@ -393,7 +393,7 @@ mod tests {
             empires: [EmpireId(2), EmpireId(other)],
             sides: [vec![EmpireId(2)], vec![EmpireId(other)]],
             ships: [1, 1],
-            strength: [1, 1],
+            strength: [vec![1], vec![1]],
             open: [[true; 5]; 2],
             computer: [0, 0],
             missions: [0, 0],
