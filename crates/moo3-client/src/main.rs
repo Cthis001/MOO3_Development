@@ -1,6 +1,6 @@
 //! The game's window.
 //!
-//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--battle space|invade [--battle-star N]] (with --load or --galaxy) [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE [--size WxH] [--battle-time SECONDS]]`
+//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--battle space|invade|undefended [--battle-star N]] (with --load or --galaxy) [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE [--size WxH] [--battle-time SECONDS]]`
 //!
 //! Shows the galaxy map of a new game: stars, star lanes, the empires'
 //! systems (a ring in their colour) and task forces. Drag to pan, scroll
@@ -41,7 +41,10 @@
 //! fights there ([`moo3_sim::staging`]). `--battle invade` also puts
 //! ground troops aboard the first task force, with an escort of the
 //! player's best warships big enough to win the space battle at the
-//! defender's home planet; the bombardment phase follows it (row 8.2). A staged game is not the
+//! defender's home planet; the bombardment phase follows it if it is won
+//! (row 8.2). `--battle undefended` is an invasion with the defender's
+//! ships and bases taken away, so that an assault there is always won and
+//! the bombardment phase opens. A staged game is not the
 //! game its save would replay, so it cannot be saved; it cannot be
 //! played over the network either.
 
@@ -57,6 +60,7 @@ use moo3_client::{battle_panel, choose_race, main_screen, personnel};
 use moo3_client::{Assets, Camera, Image, Placed, Scene, Session};
 use moo3_core::EmpireId;
 use moo3_data::rules::galaxy::GalaxyMenu;
+use moo3_sim::staging::Staging;
 use moo3_sim::{Command, Controller, EmpireSetup, GalaxyConfig, GameState, TurnReport};
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
@@ -65,7 +69,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 const USAGE: &str =
-    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE [--size WxH] [--battle-time SECONDS]] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE] [--menu] [--battle space|invade [--battle-star N]] (--battle with --load SAVE or --galaxy KEY)";
+    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE [--size WxH] [--battle-time SECONDS]] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE] [--menu] [--battle space|invade|undefended [--battle-star N]] (--battle with --load SAVE or --galaxy KEY)";
 
 struct Args {
     seed: u64,
@@ -105,9 +109,8 @@ struct Args {
     /// Whether `--seed` was given (a game made from the menu is otherwise
     /// seeded from the clock).
     seed_given: bool,
-    /// `--battle`: stage a space battle (`Some(false)`) or an invasion
-    /// (`Some(true)`) for QA.
-    battle: Option<bool>,
+    /// `--battle`: what to stage.
+    battle: Option<Staging>,
     /// `--battle-star`: where to stage it.
     battle_star: Option<u32>,
     /// `--battle-time`: how far into a battle a screenshot is, in seconds.
@@ -186,9 +189,14 @@ fn parse_args() -> Result<Args, String> {
             "--menu" => args.menu = true,
             "--battle" => {
                 args.battle = Some(match value("--battle")?.as_str() {
-                    "space" => false,
-                    "invade" => true,
-                    v => return Err(format!("--battle takes space or invade, not {v}")),
+                    "space" => Staging::Space,
+                    "invade" => Staging::Invade,
+                    "undefended" => Staging::Undefended,
+                    v => {
+                        return Err(format!(
+                            "--battle takes space, invade or undefended, not {v}"
+                        ))
+                    }
                 })
             }
             "--battle-star" => {
@@ -10788,22 +10796,22 @@ fn main() -> ExitCode {
     };
     // `--battle`: stage a battle before any `--turns`.
     let staged = match args.battle {
-        Some(invade) => {
+        Some(staging) => {
             // The player's empire, else the first (slot 0 is the New Orions).
             let attacker =
                 player.or_else(|| state.empires.iter().skip(1).find(|e| e.alive).map(|e| e.id));
             let star = args.battle_star.map(moo3_core::StarId);
             let staged = attacker
                 .ok_or_else(|| "no empire to attack with".to_owned())
-                .and_then(|a| moo3_sim::staging::stage_battle(&mut state, a, star, invade));
+                .and_then(|a| moo3_sim::staging::stage_battle(&mut state, a, star, staging));
             match staged {
                 Ok(b) => {
                     eprintln!(
                         "staged {} at star {} ({}) against empire {}, task forces {:?}{}",
-                        if invade {
-                            "an invasion"
-                        } else {
-                            "a space battle"
+                        match staging {
+                            Staging::Space => "a space battle",
+                            Staging::Invade => "an invasion",
+                            Staging::Undefended => "an undefended invasion",
                         },
                         b.star.0,
                         state

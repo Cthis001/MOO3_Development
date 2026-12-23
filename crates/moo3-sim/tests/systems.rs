@@ -11268,7 +11268,9 @@ fn staged_battles_are_fought() {
             s.empires[1].controller = moo3_sim::Controller::Ai;
         }
         let me = s.empires[1].id;
-        let staged = moo3_sim::staging::stage_battle(&mut s, me, None, false).unwrap();
+        let staged =
+            moo3_sim::staging::stage_battle(&mut s, me, None, moo3_sim::staging::Staging::Space)
+                .unwrap();
         assert_eq!(staged.star, s.empires[2].home.unwrap());
         assert_eq!(staged.defender, s.empires[2].id);
         assert!(!staged.task_forces.is_empty());
@@ -11308,7 +11310,9 @@ fn staged_invasions_land() {
     use moo3_sim::{Command, CommandBuffer, Issuer};
     let mut s = staging_game();
     let me = s.empires[1].id;
-    let staged = moo3_sim::staging::stage_battle(&mut s, me, None, true).unwrap();
+    let staged =
+        moo3_sim::staging::stage_battle(&mut s, me, None, moo3_sim::staging::Staging::Invade)
+            .unwrap();
     let tf = staged.task_forces[0];
     assert!(!s.fleets.task_forces[tf.0 as usize].troops.is_empty());
     let orbit = staged.orbit.unwrap();
@@ -11336,8 +11340,20 @@ fn staging_refuses_what_cannot_be_fought() {
     let mut s = staging_game();
     let me = s.empires[1].id;
     let mine = s.empires[1].home.unwrap();
-    assert!(moo3_sim::staging::stage_battle(&mut s, me, Some(mine), false).is_err());
-    assert!(moo3_sim::staging::stage_battle(&mut s, moo3_core::EmpireId(30), None, false).is_err());
+    assert!(moo3_sim::staging::stage_battle(
+        &mut s,
+        me,
+        Some(mine),
+        moo3_sim::staging::Staging::Space
+    )
+    .is_err());
+    assert!(moo3_sim::staging::stage_battle(
+        &mut s,
+        moo3_core::EmpireId(30),
+        None,
+        moo3_sim::staging::Staging::Space
+    )
+    .is_err());
 }
 
 /// With the original's rules and starting fleets, a staged invasion's
@@ -11377,7 +11393,9 @@ fn real_staged_invasions_fight_on_the_ground() {
         .collect();
     let mut s = GameState::with_empires(5, &config, &setups);
     let me = s.empires[1].id;
-    let staged = moo3_sim::staging::stage_battle(&mut s, me, None, true).unwrap();
+    let staged =
+        moo3_sim::staging::stage_battle(&mut s, me, None, moo3_sim::staging::Staging::Invade)
+            .unwrap();
     let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
     b.push(Command::LandTroops {
         task_force: staged.task_forces[0],
@@ -11415,7 +11433,8 @@ fn staging_refuses_a_galaxy_with_no_planets() {
     let mut s = GameState::with_empires(7, &GalaxyConfig::default(), &setups);
     let me = s.empires[1].id;
     let before = s.state_hash();
-    let e = moo3_sim::staging::stage_battle(&mut s, me, None, false).unwrap_err();
+    let e = moo3_sim::staging::stage_battle(&mut s, me, None, moo3_sim::staging::Staging::Space)
+        .unwrap_err();
     assert!(e.contains("no planets"), "{e}");
     assert_eq!(s.state_hash(), before);
 }
@@ -11471,7 +11490,9 @@ fn staged_invasions_bring_an_escort_that_wins() {
     }
     let (me, them) = (s.empires[1].id, s.empires[2].id);
     reinforce_home(&mut s, them, 25);
-    let staged = moo3_sim::staging::stage_battle(&mut s, me, None, true).unwrap();
+    let staged =
+        moo3_sim::staging::stage_battle(&mut s, me, None, moo3_sim::staging::Staging::Invade)
+            .unwrap();
     assert!(staged.escorts > 0, "{staged:?}");
     let hull = |s: &moo3_sim::GameState, e: moo3_core::EmpireId| -> i64 {
         s.fleets
@@ -11529,6 +11550,58 @@ fn staged_invasions_bring_an_escort_that_wins() {
     );
 }
 
+/// `--battle undefended`: with a big home fleet, bases and ships under way
+/// to help, the assault is still won with nothing lost, and the bombardment
+/// phase follows with its orders.
+#[test]
+fn undefended_invasions_reach_the_bombardment_phase() {
+    use moo3_sim::bombardment::Act;
+    use moo3_sim::modifiers::Tag;
+    use moo3_sim::staging::{stage_battle, Staging};
+    let mut s = staging_game();
+    for d in s.empires.iter_mut().flat_map(|e| &mut e.designs) {
+        d.combat.defenses.hull = Fixed::from_int(50);
+        d.bombard = Fixed::from_int(100);
+    }
+    let (me, them) = (s.empires[1].id, s.empires[2].id);
+    let home = s.empires[2].home.unwrap();
+    reinforce_home(&mut s, them, 140);
+    let lab = Tag::new("Lab");
+    for p in &mut s.galaxy.systems[home.0 as usize].as_mut().unwrap().planets {
+        if p.owner == Some(them) {
+            p.buildings.extend([lab, Tag::new("MisBase1")]);
+            // Held by nobody's troops, the computer lands ours unasked.
+            p.troops.clear();
+        }
+    }
+    let staged = stage_battle(&mut s, me, None, Staging::Undefended).unwrap();
+    assert_eq!((staged.star, staged.defender), (home, them));
+    assert_eq!(staged.escorts, moo3_sim::staging::UNDEFENDED_ESCORTS);
+    assert!(s.fleets.ships.iter().all(|x| x.owner != them || x.gone));
+    let system = s.galaxy.systems[home.0 as usize].as_ref().unwrap();
+    let p = system
+        .planets
+        .iter()
+        .find(|p| Some(p.orbit) == staged.orbit);
+    let kept = &p.unwrap().buildings;
+    assert!(kept.contains(&lab) && !kept.contains(&Tag::new("MisBase1")));
+
+    let (_, r) = orbital_turn(&s, &[Act::Control, Act::Bombard, Act::LandAll]);
+    let b = r.battles.iter().find(|b| b.star == home).unwrap();
+    assert_eq!((b.winner, b.lost), (Some(me), [0, 0]));
+    let a = &r.attacks[0];
+    assert_eq!((a.by, a.star, Some(a.orbit)), (me, home, staged.orbit));
+    assert!(a.before.troops > 0 && a.before.population > Fixed::ZERO);
+    assert!(a.steps[1].after.population < a.before.population);
+    assert!(r.ground.iter().any(|g| g.star == home), "{:?}", r.ground);
+    // Left to the computer, the troops land too.
+    let (_, r) = orbital_turn(&s, &[]);
+    assert_eq!(r.attacks[0].now().troops, 0);
+    // With no mission picked the computer's own choice is the assault.
+    let r = s.clone().advance(&[]);
+    assert_eq!(r.attacks.len(), 1, "{:?}", r.schedule);
+}
+
 /// With the original's rules and starting fleets, and the defender's home
 /// fleet raised to 25 more warships: the staged invasion's escort wins the
 /// space battle and the ground battle is fought.
@@ -11567,7 +11640,9 @@ fn real_staged_invasions_win_their_space_battle() {
     let mut s = GameState::with_empires(5, &config, &setups);
     let (me, them) = (s.empires[1].id, s.empires[2].id);
     reinforce_home(&mut s, them, 25);
-    let staged = moo3_sim::staging::stage_battle(&mut s, me, None, true).unwrap();
+    let staged =
+        moo3_sim::staging::stage_battle(&mut s, me, None, moo3_sim::staging::Staging::Invade)
+            .unwrap();
     assert!(staged.escorts > 0, "{staged:?}");
     let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
     b.push(Command::LandTroops {
@@ -11638,7 +11713,12 @@ fn orbital_setup(
     let mut a = [me, them];
     a.sort();
     if s.diplomacy.relation(a[0], a[1]).is_none() {
-        let staged = moo3_sim::staging::stage_battle(&mut s, me, Some(target), false);
+        let staged = moo3_sim::staging::stage_battle(
+            &mut s,
+            me,
+            Some(target),
+            moo3_sim::staging::Staging::Space,
+        );
         assert!(staged.is_ok(), "{staged:?}");
     }
     s.diplomacy.relation_mut(me, them).unwrap().stance = Stance::War;
