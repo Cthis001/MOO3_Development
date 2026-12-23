@@ -390,6 +390,7 @@ mod tests {
             breaking: false,
             kind: 0,
             fought: false,
+            name: String::new(),
         }
     }
 

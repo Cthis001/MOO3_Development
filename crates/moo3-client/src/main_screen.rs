@@ -746,6 +746,7 @@ pub fn transport_order(
     queued: &[Command],
     units: &[u32],
     level: u8,
+    name: &str,
 ) -> Option<Command> {
     let e = state.empire(viewer)?;
     let free = free_ships(state, star, viewer, queued);
@@ -771,6 +772,7 @@ pub fn transport_order(
         target: star,
         against: None,
         route: Vec::new(),
+        name: name.to_owned(),
     })
 }
 
@@ -1387,7 +1389,8 @@ pub const WAITING_TEXT: &str = "waiting/@164,138";
 /// The combat scheduler's word while the battles the player is not in
 /// resolve (`0x47f840`: `SCHWAIT0`; `SCHWAIT1` and `2` are for bombardments
 /// and ground combat), shown in the same `waiting` panel.
-pub const RESOLVING_SPACE: &str = "SCHWAIT0";
+pub const RESOLVING_SPACE: (&str, &str) = ("SCHWAIT0", "Resolving Remaining Space Combats");
+pub const RESOLVING_BOMBARDMENTS: (&str, &str) = ("SCHWAIT1", "Resolving Remaining Bombardments");
 
 /// The GAME MENU button, its drop-down list and the list's items.
 pub const GAME_MENU: &str = "GmeMenuR";
@@ -7205,6 +7208,7 @@ mod tests {
             breaking: false,
             kind: 0,
             fought: false,
+            name: String::new(),
         }];
         state.fleets.task_forces.push(copy);
         for &i in mine.iter().chain([&second]) {
@@ -7494,7 +7498,7 @@ mod tests {
         let me = EmpireId(1);
         let home = state.empires[1].home.unwrap().0 as usize;
         // No free ships yet.
-        assert_eq!(transport_order(&state, home, me, &[], &[0], 0), None);
+        assert_eq!(transport_order(&state, home, me, &[], &[0], 0, ""), None);
         let mine: Vec<_> = state
             .fleets
             .task_forces
@@ -7513,7 +7517,7 @@ mod tests {
             s.regroup = 0;
         }
         // The starting ships carry no troops.
-        assert_eq!(transport_order(&state, home, me, &[], &[0], 0), None);
+        assert_eq!(transport_order(&state, home, me, &[], &[0], 0, ""), None);
         // Put a unit in the pool, and make the free ships transports
         // that carry troops (the starting ones carry none).
         let unit = moo3_sim::ground::Trooper::default();
@@ -7523,7 +7527,7 @@ mod tests {
             d.troop_capacity = 2;
             d.mission = moo3_sim::fleet::TRANSPORT_SHIP;
         }
-        let order = transport_order(&state, home, me, &[], &[0], 0).unwrap();
+        let order = transport_order(&state, home, me, &[], &[0], 0, "").unwrap();
         let Command::FormTransport { units: aboard, .. } = &order else {
             panic!("{order:?}");
         };

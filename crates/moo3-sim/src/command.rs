@@ -171,6 +171,14 @@ pub enum Command {
         control: bool,
         at: u32,
     },
+    /// One thing the issuer does in this turn's bombardment phase at the
+    /// planet at `orbit` of `star`, if its assault there is won. With none
+    /// the computer attacks it for them. See [`crate::bombardment`].
+    OrbitalAttack {
+        star: StarId,
+        orbit: u8,
+        act: crate::bombardment::Act,
+    },
     /// Put units from the issuer's pool aboard a task force as a new
     /// ground force (orders 49 and 50). `units` are pool indexes, and
     /// `level` is what the force is formed as: a division 0, a corps 1
@@ -187,6 +195,8 @@ pub enum Command {
         orbit: u8,
         units: Vec<u32>,
         level: u8,
+        /// What the player calls the force; empty from the computer.
+        name: String,
     },
     /// Add `count` ships (1 to 10) of one of the issuer's designs to the
     /// end of the ship queue of its planet at `orbit` of `star` (order 61,
@@ -373,6 +383,8 @@ pub enum Command {
         target: StarId,
         against: Option<EmpireId>,
         route: Vec<StarId>,
+        /// What the player calls the force; empty from the computer.
+        name: String,
     },
     /// Redesign the issuer's ships for a row of `MissionShipRules` (order
     /// 53, `0x6380d0` in mode 2): its old designs of that mission are
@@ -658,6 +670,9 @@ impl Command {
             Self::Bombard { .. } => 16,
             Self::GroundPlan { .. } => 17,
             Self::RecruitTroops { .. } => 15,
+            // Named forces have orders of their own, so older saves' read as
+            // they did.
+            Self::GarrisonTroops { name, .. } if !name.is_empty() => 100,
             Self::GarrisonTroops { .. } => 14,
             Self::SendMessage { .. } => 18,
             Self::ReplyMessage { .. } => 19,
@@ -679,6 +694,7 @@ impl Command {
             Self::NoteStance { .. } => 35,
             Self::SetDuty { .. } => 36,
             Self::FormTaskForceFor { .. } => 37,
+            Self::FormTransport { name, .. } if !name.is_empty() => 101,
             Self::FormTransport { .. } => 38,
             Self::Redesign { .. } => 39,
             Self::ForgetRefits => 40,
@@ -740,6 +756,7 @@ impl Command {
             Self::TributeBudget { .. } => 96,
             Self::TakePart { .. } => 97,
             Self::SetPlanetName { .. } => 98,
+            Self::OrbitalAttack { .. } => 99,
         }
     }
 }
@@ -1153,6 +1170,7 @@ impl CommandBuffer {
                     target,
                     against,
                     route,
+                    name,
                 } => {
                     w.extend(star.0.to_le_bytes());
                     put_units(&mut w, units);
@@ -1163,6 +1181,9 @@ impl CommandBuffer {
                     w.extend((route.len() as u32).to_le_bytes());
                     for s in route {
                         w.extend(s.0.to_le_bytes());
+                    }
+                    if !name.is_empty() {
+                        put_string(&mut w, name);
                     }
                 }
                 Command::RecruitSpy { circle } => w.push(*circle),
@@ -1255,6 +1276,11 @@ impl CommandBuffer {
                     w.extend(against.0.to_le_bytes());
                     w.push(*mission);
                 }
+                Command::OrbitalAttack { star, orbit, act } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*orbit);
+                    w.push(act.code());
+                }
                 Command::TakePart {
                     star,
                     against,
@@ -1346,11 +1372,15 @@ impl CommandBuffer {
                     orbit,
                     units,
                     level,
+                    name,
                 } => {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
                     put_units(&mut w, units);
                     w.push(*level);
+                    if !name.is_empty() {
+                        put_string(&mut w, name);
+                    }
                 }
             }
         }
@@ -1379,7 +1409,8 @@ impl CommandBuffer {
         let mut commands = Vec::with_capacity(count);
         for _ in 0..count {
             let at = r.p;
-            let command = match r.u16()? {
+            let tag = r.u16()?;
+            let command = match tag {
                 1 => {
                     let empire = EmpireId(r.u32()?);
                     let code = r.u8()?;
@@ -1622,6 +1653,15 @@ impl CommandBuffer {
                     against: EmpireId(r.u32()?),
                     mission: r.u8()?,
                 },
+                99 => Command::OrbitalAttack {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    act: {
+                        let code = r.u8()?;
+                        crate::bombardment::Act::from_code(code)
+                            .ok_or_else(|| r.err(format!("no orbital attack {code}")))?
+                    },
+                },
                 97 => Command::TakePart {
                     star: StarId(r.u32()?),
                     against: EmpireId(r.u32()?),
@@ -1762,7 +1802,7 @@ impl CommandBuffer {
                         route,
                     }
                 }
-                38 => {
+                38 | 101 => {
                     let star = StarId(r.u32()?);
                     let units = r.units()?;
                     let level = r.u8()?;
@@ -1782,6 +1822,7 @@ impl CommandBuffer {
                         target,
                         against,
                         route,
+                        name: r.name(tag == 101)?,
                     }
                 }
                 32 => Command::BuildArea {
@@ -1824,11 +1865,12 @@ impl CommandBuffer {
                     units: r.units()?,
                     level: r.u8()?,
                 },
-                14 => Command::GarrisonTroops {
+                14 | 100 => Command::GarrisonTroops {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
                     units: r.units()?,
                     level: r.u8()?,
+                    name: r.name(tag == 100)?,
                 },
                 12 => Command::LandTroops {
                     task_force: TaskForceId(r.u32()?),
@@ -2022,6 +2064,15 @@ impl Reader<'_> {
         (0..n).map(|_| self.u32()).collect()
     }
 
+    /// A force's name, in the orders that have one.
+    fn name(&mut self, has: bool) -> Result<String, DecodeError> {
+        if has {
+            self.string()
+        } else {
+            Ok(String::new())
+        }
+    }
+
     fn string(&mut self) -> Result<String, DecodeError> {
         let n = self.u32()? as usize;
         if n > MAX_STRING_BYTES {
@@ -2114,6 +2165,11 @@ mod tests {
             against: EmpireId(3),
             mission: 4,
         })
+        .push(Command::OrbitalAttack {
+            star: StarId(9),
+            orbit: 2,
+            act: crate::bombardment::Act::LandAll,
+        })
         .push(Command::TakePart {
             star: StarId(9),
             against: EmpireId(3),
@@ -2167,6 +2223,7 @@ mod tests {
             orbit: 2,
             units: vec![],
             level: 2,
+            name: "57 Mobile Division".into(),
         })
         .push(Command::SendMessage {
             to: EmpireId(2),
@@ -2258,6 +2315,7 @@ mod tests {
             target: StarId(8),
             against: None,
             route: vec![StarId(8)],
+            name: "Übung".into(),
         })
         .push(Command::Redesign { mission: 4 })
         .push(Command::ForgetRefits)
@@ -2500,6 +2558,22 @@ mod tests {
     }
 
     #[test]
+    fn a_force_without_a_name_reads_as_older_saves_wrote_it() {
+        let mut b = CommandBuffer::new(Issuer::Empire(EmpireId(1)), 2);
+        b.push(Command::GarrisonTroops {
+            star: StarId(9),
+            orbit: 2,
+            units: vec![],
+            level: 1,
+            name: String::new(),
+        });
+        let bytes = b.encode();
+        // The tag, star, orbit, no units and the level, and nothing after.
+        assert_eq!(bytes[14..], [14, 0, 9, 0, 0, 0, 2, 0, 0, 0, 0, 1]);
+        assert_eq!(CommandBuffer::decode(&bytes), Ok(b));
+    }
+
+    #[test]
     fn rejects_damaged_buffers() {
         let bytes = sample().encode();
         for cut in 0..bytes.len() {
@@ -2513,9 +2587,9 @@ mod tests {
         assert!(CommandBuffer::decode(&extra).is_err());
         let mut bad_tag = CommandBuffer::new(Issuer::System, 0).encode();
         bad_tag[6] = 1; // count = 1
-        bad_tag.extend([99, 0]);
+        bad_tag.extend([102, 0]);
         let e = CommandBuffer::decode(&bad_tag).unwrap_err();
-        assert!(e.message.contains("unknown command tag 99"), "{e}");
+        assert!(e.message.contains("unknown command tag 102"), "{e}");
         // A huge count must not allocate.
         let mut huge = CommandBuffer::new(Issuer::System, 0).encode();
         huge[6..10].copy_from_slice(&u32::MAX.to_le_bytes());

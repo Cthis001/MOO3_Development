@@ -1479,6 +1479,7 @@ fn real_ground_units_cost_upkeep() {
             breaking: false,
             kind,
             fought: false,
+            name: String::new(),
         });
         let cost = s.ground_upkeep(me) - before - reserve;
         let planet = s.galaxy.systems[star.0 as usize]
@@ -1517,6 +1518,7 @@ fn real_ground_units_cost_upkeep() {
         breaking: false,
         kind: 2,
         fought: false,
+        name: String::new(),
     });
     assert_eq!(s.ground_upkeep(me), before + reserve);
     let planet = s.galaxy.systems[star.0 as usize]
@@ -2255,6 +2257,7 @@ fn invasion_setup(
         breaking: false,
         kind: 0,
         fought: false,
+        name: String::new(),
     }];
     (s, mine[0], mine[1], target, orbit)
 }
@@ -2537,12 +2540,14 @@ fn troops_board_and_garrison() {
         orbit,
         units: vec![2],
         level: 0,
+        name: "1 Infantry Division".into(),
     })
     .push(Command::GarrisonTroops {
         star: home,
         orbit: home_orbit,
         units: vec![2, 3],
         level: 1,
+        name: "1 Infantry Division".into(),
     });
     let report = s.advance(&[b]);
     let bad: Vec<_> = report.rejected.iter().map(|r| r.command).collect();
@@ -9511,6 +9516,7 @@ fn real_transports_follow_the_attack() {
             breaking: false,
             kind: 0,
             fought: false,
+            name: String::new(),
         }]
     };
     s.fleets.task_forces[carrier.0 as usize].troops = aboard();
@@ -11015,6 +11021,7 @@ fn a_planet_is_destroyed() {
                 breaking: false,
                 kind: 0,
                 fought: false,
+                name: String::new(),
             }];
         }
     }
@@ -11591,4 +11598,151 @@ fn real_staged_invasions_win_their_space_battle() {
         "{:?}",
         report.ground
     );
+}
+
+/// A person's assault on an enemy home that nothing defends, with its ships
+/// able to bombard and `troops` units aboard one task force.
+fn orbital_setup(
+    troops: usize,
+) -> (
+    moo3_sim::GameState,
+    moo3_core::EmpireId,
+    moo3_core::StarId,
+    u8,
+) {
+    use moo3_sim::diplomacy::Stance;
+    let units = vec![Default::default(); troops];
+    let (mut s, first, second, target, orbit) = invasion_setup(units);
+    let (me, them) = (s.empires[1].id, s.empires[2].id);
+    if troops == 0 {
+        s.fleets.task_forces[first.0 as usize].troops.clear();
+    }
+    for id in [first, second] {
+        let rings = s.fleets.task_forces[id.0 as usize].rings.clone();
+        for ship in rings
+            .core
+            .iter()
+            .chain(&rings.escorts)
+            .chain(&rings.pickets)
+        {
+            s.fleets.ships[ship.0 as usize].star = target;
+        }
+    }
+    for ship in s.fleets.ships.iter_mut().filter(|x| x.owner == them) {
+        ship.gone = true;
+    }
+    for d in &mut s.empires[1].designs {
+        d.bombard = moo3_core::Fixed::from_int(1500);
+        d.mission = 0;
+    }
+    let mut a = [me, them];
+    a.sort();
+    if s.diplomacy.relation(a[0], a[1]).is_none() {
+        let staged = moo3_sim::staging::stage_battle(&mut s, me, Some(target), false);
+        assert!(staged.is_ok(), "{staged:?}");
+    }
+    s.diplomacy.relation_mut(me, them).unwrap().stance = Stance::War;
+    (s, me, target, orbit)
+}
+
+fn orbital_turn(
+    s: &moo3_sim::GameState,
+    acts: &[moo3_sim::bombardment::Act],
+) -> (moo3_sim::GameState, moo3_sim::TurnReport) {
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let mut s = s.clone();
+    let me = s.empires[1].id;
+    let them = s.empires[2].id;
+    let star = s.empires[2].home.unwrap();
+    let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
+    let orbit = system.planets.iter().find(|p| p.owner == Some(them));
+    let orbit = orbit.unwrap().orbit;
+    let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+    b.push(Command::BattleMission {
+        star,
+        against: them,
+        mission: moo3_sim::battle_missions::ASSAULT,
+    });
+    for &act in acts {
+        b.push(Command::OrbitalAttack { star, orbit, act });
+    }
+    let report = s.advance(&[b]);
+    assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+    (s, report)
+}
+
+#[test]
+fn a_won_assault_leads_to_the_bombardment_phase() {
+    use moo3_sim::bombardment::Act;
+    use moo3_sim::reports::kind;
+    let (s, me, star, orbit) = orbital_setup(0);
+    let told = |r: &moo3_sim::TurnReport| {
+        let mine = r.reports.iter().filter(|x| x.empire == me);
+        mine.filter(|x| x.kind == kind::WE_BOMBARDED).count()
+    };
+    // Nothing said: the computer bombards once at full strength.
+    let (_, r) = orbital_turn(&s, &[]);
+    assert_eq!(r.attacks.len(), 1, "{:?}", r.schedule);
+    let a = &r.attacks[0];
+    assert_eq!((a.by, a.star, a.orbit), (me, star, orbit));
+    assert_eq!(a.steps.len(), 1);
+    assert!(a.before.population > moo3_core::Fixed::ZERO && a.before.ships > 0);
+    assert!(a.now().population < a.before.population, "{a:?}");
+    assert_eq!(told(&r), 1);
+    // In control: nothing until ordered, then at most four levels in all.
+    let (_, r) = orbital_turn(&s, &[Act::Control]);
+    let calm = r.attacks[0].clone();
+    assert_eq!((calm.now(), calm.before), (a.before, a.before));
+    assert_eq!(told(&r), 0);
+    let acts = [
+        Act::Control,
+        Act::Bombard,
+        Act::Unload,
+        Act::Bombard,
+        Act::Unload,
+    ];
+    let (_, r) = orbital_turn(&s, &acts);
+    let steps = &r.attacks[0].steps;
+    assert!(steps[1].after.population < a.before.population);
+    assert!(steps[2].after.population < steps[1].after.population);
+    assert_eq!(steps[4].after, steps[2].after);
+    assert_eq!(told(&r), 1, "only the first is reported");
+    // More orders leave what came before them as it was.
+    let (_, one) = orbital_turn(&s, &acts[..2]);
+    assert_eq!(one.attacks[0].steps[..], steps[..2]);
+    // No planet destroyer: nothing.
+    let (_, r) = orbital_turn(&s, &[Act::Control, Act::Destroy]);
+    assert_eq!(r.attacks[0].now(), a.before);
+    // CEDE ALL attacks a committed planet again (original bug).
+    let (_, r) = orbital_turn(&s, &[Act::Auto, Act::Auto]);
+    let steps = &r.attacks[0].steps;
+    assert_eq!(steps[0].after, a.now());
+    assert!(steps[1].after.population < steps[0].after.population);
+}
+
+#[test]
+fn troops_land_in_the_bombardment_phase() {
+    use moo3_sim::bombardment::Act;
+    let (mut s, me, star, orbit) = orbital_setup(12);
+    let planet = |s: &mut moo3_sim::GameState| {
+        let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+        let at = system.planets.iter().position(|p| p.orbit == orbit);
+        at.unwrap()
+    };
+    let at = planet(&mut s);
+    // Held by nobody's troops, the computer lands them unasked.
+    s.galaxy.systems[star.0 as usize].as_mut().unwrap().planets[at]
+        .troops
+        .clear();
+    let (_, r) = orbital_turn(&s, &[]);
+    assert!(r.attacks[0].before.troops > 0);
+    assert_eq!(r.attacks[0].now().troops, 0, "landed");
+    assert_eq!(r.ground.len(), 1);
+    assert_eq!(r.ground[0].empires[0], me);
+    // In control, none land until told.
+    let (_, r) = orbital_turn(&s, &[Act::Control]);
+    assert!(r.ground.is_empty());
+    let (_, r) = orbital_turn(&s, &[Act::Control, Act::Land]);
+    assert_eq!(r.attacks[0].now().troops, 0, "a quarter of one is one");
+    assert_eq!(r.ground.len(), 1);
 }

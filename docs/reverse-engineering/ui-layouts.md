@@ -1139,9 +1139,9 @@ military panel, so that button stands beside the planet's build list.
 | --- | --- | --- |
 | `dsnOrds` | the force's type (infantry to battleoids), size and quality, and AUTO-BUILD (`0x592840`) | yes; a click steps a menu on and a right click back |
 | `dsnRules` | the rules (`0x5911b0`), red while broken, or that the force cannot be built | yes |
-| `tskFName` | the force's name | no: the port's forces have none |
-| `FormsBkg` | the force's units | yes; units alike share a line with their count, as the lists do not scroll |
-| `SelStatR` | the picked unit's figures (`0x4b4d30`) | yes, but its picture; its empire's equipment since pass 197 |
+| `tskFName` | the force's name (`0x590ef0`) | yes; click it to type |
+| `FormsBkg` | the force's units | yes |
+| `SelStatR` | the picked unit's figures and portrait (`0x4b4d30`) | yes; its empire's equipment since pass 197 |
 | `accBase` | the waiting units, by type and species or in the delay box (still regrouping) | yes, as above |
 
 It opens on a division of infantry of recruit quality, filled if it can
@@ -1151,14 +1151,71 @@ be. With `n` the size from `GCArmySize` for the quality and size:
   name the type, but any type counts (original bug 69);
 * at most `n` combat units, and at most a third of `n` of other types;
 * at most 1, 4 or 9 support units for a division, corps or army;
-* for a transport, the port adds the task force screen's rule that the
-  free ships can carry the force (`TFRule18`).
+* for a transport, ACCEPT also needs free ships that can carry the force.
+  The original asks that on the task force screen that follows, so no rule
+  here says so.
+
+A force that cannot be built has one line, red: "Rule 1: this formation
+cannot be built from current reserves" (`TFRULEFM`, `ARMCANNT`), and ACCEPT
+is grey.
+
+**The lists (`0x4b39f0`, plan 8.2, 2026-12-23).** Under each quality that
+has units, from recruits up, comes a heading (`availGrt`, 49 high: its badge
+`MilExp01` to `MilExp06` and its name) and a line a unit (`textUnit`, 16
+high), "Type (Species)" in the pool's order. The reserves list at most 19
+units of a quality, name only the species when one type is shown, and add
+the turns left in the delay box. The port scrolls by whole lines.
+
+**The name.** One more than the ground forces the empire has now, on planets
+and aboard ships (empire slot `0x3e0`, `0x676da0`, taken as the screen
+opens), then the type and size: "57 Mobile Division". Another type or size
+writes it afresh over whatever was typed; another quality does not. The
+count goes down when forces are lost, so two can share a number. The port
+keeps the name with the force (`GroundForce::name`) and shows it in MILITARY
+INFO; forces the computer forms have none there.
+
+**The portrait.** In `IconPicR` the unit's picture is its species group
+(`Hum`, `Eth`, `Geo`, `Cyb`, `Ich`, `Har`, `Ins`, `Sau`) and the type's
+`UnitIcon`, over the type's name.
 
 A menu only changes what is asked for; AUTO-BUILD fills the force again. A
-click picks a unit, and a right click moves one at once, as the
-original's double click does. ACCEPT (`0x4b2df0`, `0x591970`) works once
+click picks a unit, and a double click (in the port a right click too) moves
+one at once. ACCEPT (`0x4b2df0`, `0x591970`) works once
 every rule is kept: it gives order `GarrisonTroops` for a planet or
 `FormTransport` for a transport. CANCEL or Escape closes the screen.
+
+## Bombardment phase and ORBITAL ATTACK
+
+What they do is in [`ground-combat.md`](ground-combat.md), "The bombardment
+phase". The port's are `moo3_client::orbital`.
+
+**The page (`0x484dd0`)** is the combat scheduler's `schedule` with
+`CbtPhseR` "BOMBARDMENT PHASE" (`SCHDLR29`), PLANET for SYSTEM
+(`SCHPLNET`), no COMBAT ACTION, `title4R` at x 240 and `title5R` at x 470,
+and neither combats left nor SYSTEM VIEW. A row is `bmbEntry`, placed as the
+space rows are:
+
+| Rect | What it shows |
+| --- | --- |
+| `SysNameR`, `PlntBmpR` | the planet's name and its globe, 50 across |
+| `ParModeR` | AI Control (picked at first) and Control Combat |
+| `FriendsR` `@89,6`, `@207,6` | Allied Strength (ships) and Troops (their strength) |
+| `AllysBkg`, `AllysRct` | the player and `ico_BSCede` or `ico_BSFight`; the allies |
+| `EnemNmeR`, `EnemBldR`, `EnemTrpR`, `EnemPopR` | empire, buildings, troops, population, each a second text |
+| `StatusR` | COMMIT, or COMPLETE (`SCHCMPLT`) and a check mark (`EUINRect@27,6`) |
+
+A finished row keeps its layout and shows what is left. The timer starts
+afresh; at its end it presses CEDE ALL.
+
+**ORBITAL ATTACK (`GroundCombat_Phase1_Panel`; set up by `0x442050`,
+refreshed by `0x43e400`, its buttons `0x43ec70`)** opens for Control Combat.
+`CrsAttkR` has DESTROY PLANET (`DstryPlR`), BOMBARD (`BombdPlR`), UNLOAD
+(`UnlodPlR`) and the two landings, both named `LndTrPlR` (at 24,106 and
+24,131). `StrcIntR` counts "now / at opening"; `GFrcsSld`, `DevelSld` and
+`PopulSld` are bars of plain green (`UISLDRBR`, 15-bit colour 992) under
+`pic_measuremeter03_outline`; `BtRepLst` is the report, kept at its end. The
+bombardment animation, the mercator map's bursts and the sounds are plan
+row 9.16.
 
 ## Multi-player setup
 

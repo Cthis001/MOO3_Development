@@ -1308,8 +1308,8 @@ above, before each battle in `fight_battles`. What is simpler or a guess:
 ## The combat scheduler (pass 210)
 
 Before the space battles are shown, the original puts up the combat
-scheduler (`0x47f840` for the space phase, `0x484dd0` ground, `0x486a30`
-bombardment; layout `schedule` in `CombatSchedulerScreen.dat`). It lists
+scheduler (`0x47f840` for the space phase, `0x484dd0` bombardment, `0x486a30`
+ground; layout `schedule` in `CombatSchedulerScreen.dat`). It lists
 each battle the player is in as a `comEntry` row:
 
 * SYSTEM, the star;
@@ -1675,8 +1675,9 @@ and after.
 - The detection AI (`0x552740`) of a battle, `0x54d910`'s rows, and the
   path finder's other obstacles (`0x5b0680`'s second list, `0x5aef10`).
 - The combat scheduler's SYSTEM VIEW button, its missions for a battle
-  between two people in a network game, and its ground and bombardment
-  phases (`0x484dd0`, `0x486a30`).
+  between two people in a network game, and its ground phase (`0x486a30`).
+  The bombardment phase (`0x484dd0`) is ported
+  ([ground-combat.md](ground-combat.md), "The bombardment phase").
 - Column-level use inside `DEATables` and the other big loaders: the loader
   names every table, but the per-column formulas are in the economy code,
   covered by plan item 2.7b.

@@ -29,7 +29,9 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// (`Command::TakePart`), which older builds cannot read; older saves have
 /// none, and their battles play as they did. Version 11 added the order
 /// that names a planet (`Command::SetPlanetName`).
-pub(crate) const VERSION: u16 = 11;
+/// Version 12 added the bombardment phase's order (`Command::OrbitalAttack`)
+/// and ground forces' names; an unnamed force's order is as it was.
+pub(crate) const VERSION: u16 = 12;
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]

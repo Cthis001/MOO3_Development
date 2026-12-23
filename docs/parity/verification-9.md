@@ -9,12 +9,12 @@ rule. **BLOCKED** = cannot be tested until a stated feature exists.
 
 | Row | Area | Verdict | Result so far |
 |---|---|---|---|
-| new 9.60 | Loading an original save | Covered since | Each empire forgot the stars it had explored; fixed |
-| new 9.61 | Computer fleets' routes | Covered since | They travelled off the lanes; fixed |
-| new 9.62 | Loading an original save | Covered since | A breakaway empire was loaded as a person's; fixed |
+| new 9.62 | Loading an original save | Covered since | Each empire forgot the stars it had explored; fixed |
+| new 9.63 | Computer fleets' routes | Covered since | They travelled off the lanes; fixed |
+| new 9.64 | Loading an original save | Covered since | A breakaway empire was loaded as a person's; fixed |
 | 9.2 | Blockades | Covered since | None in the port before; 80 of 101 now the same a turn later |
 | 9.3 | Planet governor, build choices | Gap | Several buildings are never queued; too few research areas; too many ships |
-| 9.4 | Settling, scouting, defence | Gap | 9.61 is the main cause; too many task forces, many idle |
+| 9.4 | Settling, scouting, defence | Gap | 9.63 is the main cause; too many task forces, many idle |
 | 9.6 | Peoples and migration | Gap | Over one turn, 88% of regions hold the same people as the save |
 | 9.7 | Economy details | Partly checked | Only the building counts: 99.3% of planets the same after a turn |
 | 9.10 | Reports never posted | Partly covered | Most of the row was done by PR 487; what is left is listed below |
@@ -36,16 +36,16 @@ loaded with `GameState::from_original`. Two measures:
 * **Long run**: load turn T, play 10 or 30 turns, compare the eight computer
   empires' totals with the save of that turn (30+10, 30+30, 60+30, 70+30).
 
-The figures below were taken before 9.60 to 9.62 were fixed; the plan rows have
+The figures below were taken before 9.62 to 9.64 were fixed; the plan rows have
 the figures after.
 
 Limits: a long run rolls its own dice, so only differences well past chance
 count here. The person in the save gave orders that the port does not get.
-Exploration was put back by the probe before each run (see 9.60), or the
+Exploration was put back by the probe before each run (see 9.62), or the
 comparison would not be fair. The probes are scratch code outside the
 repository: `MOO3_RE\disc9\probe`, results beside it.
 
-## 9.60 Loading an original save loses exploration
+## 9.62 Loading an original save loses exploration
 
 The save's star field `+0x5c` holds, for each slot, 2 when the empire has
 explored the star. `moo3-data` reads it (`Star::field_5c`);
@@ -60,7 +60,7 @@ stars where it holds or has something:
 Every comparison that plays on from an original save is affected, on both PCs.
 Whether the known lanes and planet scan levels are lost too was not checked.
 
-## 9.61 Computer fleets travel off the lanes
+## 9.63 Computer fleets travel off the lanes
 
 Task force turns on a leg between stars, computer empires:
 
@@ -85,7 +85,7 @@ arrived or ended, in 5.8 turns on average; the port sent 97 and 22 ended.
 `travel::path`). A person's own route may go off-road in the original, so check
 each caller's flags before changing them all.
 
-## 9.62 A breakaway empire is loaded as a person's
+## 9.64 A breakaway empire is loaded as a person's
 
 "Neea" breaks away on turn 67 in slot 11. `original.rs` takes every slot from 1
 to 15 for a person, so from turn 67 the loaded game has two people and nobody
@@ -135,7 +135,7 @@ code, not a test.
 
 Colony task forces under way 61/12, 67/21 and 87/25 (30+30, 60+30, 70+30); all
 task forces 116/68, 206/81, 226/89; idle ones 70/18, 82/21, 104/25; on attack
-duty 11/3, 51/8, 54/17. Fix 9.61 first and measure again: ships that never
+duty 11/3, 51/8, 54/17. Fix 9.63 first and measure again: ships that never
 arrive explain part of it. After the fix (30+30, colony task forces not counted
 again): task forces 89/68, idle 39/18, attack duty 9/3, maintenance 1.25 times.
 

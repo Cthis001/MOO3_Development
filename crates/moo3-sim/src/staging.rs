@@ -144,6 +144,7 @@ pub fn stage_battle(
             breaking: false,
             kind: 0,
             fought: false,
+            name: String::new(),
         }];
     }
     // As arriving there would: the attacker explores the system and sees

@@ -96,6 +96,7 @@ pub fn ground_forces(
                     breaking: f.field_e[1] != 0,
                     kind,
                     fought: f.field_e[0] != 0,
+                    name: f.name.clone(),
                 };
                 if f.field_c == 0 {
                     let (star, orbit) = star_and_orbit(f.field_d);

@@ -347,7 +347,7 @@ Differences:
 * The list is rebuilt each turn in star and orbit order; the original's
   order is the order planets were scanned, with holes refilled.
 * The route is the cheapest way along the lanes and wormholes the empire
-  knows (plan 9.61, "Routes keep to the lanes" below), from the task
+  knows (plan 9.63, "Routes keep to the lanes" below), from the task
   force's star; the original's tree starts from the empire's systems.
 * A colony is an owned planet without an outpost; an outpost one with.
   So a planet with an outpost is never a candidate, and the 0.1 limit
@@ -358,7 +358,7 @@ Differences:
 * The draw uses the empire's AI stream.
 * A computer empire learns of planets through its scouts (below).
 
-## Routes keep to the lanes (plan 9.61)
+## Routes keep to the lanes (plan 9.63)
 
 The route tree (`0x6d3520`, called by `0x6d3c50`, `0x6d3b40`, `0x6d3ec0`)
 grows from its first stars by the cheapest travel cost, each link at its slot

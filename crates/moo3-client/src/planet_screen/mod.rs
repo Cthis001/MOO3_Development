@@ -32,6 +32,7 @@ mod structures;
 mod tests;
 
 pub use info::{row_spots, RowSpot};
+pub(crate) use military::unit_icon;
 pub use military::ForcePick;
 
 /// Layouts by lowercase name.

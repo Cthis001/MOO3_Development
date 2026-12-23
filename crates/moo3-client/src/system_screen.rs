@@ -282,7 +282,7 @@ fn none(names: &Names) -> String {
     word(names, "CMNNONE2", "None")
 }
 
-fn list_word(names: &Names, list: &str, n: usize) -> Option<String> {
+pub(crate) fn list_word(names: &Names, list: &str, n: usize) -> Option<String> {
     names.strings.list(list).and_then(|l| l.get(n).cloned())
 }
 

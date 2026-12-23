@@ -319,6 +319,7 @@ fn a_ground_force_is_listed_and_broken_up() {
         breaking: false,
         kind: 0,
         fought: false,
+        name: String::new(),
     };
     let home = state.galaxy.systems[at.0].as_mut().unwrap();
     let p = home.planets.iter_mut().find(|p| p.orbit == at.1).unwrap();

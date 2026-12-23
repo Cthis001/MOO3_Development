@@ -519,6 +519,7 @@ impl Plan<'_> {
                 target: StarId(star as u32),
                 against: None,
                 route: path.clone(),
+                name: String::new(),
             });
         }
     }
@@ -1413,7 +1414,7 @@ pub fn force_strength(
 /// owner's strength there, the other empire found there first (`me` as
 /// soon as one of my forces is found) with its strength, and whether no
 /// force of mine or of an empire I have a treaty with is there.
-fn troops_on(
+pub(crate) fn troops_on(
     rules: &moo3_data::rules::GroundRules,
     diplomacy: &Diplomacy,
     planet: &crate::system::Planet,
@@ -1995,6 +1996,7 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
                 orbit: post.orbit,
                 units,
                 level: u8::try_from(level).unwrap_or(u8::MAX),
+                name: String::new(),
             });
             match list {
                 2 => high -= m,

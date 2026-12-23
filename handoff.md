@@ -12,8 +12,8 @@ Branch `claude/project-thread-lky2vw`, PR 488.
 * Compared the original with the port from row 9.2 on. Plan:
   [`docs/plans/9-discovery.md`](docs/plans/9-discovery.md); evidence:
   [`docs/parity/verification-9.md`](docs/parity/verification-9.md).
-* Fixed what cthis asked for: computer fleets keep to the star lanes (9.61).
-* Fixed what a loaded original save lost (9.60, 9.62) and the save tests (9.55).
+* Fixed what cthis asked for: computer fleets keep to the star lanes (9.63).
+* Fixed what a loaded original save lost (9.62, 9.64) and the save tests (9.55).
 * Built blockades (9.2).
 
 ## What is next
