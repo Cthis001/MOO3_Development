@@ -25,7 +25,8 @@ Findings: `ground-combat.md` "The bombardment phase", `ui-layouts.md`
 * **G3.** Nothing to do: the SitRep battle lines came with PR #487, which QA's
   build did not have.
 * `--battle invade` no longer orders the landing beforehand.
-* Save version 12, network protocol 14.
+* Save version 12, network protocol 14. Older saves still read, but one in
+  which a person won an assault on a planet diverges there and is refused.
 * Original bugs 106 to 108 are kept.
 
 ## Not done
