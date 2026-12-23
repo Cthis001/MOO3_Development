@@ -31,8 +31,8 @@ pub struct Options {
     pub sitrep_every_turn: bool,
     /// Play the movies.
     pub cinematics: bool,
-    /// Diplomacy animations (kept, not yet acted on), the Master's notes,
-    /// space combat's control shelf and damage text.
+    /// Diplomacy animations (the ambassadors talk, [`crate::clips`]), the
+    /// Master's notes, space combat's control shelf and damage text.
     pub diplomacy_animations: bool,
     pub masters_notes: bool,
     pub control_shelf_up: bool,

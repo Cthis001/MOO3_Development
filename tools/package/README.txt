@@ -27,9 +27,8 @@ Game and Quit Game.
 Movies
 ------
 
-The original's movies play if FFmpeg is installed (on PATH, or named by the
-environment variable MOO3_FFMPEG). Without it they are skipped. Options can
-turn them off.
+The original's movies play from your install; nothing else is needed. Options
+can turn them off.
 
 Where your files go
 -------------------

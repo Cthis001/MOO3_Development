@@ -4552,6 +4552,28 @@ impl Hud {
         self.fo_exchange.wheel(&game, &self.all, spot, q, by)
     }
 
+    /// The message of another empire being viewed, when its ambassador is
+    /// to talk (GAME OPTIONS, diplomacy animations).
+    fn viewed(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<moo3_client::clips::Viewed> {
+        let shown = self.main && self.front.is_none() && self.battle.is_none();
+        let office = self.fo_diplomacy && self.foreign_office_open();
+        if !shown || !office || !self.settings.diplomacy_animations {
+            return None;
+        }
+        let game = moo3_client::diplomacy_screen::Game {
+            state,
+            names: &self.names,
+            player,
+            queued,
+        };
+        self.fo_exchange.viewed(&game)
+    }
+
     /// The foreign office's DIPLOMACY tab, as it is chosen or the office is
     /// opened at it: nobody picked (`0x435b10`).
     fn open_diplomacy(&mut self) {
@@ -8996,8 +9018,8 @@ struct App {
     sound_from: Option<moo3_data::Install>,
     /// Movies still to play, and where they are.
     movies: std::collections::VecDeque<&'static str>,
-    /// The movie folder and FFmpeg, when movies can play.
-    movie_from: Option<(std::path::PathBuf, std::path::PathBuf)>,
+    /// The movie folder, when movies can play.
+    movie_from: Option<std::path::PathBuf>,
     /// The movie playing, when it opened, when its clock started, and its
     /// last picture.
     movie: Option<(
@@ -9006,6 +9028,8 @@ struct App {
         Option<std::time::Instant>,
     )>,
     movie_picture: Option<Image>,
+    /// The talking ambassadors, when movies can play.
+    clips: Option<moo3_client::clips::Clips>,
     /// When the 3D models on the screen last turned a step.
     model_step: Option<std::time::Instant>,
     /// When the nebulae started turning, and whether the map shows them
@@ -9186,6 +9210,52 @@ impl App {
             event_loop.set_control_flow(ControlFlow::WaitUntil(
                 std::time::Instant::now() + std::time::Duration::from_millis(16),
             ));
+        }
+    }
+
+    /// While a message is viewed, its ambassador talks: each picture as
+    /// it is due.
+    fn play_clips(&mut self, event_loop: &ActiveEventLoop) {
+        use winit::event_loop::ControlFlow;
+        if self.movie.is_some() {
+            return;
+        }
+        let Some(clips) = &mut self.clips else {
+            return;
+        };
+        let session = &self.session;
+        let viewed = self
+            .hud
+            .viewed(&session.state, session.player, session.queued());
+        let Some(assets) = &mut self.hud.assets else {
+            return;
+        };
+        let mut changed = false;
+        if let Some(voices) = clips.view(viewed) {
+            changed = assets.live.take().is_some();
+            if let Some(a) = &self.audio {
+                a.talk(&voices);
+            }
+        }
+        let now = std::time::Instant::now();
+        if let Some(p) = clips.picture(now) {
+            if let Some(name) = clips.still() {
+                assets.show_clip(name, &p);
+            }
+            changed = true;
+        }
+        let playing = clips.playing();
+        if changed {
+            self.refresh();
+        }
+        if playing {
+            let next = now + std::time::Duration::from_millis(15);
+            let sooner = match event_loop.control_flow() {
+                ControlFlow::WaitUntil(t) if t > now => t.min(next),
+                ControlFlow::Poll => return,
+                _ => next,
+            };
+            event_loop.set_control_flow(ControlFlow::WaitUntil(sooner));
         }
     }
 
@@ -9601,9 +9671,9 @@ impl App {
     /// Start the next movie that opens, or go back to the game.
     fn next_movie(&mut self) {
         self.stop_movie();
-        if let Some((dir, ffmpeg)) = &self.movie_from {
+        if let Some(dir) = &self.movie_from {
             while let Some(name) = self.movies.pop_front() {
-                match moo3_client::movie::Movie::open(ffmpeg, &dir.join(name)) {
+                match moo3_client::movie::Movie::open(&dir.join(name)) {
                     Ok(m) => {
                         self.movie = Some((m, std::time::Instant::now(), None));
                         break;
@@ -10948,6 +11018,7 @@ impl ApplicationHandler for App {
         self.tick_alarm(event_loop);
         self.tick_schedule_clock(event_loop);
         self.tick_resolving(event_loop);
+        self.play_clips(event_loop);
         self.turn_models(event_loop);
         self.move_map(event_loop);
         self.slide_frames(event_loop);
@@ -12014,6 +12085,24 @@ fn main() -> ExitCode {
         if let Some(view) = &mut hud.battle {
             view.time = args.battle_time;
         }
+        // An ambassador is caught at the first picture of their first clip.
+        let viewed = hud.viewed(&session.state, player, session.queued());
+        let talks = viewed.filter(|_| !args.no_movies);
+        if let (Some(v), Some(i), Some(a)) = (talks, &install, &mut hud.assets) {
+            match moo3_client::clips::Clips::open(&i.movies_mob()) {
+                Ok(mut clips) => {
+                    clips.view(Some(v.clone()));
+                    while clips.playing() {
+                        if let Some(p) = clips.picture(std::time::Instant::now()) {
+                            a.show_clip(&v.still, &p);
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                }
+                Err(e) => eprintln!("error: the ambassadors' clips: {e}"),
+            }
+        }
         let pictures = hud.pictures(&session.state, player, session.queued(), &camera);
         let detail = hud.settings.lists[4];
         return match render::screenshot(&scene, &camera, detail, &hud.stars, &pictures)
@@ -12035,17 +12124,13 @@ fn main() -> ExitCode {
         }
     };
     let movie_from = match (&install, args.no_movies) {
-        (Some(i), false) => match moo3_client::movie::find_ffmpeg() {
-            Some(f) => Some((i.movies_dir(), f)),
-            None => {
-                eprintln!(
-                    "movies skipped: FFmpeg not found (set MOO3_FFMPEG or put ffmpeg on PATH)"
-                );
-                None
-            }
-        },
+        (Some(i), false) => Some(i.movies_dir()),
         _ => None,
     };
+    let clips = install
+        .as_ref()
+        .filter(|_| !args.no_movies)
+        .and_then(|i| moo3_client::clips::Clips::open(&i.movies_mob()).ok());
     let mut app = App {
         session,
         audio: None,
@@ -12054,6 +12139,7 @@ fn main() -> ExitCode {
         movie_from,
         movie: None,
         movie_picture: None,
+        clips,
         model_step: None,
         map_start: std::time::Instant::now(),
         show_nebulae: true,

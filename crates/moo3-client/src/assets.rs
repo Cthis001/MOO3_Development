@@ -30,6 +30,9 @@ pub struct Assets {
     pub turning: bool,
     /// The `.ifl` animations read so far, by path.
     animations: std::collections::BTreeMap<String, Vec<Image>>,
+    /// A picture that stands in for the one of that name for now: a
+    /// talking ambassador for their still.
+    pub live: Option<(String, Image)>,
 }
 
 impl Assets {
@@ -65,6 +68,7 @@ impl Assets {
             model_time: 0.0,
             turning: false,
             animations: Default::default(),
+            live: None,
         })
     }
 
@@ -78,6 +82,9 @@ impl Assets {
     /// (`pic_background_1pb`). An animation (`name.ifl`) gives its first
     /// frame.
     pub fn picture_named(&mut self, name: &str) -> Option<Image> {
+        if let Some((_, live)) = self.live.as_ref().filter(|l| l.0 == name) {
+            return Some(live.clone());
+        }
         let path = self.by_name.get(&name.to_ascii_lowercase())?.clone();
         if path.to_ascii_lowercase().ends_with(".ifl") {
             // The frame for now: `ANIMBMP`s play at a twentieth of a
@@ -96,6 +103,14 @@ impl Assets {
             return frames.get(at).cloned();
         }
         self.picture(&path).ok()
+    }
+
+    /// Show a clip's picture `clip` where the still `name` goes.
+    pub fn show_clip(&mut self, name: &str, clip: &Image) {
+        // Not over the clip's last picture.
+        self.live = None;
+        let still = self.picture_named(name);
+        self.live = still.map(|s| (name.to_owned(), crate::clips::over(&s, clip)));
     }
 
     /// The frames of an `.ifl` animation, by its path in `Graphics.mob`.

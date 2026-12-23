@@ -75,8 +75,10 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
 * 9.37: the map shows the foreign fleets the empire's scan reaches
   (`scene::seen_task_forces`, `moo3_sim::sight`), and outposts explore and watch
   their star. The original's AI and orders look at fog in few places, all ported.
-* Movies: the clock waits for FFmpeg's first picture, so a slow start no longer
-  eats a short movie.
+* 9.54: the game decodes Bink itself (`moo3_data::bink`); FFmpeg is not used any
+  more. A slow start no longer eats a short movie.
+* 9.19: ambassadors talk as a message is viewed (`clips.rs`, `Mixer::talk`). Not
+  heard or watched beside the original yet.
 * 9.7: single buildings can be pulled down and queued improvements taken back from
   the planet screen; queues drop what has no place; terraforming suits the most
   numerous people; planets keep their first leader; each orbital belongs to its
@@ -92,7 +94,7 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
 ## What is next
 
 What is left of 9.4 (its plan row lists it), then the open Direct rows of
-section 9: 9.54. The Verify rows are done. 4.12 needs another two-PC LAN run.
+section 9. The Verify rows are done. 4.12 needs another two-PC LAN run.
 
 ## How to measure again
 

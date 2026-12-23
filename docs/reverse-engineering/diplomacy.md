@@ -1411,3 +1411,35 @@ trade offers is between empires at war. The port does the same
 (`a_trade_offer_is_still_read_when_war_comes_with_it`), so no rule changed
 here. What did change is what reading a proposal does; see "Where a proposal
 goes".
+
+## The talking ambassadors (9.19)
+
+The exchange panel always has the ambassador's still (`pic_dip_<race>00`, set at
+`0x432da7`). With GAME OPTIONS' diplomacy animations on (`0x97a062`), viewing an
+incoming message plays clips over it, with voices (`0x42f760`, called by
+`0x434370`, which shows a message).
+
+**Which clips** (`0x42f520`). They are drawn for every message as the main screen is
+built, right after the message's words, with C `rand()`:
+
+* The race (`0x42f170`, 0 to 16) picks a clip name (table `0x8f5438`, `POL Human %c
+  %02d`) and a voice name (`0x8f547c`, `Po%cHum%02d`). Several races share a voice:
+  Eoladi and Imsaeis `Eth`; Grendarl, Raas and Sakkra `Sau`; Klackon and Tachidi
+  `Ins`; Nommo and Trilarian `Ith`.
+* The letter is the mood, from the message's emphasis (slot `0x34`): `C` for Beg and
+  Plead, `N` for Reason and State, `A` for Argue, Declare and Demand.
+* A number from 1 to 6 is rolled until three different ones have a clip. A number
+  already taken is rolled again for free; after 100 other tries it stops with what
+  it has (the Antarans have one clip a mood).
+* Each clip brings the voice of its own number, whether there is such a file or not.
+
+**How they play.** `tBinkMultiMovieDisplay` (`0x465e00`) plays each clip once, one
+after another, and its last picture stays. `tMultiSoundFilePlayer` (`0x72aa20`)
+plays the voices one after another at their own pace; a voice that has begun is not
+stopped when the panel goes.
+
+**The port.** `clips.rs` draws and plays them, and `Mixer::talk` says the voices. The
+dice are seeded from the message, like those of its words, so a message always
+draws the same clips and the game's random stream is not touched. The clip goes
+inside the still's white frame (402 x 301, the clip 400 x 299). Until the first
+picture is ready the still shows, where the original is black for a moment.

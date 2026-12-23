@@ -86,5 +86,5 @@ Used for the original's LAN capture (2.12) and the port's two-PC test (4.11).
 * **Captures:** `sudo tcpdump -i any -w ~/moo3-lan.pcap port 25711`; the
   2.12 results are in `~/moo3-lan-results/`.
 * **Not tried yet:** 3 or more players, the port against the original, a
-  capture of the port's own traffic, movies under Wine (needs a Windows
-  FFmpeg in the prefix and `MOO3_FFMPEG`).
+  capture of the port's own traffic, movies under Wine (they need no other
+  program since 9.54).

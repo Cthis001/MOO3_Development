@@ -17,6 +17,7 @@ pub mod battle_view;
 pub mod camera;
 pub mod chat;
 pub mod choose_race;
+pub mod clips;
 pub mod credits;
 pub mod dev_plans;
 pub mod diplomacy_screen;

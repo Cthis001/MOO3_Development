@@ -47,7 +47,8 @@ impl Audio {
         let mut sounds = HashMap::new();
         if let Ok(mut mob) = moo3_data::mob::MobArchive::open(install.sound_mob()) {
             let entries: Vec<_> = mob.files().cloned().collect();
-            let wanted = |n: &str| n.contains("UI sounds/") || n.contains("SpaceCombat/");
+            let folders = ["UI sounds/", "SpaceCombat/", "Political/"];
+            let wanted = |n: &str| folders.iter().any(|f| n.contains(f));
             for e in entries.iter().filter(|e| wanted(&e.name)) {
                 let Ok(bytes) = mob.read_entry(e) else {
                     continue;
@@ -160,13 +161,22 @@ impl Audio {
         }
     }
 
-    /// Play a movie's sound track (FFmpeg's 16-bit stereo), or stop it.
-    pub fn movie(&self, samples: Option<Vec<i16>>) {
-        let sound = samples.map(|v| Sound {
-            channels: moo3_client::movie::SOUND_CHANNELS,
-            rate: moo3_client::movie::SOUND_RATE,
-            samples: v.into(),
-        });
+    /// Play an ambassador's voices one after another, by file stem in any
+    /// case. Those of the message before play no further than the one that
+    /// has begun.
+    pub fn talk(&self, names: &[String]) {
+        let named = |n: &String| {
+            let mut all = self.sounds.iter();
+            all.find(|(stem, _)| stem.eq_ignore_ascii_case(n))
+        };
+        let voices = names.iter().filter_map(named).map(|(_, s)| s.clone());
+        if let Ok(mut m) = self.mixer.lock() {
+            m.talk(voices.collect());
+        }
+    }
+
+    /// Play a movie's sound track, or stop it.
+    pub fn movie(&self, sound: Option<Sound>) {
         if let Ok(mut m) = self.mixer.lock() {
             m.set_movie(sound.as_ref());
         }
