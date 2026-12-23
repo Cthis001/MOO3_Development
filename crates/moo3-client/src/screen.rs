@@ -91,8 +91,12 @@ pub fn colour_15(c: u16) -> [u8; 3] {
 /// white, and their colour field is 0.
 pub const TYPED_TEXT: [u8; 3] = [12, 14, 24];
 
+/// The heading of a star's panel. Its rect is half as high as its
+/// picture, and the original shows the picture's black top half there.
+const STAR_HEADING: &str = "b14i_50trans_1pb";
+
 /// The colour of a rule the player breaks.
-pub const BROKEN_RULE: [u8; 3] = [255, 70, 60];
+pub const BROKEN_RULE: [u8; 3] = [255, 0, 0];
 
 impl TextStyle {
     pub fn of(hook: &Node) -> Option<TextStyle> {
@@ -251,7 +255,8 @@ pub struct View {
     pub top: Vec<String>,
     /// Rects (by name) whose words are dark: titles on white bars.
     pub dark: Vec<String>,
-    /// Rects (by name) whose words are red: rules the player breaks.
+    /// Texts, by their rect's name (`name#2` for its second), whose words
+    /// are red: rules the player breaks.
     pub red: Vec<String>,
     /// Rects (by name) whose words the game colours at run time: the
     /// main menu's buttons, dim until the pointer is on them.
@@ -273,6 +278,9 @@ pub struct View {
     /// the `.vsx` file and the object. The layouts name stand-ins, so a
     /// rect without one here shows nothing.
     pub models: std::collections::BTreeMap<String, (String, String)>,
+    /// How the game sets a `VOXLDISP` rect, by its name, to show its model:
+    /// its spin, its angles and its scale. The rest is the layout's.
+    pub poses: std::collections::BTreeMap<String, ([f32; 3], [f32; 3], f32)>,
     /// Scrolling lists, by the name their box's `SCRRHOOK` gives
     /// (`RDescLst`): the first line (a text) or row (a stack of rows,
     /// `AUTOSTCK`) shown. Only what fits in the box is drawn, and the
@@ -297,6 +305,9 @@ pub struct View {
     /// Rects, by name, whose words the original draws at another size than
     /// the layout's points give here.
     pub points: std::collections::BTreeMap<String, f32>,
+    /// Texts, by their rect's name (`name#2` for its second), drawn off
+    /// their place by so much, where the original was measured to.
+    pub nudge: std::collections::BTreeMap<String, [f32; 2]>,
     /// Colours the game tints a rect's white pictures with at run time
     /// (`tBitmapInfoDisplay` and tile colour, `+0x4c`): by the rect's
     /// name, `name#n` (the n-th rect of that name) or `name/picture`.
@@ -727,7 +738,13 @@ fn place(
     if thumb.as_ref().is_some_and(|t| view.still.contains(t)) {
         return;
     }
-    if let Some(&[start, length]) = thumb.and_then(|t| view.thumbs.get(&t)) {
+    let bar = thumb.as_ref().and_then(|t| view.thumbs.get(t));
+    if thumb.is_some() && bar.is_none() && size.contains(&0.0) {
+        // A bar the layout leaves with no thumb (the spy circles' words):
+        // the tile's corners alone made a stray square.
+        return;
+    }
+    if let Some(&[start, length]) = bar {
         let track = TRACK.with(std::cell::Cell::get);
         let along = usize::from(track[1] > track[0]);
         let across = 1 - along;
@@ -1120,9 +1137,15 @@ fn place(
                 out.push(Placed::at(image, at));
             } else if class == "SMSTTILE" || class == "TRISTILE" {
                 // A panel's black heading keeps its height: only its picture's
-                // foot is drawn on, so a lower rect cuts its empty top.
+                // foot is drawn on, so a lower rect cuts its empty top. The
+                // senate's blue CAST YOUR VOTE and LAW tabs (`c1ix_2pb`) are
+                // no such headings: they would stick out of their panel.
+                if picture_name(hook) == Some(STAR_HEADING) {
+                    image = image.crop(0, 0, image.width, size[1] as u32);
+                }
                 let over = (image.height as f32 - size[1]).max(0.0);
-                let over = if name == "Tab" { over } else { 0.0 };
+                let heading = name == "Tab" && picture_name(hook) != Some("c1ix_2pb");
+                let over = if heading { over } else { 0.0 };
                 let (at, size) = ([at[0], at[1] - over], [size[0], size[1] + over]);
                 let mut parts = Placed::nine_slice(&image, at, size);
                 if let Some(a) = tile_opacity(class, hook) {
@@ -1136,7 +1159,10 @@ fn place(
                 }
                 out.push(p);
             }
-        } else if let Some(display) = crate::model::Display::of(hook) {
+        } else if let Some(mut display) = crate::model::Display::of(hook) {
+            if let Some(&(spin, angles, scale)) = view.poses.get(&name) {
+                (display.spin, display.angles, display.scale) = (spin, angles, scale);
+            }
             let above = parent.split('@').next().unwrap_or(parent);
             let shown = view.models.get(&name).or_else(|| view.models.get(above));
             let image = shown.and_then(|(f, o)| paint.model(f, o, &display, size));
@@ -1156,9 +1182,6 @@ fn place(
             }
             if let Some(c) = tab_words {
                 style.colour = Some(c);
-            }
-            if view.red.contains(&name) {
-                style.colour = Some(BROKEN_RULE);
             }
             if let Some(&points) = view.points.get(&name) {
                 style.size = points;
@@ -1190,6 +1213,19 @@ fn place(
             } else {
                 format!("#{texts}")
             };
+            // One of several words in a rect: `name#n`.
+            if texts > 1 {
+                if let Some(&c) = view.colours.get(&format!("{name}{suffix}")) {
+                    style.colour = Some(c);
+                }
+            }
+            if view.red.contains(&format!("{name}{suffix}")) {
+                style.colour = Some(BROKEN_RULE);
+            }
+            if let Some(&[x, y]) = view.nudge.get(&format!("{name}{suffix}")) {
+                style.inset += x;
+                style.drop += y;
+            }
             // A rect named like others is told apart by its place.
             let placed = format!("{name}@{},{}{suffix}", pos[0], pos[1]);
             // Unnamed rects can also go by their parent: `parent/@x,y`,
@@ -2265,6 +2301,20 @@ mod tests {
         assert_eq!(thumb(&placed), ([90.0, 24.0], [10.0, 16.0]));
         assert_eq!(scrolled("List").map(|s| s.first), Some(3));
         assert_eq!(scroll_step("List", 3, -1), 2);
+    }
+
+    #[test]
+    fn a_thumb_of_no_length_is_not_drawn() {
+        // The fixture's thumb is 10 by 0, as the spy circles' box has it.
+        let l = scroll_box_layout("");
+        let thumbs = |view: &View| {
+            let placed = lay_out(&l, [0.0, 0.0], view, &mut Fake);
+            placed.iter().filter(|p| p.at[0] == 90.0).count()
+        };
+        let mut view = View::default();
+        assert_eq!(thumbs(&view), 0);
+        view.thumbs.insert("Thumb".into(), [0.0, 0.5]);
+        assert_eq!(thumbs(&view), 1);
     }
 
     #[test]

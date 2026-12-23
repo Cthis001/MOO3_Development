@@ -433,13 +433,8 @@ pub fn survey_content(
     Some((layout, c))
 }
 
-/// The people most of a planet are, and their share: `%raceName% -
-/// %percent%%`.
-fn dominant_people(
-    state: &GameState,
-    p: &moo3_sim::system::Planet,
-    names: &Names,
-) -> Option<String> {
+/// The people most of a planet are (species and race), and their share.
+pub fn dominant(state: &GameState, p: &moo3_sim::system::Planet) -> Option<((i64, i64), f64)> {
     let rules = state.races.as_deref()?;
     let mut groups: Vec<((i64, i64), f64)> = Vec::new();
     for r in &p.body.regions {
@@ -462,9 +457,19 @@ fn dominant_people(
         }
     }
     let total: f64 = groups.iter().map(|g| g.1).sum();
-    let ((species, race), n) = groups.into_iter().max_by(|a, b| a.1.total_cmp(&b.1))?;
+    let (people, n) = groups.into_iter().max_by(|a, b| a.1.total_cmp(&b.1))?;
+    Some((people, n / total))
+}
+
+/// [`dominant`] in words: `%raceName% - %percent%%`.
+fn dominant_people(
+    state: &GameState,
+    p: &moo3_sim::system::Planet,
+    names: &Names,
+) -> Option<String> {
+    let ((species, race), share) = dominant(state, p)?;
     let name = race_name(names, species, race).unwrap_or_else(|| format!("{species}_{race}"));
-    let pct = (n / total * 100.0).round() as i64;
+    let pct = (share * 100.0).round() as i64;
     Some(format!("{name} - {pct}%"))
 }
 

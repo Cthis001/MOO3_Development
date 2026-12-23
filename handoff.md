@@ -3,8 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
-diplomacy messages) is `git show 765adaf:handoff.md`: its "Left" still stands, and
-so do the older handoffs it names.
+Victory screen) is `git show 65d445e:handoff.md`: its "Left" and "For the next
+QA" still stand, and so do the older handoffs it names.
 
 ## What this thread did
 
@@ -28,7 +28,7 @@ the output folder over the same page.
 
 ## Left
 
-* 1,313 rule functions have never been compared with the port (rows 9.39, 9.40, and
+* 1,302 rule functions have never been compared with the port (rows 9.39, 9.40, and
   8.1 to 8.8). Many are new to the list, so those rows' counts are low now.
 * 3,725 functions are not classified (row 9.42).
 * The comment at `crates/moo3-sim/src/ground.rs:612` still says `0x5978a0` is not

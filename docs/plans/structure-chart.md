@@ -59,9 +59,9 @@ against the function, not that a side-by-side test passed.
   slot or second base of a class: `tPlanet` has 375 slots, not 74. Both are fixed
   by `recover_functions.py`; the slot numbers in our notes agree with the new lists
   (planet slots 44, 45, 321 and 360 checked).
-* **Totals now:** 2,919 rule functions. 1,470 implemented, 64 partial, 25 missing,
-  617 explained but unchecked, 696 unchecked, 47 not needed. The implemented ones
-  hold 75% of the rule code by size.
+* **Totals now** (main at `65d445e`): 2,920 rule functions. 1,486 implemented, 63
+  partial, 22 missing, 611 explained but unchecked, 691 unchecked, 47 not needed.
+  The implemented ones hold 77% of the rule code by size.
 * **Three verdicts were out of date** (`0x6427e0`, `0x643af0`, `0x659fd0`): the port
   has had them since PR 488.
 * 3,725 functions are still not classified (row 9.42). That is 1,449 more than before, as

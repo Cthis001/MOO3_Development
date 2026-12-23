@@ -591,6 +591,38 @@ fn a_save_plays_on() {
     }
 }
 
+/// Designs keep their obsolete mark (`+0xba`). In every save past the
+/// opening the starting Scout Ship is one its empire has replaced, as the
+/// original's FLEETS tab shows it (cthis's turn 26, the turn-200 save).
+#[test]
+fn saved_designs_keep_their_obsolete_mark() {
+    let saves = saves();
+    let Some(path) = saves
+        .iter()
+        .find(|p| p.file_name().unwrap().to_string_lossy() == "KLACKON  Turn 0200.gam")
+    else {
+        eprintln!("skipped: no turn-200 KLACKON save in the install");
+        return;
+    };
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(std::sync::Arc::new(moo3_sim::FleetRules::new(
+            &rules, &designs,
+        ))),
+        ..Default::default()
+    };
+    let data = std::fs::read(path).unwrap();
+    let state = moo3_sim::GameState::from_original(&data, "turn 200", &config).unwrap();
+    let e = state.empires.iter().find(|e| e.name == "KLACKON").unwrap();
+    let mark = |name: &str| e.designs.iter().find(|d| d.name == name).unwrap().obsolete;
+    assert!(mark("Scout Ship"));
+    let newest = e.designs.last().unwrap();
+    assert!(!newest.obsolete, "{}", newest.name);
+}
+
 /// A saved task force keeps its heading: one between stars is going to
 /// the star its position names, from the star it last left (`+0x2a`),
 /// and one at a star is not sent back to where it came from.
@@ -1440,6 +1472,70 @@ fn saved_bills_and_laws_load() {
         }
     }
     eprintln!("{checked} senate items checked");
+}
+
+/// A save's senate keeps each member's votes (the second number of
+/// `+0x0c`), the punishments (`+0x34`) and the president (`+0x50`), by the
+/// port's empires. The QA's turn-200 save has New Orions 4501, KLACKON 1205
+/// and Kinokovi 1283, as the original's vote table shows them.
+#[test]
+fn saved_senate_votes_load() {
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: no .gam files in the install's SaveGameFiles");
+        return;
+    }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(std::sync::Arc::new(moo3_sim::FleetRules::new(
+            &rules, &designs,
+        ))),
+        ..Default::default()
+    };
+    for path in &saves {
+        let data = std::fs::read(path).unwrap();
+        let file = path.display().to_string();
+        let save = Save::parse(&file, &data).unwrap();
+        let small = save.small_sections(&file).unwrap().senate;
+        let state = moo3_sim::GameState::from_original(&data, &file, &config).unwrap();
+        // Every vote and punishment in the save is some empire's.
+        let mut saved: Vec<i64> = small
+            .members
+            .iter()
+            .map(|m| i64::from(m.1 as i32))
+            .collect();
+        let mut loaded = state.senate.votes.to_vec();
+        saved.retain(|v| *v != 0);
+        loaded.retain(|v| *v != 0);
+        saved.sort_unstable();
+        loaded.sort_unstable();
+        assert_eq!(loaded, saved, "{file}");
+        let bits = |v: u32| v.count_ones();
+        assert_eq!(
+            state
+                .senate
+                .punished
+                .iter()
+                .map(|&p| bits(p.into()))
+                .sum::<u32>(),
+            small.field_34.iter().map(|&p| bits(p)).sum::<u32>(),
+            "{file}"
+        );
+        if !file.contains("KLACKON  Turn 0200") {
+            continue;
+        }
+        for (name, votes) in [("New Orions", 4501), ("KLACKON", 1205), ("Kinokovi", 1283)] {
+            let e = state
+                .empires
+                .iter()
+                .find(|e| e.name.contains(name))
+                .unwrap();
+            assert_eq!(state.senate.votes[e.id.0 as usize], votes, "{name}");
+        }
+    }
 }
 
 /// The power and places in force are the newest the save's power graph

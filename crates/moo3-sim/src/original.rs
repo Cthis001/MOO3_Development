@@ -1468,7 +1468,11 @@ pub fn fleets(
             let shp = d.ship_design()?;
             if let Ok(at) = u16::try_from(empire.designs.len()) {
                 index.insert(*i, at);
-                empire.designs.push(Design::from_data(&shp, weapons));
+                let mut design = Design::from_data(&shp, weapons);
+                // Marked obsolete (design `+0xba`, the last of the flags
+                // after its totals, order 81).
+                design.obsolete = shp.tail_flags[2] != 0;
+                empire.designs.push(design);
             }
         }
         let home = empire.home.unwrap_or(StarId(0));
@@ -1542,6 +1546,12 @@ pub fn fleets(
                 fleets.task_forces.push(t);
             }
         }
+        // How long its list is, the empty places too. The original names
+        // new ones by the first sector's.
+        if let Some((_, sector)) = p.empire.sectors.first() {
+            fleets.places.insert(id, sector.ships.capacity);
+        }
+        fleets.make_places(id);
         // The Antaran expeditions it has out (`+0x274`).
         for (_, g) in &p.empire.groups.items {
             let tf = TaskForceId(fleets.task_forces.len() as u32);
