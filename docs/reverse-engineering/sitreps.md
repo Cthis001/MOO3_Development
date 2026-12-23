@@ -107,7 +107,8 @@ planet's specials) are dropped. They are not part of the state hash.
   `SBDefendLost`, `TheirPlanetDefenseless` and the rest), with the
   planet or star and its casualties: the value of its ships lost
   (ship `+0x80`) over its total, in percent, rounded and kept to 0 to
-  100. With no winner it is `SBDraw` (a ship lost) or `SBNoFight`. The
+  100. With no winner it is `SBDraw` (time ran out) or `SBNoFight` (the
+  missions called it off). The
   port takes the planet from the turn report's schedule (`Came::Fought` or
   `Came::Won` with a planet, `GameState::assault`); a planet nothing
   defended gives the two `Defenseless` reports. It counts ships for the
@@ -279,5 +280,5 @@ splits them there.
 ## Still to report
 
 The senate's members, leaders, the delay box's disbands, and the rest of
-the 291. A battle the missions called off tells nothing in the port; whether
-the original says `SBNoFight` then was not checked.
+the 291. A battle where no ship has a weapon still tells nothing in the
+port; the original lets its time run out and says `SBDraw`.

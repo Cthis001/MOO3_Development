@@ -789,8 +789,9 @@ pub fn targeted(planet: &Planet, empire: EmpireId) -> bool {
 /// force is. Three things are the original's own: the empire in slot 0
 /// reaches no star but its own, star 0 is never reached, and only the
 /// first 256 stars count
-/// (`docs/original-bugs.md`). The original
-/// also stops at a blockaded system; the port has no blockades.
+/// (`docs/original-bugs.md`). The empire's own
+/// blockaded system starts no walk and lets none through
+/// ([`crate::blockade`]).
 pub fn jumps(
     lanes: &[Lane],
     fog: &Fog,
@@ -805,7 +806,7 @@ pub fn jumps(
         return out;
     };
     *start = Some(0);
-    if empire.0 == 0 {
+    if empire.0 == 0 || crate::blockade::blockaded(systems, from.0 as usize, empire) {
         return out;
     }
     let holders = |s: usize| {
@@ -816,7 +817,7 @@ pub fn jumps(
             any = true;
             mine |= o == empire;
         }
-        (mine, any)
+        (mine && !crate::blockade::blockaded(systems, s, empire), any)
     };
     let mut queue = vec![from.0 as usize];
     let mut next = 0;

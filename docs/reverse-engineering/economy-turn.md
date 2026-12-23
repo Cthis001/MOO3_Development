@@ -722,8 +722,41 @@ and one more of their treasuries is exact.
 
 **In the port:** `spaceports::{worth, trade}`, `economy::ports` and
 `homeworld::produce`. `Ledger::trade` is planet `+0x38`, read from saves
-too. The finance adviser counts it in its net. Blockades are left out (the
-port has none).
+too. The finance adviser counts it in its net. A
+blockaded system's ports are left off what reaches others (below).
+
+## Blockades (plan 9.2)
+
+A system (one empire's planets at a star) has a blockade mark at `+0x8c`.
+It lasts one turn; a battle has to set it again.
+
+| When | What | Where |
+|---|---|---|
+| After the orders, before the moves | Cleared, once the system's planets have spent | system slot 45, `0x6da450` |
+| Space combat | Set (slot 112, `0x6db230`) for every empire of the side that lost, or of both sides when the missions called the battle off | battle results, `0x468970` |
+| Ageing, with the staffing | The ports' entries note it | `0x66ee80` |
+| Ageing, the system's turn | Lifted unless a hostile empire (`0x5be180`) has a system ship there, or a task force not on an expedition | system slot 44, `0x6da280` |
+| Ageing, after that | Sharing (`0x65cb60`) and migration (`0x6b85b0`) read it | |
+
+A battle with no winner is one of two kinds, told apart by the result's
+`+0x0d` (the combat's `+0x1b5`): time ran out (`SBDraw`, no blockade), or the
+missions called it off (`SBNoFight`, both sides blockaded). It is not about
+ships lost, as the port had it. A side with nothing in the battle has lost at
+the first look (`0x544d10`), so a fleet that waits over planets it does not
+assault blockades them every turn without a shot.
+
+The planet governor's scrapping of farms and mines (`0x643e30`, not in the
+port) and the region reference (`0x6c1990`) read the mark too, and so does
+the PLANETS screen's Blockaded filter (`0x4ce2c0`): own planets in a
+blockaded system.
+
+**In the port:** `moo3_sim::blockade`, `StarSystem::blockaded` (read from
+saves, hashed only when set) and `BattleRecord::called_off`. A battle one side
+has nothing for, or the missions call off, now gives a record and its reports.
+Against the long game, one turn at a time, 80 of 101 blockades come out the
+same and 25 are extra. Of the 21 missed, 8 are of an empire with no planet at the
+star, which the port does not keep and nothing would read; the rest follow from fleets that moved or fought differently that turn.
+
 
 ## Scrapping what cannot be paid for (pass 174)
 
@@ -989,7 +1022,7 @@ join at the end, those gained in one turn in map order). Long game: gross
 70 -> 92 of 654, taxes in 97 -> 107, treasury 37 -> 42.
 
 **Ported** in `crates/moo3-sim/src/sharing.rs`, between
-`economy::planet_ledger` and `economy::planet_industry`, for every empire. Not ported: blockades (the port has none)
+`economy::planet_ledger` and `economy::planet_industry`, for every empire. Blockades keep a system out of the second step ("Blockades" above)
 and the territory's second list (`+0x58`). Growth's food share now reads
 the shortage.
 

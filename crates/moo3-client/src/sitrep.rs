@@ -534,6 +534,7 @@ mod tests {
         let me = EmpireId(1);
         let mut before = GameState::new(3, &GalaxyConfig::default());
         before.galaxy.systems = vec![Some(StarSystem {
+            blockaded: Vec::new(),
             star: StarInfo {
                 luminosity_class: "V".into(),
                 spectral: "G2".into(),
@@ -610,6 +611,7 @@ mod tests {
         let me = EmpireId(1);
         let mut state = GameState::new(3, &GalaxyConfig::default());
         state.galaxy.systems = vec![Some(StarSystem {
+            blockaded: Vec::new(),
             star: StarInfo {
                 luminosity_class: "V".into(),
                 spectral: "G2".into(),

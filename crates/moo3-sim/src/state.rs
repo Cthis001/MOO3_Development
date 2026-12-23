@@ -999,6 +999,7 @@ impl GameState {
                 Phase::SpaceCombat => {
                     let (battles, schedule) =
                         crate::battle::fight_scheduled_battles(self, &conflicts);
+                    crate::blockade::set(&mut self.galaxy.systems, &battles);
                     report.battles = battles;
                     report.schedule = schedule;
                     self.file_research_requests(&report.battles);
@@ -1514,6 +1515,7 @@ impl GameState {
             let rates = self.fleet_rules.as_ref().map(|r| r.maintenance);
             let rates = rates.unwrap_or([Fixed::ZERO; 10]);
             let garrisons = crate::fleet::garrison_upkeep(&rates, &self.empires, &self.fleets);
+            let lifted = crate::blockade::lifted(self);
             let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 0]);
             let income = crate::homeworld::produce(
                 rules,
@@ -1526,6 +1528,7 @@ impl GameState {
                     garrisons: &garrisons,
                     opening: self.opening,
                     offroad: &self.galaxy.offroad,
+                    lifted: &lifted,
                     // 1 for empires with no record (`0x5be700`).
                     relation: &|a, b| {
                         let r = self.diplomacy.relation(a, b);

@@ -11,9 +11,8 @@
 //! The second pass works the balances out again without the people's
 //! needs and shares for industry.
 //!
-//! Not ported: blockaded systems (system `+0x8c`) keep out of the second
-//! step; the port has no blockades. The territory's second list
-//! (`+0x58`) is not mapped.
+//! Blockaded systems keep out of the second step ([`crate::blockade`]).
+//! Not ported: the territory's second list (`+0x58`) is not mapped.
 
 use moo3_core::{EmpireId, Fixed};
 
@@ -208,6 +207,7 @@ fn pass(systems: &mut [Option<StarSystem>], empire: EmpireId, holdings: &Holding
                 rebalance(l);
             }
         }
+        let open = !system.blockaded.contains(&empire);
         let food: Fixed = ledgers.iter().fold(Fixed::ZERO, |a, l| a + l.bio_balance);
         let minerals: Fixed = ledgers
             .iter()
@@ -232,7 +232,7 @@ fn pass(systems: &mut [Option<StarSystem>], empire: EmpireId, holdings: &Holding
         for (&i, l) in at.iter().zip(&ledgers) {
             system.planets[i].economy = *l;
         }
-        if food != Fixed::ZERO || minerals != Fixed::ZERO {
+        if open && (food != Fixed::ZERO || minerals != Fixed::ZERO) {
             for (&i, l) in at.iter().zip(&ledgers) {
                 if l.bio_balance != Fixed::ZERO || l.mineral_balance != Fixed::ZERO {
                     far.push((s, i));
@@ -348,7 +348,14 @@ mod tests {
             first_orbit: 1,
             age: 1000,
         };
-        let mut systems = vec![None, Some(StarSystem { star, planets })];
+        let mut systems = vec![
+            None,
+            Some(StarSystem {
+                star,
+                planets,
+                blockaded: Vec::new(),
+            }),
+        ];
         // The homeworld at orbit 4 came first, then orbit 1.
         let mut holdings = vec![(1, vec![4, 1])];
         hold(&mut holdings, e, &systems);
@@ -401,5 +408,45 @@ mod tests {
         };
         rebalance(&mut l);
         assert_eq!((l.bio_stock, l.bio_balance), (f(6), f(3)));
+    }
+
+    /// A blockaded system neither gives to nor takes from the others.
+    #[test]
+    fn a_blockade_keeps_goods_in_the_system() {
+        use crate::system::{Planet, StarInfo};
+        let e = EmpireId(1);
+        let star = || StarInfo {
+            luminosity_class: "V".into(),
+            spectral: "G2".into(),
+            temperature: 5800,
+            luminosity: Fixed::ONE,
+            mass: Fixed::ONE,
+            radius: Fixed::ONE,
+            first_orbit: 1,
+            age: 1000,
+        };
+        let system = |balance: i64, blockaded: Vec<EmpireId>| {
+            Some(StarSystem {
+                star: star(),
+                planets: vec![Planet {
+                    orbit: 1,
+                    owner: Some(e),
+                    economy: ledger(balance),
+                    ..crate::planet_buildings::tests::planet(Vec::new())
+                }],
+                blockaded,
+            })
+        };
+        let holdings = [(0, vec![1]), (1, vec![1])];
+        let short = |shut: Vec<EmpireId>| {
+            let mut systems = vec![system(9, shut), system(-5, Vec::new())];
+            pass(&mut systems, e, &holdings, true);
+            systems[1]
+                .as_ref()
+                .map(|s| s.planets[0].economy.bio_balance)
+        };
+        assert_eq!(short(Vec::new()), Some(f(0)));
+        assert_eq!(short(vec![EmpireId(2)]), Some(f(0)));
+        assert_eq!(short(vec![e]), Some(f(-5)));
     }
 }

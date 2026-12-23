@@ -2058,6 +2058,9 @@ pub(crate) struct TurnFacts<'a> {
     pub opening: bool,
     /// The off-road links, which spaceports trade along too.
     pub offroad: &'a [crate::lanes::Lane],
+    /// The blockades that end once the ports have traded
+    /// ([`crate::blockade::lifted`]).
+    pub lifted: &'a [(moo3_core::StarId, moo3_core::EmpireId)],
     /// The trade multiplier between two empires.
     pub relation: &'a dyn Fn(moo3_core::EmpireId, moo3_core::EmpireId) -> Fixed,
     /// Each empire's piracy by star ([`crate::piracy::piracy`]); empty
@@ -2648,7 +2651,12 @@ pub(crate) fn produce(
     }
     let (places, ports): (Vec<_>, Vec<_>) =
         ports.into_iter().map(|(at, p)| (at, (at.0, p))).unzip();
-    let traded = crate::spaceports::trade(&trade_rates, &links, &ports, turn.relation);
+    let traded =
+        crate::spaceports::trade(&trade_rates, &links, &ports, turn.relation, &|star, e| {
+            crate::blockade::blockaded(systems, star, e)
+        });
+    // Then each system's turn sees whether a foe is still there.
+    crate::blockade::lift(systems, turn.lifted);
     for ((star, index), income) in places.into_iter().zip(traded) {
         let system = systems.get_mut(star).and_then(Option::as_mut);
         if let Some(planet) = system.and_then(|s| s.planets.get_mut(index)) {

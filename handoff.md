@@ -1,4 +1,4 @@
-# Handoff: section 9 discovery, star lanes and loaded saves, 2026-12-23
+# Handoff: section 9 discovery, star lanes, loaded saves and blockades, 2026-12-23
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
@@ -14,10 +14,11 @@ Branch `claude/project-thread-lky2vw`, PR 488.
   [`docs/parity/verification-9.md`](docs/parity/verification-9.md).
 * Fixed what cthis asked for: computer fleets keep to the star lanes (9.61).
 * Fixed what a loaded original save lost (9.60, 9.62) and the save tests (9.55).
+* Built blockades (9.2).
 
 ## What is next
 
-9.2 is traced and ready to port. 9.35 with 9.11 after it. Then 9.3 and 9.4:
+9.35 with 9.11. Then 9.3 and 9.4:
 computers still send about twice the original's colony task forces and get half
 its research areas.
 
@@ -27,7 +28,7 @@ The probes are in `C:\Users\c_thi\MOO3_RE\disc9\probe` (outside the repo; their
 paths point at this thread's worktree, so change `Cargo.toml` if it is gone).
 `census START TURNS` compares totals after a long run (set `NOEXPL=1`: the port
 now loads exploration itself), `offroad START TURNS` counts legs, `turn` and
-`sit` compare single turns. The save tests want
+`sit` compare single turns, `blkturn FROM TO` blockades. The save tests want
 `MOO3_COMPARE_DIR=C:\Users\c_thi\MOO3_RE\savegames_backup`.
 
 ## Not done

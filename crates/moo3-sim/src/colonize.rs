@@ -595,6 +595,7 @@ mod tests {
                 ..planet(Vec::new())
             };
             vec![Some(StarSystem {
+                blockaded: Vec::new(),
                 star: crate::system::StarInfo {
                     luminosity_class: "V".into(),
                     spectral: "G2".into(),

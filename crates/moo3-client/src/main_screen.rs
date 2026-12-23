@@ -5817,7 +5817,9 @@ fn planet_passes(state: &GameState, me: EmpireId, r: &PlanetRow, filters: u8) ->
         && (!on(4) || !enemy_here())
         && (!on(5) || mine_in_system())
         && (!on(6) || similar())
-        && (!on(7) || r.owner == Some(me) && enemy_here())
+        && (!on(7)
+            || r.owner == Some(me)
+                && moo3_sim::blockade::blockaded(&state.galaxy.systems, r.star, me))
 }
 
 pub(crate) fn planet_at(
@@ -6548,6 +6550,7 @@ mod tests {
         state.galaxy.systems = vec![
             None,
             Some(moo3_sim::system::StarSystem {
+                blockaded: Vec::new(),
                 star,
                 planets: vec![planet(2, Some(me)), planet(3, None), planet(5, Some(me))],
             }),
@@ -6769,6 +6772,7 @@ mod tests {
         let mut state = GameState::new(7, &moo3_sim::GalaxyConfig::default());
         let star = 0;
         state.galaxy.systems = vec![Some(moo3_sim::system::StarSystem {
+            blockaded: Vec::new(),
             star: moo3_sim::system::StarInfo {
                 luminosity_class: "V".into(),
                 spectral: "G2".into(),
@@ -7717,6 +7721,7 @@ mod tests {
                 lost: [0, 1],
                 retreated: [0, 0],
                 winner: Some(a),
+                called_off: false,
                 allies: Default::default(),
                 film: None,
             },
@@ -7729,6 +7734,7 @@ mod tests {
                 lost: [1, 0],
                 retreated: [0, 0],
                 winner: None,
+                called_off: false,
                 allies: Default::default(),
                 film: None,
             },

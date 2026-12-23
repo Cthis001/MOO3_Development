@@ -242,7 +242,7 @@ migration from `ECONOMY, 7`.
 
 Left out, each said in the code:
 
-- **Blockades.** The port has none, so the walk never stops for one.
+- **Blockades** stop the walk as in the original (plan 9.2, `economy-turn.md`).
 - **The uninhabitable mark** on a body (`+0x18`).
 - **Species 5's hosts** (`0x6cadb0`) in the planet pull's count of like
   regions.

@@ -378,6 +378,7 @@ fn system(s: &gam::Star) -> StarSystem {
             age: i64::from(s.field_a0),
         },
         planets: s.planets.iter().map(planet).collect(),
+        blockaded: Vec::new(),
     }
 }
 
@@ -1142,6 +1143,9 @@ pub fn empires(
                 let Some(Some(s)) = galaxy.systems.get_mut(usize::from(*star)) else {
                     continue;
                 };
+                if system.field_8c != 0 {
+                    s.blockaded.push(id);
+                }
                 for (k, (orbit, unit)) in system.planets.iter().enumerate() {
                     if let Some(planet) = s.planets.iter_mut().find(|x| x.orbit == *orbit) {
                         planet.owner = Some(id);

@@ -730,6 +730,7 @@ mod tests {
             lost: [3, 0],
             retreated: [0; 2],
             winner: Some(EmpireId(1)),
+            called_off: false,
             allies: [vec![ally], Vec::new()],
             film: None,
         };

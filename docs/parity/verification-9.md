@@ -12,7 +12,7 @@ rule. **BLOCKED** = cannot be tested until a stated feature exists.
 | new 9.60 | Loading an original save | Covered since | Each empire forgot the stars it had explored; fixed |
 | new 9.61 | Computer fleets' routes | Covered since | They travelled off the lanes; fixed |
 | new 9.62 | Loading an original save | Covered since | A breakaway empire was loaded as a person's; fixed |
-| 9.2 | Blockades | Gap | Traced in full; none in the port |
+| 9.2 | Blockades | Covered since | None in the port before; 80 of 101 now the same a turn later |
 | 9.3 | Planet governor, build choices | Gap | Several buildings are never queued; too few research areas; too many ships |
 | 9.4 | Settling, scouting, defence | Gap | 9.61 is the main cause; too many task forces, many idle |
 | 9.6 | Peoples and migration | Gap | Over one turn, 88% of regions hold the same people as the save |
@@ -95,21 +95,18 @@ the save keeps the player type was not checked.
 
 ## 9.2 Blockades
 
-* **Set** by a space battle's results (`tCombatResultsForPlayer` slot 11,
-  `0x468970`, through system slot 112, `0x6db230`): the loser's system at the
-  star; with no winner and no ship lost, both sides' systems.
-* **Kept** by the system's turn (slot 44, `0x6da280`): cleared, then set again
-  while a hostile empire has a system ship there, or a task force that is not on an
-  expedition. No new battle is needed.
-* **Read** by five places, two more than the row said: sharing (`0x65cb60`),
-  spaceports (`0x66ee80`), the migration walk (`0x6b85b0`), the planet
-  governor's scrapping of farms and mines (`0x643e30`, which the port does not
-  have yet), the region reference (`0x6c1990`); and by the PLANETS screen's
-  "Blockaded" filter (`0x4ce2c0`).
-* **In the saves** (system `+0x8c`, read by `moo3-data`, not loaded by the
-  sim): from turn 38, 1 to 5 systems at a time. Of 99 blockaded system turns 93
-  have a hostile force or system ship there; the other 6 are not explained.
-* **In the port**: nothing. Battle records already hold the winner and losses.
+The rule is in [`economy-turn.md`](../reverse-engineering/economy-turn.md),
+"Blockades". The first reading here was wrong in two places: the mark is
+cleared after every turn's orders, so it needs a battle each turn, and a draw
+blockades only when the missions called the battle off.
+
+* **In the saves** (system `+0x8c`): from turn 38, 1 to 5 systems at a time.
+* **In the port**, each save of the long game played one turn and set against
+  the next (probe `blkturn`): 80 blockades in both, 21 only in the save, 25 only in
+  the port. 66 of the 80 were there the turn before. Eight of the 21 are of an
+  empire with no planet at the star.
+* `autosave_compare` over the same turns: gross product 82 to 84 of 654
+  exact, taxes 99 to 100, treasury 44 to 46.
 
 ## 9.3 Planet governor and build choices
 
