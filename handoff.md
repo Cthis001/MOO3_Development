@@ -7,7 +7,8 @@ lost-assault and new-spy SitRep lines) is `git show d31be87:handoff.md`.
 
 ## What this thread did
 
-Branch `claude/project-thread-lky2vw`, PR 488.
+Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
+(from 9.52 on) has no PR yet: cthis wants it in the next major one.
 
 * Compared the original with the port from row 9.2 on. Plan:
   [`docs/plans/9-discovery.md`](docs/plans/9-discovery.md); evidence:
@@ -38,9 +39,10 @@ Branch `claude/project-thread-lky2vw`, PR 488.
   abandoned planets' people can starve, migrants avoid struck planets. 9.65: a
   computer sends one system colony ship to a planet, not one after another.
 * 9.36: computers redesign on the original's turns and drop the old designs
-  nothing uses. 9.22: the original's keys and its hot key list (`?`); Enter and
-  Space no longer end the turn, Shift+Enter does. 9.21: its help text was
-  watched ([`observed-original.md`](docs/parity/observed-original.md)).
+  nothing uses; fleets on their way stop only for ships, not planets, and not
+  under a treaty; settlers left without pods stay as a garrison.
+* 9.22: the original's keys and its hot key list (`?`); Enter and Space no
+  longer end the turn, Shift+Enter does. 9.21: the pop-up help boxes.
 
 ## What is next
 

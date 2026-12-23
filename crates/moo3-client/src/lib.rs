@@ -23,6 +23,7 @@ pub mod dust;
 pub mod encyclopedia;
 pub mod formation_window;
 pub mod ground_window;
+pub mod help_text;
 pub mod hotkeys;
 pub mod image;
 pub mod locate;

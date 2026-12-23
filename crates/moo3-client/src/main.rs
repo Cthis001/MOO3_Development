@@ -992,6 +992,8 @@ struct Hud {
     book: Option<moo3_client::encyclopedia::Book>,
     /// The last topic the encyclopedia showed, which it opens on again.
     encyclopedia_topic: Option<usize>,
+    /// The pointer over the controls that have help text.
+    help: moo3_client::help_text::Pointer,
     /// The hot key list is up, and the task force the `f` key showed last.
     hot_list: bool,
     hot_fleet: Option<moo3_core::TaskForceId>,
@@ -1992,6 +1994,7 @@ impl Hud {
             encyclopedia: None,
             book: None,
             encyclopedia_topic: None,
+            help: Default::default(),
             hot_list: false,
             hot_fleet: None,
             confirm_exit: false,
@@ -8390,6 +8393,61 @@ impl Hud {
         queued: &[Command],
         camera: &Camera,
     ) -> Vec<Placed> {
+        let mut out = self.screens(state, player, queued, camera);
+        out.extend(self.help_pictures());
+        out
+    }
+
+    /// The help box that is open, on top of everything.
+    fn help_pictures(&mut self) -> Vec<Placed> {
+        use moo3_client::help_text;
+        let Some(help) = self.help.shown() else {
+            return Vec::new();
+        };
+        let (scale, at) = self.fit;
+        // Its key wins over its own words.
+        let words = help
+            .key
+            .as_deref()
+            .map_or(Some(help.words.as_str()), |key| {
+                self.strings.as_ref().and_then(|s| s.get(key))
+            });
+        let Some(words) = words.map(str::to_owned) else {
+            return Vec::new();
+        };
+        let help = moo3_client::screen::Help {
+            at: [0, 1].map(|i| (help.at[i] - at[i]) / scale),
+            size: help.size.map(|s| s / scale),
+            words,
+            key: None,
+        };
+        let Some(layout) = self.layout_named(help_text::LAYOUT).cloned() else {
+            return Vec::new();
+        };
+        let Some(mut assets) = self.assets.take() else {
+            return Vec::new();
+        };
+        let mut fonts = std::mem::take(&mut self.fonts);
+        let mut painter = InstallPainter {
+            assets: &mut assets,
+            fonts: &mut fonts,
+            scale,
+        };
+        let mut out = help_text::draw(&layout, &help, &mut painter);
+        transform(&mut out, scale, at);
+        self.assets = Some(assets);
+        self.fonts = fonts;
+        out
+    }
+
+    /// The screens and panels that are up.
+    fn screens(
+        &mut self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+        camera: &Camera,
+    ) -> Vec<Placed> {
         let window = camera.viewport;
         self.ask_notes(state, player);
         moo3_client::screen::begin_shown();
@@ -8465,7 +8523,7 @@ impl Hud {
         }
         let who = player.map_or("Watching".to_owned(), |e| format!("Empire {}", e.0));
         let line = format!(
-            "Turn {}   {who}   Enter: end turn",
+            "Turn {}   {who}   Shift+Enter: end turn",
             main_screen::shown_turn(state)
         );
         let font = self
@@ -8625,6 +8683,29 @@ impl App {
     /// kept from `GraphicLevelDetail`).
     fn nebulae_turn(&self) -> bool {
         self.hud.settings.lists[4] > 1 && !self.scene.nebulae.is_empty() && self.hud.main
+    }
+
+    /// Opens and closes the help box of the control under the pointer.
+    fn tick_help(&mut self, event_loop: &ActiveEventLoop) {
+        use winit::event_loop::ControlFlow;
+        if self.movie.is_some() {
+            return;
+        }
+        let now = std::time::Instant::now();
+        let delay = moo3_client::help_text::delay(self.hud.settings.lists[1]);
+        let under = moo3_client::screen::help_under(self.cursor);
+        if self.hud.help.at(self.cursor, under, delay, now) {
+            self.refresh();
+        }
+        let Some(opens) = self.hud.help.opens(delay) else {
+            return;
+        };
+        let next = match event_loop.control_flow() {
+            ControlFlow::WaitUntil(t) if t > now => t.min(opens),
+            ControlFlow::Poll => return,
+            _ => opens,
+        };
+        event_loop.set_control_flow(ControlFlow::WaitUntil(next));
     }
 
     /// While the map's nebulae turn, draw them a little further round
@@ -10345,6 +10426,7 @@ impl ApplicationHandler for App {
             ));
         }
         self.poll_turn(event_loop);
+        self.tick_help(event_loop);
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -10453,6 +10535,9 @@ impl ApplicationHandler for App {
                 ..
             } => {
                 let pressed = state == ElementState::Pressed;
+                if !pressed && button == MouseButton::Right && self.hud.help.ask() {
+                    self.refresh();
+                }
                 self.front_held = pressed && button == MouseButton::Left;
                 moo3_client::screen::take_pressed();
                 if pressed {
@@ -11319,6 +11404,12 @@ fn main() -> ExitCode {
             // Laying out first places the screens for the pointer.
             hud.pictures(&session.state, player, session.queued(), &camera);
             moo3_client::screen::set_lit(moo3_client::screen::shown_under(at).as_ref());
+            // A help box, unless the option has them off.
+            if moo3_client::help_text::delay(hud.settings.lists[1]).is_some() {
+                let under = moo3_client::screen::help_under(at);
+                hud.help.at(at, under, None, std::time::Instant::now());
+                hud.help.ask();
+            }
         }
         if let Some(view) = &mut hud.battle {
             view.time = args.battle_time;

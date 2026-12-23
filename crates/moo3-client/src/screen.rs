@@ -94,20 +94,20 @@ pub const TYPED_TEXT: [u8; 3] = [12, 14, 24];
 /// The colour of a rule the player breaks.
 pub const BROKEN_RULE: [u8; 3] = [255, 70, 60];
 
+/// A hook's key into the string tables, when it holds one.
+fn string_key(v: &Value) -> Option<String> {
+    let Value::Tag(t) = v else { return None };
+    let plain = |b: &u8| b.is_ascii_graphic() || *b == b' ' || *b == 0;
+    (t.0.iter().all(plain))
+        .then(|| t.text())
+        .filter(|k| !k.is_empty())
+}
+
 impl TextStyle {
     pub fn of(hook: &Node) -> Option<TextStyle> {
         let v = &hook.values;
         let words = v.get(3)?.as_str()?.to_owned();
-        let key = match v.get(4)? {
-            Value::Tag(t)
-                if t.0
-                    .iter()
-                    .all(|b| b.is_ascii_graphic() || *b == b' ' || *b == 0) =>
-            {
-                Some(t.text()).filter(|k| !k.is_empty())
-            }
-            _ => None,
-        };
+        let key = string_key(v.get(4)?);
         let size = v.get(5)?.as_f32()?;
         // Field 6 is the text's colour, 15-bit RGB (`0x7fff` white, 0
         // black). The original draws the words in it: on the Technology
@@ -1770,8 +1770,154 @@ thread_local! {
     };
 }
 
+/// A control's help text (`SRMOVRTX`): its place, and the words or their
+/// key in the string tables (`wsHelpText.txt`), which wins.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Help {
+    pub at: [f32; 2],
+    pub size: [f32; 2],
+    pub words: String,
+    pub key: Option<String>,
+}
+
+thread_local! {
+    /// The controls with help drawn since the last [`begin_shown`], kept as
+    /// `SHOWN` keeps the clickable ones. One with no words is a panel's
+    /// cover ([`cover`]).
+    static HELPS: std::cell::RefCell<(Vec<Help>, Vec<Help>)> = const {
+        std::cell::RefCell::new((Vec::new(), Vec::new()))
+    };
+}
+
+/// The help of the control on top at `p` (in the window), if any.
+pub fn help_under(p: [f32; 2]) -> Option<Help> {
+    HELPS.with(|s| {
+        s.borrow()
+            .1
+            .iter()
+            .rev()
+            .find(|h| (0..2).all(|i| p[i] >= h.at[i] && p[i] < h.at[i] + h.size[i]))
+            .filter(|h| h.key.is_some() || !h.words.is_empty())
+            .cloned()
+    })
+}
+
+/// Notes the help of `rect` and everything inside it.
+fn note_help(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View) {
+    let name = rect.name.text();
+    if hidden(layout, rect, &name, view) {
+        return;
+    }
+    let at = place_of(rect, &name, origin, view);
+    for hook in layout.hooks(rect) {
+        if hook.class.text() != "SRMOVRTX" {
+            continue;
+        }
+        let words = hook.values.get(3).and_then(Value::as_str);
+        let help = Help {
+            at,
+            size: rect.size().unwrap_or_default(),
+            words: words.unwrap_or_default().to_owned(),
+            key: hook.values.get(4).and_then(string_key),
+        };
+        if help.key.is_some() || !help.words.is_empty() {
+            HELPS.with(|s| s.borrow_mut().0.push(help));
+        }
+    }
+    for child in layout.children(rect) {
+        note_help(layout, child, at, view);
+    }
+}
+
+/// The help box of `layout` ([`crate::help_text::LAYOUT`]) with `words` in
+/// it (`0x41aed0`): as tall as they need, and twice as wide for its text
+/// when they would be over twice its height. `place` says where a box of a
+/// size goes, and whether its picture is turned left to right and upside
+/// down.
+pub fn help_box(
+    layout: &Layout,
+    words: &str,
+    place: impl Fn([f32; 2]) -> ([f32; 2], [bool; 2]),
+    paint: &mut dyn Painter,
+) -> Vec<Placed> {
+    let mut out = Vec::new();
+    let parts = areas(layout, [0.0, 0.0], &View::default());
+    let (Some(whole), Some(text)) = (
+        parts.first(),
+        parts.iter().find(|a| a.name == "TextRect").cloned(),
+    ) else {
+        return out;
+    };
+    let rects = || {
+        let rect = |n: &&Node| n.kind == moo3_data::layout::Kind::Rect;
+        layout.nodes.iter().filter(rect)
+    };
+    let style = rects()
+        .find(|n| n.name.text() == "TextRect")
+        .and_then(|n| layout.hooks(n).into_iter().find_map(TextStyle::of));
+    let Some(mut style) = style else {
+        return out;
+    };
+    style.wrap = true;
+    // The original measures a line by its point size at 96 pixels an inch,
+    // though it draws them closer: three lines make a box 7 pixels taller.
+    let line = style.size * 4.0 / 3.0;
+    let mut lines = |width: f32| {
+        let lines = text_lines([width, f32::MAX], words, &style, paint);
+        let tall = lines.len() as f32 * line;
+        (lines, tall)
+    };
+    let [mut w, mut h] = text.size;
+    let (mut shown, mut tall) = lines(w);
+    if tall > h {
+        if tall > 2.0 * h {
+            w *= 2.0;
+            (shown, tall) = lines(w);
+        }
+        h = tall;
+    }
+    let more = [w - text.size[0], h - text.size[1]];
+    let size = [whole.size[0] + more[0], whole.size[1] + more[1]];
+    let (at, [across, down]) = place(size);
+    for part in &parts {
+        let tile = rects().find(|n| n.name.text() == part.name).and_then(|n| {
+            let hooks = layout.hooks(n);
+            hooks
+                .into_iter()
+                .find(|h| h.class.text() == "SMSTTILE")
+                .map(|h| (picture_name(h), h.name.text() == "HelpTxtG"))
+        });
+        let Some((Some(name), turns)) = tile else {
+            continue;
+        };
+        let Some(mut picture) = paint.picture(name) else {
+            continue;
+        };
+        if turns && across {
+            picture = picture.mirrored();
+        }
+        if turns && down {
+            picture = picture.flipped();
+        }
+        let d = [part.at[0] - whole.at[0], part.at[1] - whole.at[1]];
+        let to = [at[0] + d[0], at[1] + d[1]];
+        out.extend(Placed::nine_slice(&picture, to, size));
+    }
+    let to = [
+        at[0] + text.at[0] - whole.at[0],
+        at[1] + text.at[1] - whole.at[1],
+    ];
+    draw_lines(to, [w, h], shown, &style, paint, &mut out);
+    out
+}
+
 /// Forget the rects drawn before: the screen is being drawn again.
 pub fn begin_shown() {
+    HELPS.with(|s| {
+        let mut s = s.borrow_mut();
+        s.0.clear();
+        s.1.clear();
+    });
     SHOWN.with(|s| {
         let mut s = s.borrow_mut();
         s.0.clear();
@@ -1817,6 +1963,14 @@ pub fn cover() {
         local: [-1.0e5, -1.0e5],
         lights: false,
     };
+    HELPS.with(|s| {
+        s.borrow_mut().0.push(Help {
+            at: all.at,
+            size: all.size,
+            words: String::new(),
+            key: None,
+        });
+    });
     SHOWN.with(|s| s.borrow_mut().0.push(all));
 }
 
@@ -1984,6 +2138,15 @@ pub fn transform(placed: &mut [Placed], scale: f32, origin: [f32; 2]) {
                 .collect();
         s.1.extend(moved);
     });
+    HELPS.with(|s| {
+        let mut s = s.borrow_mut();
+        let mut moved = std::mem::take(&mut s.0);
+        for h in &mut moved {
+            h.at = [origin[0] + h.at[0] * scale, origin[1] + h.at[1] * scale];
+            h.size = [h.size[0] * scale, h.size[1] * scale];
+        }
+        s.1.append(&mut moved);
+    });
 }
 
 /// Every picture and text of a layout, in drawing order, with its top-left
@@ -1997,6 +2160,7 @@ pub fn lay_out(
     let mut out = Vec::new();
     for root in layout.roots() {
         place(layout, (root, ""), origin, view, paint, &mut out);
+        note_help(layout, root, origin, view);
     }
     let clickable = areas(layout, origin, view)
         .into_iter()
@@ -2071,6 +2235,7 @@ pub fn lay_out_node_at(
         paint,
         &mut out,
     );
+    note_help(layout, rect, [at[0] - pos[0], at[1] - pos[1]], view);
     out
 }
 

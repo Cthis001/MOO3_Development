@@ -2762,3 +2762,33 @@ builds the list again. The list marks obsolete designs with `SDSCSLOB`.
   row's marks (`0x512a60`). The order that scraps marked reserve ships is
   given later (not traced here); the port has no order for single ships
   (8.9's gap on orders 56, 76 and 84), so it shows the buttons greyed.
+
+## Help text
+
+1,222 controls of the shipped layouts carry an `SRMOVRTX` hook
+(`tSRTextMouseOver`): words of their own (`fHelpText`, set on 14) and a key
+(`fHelpTextID`) into `wsHelpText.txt`, which wins.
+
+* **When it opens** (`0x7085a0`). The pointer has to rest on the control for
+  the delay. The wait starts again when the pointer has moved both across and
+  down since it last did. One box is open at a time.
+* **The delay** (`0x41f8ee`, from `helpTextDelay`): 0 is Off, 1 is 3 seconds
+  (Normal), 2 is 2 (Fast). The code also knows 3 (1 second) and 4 (half a
+  second), which GAME OPTIONS does not offer.
+* **Right click.** Letting the right button go on the control opens its box at
+  once, even with the option Off (`0x9eba3d` bit 4, set by `0x6ef540`).
+* **When it closes** (`0x70a450`). When the pointer leaves the control, or
+  after 15 seconds; the wait is long over by then, so it opens again at once.
+* **Where** (`0x41aed0`, `Rollover_HelpText_Template`). It laps 10 pixels over
+  the control's corner nearest the middle of the screen: below a control whose
+  top is in the upper half, else above; to the right of one whose left edge is
+  in the left half, else to the left. It is then moved left and up to stay on
+  the screen. Its picture's cut corner is at the top left, and is mirrored
+  (`-m`) and flipped (`-f`) to point at the control.
+* **How big.** 164 by 51 with room for 139 by 37 of text. Text over 37 high
+  makes it that much taller, and text over 74 high makes the room twice as wide
+  first. A line counts 14.67 pixels here (11 point at 96 dots an inch), though
+  lines are drawn 11 apart.
+
+The port does the same (plan 9.21, `moo3_client::help_text`,
+`screen::help_box`), without closing and opening again every 15 seconds.
