@@ -21,7 +21,7 @@ rule. **BLOCKED** = cannot be tested until a stated feature exists.
 | 9.11 | Spy risk | Covered since | Risk right for 5,544 of 5,571 pairs; it was 4,627, and 0 of the 944 above 0 |
 | 9.35 | Power ranking | Covered since | From a save the power is exact for 738 of 744 empires; after one turn the place is right 548 of 655 times (it was 179) |
 | 9.36 | Ships and task forces | Partly checked | Old designs piled up; fixed, now within 1.5% of the original's a turn on. The row's other parts are open |
-| 9.38 | Unread spreadsheets | Partly checked | 10 of the 14 file names are not in `moo3.exe` |
+| 9.38 | Unread spreadsheets | Checked | No gap: 10 of the 14 file names are not in `moo3.exe`, and nothing in a game uses the other three the port does not read |
 
 Not looked at yet: every other open row of section 9, and all of its Screen and
 Assets rows, which need both games on the desktop.
@@ -333,5 +333,22 @@ Searched `moo3.exe` for each name. Found as file names: `IntelligenceSpending`,
 Not found as file names: `IntelligenceParameters`, `Disinformation`,
 `MoleNames`, `CollateralDamage`, `Roadblocks`, `Effects`, `PlanetLabels`,
 `shipVisualInfo`, `StmtInput`, `CheatCodes`. Those are probably unused by the
-original too, unless a name is put together while it runs. Still to do: what the
-exe does with `IntelligenceSpending`, `LeaderBonus` and `PlanetImages`.
+original too, unless a name is put together while it runs.
+
+The three the original loads and the port does not:
+
+* `IntelligenceSpending` (`tFunnelTables`, `0x688d00`): what a point of
+  disinformation or covert operations costs. Only screens turn money into those
+  points ([`spies.md`](../reverse-engineering/spies.md), pass 139).
+* `LeaderBonus` (`0x691710`): four tables. `LeaderStats` (`0x95d660`) and
+  `LeaderStatMults` (`0x95e7e8`) are named nowhere but in the loader and in the
+  code that makes and frees them. `StyleChangeUp` and `StyleChangeDown` are read
+  by `0x6919b0`, which only leader slot 36 (`0x68ef60`, a change of luck) calls.
+  No caller of that slot was found; a leader ages through slot 27, which leaves
+  the style alone.
+* `PlanetImages` (`0x58c890`): test pictures ("TestSurface1") for the
+  developers' planet test (`tGameStatePlanetTest`). Making a game loads them
+  into `0x9c0008` too, but only the loader looks anything up there.
+
+"No caller found" is from reading the disassembly for the table's address and
+the slot's offset; a call through a computed address would not show.

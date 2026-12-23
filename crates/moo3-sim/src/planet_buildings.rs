@@ -307,6 +307,9 @@ pub fn place_code(
             let mut best = Fixed::from_int(-10000);
             let mut code = 0;
             for (r, region) in planet.body.regions.iter().enumerate() {
+                if !region.held_by(planet.owner) {
+                    continue;
+                }
                 for slot in 0..3 {
                     if !area_takes(b, id, kind, region, slot) {
                         continue;
@@ -917,6 +920,7 @@ pub(crate) mod tests {
     fn facts(food: &[i64]) -> Vec<crate::improvements::RegionFacts> {
         food.iter()
             .map(|&f| crate::improvements::RegionFacts {
+                taken: false,
                 population: Fixed::ZERO,
                 max_population: Fixed::from_int(4),
                 food: Fixed::from_int(f),

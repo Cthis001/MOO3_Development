@@ -2917,6 +2917,15 @@ fn real_invasion_in_the_turn() {
             if s.ground.sieges.is_empty() {
                 break;
             }
+            // While they fight, what the invader took is its own.
+            let planets = &s.galaxy.systems[target.0 as usize]
+                .as_ref()
+                .unwrap()
+                .planets;
+            let planet = planets.iter().find(|p| p.orbit == orbit).unwrap();
+            for r in planet.body.regions.iter().filter(|r| r.holder.is_some()) {
+                assert_eq!((r.holder, r.unrest_state), (Some(me), 5));
+            }
             s.advance_turn();
         }
         let planet = s.galaxy.systems[target.0 as usize]
@@ -2953,7 +2962,7 @@ fn real_invasion_in_the_turn() {
         .regions
         .iter()
         .filter(|r| r.population > moo3_core::Fixed::ZERO)
-        .all(|r| r.unrest_state == 5));
+        .all(|r| r.unrest_state < 5 && r.holder.is_none()));
     assert_eq!(run().0, hash);
 }
 

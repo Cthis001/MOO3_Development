@@ -1252,6 +1252,7 @@ pub(crate) fn area_sites(
             let (food, minerals) =
                 crate::economy::potentials(&Context { mods: &m, ..cx }, planet, r);
             crate::improvements::RegionFacts {
+                taken: !r.held_by(planet.owner),
                 population: r.population,
                 max_population: limits.get(i).copied().unwrap_or(Fixed::ZERO),
                 food,

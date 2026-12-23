@@ -228,3 +228,5 @@ addr	row	verdict	port	note
 0x68fea0	8.12	Covered	moo3-sim/src/state.rs	Resolves a 32-bit object id and returns nothing if the object's id changed, so a stale order fails; the port's orders name their target and are rejected when it is gone.
 0x6eb550	8.12	Covered	moo3-net/src/wire.rs	Copies 1, 2, 4 or 8 bytes big-endian; the port's own format is little-endian on purpose.
 0x6fb020	8.12	Covered	moo3-net/src/turn.rs	The host passes each event on to its recipients but itself.
+0x691710	8.8	N/A		Reads LeaderBonus: nothing reads LeaderStats or LeaderStatMults, and the style tables only 0x6919b0.
+0x6919b0	8.8	N/A		Rolls a leader's change of style; only leader slot 36 (0x68ef60) calls it, and no caller of that was found.

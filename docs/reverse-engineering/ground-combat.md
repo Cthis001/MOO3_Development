@@ -173,13 +173,13 @@ In the port the record is not kept but worked out from the technologies
 known (`research::Research::gear`, `ground::equipment`), so neither saves
 nor the state hash changed.
 
-## Landing troops (pass 27, partial)
+## Landing troops (pass 27; the handler is in pass 39)
 
 Troops land through an event, `tLandGroundForceEvent` (vtable
 `0x9000d8`, `0x14` bytes): `0x49b7e0`, a task force method, posts one
 with the task force's id (`+0x5c`, `+4`) and the planet's id
 (`0x692170`) when the task force carries ground forces (`+0x94` not 0)
-and the planet has a map position. Two places post it:
+and the planet has an owner (`+0x14`). Two places post it:
 
 * the battle report after space combat (`0x43f3f8`, a "land troops"
   button, `BTRTROP2`), for task forces of kind 1 at the battle that
@@ -189,9 +189,7 @@ and the planet has a map position. Two places post it:
   busy (`+0x75`).
 
 Planets with landed troops of another empire then take part in the
-ground combat set-up of the turn (step 10). How the event moves the
-units (its handler) and how troops get aboard a transport (task force
-`+0x94`) are not decoded. Fleet mission kinds other than 1 (settle)
+ground combat set-up of the turn (step 10). Fleet mission kinds other than 1 (settle)
 are not used by `0x49c6c0`, so invasion is not a fleet mission.
 
 ## The ground combat data set (pass 28)
@@ -551,11 +549,11 @@ against a given foe follow the original's foe argument: the shooter's
 the target's `Evade`, `Armor` and `Hits` against the shooter, and
 everything else against the unit itself.
 
-Not modelled yet: the original reseeds the battle's stream from the
-planet's seed table and again from the defender's order bytes; the
-port takes one stream from the caller. Which empire's species a side
-uses (`0x594df0`) and the planet's rating for it (`+0x5c`) come from the
-caller too.
+The original seeds the battle's stream from the planet's entry in the
+seed table and again from the defender's order bytes. Every turn fills
+that table with new bytes (`0x4ae660`, from `0x4d2390`), so each battle
+of each turn has a stream of its own; the port gives it one
+(`state.rng(GROUND, n)`), and nothing else depends on which (9.17).
 
 ## Bombardment (pass 38)
 
@@ -704,11 +702,35 @@ step: each listed planet with a colony and another empire's forces has
 one battle (the owner's forces and militia against the last other
 empire's), regions change hands with those unrest states, survivors
 keep their wounds, a beaten side loses its forces there, and a conquest
-gives the planet to the attacker. Until regions carry their own owner
-the port keeps the region owners on the list entry (`Siege::held`). The
-planet's rating for a species is taken to be its climate class
-(`population::climate_class`, 0 to 7, less 2 in the battlefield
-table), a working guess.
+gives the planet to the attacker. The planet's rating for a species is its
+climate class (`0x6b1430` over `0x6ca7d0`;
+`population::climate_class`, 0 to 7, less 2 in the battlefield table).
+
+### Whose region is it (9.17)
+
+* **Every region of an owned planet has an owner, the empty ones too.** A new
+  owner takes them all (planet slot `0x228`, `0x693c90`). In 84 of the
+  original's saves, 15,264 regions on owned planets, no region is
+  nobody's, 4,202 of them empty. So an invader has to win every
+  region. The port counted an empty region as nobody's, and a colony with one
+  settled region fell to the first region lost.
+* **Militia** rise only in the defender's own regions (slot 100).
+* **A conquered planet settles down.** A region taken in battle is Subjugated
+  (5), which the unrest step leaves alone. The planet itself changes hands at
+  the ownership check (`0x69c8b0`): when one other empire has every region, the
+  old owner loses it (`0x6a2c40`) and the new one takes it (empire slot `0x168`,
+  `0x6761d0`, then `0x693c90`), and `0x6bca90` turns a Subjugated region of the
+  owner's to Unrest2. The port left it Subjugated for good.
+* **A unit fights by its own species** in the `Environment` row (unit `+0x34`,
+  `0x59e86b`), not its empire's. The radio report asks for the side's
+  (`+0xcc`).
+* Nothing new is built in a region an invader holds (`0x651800`, `0x64f7d0`).
+
+Ported on the region itself (`Region::holder`, `held_by`), loaded from the
+original's saves too. The port gives a conquered planet over in the ground
+combat step, not at the later check of the same turn. Not looked at: what each
+economy sum does with a region an invader holds; the port counts it as the
+owner's, under the Subjugated penalties.
 
 ## Forming forces and the unit pool (pass 41)
 

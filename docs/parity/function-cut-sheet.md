@@ -23,7 +23,7 @@ Verdicts already given are kept in [`function-verdicts.tsv`](function-verdicts.t
 | 8.5 | QA | Orion Senate | 34 | 9 | 9 | 5,895 |
 | 8.6 | QA | SitReps, Victory screen, Master's Notes and what each empire can see | 37 | 17 | 17 | 17,323 |
 | 8.7 | QA | Ship designs and task forces | 57 | 9 | 9 | 8,485 |
-| 8.8 | QA | Leaders, Antarans and random events | 56 | 20 | 20 | 10,560 |
+| 8.8 | QA | Leaders, Antarans and random events | 56 | 20 | 18 | 10,560 |
 | 8.9 | Direct | Economy: empire, sector, planet and DEA methods, colony requests | 231 | 31 | 0 | 26,009 |
 | 8.10 | Direct | Computer players (AI ministries, planet governor, AI commands) | 135 | 25 | 0 | 22,036 |
 | 8.11 | Direct | Research and espionage rolls (includes `SpeciesPrefs` and spy slot 48) | 46 | 10 | 0 | 8,226 |
@@ -340,7 +340,7 @@ How to verify: Hire leaders and play until an Antaran raid or event; compare Per
 |---|---|---|---:|---|---|---|---|---|
 | ☐ | `0x6d3520` | FUN_006d3520 | 1,524 | traced |  | antarans |  |  |
 | ☐ | `0x525970` | FUN_00525970 | 757 | traced |  | new-orions, planet-specials |  |  |
-| ☐ | `0x691710` | FUN_00691710 | 657 | traced | `LeaderBonus.txt`, `LeaderStatMults`, `LeaderStats`, `StyleChangeDown` | combat-and-columns, leaders |  |  |
+| ☑ | `0x691710` | FUN_00691710 | 657 | traced | `LeaderBonus.txt`, `LeaderStatMults`, `LeaderStats`, `StyleChangeDown` | combat-and-columns, leaders |  | **N/A**: Reads LeaderBonus: nothing reads LeaderStats or LeaderStatMults, and the style tables only 0x6919b0. |
 | ☐ | `0x691b40` | FUN_00691b40 | 605 | traced |  | leaders |  |  |
 | ☐ | `0x4af090` | FUN_004af090 | 451 | traced |  | breakaway |  |  |
 | ☐ | `0x67efd0` | tLeaderModifiersEffect_v4 | 380 | unseen | tLeaderModifiersEffect |  | moo3-sim/events.rs |  |
@@ -351,7 +351,7 @@ How to verify: Hire leaders and play until an Antaran raid or event; compare Per
 | ☐ | `0x68ebb0` | FUN_0068ebb0 | 305 | traced |  | leaders |  |  |
 | ☐ | `0x68ed50` | tLeaderMain_v23 | 259 | unseen | tLeaderMain |  | moo3-data/gam/small.rs, moo3-sim/research_requests.rs |  |
 | ☐ | `0x68e8e0` | tLeaderEntourage_v23 | 254 | unseen | tLeaderEntourage |  | moo3-sim/leaders.rs, moo3-data/gam/small.rs |  |
-| ☐ | `0x6919b0` | FUN_006919b0 | 247 | traced |  | leaders |  |  |
+| ☑ | `0x6919b0` | FUN_006919b0 | 247 | traced |  | leaders |  | **N/A**: Rolls a leader's change of style; only leader slot 36 (0x68ef60) calls it, and no caller of that was found. |
 | ☐ | `0x6b3b10` | FUN_006b3b10 | 242 | traced |  | breakaway |  |  |
 | ☐ | `0x6d4340` | FUN_006d4340 | 233 | traced |  | antarans |  |  |
 | ☐ | `0x68ee60` | tLeaderMain_v24 | 231 | traced | tLeaderMain | leaders | moo3-data/gam/small.rs, moo3-sim/research_requests.rs |  |

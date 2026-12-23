@@ -86,10 +86,11 @@ pub struct Region {
     /// they differ. Read it through [`Region::others`], which leaves out
     /// a region whose people are gone.
     pub people: Option<People>,
-    /// Whose region this is on a planet nobody owns (region `+8`): an
-    /// empire's people settled here, or stayed when it lost the planet.
-    /// On an owned planet every region is its owner's, and this is not
-    /// set. Natives are nobody's.
+    /// Whose region this is, when not the planet's owner's (region `+8`).
+    /// On a planet nobody owns: an empire's people settled here, or stayed
+    /// when it lost the planet; natives are nobody's. On an owned planet:
+    /// the invader who took it in a ground battle. Ask
+    /// [`Region::held_by`].
     pub holder: Option<EmpireId>,
     /// Economy areas.
     pub areas: Areas,
@@ -654,6 +655,12 @@ impl Region {
     /// left.
     pub fn others(&self) -> Option<People> {
         self.people.filter(|_| self.population > Fixed::ZERO)
+    }
+
+    /// Whether the region is `owner`'s, who owns the planet: not one an
+    /// invader took (region slot 100 against the planet's `+0x14`).
+    pub fn held_by(&self, owner: Option<EmpireId>) -> bool {
+        self.holder.is_none() || self.holder == owner
     }
 }
 

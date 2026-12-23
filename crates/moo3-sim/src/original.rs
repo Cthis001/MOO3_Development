@@ -1269,14 +1269,18 @@ pub fn empires(
                     region.population = fixed(gr.field_10);
                     region.people =
                         people_in(people.species, people.race).filter(|&p| Some(p) != own);
-                } else if planet.owner.is_none() && gr.field_10 > 0 {
+                } else if gr.field_10 > 0 {
                     // Settled or left behind on a planet nobody owns, in
-                    // a region that is an empire's.
+                    // a region that is an empire's; or taken by an invader.
                     region.people = people_in(people.species, people.race);
                     if region.people.is_some() {
                         region.population = fixed(gr.field_10);
                         region.holder = out.of_slot(gr.field_08);
                     }
+                } else if planet.owner.is_some() {
+                    // An empty one an invader took.
+                    let holder = out.of_slot(gr.field_08);
+                    region.holder = holder.filter(|&h| Some(h) != planet.owner);
                 }
             }
             if planet.owner.is_none() {

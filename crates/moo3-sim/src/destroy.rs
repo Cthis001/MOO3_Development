@@ -159,7 +159,7 @@ impl GameState {
             let things = r.buildings.len()
                 + r.areas.0.iter().flatten().count()
                 + r.area_buildings.iter().map(Vec::len).sum::<usize>();
-            if let Some(e) = owner.or(r.holder) {
+            if let Some(e) = r.holder.or(owner) {
                 lost.push((e, things, r.population));
             }
             r.buildings.clear();

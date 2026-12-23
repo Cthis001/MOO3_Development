@@ -256,5 +256,7 @@ stream started from the seeds.
 columns by 26 rows of diplomacy and research effects), `StyleChangeUp`
 and `StyleChangeDown` (read by `0x6919b0`, which rolls whether a change
 in luck moves the style), and `LeaderStatMults`. No reader of
-`LeaderStats` or `LeaderStatMults` was found besides the loader; the
-diplomacy pass (5.3) should look again.
+`LeaderStats` or `LeaderStatMults` was found besides the loader, and a
+second search (9.38) found none either. `0x6919b0` is called only by
+leader slot 36 (`0x68ef60`), and no caller of that slot was found, so a
+leader's style never changes.

@@ -1240,11 +1240,6 @@ impl moo3_core::StableHash for GroundForce {
 pub struct Siege {
     pub star: moo3_core::StarId,
     pub orbit: u8,
-    /// Each region's owner (`0xff` for none) once a battle has been
-    /// fought here. The original keeps them on the regions (`+8`); the
-    /// port's regions have no owner of their own yet, so they are kept
-    /// here while the planet is fought over.
-    pub held: Vec<u8>,
     /// Turns the entry has been on the list (`+0`, one more at each
     /// turn's end, `0x59ca70`).
     pub turns: u32,
@@ -1254,8 +1249,6 @@ impl moo3_core::StableHash for Siege {
     fn stable_hash(&self, h: &mut moo3_core::StateHasher) {
         h.value(&self.star);
         h.u8(self.orbit);
-        h.u64(self.held.len() as u64);
-        h.bytes(&self.held);
         h.u32(self.turns);
     }
 }
@@ -1531,7 +1524,7 @@ pub fn hit_planet(
             region.population = bombard_population(people, max, share);
             // A war loss for the region's empire (`0x6c0620` → `0x5becb0`):
             // what fell and the dead.
-            if let Some(victim) = owner.or(region.holder) {
+            if let Some(victim) = region.holder.or(owner) {
                 let dead = people - region.population;
                 state.diplomacy.record_loss(victim, by, |l| {
                     let fallen = i32::try_from(fallen).unwrap_or(i32::MAX);
@@ -1572,7 +1565,6 @@ pub fn place_force(
         ground.sieges.push(Siege {
             star,
             orbit: planet.orbit,
-            held: Vec::new(),
             turns: 0,
         });
     }
@@ -2065,7 +2057,8 @@ pub fn regroup_pool(pool: &mut [Option<Trooper>]) {
 /// Region unrest state 5: subjugated (see [`crate::system::Region`]).
 const SUBJUGATED: u8 = 5;
 /// Region unrest state 2, which a region retaken by the planet's owner
-/// gets (`0x6bca90`).
+/// gets, and a subjugated one once its planet is the invader's
+/// (`0x6bca90`).
 const RETAKEN: u8 = 2;
 /// No owner, in a region owner byte.
 const NO_OWNER: u8 = 0xff;
@@ -2088,7 +2081,7 @@ const NO_OWNER: u8 = 0xff;
 /// A planet with no colony or no foreign force left leaves the list; the
 /// others stay, one turn older.
 ///
-/// Not modelled yet: the battle's own reseeded stream, and the reports.
+/// Each battle of each turn has a random stream of its own, as in the original.
 pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
     let Some(races) = state.races.clone() else {
         return Vec::new();
@@ -2164,21 +2157,13 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
             continue;
         };
         let byte = |e: moo3_core::EmpireId| u8::try_from(e.0).unwrap_or(NO_OWNER);
-        if siege.held.len() != planet.body.regions.len() {
-            siege.held = planet
-                .body
-                .regions
-                .iter()
-                .enumerate()
-                .map(|(i, r)| {
-                    if r.population > Fixed::ZERO || planet.outpost == Some(i as u8) {
-                        byte(owner)
-                    } else {
-                        NO_OWNER
-                    }
-                })
-                .collect();
-        }
+        // An empty region is the planet's owner's too (`0x693c90`).
+        let mut held: Vec<u8> = planet
+            .body
+            .regions
+            .iter()
+            .map(|r| byte(r.holder.unwrap_or(owner)))
+            .collect();
         let info = |e: moo3_core::EmpireId| {
             empires
                 .iter()
@@ -2194,6 +2179,14 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
         };
         let settings =
             [attacker, owner].map(|e| authorized(e).map_or(0, |w| u32::from(w.collateral)));
+        // How well the planet suits a species (`0x6b1430`).
+        let class = |h: &moo3_data::rules::habitability::SpeciesHabitability| {
+            i64::from(crate::population::climate_class(
+                &races.population,
+                &planet.body,
+                h,
+            ))
+        };
         let side = |e: moo3_core::EmpireId, units: Vec<Trooper>| {
             let race = info(e);
             // The side's last plan for this planet, if it may use it.
@@ -2212,13 +2205,12 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
                 empire: byte(e),
                 units,
                 gear: gear_of(&gear, e),
-                planet_rating: race.map_or(0, |r| {
-                    i64::from(crate::population::climate_class(
-                        &races.population,
-                        &planet.body,
-                        r.habitability,
-                    ))
-                }),
+                planet_rating: race.map_or(0, |r| class(r.habitability)),
+                ratings: races
+                    .habitability
+                    .iter()
+                    .filter_map(|h| Some((usize::try_from(h.species).ok()?, class(h))))
+                    .collect(),
                 race: species.and_then(|s| rules.race_modifiers[0].get(s).copied()),
                 plan,
                 special: authorized(e).map(|w| w.special),
@@ -2258,20 +2250,21 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
         }));
         let forces = [side(attacker, attack_units), side(owner, defend_units)];
         let terrain: Vec<u8> = planet.body.regions.iter().map(|r| r.terrain).collect();
-        let before = siege.held.clone();
+        let before = held.clone();
         let outcome = fight_invasion(
             rules,
             [&forces[0], &forces[1]],
-            &mut siege.held,
+            &mut held,
             &terrain,
             usize::from(planet.body.gravity),
             &mut rng,
         );
         // Regions that changed hands.
-        for ((region, was), now) in planet.body.regions.iter_mut().zip(&before).zip(&siege.held) {
+        for ((region, was), now) in planet.body.regions.iter_mut().zip(&before).zip(&held) {
             if was == now {
                 continue;
             }
+            region.holder = (*now == byte(attacker)).then_some(attacker);
             if *was == byte(owner) {
                 region.unrest_state = SUBJUGATED;
             } else if *now == byte(owner) {
@@ -2390,6 +2383,14 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
             };
             crate::migration::rename(&mut planet.body.regions, people(owner), people(attacker));
             planet.owner = Some(attacker);
+            // Every region goes to the new owner (`0x693c90`), and what was
+            // subjugated settles at Unrest2 (`0x6bca90`).
+            for region in &mut planet.body.regions {
+                region.holder = None;
+                if region.unrest_state == SUBJUGATED {
+                    region.unrest_state = RETAKEN;
+                }
+            }
             crate::breakaway::leave_targets(planet, crate::breakaway::reason::CONQUERED);
             // The New Orions mean to punish whoever takes one of their
             // planets (the ownership check, `0x69c8b0` → `0x638610`).
@@ -2402,9 +2403,6 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
         }
         let new_owner = planet.owner;
         if planet.troops.iter().any(|f| Some(f.empire) != new_owner) {
-            if outcome.result == CONQUERED {
-                siege.held.clear();
-            }
             siege.turns += 1;
             kept.push(siege);
         }
@@ -2522,14 +2520,25 @@ pub struct Force {
     pub units: Vec<Trooper>,
     /// The empire's ground equipment, if it has a record.
     pub gear: Option<Gear>,
-    /// How well the planet suits the side's species (see [`field_stat`]).
+    /// How well the planet suits the side's own species (`0x6b1430`: its
+    /// climate class), for the battle's report.
     pub planet_rating: i64,
+    /// The same for each species, as a unit fights by its own people's
+    /// (unit `+0x34`; see [`field_stat`]). One not listed takes the side's.
+    pub ratings: Vec<(usize, i64)>,
     /// Its species' `RaceModifiers0` row, which judges terrain and names
     /// its preferred battleground.
     pub race: Option<[i64; 22]>,
     /// Its owner's orders, replacing the defaults when given.
     pub plan: Option<usize>,
     pub special: Option<[bool; 3]>,
+}
+
+impl Force {
+    fn rating(&self, species: usize) -> i64 {
+        let own = self.ratings.iter().find(|(s, _)| *s == species);
+        own.map_or(self.planet_rating, |&(_, class)| class)
+    }
 }
 
 /// How a ground battle went.
@@ -2684,7 +2693,7 @@ pub fn fight_invasion(
                     &t.rows,
                     forces[i].gear.as_ref(),
                     &field,
-                    forces[i].planet_rating,
+                    forces[i].rating(t.rows.species),
                     &sides_of[i],
                     &sides_of[1 - i],
                 )
@@ -2764,8 +2773,7 @@ pub fn people_rows(info: &crate::homeworld::RaceInfo<'_>, kind: usize) -> UnitRo
 /// (`0x6c0160`: the region's, then its race's, then the planet's) and
 /// multiplies the `*` and `/` ones from 1 (`0x418440`), rounded. No
 /// shipped table has such a modifier, so each region gives one. A region
-/// counts when its owner is the planet's (here: it has population) and it
-/// has a place on the planet map.
+/// counts when its owner is the planet's and it has people.
 pub fn militia(planet: &crate::system::Planet) -> Vec<Option<crate::system::People>> {
     if planet.owner.is_none() {
         return Vec::new();
@@ -2774,6 +2782,7 @@ pub fn militia(planet: &crate::system::Planet) -> Vec<Option<crate::system::Peop
         .body
         .regions
         .iter()
+        .filter(|r| r.held_by(planet.owner))
         .filter(|r| r.population > Fixed::ZERO && r.unrest_state != REVOLT)
         .map(|r| r.people)
         .collect()
@@ -3006,6 +3015,9 @@ mod tests {
         };
         p.body.regions[2].people = Some(natives);
         assert_eq!(militia(&p), [None, Some(natives)]);
+        // A region an invader took raises none.
+        p.body.regions[0].holder = Some(moo3_core::EmpireId(2));
+        assert_eq!(militia(&p), [Some(natives)]);
     }
 
     #[test]

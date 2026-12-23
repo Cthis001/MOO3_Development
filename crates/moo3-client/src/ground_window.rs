@@ -458,13 +458,15 @@ impl Window {
 
     /// The attacker's share of the planet's regions, from 0 to 1.
     pub fn attacker_share(&self, state: &GameState, viewer: EmpireId) -> f32 {
-        let held = self.siege(state).map_or(&[][..], |s| &s.held[..]);
         let [attacker, _] = self.sides(state, viewer);
-        let Some(attacker) = attacker.and_then(|e| u8::try_from(e.0).ok()) else {
+        let system = state.galaxy.systems.get(self.star).and_then(Option::as_ref);
+        let planet = system.and_then(|s| s.planets.iter().find(|p| p.orbit == self.orbit));
+        let Some(regions) = planet.map(|p| &p.body.regions) else {
             return 0.0;
         };
-        let taken = held.iter().filter(|&&h| h == attacker);
-        taken.count() as f32 / held.len().max(1) as f32
+        let taken = regions.iter().filter(|r| r.holder.is_some());
+        let taken = taken.filter(|r| r.holder == attacker);
+        taken.count() as f32 / regions.len().max(1) as f32
     }
 
     /// A click on the window's rect `rect`, inside the panel `group`

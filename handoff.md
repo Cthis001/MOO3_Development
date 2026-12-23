@@ -51,13 +51,17 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
   nebulae shine over the stars.
 * 9.43: the department frames slide open and shut at the UI animation speed
   (`moo3_client::slide`).
+* 9.38: the spreadsheets nobody reads are no gap.
+* 9.17: an invader has to win every region of a planet, empty ones too; a
+  conquered planet settles down; militia and units by the right region and
+  species (`Region::holder`).
 * 9.22: the original's keys and its hot key list (`?`); Enter and Space no
   longer end the turn, Shift+Enter does. 9.21: the pop-up help boxes.
 
 ## What is next
 
 What is left of 9.4 (its plan row lists it), then the open Direct rows of
-section 9: discovery for 9.17, 9.33, 9.34,
+section 9: discovery for 9.33, 9.34,
 9.37, 9.48 to 9.50, 9.54, 9.56 and 9.66.
 
 ## How to measure again
