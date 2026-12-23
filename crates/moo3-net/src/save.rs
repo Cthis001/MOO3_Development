@@ -32,8 +32,9 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// Version 12 added the bombardment phase's order (`Command::OrbitalAttack`)
 /// and ground forces' names; an unnamed force's order is as it was.
 /// Version 13 added the order for a task force put together by hand
-/// (`Command::FormChosenTaskForce`).
-pub(crate) const VERSION: u16 = 13;
+/// (`Command::FormChosenTaskForce`). Version 14 added the order that
+/// scraps single ships (`Command::ScrapShips`).
+pub(crate) const VERSION: u16 = 14;
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]

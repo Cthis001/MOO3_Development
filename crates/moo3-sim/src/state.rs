@@ -253,6 +253,10 @@ pub struct GameState {
     /// orders, by star and orbit, until the turn ages (empire `+0x8dc`).
     /// Empty between turns, so it is neither saved nor hashed.
     calmed: Vec<(moo3_core::StarId, u8, Fixed)>,
+    /// The ships marked by this turn's orders to be scrapped
+    /// ([`Command::ScrapShips`]). Empty between turns, so it is neither
+    /// saved nor hashed.
+    scrap_marks: std::collections::BTreeSet<moo3_core::ShipId>,
     /// Situation reports raised and not yet handed out in a
     /// [`TurnReport`]; not part of the state hash.
     pub reports: Vec<crate::reports::Report>,
@@ -440,6 +444,7 @@ impl GameState {
             advising: false,
             kept_upkeep: Vec::new(),
             calmed: Vec::new(),
+            scrap_marks: Default::default(),
             reports: Vec::new(),
             movies: Vec::new(),
         };
@@ -824,6 +829,7 @@ impl GameState {
             advising: false,
             kept_upkeep: Vec::new(),
             calmed: Vec::new(),
+            scrap_marks: Default::default(),
             reports: Vec::new(),
             movies: Vec::new(),
         };
@@ -3414,6 +3420,30 @@ impl GameState {
         grants.iter().map(|g| g.lost).sum()
     }
 
+    /// Scrap the marked ships that are in reserve (`reserve`), or those of
+    /// the systems, and pay their owners ([`crate::force_cuts::scrap_ship`]).
+    fn scrap_marked(
+        &mut self,
+        marks: &std::collections::BTreeSet<moo3_core::ShipId>,
+        reserve: bool,
+    ) {
+        let Some(rules) = self.fleet_rules.clone() else {
+            return;
+        };
+        for id in marks {
+            let Some(ship) = self.fleets.ships.get_mut(id.0 as usize) else {
+                continue;
+            };
+            let Some(e) = self.empires.iter_mut().find(|e| e.id == ship.owner) else {
+                continue;
+            };
+            if crate::force_cuts::in_reserve(&e.designs, ship) == reserve {
+                let refund = crate::force_cuts::scrap_ship(&rules, &e.designs, ship);
+                e.treasury = e.treasury.saturating_add(refund);
+            }
+        }
+    }
+
     /// Each empire's military scraps the forces its maintenance budget
     /// cannot pay for (`0x632850`, from `tEmpire` slot 78 once the items
     /// are paid): when the item is more than 1 below what its units cost
@@ -3895,6 +3925,10 @@ impl GameState {
                 }
             }
         }
+        // Each empire's update first scraps the reserve ships its player
+        // marked (`0x6777c0`).
+        let marks = std::mem::take(&mut self.scrap_marks);
+        self.scrap_marked(&marks, true);
         // Each empire's update (`tEmpire` slot 78): last turn's trade
         // income goes into the treasury.
         for e in &mut self.empires {
@@ -3908,6 +3942,9 @@ impl GameState {
         self.spy_budgets();
         self.pay_budget_items();
         self.cut_forces(&upkeep);
+        // Then each system scraps its own marked ships before its planets
+        // spend (slot 45, `0x6da450`).
+        self.scrap_marked(&marks, false);
         // Task forces move right after orders, in each empire's update
         // (`tEmpire` slot 78 reaches every sector's slot 45, `0x6c34a0`).
         let costs = self
@@ -4048,6 +4085,7 @@ impl GameState {
                 | Command::KeepTaskForce { .. }
                 | Command::ClearDuty { .. }
                 | Command::ScrapTaskForce { .. }
+                | Command::ScrapShips { .. }
                 | Command::SettleInSystem { .. }
                 | Command::SendOffer { .. }
                 | Command::CounterMessage { .. }
@@ -5836,6 +5874,24 @@ impl GameState {
                 // (`0x5133b0`, `0x513650`).
                 if *on {
                     tf.disbanding = false;
+                }
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::ScrapShips { ships, on }) => {
+                for ship in ships {
+                    let known = self.fleets.ships.get(ship.0 as usize);
+                    if !known.is_some_and(|s| s.owner == id) {
+                        return Err(Rejection::Invalid(format!("no ship {} of yours", ship.0)));
+                    }
+                }
+                // One that is in a task force by the time the turn scraps
+                // them stays ([`crate::force_cuts::scrap_ship`]).
+                for ship in ships {
+                    if *on {
+                        self.scrap_marks.insert(*ship);
+                    } else {
+                        self.scrap_marks.remove(ship);
+                    }
                 }
                 Ok(())
             }

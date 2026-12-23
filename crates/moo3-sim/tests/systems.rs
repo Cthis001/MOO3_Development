@@ -6122,6 +6122,88 @@ fn a_person_sets_the_spy_office() {
     assert_eq!(treasury(&s), treasury(&plain) - 15);
 }
 
+/// Orders 76 and 75 scrap single ships: one in reserve pays back its price
+/// at the reserve's scrap value, one of a system's own at that of ships in
+/// service. Marks can be taken off, a ship in a task force stays, and
+/// another empire's cannot be marked.
+#[test]
+fn marked_ships_are_scrapped_with_the_turn() {
+    use moo3_data::rules::fleet::upkeep;
+    use moo3_sim::fleet::HullKind;
+    use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer};
+    let mut config = fleet_config();
+    let mut rules = (**config.fleet.as_ref().unwrap()).clone();
+    rules.scrap_values[upkeep::SHIPS_IN_RESERVE] = moo3_core::Fixed::from_ratio(1, 2).unwrap();
+    rules.scrap_values[upkeep::SHIPS_IN_SERVICE] = moo3_core::Fixed::from_ratio(1, 4).unwrap();
+    // No upkeep, so the ships gone change nothing else.
+    rules.maintenance = [moo3_core::Fixed::ZERO; 10];
+    config.fleet = Some(std::sync::Arc::new(rules));
+    let setups = [EmpireSetup {
+        name: "P".into(),
+        controller: Controller::Human,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    }];
+    let mut start = GameState::with_empires(5, &config, &setups);
+    let me = start.empires[1].id;
+    let designs = start.empires[1].designs.clone();
+    let star = designs.iter().position(|d| d.kind == HullKind::Star);
+    let star = star.unwrap() as u16;
+    let mut own = designs[star as usize].clone();
+    own.kind = HullKind::System;
+    own.cost = moo3_core::Fixed::from_int(400);
+    start.empires[1].designs.push(own);
+    let own = designs.len() as u16;
+    let mut serving = start.fleets.ships.iter();
+    let serving = serving.find(|s| s.owner == me && s.task_force.is_some());
+    let serving = serving.unwrap().id;
+    let theirs = start.fleets.ships.iter().find(|s| s.owner != me);
+    let theirs = theirs.map(|s| s.id);
+    let template = start.fleets.ships[serving.0 as usize].clone();
+    let mut add = |design| {
+        let id = moo3_core::ShipId(start.fleets.ships.len() as u32);
+        let mut s = template.clone();
+        (s.id, s.design, s.task_force) = (id, design, None);
+        start.fleets.ships.push(s);
+        id
+    };
+    let (reserve, kept, system) = (add(star), add(star), add(own));
+    let play = |commands: Vec<Command>| {
+        let mut s = start.clone();
+        let r = s.advance(&[CommandBuffer {
+            issuer: Issuer::Empire(me),
+            turn: s.turn,
+            commands,
+        }]);
+        (s, r)
+    };
+    let mark = |ships: &[moo3_core::ShipId], on| Command::ScrapShips {
+        ships: ships.to_vec(),
+        on,
+    };
+    let (plain, _) = play(Vec::new());
+    let mut commands = vec![
+        mark(&[reserve, kept, system, serving], true),
+        mark(&[kept], false),
+    ];
+    commands.extend(theirs.map(|t| mark(&[t], true)));
+    let (s, r) = play(commands);
+    assert_eq!(r.rejected.len(), usize::from(theirs.is_some()));
+    let gone = |id: moo3_core::ShipId| s.fleets.ships[id.0 as usize].gone;
+    assert!(gone(reserve) && gone(system));
+    assert!(!gone(kept) && !gone(serving));
+    let money = |g: &GameState| g.empires[1].treasury;
+    let price = designs[star as usize].cost.trunc();
+    assert_eq!(money(&s) - money(&plain), price / 2 + 100);
+    // The marks went with the turn: the kept ship is still there after
+    // another.
+    let mut next = s.clone();
+    next.advance(&[]);
+    assert!(!next.fleets.ships[kept.0 as usize].gone);
+}
+
 /// Order 77 scraps a task force at the end of the turn (the FLEETS tab's
 /// SCRAP TASK FORCE): its ships are gone and its owner is paid for them.
 /// Order 79 with 0 (Cancel Disband Order) and order 77 with 0 (Cancel

@@ -613,6 +613,7 @@ fn saved_task_forces_keep_their_heading() {
         ..Default::default()
     };
     let mut moving = 0;
+    let mut obsolete = 0;
     for path in &saves {
         let data = std::fs::read(path).unwrap();
         let file = path.display().to_string();
@@ -620,6 +621,14 @@ fn saved_task_forces_keep_their_heading() {
         let save = Save::parse(&file, &data).unwrap();
         let star = |s: u16| StarId(u32::from(s));
         for p in &save.players(&file).unwrap() {
+            // Designs keep their obsolete mark (`+0xba`).
+            if let Some(e) = state.empires.iter().find(|e| e.name == p.empire.name) {
+                for ((_, d), port) in p.empire.designs.items.iter().zip(&e.designs) {
+                    let mark = d.ship_design().unwrap().tail_flags[2] != 0;
+                    assert_eq!(port.obsolete, mark, "{file}: {}", port.name);
+                    obsolete += usize::from(mark);
+                }
+            }
             for (_, sector) in &p.empire.sectors {
                 for (_, f) in &sector.ships.items {
                     let last = (f.field_e[1] != u16::MAX).then(|| star(f.field_e[1]));
@@ -662,6 +671,7 @@ fn saved_task_forces_keep_their_heading() {
         }
     }
     assert!(moving > 0);
+    assert!(obsolete > 0);
 }
 
 /// Natives come in with the map: a region whose people are one of the

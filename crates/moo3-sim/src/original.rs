@@ -1468,7 +1468,11 @@ pub fn fleets(
             let shp = d.ship_design()?;
             if let Ok(at) = u16::try_from(empire.designs.len()) {
                 index.insert(*i, at);
-                empire.designs.push(Design::from_data(&shp, weapons));
+                let mut design = Design::from_data(&shp, weapons);
+                // Marked obsolete (design `+0xba`, the last of the flags
+                // after its totals, order 81).
+                design.obsolete = shp.tail_flags[2] != 0;
+                empire.designs.push(design);
             }
         }
         let home = empire.home.unwrap_or(StarId(0));
