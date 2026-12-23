@@ -11679,7 +11679,7 @@ fn a_won_assault_leads_to_the_bombardment_phase() {
     let a = &r.attacks[0];
     assert_eq!((a.by, a.star, a.orbit), (me, star, orbit));
     assert_eq!(a.steps.len(), 1);
-    assert!(a.before.population > 0 && a.before.ships > 0);
+    assert!(a.before.population > moo3_core::Fixed::ZERO && a.before.ships > 0);
     assert!(a.now().population < a.before.population, "{a:?}");
     assert_eq!(told(&r), 1);
     // In control: nothing until ordered, then at most four levels in all.
@@ -11696,11 +11696,10 @@ fn a_won_assault_leads_to_the_bombardment_phase() {
     ];
     let (_, r) = orbital_turn(&s, &acts);
     let steps = &r.attacks[0].steps;
-    eprintln!("{:?}", r.attacks[0]);
     assert!(steps[1].after.population < a.before.population);
     assert!(steps[2].after.population < steps[1].after.population);
     assert_eq!(steps[4].after, steps[2].after);
-    assert_eq!(told(&r), 2);
+    assert_eq!(told(&r), 1, "only the first is reported");
     // More orders leave what came before them as it was.
     let (_, one) = orbital_turn(&s, &acts[..2]);
     assert_eq!(one.attacks[0].steps[..], steps[..2]);

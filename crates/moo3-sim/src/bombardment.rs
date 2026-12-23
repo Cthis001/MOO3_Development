@@ -91,12 +91,14 @@ pub struct Figures {
     pub ships: usize,
     /// The strength of the troops aboard the person's own (`0x59e160`).
     pub troops: i64,
+    /// How many of the side's task forces carry troops.
+    pub carriers: usize,
     /// Buildings and economy areas standing (`0x43e140`).
     pub buildings: usize,
     /// The strength of the owner's troops on the planet.
     pub defenders: i64,
-    /// Its people, rounded.
-    pub population: i64,
+    /// Its people (planet slot `0x4c`).
+    pub population: Fixed,
 }
 
 /// An act carried out, and how things stood after it.
@@ -116,6 +118,8 @@ pub struct Attack {
     pub by: EmpireId,
     pub side: Vec<EmpireId>,
     pub owner: EmpireId,
+    /// One of the person's task forces can destroy the planet.
+    pub destroyer: bool,
     pub before: Figures,
     pub steps: Vec<Step>,
 }
@@ -134,6 +138,22 @@ impl Attack {
 
 /// The most bombardments, and landings, a person makes at one planet.
 pub const PRESSES: usize = 4;
+
+/// How many task forces of `n` with troops each LAND TROOPS but the last
+/// lands: `n x 0.25 + 0.5`, rounded, at least one.
+pub fn quota(n: usize) -> usize {
+    n / 4 + 1
+}
+
+/// The missile, fire and fighter bases (planet slot 58, `0x6a9040`).
+const BASES: [&str; 3] = ["MisBase1", "BeamBase", "SpaceBas"];
+
+/// Whether any of the planet's bases still stand.
+fn defended(planet: &Planet) -> bool {
+    let regions = planet.body.regions.iter().flat_map(|r| &r.buildings);
+    let mut all = planet.buildings.iter().chain(regions);
+    all.any(|b| BASES.iter().any(|n| *b == crate::modifiers::Tag::new(n)))
+}
 
 /// Buildings the page counts (`0x43e140`): the planet's own, each region's,
 /// and each economy area with those in it, for the two general areas.
@@ -165,7 +185,7 @@ struct Place<'a> {
     side: &'a [EmpireId],
     star: StarId,
     orbit: u8,
-    /// How many of the person's task forces came with troops.
+    /// How many of the side's task forces came with troops.
     carrying: usize,
 }
 
@@ -179,10 +199,10 @@ impl Place<'_> {
         task_forces(state, self.side, self.star)
     }
 
-    /// The person's own there, with troops aboard.
-    fn carriers(&self, state: &GameState) -> Vec<TaskForceId> {
-        let own = task_forces(state, &[self.by], self.star).into_iter();
-        own.filter(|t| !state.fleets.task_forces[t.0 as usize].troops.is_empty())
+    /// The task forces of `whose` there with troops aboard.
+    fn carriers(&self, state: &GameState, whose: &[EmpireId]) -> Vec<TaskForceId> {
+        let all = task_forces(state, whose, self.star).into_iter();
+        all.filter(|t| !state.fleets.task_forces[t.0 as usize].troops.is_empty())
             .collect()
     }
 
@@ -193,7 +213,7 @@ impl Place<'_> {
             return 0;
         };
         let gear = ground::gear_of(&ground::equipment(state), self.by);
-        let own = self.carriers(state).into_iter();
+        let own = self.carriers(state, &[self.by]).into_iter();
         own.flat_map(|t| &state.fleets.task_forces[t.0 as usize].troops)
             .filter(|f| f.empire == self.by)
             .map(|f| crate::military_ai::force_strength(&races.ground, f, gear.as_ref()))
@@ -214,6 +234,7 @@ impl Place<'_> {
         let mut out = Figures {
             ships: ships.sum(),
             troops: self.aboard(state),
+            carriers: self.carriers(state, self.side).len(),
             ..Figures::default()
         };
         let Some(p) = self.planet(state).filter(|p| p.owner.is_some()) else {
@@ -225,7 +246,7 @@ impl Place<'_> {
             .regions
             .iter()
             .fold(Fixed::ZERO, |a, r| a + r.population);
-        out.population = people.round();
+        out.population = people;
         if let Some(races) = state.races.as_deref() {
             let gear = ground::equipment(state);
             let own = p.troops.iter().filter(|f| Some(f.empire) == p.owner);
@@ -240,24 +261,29 @@ impl Place<'_> {
     }
 
     /// Bombard with the whole side's ships at `level` (`0x43e2e0`,
-    /// `0x637720`).
-    fn bombard(&self, state: &mut GameState, level: u8, rng: &mut GameRng) {
+    /// `0x637720`). `told` is the call's report flag.
+    fn bombard(&self, state: &mut GameState, level: u8, told: bool, rng: &mut GameRng) {
         let tfs = self.all(state).into_iter();
         let power = tfs
             .map(|t| ground::bombard_power(state, &state.fleets.task_forces[t.0 as usize]))
             .fold(Fixed::ZERO, |a, p| a + p);
         let strength = ground::bombard_strength(power, level);
         let at = (self.star, self.orbit);
-        ground::hit_planet(state, self.by, at, strength, false, true, rng);
+        ground::hit_planet(state, self.by, at, strength, false, told, rng);
+    }
+
+    fn can_destroy(&self, state: &GameState) -> bool {
+        let own = task_forces(state, &[self.by], self.star);
+        own.iter().any(|t| {
+            let tf = &state.fleets.task_forces[t.0 as usize];
+            crate::destroy::carries_destroyer(state, tf)
+        })
     }
 
     /// Destroy the planet with the first task force that can; false when
     /// none does.
     fn destroy(&self, state: &mut GameState, rng: &mut GameRng) -> bool {
-        let able = task_forces(state, &[self.by], self.star).iter().any(|t| {
-            let tf = &state.fleets.task_forces[t.0 as usize];
-            crate::destroy::carries_destroyer(state, tf)
-        });
+        let able = self.can_destroy(state);
         if able {
             let at = (self.star, self.orbit);
             ground::hit_planet(state, self.by, at, 0, true, true, rng);
@@ -265,9 +291,10 @@ impl Place<'_> {
         able
     }
 
-    /// The first `most` task forces with troops land them.
-    fn land(&self, state: &mut GameState, most: usize) {
-        for task_force in self.carriers(state).into_iter().take(most) {
+    /// The first `most` task forces of `whose` with troops land them.
+    fn land(&self, state: &mut GameState, whose: &[EmpireId], most: usize) {
+        for task_force in self.carriers(state, whose).into_iter().take(most) {
+            let owner = state.fleets.task_forces[task_force.0 as usize].owner;
             let land = Command::LandTroops {
                 task_force,
                 star: self.star,
@@ -275,7 +302,7 @@ impl Place<'_> {
             };
             // It is there with troops aboard, so only an unowned planet
             // refuses them.
-            let _ = state.apply(Issuer::Empire(self.by), &land);
+            let _ = state.apply(Issuer::Empire(owner), &land);
         }
     }
 
@@ -296,7 +323,10 @@ impl Place<'_> {
                 && s.star == self.star
                 && design().is_some_and(|d| d.kind == HullKind::Orbital)
         });
-        if bases || owner == self.by {
+        // Bases the battle left standing keep the computer off, too (planet
+        // slot 58).
+        let armed = self.planet(state).is_some_and(defended);
+        if bases || armed || owner == self.by {
             return;
         }
         let gear = ground::equipment(state);
@@ -306,12 +336,12 @@ impl Place<'_> {
             };
             let (held, other, theirs, alone) =
                 crate::military_ai::troops_on(&races.ground, &state.diplomacy, p, self.by, &gear);
-            let carriers = self.carriers(state).len();
+            let carriers = self.carriers(state, &[self.by]).len();
             if carriers == 0 && alone {
                 // Only the first look gets here: nothing lands without
                 // going back.
                 if !self.destroy(state, rng) {
-                    self.bombard(state, FULL_BOMBARDMENT, rng);
+                    self.bombard(state, FULL_BOMBARDMENT, true, rng);
                 }
                 return;
             }
@@ -321,11 +351,12 @@ impl Place<'_> {
             let here = if other == Some(self.by) { theirs } else { 0 };
             let people = p.body.regions.iter().any(|r| r.population > Fixed::ZERO);
             if people && held < self.aboard(state) + here {
-                self.land(state, carriers);
+                self.land(state, &[self.by], carriers);
                 return;
             }
             if look < PRESSES {
-                self.bombard(state, 1, rng);
+                // Only the first is reported.
+                self.bombard(state, 1, look == 0, rng);
             }
         }
     }
@@ -340,16 +371,24 @@ impl Place<'_> {
         match act {
             Act::Control => {}
             Act::Auto => self.auto(state, rng),
-            Act::Bombard if left > 0 => self.bombard(state, 1, rng),
-            Act::Unload if left > 0 => self.bombard(state, left as u8, rng),
+            Act::Bombard if left > 0 => self.bombard(state, 1, left == PRESSES, rng),
+            Act::Unload if left > 0 => {
+                self.bombard(state, left as u8, left == PRESSES, rng);
+            }
             Act::Destroy => {
                 self.destroy(state, rng);
             }
-            // `n x 0.25 + 0.5`, at least one.
+            // Whose troops they are is not asked: an ally's land too.
             Act::Land if count(Act::Land) < PRESSES => {
-                self.land(state, ((self.carrying + 2) / 4).max(1));
+                let last = count(Act::Land) + 1 == PRESSES;
+                let most = if last {
+                    usize::MAX
+                } else {
+                    quota(self.carrying)
+                };
+                self.land(state, self.side, most);
             }
-            Act::LandAll => self.land(state, usize::MAX),
+            Act::LandAll => self.land(state, self.side, usize::MAX),
             Act::Bombard | Act::Unload | Act::Land => {}
         }
     }
@@ -378,7 +417,16 @@ fn won(
     battles: &[BattleRecord],
     schedule: &[Scheduled],
 ) -> Vec<(EmpireId, Vec<EmpireId>, StarId, u8)> {
-    let mut busy: Vec<(StarId, EmpireId)> = Vec::new();
+    // The original asks only who did not win (`0x475ec0`), so a battle
+    // called off counts against both sides.
+    let unfought = schedule.iter().filter(|s| {
+        !battles
+            .iter()
+            .any(|b| b.star == s.star && b.empires == s.empires)
+    });
+    let mut busy: Vec<(StarId, EmpireId)> = unfought
+        .flat_map(|s| s.sides.iter().flatten().map(|&e| (s.star, e)))
+        .collect();
     for b in battles {
         for i in 0..2 {
             if b.winner != Some(b.empires[i]) {
@@ -441,13 +489,14 @@ pub fn phase(
             orbit,
             carrying: 0,
         };
-        place.carrying = place.carriers(state).len();
+        place.carrying = place.carriers(state, &side).len();
         let mine = |o: &&Ordered| (o.by, o.star, o.orbit) == (by, star, orbit);
         let mut acts: Vec<Act> = orders.iter().filter(mine).map(|o| o.act).collect();
         if acts.is_empty() {
             acts.push(Act::Auto);
         }
         let before = place.figures(state);
+        let destroyer = place.can_destroy(state);
         // One stream for the planet, so that what is done at one changes
         // nothing at another, nor an order what was done before it.
         let key = (1 << 40) | (u64::from(star.0) << 8) | u64::from(orbit);
@@ -464,9 +513,32 @@ pub fn phase(
             by,
             side,
             owner,
+            destroyer,
             before,
             steps,
         });
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_quarter_of_the_task_forces_land_at_a_press() {
+        let quotas = [1, 2, 3, 4, 5, 7, 8, 12].map(quota);
+        assert_eq!(quotas, [1, 1, 1, 2, 2, 2, 3, 4]);
+    }
+
+    #[test]
+    fn acts_keep_their_codes() {
+        for (i, a) in Act::ALL.into_iter().enumerate() {
+            assert_eq!(
+                (usize::from(a.code()), Act::from_code(i as u8)),
+                (i, Some(a))
+            );
+        }
+        assert_eq!(Act::from_code(7), None);
+    }
 }
