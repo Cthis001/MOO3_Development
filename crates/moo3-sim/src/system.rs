@@ -68,8 +68,13 @@ pub struct Region {
     /// Terrain type: 0 to 2 when generated; homeworld tables also use 3.
     /// What each value means is not mapped yet.
     pub terrain: u8,
-    /// Ecosystem density, -2 (very sparse) to 2 (very dense).
+    /// Ecosystem density, -2 (very sparse) to 2 (very dense), as the
+    /// region's buildings raise it (region `+0x30`).
     pub ecosystem: i8,
+    /// How far [`Region::ecosystem`] is above the region's own (region
+    /// `+0x2c`), from its ecology buildings. Set by
+    /// [`crate::planet_buildings::refresh_ecosystem`].
+    pub eco_raised: i8,
     /// How many people live here: the planet owner's own, unless
     /// [`Region::people`] names another.
     pub population: Fixed,
@@ -406,6 +411,7 @@ fn roll_regions(sheet: &StarSheet, rng: &mut GameRng, body: &mut Body) {
                 buildings: Vec::new(),
                 area_buildings: Default::default(),
                 labourers: Default::default(),
+                eco_raised: 0,
                 infrastructure: Fixed::ONE,
                 specials: Vec::new(),
                 marked: Default::default(),
@@ -678,6 +684,10 @@ impl StableHash for Region {
             h.u8(0x71);
             h.value(&e);
         }
+        if self.eco_raised != 0 {
+            h.u8(0x73);
+            h.u8(self.eco_raised as u8);
+        }
         for (slot, m) in self.marked.iter().enumerate() {
             if let Some(kind) = m {
                 h.u8(0x72);
@@ -876,6 +886,7 @@ impl Planet {
                         buildings: Vec::new(),
                         area_buildings,
                         labourers: Default::default(),
+                        eco_raised: 0,
                         infrastructure: Fixed::ONE,
                         specials: Vec::new(),
                         marked: Default::default(),
@@ -918,6 +929,7 @@ impl Planet {
                         buildings: Vec::new(),
                         area_buildings: Default::default(),
                         labourers: Default::default(),
+                        eco_raised: 0,
                         infrastructure: Fixed::ONE,
                         specials: Vec::new(),
                         marked: Default::default(),

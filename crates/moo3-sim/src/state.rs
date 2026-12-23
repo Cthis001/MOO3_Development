@@ -1812,6 +1812,7 @@ impl GameState {
         // Then people migrate (`0x6b6260`), once every star has had its
         // turn.
         self.move_people(&growth, &unowned);
+        self.drop_settled();
         // A planet its people settle becomes the empire's colony at the
         // ownership check, which tells it (`NewColony`); an outpost leaves
         // the planet unowned in the original.
@@ -1854,8 +1855,37 @@ impl GameState {
         self.record_power();
     }
 
-    /// Labourers in the planets' areas may be lost in their region's turn
-    /// (region slot 78), before its people grow ([`crate::labour::expire`]).
+    /// Order 34: the empire's AI has sent a colony ship to a planet of its
+    /// list ([`crate::Empire::settling`]). A person's own orders do not
+    /// touch the list.
+    fn ask_settling(&mut self, id: EmpireId, star: moo3_core::StarId, orbit: u8) {
+        let advised = self.advising;
+        if let Some(e) = self.empire_mut(id) {
+            let theirs = e.controller == crate::empire::Controller::Ai || advised;
+            if theirs && !e.settling.contains(&(star, orbit)) {
+                e.settling.push((star, orbit));
+            }
+        }
+    }
+
+    /// A planet with an owner leaves every empire's list (`0x624e90`), so
+    /// it is open again if it ever loses that owner.
+    fn drop_settled(&mut self) {
+        let systems = &self.galaxy.systems;
+        let owned = |(star, orbit): &(moo3_core::StarId, u8)| {
+            let system = systems.get(star.0 as usize).and_then(Option::as_ref);
+            let mut planets = system.iter().flat_map(|s| &s.planets);
+            planets.any(|p| p.orbit == *orbit && p.owner.is_some())
+        };
+        for e in &mut self.empires {
+            e.settling.retain(|t| !owned(t));
+        }
+    }
+
+    /// The regions' own turn (region slot 78), before their people grow:
+    /// the ecosystem follows the buildings
+    /// ([`crate::planet_buildings::refresh_ecosystem`]) and labourers in
+    /// the areas may be lost ([`crate::labour::expire`]).
     fn lose_labourers(&mut self) {
         let Some(rules) = self.races.clone() else {
             return;
@@ -1875,6 +1905,9 @@ impl GameState {
             .flatten()
             .flat_map(|s| &mut s.planets)
         {
+            for r in &mut planet.body.regions {
+                crate::planet_buildings::refresh_ecosystem(&rules.research, r);
+            }
             let any = |r: &crate::system::Region| r.labourers.iter().any(|l| !l.is_empty());
             if !planet.body.regions.iter().any(any) {
                 continue;
@@ -5670,6 +5703,7 @@ impl GameState {
                     return Ok(());
                 }
                 tf.colonize = Some((*star, *orbit));
+                self.ask_settling(id, *star, *orbit);
                 Ok(())
             }
             (
@@ -5822,6 +5856,13 @@ impl GameState {
                 let tf = &mut self.fleets.task_forces[new.0 as usize];
                 tf.colonize = *target;
                 tf.route = route.clone();
+                let pods = self.fleets.ships.get(ship.0 as usize).map_or(0, |s| {
+                    let design = designs.get(usize::from(s.design));
+                    design.map_or(0, |d| d.colony_pods)
+                });
+                if let (true, Some((star, orbit))) = (pods > 0, *target) {
+                    self.ask_settling(id, star, orbit);
+                }
                 // Sent by the person's ministry, not by the person.
                 if let (true, Some((star, orbit))) = (self.advising, *target) {
                     use crate::reports::{kind, Report, Value};
@@ -5864,6 +5905,10 @@ impl GameState {
                     return Err(Rejection::Invalid("no such planet in its system".into()));
                 }
                 s.settle = *orbit;
+                let star = s.star;
+                if let Some(orbit) = orbit {
+                    self.ask_settling(id, star, *orbit);
+                }
                 Ok(())
             }
             (Issuer::Empire(id), Command::DisbandTaskForce { task_force }) => {

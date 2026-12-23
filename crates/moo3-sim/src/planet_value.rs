@@ -377,7 +377,7 @@ impl<'a> Valuer<'a> {
             mods.0.extend(planet.event_effects.iter().copied());
             mods.0.extend(crate::specials::planet_effects(planet));
             let cap = info
-                .region_limits(tables, planet, &mods)
+                .region_limits(races, planet, &mods)
                 .into_iter()
                 .fold(Fixed::ZERO, |a, l| a + l);
             people_score(pop, cap)

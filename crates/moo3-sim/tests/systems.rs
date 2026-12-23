@@ -358,7 +358,7 @@ fn homeworlds_placed_growing_producing_and_taxed() {
         // On an owned planet a region with a poorer ecosystem holds
         // fewer; on one nobody owns every region holds the same.
         let none = moo3_sim::modifiers::Modifiers::default();
-        let limits = race.region_limits(&races.population, hw, &none);
+        let limits = race.region_limits(&races, hw, &none);
         assert!(limits.iter().all(|l| *l <= limit));
         let poorest = hw.body.regions.iter().map(|r| r.ecosystem).min().unwrap();
         for (r, l) in hw.body.regions.iter().zip(&limits) {
@@ -367,7 +367,7 @@ fn homeworlds_placed_growing_producing_and_taxed() {
         }
         let mut free = hw.clone();
         free.owner = None;
-        let limits = race.region_limits(&races.population, &free, &none);
+        let limits = race.region_limits(&races, &free, &none);
         assert!(limits.iter().all(|l| *l == limit));
         // `MaxPop` adds to every region's base, `MnMaxPop` raises the floor.
         let mut more = moo3_sim::modifiers::Modifiers::default();
@@ -377,6 +377,24 @@ fn homeworlds_placed_growing_producing_and_taxed() {
             Fixed::from_int(2),
         );
         assert!(race.limit_with(&races.population, hw, &more) > limit);
+        // A building with `MaxPop` (the Residential Metroplex) raises its
+        // own region's limit only.
+        let mut races = (*races).clone();
+        let metroplex = moo3_sim::modifiers::Tag::new(&races.research.applications[0].id);
+        races.research.applications[0]
+            .values
+            .push(moo3_sim::modifiers::Entry {
+                tag: moo3_sim::modifiers::Tag::new("MaxPop"),
+                op: moo3_sim::modifiers::Combine::Add,
+                value: Fixed::ONE,
+            });
+        let race = races.race(0).unwrap();
+        let mut built = hw.clone();
+        built.body.regions[0].buildings.push(metroplex);
+        let before = race.region_limits(&races, hw, &none);
+        let after = race.region_limits(&races, &built, &none);
+        assert!(after[0] > before[0]);
+        assert_eq!(after[1..], before[1..]);
         // The template's economy areas are in place and the planet produces.
         assert!(hw.body.regions.iter().any(|r| r.areas.iter().count() > 0));
         assert!(hw.economy.minerals > Fixed::ZERO);
@@ -1972,6 +1990,58 @@ fn a_colony_ship_settles_a_free_planet() {
         orbit,
     });
     assert_eq!(s.advance(&[b]).rejected.len(), 1);
+}
+
+/// A computer sends one colony ship to a planet and no other until the
+/// planet has had an owner, even when the colony never takes hold. A
+/// person's own order leaves its list alone.
+#[test]
+fn a_planet_once_settled_is_not_tried_again() {
+    use moo3_core::Fixed;
+    use moo3_sim::{Command, CommandBuffer, Controller, Issuer};
+    let (mut s, me, home, orbit, tf) = settlers_at_home();
+    let at = s.empires.iter().position(|e| e.id == me).unwrap();
+    // Too few people come to claim a planet, and it may settle by now.
+    let half = Fixed::from_int(1).div_int(2);
+    std::sync::Arc::make_mut(s.fleet_rules.as_mut().unwrap())
+        .colonists
+        .colony = [half; 8];
+    s.turn = 20;
+    let mut person = s.clone();
+    person.empires[at].controller = Controller::Human;
+    let mut b = CommandBuffer::new(Issuer::Empire(me), person.turn);
+    b.push(Command::Colonize {
+        task_force: tf,
+        star: home,
+        orbit,
+    });
+    person.advance(&[b]);
+    assert!(person.empires[at].settling.is_empty());
+    s.empires[at].controller = Controller::Ai;
+    // A planet is worth settling with a colony of its own a lane away.
+    let near = s.galaxy.lanes.iter().find_map(|l| {
+        let ends = [(l.from, l.to), (l.to, l.from)];
+        let next = ends.iter().find(|e| e.0 == home)?.1;
+        let system = s.galaxy.systems[next.0 as usize].as_ref()?;
+        let free = |p: &&moo3_sim::system::Planet| p.owner.is_none() && !p.body.regions.is_empty();
+        Some((next, system.planets.iter().find(free)?.orbit))
+    });
+    let (next, there) = near.unwrap();
+    s.fog.explore(&mut s.galaxy, me, next);
+    planet_at(&mut s, next, there).owner = Some(me);
+    planet_at(&mut s, next, there).body.regions[0].population = Fixed::from_int(2);
+    s.advance(&[]);
+    // It landed, and nobody owns the planet: it stays on the list.
+    let sent = s.empires[at].settling.clone();
+    assert!(!sent.is_empty());
+    s.advance(&[]);
+    assert!(sent.iter().all(|t| s.empires[at].settling.contains(t)));
+    // Once anyone owns it, it leaves the list.
+    let (star, orbit) = sent[0];
+    planet_at(&mut s, star, orbit).owner = Some(me);
+    planet_at(&mut s, star, orbit).body.regions[0].population = Fixed::from_int(2);
+    s.advance(&[]);
+    assert!(!s.empires[at].settling.contains(&(star, orbit)));
 }
 
 /// A system colony ship settles a free planet of its own system at the
@@ -10381,6 +10451,29 @@ fn migrants_settle_the_target_planet() {
     );
 }
 
+/// A planet struck in the last few turns takes nobody in, target or not.
+#[test]
+fn migrants_stay_away_from_a_struck_planet() {
+    use moo3_core::Fixed;
+    let (mut s, me, home, orbit, _) = settlers_at_home();
+    let mut t = still_tables();
+    t.push[1] = 200;
+    t.planet_pull[8] = 500;
+    t.region_pull = [-999, 0, -999, -999, -999, 0, 0, 100, 100, 0, 0, 0, 0];
+    set_migration(&mut s, t);
+    let p = planet_at(&mut s, home, orbit);
+    p.migration_targets = 1 << me.0;
+    let mut calm = s.clone();
+    planet_at(&mut s, home, orbit).standing.struck = 5;
+    let came = |s: &mut moo3_sim::GameState| {
+        s.advance(&[]);
+        let regions = &planet_at(s, home, orbit).body.regions;
+        regions.iter().any(|r| r.population > Fixed::ZERO)
+    };
+    assert!(came(&mut calm));
+    assert!(!came(&mut s));
+}
+
 /// A new colony's growth settles the planet's empty regions, one lot a
 /// turn, and no people are made or lost on the way.
 #[test]
@@ -10543,8 +10636,20 @@ fn migration_target_marks_come_and_go() {
     assert!(!s.may_target(home, orbit, human));
     // Nobody's planet, where one empire has a region: that empire may
     // call more people there, and a computer player does.
+    // Only its own systems have the AI that does it.
+    let mut far = s.clone();
+    let computer = far.empires[0].id;
+    planet_at(&mut far, home, orbit).body.regions[0].holder = Some(computer);
+    planet_at(&mut far, home, orbit).body.regions[0].population = Fixed::from_int(1).div_int(2);
+    let away = Command::SetMigrationTarget {
+        star: home,
+        orbit,
+        on: true,
+    };
+    assert!(far.may_target(home, orbit, computer));
+    assert!(!moo3_sim::ai::orders(&far, computer).contains(&away));
     let mut held = s.clone();
-    let computer = held.empires[0].id;
+    planet_at(&mut held, at, cap).owner = Some(computer);
     planet_at(&mut held, home, orbit).body.regions[0].holder = Some(computer);
     planet_at(&mut held, home, orbit).body.regions[0].population = Fixed::from_int(1).div_int(2);
     assert!(held.may_target(home, orbit, computer));

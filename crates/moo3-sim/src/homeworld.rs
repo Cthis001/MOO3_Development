@@ -435,19 +435,26 @@ impl RaceInfo<'_> {
     /// region's own list. On an owned planet the planet's own figure is
     /// scaled by the region's ecosystem (region slot 85, `0x6c0040`,
     /// which only an empire's planets run, adds it as a `MaxPop`
-    /// multiplier); and the region's own specials' `MaxPop` entries
-    /// count ([`crate::specials::region_effects`]).
+    /// multiplier); and the `MaxPop` entries of the region's own specials
+    /// and buildings count ([`crate::planet_buildings::region_list`]).
     pub fn region_limits(
         &self,
-        tables: &PopulationTables,
+        rules: &RaceRules,
         planet: &Planet,
         mods: &Modifiers,
     ) -> Vec<Fixed> {
-        self.region_limits_as(tables, planet, mods, planet.owner.is_some())
+        let lists = region_lists(rules, planet);
+        self.region_limits_as(
+            &rules.population,
+            planet,
+            mods,
+            &lists,
+            planet.owner.is_some(),
+        )
     }
 
-    /// [`RaceInfo::region_limits`] with the regions' lists as they were
-    /// built for a planet that was `owned` or not. The lists are built
+    /// [`RaceInfo::region_limits`] with the regions' own `lists` as they
+    /// were built for a planet that was `owned` or not. The lists are built
     /// before the turn's colony ships land, so on the turn a planet is
     /// settled its regions still have an unowned planet's lists: no
     /// ecosystem scaling, and its specials twice
@@ -457,6 +464,7 @@ impl RaceInfo<'_> {
         tables: &PopulationTables,
         planet: &Planet,
         mods: &Modifiers,
+        lists: &[Modifiers],
         owned: bool,
     ) -> Vec<Fixed> {
         let max_pop = Tag::new("MaxPop");
@@ -481,8 +489,8 @@ impl RaceInfo<'_> {
             .body
             .regions
             .iter()
-            .map(|r| {
-                let own = Modifiers(crate::specials::region_effects(r));
+            .zip(lists)
+            .map(|(r, own)| {
                 let mut caps = base;
                 for _ in 0..copies {
                     caps.max_pop += own.add(max_pop);
@@ -828,6 +836,7 @@ impl GrowthTerms {
         planet: &Planet,
         info: &RaceInfo<'_>,
         mods: &Modifiers,
+        lists: &[Modifiers],
         owned: bool,
     ) -> Self {
         let food = crate::economy::food_share(
@@ -842,7 +851,7 @@ impl GrowthTerms {
             "mPopGrow"
         });
         Self {
-            limits: info.region_limits_as(tables, planet, mods, owned),
+            limits: info.region_limits_as(tables, planet, mods, lists, owned),
             class: climate_class(tables, &planet.body, info.habitability),
             food,
             tag,
@@ -860,9 +869,8 @@ impl GrowthTerms {
     }
 
     /// The modifiers for one region: the planet's with the region's own
-    /// list (its specials that reach no further), `copies` times.
-    fn modifiers(&self, region: &crate::system::Region, copies: usize) -> GrowthModifiers {
-        let own = Modifiers(crate::specials::region_effects(region));
+    /// `own` list, `copies` times.
+    fn modifiers(&self, own: &Modifiers, copies: usize) -> GrowthModifiers {
         let mut m = self.modifiers;
         for _ in 0..copies {
             m.mult = m.mult * own.mul(self.tag);
@@ -870,6 +878,14 @@ impl GrowthTerms {
         }
         m
     }
+}
+
+/// Each region's own list ([`crate::planet_buildings::region_list`]).
+fn region_lists(rules: &RaceRules, planet: &Planet) -> Vec<Modifiers> {
+    let regions = planet.body.regions.iter();
+    regions
+        .map(|r| crate::planet_buildings::region_list(&rules.research, r))
+        .collect()
 }
 
 /// The modifier lists a planet's regions answer from, as the turn built
@@ -882,6 +898,8 @@ pub(crate) struct PlanetLists {
     /// record of its own (`0x4adaf0`: the race's row with the picks put
     /// on it), so the picks go with its people, not with its planets.
     own: Option<(People, Vec<Entry>)>,
+    /// Each region's own list, once.
+    regions: Vec<Modifiers>,
     /// How many times the planet's specials are on its lists
     /// ([`crate::specials::copies`]).
     pub(crate) copies: usize,
@@ -920,6 +938,7 @@ impl PlanetLists {
         Self {
             chain: Modifiers(chain),
             own,
+            regions: region_lists(rules, planet),
             copies,
             owned,
         }
@@ -944,10 +963,13 @@ impl PlanetLists {
     /// The product of a tag's multipliers on a region's whole chain
     /// (region slot 41, `0x6c0160`): its people's own race row, the
     /// region's own list and the planet's chain.
-    pub(crate) fn region_mul(&self, info: &RaceInfo<'_>, region: &Region, tag: Tag) -> Fixed {
+    pub(crate) fn region_mul(&self, info: &RaceInfo<'_>, region: usize, tag: Tag) -> Fixed {
         let race = self.row(info);
-        let own = Modifiers(crate::specials::region_effects(region));
-        (0..self.copies).fold(race.mul(tag) * self.chain.mul(tag), |a, _| a * own.mul(tag))
+        let own = self
+            .regions
+            .get(region)
+            .map_or(Fixed::ONE, |own| own.mul(tag));
+        (0..self.copies).fold(race.mul(tag) * self.chain.mul(tag), |a, _| a * own)
     }
 
     /// What `info`'s people read here.
@@ -959,7 +981,7 @@ impl PlanetLists {
     ) -> GrowthTerms {
         let mut mods = self.row(info);
         mods.0.extend_from_slice(&self.chain.0);
-        GrowthTerms::new(tables, planet, info, &mods, self.owned)
+        GrowthTerms::new(tables, planet, info, &mods, &self.regions, self.owned)
     }
 
     /// What each region holds when asked for no species, as an empty
@@ -978,8 +1000,8 @@ impl PlanetLists {
             .body
             .regions
             .iter()
-            .map(|r| {
-                let own = Modifiers(crate::specials::region_effects(r));
+            .zip(&self.regions)
+            .map(|(r, own)| {
                 let mut caps = base;
                 for _ in 0..self.copies {
                     caps.max_pop += own.add(max_pop);
@@ -1069,7 +1091,7 @@ pub(crate) fn grow(
                     t.class,
                     region.ecosystem,
                     t.food,
-                    t.modifiers(region, copies),
+                    t.modifiers(&lists.regions[i], copies),
                 )
                 .delta
             }));
@@ -1194,7 +1216,7 @@ pub(crate) fn area_sites(
     planet: &Planet,
 ) -> AreaSites {
     let tables = &rules.population;
-    let limits = info.region_limits(tables, planet, mods);
+    let limits = info.region_limits(rules, planet, mods);
     let spaceport = Tag::new("SpcePort");
     let spaceports = mods
         .level(spaceport)
@@ -1282,7 +1304,7 @@ pub(crate) fn colony_regions(
     planet: &Planet,
 ) -> (Vec<ColonyRegion>, Fixed) {
     let tables = &rules.population;
-    let limits = info.region_limits(tables, planet, mods);
+    let limits = info.region_limits(rules, planet, mods);
     let cx = Context {
         dea: &rules.dea,
         base: &rules.base_values,
@@ -1533,7 +1555,7 @@ pub fn region_figures(state: &crate::GameState, planet: &Planet) -> Vec<RegionFi
             terms.class,
             region.ecosystem,
             terms.food,
-            terms.modifiers(region, lists.copies),
+            terms.modifiers(&lists.regions[i], lists.copies),
         );
         let (mining, farming) = crate::economy::region_rates(&cx, planet, region, &lists_own);
         let mut areas_make = [AreaMakes::default(); 3];
@@ -2818,6 +2840,7 @@ mod tests {
             buildings: Vec::new(),
             area_buildings: Default::default(),
             labourers: Default::default(),
+            eco_raised: 0,
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
             marked: Default::default(),

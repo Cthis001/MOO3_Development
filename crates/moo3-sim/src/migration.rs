@@ -725,8 +725,9 @@ fn pull_base(
 /// `0x6b7b50`: how strongly a planet pulls migrants of `who`, who are
 /// `asker`'s and `jumps` lanes away.
 ///
-/// A planet that has already taken more than its cap this turn is out
-/// (-999). `PushPullPlanet` row 0 counts for each jump, then
+/// A planet struck in the last few turns ([`crate::classes::Standing::struck`])
+/// or destroyed is out (-999), and so is one that has already taken more
+/// than its cap this turn. `PushPullPlanet` row 0 counts for each jump, then
 /// [`pull_base`]. On a planet with people, row 4 counts for each region
 /// of the migrants' species and row 5 for each of their own race; with
 /// no region of their own people and none empty, the planet is out. Row
@@ -748,7 +749,8 @@ fn planet_pull(
     let [least, multiple] = t.misc[4];
     let arrived = flows.arrived[at];
     let mut score = 0;
-    if arrived > least && arrived > flows.growth[at] * multiple {
+    let struck = planet.standing.struck != 0 || planet.body.destroyed;
+    if struck || arrived > least && arrived > flows.growth[at] * multiple {
         score = -999;
     }
     score += pp[0] * i64::from(jumps);
@@ -1297,7 +1299,7 @@ pub(crate) fn migrate(
                         continue;
                     };
                     let abroad = site.info(cx, who).map_or(true, |info| {
-                        site.lists.region_mul(&info, region, emigrate) != Fixed::ZERO
+                        site.lists.region_mul(&info, r, emigrate) != Fixed::ZERO
                     });
                     let lot = Lot {
                         star: s,
@@ -1367,6 +1369,7 @@ mod tests {
             buildings: Vec::new(),
             area_buildings: Default::default(),
             labourers: Default::default(),
+            eco_raised: 0,
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
             marked: Default::default(),

@@ -34,6 +34,10 @@ Branch `claude/project-thread-lky2vw`, PR 488.
   waits for cthis's choice.
 * 9.53: `moo3-headless --no-space-combat` and `--no-ground-combat`.
 
+* 9.6: region buildings raise how many people a region holds and its ecosystem,
+  abandoned planets' people can starve, migrants avoid struck planets. 9.65: a
+  computer sends one colony ship to a planet, not one after another.
+
 ## What is next
 
 What is left of 9.4 (its plan row lists it), then the open Direct rows of
@@ -46,7 +50,8 @@ The probes are in `C:\Users\c_thi\MOO3_RE\disc9\probe` (outside the repo; their
 paths point at this thread's worktree, so change `Cargo.toml` if it is gone).
 `census START TURNS` compares totals after a long run (set `NOEXPL=1`: the port
 now loads exploration itself), `offroad START TURNS` counts legs, `turn` and
-`sit` compare single turns, `blkturn FROM TO` blockades. `born START TURNS` counts
+`sit` compare single turns, `mig1` people by kind of planet, `mig4` which empty
+planets get settled, `ori` one homeworld region by region, `tf15 STAR` its fleets, `blkturn FROM TO` blockades. `born START TURNS` counts
 new task forces, `war START TURNS` planets lost and taken, `strike TURN...` the New
 Orions' punishments, `def FROM TO` lists them turn by turn beside the original's. The save tests want
 `MOO3_COMPARE_DIR=C:\Users\c_thi\MOO3_RE\savegames_backup`.
@@ -54,8 +59,8 @@ Orions' punishments, `def FROM TO` lists them turn by turn beside the original's
 ## Leads
 
 * Played on for 35 turns from turn 65, the port loses 9 of 67 new colonies
-  where the original loses 3 (9.65). Most of the 9 are Zpalapaakt ones that
-  shrink from the turn they land: look at which planets they choose.
+  where the original loses 3 (9.65; measured before the mark on settled planets).
+  Its computers still form more colony task forces (`life 65 35`: 68 to 23).
 * The strike of turn 46 is weaker than the original's (its force is drawn).
 * `AgeGalaxy` (about 160 ms late in a game) is now the slowest late phase;
   battles were made much faster with the same results.

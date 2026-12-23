@@ -169,11 +169,13 @@ fn region(r: &gam::Region) -> Region {
             working[i] = labourers(&a.population);
         }
     }
+    let eco = |i: usize| (r.field_2c[i] as i32).clamp(-2, 2) as i8;
     Region {
         holder: None,
         terrain: r.field_28,
-        // A 4-byte number, -2 to 2.
-        ecosystem: (r.field_2c[0] as i32).clamp(-2, 2) as i8,
+        // 4-byte numbers, -2 to 2: its own, then as its buildings
+        // raise it.
+        ecosystem: eco(1),
         population: Fixed::ZERO,
         people: None,
         areas,
@@ -183,6 +185,7 @@ fn region(r: &gam::Region) -> Region {
         area_buildings,
         labourers: working,
         // Region `+0x40`.
+        eco_raised: eco(1) - eco(0),
         infrastructure: fixed(r.field_38[1]),
         specials: r.specials.iter().filter_map(special).collect(),
         marked,
@@ -307,6 +310,7 @@ fn moon(m: &gam::Moon) -> Body {
             buildings: Vec::new(),
             area_buildings: Default::default(),
             labourers: Default::default(),
+            eco_raised: 0,
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
             marked: Default::default(),
@@ -1084,6 +1088,14 @@ pub fn empires(
         // The punishment counter (`+0x294`): without it the New Orions
         // of a loaded game wait five turns before they can punish.
         m.smackdowns = i64::from(e.smackdowns);
+        // Planets its AI has already sent a colony ship to.
+        let ai = p.empire.unit.ai.as_ref();
+        let asked = ai.and_then(|a| a.military.as_ref());
+        let asked = asked.into_iter().flat_map(|m| &m.targets.items);
+        m.settling = asked
+            .filter(|(_, t)| t.field_18 == 2)
+            .map(|(_, t)| (StarId(u32::from(t.field_04[0])), t.field_04[1]))
+            .collect();
         m.treasury = i64::from(e.treasury);
         m.heavy_foot = fixed(e.unit.field_24);
         m.troop_pool = troop_pool(&e.rosters.items);
@@ -1252,6 +1264,11 @@ pub fn empires(
                 }
             }
             if planet.owner.is_none() {
+                // A planet left behind keeps its last ledger, and its
+                // people eat by it (plan 9.6).
+                if let Some(c) = &gp.colony {
+                    last_ledger(planet, c);
+                }
                 continue;
             }
             if let Some(c) = &gp.colony {
@@ -1339,19 +1356,7 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
         left: fixed(c.field_1d8[2]),
     };
     planet.labourers = labourers(&c.population);
-    // Last turn's ledger (colony `+0x08` on, the planet's `+0x00` on):
-    // seven figures, eight words the port keeps elsewhere, industry
-    // (`+0x60`), the AU value (`+0x68`) and fourteen more figures.
-    let f = &c.figures;
-    let values: Vec<Fixed> = f
-        .field_08
-        .iter()
-        .chain(std::iter::once(&f.field_60))
-        .chain(&f.field_70)
-        .map(|&v| fixed(v))
-        .collect();
-    planet.economy.set_fixed(&values);
-    planet.economy.au = i64::from(f.field_68 as i32);
+    last_ledger(planet, c);
     // What the last turn's staffing (planet slot 31) left; the idle share
     // is kept in each region (`+0x48`) and read by [`empires`].
     planet.economy.employed = fixed(p.field_170);
@@ -1423,6 +1428,22 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
     // (`+0xb0`).
     planet.budget.gift_on = c.field_ac != 0;
     planet.budget.gift = i64::from(c.field_b0 as i32);
+}
+
+/// Last turn's ledger (colony `+0x08` on, the planet's `+0x00` on):
+/// seven figures, eight words the port keeps elsewhere, industry
+/// (`+0x60`), the AU value (`+0x68`) and fourteen more figures.
+fn last_ledger(planet: &mut Planet, c: &gam::Colony) {
+    let f = &c.figures;
+    let values: Vec<Fixed> = f
+        .field_08
+        .iter()
+        .chain(std::iter::once(&f.field_60))
+        .chain(&f.field_70)
+        .map(|&v| fixed(v))
+        .collect();
+    planet.economy.set_fixed(&values);
+    planet.economy.au = i64::from(f.field_68 as i32);
 }
 
 /// Every empire's designs, ships and task forces.

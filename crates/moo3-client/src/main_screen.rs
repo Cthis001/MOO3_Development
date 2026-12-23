@@ -6502,6 +6502,7 @@ mod tests {
             buildings: Vec::new(),
             area_buildings: Default::default(),
             labourers: Default::default(),
+            eco_raised: 0,
             infrastructure: moo3_core::Fixed::ONE,
             specials: Vec::new(),
             marked: Default::default(),

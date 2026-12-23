@@ -1037,7 +1037,8 @@ fn scout(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
 /// order, draws an unowned planet the empire has scanned, weighted by its
 /// worth to the empire's race, and is routed there to settle it. A planet
 /// drawn this turn, or already some task force's target, is not drawn
-/// again. Then each free colony ship becomes a new task force, sent the
+/// again, nor is one it ever sent a ship to that nobody has owned since
+/// ([`crate::Empire::settling`]). Then each free colony ship becomes a new task force, sent the
 /// same way.
 fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
     use crate::settling::{self, Map};
@@ -1068,7 +1069,7 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
             .filter_map(|s| e.designs.get(usize::from(s.design)))
             .any(|d| d.colony_pods > 0)
     };
-    let mut taken: Vec<(StarId, u8)> = Vec::new();
+    let mut taken = e.settling.clone();
     let mut idle = Vec::new();
     for tf in &state.fleets.task_forces {
         if tf.owner != empire || !tf.active() {
@@ -1613,10 +1614,15 @@ pub(crate) fn main_planet(system: &crate::system::StarSystem, empire: EmpireId) 
 
 /// A computer player's systems make each planet nobody owns where it
 /// holds a region a migration target, so that more people follow
-/// (`tAISystem` slot 18, `0x65ca10`, before the planets' governors).
+/// (`tAISystem` slot 18, `0x65ca10`, before the planets' governors). Only
+/// a system where it owns a planet has that AI: in the saves a foothold
+/// anywhere else is never marked (plan 9.6).
 fn mark_held(state: &GameState, empire: EmpireId, out: &mut Vec<Command>) {
     for (star, system) in state.galaxy.systems.iter().enumerate() {
-        for p in system.iter().flat_map(|s| &s.planets) {
+        let ours = system
+            .iter()
+            .filter(|s| s.planets.iter().any(|p| p.owner == Some(empire)));
+        for p in ours.flat_map(|s| &s.planets) {
             if crate::migration::holds_region(p, empire) && !crate::migration::targeted(p, empire) {
                 out.push(Command::SetMigrationTarget {
                     star: moo3_core::StarId(star as u32),

@@ -194,6 +194,11 @@ pub struct Empire {
     /// only ever grow ([`crate::military_ai::garrison`]). Not in saved
     /// games of the original, which starts them afresh on loading.
     pub posts: [Vec<crate::military_ai::Post>; 3],
+    /// Planets its AI has sent a colony ship to (its `tColonyRequest`s
+    /// with state 2, set by order 34). It sends no other there until the
+    /// planet has had an owner and lost it, even when the ship was lost
+    /// or the colony died out (plan 9.65).
+    pub settling: Vec<(StarId, u8)>,
     /// The New Orions' military only: the empire they mean to punish (the
     /// military's `+0x27c`, set by `0x638610`), `None` for none (0).
     pub smackdown: Option<EmpireId>,
@@ -478,6 +483,7 @@ impl Empire {
             smackdown: None,
             smackdowns: 0,
             posts: Default::default(),
+            settling: Vec::new(),
             research_requests: Vec::new(),
             research_goal: Default::default(),
             budget_shares: START_SHARES,
@@ -618,6 +624,14 @@ impl StableHash for Empire {
                 h.u8(0x60 + i as u8);
                 h.u32(list.len() as u32);
                 list.iter().for_each(|p| h.value(p));
+            }
+        }
+        if !self.settling.is_empty() {
+            h.u8(0x63);
+            h.u32(self.settling.len() as u32);
+            for (star, orbit) in &self.settling {
+                h.value(star);
+                h.u8(*orbit);
             }
         }
         if self.smackdowns != 0 {

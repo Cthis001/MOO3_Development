@@ -15,7 +15,7 @@ rule. **BLOCKED** = cannot be tested until a stated feature exists.
 | 9.2 | Blockades | Covered since | None in the port before; 80 of 101 now the same a turn later |
 | 9.3 | Planet governor, build choices | Mostly covered since | Areas and most buildings within about 10% after 30 turns; still too many ships queued |
 | 9.4 | Settling, scouting, defence | Mostly ported | 9.63 was the main cause; then the reserve, fill, passes and defence below |
-| 9.6 | Peoples and migration | Gap | Over one turn, 88% of regions hold the same people as the save |
+| 9.6 | Peoples and migration | Mostly fixed | Over 70 single turns owned planets gain as many people as in the saves (1,576.0 units); planets nobody owns 1% fewer |
 | 9.7 | Economy details | Partly checked | Only the building counts: 99.3% of planets the same after a turn |
 | 9.10 | Reports never posted | Partly covered | Most of the row was done by PR 487; what is left is listed below |
 | 9.11 | Spy risk | Covered since | Risk right for 5,544 of 5,571 pairs; it was 4,627, and 0 of the 944 above 0 |
@@ -288,6 +288,31 @@ species in 27. Population is within 1% in 7,859 and more than 10% off in 2,072
 of the 11,701 that have people in the original. Which part is migration, landings or
 growth was not split. Buildings on the planet: the same count on 40,003 of
 40,296 planets.
+
+### 9.6 after the fixes
+
+Seventy single turns, saves 30 to 100, change of people in units:
+
+| Planets | Port before | Port now | Original |
+|---|---|---|---|
+| Owned | 1,548 | 1,576.0 | 1,576.0 |
+| Nobody's | 290.5 | 246.5 | 248.6 |
+
+Causes: the Residential Metroplex, Mass Vertical Urbanization and the four
+ecology buildings did nothing; an abandoned planet's people never starved;
+computers called people to footholds in systems where they own nothing;
+migrants went to planets just struck. Empty planets settled only in the port
+fell from 194 to 147 planet-turns (the original settles 106, 38 of them by
+no empire). The largest left was one planet, star 15 orbit 5, on 34
+turns: the port's computer landed a colony ship there each turn. That was not
+migration but row 9.65's planet choice, and is fixed too (124 planet-turns now).
+
+### 9.65 The list of planets to settle
+
+In 71 saves each computer's list (`tColonyRequest`, military `+0x1d0`) holds
+exactly the planets the port calls open: 49,059 entries, none missing on either
+side. Of them 1,226 are marked taken (state 2); on 449 of those no ship is on
+the way any more, and the original never sends another. The port did.
 
 ## 9.36 Designs
 

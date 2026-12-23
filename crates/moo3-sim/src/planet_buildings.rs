@@ -428,6 +428,41 @@ pub fn queue_of(app: &AppRule) -> Option<Queue> {
     }
 }
 
+/// What a region's own specials and buildings put on its list, for the
+/// people there: how many it holds and how they grow (region slot 41,
+/// `0x6c0160`). The Residential Metroplex (`MaxPop` +1) and Mass Vertical
+/// Urbanization (+2) work this way. As shipped no unrest state has an
+/// entry that growth or the limit reads, so those are left out.
+pub fn region_list(research: &ResearchRules, region: &Region) -> Modifiers {
+    let mut own = crate::specials::region_effects(region);
+    for &b in &region.buildings {
+        own.extend_from_slice(values(research, b));
+    }
+    Modifiers(own)
+}
+
+/// Works out a region's ecosystem again (`0x6bd500`, from region slot 78):
+/// its own plus its buildings' `EcoSystm` (+1 each from the Bioorganic
+/// Monitoring Station, the Regional Weather Controller, the Moisture
+/// Regulators and the Bioregeneration Enhancers), at most 2. A destroyed
+/// planet's region has none to raise. Every region in 71 of the
+/// original's autosaves holds this sum.
+pub fn refresh_ecosystem(research: &ResearchRules, region: &mut Region) {
+    let natural = region.ecosystem - region.eco_raised;
+    if natural < -2 {
+        return;
+    }
+    let tag = Tag::new("EcoSystm");
+    let entries = region.buildings.iter().flat_map(|&b| values(research, b));
+    let raise = entries
+        .filter(|e| e.tag == tag)
+        .fold(Fixed::ZERO, |a, e| a + e.value)
+        .trunc();
+    let now = (i64::from(natural) + raise).clamp(-2, 2) as i8;
+    region.ecosystem = now;
+    region.eco_raised = now - natural;
+}
+
 /// A region's modifier list (region slot 87, `0x6bff60`, rebuilt each
 /// turn at region `+0x70`, which every region lookup reads): `base` (the
 /// planet's and the empire's), then its specials' effects that stay in
@@ -777,6 +812,33 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn ecology_buildings_raise_a_regions_ecosystem_to_two_at_most() {
+        let station = |id| app(id, 1, vec![entry("EcoSystm", Combine::Add, 1)]);
+        let mut applications = vec![station("EcoA"), station("EcoB")];
+        applications.sort_by_key(|a| crate::research::map_key(&a.id));
+        let rules = ResearchRules {
+            applications,
+            ..ResearchRules::default()
+        };
+        let mut r = region([None; 3], 0);
+        r.ecosystem = 1;
+        r.buildings = vec![Tag::new("EcoA"), Tag::new("EcoB")];
+        refresh_ecosystem(&rules, &mut r);
+        assert_eq!((r.ecosystem, r.eco_raised), (2, 1));
+        // Doing it again changes nothing, and losing them takes it back.
+        refresh_ecosystem(&rules, &mut r);
+        assert_eq!((r.ecosystem, r.eco_raised), (2, 1));
+        r.buildings.clear();
+        refresh_ecosystem(&rules, &mut r);
+        assert_eq!((r.ecosystem, r.eco_raised), (1, 0));
+        // Nothing grows on a destroyed planet.
+        r.buildings = vec![Tag::new("EcoA")];
+        r.ecosystem = crate::destroy::NO_ECOSYSTEM;
+        refresh_ecosystem(&rules, &mut r);
+        assert_eq!(r.ecosystem, crate::destroy::NO_ECOSYSTEM);
+    }
+
+    #[test]
     fn planet_buildings_cost_more_on_bigger_planets() {
         let mut a = app("Base", 1, Vec::new());
         a.cost = Some(Fixed::from_int(100));
@@ -806,6 +868,7 @@ pub(crate) mod tests {
             buildings: Vec::new(),
             area_buildings: Default::default(),
             labourers: Default::default(),
+            eco_raised: 0,
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
             marked: Default::default(),
