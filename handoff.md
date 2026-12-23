@@ -28,7 +28,8 @@ Branch `claude/project-thread-7himhn`. Plan:
 * The unrest line was the same event in another state, not a missing one.
   `gam_dump` gives Tarsin III the state the original has.
 * Which spies, buildings and planets appear differs: each game rolls its own
-  dice. The original attacked Pinell V, the port Pinell IV.
+  dice. The original attacked Pinell V; the client, ceding control,
+  Pinell VI, and `gam_dump` (no person choosing) Pinell IV.
 * The casualties (100 percent against 91) come from the battle itself (one
   ship survived), so they belong to row 8.1, which is on hold.
 
@@ -43,4 +44,5 @@ Branch `claude/project-thread-7himhn`. Plan:
   same six tests of `moo3-sim/tests/original.rs` fail as before (row 9.55).
 * 120 turns with the install's rules end in the same state hash as the build
   before this branch; two copies and four machines agree.
+* The client's own SitRep was looked at after ceding turn 201's battles.
 * The original was not run here; its lines are the QA notes'.
