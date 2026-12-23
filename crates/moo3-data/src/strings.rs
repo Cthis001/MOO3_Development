@@ -296,7 +296,8 @@ impl Parser {
     fn close(&mut self) {
         let open = std::mem::replace(&mut self.open, Open::Nothing);
         if let Open::String { key, line } = open {
-            while self.text.last().is_some_and(|l| l.trim().is_empty()) {
+            // The first line stays as it is: `SPACE`'s text is one space.
+            while self.text.len() > 1 && self.text.last().is_some_and(|l| l.trim().is_empty()) {
                 self.text.pop();
             }
             let text = std::mem::take(&mut self.text).join("\n");
@@ -401,6 +402,14 @@ mod tests {
         assert_eq!(t.get("BBB"), Some("two\nmore"));
         assert_eq!(t.get("DDD"), Some("y"));
         assert_eq!(t.get("CCC"), Some("x"));
+    }
+
+    #[test]
+    fn keeps_a_text_that_is_only_a_space() {
+        let t = StringTable::parse_str("wsX.txt", "\\*SPACE  \n\n\\*NONE\n\n\\*AAA one\n \n");
+        assert_eq!(t.get("SPACE"), Some(" "));
+        assert_eq!(t.get("NONE"), Some(""));
+        assert_eq!(t.get("AAA"), Some("one"));
     }
 
     #[test]

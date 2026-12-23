@@ -158,8 +158,8 @@ messages (next pass).
 the senate's turn (`0x5c19e0`), walks every record in map order
 (`0x5b2420` on each), then applies the size check. Each record's turn
 returns whether either side's turn (`0x5b3a20`) read, for the local
-player, a pronouncement other than kinds 9, 10 and 14 (those have
-reports of their own); if any did, the local player gets one
+player, a message with status 8 (a new one, proposals too) other than kinds
+9, 10 and 14 (those have reports of their own); if any did, the local player gets one
 `PendingMessages` report, with no values, before the size check (ported
 for every empire, plan 9.9). The port runs it at the end of the ageing step, right after
 marking who has seen whom and making contact, which the original does
@@ -266,8 +266,9 @@ its checks pass), `+0x10` status, `+0x14` the reply's emphasis, then four
 modifier lists, each rolled by slot 0 from the row's columns: `OfferMods`
 (`+0x18`), `ReceiveMods` (`+0x24`), `AcceptMods` (`+0x30`),
 `OngoingMods` (`+0x3c`). `+0x48` is a counter-offer, `+0x4c` (declaring
-war) whether the sender had cause. A plain message starts with status 8,
-"pronounced".
+war) whether the sender had cause. Every message is made with status 8 and
+reply emphasis 7 (`0x5b5920`, which all the constructors call), so 8 means
+"new", not "pronounced" (8.4).
 
 Rolling a modifier (`0x418560`): `TAG op= value` or `TAG op= (low:high)`;
 an operator other than `+ - * / < >` reads as `=`. A range is scaled by
@@ -299,8 +300,10 @@ order:
 3. Slot 2: with status 8, each `ReceiveMods` item applies to the
    receiver's side through `0x5b4b50` directly, so a `DiploPts` among
    them does nothing; otherwise reply emphasis 0, 5 and 6 set flags
-   `0x100`, `0x200` and `0x400` on the receiver's side. A declaration of
-   war's status then becomes 6.
+   `0x100`, `0x200` and `0x400` on the receiver's side. The marking is
+   inside the loop over `ReceiveMods` (`0x5b7ae0`), so an answer about a
+   kind that has none (trade agreements, exchanges) marks nothing. A
+   pronouncement's status then becomes 6 (`0x5c7df0`); a proposal's stays 8.
 4. The message moves to the side's read list (`+0x50`).
 
 `0x5b34a0`, war: stance 3, the war counter 0, agreements (`+0x38`) and
@@ -362,10 +365,18 @@ are not ported.
 ### Where a proposal goes
 
 A pronouncement's slot 2 (`0x5c7df0`, shared by every pronouncement)
-sets its status to 6 once read. Proposals keep theirs; the port gives a
-new proposal status 7 (any status above 6 counts as unanswered when
-answers are settled), as the original's own constructors leave it to the
-sender's interface.
+sets its status to 6 once read. Proposals keep theirs, 8, until they are
+answered; any status above 6 counts as unanswered when answers are settled.
+
+The port gave a new proposal a status of its own, 7, until 8.4, and so
+left out what reading one does: the 10 off each of the reader's core
+reactions, the kind's `OfferMods` and `ReceiveMods` (30 off `CRPeaceT` or
+`CRTreaty`), the reset of the reader's own counter for that group, and
+`PendingMessages`. The original's saves confirm it: in the 102 saves looked
+through, every unanswered proposal read has status 8 and none has 7, and
+from one autosave to the next a reader of one treaty offer has `CRTreaty` 30
+lower (the 10 off is climbed back the same turn) and its treaty counter
+at 0.
 
 Answers are settled right after the orders (`0x4ac530` calls
 `0x5bea10`, which calls `0x5b1f10` on every relation): the relation's
@@ -1307,3 +1318,85 @@ accepted.
 **On loading** (`0x5b54e0`), each side keeps only the low four flags (the
 sanctions, the embargo and tribute). Who declared war and which answers and
 threats it heard are forgotten; the import does the same.
+
+## The ambassador's words (8.4, 9.58)
+
+View Incoming Messages shows a speech in `MsgTranR`. Everything here is
+traced unless it says otherwise.
+
+**When.** `0x43bf00` puts every message in every read list into words, empire
+by empire in id order, when the main screen is built (`0x450220`, each turn
+and each load), and keeps them; `0x42f760` shows them. The dice are C
+`rand()` (`0x7bc1f0`), not the game's stream. When the other empire's
+ambassador, the player's ambassador to it or the player's ruler is missing,
+the words are the message's name.
+
+**The generator** is `tDiploMatic` (`0x5cb5e0`), over the tables of nine
+files (`Diplo`, `DiploFormatLists`, `DiploPEmphasisLists`,
+`DiploREmphasisLists`, `DiploLeadIns`, `DiploOffers`, `DiploTables`,
+`DiploExcuses`, `DiploSpeeches`), found by table name in any file.
+
+1. **What sort of message.** From the other empire and with no
+   counter-offer, it is new: kinds 0 and 16 to 30 are a `Proposal`, 1 to 15
+   a `Declaration`, 31 to 33 an `Exchange` (`0x5cbcb0`), put with the
+   message's emphasis (`Beg` to `Demand`). Any other is a `Reply`, put with
+   the reply's emphasis (`Humble` to `Insulting`), its table named by the
+   status (`Refusal`, `Noanswer`, `Stall`, `Counter`, `Accept`).
+2. **The format** (`0x5cd100`): `Proposal Formats` (exchanges too),
+   `Declaration Formats` or `Reply Formats`. From row `rand() % rows` down,
+   and round, the first whose cell in the *player's ruler's* species column
+   is blank or 1. A species with no column gets no words; no playable one
+   is without.
+3. **Each word of it** (`0x5ccda0`). One without `%` is a string's id, or
+   stands for itself. One with `%` is looked up in `Definitions`, by itself
+   and then with its number as `X` (`%offer1` as `%offerX`), for a table and
+   a type:
+
+   | Type | What it gives |
+   |---|---|
+   | 0 | the ambassador (`AMBSADRU` first, `AMBSADRL` later on), the ruler's name, the player's empire |
+   | 1 | table `Proposal` or `Reply` + name + emphasis; from a rolled row on, the first whose `Speaking`, `Target`, `Leader` and `Religion` are all 0 |
+   | 2 | the row whose `Tag` is the kind's (`0x91a064`), column `Choice1`, or the next row down that has one; an exchange rolls among rows 16 to 30 (given) or 32 to 46 |
+   | 3 | the row named by the sort of message, column `Format` |
+   | 7 | an excuse: the ambassador's nature picks a row of weights, a roll the kind of excuse, and another roll the row |
+
+   `%REP`, which has no definition, is the reply's own table. What a table
+   gives is a string's id or a format of its own.
+4. **In a string**, `%race%`, `%name%`, `%ldr%` and `%mode%` are put in, and
+   any other `%word%` is dropped (`0x5cb450`).
+
+An ambassador's nature is always 0, `Garden Variety`: ambassadors are plain
+leaders (`tLeaderFB`), and that slot of theirs returns 0 (`0x68f590`). The
+relation plays no part. The faults are bugs 115 to 117.
+
+**In the port**: `moo3_data::rules::diplo_words` reads the sheets,
+`ambassador.rs` in the client makes the words. The dice are the same C
+`rand()`, but seeded from the message (turn, place in the list, empires, kind,
+emphasis, status), so it reads the same however often it is opened and the
+game's random stream and state hash are untouched. The same message can
+therefore read differently in the two games; both are from the same tables.
+The row a kind without a `Tag` repeats (bug 115) is found by going through
+the turn's messages in the original's order, from row 0 each turn; in the
+original it also lasts from turn to turn, which the port does not follow.
+Without sheets, or without words, the message's name shows.
+
+## A trade offer from an empire at war (8.4)
+
+QA saw one in the original: an "Improve TA: Economic" from an empire at war
+with the player. Traced from sending to showing:
+
+* **Sending** (`0x5b6070`): economic (`0x5ca2f0`), open border (`0x5ca9e0`)
+  and research (`0x5ca7d0`) agreements need the stance below 3 (war) and
+  contact 1, new or improved; intelligence (`0x5ca6a0`) needs a treaty in
+  force. None is offered at war. `foreign_ai::trade` has the same checks.
+* **Reading** (`0x5b3a20`): the stance is not looked at. Starting a war
+  drops the agreements held, not the messages on their way.
+* **Showing** (`0x43bf00`, `0x4355a0`): the stance is not looked at either.
+
+So an offer sent in peace is read and shown beside the war declared the same
+turn, which fits what QA saw. That it happened so in QA's game is inferred,
+not proven. In the 102 original saves looked through, none of the 138 unread
+trade offers is between empires at war. The port does the same
+(`a_trade_offer_is_still_read_when_war_comes_with_it`), so no rule changed
+here. What did change is what reading a proposal does; see "Where a proposal
+goes".

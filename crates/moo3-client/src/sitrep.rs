@@ -35,6 +35,20 @@ pub struct Item {
     pub class: u8,
     /// The row's `Icon` picture, empty for none.
     pub icon: String,
+    /// Where its text's link leads, when the port follows it.
+    pub link: Option<Link>,
+}
+
+/// A link of a report's own text (`<H>#<Diplomacy>#Diplomacy<H>`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Link {
+    /// The foreign office's DIPLOMACY tab (`0x456740`).
+    Diplomacy,
+}
+
+/// The link in a text as the strings have it.
+fn link(text: &str) -> Option<Link> {
+    text.contains("<H>#<Diplomacy>#").then_some(Link::Diplomacy)
 }
 
 /// A report kind as the screen shows it: its colour, filter group, icon
@@ -271,6 +285,7 @@ pub fn write(state: &GameState, names: &Names, report: &Report, pick: usize) -> 
             text: report.kind.clone(),
             class,
             icon,
+            link: None,
         };
     };
     let value = |v: &Option<Value>| {
@@ -278,7 +293,8 @@ pub fn write(state: &GameState, names: &Names, report: &Report, pick: usize) -> 
             .map_or_else(String::new, |v| value_text(state, names, v))
     };
     let race = |e: Option<EmpireId>| e.map_or_else(String::new, |e| empire_name(state, e));
-    let mut text = fill(text, "%value1%", &value(&report.value1));
+    let link = link(text);
+    let mut text = fill(&shown(text), "%value1%", &value(&report.value1));
     text = fill(&text, "%value2%", &value(&report.value2));
     text = fill(&text, "%value3%", &value(&report.value3));
     text = fill(&text, "%subject%", &value(&report.subject));
@@ -289,6 +305,7 @@ pub fn write(state: &GameState, names: &Names, report: &Report, pick: usize) -> 
         text,
         class,
         icon,
+        link,
     }
 }
 
@@ -301,7 +318,8 @@ fn star_name(state: &GameState, star: moo3_core::StarId) -> String {
         .unwrap_or_else(|| format!("Star {}", star.0))
 }
 
-/// A link as the original writes it into a report's values
+/// A link as the original writes it into a report's values, and its own
+/// texts about messages
 /// (`<H>#<Planet>id#Name<H>`, `0x587170`, `0x587410`): what it shows.
 fn shown(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -341,10 +359,12 @@ pub fn from_save(
             let severity = severity(kind.and_then(|k| k.priority));
             let class = kind.map_or(0, |k| k.class);
             let icon = kind.map(|k| k.icon.clone()).unwrap_or_default();
+            let mut to = None;
             let text = match kind.filter(|k| !k.texts.is_empty()) {
                 Some(k) => {
                     let pick = (turn as usize).wrapping_add(i) % k.texts.len();
-                    let mut text = k.texts[pick].clone();
+                    to = link(&k.texts[pick]);
+                    let mut text = shown(&k.texts[pick]);
                     for (key, v) in ["%subject%", "%value1%", "%value2%", "%value3%"]
                         .iter()
                         .zip(&saved.texts)
@@ -361,6 +381,7 @@ pub fn from_save(
                 text,
                 class,
                 icon,
+                link: to,
             }
         })
         .collect();
@@ -411,6 +432,7 @@ pub fn changes(
             text,
             class: 0,
             icon: String::new(),
+            link: None,
         })
     };
     for r in &report.rejected {
@@ -583,6 +605,7 @@ mod tests {
             text: String::new(),
             class,
             icon: String::new(),
+            link: None,
         };
         let migrate = item(Severity::Yellow, class_of("Migrate"));
         assert!(passes(&migrate, ALL_FILTERS));
@@ -668,6 +691,39 @@ mod tests {
         let list = changes(&state, &state, &turn, me, &names);
         assert_eq!(list.len(), 1, "{list:?}");
         assert_ne!(list[0].text, "Unknown");
+    }
+
+    /// `PendingMessages` links to the DIPLOMACY tab, in the turn's list and
+    /// in a save's, once each.
+    #[test]
+    fn a_text_with_a_link_shows_its_name_and_leads_there() {
+        let me = EmpireId(1);
+        let state = GameState::new(3, &GalaxyConfig::default());
+        let mut names = Names::default();
+        names.reports.insert(
+            kind::PENDING_MESSAGES.into(),
+            Kind {
+                priority: Some(Priority::Event),
+                texts: vec!["Read the <H>#<Diplomacy>#Letters<H> soon.".into()],
+                ..Kind::default()
+            },
+        );
+        let mut turn = state.clone().advance_turn();
+        turn.reports = vec![Report::new(me, kind::PENDING_MESSAGES)];
+        let list = changes(&state, &state, &turn, me, &names);
+        let saved = moo3_data::gam::small::SitRepItem {
+            kind: kind::PENDING_MESSAGES.into(),
+            field_08: 0,
+            field_10: 0,
+            texts: Default::default(),
+            field_last: 6,
+        };
+        for list in [list, from_save(&names, &[saved], 2)] {
+            assert_eq!(list.len(), 1, "{list:?}");
+            assert_eq!(list[0].text, "Read the Letters soon.");
+            assert_eq!(list[0].link, Some(Link::Diplomacy));
+            assert_eq!(list[0].severity, Severity::Event);
+        }
     }
 
     #[test]

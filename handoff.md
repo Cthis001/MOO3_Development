@@ -2,8 +2,8 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the SHIP
-TASK FORCE screen) is `git show 17d3fdc:handoff.md`: its "Left" and "For the
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
+diplomacy messages) is `git show 765adaf:handoff.md`: its "Left" and "For the
 next QA" still stand, and so do the older ones it names.
 
 ## What this thread did
@@ -19,7 +19,7 @@ Senate".
 * The save import reads each member's votes, the punishments and the
   president (`GameState::from_original`).
 * A law's name comes from its `Title` string, here and in the SitRep.
-* One fault of the original recorded, bug 115.
+* One fault of the original recorded, bug 118.
 
 **Why a click on a bill did nothing for QA:** the panel opened at the place
 the layout parks it, behind the BILLS box. The original slides it over the

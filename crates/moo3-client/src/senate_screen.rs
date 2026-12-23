@@ -317,7 +317,7 @@ impl Tab {
 
     /// The panel's one button: whether it seconds (or casts the vote
     /// chosen), and whether it is live. An observer's is too, though its
-    /// orders do nothing, as the original's (`original-bugs.md`, 115).
+    /// orders do nothing, as the original's (`original-bugs.md`, 118).
     fn button(&self, bill: &Bill, me: EmpireId, queued: &[Command]) -> (bool, bool) {
         if bill.stage < 2 {
             let done = seconding(bill, queued) || bill.seconder == Some(me);
