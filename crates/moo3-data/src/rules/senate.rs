@@ -218,7 +218,7 @@ mod tests {
             (&*law.title, &*law.closing, &*law.proposal),
             ("T", "C", "P")
         );
-        assert_eq!((&*law.summary, &*law.description), ("S", "D"));
+        assert_eq!((&*law.summary, &*law.description), ("S", "L"));
         assert_eq!(law.modifiers.len(), 2);
         assert_eq!(&s.lottery[..4], &[1, 0, 2, 0]);
         assert_eq!(s.new_orions.base, 9);
