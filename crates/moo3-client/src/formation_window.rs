@@ -196,6 +196,31 @@ impl Span {
     }
 }
 
+/// Writes the rules in their rects: each one's number (`TFRULEFM`, "Rule
+/// 1: ") in the first text, and its words in the second, which are red
+/// while the rule is broken (cthis's pictures of the original).
+pub(crate) fn rule_words(
+    rules: &[(String, bool)],
+    strings: &Strings,
+    texts: &mut std::collections::BTreeMap<String, String>,
+    red: &mut Vec<String>,
+) {
+    let label = strings.get("TFRULEFM").unwrap_or("Rule %ruleNum%: ");
+    for (i, rect) in RULES.iter().enumerate() {
+        let (words, kept) = rules.get(i).cloned().unwrap_or_default();
+        let number = if words.is_empty() {
+            String::new()
+        } else {
+            label.replace("%ruleNum%", &(i + 1).to_string())
+        };
+        texts.insert((*rect).into(), number);
+        if !words.is_empty() && !kept {
+            red.push(format!("{rect}#2"));
+        }
+        texts.insert(format!("{rect}#2"), words);
+    }
+}
+
 /// A line laid out: its layout, where that goes on the screen, and what
 /// it shows.
 pub struct Piece {
@@ -547,6 +572,7 @@ impl Window {
         if self.menu.is_some() {
             // Any click closes the list; one on a line picks it.
             let line = self.menu(game, areas).and_then(|l| l.line_at(p));
+            screen::set_pressed(crate::dropdown::CLOSE);
             if let (Some(menu), Some(i)) = (self.menu.take(), line) {
                 self.choose(game, menu, i);
             }
@@ -695,22 +721,7 @@ impl Window {
             t.insert(format!("{panel}/{rect}@{x},{y}"), words);
         }
         let kept = self.rules(game);
-        // Each rule after its number (`TFRULEFM`, "Rule 1: "), as the
-        // original's (cthis's screenshot).
-        for (i, rect) in RULES.iter().enumerate() {
-            let (mut words, kept) = kept.get(i).cloned().unwrap_or_default();
-            if !words.is_empty() {
-                let label = strings
-                    .get("TFRULEFM")
-                    .unwrap_or("Rule %ruleNum%: ")
-                    .replace("%ruleNum%", &(i + 1).to_string());
-                words = format!("{label}{words}");
-            }
-            t.insert((*rect).into(), words);
-            if !kept {
-                c.view.red.push((*rect).into());
-            }
-        }
+        rule_words(&kept, strings, t, &mut c.view.red);
         t.insert("NumUnitR/@83,1".into(), self.units.len().to_string());
         t.insert(NAME_WORDS.into(), self.name.shown(self.typing));
         // The picked unit's picture, over its type.
@@ -910,14 +921,14 @@ mod tests {
         assert_eq!(w.formation.level, 1);
         assert!(!w.typing() && w.name.text.ends_with(" Corps"));
         let c = w.content(game);
-        assert!(c.view.red.contains(&"TFRules0".to_owned()));
+        assert!(c.view.red.contains(&"TFRules0#2".to_owned()));
         assert_eq!(c.view.buttons.get(ACCEPT), Some(&3));
         assert_eq!(press(&mut w, middle(ACCEPT), false), Answer::Stay);
         press(&mut w, middle(AUTO_BUILD), false);
         // All the infantry; the armor joins only while there is room.
         assert_eq!(w.units.len(), corps);
         let c = w.content(game);
-        assert!(!c.view.red.contains(&"TFRules0".to_owned()));
+        assert!(!c.view.red.contains(&"TFRules0#2".to_owned()));
         // A heading, then a line a unit.
         let lines = w.lines(game, FORCE);
         assert_eq!(lines[..2], [Line::Quality(0), Line::Unit(0)]);

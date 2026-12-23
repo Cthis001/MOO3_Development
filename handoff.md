@@ -1,55 +1,47 @@
-# Handoff: the diplomacy messages (row 8.4, 9.58), 2026-12-23
+# Handoff: SHIP TASK FORCE finished, the star panel (rows 8.7, 8.3), 2026-12-23
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the SHIP
-TASK FORCE screen) is `git show 17d3fdc:handoff.md`: its "Left" and "For the
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
+diplomacy messages) is `git show 765adaf:handoff.md`; its "Left" and "For the
 next QA" still stand, as do the older ones it names.
 
 ## What this thread did
 
-Branch `claude/project-thread-xv55zo`. Plan:
-[`docs/plans/8.4-diplomacy-messages.md`](docs/plans/8.4-diplomacy-messages.md);
-write-ups: `docs/reverse-engineering/diplomacy.md` ("The ambassador's words",
-"A trade offer from an empire at war", "Where a proposal goes"), `sitreps.md`
-and `ui-layouts.md` ("Foreign office: diplomacy").
+Branch `claude/project-thread-fr4s2z`. Plan:
+[`docs/plans/8.7-task-force-finish.md`](docs/plans/8.7-task-force-finish.md);
+write-ups: `docs/reverse-engineering/ui-layouts.md`, "SHIP TASK FORCE
+(ASSEMBLY)" and "The selected star's panel".
 
-* The ambassador's words in View Incoming Messages, from the nine `Diplo*`
-  sheets (`moo3-data` `diplo_words.rs`, client `ambassador.rs`).
-* "You have pending Diplomacy messages." shows without its link's markup, for
-  a proposal read too, and a click on it opens the DIPLOMACY tab.
-* The in-box has nobody picked when the tab opens and after each turn, and
-  shows the player's own proposals that came back answered.
-* **A game rule changed:** a proposal read is a new message like any other. It
-  costs the reader's reactions, applies the kind's modifiers and starts the
-  reader's own wait again. An answer about trade no longer marks the reader.
-  Traced, and seen in the original's saves.
-* `Hud::foreign_office_open` was never true when the office was opened by its
-  tab (it compared the frame with the screen in it), so the emphasis list did
-  not close on a click elsewhere and the ambassador's theme did not play. It
-  is fixed; listen for the theme.
-* A text that is only a space (`SPACE`) keeps it when the strings are read.
-* Three faults of the original recorded, bugs 115 to 117.
+* SHIP TASK FORCE: every item of the plan. `Fleets::places` (the length of an
+  empire's list) is new state, in the state hash. No golden hash changed, and
+  neither did the save version (13) or the protocol (15).
+* The star panel shows what the original's does, for every star.
+* **The orders its planet lines gave moved** (settle, land troops, bombard,
+  migration, open a ground battle) to the planets of the star system screen: a
+  right click marks for migration or bombards, a second left click (not a
+  double click) settles or lands troops.
+* `--drag X,Y,X,Y` drags before a screenshot, and `--battle-time` also turns
+  the ship models.
 
-No code change was needed for the order of the in-box's boxes, the colour of
-war, or trade offers at war: the port already did as the original. Tests hold
-all three.
+## Checks
+
+fmt and clippy are clean. All tests pass with `MOO3_INSTALL_DIR` set but nine
+of `moo3-sim/tests/original.rs`, which fail the same way without this change.
+Row 9.55 says those tests read `MOO3_COMPARE_DIR`; they fail with it set to
+`MOO3_RE\longrun` too.
 
 ## Left
 
-* The words use the original's tables and dice, but not its rolls, so the two
-  games can word one message differently. Compare the sentences' build, not
-  the wording.
-* In the original only the word "Diplomacy" takes the SitRep's click; in the
-  port the whole report does, and the word is not marked. Links to planets and
-  other screens are not followed yet.
-* `tests/original.rs`: nine tests fail with the install as it is, on main too.
-  They expect the turn-1 game's autosaves, and `AutoSaveHistory` now holds a
-  KLACKON game at turns 196 to 200.
+* Ships of one speed: the original's order depends on every sort since it was
+  started, so it can only be matched for a known start (bug 119).
+* Checked in the program only, not on the original's screen: dragging, the
+  dropdowns' sounds, the list's thumb, the model's turning, the grey buttons'
+  rule, the order of empires on the panel.
+* Other full screens keep their plain backing where the original dims the
+  game.
 
 ## For the next QA
 
-On the original's turn-2 save, end the turn and open the foreign office: which
-empire's box holds a message can differ, since it depends on the random rolls.
-Look at the header (blank), the two buttons (greyed) and the words of each
-message.
+In the original on the turn-200 save: drag a ship between two rings (what is
+drawn meanwhile), and the panel at a star with four or more empires.
