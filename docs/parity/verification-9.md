@@ -1,0 +1,205 @@
+# Verification cut sheet, plan rows 9.2 on (discovery, Windows PC)
+
+Plan: [`../plans/9-discovery.md`](../plans/9-discovery.md). Status of each row
+lives in [`../project-plan.md`](../project-plan.md); this sheet holds the
+evidence. Compared with main at `d0218be`, 2026-12-23.
+
+Verdict key: **Covered** = port matches. **Gap** = differs. **N/A** = not a game
+rule. **BLOCKED** = cannot be tested until a stated feature exists.
+
+| Row | Area | Verdict | Result so far |
+|---|---|---|---|
+| new 9.60 | Loading an original save | Gap | Each empire forgets the stars it has explored |
+| new 9.61 | Computer fleets' routes | Gap | They travel off the lanes; the original's never do |
+| new 9.62 | Loading an original save | Gap | A breakaway empire is loaded as a person's |
+| 9.2 | Blockades | Gap | Traced in full; none in the port |
+| 9.3 | Planet governor, build choices | Gap | Several buildings are never queued; too few research areas; too many ships |
+| 9.4 | Settling, scouting, defence | Gap | 9.61 is the main cause; too many task forces, many idle |
+| 9.6 | Peoples and migration | Gap | Over one turn, 88% of regions hold the same people as the save |
+| 9.7 | Economy details | Partly checked | Only the building counts: 99.3% of planets the same after a turn |
+| 9.10 | Reports never posted | Partly covered | Most of the row was done by PR 487; what is left is listed below |
+| 9.11 | Spy risk | Gap | Every risk above 0 in the saves is 0 in the port (944 of 944) |
+| 9.35 | Power ranking | Gap | Place right 179 of 655 times after one turn |
+| 9.36 | Ships and task forces | Partly checked | Old designs pile up: 1.2 to 1.6 times the original's |
+| 9.38 | Unread spreadsheets | Partly checked | 10 of the 14 file names are not in `moo3.exe` |
+
+Not looked at yet: every other open row of section 9, and all of its Screen and
+Assets rows, which need both games on the desktop.
+
+## How it was measured
+
+The original's autosaves of turns 30 to 100 of one game (`MOO3_RE\longrun`) are
+loaded with `GameState::from_original`. Two measures:
+
+* **One turn**: load turn T, play one turn with no orders, compare with the
+  save of T+1. 70 pairs.
+* **Long run**: load turn T, play 10 or 30 turns, compare the eight computer
+  empires' totals with the save of that turn (30+10, 30+30, 60+30, 70+30).
+
+Limits: a long run rolls its own dice, so only differences well past chance
+count here. The person in the save gave orders that the port does not get.
+Exploration was put back by the probe before each run (see 9.60), or the
+comparison would not be fair. The probes are scratch code outside the
+repository: `MOO3_RE\disc9\probe`, results beside it.
+
+## 9.60 Loading an original save loses exploration
+
+The save's star field `+0x5c` holds, for each slot, 2 when the empire has
+explored the star. `moo3-data` reads it (`Star::field_5c`);
+`moo3_sim::original` does not use it. After loading, an empire knows only
+stars where it holds or has something:
+
+| Turn | Original, explored per computer empire | Port after loading |
+|---|---|---|
+| 30 | 9 to 17 | 2 to 5 |
+| 100 | 24 to 58 | 4 to 13 |
+
+Every comparison that plays on from an original save is affected, on both PCs.
+Whether the known lanes and planet scan levels are lost too was not checked.
+
+## 9.61 Computer fleets travel off the lanes
+
+Task force turns on a leg between stars, computer empires:
+
+| | On a lane | Off-road |
+|---|---|---|
+| Original, turns 30 to 100 | 3,344 | 0 |
+| Port, 30 turns from turn 40, colony task forces | 298 | 746 |
+| Port, the same, other task forces | 443 | 721 |
+| Port, own new game (2 Arm Large, 8 computers), to turn 60 | 215 | 988 |
+
+Cause, read in the exe: the route tree (`0x6d3c50`, `0x6d3520`) is called with
+flags `0x1b` or `0x19`. Its step `0x6d2e70` asks each link's slot 15 (1 for an
+off-road link) and skips the link when flag 8 is set; both values have it. The
+tree adds up travel cost, not links. The port's `settling::links` chains
+`galaxy.offroad` to the lanes and `settling::route` takes the fewest links.
+
+An off-road leg costs 20 times a lane's, so a colony ship takes 40 to 95 turns
+for one. From turn 40 to 70 the original sent 48 colony task forces and 39
+arrived or ended, in 5.8 turns on average; the port sent 97 and 22 ended.
+
+`links` has other readers (`ai.rs`, `military_ai.rs`, `local_defence.rs`,
+`travel::path`). A person's own route may go off-road in the original, so check
+each caller's flags before changing them all.
+
+## 9.62 A breakaway empire is loaded as a person's
+
+"Neea" breaks away on turn 67 in slot 11. `original.rs` takes every slot from 1
+to 15 for a person, so from turn 67 the loaded game has two people and nobody
+plays Neea. A breakaway takes the lowest free slot and its player type is set
+to a computer ([`breakaway.md`](../reverse-engineering/breakaway.md)). Whether
+the save keeps the player type was not checked.
+
+## 9.2 Blockades
+
+* **Set** by a space battle's results (`tCombatResultsForPlayer` slot 11,
+  `0x468970`, through system slot 112, `0x6db230`): the loser's system at the
+  star; with no winner and no ship lost, both sides' systems.
+* **Kept** by the system's turn (slot 44, `0x6da280`): cleared, then set again
+  while a hostile empire has a system ship there, or a task force that is not on an
+  expedition. No new battle is needed.
+* **Read** by five places, two more than the row said: sharing (`0x65cb60`),
+  spaceports (`0x66ee80`), the migration walk (`0x6b85b0`), the planet
+  governor's scrapping of farms and mines (`0x643e30`, which the port does not
+  have yet), the region reference (`0x6c1990`); and by the PLANETS screen's
+  "Blockaded" filter (`0x4ce2c0`).
+* **In the saves** (system `+0x8c`, read by `moo3-data`, not loaded by the
+  sim): from turn 38, 1 to 5 systems at a time. Of 99 blockaded system turns 93
+  have a hostile force or system ship there; the other 6 are not explained.
+* **In the port**: nothing. Battle records already hold the winner and losses.
+
+## 9.3 Planet governor and build choices
+
+Long runs, port against original, computer empires together:
+
+| Figure | 30+10 | 30+30 | 60+30 | 70+30 |
+|---|---|---|---|---|
+| Research areas | 28/46 | 28/96 | 93/162 | 108/208 |
+| `HydroFrm` built | 19/42 | 19/126 | 108/207 | 123/239 |
+| Ships queued | | 181/84 | 282/127 | 333/151 |
+| Ships | | 317/247 | 740/570 | 908/764 |
+
+* `HydroFrm` is known and has room, yet the port builds none in 30 turns (it
+  loses a few). `AdvRsrch` goes from 10 to 11 where the original goes to 128.
+  `MatConMd`, `AstroUni` and `MoblCent` reach 0.1 to 0.5 of the original's.
+* Research points are 0.82 to 0.95 of the original's; the treasury 0.66 to
+  0.85; after 30 turns maintenance is 1.6 to 1.8 times.
+* Recreation and military areas come out about double from turn 60.
+* Colonies, population and total areas are within about 13%.
+
+The likely cause is the goals the row lists as never scored (`ImpRes`,
+`ResDEA`), and the empty list that seeds the goals. That is a reading of the
+code, not a test.
+
+## 9.4 Settling, scouting and defence
+
+Colony task forces under way 61/12, 67/21 and 87/25 (30+30, 60+30, 70+30); all
+task forces 116/68, 206/81, 226/89; idle ones 70/18, 82/21, 104/25; on attack
+duty 11/3, 51/8, 54/17. Fix 9.61 first and measure again: ships that never
+arrive explain part of it, how much is not known.
+
+## 9.10 Reports
+
+The person's situation report, 70 single turns, port / original / same kind
+and count:
+
+* **Covered**: tech projects (available 54/54, visible 58/56, complete 38/36,
+  prototype 33/33, positive overrun 12/12), `SpecialDiscovered` 19/19,
+  `SpyBuilt` 14/14, `ConstructionComplete` 255/286 and
+  `MiltConstructionComplete` 99/133 (the person's own orders are missing).
+* **Gap, in the saves and not named in the port**: `CitizenFearT` 13 (a scandal;
+  [`spies.md`](../reverse-engineering/spies.md) says it posts nothing, the
+  saves show it does), `TaskForceDisband` 4, `EntourageLeader` 3,
+  `TechOverrunRaceUnknown` 3, `LeaderDied` 1.
+* **Not seen in these saves, and not named in the port**: `TaskForceFormed`,
+  `GroundForceFormed`, `GroundForceDisband`, `ColonyTFChristened`,
+  `OutpostTFChristened`, `ColonyTFDisbanded`.
+* `SpyInsertSuccess` (0/8) is a person's order, so this test cannot reach it.
+* `ExpEntireSystem` (29/14) and `FirstContact` (4/2) are not gaps on this
+  evidence: the probe did not put back the person's explored stars.
+
+## 9.11 Spy risk
+
+After one turn, of 5,571 pairs of empires the port's risk is right 4,627 times,
+always where it is 0. In the other 944 the original has 1 to 3 (920 are 3) and
+the port 0. The edge matches in all 5,571.
+
+`0x689810` read again: the missing ranking term is the difference of the two
+empires' power over 3, added when mine is the better or equal place and taken
+away when it is worse. Power is large, so in practice risk is 3 for a met
+empire ranked level or below, else 0. In 939 of the 944 my place was level or
+better. The risk sets a placed spy's upkeep and his chances. The term needs
+the right power, so 9.35 goes with it.
+
+## 9.35 Power ranking
+
+After one turn, 655 empires: place right 179 times, power within 10% 118 times.
+Most are low, 0.3 to 0.9 of the original's, and some more than double. The
+missing terms are in
+[`random-events.md`](../reverse-engineering/random-events.md) "Power". New: the
+field level kept beside it (`+0x128`) is 1 or 2 too low in 607 of 655, 44 are
+right.
+
+## 9.6 and 9.7 One turn, planet by planet
+
+Of 12,415 inhabited regions: the same people in 10,915; the port has people
+where the original has none in 888, and none where it has some in 585; another
+species in 27. Population is within 1% in 7,859 and more than 10% off in 2,072
+of the 11,701 that have people in the original. Which part is migration, landings or
+growth was not split. Buildings on the planet: the same count on 40,003 of
+40,296 planets.
+
+## 9.36 Designs
+
+Computer empires' designs: 802/494, 906/655, 1,073/789 (30+30, 60+30, 70+30).
+The original drops unused ones after a redesign.
+
+## 9.38 Spreadsheets no code reads
+
+Searched `moo3.exe` for each name. Found as file names: `IntelligenceSpending`,
+`LeaderBonus`, `Moo3Sounds`, `PlanetImages`. The port reads `Moo3Sounds` only.
+Not found as file names: `IntelligenceParameters`, `Disinformation`,
+`MoleNames`, `CollateralDamage`, `Roadblocks`, `Effects`, `PlanetLabels`,
+`shipVisualInfo`, `StmtInput`, `CheatCodes`. Those are probably unused by the
+original too, unless a name is put together while it runs. Still to do: what the
+exe does with `IntelligenceSpending`, `LeaderBonus` and `PlanetImages`.

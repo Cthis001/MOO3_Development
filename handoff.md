@@ -1,48 +1,39 @@
-# Handoff: SitRep messages as the original's (part of row 8.8), 2026-12-22
+# Handoff: section 9 discovery, first batch, 2026-12-23
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
-planet screen) is `git show 41bae9a:handoff.md`.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (SitRep
+messages) is `git show d0218be:handoff.md`.
 
 ## What this thread did
 
-Branch `claude/project-thread-7himhn`. Plan:
-[`docs/plans/8.8-sitrep-lines.md`](docs/plans/8.8-sitrep-lines.md). Findings:
-`docs/reverse-engineering/sitreps.md`.
+Branch `claude/project-thread-lky2vw`. Compared the original with the port from
+row 9.2 on, on the Windows PC. No game code changed.
 
-* A battle for a planet names the planet and says who attacked. The planet
-  comes from the turn report's schedule; `battle.rs` was not touched.
-* A bill about an empire uses its title string ("Diplomatic Isolation for
-  Trghugu"), in the SitRep and the senate panels.
-* New reports: projects in sight, available, complete and overrun; every step
-  of a spy's life; each finished queue item.
-* Spies have the original's names, in the SitRep and the spy list.
-* The string reader splits the four shipped lines that hold two strings.
-* `gam_dump --turn` prints the reports as the client words them.
+* Plan: [`docs/plans/9-discovery.md`](docs/plans/9-discovery.md).
+* Evidence: [`docs/parity/verification-9.md`](docs/parity/verification-9.md).
+* Rows 9.2, 9.3, 9.4, 9.6, 9.10, 9.11, 9.35, 9.36 and 9.38 updated.
+* New rows 9.60, 9.61 and 9.62.
 
-## What the comparison showed
+## What matters most
 
-* Honeycomb Warehousing available, Institutional Checks and Balances visible,
-  Economics & Business level 19 and the bill line match the original's turn 201.
-* The unrest line was the same event in another state, not a missing one.
-  `gam_dump` gives Tarsin III the state the original has.
-* Which spies, buildings and planets appear differs: each game rolls its own
-  dice. The original attacked Pinell V; the client, ceding control,
-  Pinell VI, and `gam_dump` (no person choosing) Pinell IV.
-* The casualties (100 percent against 91) come from the battle itself (one
-  ship survived), so they belong to row 8.1, which is on hold.
+1. **9.61**: computer fleets travel off the lanes and crawl. The original's
+   never do. It happens in new games too, and it likely distorts settling,
+   war and money, so fix it before tuning 9.3 or 9.4.
+2. **9.60 and 9.62**: a loaded original save forgets explored stars, and a
+   breakaway empire in it is taken for a person's. Fix both before trusting a
+   comparison that plays on from a loaded save.
+
+## How to measure again
+
+The probes are in `C:\Users\c_thi\MOO3_RE\disc9\probe` (outside the repo; their
+paths point at this thread's worktree, so change `Cargo.toml` if it is gone).
+`census START TURNS` compares totals after a long run, `offroad START TURNS`
+counts legs, `turn` and `sit` compare single turns. Once 9.60 is fixed, drop
+their own exploration patch.
 
 ## Not done
 
-* The rest of row 8.8: leaders, Antarans, message `0x2f`, `LeaderStats`.
-* A battle the missions called off tells nothing; the original was not checked.
-
-## Checked
-
-* fmt, clippy and the workspace tests pass without the install. With it, the
-  same six tests of `moo3-sim/tests/original.rs` fail as before (row 9.55).
-* 120 turns with the install's rules end in the same state hash as the build
-  before this branch; two copies and four machines agree.
-* The client's own SitRep was looked at after ceding turn 201's battles.
-* The original was not run here; its lines are the QA notes'.
+* The other open rows of section 9, and all its Screen and Assets rows, which
+  need both games on the desktop.
+* 9.12, 9.13 and 9.29 wait for cthis's battle play-through (8.1).
