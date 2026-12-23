@@ -1,46 +1,47 @@
-# Handoff: the SHIP TASK FORCE screen (row 8.7), 2026-12-23
+# Handoff
 
-This file holds only the last thread's notes for the next one. Each thread
+What the last thread did and what the next one needs. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
-Antaran portrait and name) is `git show 47c2699:handoff.md`: its "Left" still
-stands. So do "For the next QA" in `git show dcc64b0:handoff.md` (staged
-invasion), "What is next", "Leads" and "For the next QA" in
-`git show 7327b75:handoff.md` (section 9 discovery), and the "Not done" list
-in `git show 5a93319:handoff.md` (bombardment phase).
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (SHIP TASK
+FORCE) is `git show 17d3fdc:handoff.md`: its "Left" and "For the next QA"
+still stand, and so do the older ones it names.
 
 ## What this thread did
 
-Branch `claude/project-thread-0t6cmb`. Plan:
-[`docs/plans/8.7-task-force-assembly.md`](docs/plans/8.7-task-force-assembly.md);
-write-up: `docs/reverse-engineering/ui-layouts.md`, "SHIP TASK FORCE
-(ASSEMBLY)".
+Screen gaps found by QA round 15 (plan row 7.14), on branch
+`claude/project-thread-u603ia`. Plan:
+[`docs/plans/qa15-screens.md`](docs/plans/qa15-screens.md); write-ups:
+`docs/reverse-engineering/ui-layouts.md`, the sections marked "(QA round 15)".
 
-* `task_force_window.rs`: the original's ASSEMBLY screen, opened by DEPLOY
-  TASK FORCE, GO TO TASK FORCE CREATION and the Ground Forces screen's ACCEPT
-  for a transport.
-* `Command::FormChosenTaskForce`: one order with the size, mission, name,
-  ships ring by ring and the army, checked as a whole in the sim. Network
-  protocol 15, save version 13. No golden hash changed.
-* The five dropdowns of the Ground Forces screen open as lists
-  (`dropdown.rs`, shared with the planet screen).
-* Four faults of the original recorded, bugs 111 to 114.
-
-**Why DEPLOY did nothing for QA:** it queued an order at once and showed
-nothing until the turn ended; at a star without a Mobilization Center (or the
-capital) it gave no order at all. Both look the same on the screen.
+* **Empire > Policies:** the Oppressometer's and Labor's low and high lines,
+  and the government's own description.
+* **Personnel > Espionage:** only empires holding an agent are listed; the
+  first spy is picked, with its picture; the stray blue square (a scroll
+  thumb of no length) is gone from every screen.
+* **Planets > Information:** the original's own order, the people's species,
+  race and share, the money line, Shipyard Capacity.
+* **Shipyards > SHIP DESIGN:** SELECTED ITEM INFORMATION, and the free space
+  on the capacity bar.
+* **Shipyards > FLEETS:** short names, OBSOLETE read from an original save,
+  the picked line light blue, and the six ship buttons. They give the new
+  order `Command::ScrapShips`; the turn scraps marked ships and pays for them
+  as the original does. Network protocol 16, save version 14 (older saves
+  still load).
 
 ## Left
 
-* Dragging ships between the rings (the client has no dragging there).
-* Assumed, not traced: Ctrl and Shift in the ship list, and the number in the
-  suggested name (the count of active task forces; the original's list may
-  have empty places).
-* A transport formed here waits at its star. The old CREATE GROUND TRANSPORT
-  gave it a duty to defend the star; the original's order gives none.
+* The Planets screen's sorts other than its own order were not traced again.
+* With no spy, the original shows 0 for the figures and greys AGENT INSERTION
+  and the retire button; the port leaves them blank and lit.
+* SELECTED ITEM INFORMATION is blank while a list of parts to add is open.
+* Scrap marks in an original save made in mid-turn are not read.
+* The FLEETS lists show as many rows as fit and do not scroll.
 
 ## For the next QA
 
-On the turn-200 KLACKON save, at Voross: compare the ship list's order and
-the suggested number with the original's, and try Ctrl and Shift clicks in the
-original's list.
+On the turn-200 KLACKON save:
+
+* **Achird I's money** reads 18078 AU in the port; QA saw 10410 AU in the
+  original, three turns later. The words match; the amount was not checked.
+* **Scrap ships in both games:** mark a reserve ship and a system ship, end
+  the turn, and compare the money each pays.

@@ -826,8 +826,8 @@ Arguments are written `a0..a4` (64-bit each), `buf` for a data buffer and
 | 72 | planet | planet byte setting = a0 | SetPlanetSetting |
 | 73 | fleet group | mission kind a0 at a planet a2 (`0x49bf50`); kind 1 settles it (see ships-and-task-forces.md) | FleetTarget (Colonize) |
 | 74 | planet | per-index byte a2 = a0 | SetPlanetIndexed |
-| 75 | system | per-index byte a2 = a0 | SetSystemIndexed |
-| 76 | empire | per-index byte a2 = a0 | SetEmpireIndexed |
+| 75 | system | per-index byte a2 = a0: 1 scraps that ship of the system's own at the turn (`+0xa4`, `0x6da450`; the FLEETS tab, see ui-layouts.md) | ScrapShips |
+| 76 | empire | per-index byte a2 = a0: 1 scraps that ship in reserve at the turn (`+0x2ac`, `0x6777c0`; the FLEETS tab, see ui-layouts.md) | ScrapShips |
 | 77 | fleet group | `+0x0a` = a0: 1 scraps it at the sector's turn (`0x6c34a0`, `0x49a400`; the FLEETS tab's SCRAP TASK FORCE, see ui-layouts.md) | ScrapTaskForce |
 | 79 | fleet group | `+0x09` = a0: 1 disbands it at the sector's turn (`0x6c34a0`, `0x49c460`; see ai.md) | DisbandTaskForce |
 | 80 | empire | local player only: a game-wide option byte | SetLocalOption |
