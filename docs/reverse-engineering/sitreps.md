@@ -278,6 +278,24 @@ Four shipped lines hold a second `\*KEY` (`SPY66`, `SPY70`, `SCIBDRC2`,
 `Event069`). The original shows `SPY71`'s text alone, so the string reader
 splits them there.
 
+### Telling an alternate from a difference
+
+Two screenshots of the same event may show different texts and both be
+right: look the text's row up with `sitrep_ls INSTALL_DIR WORD` first. Only a
+text of another row, or of no row, is a difference. Rows the QA of 8.2 met,
+read from the install (texts in the order `TextTag`, `TextTag2`, `TextTag3`):
+
+| Report | When | String ids | Told apart by |
+|---|---|---|---|
+| `SBAttackLost` | our attack on a planet failed | `SBATTL07` to `09` | "front line reports a defeat", "still remains out of our control", "unable to smash the defenses" |
+| `SBDefendLost` | our own planet's defence failed | `SBATTL01` to `03` | "terrible defeat", "overwhelmed", "our forces have been destroyed" |
+| `SBSystemLost` | a battle over a system, no planet attacked | `SBATTL13` to `15` | "have reported defeat", "resulted in our defeat", "have lost the battle in" |
+| `SBDraw` | no winner, a ship lost | `SBATTL19` to `21` | "resulted in a draw", "still raging", "Neither side" |
+| `SpyBuilt` | a spy finished training | `NEWSPY01` to `03` | "available for insertion", "ready for work", "ready for an assignment" |
+
+`OurPlanetDefenseless` and `TheirPlanetDefenseless` name one string three
+times, so they always read the same.
+
 ## Still to report
 
 The senate's members, leaders, the delay box's disbands, and the rest of

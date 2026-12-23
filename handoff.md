@@ -2,8 +2,8 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (SitRep
-messages) is `git show d0218be:handoff.md`.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
+lost-assault and new-spy SitRep lines) is `git show d31be87:handoff.md`.
 
 ## What this thread did
 
@@ -50,8 +50,11 @@ Orions' punishments, `def FROM TO` lists them turn by turn beside the original's
   --seed 1` there are about 11,500 ships and 14 empires (7,000 and 9 before).
 * Three empire turns pay 1 or 2 credits too much or too little upkeep.
 
-## Not done
+## For the next QA
 
 * The other open rows of section 9, and all its Screen and Assets rows, which
   need both games on the desktop.
 * 9.12, 9.13 and 9.29 wait for cthis's battle play-through (8.1).
+* Before logging a SitRep wording gap, run `cargo run -p moo3-data --example
+  sitrep_ls -- INSTALL_DIR WORD` with a word of each line. Same row: no gap.
+* The original's pick cannot be matched, so one run never shows all three.
