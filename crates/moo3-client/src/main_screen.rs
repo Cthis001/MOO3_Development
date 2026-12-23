@@ -3550,6 +3550,8 @@ pub struct FleetPicks {
     /// The picked row of the ship list (`FleetList_ShipHL`), the first
     /// as a line is picked (`0x514770`).
     pub ship: usize,
+    /// The first row shown of the task force list and of the ship list.
+    pub first: [usize; 2],
 }
 
 impl Default for FleetPicks {
@@ -3562,6 +3564,7 @@ impl Default for FleetPicks {
             ship_sort: 0,
             menu: None,
             ship: 0,
+            first: [0, 0],
         }
     }
 }
@@ -3671,8 +3674,40 @@ pub fn with_line(
     if !picks.line.is_some_and(|l| lines.contains(&l)) {
         picks.line = lines.first().copied();
         picks.ship = 0;
+        picks.first = [0, 0];
+    }
+    // The lists may have grown shorter with the turn.
+    let ships = fleet_ship_rows(state, Some(me), picks, names, &[]).len();
+    picks.ship = picks.ship.min(ships.saturating_sub(1));
+    for (first, n, shown) in [
+        (0, lines.len(), FLEET_LIST_SHOWN),
+        (1, ships, SHIP_LIST_SHOWN),
+    ] {
+        picks.first[first] = picks.first[first].min(n.saturating_sub(shown));
     }
     picks
+}
+
+/// How many whole rows the task force list and the ship list show.
+pub const FLEET_LIST_SHOWN: usize = 11;
+pub const SHIP_LIST_SHOWN: usize = 13;
+/// Their scroll bars' thumbs.
+pub const FLEET_THUMBS: [&str; 2] = ["sdfFLDSH", "sdfSLHok"];
+/// Their scroll bars: how far right of and above each list's corner, and
+/// how tall.
+pub const FLEET_BARS: [[f32; 3]; 2] = [[432.0, 2.0, 384.0], [246.0, 1.0, 220.0]];
+/// Where the ship list's side of the tab starts.
+pub const FLEET_SHIPS_SIDE: f32 = 489.0;
+
+/// The row of a list at `y` from its top, with `first` its first row shown
+/// and `shown` the whole rows it has room for: none below those or past
+/// its `total`.
+pub fn list_row(y: f32, step: f32, first: usize, shown: usize, total: usize) -> Option<usize> {
+    let row = (y / step).floor();
+    if row < 0.0 || row as usize >= shown {
+        return None;
+    }
+    Some(first + row as usize).filter(|r| *r < total)
 }
 
 /// The entry `i` of one of the FLEETS tab's lists of short names (`list`),
@@ -8291,6 +8326,30 @@ mod tests {
             .iter()
             .all(|l| matches!(l, FleetLine::System(_))));
         assert!(only(0).is_empty());
+    }
+
+    /// Only a row that shows can be picked, and the picked row and the
+    /// scrolling stay inside lists that grew shorter.
+    #[test]
+    fn the_fleets_lists_scroll_and_pick_only_rows_that_show() {
+        assert_eq!(list_row(0.0, 16.0, 0, 13, 20), Some(0));
+        assert_eq!(list_row(207.0, 16.0, 7, 13, 20), Some(19));
+        // The strip under the last whole row holds no row.
+        assert_eq!(list_row(210.0, 16.0, 0, 13, 20), None);
+        assert_eq!(list_row(40.0, 16.0, 0, 13, 2), None);
+        assert_eq!(list_row(-1.0, 16.0, 0, 13, 20), None);
+        let Some(state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let names = Names::default();
+        let me = EmpireId(1);
+        let mut picks = with_line(&state, me, FleetPicks::default(), &names);
+        (picks.ship, picks.first) = (500, [500, 500]);
+        let picks = with_line(&state, me, picks, &names);
+        let rows = fleet_ship_rows(&state, Some(me), picks, &names, &[]);
+        assert_eq!(picks.ship, rows.len() - 1);
+        assert_eq!(picks.first[1], rows.len().saturating_sub(SHIP_LIST_SHOWN));
     }
 
     /// The six buttons change the picked row's marks as `0x5151d0` and the

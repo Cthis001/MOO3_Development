@@ -3773,10 +3773,15 @@ impl Hud {
         let Some((item_layout, item_node)) = root(main_screen::FLEET_ITEM) else {
             return out;
         };
-        let rows = (list.size[1] / main_screen::FLEET_ITEM_STEP).floor() as usize;
+        let rows = main_screen::FLEET_LIST_SHOWN;
         let picks = self.fleet_picks_now(state, player);
         let lines = main_screen::fleet_lines(state, me, picks, &self.names);
-        for (i, line) in lines.into_iter().take(rows).enumerate() {
+        for (i, line) in lines
+            .into_iter()
+            .skip(picks.first[0])
+            .take(rows)
+            .enumerate()
+        {
             let Some((item, var_name, var)) =
                 main_screen::fleet_item(state, me, line, &self.names, queued)
             else {
@@ -3839,6 +3844,40 @@ impl Hud {
         }
     }
 
+    /// How many rows each FLEETS list has and shows: the task forces', the
+    /// ships'.
+    fn fleet_list_sizes(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        picks: main_screen::FleetPicks,
+    ) -> [(usize, usize); 2] {
+        let lines = main_screen::shown_empire(state, player).map_or(0, |me| {
+            main_screen::fleet_lines(state, me, picks, &self.names).len()
+        });
+        let ships = main_screen::fleet_ship_rows(state, player, picks, &self.names, &[]).len();
+        [
+            (lines, main_screen::FLEET_LIST_SHOWN),
+            (ships, main_screen::SHIP_LIST_SHOWN),
+        ]
+    }
+
+    /// Scroll the FLEETS list under `q` by `by` rows.
+    fn fleets_wheel(
+        &mut self,
+        q: [f32; 2],
+        by: isize,
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) {
+        let list = usize::from(q[0] >= main_screen::FLEET_SHIPS_SIDE);
+        let mut picks = self.fleet_picks_now(state, player);
+        let (total, shown) = self.fleet_list_sizes(state, player, picks)[list];
+        let last = total.saturating_sub(shown);
+        picks.first[list] = picks.first[list].saturating_add_signed(by).min(last);
+        self.fleet_picks = picks;
+    }
+
     /// The ship list's rows, each from its template (`0x514310`), the
     /// picked one lit under its words (`FleetList_ShipHL`).
     fn fleet_ship_items(
@@ -3862,11 +3901,11 @@ impl Hud {
             return out;
         };
         let rows = main_screen::fleet_ship_rows(state, player, picks, &self.names, queued);
-        let fit = (area.size[1] / main_screen::SHIP_ITEM_STEP).floor() as usize;
-        for (i, row) in rows.iter().take(fit).enumerate() {
+        let fit = main_screen::SHIP_LIST_SHOWN;
+        for (i, row) in rows.iter().skip(picks.first[1]).take(fit).enumerate() {
             let y = area.at[1] + i as f32 * main_screen::SHIP_ITEM_STEP;
             let at = [area.at[0], y];
-            if i == picks.ship {
+            if i + picks.first[1] == picks.ship {
                 if let Some((l, r)) = template(main_screen::SHIP_ITEM_LIT) {
                     out.extend(moo3_client::screen::lay_out_node_at(
                         l,
@@ -4003,7 +4042,19 @@ impl Hud {
             .find(|a| a.name == main_screen::FLEETS_TAB_AT)?
             .at;
         let picks = self.fleet_picks_now(state, player);
-        let content = main_screen::fleets_content(state, player, picks, &self.names);
+        let mut content = main_screen::fleets_content(state, player, picks, &self.names);
+        // Each list's scroll bar: its thumb, or none when all of it shows.
+        let sizes = self.fleet_list_sizes(state, player, picks);
+        for (k, (total, shown)) in sizes.into_iter().enumerate() {
+            let thumb = main_screen::FLEET_THUMBS[k].to_owned();
+            if total <= shown {
+                content.view.still.push(thumb);
+            } else {
+                let n = total as f32;
+                let at = [picks.first[k] as f32 / n, shown as f32 / n];
+                content.view.thumbs.insert(thumb, at);
+            }
+        }
         let buttons = match picks.line {
             Some(main_screen::FleetLine::TaskForce(id)) => {
                 let panel = self
@@ -4135,15 +4186,41 @@ impl Hud {
         if parts.iter().any(|a| a.name == "_confirm" && a.contains(q)) {
             return Some((picks, None, true));
         }
+        // The lists' scroll bars.
+        let sizes = self.fleet_list_sizes(state, player, picks);
+        for (k, name) in [main_screen::FLEET_LIST, main_screen::FLEET_SHIPS]
+            .into_iter()
+            .enumerate()
+        {
+            let Some(area) = parts.iter().find(|a| a.name == name) else {
+                continue;
+            };
+            let [right, above, height] = main_screen::FLEET_BARS[k];
+            let (x, y) = (q[0] - area.at[0] - right, q[1] - area.at[1] + above);
+            if (0.0..15.0).contains(&x) && (0.0..height).contains(&y) {
+                let (total, shown) = sizes[k];
+                let by = moo3_client::screen::bar_step(y, height, picks.first[k], total, shown);
+                let last = total.saturating_sub(shown);
+                picks.first[k] = picks.first[k].saturating_add_signed(by).min(last);
+                return Some((picks, None, false));
+            }
+        }
         let list = parts.iter().find(|a| a.name == main_screen::FLEET_LIST);
         if let (Some(list), Some(me)) = (list, main_screen::shown_empire(state, player)) {
             if list.contains(q) {
                 let lines = main_screen::fleet_lines(state, me, picks, &self.names);
-                let row = ((q[1] - list.at[1]) / main_screen::FLEET_ITEM_STEP).floor();
-                if let Some(line) = (row >= 0.0).then(|| lines.get(row as usize)).flatten() {
+                let row = main_screen::list_row(
+                    q[1] - list.at[1],
+                    main_screen::FLEET_ITEM_STEP,
+                    picks.first[0],
+                    main_screen::FLEET_LIST_SHOWN,
+                    lines.len(),
+                );
+                if let Some(line) = row.and_then(|r| lines.get(r)) {
                     moo3_client::screen::set_pressed(moo3_client::screen::LIST_PICK);
                     if picks.line != Some(*line) {
                         picks.ship = 0;
+                        picks.first[1] = 0;
                     }
                     picks.line = Some(*line);
                 }
@@ -4153,8 +4230,14 @@ impl Hud {
         let ships = parts.iter().find(|a| a.name == main_screen::FLEET_SHIPS);
         if let Some(area) = ships.filter(|a| a.contains(q)) {
             let rows = main_screen::fleet_ship_rows(state, player, picks, &self.names, queued);
-            let row = ((q[1] - area.at[1]) / main_screen::SHIP_ITEM_STEP).floor() as usize;
-            if row < rows.len() {
+            let row = main_screen::list_row(
+                q[1] - area.at[1],
+                main_screen::SHIP_ITEM_STEP,
+                picks.first[1],
+                main_screen::SHIP_LIST_SHOWN,
+                rows.len(),
+            );
+            if let Some(row) = row {
                 moo3_client::screen::set_pressed(moo3_client::screen::LIST_PICK);
                 picks.ship = row;
             }
@@ -10739,12 +10822,16 @@ impl ApplicationHandler for App {
                     self.refresh();
                     return;
                 }
-                if self.hud.open.as_deref() == Some(main_screen::SHIPYARDS_FRAME)
-                    && !self.hud.ship_fleets
-                {
+                if self.hud.open.as_deref() == Some(main_screen::SHIPYARDS_FRAME) {
                     let by = (-steps).round() as isize;
                     let (state, player) = (&self.session.state, self.session.player);
-                    self.hud.item_info_step(state, player, by);
+                    if self.hud.ship_fleets {
+                        let (scale, at) = self.hud.fit;
+                        let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
+                        self.hud.fleets_wheel(q, by, state, player);
+                    } else {
+                        self.hud.item_info_step(state, player, by);
+                    }
                     self.refresh();
                     return;
                 }

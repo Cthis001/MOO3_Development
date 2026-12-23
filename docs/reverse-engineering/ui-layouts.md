@@ -2911,6 +2911,8 @@ port the panel is blank while a list of parts to add is open.
   `ScrapVal` of ships in reserve, cut to a whole number; a system's go in
   its own step (`0x6da450`, through `0x6db850`) at the `ScrapVal` of ships
   in service, before its planets spend. No mark outlives the turn.
+- **Scrolling.** The bars' thumbs are `sdfFLDSH` (task forces, 11 rows
+  shown) and `sdfSLHok` (ships, 13 rows).
 - **In the port** both orders are `Command::ScrapShips`, one for each press,
   and the marks are `GameState::scrap_marks`, empty between turns. Marks
   already set in an original save made in mid-turn are not read.

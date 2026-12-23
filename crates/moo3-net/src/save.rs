@@ -33,7 +33,10 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// and ground forces' names; an unnamed force's order is as it was.
 /// Version 13 added the order for a task force put together by hand
 /// (`Command::FormChosenTaskForce`). Version 14 added the order that
-/// scraps single ships (`Command::ScrapShips`).
+/// scraps single ships (`Command::ScrapShips`). That build also reads which
+/// designs an original save marks obsolete, so an older save of a game
+/// begun from an original one with such marks stops at its first turn as
+/// "another build or other rules".
 pub(crate) const VERSION: u16 = 14;
 
 /// A game as its start and its orders.

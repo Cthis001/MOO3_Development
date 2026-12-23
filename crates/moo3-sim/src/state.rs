@@ -19,6 +19,8 @@
 //   ground combat, ageing and the autosave. The port runs the same order in State::advance.
 // - 0x68fea0: Resolves a 32-bit object id and returns nothing if the object's id changed, so a stale
 //   order fails; the port's orders name their target and are rejected when it is gone.
+// - 0x676a60: Empire slot 239: order 76 with 1 on a reserve ship (Command::ScrapShips).
+// - 0x676b50: Empire slot 240: order 76 with 0 on a reserve ship (Command::ScrapShips).
 
 use moo3_core::{stable_hash, EmpireId, Fixed, GameRng, StableHash, StateHasher};
 

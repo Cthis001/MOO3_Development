@@ -6197,11 +6197,12 @@ fn marked_ships_are_scrapped_with_the_turn() {
     let money = |g: &GameState| g.empires[1].treasury;
     let price = designs[star as usize].cost.trunc();
     assert_eq!(money(&s) - money(&plain), price / 2 + 100);
-    // The marks went with the turn: the kept ship is still there after
-    // another.
+    // The marks went with the turn: the one still marked, which its task
+    // force kept, is not scrapped once it is in reserve.
     let mut next = s.clone();
+    next.fleets.ships[serving.0 as usize].task_force = None;
     next.advance(&[]);
-    assert!(!next.fleets.ships[kept.0 as usize].gone);
+    assert!(!next.fleets.ships[serving.0 as usize].gone);
 }
 
 /// Order 77 scraps a task force at the end of the turn (the FLEETS tab's

@@ -25,8 +25,10 @@ Screen gaps found by QA round 15 (plan row 7.14), on branch
 * **Shipyards > FLEETS:** short names, OBSOLETE read from an original save,
   the picked line light blue, and the six ship buttons. They give the new
   order `Command::ScrapShips`; the turn scraps marked ships and pays for them
-  as the original does. Network protocol 16, save version 14 (older saves
-  still load).
+  as the original does. Both lists scroll. Network protocol 16, save version
+  14. **An older port save of a game begun from an original `.gam` may not
+  load** ("another build or other rules"): the import now reads the obsolete
+  marks, and a save is replayed turn by turn. Load the `.gam` again instead.
 
 ## Left
 
@@ -35,7 +37,10 @@ Screen gaps found by QA round 15 (plan row 7.14), on branch
   and the retire button; the port leaves them blank and lit.
 * SELECTED ITEM INFORMATION is blank while a list of parts to add is open.
 * Scrap marks in an original save made in mid-turn are not read.
-* The FLEETS lists show as many rows as fit and do not scroll.
+* A marked ship that a later order puts in a task force still shows as
+  "SCRAP" until the turn, which leaves it alone.
+* `discovery::tests::a_probe_finds_the_host` and the FFmpeg movie test have
+  time limits and can fail on a busy PC.
 
 ## For the next QA
 

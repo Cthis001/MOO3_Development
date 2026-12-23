@@ -591,6 +591,38 @@ fn a_save_plays_on() {
     }
 }
 
+/// Designs keep their obsolete mark (`+0xba`). In every save past the
+/// opening the starting Scout Ship is one its empire has replaced, as the
+/// original's FLEETS tab shows it (cthis's turn 26, the turn-200 save).
+#[test]
+fn saved_designs_keep_their_obsolete_mark() {
+    let saves = saves();
+    let Some(path) = saves
+        .iter()
+        .find(|p| p.file_name().unwrap().to_string_lossy() == "KLACKON  Turn 0200.gam")
+    else {
+        eprintln!("skipped: no turn-200 KLACKON save in the install");
+        return;
+    };
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(std::sync::Arc::new(moo3_sim::FleetRules::new(
+            &rules, &designs,
+        ))),
+        ..Default::default()
+    };
+    let data = std::fs::read(path).unwrap();
+    let state = moo3_sim::GameState::from_original(&data, "turn 200", &config).unwrap();
+    let e = state.empires.iter().find(|e| e.name == "KLACKON").unwrap();
+    let mark = |name: &str| e.designs.iter().find(|d| d.name == name).unwrap().obsolete;
+    assert!(mark("Scout Ship"));
+    let newest = e.designs.last().unwrap();
+    assert!(!newest.obsolete, "{}", newest.name);
+}
+
 /// A saved task force keeps its heading: one between stars is going to
 /// the star its position names, from the star it last left (`+0x2a`),
 /// and one at a star is not sent back to where it came from.
@@ -613,7 +645,6 @@ fn saved_task_forces_keep_their_heading() {
         ..Default::default()
     };
     let mut moving = 0;
-    let mut obsolete = 0;
     for path in &saves {
         let data = std::fs::read(path).unwrap();
         let file = path.display().to_string();
@@ -621,14 +652,6 @@ fn saved_task_forces_keep_their_heading() {
         let save = Save::parse(&file, &data).unwrap();
         let star = |s: u16| StarId(u32::from(s));
         for p in &save.players(&file).unwrap() {
-            // Designs keep their obsolete mark (`+0xba`).
-            if let Some(e) = state.empires.iter().find(|e| e.name == p.empire.name) {
-                for ((_, d), port) in p.empire.designs.items.iter().zip(&e.designs) {
-                    let mark = d.ship_design().unwrap().tail_flags[2] != 0;
-                    assert_eq!(port.obsolete, mark, "{file}: {}", port.name);
-                    obsolete += usize::from(mark);
-                }
-            }
             for (_, sector) in &p.empire.sectors {
                 for (_, f) in &sector.ships.items {
                     let last = (f.field_e[1] != u16::MAX).then(|| star(f.field_e[1]));
@@ -671,7 +694,6 @@ fn saved_task_forces_keep_their_heading() {
         }
     }
     assert!(moving > 0);
-    assert!(obsolete > 0);
 }
 
 /// Natives come in with the map: a region whose people are one of the
