@@ -60,6 +60,6 @@ pub mod task_force_window;
 
 pub use assets::Assets;
 pub use camera::Camera;
-pub use image::{Image, Placed};
+pub use image::{Image, Placed, Spacing};
 pub use scene::{Scene, Shape};
 pub use session::Session;

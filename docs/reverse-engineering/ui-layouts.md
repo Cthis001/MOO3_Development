@@ -102,14 +102,29 @@ not, the offset is what places the text, as GAME OPTIONS' panel titles
 
 ### Text sizes
 
-Measured on the original's screens at 800 x 600: its OpenType fonts
-(`EurostileLTStd-*.otf`, fonts 0, 2, 3 and 4) come out at one pixel a
-point ("GAME OPTIONS", 20 point bold extended, is 270 wide; "Become the
-sole superpower", 12 point condensed, 131), and its one TrueType font
-(`EUBC____.ttf`, font 1, bold condensed) at 1.2 pixels a point ("Game
-Difficulty:" 84 wide, "REMIND EVERY:" 83, "CINEMATICS:" 69, all 14
-point). The client drew every font at 96 pixels an inch (4/3 a point),
-which made most text a third too big and the bold labels a tenth.
+A text's point size is its em in pixels (`0x75d470`: `FT_Set_Char_Size` with the size
+times 64 at 72 dots an inch), in every font. (The client drew every font at 96 pixels
+an inch at first, then at measured factors of 1 and 1.2 of the font's height, which
+come to the same: the bold condensed font is 1.19 ems high, the others 1.)
+
+**Letter spacing (9.59).** The spaces were too wide, not the letters: "Become the sole
+superpower" was 138 wide in the port and 131 in the original, while single words
+matched. Two things in the original make up the difference:
+
+* It draws every text at four times its size (`0x75d610`; every caller adds
+  `0x20000000` at `0x93f6dc`) and scales it down by four, and steps on by whole pixels
+  of the large text. The OpenType widths are cut to a quarter pixel of the shown text;
+  the TrueType font's fit when rounded.
+* Its FreeType gives an OpenType font's space the font's default width (condensed 204
+  units, bold extended 346, extended 272) and not its own (278, 494, 482). In these
+  fonts the space is a letter with nothing but a width and an end, and the old decoder
+  seems to pass over the width there. This is read from the screenshots, not from the
+  decoder's code.
+
+With both, 13 texts of the original's screenshots come out within 1.75 pixels (a test
+in `main.rs` holds them). Not carried over: letters past ASCII, drawn as `#`
+(`0x75d720`), and layout text with the `0x10` flag being measured at twice the size
+instead of four times (`0x72bd40`), which moves a centred line by up to a pixel.
 
 It lays lines out by the font's height at 96 pixels an inch, though: a
 line sits as low, and counts as tall, as it would at 4/3 a point, so the

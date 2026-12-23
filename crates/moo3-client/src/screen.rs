@@ -193,7 +193,7 @@ pub trait Painter {
     /// How much lower the original sets a line than its drawn size gives,
     /// in layout pixels, and how much taller it counts the line: it lays
     /// text out by the font's height at 96 pixels an inch but draws most
-    /// fonts smaller (see `pixels_a_point` in the client). GAME OPTIONS'
+    /// fonts smaller (see `spacing` in the client). GAME OPTIONS'
     /// value boxes put "Off" 3 pixels lower than the port did.
     fn sink(&mut self, _style: &TextStyle) -> (f32, f32) {
         (0.0, 0.0)
@@ -542,7 +542,7 @@ pub(crate) fn place_text(
     let mut lines = text_lines(size, words, style, paint);
     if style.wrap && !style.breaks {
         // Wrapped words that run past the rect's bottom are drawn smaller
-        // first (the port's fonts are wider than the original's), down to
+        // first, down to
         // two thirds of their size; what still does not fit is cut.
         let mut smaller = style.clone();
         let tall = |lines: &[Image]| lines.iter().map(|i| i.height as f32 / k).sum::<f32>();

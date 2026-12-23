@@ -57,7 +57,7 @@ use std::sync::Arc;
 
 use moo3_client::screen::{lay_out, transform, TextStyle, View};
 use moo3_client::{battle_panel, choose_race, main_screen, personnel};
-use moo3_client::{Assets, Camera, Image, Placed, Scene, Session};
+use moo3_client::{Assets, Camera, Image, Placed, Scene, Session, Spacing};
 use moo3_core::EmpireId;
 use moo3_data::rules::galaxy::GalaxyMenu;
 use moo3_sim::staging::Staging;
@@ -1222,17 +1222,22 @@ fn font_file(table: &moo3_data::assets::FontTable, number: u8) -> String {
         .unwrap_or_else(|| "EurostileLTStd-Cn.otf".to_owned())
 }
 
-/// Pixels a text's point size gives in `file`, measured against the
-/// original's screens: its OpenType fonts come out at a pixel a point
-/// ("GAME OPTIONS" is 270 wide, where 96 pixels an inch gave 365; "Become
-/// the sole superpower" 131, not 170), its one TrueType font
-/// (`EUBC____.ttf`, bold condensed) at 1.2 ("Game Difficulty:" 84 wide,
-/// "REMIND EVERY:" 83, "CINEMATICS:" 69; 4/3 gave 92, 92 and 77).
-fn pixels_a_point(file: &str) -> f32 {
-    if file.to_ascii_lowercase().ends_with(".ttf") {
-        1.2
-    } else {
-        1.0
+/// How the original draws a text of `size` in `file`: a pixel of the em a
+/// point (`0x75d470`), and an OpenType font's space at the font's default
+/// width instead of its own, as its FreeType passes over the width of a
+/// letter with nothing to draw (278 units in the condensed font, drawn as
+/// 204).
+fn spacing(file: &str, size: f32) -> Spacing {
+    let file = file.to_ascii_lowercase();
+    let space = [
+        ("eurostileltstd-cn.otf", 204.0),
+        ("eurostileltstd-boldex2.otf", 346.0),
+        ("eurostileltstd-ex2.otf", 272.0),
+    ];
+    Spacing {
+        em: size,
+        space: space.iter().find(|(f, _)| *f == file).map(|(_, w)| *w),
+        rounds: file.ends_with(".ttf"),
     }
 }
 
@@ -1305,20 +1310,29 @@ impl moo3_client::screen::Painter for InstallPainter<'_> {
 
     fn text(&mut self, line: &str, style: &TextStyle) -> Option<Image> {
         let file = font_file(&self.assets.font_table, style.font);
-        let px = style.size * pixels_a_point(&file) * self.scale;
+        let spacing = spacing(&file, style.size);
+        let scale = self.scale;
         let font = self.font(&file)?;
+        let px = spacing.height(font) * scale;
         let colour = style.colour.unwrap_or([235, 235, 220]);
-        Some(Image::from_text(font, px, line, colour))
+        Some(Image::from_spaced_text(
+            font,
+            px,
+            Some(&spacing),
+            line,
+            colour,
+        ))
     }
 
     fn sink(&mut self, style: &TextStyle) -> (f32, f32) {
         use ab_glyph::{Font, ScaleFont};
         let file = font_file(&self.assets.font_table, style.font);
-        let drawn = style.size * pixels_a_point(&file);
+        let spacing = spacing(&file, style.size);
         let laid = style.size * 4.0 / 3.0;
         let Some(font) = self.font(&file) else {
             return (0.0, 0.0);
         };
+        let drawn = spacing.height(font);
         let (a, b) = (font.as_scaled(laid), font.as_scaled(drawn));
         (
             a.ascent() - b.ascent(),
@@ -12635,6 +12649,49 @@ mod tests {
         assert_eq!(combat_minutes(600), Some(10));
         assert_eq!(combat_minutes(300), Some(5));
         assert_eq!(combat_minutes(-1), None);
+    }
+
+    /// Texts are as wide as in the original's 800 by 600 screenshots,
+    /// from the first dark column to the last.
+    #[test]
+    fn texts_are_as_wide_as_the_originals() {
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let mut assets = Assets::open(&install).unwrap();
+        let (cn, bold, wide) = (
+            "EurostileLTStd-Cn.otf",
+            "EUBC____.ttf",
+            "EurostileLTStd-BoldEx2.otf",
+        );
+        for (file, size, words, seen) in [
+            (wide, 24.0, "GAME OPTIONS", 271.0),
+            (wide, 14.0, "GENERAL OPTIONS:", 198.0),
+            (wide, 14.0, "SPACE COMBAT OPTIONS:", 267.0),
+            (cn, 12.0, "Don't remind", 57.0),
+            (cn, 12.0, "High Color", 47.0),
+            (cn, 12.0, "Thriving Ecosystem", 87.0),
+            (cn, 12.0, "Active Volcanoes", 76.0),
+            (cn, 14.0, "Hard Scrabble", 75.0),
+            (cn, 14.0, "Subsistence", 64.0),
+            (cn, 12.0, "Impose Sanctions: QX-214-ZEID", 147.0),
+            (cn, 12.0, "Become the sole superpower", 131.0),
+            (bold, 14.0, "GENERAL GAME GRAPHIC DETAIL:", 176.0),
+            (bold, 14.0, "SPACE COMBAT GRAPHIC DETAIL:", 175.0),
+        ] {
+            let font = assets.font(file).unwrap();
+            let spacing = spacing(file, size);
+            // Four times as large, to measure to a quarter pixel.
+            let px = spacing.height(&font) * 4.0;
+            let i = Image::from_spaced_text(&font, px, Some(&spacing), words, [255; 3]);
+            let inked =
+                |x: &u32| (0..i.height).any(|y| i.rgba[((y * i.width + x) * 4 + 3) as usize] > 127);
+            let first = (0..i.width).find(inked).unwrap();
+            let last = (0..i.width).rev().find(inked).unwrap();
+            let width = (last + 1 - first) as f32 / 4.0;
+            assert!((width - seen).abs() <= 1.75, "{words}: {width}, not {seen}");
+        }
     }
 
     /// One of the original's saves loads, plays a turn, saves and loads
