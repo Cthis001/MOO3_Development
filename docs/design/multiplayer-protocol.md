@@ -486,8 +486,9 @@ commit hashes and TCP connections:
 
 ## Later
 
-* ~~Internet relay and NAT traversal to replace GameSpy (4.9).~~ Built:
-  see "Internet play (4.9)" above. UDP hole punching, so players behind
+* ~~Internet relay and NAT traversal (4.9).~~ Built: see "Internet play
+  (4.9)" above. Room codes in the game, and invites through Discord or
+  Steam: [internet-play.md](internet-play.md). UDP hole punching, so players behind
   NAT can connect directly without the relay copying their bytes, is
   left for later.
 * Host-authoritative mode for anti-cheat (send each player only what they

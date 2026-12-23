@@ -1523,9 +1523,22 @@ pub fn hit_planet(
         let rooms = crate::migration::rooms(&races, planet, owner.as_ref().map(|(i, fx)| (i, *fx)));
         for (i, &max) in rooms.iter().enumerate() {
             // A bombardment aims at military targets (class 0).
-            crate::planet_buildings::collateral(&races.research, planet, i, 0, share, rng);
+            let fallen =
+                crate::planet_buildings::collateral(&races.research, planet, i, 0, share, rng);
+            let owner = planet.owner;
             let region = &mut planet.body.regions[i];
-            region.population = bombard_population(region.population, max, share);
+            let people = region.population;
+            region.population = bombard_population(people, max, share);
+            // A war loss for the region's empire (`0x6c0620` → `0x5becb0`):
+            // what fell and the dead.
+            if let Some(victim) = owner.or(region.holder) {
+                let dead = people - region.population;
+                state.diplomacy.record_loss(victim, by, |l| {
+                    let fallen = i32::try_from(fallen).unwrap_or(i32::MAX);
+                    l.hulls = l.hulls.saturating_add(fallen);
+                    l.population += dead;
+                });
+            }
         }
     }
     let mut forces: Vec<(Vec<Trooper>, Option<Gear>)> = planet
@@ -2088,6 +2101,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
     let weapons = std::mem::take(&mut state.ground.weapons);
     let mut kept = Vec::with_capacity(sieges.len());
     let mut lost_planets = Vec::new();
+    let mut lost_units = Vec::new();
     let mut capitals = Vec::new();
     let mut smackdowns = Vec::new();
     let gear = equipment(state);
@@ -2313,6 +2327,18 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
             value,
             rng: rng.clone(),
         });
+        // Units lost, militia too, are a war loss to the other side
+        // (`0x5952b0` → `0x5becb0`).
+        for (s, (victim, by)) in [(attacker, owner), (owner, attacker)]
+            .into_iter()
+            .enumerate()
+        {
+            let lost = forces[s]
+                .units
+                .len()
+                .saturating_sub(outcome.survivors[s].len());
+            lost_units.push((victim, by, i32::try_from(lost).unwrap_or(i32::MAX)));
+        }
         // The units' fate: survivors keep their wounds, the rest leave; a
         // side beaten outright loses all its forces here.
         let beaten = [outcome.result == REPULSED, outcome.result == CONQUERED];
@@ -2392,6 +2418,11 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
     }
     for t in smackdowns {
         state.mark_for_smackdown(t);
+    }
+    for (victim, by, lost) in lost_units {
+        state
+            .diplomacy
+            .record_loss(victim, by, |l| l.hulls = l.hulls.saturating_add(lost));
     }
     for (victim, by, value) in lost_planets {
         state.diplomacy.record_loss(victim, by, |l| {

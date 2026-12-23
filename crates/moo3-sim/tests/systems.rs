@@ -2451,6 +2451,25 @@ fn task_forces_bombard_planets() {
     };
     let before = people(&s);
     assert!(before > moo3_core::Fixed::ZERO);
+    // The two have met, so the losses count against the bomber.
+    let them = s.empires[2].id;
+    let party = |id| moo3_sim::diplomacy::Party {
+        id,
+        species: 0,
+        government: 0,
+        no_slaves: false,
+        mods: Default::default(),
+        gross_product: 0,
+        research: 0,
+        taxes: 0,
+        series: 0,
+        member: false,
+        stars: Default::default(),
+    };
+    if s.diplomacy.relation(me, them).is_none() {
+        let (rules, d) = (Default::default(), &mut s.diplomacy);
+        moo3_sim::diplomacy::establish(d, &rules, &party(me), &party(them), 1);
+    }
     let bombard = |star, orbit, level| Command::Bombard {
         task_force: tf,
         star,
@@ -2469,6 +2488,12 @@ fn task_forces_bombard_planets() {
     eprintln!("people {} -> {}", before.to_f64(), after.to_f64());
     assert!(after < before);
     assert!(s.ground.bombardments.is_empty());
+    let r = s.diplomacy.relation(me, them).unwrap();
+    assert!(r.side(them).unwrap().losses.population > moo3_core::Fixed::ZERO);
+    assert_eq!(
+        r.side(me).unwrap().losses.population,
+        moo3_core::Fixed::ZERO
+    );
     // Both empires hear of it, each with the other and the planet.
     let owner = s.galaxy.systems[target.0 as usize]
         .as_ref()
@@ -2529,6 +2554,28 @@ fn troops_land_on_a_colony() {
     assert_eq!(planet.owner, Some(them));
     assert!(planet.troops.iter().all(|f| f.empire != me));
     assert!(s.ground.sieges.is_empty());
+}
+
+/// With ground battles left out (a test's switch), landed troops wait on the
+/// planet and fight once the battles are back.
+#[test]
+fn landed_troops_wait_without_ground_battles() {
+    use moo3_sim::ground::Trooper;
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let (mut s, tf, _, target, orbit) = invasion_setup(vec![Trooper::default(); 3]);
+    let me = s.empires[1].id;
+    s.skip.ground_battles = true;
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+    b.push(Command::LandTroops {
+        task_force: tf,
+        star: target,
+        orbit,
+    });
+    let report = s.advance(&[b]);
+    assert!(report.rejected.is_empty() && report.ground.is_empty());
+    assert_eq!(s.ground.sieges.len(), 1);
+    s.skip = Default::default();
+    assert_eq!(s.advance_turn().ground.len(), 1);
 }
 
 /// Units in an empire's pool board a task force or garrison a colony as
@@ -4057,6 +4104,12 @@ fn ships_that_meet_fight() {
     // holds; at total war the stronger intercepts.
     total_war(&mut s);
     let before = s.fleets.ships.iter().filter(|x| !x.gone).count();
+    // Left out by a test's switch, no battle is fought and nothing is lost.
+    let mut quiet = s.clone();
+    quiet.skip.space_battles = true;
+    assert!(quiet.advance_turn().battles.is_empty());
+    let left = quiet.fleets.ships.iter().filter(|x| !x.gone).count();
+    assert_eq!(left, before);
     let report = s.advance_turn();
     // The report says what the battle came to.
     let b = &report.battles[..];
@@ -7686,6 +7739,8 @@ fn real_conquest_records_the_planets_value() {
         .losses;
     assert_eq!(losses.planets, 1);
     assert!(losses.planet_value > 0, "{losses:?}");
+    // So are the militia that fell.
+    assert!(losses.hulls > 0, "{losses:?}");
     // Its people are still the old owner's, unless both are one people.
     let races = s.races.clone().unwrap();
     let people = |i: usize| {

@@ -194,6 +194,16 @@ impl TurnReport {
     }
 }
 
+/// Parts of the turn a test may leave out, after the original's developer
+/// preferences `enableSpaceCombat` and `enableGroundCombat` (turn steps at
+/// `0x4d2020` and `0x4d2080`, which then do nothing). Enemies share a star in
+/// peace; landed troops wait.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Skip {
+    pub space_battles: bool,
+    pub ground_battles: bool,
+}
+
 /// The complete state of one game. Owning everything in one place, with
 /// cross-references done by id, keeps lifetimes simple and makes the whole
 /// game easy to save, load and replay.
@@ -213,6 +223,8 @@ pub struct GameState {
     pub fleets: crate::fleet::Fleets,
     /// Ship and travel rules (not hashed: they never change).
     pub fleet_rules: Option<Arc<crate::fleet::FleetRules>>,
+    /// Steps a test leaves out (not hashed or saved: set for a whole run).
+    pub skip: Skip,
     /// What each empire has explored.
     pub fog: crate::fog::Fog,
     /// Which empires have had each entourage leader.
@@ -408,6 +420,7 @@ impl GameState {
             races: Some(races.clone()),
             fleets,
             fleet_rules: config.fleet.clone(),
+            skip: Skip::default(),
             fog,
             hired,
             ground: Default::default(),
@@ -804,6 +817,7 @@ impl GameState {
             races: config.races.clone(),
             fleets,
             fleet_rules: config.fleet.clone(),
+            skip: Skip::default(),
             fog,
             hired: Default::default(),
             ground: Default::default(),
@@ -1015,6 +1029,7 @@ impl GameState {
                 Phase::ApplyOrders => self.apply_orders(orders, &mut report),
                 // Filled in as the systems are built (plan 3.4 onward).
                 Phase::AgeGalaxy => self.age_galaxy(),
+                Phase::FindBattles if self.skip.space_battles => {}
                 Phase::FindBattles => conflicts = crate::battle::find_battles(self),
                 Phase::SpaceCombat => {
                     let (battles, schedule) =
@@ -1031,7 +1046,9 @@ impl GameState {
                     self.smackdown_arrivals(&mut report);
                 }
                 Phase::GroundCombat => {
-                    report.ground = crate::ground::fight_ground_battles(self);
+                    if !self.skip.ground_battles {
+                        report.ground = crate::ground::fight_ground_battles(self);
+                    }
                     self.capture_technologies(&report.ground);
                     // The turn's last state step (slot 18): every empire's
                     // capital check.
@@ -1786,6 +1803,7 @@ impl GameState {
         // planet in revolt breaks away), then growth spills over on each
         // planet and task forces explore the systems they are in.
         crate::specials::end_of_turn(&mut self.galaxy.systems);
+        self.lose_labourers();
         let growth = self.grow_planets(&unowned);
         let unrest = crate::reports::unrest(&self.galaxy.systems);
         self.reports.extend(unrest);
@@ -1834,6 +1852,46 @@ impl GameState {
         // The statistics after the relations (`0x6b9750`).
         self.snapshot_power();
         self.record_power();
+    }
+
+    /// Labourers in the planets' areas may be lost in their region's turn
+    /// (region slot 78), before its people grow ([`crate::labour::expire`]).
+    fn lose_labourers(&mut self) {
+        let Some(rules) = self.races.clone() else {
+            return;
+        };
+        let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 8]);
+        // Each empire's race, effects and slave oppression.
+        let empires: Vec<(EmpireId, u8, Vec<crate::modifiers::Entry>, i64)> = self
+            .empires
+            .iter()
+            .map(|e| (e.id, e.race, e.effects(), e.slave_oppression))
+            .collect();
+        let find = |id: Option<EmpireId>| empires.iter().find(|e| Some(e.0) == id);
+        for planet in self
+            .galaxy
+            .systems
+            .iter_mut()
+            .flatten()
+            .flat_map(|s| &mut s.planets)
+        {
+            let any = |r: &crate::system::Region| r.labourers.iter().any(|l| !l.is_empty());
+            if !planet.body.regions.iter().any(any) {
+                continue;
+            }
+            let capacity = match find(planet.owner) {
+                Some((_, race, fx, _)) => {
+                    crate::homeworld::labour_capacity(&rules, *race, fx, planet)
+                }
+                None => Vec::new(),
+            };
+            let owner = planet.owner;
+            for (r, region) in planet.body.regions.iter_mut().enumerate() {
+                let holder = find(owner.or(region.holder)).map(|e| e.3);
+                let cap = capacity.get(r).copied().unwrap_or_default();
+                crate::labour::expire(&rules.labour, holder, region, cap, &mut rng);
+            }
+        }
     }
 
     /// Every planet's growth (planet slot 358, `0x699150`, from its

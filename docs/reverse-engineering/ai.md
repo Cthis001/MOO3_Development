@@ -379,7 +379,7 @@ grows from its first stars by the cheapest travel cost, each link at its slot
 | Colony ships `0x6274c0`, outposts `0x627e30`, scouts `0x65a0b0` | `0x1b`, `0x19` |
 | Build step `0x6297a0`, deployment `0x62d5d0`, attack `0x630560` | `0xb` |
 | Defence `0x62f990` | 3 |
-| New Orions' strike `0x638630` | 4 |
+| New Orions' strike `0x638630` (`0x6d3f40`, "mode 4", plan 9.45) | 4 |
 | A person's task force (`0x44d48f`, then `0x44d4d1`) | `0xa`, then 0 when there is no such way |
 
 **Stars it may pass (`0x6d33f0`, row 9.4).** A way goes on from a star

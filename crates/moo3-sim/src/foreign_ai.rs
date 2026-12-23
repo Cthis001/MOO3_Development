@@ -758,8 +758,13 @@ pub fn choose(view: &View, me: &Party, other: &Party, rng: &mut GameRng) -> Opti
     }
     let list = lists.iter().find(|l| !l.is_empty())?;
     let (kind, _, justified, against) = draw(list, rng)?;
-    // War on the New Orions needs empire slot 329, read here as never.
-    if kind == d::DECLARE_WAR && other.id == crate::empire::NEW_ORIONS {
+    // War on the New Orions waits for a field of research past level 24
+    // (empire slot 329, `0x67d480`).
+    let ready = |e: &crate::empire::Empire| e.tech.fields.iter().any(|f| f.level > 24);
+    if kind == d::DECLARE_WAR
+        && other.id == crate::empire::NEW_ORIONS
+        && !view.state.empire(me.id).is_some_and(ready)
+    {
         return None;
     }
     let items = match kind {

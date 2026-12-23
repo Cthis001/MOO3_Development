@@ -1,4 +1,4 @@
-//! Internet play through a relay (plan 4.9), replacing GameSpy.
+//! Internet play through a relay (plan 4.9).
 //!
 //! Home routers (NAT) stop strangers from connecting in, but let anyone
 //! connect out. So everyone connects out to a relay that anyone can run

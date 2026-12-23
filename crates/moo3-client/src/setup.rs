@@ -8,9 +8,9 @@ use crate::screen::View;
 
 /// The screen's layout.
 pub const LAYOUT: &str = "multiPlr";
-/// The panel at the top right, by what it is for: the master servers
-/// (`upperRT0`, GameSpy only), a picked game (`upperRT1`) and a new
-/// game's parameters (`upperRT2`).
+/// The panel at the top right, by what it is for: a picked game
+/// (`upperRT1`) and a new game's parameters (`upperRT2`). The original's
+/// `upperRT0`, for an internet service that has closed, is not used.
 pub const JOIN_PANEL: &str = "upperRT1";
 pub const CREATE_PANEL: &str = "upperRT2";
 /// Where the top-right panel goes, in the frame.
@@ -135,8 +135,8 @@ pub fn take_typed() -> bool {
     TYPED_NOW.with(|t| t.replace(false))
 }
 
-/// How to find the other machines (`CnTypesR`'s buttons; GameSpy's
-/// service is gone).
+/// How to find the other machines (`CnTypesR`'s first two buttons; the
+/// third, for an internet service that has closed, is hidden).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Connect {
     Lan,
@@ -440,10 +440,6 @@ impl Setup {
                 self.focus = Some(Field::Octet(0));
                 None
             }
-            (None, "RBtnR003") => {
-                self.say("GameSpy's service has closed: use LAN or an IP address.");
-                None
-            }
             (None, "0" | "1" | "2" | "3") => {
                 self.connect = Connect::Address;
                 self.panel = Some(Panel::Join);
@@ -561,8 +557,9 @@ impl Setup {
                 Connect::Address => 1,
             },
         );
-        // The master server panel and GameSpy's logo are for a service
-        // that has closed.
+        // The third way to connect and the logo are for an internet
+        // service that has closed.
+        view.hide.push("RBtnR003".into());
         view.hide.push("GSpyLgoR".into());
         // CONNECTION sits on a white bar.
         view.dark.push("Header".into());

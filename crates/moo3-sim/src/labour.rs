@@ -131,36 +131,26 @@ fn len(list: &[Labourer]) -> i64 {
     i64::try_from(list.len()).unwrap_or(i64::MAX)
 }
 
-/// The step's start: the empire's own labourers (`0x673550`), then each
-/// area's (area slot 1), each may be lost; an area then lets go of any
-/// above its room (area slot 17). Planets that lost their area let theirs
-/// go too.
-fn expire(
+/// A region's turn at the end of the turn, before its people grow (region
+/// slot 78, `0x6bcc40`, by way of slot 80, `0x6bd4c0`): each labourer in
+/// its areas may be lost, then an area lets go of any above its room (area
+/// slots 1 and 17). `slave_oppression` is the holder's; a region nobody
+/// holds, or one that lost the area, lets its labourers go. `capacity` is
+/// its two general areas', without the labourers' bonus.
+pub fn expire(
     rules: &LabourRules,
-    owner: &Owner,
-    pool: &mut Vec<Labourer>,
-    planets: &mut [(&mut Planet, Facts)],
+    slave_oppression: Option<i64>,
+    region: &mut crate::system::Region,
+    capacity: [Fixed; 2],
     rng: &mut GameRng,
 ) {
-    let o = owner.slave_oppression;
-    pool.retain(|_| survives(rules, o, rng));
-    for (planet, facts) in planets.iter_mut() {
-        for (r, region) in planet.body.regions.iter_mut().enumerate() {
-            for slot in 0..3 {
-                let list = &mut region.labourers[slot];
-                if list.is_empty() {
-                    continue;
-                }
-                let cap = match (slot, region.areas.0[slot]) {
-                    (0 | 1, Some(_)) => facts.capacity.get(r).map_or(Fixed::ZERO, |c| c[slot]),
-                    _ => {
-                        list.clear();
-                        continue;
-                    }
-                };
+    for (slot, list) in region.labourers.iter_mut().enumerate() {
+        match (slave_oppression, capacity.get(slot), region.areas.0[slot]) {
+            (Some(o), Some(&cap), Some(_)) => {
                 list.retain(|_| survives(rules, o, rng));
                 list.truncate(usize::try_from(room(cap)).unwrap_or(0));
             }
+            _ => list.clear(),
         }
     }
 }
@@ -409,7 +399,9 @@ pub fn empire_turn(
         }
         return;
     }
-    expire(rules, owner, pool, planets, rng);
+    // The empire's own labourers may be lost here (`0x673550`); an area's
+    // are at the end of the turn ([`expire`]).
+    pool.retain(|_| survives(rules, owner.slave_oppression, rng));
     let new = recruit(rules, owner, planets, rng);
     let mut want: Vec<[i64; KINDS]> = planets.iter().map(|(p, f)| wants(p, f)).collect();
     let mut lists: [Vec<(usize, i64)>; KINDS] = Default::default();
@@ -663,6 +655,9 @@ mod tests {
                 (&mut b, Facts::default()),
             ];
             empire_turn(&rules(), &owner, &mut pool, &mut list, &mut rng);
+            for (region, &c) in a.body.regions.iter_mut().zip(&cap) {
+                expire(&rules(), Some(0), region, c, &mut rng);
+            }
         }
         let r = &a.body.regions;
         assert!(r[0].labourers[0].len() <= 3);
@@ -677,6 +672,22 @@ mod tests {
         assert!(a.labourers.is_empty());
         assert!(pool.iter().all(|x| x.kind == ECONOMY));
         assert!(b.body.regions[0].labourers.iter().all(Vec::is_empty));
+
+        // An area whose room shrank, and a region nobody holds.
+        let mut region = a.body.regions[0].clone();
+        region.labourers[0] = vec![
+            Labourer {
+                kind: 1,
+                race: 1,
+                species: 2,
+            };
+            3
+        ];
+        expire(&rules(), Some(-4), &mut region, [f(2), f(0)], &mut rng);
+        assert_eq!(region.labourers[0].len(), 2);
+        assert!(region.labourers[1].is_empty());
+        expire(&rules(), None, &mut region, [f(2), f(2)], &mut rng);
+        assert!(region.labourers.iter().all(Vec::is_empty));
 
         // Emancipation clears everything.
         let mut list = vec![(&mut a, Facts::default())];

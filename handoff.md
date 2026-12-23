@@ -26,12 +26,19 @@ Branch `claude/project-thread-lky2vw`, PR 488.
 * 9.51, 9.52 and 9.65: a message's lists are rolled as it is made; garrison
   lists last from turn to turn; a planet is claimed only once a whole unit of
   people lives there.
+* 9.10: more turn reports. 9.45: the general search's six questions answered;
+  computers may declare war on the New Orions late in a game, labourers are lost
+  at the end of the turn, bombardment and ground battles count as war losses.
+* 9.46: GameSpy is gone from the port; internet play through Discord or Steam is
+  designed in [`docs/design/internet-play.md`](docs/design/internet-play.md) and
+  waits for cthis's choice.
+* 9.53: `moo3-headless --no-space-combat` and `--no-ground-combat`.
 
 ## What is next
 
 What is left of 9.4 (its plan row lists it), then the open Direct rows of
 section 9: discovery for 9.17, 9.33, 9.34,
-9.37, 9.43 and 9.45 to 9.56.
+9.37, 9.43, 9.48 to 9.50, 9.54, 9.56 and 9.66.
 
 ## How to measure again
 

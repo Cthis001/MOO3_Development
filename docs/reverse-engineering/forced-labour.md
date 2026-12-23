@@ -123,8 +123,13 @@ Organic survival (`0x682c10`): the labourer stays when `ExpireChance +
 OppressFactor × slave oppression` (empire slot `0x198`, `+0x204`) is
 below a roll in `[0, 100)`.
 
-The caller of area slot 1 was not found. The port runs it for the
-empire's areas at the start of the step, after the empire's own list.
+**When (plan 9.45).** Region slot 80 (`0x6bd4c0`) runs area slot 1 on the
+region's three areas (slot 10 first when nobody holds the region). Region
+slot 78 (`0x6bcc40`) calls it, in each star's turn at the end of the turn:
+after the specials' countdown, before the region's people grow. So a
+labourer works at least the turn it comes in. The port ran the check at the
+start of the next turn's step until then; now `GameState::lose_labourers`
+does it here. The empire's own list is still checked at the step's start.
 Kind 7 labourers on the planet's list are never checked.
 
 ## What they do

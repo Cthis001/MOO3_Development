@@ -481,8 +481,10 @@ The callers:
 |---|---|
 | Space combat results (`0x468970`) | For each empire that lost ships: the design hull points (`+0x80`) of the ships lost, summed, / 100, rounded, at least 1, into `+0x74`, against every empire on the other side. Planetary defense bases destroyed (`PlnShd01`, `MisBase1`, `BeamBase`, `SpaceBase`), counted, into `+0x78` |
 | A planet taken (`0x6a2c40`, when it changes hands by conquest) | The planet's value (`+0x168`) and one planet |
-| A planet's forces lost at its conquest (`0x6a27a0`) | Counts of the old owner's things there into `+0x78`, and its troops (`0x49f0f0` summed) into `+0x74` |
-| `0x5952b0` and two places in `0x6c0xxx` (not identified; one passes a population figure and a region's population) | Counts into `+0x78`, population into `+0x80` |
+| A planet's destruction (`0x6a27a0`) | Counts of the old owner's things there into `+0x78`, and its troops (`0x49f0f0` summed) into `+0x74` |
+| A side's forces brought up to date after a round of a ground battle (`0x5952b0`; plan 9.45) | Units lost, militia too, into `+0x78`, against the other side's empire |
+| A region's share of a bombardment (region slot 64, `0x6c0620`; plan 9.45) | Areas and buildings destroyed into `+0x78`, the people killed into `+0x80` |
+| A region emptied when a planet's people are destroyed (region slot 73, `0x6c1810`; plan 9.45) | Its buildings and areas into `+0x78`, all its people into `+0x80` |
 
 So the table's row names do not match what the game puts in each place:
 ship hull points go in the `Troops` row. The diplomacy step weighs them
@@ -505,8 +507,8 @@ a planet records one planet and its value to the old owner (pass 108,
 `planet_value::planet_value` worked out before the battle, as the
 original reads the figure from its last economy turn). The side turn
 weighs them as above, with `0x5bdd60` read as the empires at war with
-the victim. Not ported: the bases, the forces lost at a conquest and the
-unidentified callers (population).
+the victim. Bases lost in space combat, a planet destroyed (`0x6a27a0`),
+bombardment and units lost in ground battles count too (plan 9.45).
 Last turn's score is kept (`Side::last_war_score`, plan 9.9); nothing
 found reads it.
 
@@ -1249,7 +1251,8 @@ gift instead (pass 182). Then the first list that is not empty is
 drawn from (`0x620ff0`: a plain weighted list, mode 0, no thresholds).
 A `Threat` with an item to back it becomes that item's message
 (`0x5c7e10`). A declaration of war on the New Orions is dropped unless
-empire slot 329 allows it, and so is a message of the kind sent last
+empire slot 329 (`0x67d480`) allows it: one of the empire's own research
+fields must be past level 24 (plan 9.45). So is a message of the kind sent last
 (`+0x64`). Otherwise the emphasis is `rng(0, 4) + rng(0, 4)` and order
 90 sends it.
 
@@ -1261,7 +1264,7 @@ play, sends lists 1 to 4 with `SendMessage` and gifts and list 5 with
 Left out: the `FailMods` of a failed war check (applying them would change the relation from inside
 the orders). The number of wars is slot 309's counter
 (`Diplomacy::wars`, plan 9.9), place as the last power snapshot's, and
-slot 329 as never allowing war on the New Orions. Each side keeps the
+slot 329 as the original's (plan 9.45; before, never). Each side keeps the
 four counters and the last kind (`Side::proposal_turns`,
 `Side::last_sent`).
 

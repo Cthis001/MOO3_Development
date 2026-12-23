@@ -159,9 +159,11 @@ pub struct Losses {
     /// `Troops` (`+0x74`): space combat puts each battle's lost hull
     /// points / 100 here (`0x468970`).
     pub troops: i32,
-    /// `Hull Size` (`+0x78`).
+    /// `Hull Size` (`+0x78`): planetary bases, buildings, areas and ground
+    /// units lost.
     pub hulls: i32,
-    /// `Population` (`+0x80`).
+    /// `Population` (`+0x80`): people killed by bombardment or with their
+    /// planet.
     pub population: Fixed,
     /// `Univalue` (`+0x88`): the value of planets lost.
     pub planet_value: i32,

@@ -1032,7 +1032,9 @@ A building is a technology placed on a planet, in a region or in one
 economy area. `tBuildingBase` (constructor `0x6641d0`, vtable `0x92504c`,
 0x28 bytes) keeps the technology's id at `+0x08`/`+0x0c`, a copy of the
 technology's `Tag_Values` at `+0x14`/`+0x18`, flags at `+0x1c` (destroyed),
-`+0x1d` (working, 1 when made) and `+0x1e`, and a value at `+0x20` (2 when
+`+0x1d` (working, 1 when made; only slot 6, `0x6645d0`, which destroys the
+building, ever clears it, and slot 8 sets it: every byte write in the program
+was checked, plan 9.45) and `+0x1e`, and a value at `+0x20` (2 when
 made; slot 12 sets it, slot 13 reads it). Slot 1 adds the values of one
 tag to a list, slot 2 adds all of them, slot 3 returns the id, slot 4 the
 seat kind (`SystSeat` 1, `ImpeSeat` 2).
