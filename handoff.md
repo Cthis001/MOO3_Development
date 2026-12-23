@@ -1,34 +1,30 @@
-# Handoff: the lost-assault and new-spy SitRep lines (row 8.2, G3), 2026-12-23
+# Handoff: a staged invasion that is always won (row 8.2, G1), 2026-12-23
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
-bombardment phase) is `git show 5a93319:handoff.md`; its "Not done" list
-still stands, as rows 9.16, 9.59, 9.60 and 9.61 and the MILITARY INFO overlap.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (SitRep
+alternates) is `git show d31be87:handoff.md`; the bombardment phase's is
+`git show 5a93319:handoff.md`, whose "Not done" list still stands.
 
 ## What this thread did
 
-Branch `claude/project-thread-x1gdv0`. Plan:
-[`docs/plans/8.2-lost-assault-and-spy-lines.md`](docs/plans/8.2-lost-assault-and-spy-lines.md).
+Branch `claude/project-thread-vcegnu`. Plan:
+[`docs/plans/8.2-undefended-invasion.md`](docs/plans/8.2-undefended-invasion.md).
 
-* No code changed: the port was right. Each report has three texts and the
-  original picks one with `rand()`. The rows were read from the install:
-  * lost assault: the port's line is `SBATTL07` and the original's "unable to
-    smash the defenses" is `SBATTL09`, both texts of `SBAttackLost`;
-  * "overwhelmed and have lost the battle" is `SBATTL02` of `SBDefendLost`,
-    told when our own planet's defence fails, not our attack;
-  * new spy: the port's line is `NEWSPY03` and the original's `NEWSPY01`,
-    both texts of `SpyBuilt`.
-* `sitreps.md`, "Telling an alternate from a difference", lists these rows
-  for QA.
+* `moo3-client --battle undefended`: an invasion with the defender's ships
+  (everywhere), other empires' ships at or bound for the star, the ships
+  being built there and the planets' shield, missile, beam and space bases
+  taken away. People, other buildings and garrison stay. The escort is ten
+  ships, so one bombardment leaves something for the next.
+* `stage_battle` takes a `Staging` (`Space`, `Invade`, `Undefended`).
+  `--battle space` and `invade` do what they did. No game rule changed; a
+  staged game still cannot be saved or networked.
 
 ## For the next QA
 
-* Before logging a SitRep wording gap, run `cargo run -p moo3-data --example
-  sitrep_ls -- INSTALL_DIR WORD` with a word of each line. Same row: no gap.
-* The original's pick cannot be matched, so one run never shows all three.
+    moo3-client --load KLACKON_Turn_0200.gam --battle undefended --turns 1
 
-## Checked
-
-* The rows were printed by `sitrep_ls` at 5a93319 with the original install.
-* Documents only, so no tests were run here and neither game was played.
+In the scheduler pick Assault Planet for the staged star (the program prints
+its name), then CEDE CONTROL AND COMMIT ALL. The BOMBARDMENT PHASE follows:
+AI Control, or Control Combat for ORBITAL ATTACK. Only an assault opens it:
+a blockade won does not, as in the original.
