@@ -1076,13 +1076,10 @@ wired.
 ## System panel buttons
 
 Below the system panel's list (`SInfoRct`) are CREATE GROUND TRANSPORT
-(`DspGFBtn`) and DEPLOY TASK FORCE (`DspTFBtn`). The
-original's DEPLOY TASK FORCE dialog is not traced. In the port, DEPLOY TASK FORCE forms a colony
-task force from a free colony ship, or else a task force of the first
-mission the free ships can make at the smallest size. CREATE GROUND
-TRANSPORT opens the ground force screen (below). Its force goes aboard a
-transport (mission 5) formed from the free ships, with a duty to defend
-the star. The panel
+(`DspGFBtn`) and DEPLOY TASK FORCE (`DspTFBtn`). DEPLOY TASK FORCE opens
+the SHIP TASK FORCE screen and CREATE GROUND TRANSPORT the ground force
+screen, whose ACCEPT opens the SHIP TASK FORCE screen for that army (both
+below). The panel
 lists the free ships as "Free ships".
 
 A click on a planet of an empire the player is at war with attacks it
@@ -1144,7 +1141,7 @@ military panel, so that button stands beside the planet's build list.
 
 | Rect | What it shows | In the port |
 | --- | --- | --- |
-| `dsnOrds` | the force's type (infantry to battleoids), size and quality, and AUTO-BUILD (`0x592840`) | yes; a click steps a menu on and a right click back |
+| `dsnOrds` | the force's type (infantry to battleoids), size and quality, and AUTO-BUILD (`0x592840`) | yes; the menus open as lists |
 | `dsnRules` | the rules (`0x5911b0`), red while broken, or that the force cannot be built | yes |
 | `tskFName` | the force's name (`0x590ef0`) | yes; click it to type |
 | `FormsBkg` | the force's units | yes |
@@ -1158,9 +1155,8 @@ be. With `n` the size from `GCArmySize` for the quality and size:
   name the type, but any type counts (original bug 69);
 * at most `n` combat units, and at most a third of `n` of other types;
 * at most 1, 4 or 9 support units for a division, corps or army;
-* for a transport, ACCEPT also needs free ships that can carry the force.
-  The original asks that on the task force screen that follows, so no rule
-  here says so.
+* whether ships can carry the force is asked on the SHIP TASK FORCE screen
+  that follows, not here.
 
 A force that cannot be built has one line, red: "Rule 1: this formation
 cannot be built from current reserves" (`TFRULEFM`, `ARMCANNT`), and ACCEPT
@@ -1188,8 +1184,83 @@ INFO; forces the computer forms have none there.
 A menu only changes what is asked for; AUTO-BUILD fills the force again. A
 click picks a unit, and a double click (in the port a right click too) moves
 one at once. ACCEPT (`0x4b2df0`, `0x591970`) works once
-every rule is kept: it gives order `GarrisonTroops` for a planet or
-`FormTransport` for a transport. CANCEL or Escape closes the screen.
+every rule is kept: it gives order `GarrisonTroops` for a planet, or opens
+the SHIP TASK FORCE screen for a transport. CANCEL or Escape closes the
+screen.
+
+## SHIP TASK FORCE (ASSEMBLY)
+
+`taskBase` (`TaskForceScreen.dat`, 796x529) is where a player forms a ship
+task force (plan `plans/8.7-task-force-assembly.md`, 2026-12-23,
+`task_force_window.rs`). The screen's code is `0x4dd6f0` to `0x4e02a0`, and
+it works on a task force builder (`0x5a10d0` to `0x5a4270`).
+
+`0x44d9b0` opens it from DEPLOY TASK FORCE, from GO TO TASK FORCE CREATION
+(`GoTFCreR` on the system screen), and after the ground force screen for an
+army that goes aboard ships. It asks for Master's note 30 ("Creating a Task
+Force"). It opens on the size and mission last picked in this run of the
+game (`0x958c80`, `0x958c84`, both 0 at first: Detachment, Long Range
+Attack) with empty rings. For an army the mission is Transport, the rings
+are filled at once (`0x5a3190`, which also picks the size), and what is
+picked is not remembered.
+
+**The rules (`0x5a2d70`)**, in this order, red while broken. The words are in
+the program, in English only:
+
+* with an army, "transport capacity needed: N";
+* "minimum ships: N, maximum ships N", from the size;
+* "minimum mission ships: N";
+* "minimum ships in escort ring: N", if the size asks for any and the mission
+  has escort rules;
+* "minimum ships in picket ring: N", if the size asks for any.
+
+An army larger than all the ready ships of the reserve can carry leaves one
+rule, "insufficient transports available", and empties the rings. ACCEPT works
+once every rule is kept. The sim has the same rules (`fleet::ring_rules`).
+
+**The name (`0x5a37b0`):** a number, `*` for a stealth task force, a space,
+and the short words of the mission and size (`TSKNLONG`, `TSKNADET`):
+"15  Long Det". A new size or mission writes it afresh; AUTO-BUILD does not.
+The number is the length of the empire's list of task forces.
+
+**The list (`0x4ddbc0`, `0x5a3a90`, `0x5a3c40`)** has the empire's star ships
+in no task force, wherever they were built, the fastest between stars first
+and then the fastest in a system. They stand under their hull (`availEnt`,
+49 high), the largest hull first, at most 99 a hull, a line a ship
+(`textShip`, 14 high). A ship still waiting shows only in the Delay Box, with
+its turns; a ship with colony pods adds its race. The Stealth box keeps
+designs whose `DefTgtRg` total is above 1.
+
+**The rings.** Twelve slots each, a design to a slot, the number of ships on
+the picture. ADD (`0x4dd900`) takes up to ten lit ships, each to the first of
+core, escort and picket its mission may be in (`0x5a19e0`, `0x5a1a90`); one it
+cannot take says why in a box with an OK button (`0x7294d0`). A double click
+on a line or a ring picture presses ADD or REMOVE, a right click on a ring
+picture removes. A removed ship goes to the end of its list.
+
+**AUTO-BUILD (`0x5a2170`)** empties the rings and fills them from the whole
+ready reserve (the rules in
+[`ships-and-task-forces.md`](ships-and-task-forces.md)).
+
+**The figures:** the design's name, its hull, "(speed between stars) speed in
+a system", its ship mission, and its model. The preview is `pic_` + species
+group + `Circle` for the first four missions and `Delta` for the rest.
+
+**ACCEPT (`0x4dd6f0`, `0x5a27d0`)** forms the task force and closes. With
+Shift held it starts another, after an army with the ground force screen
+again. At a star that does not gather the empire's fleets it closes and forms
+nothing. The original sends order 46 and then an order 55 a ship; the port
+sends one, `FormChosenTaskForce`, which the sim checks as a whole.
+
+What goes stale on the screen, and other faults kept, are original bugs 111
+to 113.
+
+Not in the port: dragging a ship between the rings or out to the list (use
+the buttons; its two faults are original bug 114), and the dropdowns' own
+sounds. Taken for granted rather than traced: that Ctrl and Shift light more
+lines (ADD takes ten, but the list's flag for it was not found), and that the
+name's number is the empire's active task forces, which differs where the
+original's list has empty places.
 
 ## Bombardment phase and ORBITAL ATTACK
 

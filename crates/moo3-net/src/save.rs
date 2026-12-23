@@ -31,7 +31,9 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// that names a planet (`Command::SetPlanetName`).
 /// Version 12 added the bombardment phase's order (`Command::OrbitalAttack`)
 /// and ground forces' names; an unnamed force's order is as it was.
-pub(crate) const VERSION: u16 = 12;
+/// Version 13 added the order for a task force put together by hand
+/// (`Command::FormChosenTaskForce`).
+pub(crate) const VERSION: u16 = 13;
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]

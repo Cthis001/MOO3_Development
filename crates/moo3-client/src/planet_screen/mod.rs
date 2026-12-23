@@ -19,6 +19,7 @@ use moo3_data::rules::PlanetPictures;
 use moo3_sim::system::Planet;
 use moo3_sim::{Command, GameState};
 
+use crate::dropdown::{Dropdown, Item};
 use crate::image::{clipped, Image, Placed};
 use crate::main_screen::{self as ms, Names};
 use crate::screen::{self, Align, Area, Painter, TextStyle, View};
@@ -32,8 +33,8 @@ mod structures;
 mod tests;
 
 pub use info::{row_spots, RowSpot};
-pub(crate) use military::unit_icon;
 pub use military::ForcePick;
+pub(crate) use military::{family_of, ship_picture, unit_icon, FAMILIES};
 
 /// Layouts by lowercase name.
 pub type Layouts = HashMap<String, Layout>;
@@ -616,19 +617,14 @@ impl PlanetScreen {
                 draw(p, paint, &mut out);
             }
         }
-        if let Some((at, size, items, picked)) = self.menu_box(g, &layers) {
-            draw_menu(at, size, &items, picked, paint, &mut out);
+        if let Some(menu) = self.menu_box(g, &layers) {
+            out.extend(menu.pictures(paint));
         }
         out
     }
 
     /// The open drop-down: its box, its items and the one it shows.
-    #[allow(clippy::type_complexity)]
-    fn menu_box(
-        &self,
-        g: &Game,
-        layers: &[Layer],
-    ) -> Option<([f32; 2], [f32; 2], Vec<String>, usize)> {
+    fn menu_box(&self, g: &Game, layers: &[Layer]) -> Option<Dropdown> {
         let menu = self.menu?;
         let (name, items, picked) = match menu {
             Menu::Species => (info::SPECIES_BOX, self.species_names(g), self.species(g)),
@@ -649,15 +645,8 @@ impl PlanetScreen {
         let a = areas
             .into_iter()
             .find(|a| a.name == name && a.size[1] < 20.0 && a.size[0] > 100.0)?;
-        // A long list opens upward when it would run off the foot.
-        let tall = a.size[1] * items.len() as f32;
-        let below = a.at[1] + a.size[1];
-        let y = if below + tall <= ms::HEIGHT {
-            below
-        } else {
-            (a.at[1] - tall).max(0.0)
-        };
-        Some(([a.at[0], y], a.size, items, picked))
+        let items = items.into_iter().map(Item::from).collect();
+        Some(Dropdown::open(a.at, a.size, items, picked))
     }
 
     /// A click at `q`. `None` when it is on nothing of the screen's.
@@ -667,10 +656,7 @@ impl PlanetScreen {
             // Any click closes an open list; one on an item takes it.
             let shown = self.menu_box(g, &layers);
             let menu = self.menu.take()?;
-            let picked = shown.and_then(|(at, size, items, _)| {
-                let all = [size[0], size[1] * items.len() as f32];
-                inside(q, at, all).then(|| ((q[1] - at[1]) / size[1]) as usize)
-            });
+            let picked = shown.and_then(|menu| menu.line_at(q));
             return Some(picked.map_or(Done::Stay, |i| self.choose(g, menu, i)));
         }
         // A panel is several layers; what none of them takes stays with it
@@ -932,32 +918,4 @@ fn arrow(down: bool, at: [f32; 2]) -> Placed {
         }
     }
     Placed::at(image, at)
-}
-
-/// An open drop-down's items on a dark ground, the one shown lit.
-fn draw_menu(
-    at: [f32; 2],
-    size: [f32; 2],
-    items: &[String],
-    picked: usize,
-    paint: &mut dyn Painter,
-    out: &mut Vec<Placed>,
-) {
-    let tall = size[1] * items.len() as f32;
-    let edge = [at[0] - 1.0, at[1] - 1.0];
-    out.push(fill(
-        [150, 160, 190, 255],
-        edge,
-        [size[0] + 2.0, tall + 2.0],
-    ));
-    out.push(fill([8, 12, 28, 255], at, [size[0], tall]));
-    for (i, words) in items.iter().enumerate() {
-        let at = [at[0], at[1] + size[1] * i as f32];
-        if i == picked {
-            out.push(fill([60, 80, 130, 255], at, size));
-        }
-        let room = [size[0] - 6.0, size[1]];
-        let style = style(11.0, Align::Left);
-        screen::place_text([at[0] + 4.0, at[1]], room, words, &style, paint, out);
-    }
 }
