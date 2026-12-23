@@ -438,7 +438,8 @@ turn until the ruin runs out. That is the one way `AddReseE` counts.
   The port has no empire 32: `guardian::GUARDIAN` (`EmpireId(32)`)
   owns the planets and ships, `GameState::design` gives its one design
   to battles, and with no diplomatic record it is hostile to everyone.
-  The ownership check skips its planets. `GameState::free_guardians`
+  An original save's Guardian planets and ships come in under the same id
+  (`original::guardian`). The ownership check skips its planets. `GameState::free_guardians`
   (`guardian::freed`, `guardian::present`) runs whenever finds are
   paid, which follows both of the original's calls, and hands the
   artifact over as `Found::Artifact`. A Guardian planet is never

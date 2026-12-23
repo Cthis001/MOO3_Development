@@ -693,33 +693,44 @@ pub const DEPLOY: &str = "DspTFBtn";
 /// The panel's CREATE GROUND TRANSPORT button.
 pub const GROUND_TRANSPORT: &str = "DspGFBtn";
 
-/// The viewer's free star ships at `star` (in no task force), less those
-/// a queued order already takes.
+/// Whether the viewer can form task forces at `star`: it gathers its fleets
+/// there (its capital's system, or one with a Mobilization Center).
+fn gathers(state: &GameState, star: usize, viewer: EmpireId) -> bool {
+    moo3_sim::military_ai::gathering_systems(state, viewer).contains(&star)
+}
+
+/// The fleets once the viewer's queued orders have formed their task
+/// forces.
+fn fleets_after(
+    state: &GameState,
+    viewer: EmpireId,
+    queued: &[Command],
+) -> Option<moo3_sim::fleet::Fleets> {
+    let e = state.empire(viewer)?;
+    let rules = state.fleet_rules.as_ref()?;
+    Some(moo3_sim::military_ai::fleets_after(
+        state, viewer, rules, &e.designs, queued,
+    ))
+}
+
+/// The viewer's free star ships that may deploy at `star`, less those a
+/// queued order already takes. The reserve is the whole empire's, open at
+/// every system it gathers its fleets at and at no other.
 fn free_ships(
     state: &GameState,
     star: usize,
     viewer: EmpireId,
     queued: &[Command],
 ) -> Vec<moo3_core::ShipId> {
-    let Some(e) = state.empire(viewer) else {
+    let Some(e) = state
+        .empire(viewer)
+        .filter(|_| gathers(state, star, viewer))
+    else {
         return Vec::new();
     };
-    let star_id = moo3_core::StarId(star as u32);
-    let formed = queued.iter().any(|c| {
-        matches!(c, Command::FormTaskForce { star: s, .. }
-            | Command::FormTransport { star: s, .. } if *s == star_id)
-    });
-    if formed {
-        return Vec::new();
-    }
-    moo3_sim::fleet::free_ships(&state.fleets, viewer, &e.designs, star_id)
-        .into_iter()
-        .filter(|id| {
-            !queued
-                .iter()
-                .any(|c| matches!(c, Command::FormColonyTaskForce { ship } if ship == id))
-        })
-        .collect()
+    fleets_after(state, viewer, queued)
+        .map(|f| moo3_sim::fleet::free_ships(&f, viewer, &e.designs))
+        .unwrap_or_default()
 }
 
 /// The ground units in the player's pool that queued orders already take.
@@ -755,13 +766,8 @@ pub fn transport_order(
     }
     let rules = &state.fleet_rules.as_ref()?.task_forces;
     let star = moo3_core::StarId(star as u32);
-    // Ships a queued colony order takes are not free for the transport.
-    let mut fleets = state.fleets.clone();
-    for ship in fleets.ships.iter_mut() {
-        if ship.owner == viewer && !free.contains(&ship.id) && ship.task_force.is_none() {
-            ship.task_force = Some(moo3_core::TaskForceId(u32::MAX));
-        }
-    }
+    // Ships a queued order takes are not free for the transport.
+    let mut fleets = fleets_after(state, viewer, queued)?;
     let carried = units.len() as i64;
     moo3_sim::fleet::form_transport(rules, &mut fleets, viewer, &e.designs, star, carried)?;
     Some(Command::FormTransport {
@@ -776,8 +782,8 @@ pub fn transport_order(
     })
 }
 
-/// The order DEPLOY TASK FORCE gives for the viewer's free ships at
-/// `star`: a free colony ship becomes a colony task force on its own (as
+/// The order DEPLOY TASK FORCE gives at `star` for the viewer's free
+/// ships: a free colony ship becomes a colony task force on its own (as
 /// the computer's colony step does, `0x6274c0`); otherwise the ships form
 /// a task force of the first mission they can make, at the smallest size
 /// (order 55). The original asks for the mission and size in a dialog,
@@ -799,18 +805,24 @@ pub fn deploy_order(
             .is_some_and(|d| d.colony_pods > 0)
     });
     if let Some(&ship) = colony {
-        return Some(Command::FormColonyTaskForce { ship });
+        return Some(Command::FormColonyTaskForce {
+            ship,
+            star: Some(moo3_core::StarId(star as u32)),
+            target: None,
+            route: Vec::new(),
+        });
     }
     if free.is_empty() {
         return None;
     }
     let rules = &state.fleet_rules.as_ref()?.task_forces;
     let star_id = moo3_core::StarId(star as u32);
+    let after = fleets_after(state, viewer, queued)?;
     (0..rules.missions.len())
         .filter_map(|m| u8::try_from(m).ok())
         .filter(|&m| m != moo3_sim::fleet::COLONY_TASK_FORCE)
         .find(|&m| {
-            let mut fleets = state.fleets.clone();
+            let mut fleets = after.clone();
             moo3_sim::fleet::form_task_force(
                 rules,
                 &mut fleets,
@@ -7487,7 +7499,7 @@ mod tests {
             &["Free ships".to_owned(), free.to_string()]
         );
         // The colony ship goes first, on its own; then the rest form a
-        // task force; then nothing is left to deploy.
+        // task forces, until nothing is left to deploy.
         let first = deploy_order(&state, home, me, &[]).unwrap();
         assert!(
             matches!(first, Command::FormColonyTaskForce { .. }),
@@ -7497,7 +7509,7 @@ mod tests {
         let second = deploy_order(&state, home, me, &queued);
         assert!(second.is_some(), "the scouts form nothing");
         let mut orders = vec![first];
-        if let Some(o) = second.clone() {
+        while let Some(o) = deploy_order(&state, home, me, &orders) {
             assert!(matches!(o, Command::FormTaskForce { size: 0, .. }), "{o:?}");
             orders.push(o);
         }

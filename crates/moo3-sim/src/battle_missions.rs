@@ -310,6 +310,7 @@ pub fn strength(state: &GameState, star: StarId, side: &Side, all: bool) -> Fixe
         .ships
         .iter()
         .filter(|s| !s.gone && s.star == star && s.task_force.is_none())
+        .filter(|s| !crate::battle::in_reserve(state, s))
         .filter(|s| side.empires.contains(&s.owner))
         .filter_map(|s| state.design(s.owner, s.design))
         .filter(|d| all || d.mission < crate::military_ai::WARSHIP_MISSIONS)

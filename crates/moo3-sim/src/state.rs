@@ -333,8 +333,9 @@ impl GameState {
                 x.auto_colonize = true;
             }
         }
-        let mut fleets =
+        let (mut fleets, expeditions) =
             crate::original::fleets(&players, &g, &mut e, &rules.weapons).map_err(err)?;
+        crate::original::guardian(&players, &g, &mut galaxy, &mut fleets);
         fleets.combat_timer = config.combat_timer;
         for (empire, &slot) in e.empires.iter_mut().zip(&e.slots) {
             empire.tech = crate::original::research(&tech, slot, &races.research);
@@ -429,7 +430,7 @@ impl GameState {
                     .unwrap_or(config.event_frequency),
                 ..Default::default()
             },
-            antarans: Default::default(),
+            antarans: crate::original::antarans(&small.antarans, expeditions, &|s| e.of_slot(s)),
             victory: crate::victory::Victory {
                 enabled: config.victories,
                 ..Default::default()
@@ -746,7 +747,7 @@ impl GameState {
                 let race = info.map(|i| i.race.race);
                 crate::fleet::give_starting_ships(rules, &mut fleets, e, species, race);
             }
-            for e in &empires {
+            for e in empires.iter().filter(|e| e.controller != Controller::Ai) {
                 crate::fleet::form_starting_task_forces(rules, &mut fleets, e);
             }
         }
@@ -1682,8 +1683,15 @@ impl GameState {
                     system.planets[i].standing.set(classes);
                 }
             }
-            // Finished ship queue items become ships at their star.
+            // Finished ship queue items become ships at their star, or in
+            // the reserve.
             for (owner, star, item) in built {
+                let kind = self.design(owner, item.design).map(|d| d.kind);
+                let home = self.empire(owner).and_then(|e| e.home);
+                let star = match home {
+                    Some(home) if kind == Some(crate::fleet::HullKind::Star) => home,
+                    _ => star,
+                };
                 crate::fleet::launch(&mut self.fleets, owner, star, &item);
             }
             // A repeating queue orders what it finished again, as its
@@ -2394,23 +2402,26 @@ impl GameState {
         }
     }
 
+    /// Whether `id` may form task forces at `star`: one of its planets
+    /// there gathers its fleets (`0x5a27d0` asks the system's slot 27).
+    fn gathers(&self, id: EmpireId, star: moo3_core::StarId) -> Result<(), Rejection> {
+        if crate::military_ai::gathering_systems(self, id).contains(&(star.0 as usize)) {
+            return Ok(());
+        }
+        Err(Rejection::Invalid(format!(
+            "no planet at star {} gathers the fleets",
+            star.0
+        )))
+    }
+
     /// What [`crate::fleet::regroup_turns`] reads for each empire.
     fn regroup_table(&self) -> RegroupTable {
-        let mut systems = vec![0i64; self.empires.len().max(1)];
-        let mut by_id = std::collections::BTreeMap::new();
-        for (i, e) in self.empires.iter().enumerate() {
-            by_id.insert(e.id, i);
-        }
-        for s in self.galaxy.systems.iter().flatten() {
-            let mut owners: Vec<EmpireId> = s.planets.iter().filter_map(|p| p.owner).collect();
-            owners.sort();
-            owners.dedup();
-            for o in owners {
-                if let Some(&i) = by_id.get(&o) {
-                    systems[i] += 1;
-                }
-            }
-        }
+        // How many systems it gathers its fleets at (slots 206 and 205).
+        let systems = self
+            .empires
+            .iter()
+            .map(|e| crate::military_ai::gathering_systems(self, e.id).len() as i64)
+            .collect::<Vec<_>>();
         RegroupTable {
             homes: self
                 .empires
@@ -4075,6 +4086,7 @@ impl GameState {
                     route,
                 },
             ) => {
+                self.gathers(id, *star)?;
                 let stars = self.galaxy.stars.len();
                 if let Some(s) = std::iter::once(target)
                     .chain(route.iter())
@@ -4127,6 +4139,7 @@ impl GameState {
                     name,
                 },
             ) => {
+                self.gathers(id, *star)?;
                 let stars = self.galaxy.stars.len();
                 if let Some(s) = std::iter::once(target)
                     .chain(route.iter())
@@ -5394,6 +5407,7 @@ impl GameState {
                     size,
                 },
             ) => {
+                self.gathers(id, *star)?;
                 let rules = self
                     .fleet_rules
                     .clone()
@@ -5624,24 +5638,59 @@ impl GameState {
                     });
                 Ok(())
             }
-            (Issuer::Empire(id), Command::FormColonyTaskForce { ship }) => {
+            (
+                Issuer::Empire(id),
+                Command::FormColonyTaskForce {
+                    ship,
+                    star,
+                    target,
+                    route,
+                },
+            ) => {
+                if let Some(star) = star {
+                    self.gathers(id, *star)?;
+                }
+                let stars = self.galaxy.stars.len();
+                if let Some(s) = target
+                    .iter()
+                    .map(|t| &t.0)
+                    .chain(route.iter())
+                    .find(|s| s.0 as usize >= stars)
+                {
+                    return Err(Rejection::Invalid(format!("no star {}", s.0)));
+                }
+                if let Some((star, orbit)) = target {
+                    if !crate::colonize::planet_exists(&self.galaxy.systems, *star, *orbit) {
+                        return Err(Rejection::Invalid(format!(
+                            "no planet at orbit {orbit} of star {}",
+                            star.0
+                        )));
+                    }
+                }
                 let rules = self
                     .fleet_rules
                     .clone()
                     .ok_or_else(|| Rejection::Invalid("no fleet rules loaded".into()))?;
                 let empire = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
                 let designs = empire.designs.clone();
-                crate::fleet::form_colony_task_force(
+                let star = star
+                    .or(empire.home)
+                    .ok_or_else(|| Rejection::Invalid("nowhere to form it".into()))?;
+                let new = crate::fleet::form_colony_task_force(
                     &rules.task_forces,
                     &mut self.fleets,
                     id,
                     &designs,
                     *ship,
+                    star,
                 )
-                .map(|_| ())
                 .ok_or_else(|| {
                     Rejection::Invalid(format!("ship {} cannot form a colony task force", ship.0))
-                })
+                })?;
+                let tf = &mut self.fleets.task_forces[new.0 as usize];
+                tf.colonize = *target;
+                tf.route = route.clone();
+                Ok(())
             }
             (Issuer::Empire(id), Command::SettleInSystem { ship, orbit }) => {
                 let designs = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;

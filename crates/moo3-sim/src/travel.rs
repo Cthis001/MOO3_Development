@@ -257,6 +257,7 @@ pub fn path(
         systems: &state.galaxy.systems,
         links: &links,
         fog: &state.fog,
+        diplomacy: &state.diplomacy,
         home: state.empire(empire).and_then(|e| e.home),
     };
     let (a, b) = (from.0 as usize, to.0 as usize);

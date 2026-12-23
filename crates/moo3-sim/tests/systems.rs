@@ -762,6 +762,33 @@ fn research_orders_move_sliders_and_funding() {
     assert_eq!(e.tech.fields[f].slider, 100);
 }
 
+/// A detachment of `owner`'s free starships at `star`, for tests that need
+/// a computer empire's: only persons start with task forces.
+#[allow(clippy::expect_used)]
+fn give_task_force(
+    s: &mut moo3_sim::GameState,
+    owner: moo3_core::EmpireId,
+    star: moo3_core::StarId,
+) -> moo3_core::TaskForceId {
+    let rules = s.fleet_rules.clone().unwrap();
+    let designs = s.empire(owner).unwrap().designs.clone();
+    (0..7)
+        .find_map(|mission| {
+            moo3_sim::fleet::form_task_force(
+                &rules.task_forces,
+                &mut s.fleets,
+                owner,
+                &designs,
+                star,
+                mission,
+                0,
+                0,
+                None,
+            )
+        })
+        .expect("free starships")
+}
+
 /// A galaxy config with the fixture's starting ships, every design at
 /// warp speed 40.
 fn fleet_config() -> moo3_sim::GalaxyConfig {
@@ -839,7 +866,11 @@ fn starting_ships_and_task_forces() {
     let setups: Vec<_> = (0..2)
         .map(|i| EmpireSetup {
             name: format!("E{i}"),
-            controller: Controller::Ai,
+            controller: if i == 1 {
+                Controller::Human
+            } else {
+                Controller::Ai
+            },
             start: Default::default(),
             race: 0,
             banner: Default::default(),
@@ -871,6 +902,11 @@ fn starting_ships_and_task_forces() {
         (forces[1].rings.core.len(), forces[1].rings.pickets.len()),
         (1, 1)
     );
+    // A computer empire keeps its ships in the reserve (`0x6383b0` runs for
+    // persons only).
+    let computer = s.empires[1].id;
+    assert!(s.fleets.ships.iter().any(|x| x.owner == computer));
+    assert!(s.fleets.task_forces.iter().all(|t| t.owner != computer));
     let in_forces = ships.iter().filter(|x| x.task_force.is_some()).count();
     assert_eq!(in_forces, 3, "the guards stay in the system");
 }
@@ -913,7 +949,13 @@ fn forming_a_task_force_needs_free_starships() {
 #[test]
 fn computer_empires_send_colony_ships() {
     use moo3_sim::{Controller, EmpireSetup, GameState};
-    let config = fleet_config();
+    let mut config = fleet_config();
+    // The fixture's missions stop at 2; a colony task force is mission 6.
+    let missions = &mut std::sync::Arc::make_mut(config.fleet.as_mut().unwrap())
+        .task_forces
+        .missions;
+    let settle = missions[2].clone();
+    missions.resize(7, settle);
     let setups = [EmpireSetup {
         name: "AI".into(),
         controller: Controller::Ai,
@@ -967,7 +1009,7 @@ fn computer_empires_send_colony_ships() {
         .fleets
         .task_forces
         .iter()
-        .find(|t| t.owner == me && t.name == "Fix Settlers")
+        .find(|t| t.owner == me && t.mission == 6)
         .unwrap();
     let target = settlers.colonize.or_else(|| {
         // It may have landed already, at home.
@@ -1697,13 +1739,8 @@ fn waypoint_orders_move_a_task_force() {
         .find(|t| t.owner == s.empires[1].id)
         .unwrap()
         .id;
-    let theirs = s
-        .fleets
-        .task_forces
-        .iter()
-        .find(|t| t.owner != s.empires[1].id)
-        .unwrap()
-        .id;
+    let (other, there) = (s.empires[2].id, s.empires[2].home.unwrap());
+    let theirs = give_task_force(&mut s, other, there);
     let next = s
         .galaxy
         .lanes
@@ -9234,15 +9271,8 @@ fn real_systems_count_their_own_defences() {
         .position(|d| !d.deleted && d.kind == moo3_sim::fleet::HullKind::Star && d.mission < 2)
         .expect("a starship warship design") as u16;
     for state in [&mut before, &mut s] {
-        for tf in state
-            .fleets
-            .task_forces
-            .iter_mut()
-            .filter(|t| t.owner == them)
-        {
-            tf.star = home;
-            tf.travel = None;
-            tf.route.clear();
+        for _ in 0..3 {
+            give_task_force(state, them, home);
         }
         for _ in 0..6 {
             let id = moo3_core::ShipId(state.fleets.ships.len() as u32);
@@ -9273,6 +9303,20 @@ fn real_systems_count_their_own_defences() {
     assert!(!deploy(&s, me, &[], &mut moo3_core::GameRng::new(3))
         .iter()
         .any(defends));
+    // Nor does the unarmed one form more with an armada already bound there,
+    // though the gather, which takes new task forces only, leaves it out.
+    let armada = give_task_force(&mut before, me, home);
+    let tf = &mut before.fleets.task_forces[armada.0 as usize];
+    tf.size = 5;
+    tf.fresh = false;
+    tf.duty = Some(moo3_sim::fleet::Duty {
+        kind: 3,
+        target: home,
+        against: None,
+    });
+    assert!(!deploy(&before, me, &[], &mut moo3_core::GameRng::new(3))
+        .iter()
+        .any(|c| matches!(c, Command::FormTaskForceFor { kind: 3, .. })));
 }
 
 /// The gathering systems and a system's guard, without an install: the
@@ -10296,14 +10340,7 @@ fn migrants_reach_explored_stars_along_known_lanes() {
     // Another empire's task force there closes the way.
     let mut blocked = s.clone();
     let other = blocked.empires[0].id;
-    let tf = blocked
-        .fleets
-        .task_forces
-        .iter_mut()
-        .find(|t| t.owner == other)
-        .unwrap();
-    tf.star = next;
-    tf.travel = None;
+    give_task_force(&mut blocked, other, next);
     assert_eq!(reach(&blocked, home, me)[next.0 as usize], None);
     // The empire in slot 0 reaches only the star it starts from.
     assert_eq!(other.0, 0);

@@ -657,6 +657,7 @@ pub fn forces(
             .ships
             .iter()
             .filter(|s| !s.gone && s.star == at && s.task_force.is_none() && whose(s.owner))
+            .filter(|s| !moo3_sim::battle::in_reserve(state, s))
             .map(|s| Force::Ship(s.id)),
     );
     out

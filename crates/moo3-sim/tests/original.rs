@@ -215,7 +215,7 @@ fn the_map_comes_from_the_save() {
         }
         assert!(colonies > 0, "{file}");
         // Designs, ships and task forces.
-        let fleets = moo3_sim::original::fleets(&players, &g, &mut e, &weapons).unwrap();
+        let (fleets, _) = moo3_sim::original::fleets(&players, &g, &mut e, &weapons).unwrap();
         let slots: usize = players
             .iter()
             .filter(|p| e.of_slot(p.slot).is_some())
@@ -1523,4 +1523,42 @@ fn explored_stars_and_breakaways_come_in() {
             );
         }
     }
+}
+
+/// The Antaran artifacts and the expeditions under way come in with a save.
+#[test]
+fn artifacts_and_expeditions_are_read() {
+    use moo3_core::EmpireId;
+    use moo3_data::gam::small::{Antarans, Artifact};
+    use moo3_sim::antarans::Expedition;
+    let artifact = |taken, holders: &[u8]| Artifact {
+        taken,
+        technology: 0,
+        holders: holders.to_vec(),
+    };
+    let saved = Antarans {
+        artifacts: vec![
+            artifact(0, &[255]),
+            artifact(1, &[25, 40]),
+            artifact(0, &[]),
+            artifact(0, &[]),
+            artifact(1, &[]),
+        ],
+        field_last: Default::default(),
+    };
+    let sent = Expedition {
+        task_force: moo3_core::TaskForceId(3),
+        empire: EmpireId(4),
+        phase: 0,
+        finds: 0,
+        brought: false,
+        countdown: 81,
+    };
+    let of_slot = |slot| (slot == 25).then_some(EmpireId(4));
+    let a = moo3_sim::original::antarans(&saved, vec![sent], &of_slot);
+    assert_eq!(a.claimed, [false, true, false, false, true]);
+    // 255 is a Guardian's; a slot with no empire is left out.
+    assert_eq!(a.holders[0], [moo3_sim::guardian::NOBODY]);
+    assert_eq!(a.holders[1], [EmpireId(4)]);
+    assert_eq!(a.expeditions, [sent]);
 }

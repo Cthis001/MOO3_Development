@@ -14,7 +14,7 @@ rule. **BLOCKED** = cannot be tested until a stated feature exists.
 | new 9.64 | Loading an original save | Covered since | A breakaway empire was loaded as a person's; fixed |
 | 9.2 | Blockades | Covered since | None in the port before; 80 of 101 now the same a turn later |
 | 9.3 | Planet governor, build choices | Mostly covered since | Areas and most buildings within about 10% after 30 turns; still too many ships queued |
-| 9.4 | Settling, scouting, defence | Gap | 9.63 is the main cause; too many task forces, many idle |
+| 9.4 | Settling, scouting, defence | Mostly ported | 9.63 was the main cause; then the reserve, fill, passes and defence below |
 | 9.6 | Peoples and migration | Gap | Over one turn, 88% of regions hold the same people as the save |
 | 9.7 | Economy details | Partly checked | Only the building counts: 99.3% of planets the same after a turn |
 | 9.10 | Reports never posted | Partly covered | Most of the row was done by PR 487; what is left is listed below |
@@ -196,6 +196,33 @@ arrive explain part of it. After the fix (30+30, colony task forces not counted
 again): task forces 89/68, idle 39/18, attack duty 9/3, maintenance 1.25 times.
 After the ship orders above (70+30): settling 23/25, all task forces 180/90 with
 nearly as many ships in them (235/250), so the port's are half as large.
+
+**Since ported.** The causes: free ships were kept at a star where the
+original has one reserve for the whole empire; task forces were not filled to
+their size's most ships; scouts and colony ships did not come from the reserve;
+ways led on through other empires' systems; the Guardian, the expeditions under
+way and the artifacts were not read from a save; defence held ships back; and
+attacks did not go first for systems shared with the enemy.
+New task forces, the port played one turn from each save of turns 70 to 99:
+
+| New task forces | Before | Now | Original |
+|---|---|---|---|
+| Colony | 65 | 65 | 53 |
+| Scouts | 133 | 39 | 36 |
+| Defence, one ship | 90 | 15 | 12 |
+| Defence, larger | 7 | 11 | 9 |
+| Attack and transports | not counted | 42 | 34 |
+| Expeditions | about 130 | 9 | 12 |
+
+Defence forms on the same 12 turns, for the same empires, as the original, and
+for the same system all but once (one more system on turn 94). An earlier count of
+the original's left out task forces with a name already in use, so its figures
+(21 colony forces, 17 scouts, 9 defence) were too low.
+
+After 70+30, with the expeditions now read counted on both sides: task forces
+124/112, ships in them 318/337, ships in the reserve
+451/516, on defence duty 31/26, on attack duty 27/17, settling 27/25, scouts
+21/22, colonies 150/157.
 
 ## 9.10 Reports
 

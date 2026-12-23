@@ -585,6 +585,15 @@ impl Diplomacy {
         }
     }
 
+    /// `0x5be1d0`: whether a treaty is in force between two empires (or
+    /// they are one).
+    pub fn in_treaty(&self, a: EmpireId, b: EmpireId) -> bool {
+        a == b
+            || self
+                .relation(a, b)
+                .is_some_and(|r| r.stance == Stance::Treaty && r.treaty.is_some())
+    }
+
     /// `0x5be220`: whether two empires that have met are in a defensive or
     /// full alliance.
     pub fn allied(&self, a: EmpireId, b: EmpireId) -> bool {

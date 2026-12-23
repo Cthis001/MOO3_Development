@@ -1953,7 +1953,7 @@ pub const MOST_SYSTEM_SHIPS: usize = 18;
 /// Whether a ship waits for a task force. The original keeps such ships on
 /// the empire's own list (`+0x29c`), at no star, so they neither fight nor
 /// are fought. The Guardian's ships stand with the system's.
-pub(crate) fn in_reserve(state: &crate::GameState, ship: &crate::fleet::Ship) -> bool {
+pub fn in_reserve(state: &crate::GameState, ship: &crate::fleet::Ship) -> bool {
     ship.task_force.is_none()
         && ship.owner != crate::guardian::GUARDIAN
         && state

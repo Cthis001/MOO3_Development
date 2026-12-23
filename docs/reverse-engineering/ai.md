@@ -341,9 +341,11 @@ draws a target from the unowned planets the empire has a surface scan of,
 by star then orbit, and is ordered there (`AddWaypoint`, `Colonize`).
 Differences:
 
-* The port's colony ships start in task forces, so the idle task force is
-  sent rather than a new one made; outposts and the player's lists are
-  left out.
+* Each free colony ship is made a task force and sent the same turn
+  (`FormColonyTaskForce`), as the original does (row 9.4); outposts and the
+  player's lists are left out. The original's request also stays taken while
+  a colony ship in the system is bound for the planet, which the port does
+  not read from a save.
 * The list is rebuilt each turn in star and orbit order; the original's
   order is the order planets were scanned, with holes refilled.
 * The route is the cheapest way along the lanes and wormholes the empire
@@ -367,7 +369,7 @@ grows from its first stars by the cheapest travel cost, each link at its slot
 | Flag | Effect |
 |---|---|
 | 1 | do not stop at the target: reach every star |
-| 2 | go on only from a star the empire has explored, or the first one |
+| 2 | go on only from a star the empire may pass (`0x6d33f0`, below), or the first one |
 | 4 | use a lane the empire does not know |
 | 8 | skip off-road links (`0x6d2e70`, link slot 15), and add no straight way |
 | 0x20 | add no straight way from the first stars |
@@ -379,6 +381,13 @@ grows from its first stars by the cheapest travel cost, each link at its slot
 | Defence `0x62f990` | 3 |
 | New Orions' strike `0x638630` | 4 |
 | A person's task force (`0x44d48f`, then `0x44d4d1`) | `0xa`, then 0 when there is no such way |
+
+**Stars it may pass (`0x6d33f0`, row 9.4).** A way goes on from a star
+where the empire holds planets or regions. It goes on from any other only
+when the empire has explored it and has a treaty in force (`0x5be1d0`) with
+everyone who holds something there, the Guardian included: war, plain
+neutrality and no contact all block. Any star may still be where a way ends.
+Port: `settling::Map::passes`.
 
 So only defence, the strike and a person's fallback may leave the lanes, at 20
 times the cost. In 70 turns of the original's autosaves no task force does.
@@ -462,19 +471,20 @@ can be made):
 
 Free scouts not drawn get order 79.
 
+**The target set (row 9.4).** The empire's set (`+0x2e8`, slot `0x364`)
+holds the unexplored stars across a lane or wormhole, not an off-road
+link, from a star it has explored. A star leaves it when a scout is sent
+there (`0x36c`) and comes back when that scout's order ends (`0x49bfa0`
+case 0). In 11 saves the set worked out this way, less the targets of the
+scouts under way, is the saved one except for a few stale stars. A target
+is passed over when a colony of the Guardian's is there, or one of an
+empire it has met with no treaty; an empire it has not met does not count.
+
 **In the port** (`ai.rs`, `scout`). The empire is one sector, and its
-scouts are its reconnaissance task forces (mission 4 in
-`TaskForceRules.txt`; the starting game gives two) and any task force
-with an explore order (kind 0, loaded from a save; the original's
-admiral makes these from free ships of any mission). Idle ones are routed
-to the drawn stars (`AddWaypoint`); arriving explores the system as any
-task force does. Differences: no new scouts are made from free ships
-(the port's ships start in task forces), so the port gives scouts no
-order 79 (they would never come back): a scout that is not sent stays
-where it is, the targets are rebuilt each
-turn from the fog (stars not explored with a link to an explored one),
-another empire's colony counts as hostile, the routes are the fewest
-known links, and the draw uses the empire's AI stream.
+scouts are the task forces with an explore order (kind 0). New ones come
+from the reserve and go out the same turn; idle ones are disbanded. The
+targets are worked out from the lanes each turn, as above. The draw uses
+the empire's AI stream.
 
 ## Ordering ships and troops (the military ministry, pass 66)
 
@@ -966,7 +976,10 @@ While it is less than the want, the military acts in two steps.
    fire, carrier and recon. A mission is dropped when the free ships
    there cannot form it (`0x5a2100`). It is also dropped when the task
    force would be stronger than what is still needed, or than the
-   reserve above what is kept back. A detachment (size 0) is always
+   reserve above what is kept back. The defense keeps nothing back:
+   `0x62d5d0` passes 0 to both of its passes, and what it does keep only to
+   the attack (row 9.4; the port kept it back from both, so it sent
+   detachments where the original sends whole armadas). A detachment (size 0) is always
    taken. A task force that is taken gets its duty and route, and its
    strength comes off the reserve.
 
@@ -996,6 +1009,11 @@ with a ratio of 3:
   sent or formed this turn;
 * short of that, it sends what is still free and forms new task forces
   from what is left of the reserve.
+
+"The biggest task force already defending the system" is looked for among
+all the empire's task forces with that duty (`0x62fde0`), not only those the
+gather took, and the first pass's own count by the second. So a system with
+an armada on its way gets nothing more (row 9.4).
 
 **In the port** both passes are `Plan::defend`. The New Orions' idle task forces are disbanded (pass 87, "Disbanding task forces").
 
@@ -1051,11 +1069,13 @@ has a planet and that this empire has explored.
   * If this empire already attacks that one (the gather's mask), it is
     doubled.
   * If a star is in the empire's `+0x35c` set it is tripled, or if it is
-    in its `+0x38c` set it is multiplied by 1.5. The port applies
-    neither yet. Both sets are filled: `+0x35c` holds the systems it
-    shares with another empire (`Empire::shared_stars`; see "The star
-    sets" in [`diplomacy.md`](diplomacy.md)), and star slot 50
-    (`0x6d6e50`) adds to `+0x38c`, whose rule is not written up.
+    in its `+0x38c` set it is multiplied by 1.5. `+0x35c` holds the
+    systems it shares with another empire (`Empire::shared_stars`; see
+    "The star sets" in [`diplomacy.md`](diplomacy.md)); the port applies it
+    since row 9.4. Star slot 50 (`0x6d6e50`) adds to `+0x38c` other
+    empires' systems met on a walk of up to 10 lanes out. In the saves of
+    turns 70 and 95 it is empty for 9 of 10 empires and holds 3 stars for
+    the other, so the port leaves it out.
 * **The draw.** One empire is drawn from a plain weighted list (the
   "squared" byte is cleared) with a `0.2` floor. Unless the two are at war:
   * a casus belli band above 10 gives up;
@@ -1065,8 +1085,9 @@ has a planet and that this empire has explored.
   that can be reached and hold one of its systems. Every star has the
   empire's weight. The original works out `100000` over the length of
   the way to each star, scaled by 1.5 for stars already under attack,
-  then adds the empire's weight instead. The `+0x35c` and `+0x38c` stars
-  would come first.
+  then adds the empire's weight instead. When any star in reach is in the
+  `+0x35c` set, only those count, and with all of them under attack there
+  is no target; then likewise `+0x38c`.
 
 **A new attack** (`0x630b10`). It needs a reserve above what the empire
 keeps back, and at most four systems already under attack. The target
@@ -1499,8 +1520,7 @@ the Antaran expeditions and before the order-78 break-ups
 duty, no colony target, no troops and no colony ships, leaving any they
 gave a duty this turn; the free warship task forces sent nowhere are
 disbanded after the last defense, not before it, so the last defense's
-own picks stay. Scouts are left alone, since no new scouts are made from
-free ships. A task force is blocked when it gets away from a space
+own picks stay. Idle scouts are disbanded too (row 9.4). A task force is blocked when it gets away from a space
 battle ([`combat-and-columns.md`](combat-and-columns.md), "Retreats",
 pass 162): the deployment leaves it out of its gather and disbands it
 at the end, and the New Orions disband theirs with the rest.
@@ -2268,10 +2288,10 @@ has the most of them (the lowest star on a tie). The original's new
 task forces of the military already hold their ships when the count is
 made, so the port first forms the empire's earlier orders this turn
 (`FormTaskForce`, `FormTaskForceFor`, `FormTransport`,
-`FormColonyTaskForce`) on a copy of the fleets. Not checked against the
-saves, which the port does not read for expeditions: in a test game the
-New Orions send their first on turn 1 and the others from about turn
-60.
+`FormColonyTaskForce`) on a copy of the fleets. Expeditions under way and
+the artifacts taken are read from a save since row 9.4 (`original::fleets`,
+`original::antarans`). In 30 single turns from turn 70 the port sends 9
+where the original sent 12, all of size 1 in both.
 
 ## Choosing an enemy (pass 148)
 

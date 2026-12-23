@@ -156,6 +156,7 @@ impl PlanetScreen {
         let ships = g.state.fleets.ships.iter();
         ships
             .filter(|s| !s.gone && s.star == at && s.task_force.is_none())
+            .filter(|s| !moo3_sim::battle::in_reserve(g.state, s))
             .filter(|s| Some(s.owner) == owner)
             .filter(|s| {
                 let kind = design_of(g, s.id).map(|d| d.kind);

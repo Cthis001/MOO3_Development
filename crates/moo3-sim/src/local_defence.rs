@@ -765,6 +765,7 @@ pub fn local_defence(
         systems: &state.galaxy.systems,
         links: &links,
         fog: &state.fog,
+        diplomacy: &state.diplomacy,
         home: e.home,
     };
     let home = e.home.map(|h| h.0 as usize);

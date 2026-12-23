@@ -152,6 +152,7 @@ pub(crate) struct Map<'a> {
     pub systems: &'a [Option<StarSystem>],
     pub links: &'a Links,
     pub fog: &'a Fog,
+    pub diplomacy: &'a crate::diplomacy::Diplomacy,
     /// The empire's capital: its home star.
     pub home: Option<StarId>,
 }
@@ -166,6 +167,22 @@ impl Map<'_> {
 
     fn explored(&self, empire: EmpireId, star: usize) -> bool {
         self.fog.is_explored(empire, StarId(star as u32))
+    }
+
+    /// Whether a way may go on from the star (`0x6d33f0`): the empire has
+    /// planets or people there itself, or it has explored the star and
+    /// every empire that has any there, the Guardian too, has a treaty in
+    /// force with it (`0x5be1d0`).
+    fn passes(&self, empire: EmpireId, star: usize) -> bool {
+        let there = || {
+            self.planets(star).iter().flat_map(|p| {
+                p.owner
+                    .into_iter()
+                    .chain(p.body.regions.iter().filter_map(|r| r.holder))
+            })
+        };
+        there().any(|e| e == empire)
+            || self.explored(empire, star) && there().all(|e| self.diplomacy.in_treaty(empire, e))
     }
 
     /// Slot `0x94`: each link from the star known to the empire (one end
@@ -437,11 +454,18 @@ pub(crate) fn draw<T: Copy>(entries: &[(T, i64)], rng: &mut GameRng) -> Option<T
 
 /// The cheapest ways out of `sources` (`0x6d3520`): each star reached, with
 /// the star before it on its way (itself for a source). With an empire,
-/// only by the links it knows, and on from no star it has not explored
-/// (flag 2); without one, by every link (flag 4).
-fn tree(links: &Links, knows: Option<(&Fog, EmpireId)>, sources: &[usize]) -> Vec<Option<usize>> {
+/// only by the links it knows, and on from a star only if it may pass it
+/// ([`Map::passes`], flag 2); without one, by every link (flag 4).
+fn tree(
+    links: &Links,
+    knows: Option<(&Map<'_>, EmpireId)>,
+    sources: &[usize],
+) -> Vec<Option<usize>> {
     let n = links.near.len();
-    let explored = |s: usize| knows.map_or(true, |(f, e)| f.is_explored(e, StarId(s as u32)));
+    let explored = |s: usize| knows.map_or(true, |(m, e)| m.explored(e, s));
+    let passes: Vec<bool> = (0..n)
+        .map(|s| knows.map_or(true, |(m, e)| m.passes(e, s)))
+        .collect();
     let mut best: Vec<Option<Fixed>> = vec![None; n];
     let mut prev = vec![None; n];
     let mut heap = BinaryHeap::new();
@@ -453,7 +477,7 @@ fn tree(links: &Links, knows: Option<(&Fog, EmpireId)>, sources: &[usize]) -> Ve
         }
     }
     while let Some(Reverse((cost, s))) = heap.pop() {
-        if best[s] != Some(cost) || !(explored(s) || prev[s] == Some(s)) {
+        if best[s] != Some(cost) || !(passes[s] || prev[s] == Some(s)) {
             continue;
         }
         for (&m, &leg) in links.near[s].iter().zip(&links.cost[s]) {
@@ -495,7 +519,7 @@ pub(crate) fn route(
     from: usize,
     to: usize,
 ) -> Option<Vec<StarId>> {
-    way(&tree(map.links, Some((map.fog, empire)), &[from]), to)
+    way(&tree(map.links, Some((map, empire)), &[from]), to)
 }
 
 /// The same along any lane or wormhole, known or not (`0x6d3f40` with
@@ -504,10 +528,33 @@ pub(crate) fn any_route(links: &Links, from: usize, to: usize) -> Option<Vec<Sta
     way(&tree(links, None, &[from]), to)
 }
 
+/// The cheapest known ways out of any of several stars (`0x6d3c50` over a
+/// list of them, `0x6d3d30` for one star).
+pub(crate) struct Ways(Vec<Option<usize>>);
+
+impl Ways {
+    pub(crate) fn from(map: &Map<'_>, empire: EmpireId, sources: &[usize]) -> Self {
+        Self(tree(map.links, Some((map, empire)), sources))
+    }
+
+    /// The source the cheapest way to `to` starts at, and the stars after
+    /// it on that way.
+    pub(crate) fn to(&self, to: usize) -> Option<(StarId, Vec<StarId>)> {
+        let mut at = to;
+        loop {
+            let before = (*self.0.get(at)?)?;
+            if before == at {
+                return Some((StarId(at as u32), way(&self.0, to)?));
+            }
+            at = before;
+        }
+    }
+}
+
 /// Steps along the cheapest known way from any of `sources` to every star,
 /// or `None` where there is no way.
 pub(crate) fn hops(map: &Map<'_>, empire: EmpireId, sources: &[usize]) -> Vec<Option<u32>> {
-    let prev = tree(map.links, Some((map.fog, empire)), sources);
+    let prev = tree(map.links, Some((map, empire)), sources);
     (0..prev.len())
         .map(|s| way(&prev, s).map(|w| w.len() as u32))
         .collect()
