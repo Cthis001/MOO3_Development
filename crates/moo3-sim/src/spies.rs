@@ -48,7 +48,7 @@ use moo3_data::rules::spies::{misc, row, MissionRow, SpyRules, CIRCLES, SKILLS};
 use crate::events::Effect;
 use crate::leaders::PlainLeader;
 use crate::modifiers::{Modifiers, Tag};
-use crate::reports::{Report, Value};
+use crate::reports::{Report, SpyNews, Value};
 
 /// Empire slots the office keeps a value for.
 pub const EMPIRES: usize = 32;
@@ -462,6 +462,17 @@ fn signed_roll(rng: &mut GameRng, n: i64) -> i64 {
     }
 }
 
+/// What a spy was doing when its dice turned against it (the last
+/// argument of office slots 38 to 45: 0 to 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Doing {
+    Insertion,
+    Mission,
+    Extraction,
+    /// Hunted by the secret police.
+    Hiding,
+}
+
 /// The dice of one office's spies.
 struct Dice<'a> {
     rules: &'a SpyRules,
@@ -595,6 +606,26 @@ impl Dice<'_> {
         self.rng.range_i64(1, r.saving_die + 1) < v
     }
 
+    /// Tell the owner, and the target where it hears, what became of `s`
+    /// (`0x68dbf0`).
+    fn tell(&mut self, s: &Spy, news: SpyNews) {
+        for r in crate::reports::spy(news, s.owner, s.target, s.name) {
+            self.host.report(r);
+        }
+    }
+
+    /// The spy's end, told as `news`.
+    fn dies(&mut self, s: &mut Spy, news: SpyNews) {
+        self.tell(s, news);
+        s.gone = true;
+    }
+
+    /// The spy goes to prison.
+    fn jailed(&mut self, s: &mut Spy, news: SpyNews) {
+        self.tell(s, news);
+        s.status = status::PRISON;
+    }
+
     fn luck_roll(&mut self, s: &mut Spy, n: i64) {
         let v = signed_roll(self.rng, n);
         s.add_luck(v);
@@ -621,20 +652,21 @@ impl Dice<'_> {
         match self.roll(s, row::INSERTION, edge) {
             Some(0) => {
                 s.add_luck(-2);
-                self.evasion(s)
+                self.evasion(s, Doing::Insertion)
             }
             Some(1) => {
                 s.add_luck(-1);
-                self.papers(s)
+                self.papers(s, Doing::Insertion)
             }
-            Some(2) => self.papers(s),
+            Some(2) => self.papers(s, Doing::Insertion),
             Some(3) => {
                 s.add_luck(-1);
                 s.result = 1;
                 s.result_target = s.target;
+                self.tell(s, SpyNews::InsertFailed);
                 false
             }
-            Some(4) => self.fingered_step(s),
+            Some(4) => self.fingered_step(s, Doing::Insertion),
             Some(5) => true,
             Some(6) => {
                 s.again = true;
@@ -650,16 +682,17 @@ impl Dice<'_> {
         match self.roll(s, row::EXTRACTION, edge) {
             Some(0) => {
                 s.add_luck(-2);
-                self.evasion(s)
+                self.evasion(s, Doing::Extraction)
             }
             Some(1) => {
                 s.add_luck(-1);
-                self.papers(s)
+                self.papers(s, Doing::Extraction)
             }
             Some(2) => {
                 s.add_luck(-1);
                 s.result = 2;
                 s.result_target = None;
+                self.tell(s, SpyNews::ExtractFailed);
                 false
             }
             Some(3) => true,
@@ -668,19 +701,19 @@ impl Dice<'_> {
     }
 
     /// Slot 45 (`0x68bd30`): the spy's papers are checked.
-    fn papers(&mut self, s: &mut Spy) -> bool {
+    fn papers(&mut self, s: &mut Spy, d: Doing) -> bool {
         match self.roll(s, row::PAPERS, 0) {
             Some(0) => {
                 s.add_luck(-3);
                 if self.saving(s) {
-                    self.evasion(s)
+                    self.evasion(s, d)
                 } else {
-                    self.captured(s)
+                    self.captured(s, d)
                 }
             }
             Some(1) => {
                 s.add_luck(-1);
-                self.fingered_step(s)
+                self.fingered_step(s, d)
             }
             Some(2) => true,
             Some(3) => {
@@ -692,9 +725,9 @@ impl Dice<'_> {
     }
 
     /// Slot 42 (`0x68b790`): the spy is fingered.
-    fn fingered_step(&mut self, s: &mut Spy) -> bool {
+    fn fingered_step(&mut self, s: &mut Spy, d: Doing) -> bool {
         match self.roll(s, row::FINGERED, 0) {
-            Some(0) => self.captured(s),
+            Some(0) => self.captured(s, d),
             Some(1) => {
                 self.fingered_roll(s, 8);
                 true
@@ -721,8 +754,18 @@ impl Dice<'_> {
         }
     }
 
+    /// A spy who got away tells its owner what came to nothing.
+    fn slips_away(&mut self, s: &Spy, d: Doing) {
+        match d {
+            Doing::Insertion => self.tell(s, SpyNews::InsertFailedEvades),
+            Doing::Mission => self.tell(s, SpyNews::MissionFailedEvades),
+            Doing::Extraction => self.tell(s, SpyNews::ExtractFailedEvades),
+            Doing::Hiding => {}
+        }
+    }
+
     /// Slot 40 (`0x68b3c0`): the spy tries to slip away.
-    fn evasion(&mut self, s: &mut Spy) -> bool {
+    fn evasion(&mut self, s: &mut Spy, d: Doing) -> bool {
         match self.roll(s, row::EVASION, 0) {
             Some(0) => self.squeezed(s),
             Some(1) => {
@@ -730,7 +773,7 @@ impl Dice<'_> {
                     self.luck_roll(s, -6);
                     false
                 } else {
-                    self.captured(s)
+                    self.captured(s, d)
                 }
             }
             Some(2) => {
@@ -738,11 +781,16 @@ impl Dice<'_> {
                     false
                 } else {
                     s.exposed = true;
-                    self.fingered_step(s)
+                    self.fingered_step(s, d)
                 }
+            }
+            Some(3) => {
+                self.slips_away(s, d);
+                false
             }
             Some(4) => {
                 self.luck_roll(s, 4);
+                self.slips_away(s, d);
                 false
             }
             Some(5) => true,
@@ -751,12 +799,17 @@ impl Dice<'_> {
     }
 
     /// Slot 38 (`0x68af90`): the spy is caught.
-    fn captured(&mut self, s: &mut Spy) -> bool {
+    fn captured(&mut self, s: &mut Spy, d: Doing) -> bool {
         match self.roll(s, row::CAPTURED, 0) {
             Some(0) => self.squeezed(s),
             Some(1) => {
                 if self.check(s) {
-                    s.gone = true;
+                    let news = if s.status == status::PRISON {
+                        SpyNews::DeadSuicideEscaping
+                    } else {
+                        SpyNews::DeadSuicideCaptured
+                    };
+                    self.dies(s, news);
                     false
                 } else {
                     self.squeezed(s)
@@ -764,19 +817,30 @@ impl Dice<'_> {
             }
             Some(2) => {
                 if !self.check(s) {
-                    s.gone = true;
+                    let news = if s.status == status::PRISON {
+                        SpyNews::DeadKilledEscaping
+                    } else {
+                        SpyNews::DeadKilledCaptured
+                    };
+                    self.dies(s, news);
                     false
                 } else if !self.saving(s) {
                     self.squeezed(s)
                 } else {
-                    let r = self.escape(s);
+                    let r = self.escape(s, d);
                     s.add_luck(-1);
                     r
                 }
             }
-            Some(3) => self.escape(s),
+            Some(3) => {
+                let r = self.escape(s, d);
+                if r && s.status != status::PRISON {
+                    self.tell(s, SpyNews::EscapesCapture);
+                }
+                r
+            }
             Some(4) => {
-                let r = self.evasion(s);
+                let r = self.evasion(s, d);
                 self.luck_roll(s, 3);
                 r
             }
@@ -786,34 +850,36 @@ impl Dice<'_> {
     }
 
     /// Slot 39 (`0x68b170`): the spy tries to escape.
-    fn escape(&mut self, s: &mut Spy) -> bool {
+    fn escape(&mut self, s: &mut Spy, d: Doing) -> bool {
         match self.roll(s, row::ESCAPE, 0) {
             Some(0) => self.squeezed(s),
             Some(1) => {
                 if self.check(s) {
-                    s.gone = true;
+                    self.dies(s, SpyNews::DeadSuicideEscaping);
                     false
                 } else {
-                    self.captured(s)
+                    self.captured(s, d)
                 }
             }
             Some(2) => {
                 if self.check(s) {
                     if self.saving(s) {
                         s.exposed = true;
-                        let r = self.fingered_step(s);
+                        let r = self.fingered_step(s, d);
                         s.add_luck(-1);
                         r
                     } else {
-                        let r = self.evasion(s);
+                        let r = self.evasion(s, d);
                         s.add_luck(-2);
                         r
                     }
                 } else {
                     if self.saving(s) {
-                        s.status = status::PRISON;
+                        if s.status != status::PRISON {
+                            self.jailed(s, SpyNews::PrisonEscapeCapture);
+                        }
                     } else if self.saving(s) {
-                        s.gone = true;
+                        self.dies(s, SpyNews::DeadKilledEscaping);
                     } else {
                         self.squeezed(s);
                         s.add_luck(-2);
@@ -823,15 +889,15 @@ impl Dice<'_> {
             }
             Some(3) => {
                 if self.saving(s) {
-                    self.fingered_step(s)
+                    self.fingered_step(s, d)
                 } else {
-                    let r = self.evasion(s);
+                    let r = self.evasion(s, d);
                     s.add_luck(-1);
                     r
                 }
             }
             Some(4) => {
-                let r = self.fingered_step(s);
+                let r = self.fingered_step(s, d);
                 self.luck_roll(s, 3);
                 r
             }
@@ -848,18 +914,18 @@ impl Dice<'_> {
                     if let Some(t) = self.target(s) {
                         self.caught.push((t.id.0 as usize, s.owner.0 as usize));
                     }
-                    s.gone = true;
+                    self.dies(s, SpyNews::DeadKilledSqueeze);
                 }
                 false
             }
             Some(1) => {
                 if self.check(s) {
-                    s.status = status::PRISON;
+                    self.jailed(s, SpyNews::PrisonSqueeze);
                 }
                 false
             }
             Some(2) => {
-                s.status = status::PRISON;
+                self.jailed(s, SpyNews::PrisonSqueeze);
                 false
             }
             Some(3) => {
@@ -867,13 +933,17 @@ impl Dice<'_> {
                     self.fingered_roll(s, 10);
                     s.exposed = true;
                 } else {
-                    s.status = status::PRISON;
+                    self.jailed(s, SpyNews::PrisonSqueeze);
                 }
                 false
             }
-            Some(4) => true,
+            Some(4) => {
+                self.tell(s, SpyNews::SqueezeLetGo);
+                true
+            }
             Some(5) => {
                 self.luck_roll(s, 4);
+                self.tell(s, SpyNews::SqueezeLetGo);
                 true
             }
             _ => false,
@@ -904,7 +974,7 @@ impl Dice<'_> {
             }
             Some(3) => {
                 if self.check(s) {
-                    self.escape(s)
+                    self.escape(s, Doing::Mission)
                 } else {
                     s.add_luck(-1);
                     s.add_loyalty(-2);
@@ -913,7 +983,7 @@ impl Dice<'_> {
             }
             Some(4) => {
                 if self.saving(s) {
-                    self.escape(s)
+                    self.escape(s, Doing::Mission)
                 } else {
                     s.add_luck(-1);
                     s.add_loyalty(-1);
@@ -924,7 +994,7 @@ impl Dice<'_> {
                 if self.saving(s) {
                     true
                 } else {
-                    self.escape(s)
+                    self.escape(s, Doing::Mission)
                 }
             }
             _ => false,
@@ -940,18 +1010,18 @@ impl Dice<'_> {
             }
             Some(1) => {
                 if self.saving(s) {
-                    self.escape(s)
+                    self.escape(s, Doing::Hiding)
                 } else {
-                    self.captured(s)
+                    self.captured(s, Doing::Hiding)
                 }
             }
             Some(2) => {
                 if self.check(s) {
-                    self.papers(s)
+                    self.papers(s, Doing::Hiding)
                 } else if self.saving(s) {
-                    self.escape(s)
+                    self.escape(s, Doing::Hiding)
                 } else {
-                    let r = self.captured(s);
+                    let r = self.captured(s, Doing::Hiding);
                     self.luck_roll(s, -4);
                     r
                 }
@@ -961,9 +1031,9 @@ impl Dice<'_> {
                     s.exposed = true;
                     true
                 } else if self.saving(s) {
-                    self.evasion(s)
+                    self.evasion(s, Doing::Hiding)
                 } else {
-                    let r = self.escape(s);
+                    let r = self.escape(s, Doing::Hiding);
                     s.add_luck(-1);
                     r
                 }
@@ -972,7 +1042,7 @@ impl Dice<'_> {
                 if self.saving(s) {
                     true
                 } else {
-                    self.fingered_step(s)
+                    self.fingered_step(s, Doing::Hiding)
                 }
             }
             Some(5) => true,
@@ -987,27 +1057,28 @@ impl Dice<'_> {
         match self.roll(s, row::MISSION, 0) {
             Some(0) => {
                 if self.saving(s) {
-                    ok(self.captured(s))
+                    ok(self.captured(s, Doing::Mission))
                 } else {
                     ok(self.squeezed(s))
                 }
             }
             Some(1) => {
                 if self.saving(s) || self.check(s) {
-                    ok(self.escape(s))
+                    ok(self.escape(s, Doing::Mission))
                 } else {
-                    ok(self.captured(s))
+                    ok(self.captured(s, Doing::Mission))
                 }
             }
             Some(2) => {
                 if self.check(s) {
                     Some(if self.saving(s) { (1, 2) } else { (2, 3) })
                 } else if self.saving(s) {
+                    self.tell(s, SpyNews::MissionFailed);
                     None
                 } else if self.saving(s) {
-                    ok(self.fingered_step(s))
+                    ok(self.fingered_step(s, Doing::Mission))
                 } else {
-                    ok(self.evasion(s))
+                    ok(self.evasion(s, Doing::Mission))
                 }
             }
             Some(3) => Some(if self.check(s) { (1, 2) } else { (2, 3) }),
@@ -1018,7 +1089,10 @@ impl Dice<'_> {
                 self.luck_roll(s, 2);
                 Some((0, 0))
             }
-            _ => None,
+            _ => {
+                self.tell(s, SpyNews::MissionFailed);
+                None
+            }
         }
     }
 
@@ -1027,6 +1101,7 @@ impl Dice<'_> {
         if s.status == status::PRISON {
             s.exposed = true;
             if self.imprisoned(s) {
+                self.tell(s, SpyNews::EscapesPrison);
                 s.status = status::FIELD;
             }
         } else if let Some(m) = self.mission(s) {
@@ -1582,13 +1657,14 @@ pub fn new_spy(
 /// Office slot 12 (`0x68c900`), from the empire's update after the
 /// orders: pays the spies' upkeep, trains recruits with what is left of
 /// the budget, and moves the first recruit in line on by a turn.
-/// Returns what it took from the treasury.
+/// Returns what it took from the treasury. A new spy goes on `reports`.
 pub fn budget(
     rules: &SpyRules,
     mods: &Modifiers,
     office: &mut Office,
     owner: EmpireId,
     (goal, heavy_foot): (bool, Fixed),
+    reports: &mut Vec<Report>,
     rng: &mut GameRng,
 ) -> i64 {
     let upkeep: i64 = office
@@ -1612,12 +1688,18 @@ pub fn budget(
         }
         left -= cost;
     }
-    train(rules, office, owner, rng);
+    train(rules, office, owner, reports, rng);
     spent
 }
 
 /// `0x6ce770`, `0x6cdd60`: the first recruit in line trains a turn.
-fn train(rules: &SpyRules, office: &mut Office, owner: EmpireId, rng: &mut GameRng) {
+fn train(
+    rules: &SpyRules,
+    office: &mut Office,
+    owner: EmpireId,
+    reports: &mut Vec<Report>,
+    rng: &mut GameRng,
+) {
     office.queue.retain(Option::is_some);
     let Some(Some(r)) = office.queue.first_mut() else {
         return;
@@ -1627,6 +1709,7 @@ fn train(rules: &SpyRules, office: &mut Office, owner: EmpireId, rng: &mut GameR
         let r = *r;
         office.queue.remove(0);
         let spy = new_spy(rules, office, owner, &r, rng);
+        reports.extend(crate::reports::spy(SpyNews::Built, owner, None, spy.name));
         place(office, spy);
     }
 }
@@ -1638,7 +1721,6 @@ fn train(rules: &SpyRules, office: &mut Office, owner: EmpireId, rng: &mut GameR
 /// each side's spies working in the other are back on the bench. Their
 /// target and orders stay.
 pub fn cut_off(spies: &mut Spies, a: EmpireId, b: EmpireId) -> Vec<Report> {
-    use crate::reports::kind;
     let mut reports = Vec::new();
     for (owner, other) in [(a, b), (b, a)] {
         let Some(office) = spies.offices.get_mut(owner.0 as usize) else {
@@ -1647,15 +1729,8 @@ pub fn cut_off(spies: &mut Spies, a: EmpireId, b: EmpireId) -> Vec<Report> {
         for slot in &mut office.spies {
             let Some(s) = slot else { continue };
             if s.target == Some(other) && s.status == status::PRISON {
-                reports.push(
-                    Report::new(owner, kind::SPY_DEAD_IMPRISONED_KILLED)
-                        .value1(Value::Spy(s.name))
-                        .value2(Value::Empire(other)),
-                );
-                reports.push(
-                    Report::new(other, kind::SPY_DEAD_IMPRISONED_KILLED_E)
-                        .value1(Value::Empire(owner)),
-                );
+                let news = SpyNews::DeadImprisonedKilled;
+                reports.extend(crate::reports::spy(news, owner, s.target, s.name));
                 *slot = None;
             }
         }
@@ -1686,11 +1761,13 @@ pub fn cancel(office: &mut Office, index: usize) -> Option<i64> {
 
 /// Office slot 11 (`0x68c8b0`), at the start of the empire's turn: the
 /// office's edge over every other, how risky each is, and each spy's luck.
+/// A spy who runs out of it leaves (slot 9), told on `reports`.
 pub fn start_turn(
     world: &World<'_>,
     office: &mut Office,
     owner: EmpireId,
     risk_in: &dyn Fn(EmpireId) -> Option<i64>,
+    reports: &mut Vec<Report>,
     rng: &mut GameRng,
 ) {
     let Some(me) = world.empire(owner) else {
@@ -1749,6 +1826,8 @@ pub fn start_turn(
                 s.field_turns = 0;
             }
         } else {
+            let news = SpyNews::DeadNoLuck;
+            reports.extend(crate::reports::spy(news, owner, s.target, s.name));
             *slot = None;
         }
     }
@@ -1816,7 +1895,8 @@ fn run_phase(dice: &mut Dice<'_>, office: &mut Office, phase: u8) {
         // Slot 51: spies told to retire leave.
         1 => {
             for slot in &mut office.spies {
-                if slot.as_ref().is_some_and(|s| s.order == order::RETIRE) {
+                if let Some(s) = slot.as_ref().filter(|s| s.order == order::RETIRE) {
+                    dice.tell(s, SpyNews::DeadNoLuck);
                     *slot = None;
                 }
             }
@@ -1833,6 +1913,7 @@ fn run_phase(dice: &mut Dice<'_>, office: &mut Office, phase: u8) {
                     if dice.extraction(s) {
                         s.status = status::BENCH;
                         s.fingered = 0;
+                        dice.tell(s, SpyNews::ExtractSuccess);
                     }
                     s.order = order::NONE;
                     s.order_target = None;
@@ -1866,6 +1947,7 @@ fn run_phase(dice: &mut Dice<'_>, office: &mut Office, phase: u8) {
                 s.target = s.order_target;
                 if dice.insertion(s) {
                     s.status = status::INSERTED;
+                    dice.tell(s, SpyNews::InsertSuccess);
                 }
                 s.order = order::NONE;
                 s.order_target = None;
@@ -1893,8 +1975,10 @@ fn run_phase(dice: &mut Dice<'_>, office: &mut Office, phase: u8) {
                     s.add_fingered(-1);
                 }
                 let luck = dice.luck(s);
-                if luck < 1 {
-                    s.gone = true;
+                if s.gone {
+                    // Already told how it ended.
+                } else if luck < 1 {
+                    dice.dies(s, SpyNews::DeadNoLuck);
                 } else if luck < 6 {
                     s.exposed = true;
                 }
@@ -2070,11 +2154,33 @@ mod tests {
         };
         // Two recruits of 50 AU fit; the line is then full.
         let plain = (false, Fixed::ONE);
-        assert_eq!(budget(&r, &mods, &mut o, EmpireId(0), plain, &mut rng), 100);
+        assert_eq!(
+            budget(
+                &r,
+                &mods,
+                &mut o,
+                EmpireId(0),
+                plain,
+                &mut Vec::new(),
+                &mut rng
+            ),
+            100
+        );
         assert_eq!(o.queue.len(), 2);
         assert_eq!(o.queue[0].unwrap().left, 1);
         // Nothing more fits; the first recruit finishes.
-        assert_eq!(budget(&r, &mods, &mut o, EmpireId(0), plain, &mut rng), 0);
+        assert_eq!(
+            budget(
+                &r,
+                &mods,
+                &mut o,
+                EmpireId(0),
+                plain,
+                &mut Vec::new(),
+                &mut rng
+            ),
+            0
+        );
         assert_eq!(o.queue.len(), 1);
         let s = o.spies[0].as_ref().unwrap();
         assert_eq!((s.cost, s.loyalty, s.status), (50, 90, status::BENCH));
@@ -2084,7 +2190,18 @@ mod tests {
         // Upkeep: a tenth of 50, rounded up; a 50 AU recruit still fits.
         assert_eq!(upkeep(&r, &o, s, Fixed::ONE), 5);
         assert_eq!(upkeep(&r, &o, s, Fixed::from_int(2)), 10);
-        assert_eq!(budget(&r, &mods, &mut o, EmpireId(0), plain, &mut rng), 55);
+        assert_eq!(
+            budget(
+                &r,
+                &mods,
+                &mut o,
+                EmpireId(0),
+                plain,
+                &mut Vec::new(),
+                &mut rng
+            ),
+            55
+        );
         // A recruit leaves with half its cost back.
         o.queue[1].as_mut().unwrap().left = 1;
         assert_eq!(cancel(&mut o, 1), Some(25));
@@ -2249,7 +2366,14 @@ mod tests {
         t.luck = 1;
         o.spies = vec![Some(s), Some(t)];
         let none = |_| None;
-        start_turn(&world, &mut o, EmpireId(0), &none, &mut GameRng::new(5));
+        start_turn(
+            &world,
+            &mut o,
+            EmpireId(0),
+            &none,
+            &mut Vec::new(),
+            &mut GameRng::new(5),
+        );
         let s = o.spies[0].as_ref().unwrap();
         assert_eq!((s.status, s.field_turns), (status::FIELD, 1));
         assert!(o.spies[1].is_none(), "out of luck in prison");
@@ -2675,7 +2799,14 @@ mod tests {
             planets: &[],
         };
         let mut o = Office::default();
-        start_turn(&world, &mut o, EmpireId(0), &|_| None, &mut GameRng::new(5));
+        start_turn(
+            &world,
+            &mut o,
+            EmpireId(0),
+            &|_| None,
+            &mut Vec::new(),
+            &mut GameRng::new(5),
+        );
         assert_eq!(
             (o.advantage[0], o.advantage[1], o.advantage[2]),
             (0, 29 - 6, 29)
@@ -2727,7 +2858,14 @@ mod tests {
         };
         let mut o = Office::default();
         let met = |id: EmpireId| (id.0 == 1).then_some(0);
-        start_turn(&world, &mut o, EmpireId(0), &met, &mut GameRng::new(5));
+        start_turn(
+            &world,
+            &mut o,
+            EmpireId(0),
+            &met,
+            &mut Vec::new(),
+            &mut GameRng::new(5),
+        );
         assert_eq!(
             (o.advantage[0], o.advantage[1], o.advantage[2]),
             (0, 20, 25)
@@ -2735,7 +2873,14 @@ mod tests {
         // 20 / 10 = 2, / 4 rounds to 0; a bigger edge would count.
         assert_eq!(o.risk[1], 0);
         let met = |_| Some(4);
-        start_turn(&world, &mut o, EmpireId(0), &met, &mut GameRng::new(5));
+        start_turn(
+            &world,
+            &mut o,
+            EmpireId(0),
+            &met,
+            &mut Vec::new(),
+            &mut GameRng::new(5),
+        );
         assert_eq!((o.risk[0], o.risk[1], o.risk[2]), (0, 1, 1));
     }
 }

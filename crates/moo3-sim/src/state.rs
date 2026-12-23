@@ -628,7 +628,7 @@ impl GameState {
                     f.points = crate::research::level_cost(rule, level);
                     f.cost = crate::research::level_cost(rule, level + 1);
                 }
-                crate::projects::open(r, &mut e.tech, &mut rng);
+                crate::projects::open(r, &mut e.tech, &mut rng, &mut Vec::new());
                 for k in 0..crate::antarans::ARTIFACTS {
                     let id = crate::antarans::tech_id(k);
                     if let Some(i) = r.applications.iter().position(|a| a.id == id) {
@@ -960,7 +960,8 @@ impl GameState {
                     report.schedule = schedule;
                     self.file_research_requests(&report.battles);
                     for b in &report.battles {
-                        self.reports.extend(crate::reports::battle(b));
+                        let assault = self.assault(b, &report.schedule);
+                        self.reports.extend(crate::reports::battle(b, assault));
                     }
                     self.smackdown_arrivals(&mut report);
                 }
@@ -998,6 +999,31 @@ impl GameState {
         self.movies.append(&mut self.antarans.movies);
         report.movies = std::mem::take(&mut self.movies);
         report
+    }
+
+    /// The planet a battle was fought for, if it was for one: the combat
+    /// scheduler's entry for the same star and sides says which.
+    fn assault(
+        &self,
+        b: &crate::battle::BattleRecord,
+        schedule: &[crate::battle_missions::Scheduled],
+    ) -> Option<crate::reports::Assault> {
+        use crate::battle_missions::Came;
+        let s = schedule
+            .iter()
+            .find(|s| s.star == b.star && s.empires == b.empires)?;
+        let (i, open) = match s.came {
+            Came::Fought(Some(i)) => (i, false),
+            Came::Won(_, i) => (i, true),
+            _ => return None,
+        };
+        let system = self.galaxy.systems.get(b.star.0 as usize)?.as_ref()?;
+        let planet = system.planets.get(i)?;
+        Some(crate::reports::Assault {
+            orbit: planet.orbit,
+            defender: s.side_of(planet.owner?)?,
+            defenceless: planet.owner.filter(|_| open),
+        })
     }
 
     /// Give each empire what the planet specials it found give
@@ -1344,6 +1370,7 @@ impl GameState {
                 (&self.empires, &self.diplomacy, &mut self.spies),
                 self.seed,
                 self.turn,
+                &mut self.reports,
             );
             // The events' effects (`0x6baf20`), then it ages its entourage.
             // The senate's laws were applied just before (`0x4ac140`).
@@ -1481,6 +1508,11 @@ impl GameState {
             for (e, i) in self.empires.iter_mut().zip(income) {
                 built.extend(i.built.into_iter().map(|(star, item)| (e.id, star, item)));
                 repeats.extend(i.repeats.into_iter().map(|c| (e.id, c)));
+                for (star, orbit, item, military) in i.finished {
+                    let planet = crate::reports::Value::Planet { star, orbit };
+                    let done = crate::reports::built(e.id, planet, &item, military, &e.designs);
+                    self.reports.push(done);
+                }
                 // New ground units join the pool (empire slot 231).
                 for unit in i.recruits {
                     crate::ground::return_to_pool(&mut e.troop_pool, unit);
@@ -1561,14 +1593,14 @@ impl GameState {
                 // Each field that completes a level is told
                 // (`TechTheoreticalComplete`), with the level.
                 let mut levels = Vec::new();
-                let mut prototypes = Vec::new();
+                let mut told = Vec::new();
                 e.tech.turn(
                     &rules.research,
                     e.research,
                     &scores,
                     &mut research_rng,
                     &mut levels,
-                    &mut prototypes,
+                    &mut told,
                 );
                 for (f, level) in levels {
                     if let Some(rule) = rules.research.fields.get(f) {
@@ -1579,15 +1611,9 @@ impl GameState {
                         );
                     }
                 }
-                // A project at 90% of its cost is told (`TechPrototype`,
-                // `0x55e740` through `0x55e910`), with its technology.
-                for i in prototypes {
-                    if let Some(app) = rules.research.applications.get(i) {
-                        self.reports.push(
-                            crate::reports::Report::new(e.id, crate::reports::kind::TECH_PROTOTYPE)
-                                .value1(crate::reports::Value::Tech(app.id.clone())),
-                        );
-                    }
+                // Then what its projects tell (`0x55e910`).
+                for (app, t) in told {
+                    self.reports.extend(t.report(&rules.research, e.id, app));
                 }
             }
             // The planet turn ends with the colonies' classes (`0x6a65b0`),
@@ -3235,8 +3261,15 @@ impl GameState {
             let budget = office.budget;
             let goal = self.empires[i].research_goal.tag.is_some();
             let foot = self.empires[i].heavy_foot;
-            let spent =
-                crate::spies::budget(&rules.spies, &mods, office, id, (goal, foot), &mut rng);
+            let spent = crate::spies::budget(
+                &rules.spies,
+                &mods,
+                office,
+                id,
+                (goal, foot),
+                &mut self.reports,
+                &mut rng,
+            );
             let e = &mut self.empires[i];
             e.treasury = e.treasury - budget - spent;
             // Slot 78 then clears the senate's trade (`+0x338`).
@@ -3281,6 +3314,7 @@ impl GameState {
         ),
         seed: u64,
         turn: u32,
+        reports: &mut Vec<crate::reports::Report>,
     ) {
         let (all, diplomacy, spies) = state;
         let empires = spy_empires(rules, all);
@@ -3303,7 +3337,8 @@ impl GameState {
                     .filter(|r| r.stance != crate::diplomacy::Stance::EnforcedPeace && alive(id))
                     .map(|_| 0)
             };
-            crate::spies::start_turn(&world, spies.office_mut(e.id), e.id, &risk, &mut rng);
+            let office = spies.office_mut(e.id);
+            crate::spies::start_turn(&world, office, e.id, &risk, reports, &mut rng);
         }
     }
 
@@ -5898,7 +5933,9 @@ impl crate::antarans::Host for ExpeditionHost<'_> {
             return;
         };
         if let Some(e) = self.state.empire_mut(empire) {
-            crate::projects::make_available(research, &mut e.tech, app, rng);
+            let told = crate::projects::make_available(research, &mut e.tech, app, rng);
+            let report = told.and_then(|t| t.report(research, empire, app));
+            self.state.reports.extend(report);
         }
     }
 
@@ -5954,10 +5991,12 @@ impl EventHost<'_> {
         let scores = self.scores(self.state.empire(empire)?);
         let e = self.state.empire_mut(empire)?;
         if e.tech.apps.get(app)?.project.is_none() {
+            // Told once, as complete.
             crate::projects::make_available(research, &mut e.tech, app, rng);
         }
-        e.tech.apps.get(app)?.project?;
-        crate::projects::complete_now(research, &mut e.tech, app, &scores);
+        let told = crate::projects::complete_now(research, &mut e.tech, app, &scores)?;
+        let report = told.report(research, empire, app);
+        self.state.reports.extend(report);
         if let Some(k) = self.artifact(app) {
             self.state.antarans.hold(empire, k);
         }
@@ -6186,7 +6225,10 @@ impl crate::events::Host for EventHost<'_> {
             return;
         };
         if let Some(e) = self.state.empire_mut(empire) {
-            crate::projects::complete_now(&self.rules.research, &mut e.tech, app, &scores);
+            let research = &self.rules.research;
+            let told = crate::projects::complete_now(research, &mut e.tech, app, &scores);
+            let report = told.and_then(|t| t.report(research, empire, app));
+            self.state.reports.extend(report);
         }
     }
 

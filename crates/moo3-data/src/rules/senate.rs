@@ -19,6 +19,9 @@ pub struct ProposalRules {
     pub id: String,
     /// The row heading, e.g. `Senate Membership`.
     pub name: String,
+    /// `Title`: the string its name is written from, with `%empire%` for
+    /// the empire it is about (`0x5c3b50`), e.g. `OSPDITTL`.
+    pub title: String,
     /// `Start Sitrep` (`+0x30`): the report kind posted when it passes
     /// (`0x5c4240`), e.g. `OSPFMSRP`. None of them has a `ReportType`
     /// row.
@@ -114,6 +117,7 @@ pub fn load(set: &RuleSet) -> Result<SenateRules> {
             .map(|row| ProposalRules {
                 id: text(t, 0, row).to_owned(),
                 name: t.rows[row].key.clone(),
+                title: text(t, 1, row).to_owned(),
                 start_sitrep: text(t, 6, row).to_owned(),
                 propose: modifiers(text(t, 7, row)),
                 second: modifiers(text(t, 8, row)),

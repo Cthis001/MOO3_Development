@@ -592,17 +592,62 @@ fn bonus(rules: &ResearchRules, p: &Project, two: bool, scores: &Scores) -> (i64
     (first, second)
 }
 
+/// What a project's step tells its empire (`0x55e910`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Told {
+    /// In sight, not yet researchable.
+    Visible,
+    /// Ready to research.
+    Available,
+    /// Not finished but at 90% of its cost or more
+    /// (`cost * 9 / 10 <= points < cost`, unsigned), told every turn it
+    /// stays there.
+    Prototype,
+    /// It overran, with the turns it still needs, 0 when it finished all
+    /// the same. The original adds 1/x of a roll less 3 to its estimate
+    /// (`0x560c50`), which the port does not keep.
+    Overrun(i64),
+    Complete,
+    /// Done, and its overrun gave its first field points.
+    PositiveOverrun,
+}
+
+impl Told {
+    /// Its report to `empire` about technology `app`.
+    pub fn report(
+        self,
+        rules: &ResearchRules,
+        empire: moo3_core::EmpireId,
+        app: usize,
+    ) -> Option<crate::reports::Report> {
+        use crate::reports::{kind, Report, Value};
+        let kind = match self {
+            Self::Visible => kind::TECH_VISIBLE,
+            Self::Available => kind::TECH_AVAILABLE,
+            Self::Prototype => kind::TECH_PROTOTYPE,
+            Self::Overrun(_) => kind::TECH_OVERRUN,
+            Self::Complete => kind::TECH_COMPLETE,
+            Self::PositiveOverrun => kind::TECH_POSITIVE_OVERRUN,
+        };
+        let id = rules.applications.get(app)?.id.clone();
+        let mut r = Report::new(empire, kind).value1(Value::Tech(id));
+        if let Self::Overrun(turns) = self {
+            r.value2 = Some(Value::Number(turns));
+        }
+        Some(r)
+    }
+}
+
 /// One turn of every funded project (`0x55e740`), then new projects
-/// (`0x55ba30`). Each project not finished but at 90% of its cost or more
-/// this turn is added to `prototypes` (by its technology's index): the
-/// original posts `TechPrototype` for it then (`0x55e740`, through `0x55e910`:
-/// `cost * 9 / 10 <= points < cost`, unsigned), every turn it stays there.
+/// (`0x55ba30`). What each tells goes on `told`, with its technology's
+/// index. An overrun is listed only when it was a discovery (`+40`,
+/// `0x55e910`'s last argument).
 pub fn turn(
     rules: &ResearchRules,
     research: &mut crate::research::Research,
     scores: &Scores,
     rng: &mut GameRng,
-    prototypes: &mut Vec<usize>,
+    told: &mut Vec<(usize, Told)>,
 ) {
     for i in 0..research.apps.len() {
         let Some(mut p) = research.apps[i].project else {
@@ -625,21 +670,30 @@ pub fn turn(
             tech_over(rules, research, i, p.funding, scores) + p.overrun_roll,
         );
         let progress = Fixed::from_raw((p.points << 16) / p.cost);
+        let mut late = false;
         if progress > point && point > Fixed::ZERO {
             let pct = (progress * Fixed::from_int(100)).trunc();
             overrun(rules, &rules.applications[i], &mut p, pct, rng);
             p.discovered = discovery(rules, scores, rng);
+            late = p.discovered;
         }
         if p.points >= p.cost {
-            finish(rules, research, i, p, scores);
+            told.push((i, finish(rules, research, i, p, scores)));
+            if late {
+                told.push((i, Told::Overrun(0)));
+            }
             continue;
         }
+        if late {
+            let left = (p.cost - p.points + p.rate - 1) / p.rate.max(1);
+            told.push((i, Told::Overrun(left.max(1))));
+        }
         if (p.cost * 9) / 10 <= p.points {
-            prototypes.push(i);
+            told.push((i, Told::Prototype));
         }
         research.apps[i].project = Some(p);
     }
-    open(rules, research, rng);
+    open(rules, research, rng, told);
 }
 
 /// Completion (`0x55ec90`): the bonus to the fields if it overran, then
@@ -650,7 +704,7 @@ fn finish(
     i: usize,
     mut p: Project,
     scores: &Scores,
-) {
+) -> Told {
     let reqs = &rules.applications[i].requires;
     // `0x55ee4d`: the first required field's highest level needed.
     if let Some(r) = reqs.first().filter(|r| !r.antaran) {
@@ -669,6 +723,11 @@ fn finish(
     p.complete();
     research.apps[i].project = Some(p);
     learn(rules, research, i);
+    if first == 0 {
+        Told::Complete
+    } else {
+        Told::PositiveOverrun
+    }
 }
 
 /// The projects (by technology, in order) shown or being researched and
@@ -692,42 +751,43 @@ pub fn within_reach(
 }
 
 /// Finish a project at once (`0x55fdf0`: its points set to its cost,
-/// then completion), as a random event's free technology does.
+/// then completion), as a random event's free technology does. Returns
+/// what to tell, if there was a project.
 pub fn complete_now(
     rules: &ResearchRules,
     research: &mut crate::research::Research,
     i: usize,
     scores: &Scores,
-) {
-    let Some(mut p) = research.apps.get(i).and_then(|a| a.project) else {
-        return;
-    };
+) -> Option<Told> {
+    let mut p = research.apps.get(i).and_then(|a| a.project)?;
     p.points = p.cost;
-    finish(rules, research, i, p, scores);
+    Some(finish(rules, research, i, p, scores))
 }
 
 /// Open a technology to research at full funding (`0x55d3c0` with state
 /// 2, as an Antaran artifact does): a project is made if there is none
 /// (rolling its rate and overrun point), whether or not the technology is
 /// in the empire's tree. The original would also turn a known technology
-/// back to state 2; here a known one stays known.
+/// back to state 2; here a known one stays known. Returns what to tell,
+/// if it was opened.
 pub fn make_available(
     rules: &ResearchRules,
     research: &mut crate::research::Research,
     i: usize,
     rng: &mut GameRng,
-) {
+) -> Option<Told> {
     let (Some(rule), Some(app)) = (rules.applications.get(i), research.apps.get_mut(i)) else {
-        return;
+        return None;
     };
     let p = app
         .project
         .get_or_insert_with(|| Project::new(rules, rule, app.first_level, rng));
     if p.state == state::AVAILABLE || p.state == state::COMPLETE {
-        return;
+        return None;
     }
     p.state = state::AVAILABLE;
     p.fund(FULL);
+    Some(Told::Available)
 }
 
 /// Know a technology at once (`0x55d3c0` with state 3): a project is made
@@ -762,8 +822,13 @@ pub fn sabotage(research: &mut crate::research::Research, i: usize) {
 
 /// New and newly available projects (`0x55ba30`), in technology order. A
 /// project that needs nothing is known at once; an available one is funded
-/// in full.
-pub fn open(rules: &ResearchRules, research: &mut crate::research::Research, rng: &mut GameRng) {
+/// in full. Each is told (`0x55d3c0`).
+pub fn open(
+    rules: &ResearchRules,
+    research: &mut crate::research::Research,
+    rng: &mut GameRng,
+    told: &mut Vec<(usize, Told)>,
+) {
     for i in 0..rules.applications.len() {
         let st = status(rules, research, i);
         let app = &mut research.apps[i];
@@ -779,13 +844,18 @@ pub fn open(rules: &ResearchRules, research: &mut crate::research::Research, rng
                         p.complete();
                         app.project = Some(p);
                         learn(rules, research, i);
+                        told.push((i, Told::Complete));
                         continue;
                     }
                     state::AVAILABLE => {
                         p.state = st;
                         p.fund(FULL);
+                        told.push((i, Told::Available));
                     }
-                    _ => p.state = st,
+                    _ => {
+                        p.state = st;
+                        told.push((i, Told::Visible));
+                    }
                 }
                 app.project = Some(p);
             }
@@ -793,6 +863,7 @@ pub fn open(rules: &ResearchRules, research: &mut crate::research::Research, rng
                 if p.state == state::VISIBLE && st == state::AVAILABLE {
                     p.state = st;
                     p.fund(FULL);
+                    told.push((i, Told::Available));
                 }
             }
         }
@@ -990,7 +1061,7 @@ mod tests {
             },
         ];
         let mut rng = GameRng::stream(1, &[2]);
-        open(&r, &mut res, &mut rng);
+        open(&r, &mut res, &mut rng, &mut Vec::new());
         // Needs nothing: known at once.
         assert_eq!(res.apps[0].project.unwrap().state, state::COMPLETE);
         // Field level 1, needs 2: one short, shown.
@@ -1003,25 +1074,27 @@ mod tests {
         // Eight short: not shown.
         assert!(res.apps[2].project.is_none());
         res.fields[0].level = 2;
-        turn(&r, &mut res, &Scores::default(), &mut rng, &mut Vec::new());
+        let mut told = Vec::new();
+        turn(&r, &mut res, &Scores::default(), &mut rng, &mut told);
+        assert_eq!(told, [(1, Told::Available)]);
         let p = res.apps[1].project.unwrap();
         // 20 x 19 x 100 / 10000 = 3.8, cut to 3.
         assert_eq!((p.state, p.funding, p.rate), (state::AVAILABLE, FULL, 3));
         // Under 90% of the cost (18 of 20) no prototype is told; at 18,
         // not yet done, it is (`TechPrototype`, `0x55e740`).
-        let mut protos = Vec::new();
+        told.clear();
         for _ in 0..5 {
-            turn(&r, &mut res, &Scores::default(), &mut rng, &mut protos);
+            turn(&r, &mut res, &Scores::default(), &mut rng, &mut told);
         }
-        assert!(protos.is_empty());
-        turn(&r, &mut res, &Scores::default(), &mut rng, &mut protos);
-        assert_eq!(protos, vec![1]);
+        assert!(told.is_empty());
+        turn(&r, &mut res, &Scores::default(), &mut rng, &mut told);
+        assert_eq!(told, [(1, Told::Prototype)]);
         let p = res.apps[1].project.unwrap();
         assert_eq!((p.state, p.points, p.turns), (state::AVAILABLE, 18, 6));
         // Done this turn: no prototype report.
-        protos.clear();
-        turn(&r, &mut res, &Scores::default(), &mut rng, &mut protos);
-        assert!(protos.is_empty());
+        told.clear();
+        turn(&r, &mut res, &Scores::default(), &mut rng, &mut told);
+        assert_eq!(told, [(1, Told::Complete)]);
         let p = res.apps[1].project.unwrap();
         assert_eq!(
             (p.state, p.points, p.turns, p.funding),
@@ -1096,7 +1169,9 @@ mod tests {
         );
         res.apps[1].project.as_mut().unwrap().points = 115;
         let before = res.fields[0].points;
-        turn(&r, &mut res, &scores, &mut rng, &mut Vec::new());
+        let mut told = Vec::new();
+        turn(&r, &mut res, &scores, &mut rng, &mut told);
+        assert_eq!(told[0], (1, Told::PositiveOverrun));
         let p = res.apps[1].project.unwrap();
         // Another 10% (of 110), then done at 135: half the 21 overrun
         // points and the 14 over the cost go to the field.
@@ -1184,7 +1259,7 @@ mod tests {
             };
             3
         ];
-        open(&r, &mut res, &mut GameRng::stream(1, &[4]));
+        open(&r, &mut res, &mut GameRng::stream(1, &[4]), &mut Vec::new());
         assert_eq!(res.effects.add(Tag::new("Eff")), Fixed::from_int(2));
     }
 }

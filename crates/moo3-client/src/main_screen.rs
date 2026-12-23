@@ -2852,6 +2852,7 @@ pub fn propose_content(
     pick: Option<u8>,
     target: Option<EmpireId>,
     queued: &[Command],
+    strings: &moo3_data::Strings,
 ) -> Option<ScreenContent> {
     let me = shown_empire(state, player)?;
     let mut c = ScreenContent::default();
@@ -2859,7 +2860,7 @@ pub fn propose_content(
     c.view.hide.push("AvlBillR".into());
     let mut list = Table::new(PROPOSE_LIST, &[0], &[]);
     for k in 0..moo3_sim::senate::kind::COUNT {
-        let name = bill_title(state, moo3_sim::senate::BillId::Proposal(k), None);
+        let name = bill_title(state, strings, moo3_sim::senate::BillId::Proposal(k), None);
         let mark = if pick == Some(k) { "> " } else { "" };
         list.rows.push(vec![format!("{mark}{name}")]);
     }
@@ -2875,7 +2876,12 @@ pub fn propose_content(
     );
     let detail = match (pick, target) {
         (Some(k), Some(e)) => {
-            let title = bill_title(state, moo3_sim::senate::BillId::Proposal(k), Some(e));
+            let title = bill_title(
+                state,
+                strings,
+                moo3_sim::senate::BillId::Proposal(k),
+                Some(e),
+            );
             let sent = queued.iter().any(|c| {
                 matches!(c, Command::SenatePropose { kind, target } if *kind == k && *target == e)
             });
@@ -2962,32 +2968,42 @@ pub fn ballot_order(state: &GameState, button: usize) -> Option<Command> {
     Some(Command::SenateBallot { candidate })
 }
 
-/// A bill's or law's name: a proposal's `OrionProposals` row, with the
-/// empire it is about, or an `Orion Senate Laws` row.
-fn bill_name(state: &GameState, bill: &moo3_sim::senate::Bill) -> String {
-    bill_title(state, bill.id, bill.target)
+/// [`bill_title`] of a bill before the senate.
+fn bill_name(
+    state: &GameState,
+    strings: &moo3_data::Strings,
+    bill: &moo3_sim::senate::Bill,
+) -> String {
+    bill_title(state, strings, bill.id, bill.target)
 }
 
-/// [`bill_name`] from the bill's id and the empire it is about.
+/// A bill's or law's name (`0x5c3b50`): a proposal's `Title` string with
+/// the empire it is about in for `%empire%`, or an `Orion Senate Laws` row.
+/// With no target, or without the strings, a proposal's row name stands in.
 pub fn bill_title(
     state: &GameState,
+    strings: &moo3_data::Strings,
     id: moo3_sim::senate::BillId,
     target: Option<EmpireId>,
 ) -> String {
     let rules = state.races.as_ref().map(|r| &r.senate);
-    let base = match id {
-        moo3_sim::senate::BillId::Proposal(k) => rules
-            .and_then(|r| r.proposals.get(usize::from(k)))
-            .map(|p| p.name.clone())
-            .unwrap_or_else(|| format!("Proposal {k}")),
-        moo3_sim::senate::BillId::Law(row) => rules
-            .and_then(|r| r.laws.get(usize::from(row)))
-            .map(|l| l.name.clone())
-            .unwrap_or_else(|| format!("Law {row}")),
+    let k = match id {
+        moo3_sim::senate::BillId::Proposal(k) => k,
+        moo3_sim::senate::BillId::Law(row) => {
+            return rules
+                .and_then(|r| r.laws.get(usize::from(row)))
+                .map(|l| l.name.clone())
+                .unwrap_or_else(|| format!("Law {row}"))
+        }
     };
-    match target.and_then(|t| state.empire(t)) {
-        Some(e) => format!("{base}: {}", e.name),
-        None => base,
+    let rule = rules.and_then(|r| r.proposals.get(usize::from(k)));
+    let base = rule.map_or_else(|| format!("Proposal {k}"), |p| p.name.clone());
+    let Some(e) = target.and_then(|t| state.empire(t)) else {
+        return base;
+    };
+    match rule.and_then(|p| strings.get(p.title.trim())) {
+        Some(title) => title.trim().replace("%empire%", &e.name),
+        None => format!("{base}: {}", e.name),
     }
 }
 
@@ -3017,6 +3033,7 @@ pub fn senate_content(
     player: Option<EmpireId>,
     pick: Option<usize>,
     queued: &[Command],
+    strings: &moo3_data::Strings,
 ) -> Option<ScreenContent> {
     let me = shown_empire(state, player)?;
     let senate = &state.senate;
@@ -3025,14 +3042,14 @@ pub fn senate_content(
     // The lists are narrow: one column each.
     let mut laws = Table::new(SENATE_LAWS, &[0], &["LAW"]);
     for l in &senate.laws {
-        laws.rows.push(vec![bill_name(state, l)]);
+        laws.rows.push(vec![bill_name(state, strings, l)]);
     }
     let mut bills = Table::new(SENATE_BILLS, &[0], &["BILL"]);
     for (i, b) in senate.bills.iter().enumerate() {
         let mark = if pick == Some(i) { "> " } else { "" };
         bills
             .rows
-            .push(vec![format!("{mark}{}", bill_name(state, b))]);
+            .push(vec![format!("{mark}{}", bill_name(state, strings, b))]);
     }
     c.tables.push(laws);
     c.tables.push(bills);
@@ -3042,7 +3059,7 @@ pub fn senate_content(
     };
     let key = bill_key(b);
     let t = &mut c.view.texts;
-    t.insert("BillNmeR".into(), bill_name(state, b));
+    t.insert("BillNmeR".into(), bill_name(state, strings, b));
     let slot = usize::try_from(me.0).unwrap_or(usize::MAX);
     let cast = b.votes.get(slot).copied().unwrap_or(0);
     let queued_vote = queued.iter().rev().find_map(|c| match c {
@@ -7778,15 +7795,29 @@ mod tests {
         ];
         state.senate.bills[1].stage = 2;
         state.senate.bills[1].votes[2] = vote::FOR;
-        let c = senate_content(&state, Some(me), None, &[]).unwrap();
+        let c = senate_content(&state, Some(me), None, &[], &Default::default()).unwrap();
         assert_eq!(c.tables[1].rows.len(), 2);
         assert!(c.view.hide.contains(&SENATE_BILL.to_owned()));
         let rules = &state.races.as_ref().unwrap().senate;
         let first = format!("{}: {}", rules.proposals[1].name, state.empires[1].name);
         assert_eq!(c.tables[1].rows[0][0], first);
+        // With the game's strings the title names the empire (`0x5c3b50`).
+        let mut strings = moo3_data::Strings::default();
+        let title = format!("\\*{} Praise for %empire%", rules.proposals[1].title.trim());
+        strings.insert(moo3_data::StringTable::parse_str("t.txt", &title));
+        let c = senate_content(&state, Some(me), None, &[], &strings).unwrap();
+        let want = format!("Praise for {}", state.empires[1].name);
+        assert_eq!(c.tables[1].rows[0][0], want);
         // The bill waiting for a second.
         let second = senate_second_order(&state, 0).unwrap();
-        let c = senate_content(&state, Some(me), Some(0), std::slice::from_ref(&second)).unwrap();
+        let c = senate_content(
+            &state,
+            Some(me),
+            Some(0),
+            std::slice::from_ref(&second),
+            &Default::default(),
+        )
+        .unwrap();
         assert_eq!(c.view.texts["VteStusR"], "Seconded this turn");
         // The law being voted on: Yea is the fourth button.
         let yea = senate_vote_order(&state, 1, 3).unwrap();
@@ -7800,7 +7831,14 @@ mod tests {
             }
         ));
         assert!(senate_vote_order(&state, 1, 0).is_none());
-        let c = senate_content(&state, Some(me), Some(1), std::slice::from_ref(&yea)).unwrap();
+        let c = senate_content(
+            &state,
+            Some(me),
+            Some(1),
+            std::slice::from_ref(&yea),
+            &Default::default(),
+        )
+        .unwrap();
         assert_eq!(c.view.radio[SENATE_VOTE], 3);
         // Every member is listed (the New Orions too); empire 2 voted for.
         let votes = &c.tables[2].rows;
@@ -8223,7 +8261,7 @@ mod tests {
         // Outside the senate there is nothing to propose.
         state.senate.seats[1] = seat::OUT;
         assert!(propose_order(&state, Some(me), Some(2), Some(them)).is_none());
-        let c = propose_content(&state, Some(me), None, None, &[]).unwrap();
+        let c = propose_content(&state, Some(me), None, None, &[], &Default::default()).unwrap();
         assert_eq!(c.tables[0].rows.len(), 15);
         assert!(c.view.hide.iter().any(|h| h == PROPOSE_SEND));
         state.senate.seats[1] = seat::MEMBER;
@@ -8236,7 +8274,15 @@ mod tests {
                 target: them
             }
         );
-        let c = propose_content(&state, Some(me), Some(2), Some(them), &[order]).unwrap();
+        let c = propose_content(
+            &state,
+            Some(me),
+            Some(2),
+            Some(them),
+            &[order],
+            &Default::default(),
+        )
+        .unwrap();
         assert!(c.view.texts["BlDtlLst"].ends_with("Proposed this turn."));
         assert!(c.tables[0].rows[2][0].starts_with("> "));
         // No election, no ballot.

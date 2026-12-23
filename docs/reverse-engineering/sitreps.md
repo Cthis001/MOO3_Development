@@ -107,9 +107,11 @@ planet's specials) are dropped. They are not part of the state hash.
   `SBDefendLost`, `TheirPlanetDefenseless` and the rest), with the
   planet or star and its casualties: the value of its ships lost
   (ship `+0x80`) over its total, in percent, rounded and kept to 0 to
-  100. The port fights over whole systems, so it gives `SBSystemWon`,
-  `SBSystemLost`, `SBDraw` (no winner, a ship lost) or `SBNoFight`, and
-  counts ships for the casualties (`reports::battle`).
+  100. With no winner it is `SBDraw` (a ship lost) or `SBNoFight`. The
+  port takes the planet from the turn report's schedule (`Came::Fought` or
+  `Came::Won` with a planet, `GameState::assault`); a planet nothing
+  defended gives the two `Defenseless` reports. It counts ships for the
+  casualties (`reports::battle`).
 * **Antaran expeditions** (`0x464160`): each turn's outcome but nothing
   (`AntaranExp1` to `AntaranExp9`).
 * **Contact** (`0x5bd720`): a new record gives `FirstContact`, contact
@@ -119,7 +121,35 @@ planet's specials) are dropped. They are not part of the state hash.
 * **Unrest** (planet slot 358, `0x699150`, ends with `0x6aeb60`): every
   turn each planet whose worst region's unrest state is 1, 2 or 3 tells
   its owner (`Unrest1` to `Unrest3`); calm, revolt and subjugation say
-  nothing.
+  nothing. "Production on X has dropped due to unrest" is one of
+  `Unrest2`'s three texts and "A case of minor unrest" one of `Unrest1`'s,
+  so the two are one event in two states, not two events.
+* **Research** (`0x55e740`, all through `0x55e910` with the technology):
+  a project done is `TechProjectComplete`, or `TechPositiveOverrun` when
+  its overrun's bonus gives its first field points (`0x55ec90`); then
+  `TechOverrun` if it passed its overrun point this turn, with the turns
+  left (0 when done), listed only when the overrun was a discovery (`+40`);
+  then `TechPrototype`. After the projects, `0x55d3c0` tells
+  `TechProjectVisible` for one that comes in sight, `TechProjectAvailable`
+  for one that can be researched, and completes one that needs nothing. An
+  artifact's technology is `TechProjectAvailable`; one stolen, given or
+  from an event `TechProjectComplete`. Nothing is told while the game is
+  made. The turns left are the points left at the project's rate; the
+  original adds a small roll to its estimate (`0x560c50`). `TechStartProject`
+  is never posted (`0x656390` always returns 0).
+* **Spies** (`0x68dbf0`, `reports::SpyNews` in the original's order): the
+  owner hears with the spy and the empire it is in (`0x68da20`); for
+  reasons 2 to 11 the other empire hears the row with an `E`, with the
+  owner (`0x68dae0`). A failure that ends with the spy slipping away names
+  what it was doing (insertion, mission, extraction; nothing when the
+  secret police were hunting it): the last argument of office slots 38 to
+  45.
+* **Construction** (`0x665470`, `0x665980`): each finished queue item, with
+  the planet and what was built: `MiltConstructionComplete` for ships,
+  ground units and anything the military queue made, else
+  `ConstructionComplete`. The name (`0x665270`) is the design's, the
+  area's (`DEANM`) or the technology's, and `" x N"` follows for more than
+  one ship or unit.
 
 * **Diplomacy** (a side's turn, `0x5b3a20`, with the other empire as
   `%Value2%`): enforced peace with 3 turns left (`EnforcedPeaceExpiring`,
@@ -131,8 +161,9 @@ planet's specials) are dropped. They are not part of the state hash.
   (`DeclinedOffer`, `CounterOffer`, `AcceptedOffer`).
 * **The senate's bills** (`0x5c3c50`): every member but the proposer
   hears of a bill proposed (`BillProposed`), every member of one
-  seconded (`BillSeconded`), with the bill (`0x587560`: its name and
-  the empire it is about). A bill no one seconded posts
+  seconded (`BillSeconded`), with the bill (`0x587560`: its
+  `OrionProposals` `Title` string with the empire it is about in for
+  `%empire%`, `0x5c3b50`: "Diplomatic Isolation for ..."). A bill no one seconded posts
   `BillNotSeconded` to its proposer, which has no row
   ([original-bugs.md](../original-bugs.md), 22). A bill that fails
   (`0x5c37c0`: not seconded or voted down, not one whose empire is gone)
@@ -236,18 +267,17 @@ original, which tells none of them:
 
 Not raised yet, with their rows: `EntourageLeader` (`0x673340`; ENTLD001
 to 003, "Having heard tales of your Empire's success..."; needs the
-leader's generated name, plan 8.8), `TechStartProject` (`0x6574c0`,
-SITRF019), `TechProjectComplete`, `TechOverrun` and
-`TechPositiveOverrun` (`0x55e740`, `0x55ec90`). The original also writes
+leader's generated name, plan 8.8). The original also writes
 technology, leader and planet names as links (`<H>` with `0x587410`,
 `0x587500`, `0x587170`), shown underlined and clickable; the port's text
 has no underline or link yet.
 
+Four shipped lines hold a second `\*KEY` (`SPY66`, `SPY70`, `SCIBDRC2`,
+`Event069`). The original shows `SPY71`'s text alone, so the string reader
+splits them there.
+
 ## Still to report
 
-The senate's members, spies (other than missions: since pass 135 a
-mission posts its row's source report to the owner and, for research
-sabotage and planet missions, its target report, and since pass 139 a
-prisoner's death when contact is lost posts `SpyDeadImprisonedKilled`
-and its `E` report; see [spies.md](spies.md)),
-leaders, revolts, buildings and ships built, and the rest of the 291.
+The senate's members, leaders, the delay box's disbands, and the rest of
+the 291. A battle the missions called off tells nothing in the port; whether
+the original says `SBNoFight` then was not checked.
