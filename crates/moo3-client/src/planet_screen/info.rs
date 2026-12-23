@@ -468,9 +468,8 @@ pub(super) fn income<'a>(l: &mut Layer<'a>, planet: &Planet, large: bool) {
 
 /// A people's name.
 pub(super) fn people_name(g: &Game, who: People) -> String {
-    let own = g.list(&format!("RACE{}", who.species), usize::from(who.race));
-    let long = || crate::system_screen::race_name(g.names, who.species.into(), who.race.into());
-    own.or_else(long).unwrap_or_else(|| "People".into())
+    crate::system_screen::race_name(g.names, who.species.into(), who.race.into())
+        .unwrap_or_else(|| "People".into())
 }
 
 /// The viewer's own people.

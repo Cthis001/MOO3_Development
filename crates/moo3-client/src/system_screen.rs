@@ -286,12 +286,33 @@ pub(crate) fn list_word(names: &Names, list: &str, n: usize) -> Option<String> {
     names.strings.list(list).and_then(|l| l.get(n).cloned())
 }
 
-/// A race's name in the game's words (`RACE<species>_<race>`).
+/// A race's name in the game's words, as `0x6cae40` returns it from the
+/// race table `0x6c9c00` loads (at `0x6ca3ff`): of the eight species one
+/// may play, an item of the string list `RACE0` to `RACE7`; of the others
+/// the string `RACE_`, the species in two digits and the race in one
+/// (`RACE_190`, the New Orions' "Antaran").
 pub fn race_name(names: &Names, species: i64, race: i64) -> Option<String> {
-    names
-        .strings
-        .get(&format!("RACE{species}_{race:02}"))
-        .map(|w| w.trim().to_owned())
+    let own = if species < 8 {
+        let list = names.strings.list(&format!("RACE{species}"));
+        list.and_then(|l| l.get(usize::try_from(race).ok()?))
+            .map(String::as_str)
+    } else {
+        names.strings.get(&format!("RACE_{species:02}{race}"))
+    };
+    own.map(|w| w.trim().to_owned())
+}
+
+/// The name of an empire's race: [`race_name`]'s, or without the game's
+/// strings the rules' own, whose row for the New Orions is not named
+/// after the Antarans.
+pub fn empire_race(state: &GameState, names: &Names, id: EmpireId) -> Option<String> {
+    let e = state.empire(id)?;
+    let race = state.races.as_ref()?.race_for(id, e.race)?.race;
+    let plain = || match race.species {
+        moo3_sim::empire::ELDER_SPECIES => "Antaran".to_owned(),
+        _ => race.name.clone(),
+    };
+    Some(race_name(names, race.species, race.race).unwrap_or_else(plain))
 }
 
 /// What SURVEY shows: the panel's layout name and its texts. With no
@@ -1097,6 +1118,42 @@ mod tests {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
         }
         s
+    }
+
+    #[test]
+    fn races_are_named_from_the_originals_strings() {
+        let mut strings = moo3_data::Strings::default();
+        strings.insert(moo3_data::strings::StringTable::parse_str(
+            "wsTest.txt",
+            "\\!RACE0\r\n\\-Human\r\n\\-Evon\r\n\r\n\\*RACE_080 Darlok\r\n\\*RACE_190 Antaran\r\n",
+        ));
+        let names = Names::default().with_strings(&strings);
+        let name = |species, race| race_name(&names, species, race);
+        assert_eq!(name(0, 1).as_deref(), Some("Evon"));
+        assert_eq!(name(8, 0).as_deref(), Some("Darlok"));
+        assert_eq!(name(19, 0).as_deref(), Some("Antaran"));
+        assert_eq!(name(0, 2), None);
+        assert_eq!(name(19, 1), None);
+    }
+
+    /// The New Orions are "Antaran" from the install's strings and, when
+    /// there are none, from the port's own word.
+    #[test]
+    fn the_new_orions_are_antaran() {
+        let Some(mut s) = state() else {
+            return;
+        };
+        let install = moo3_data::Install::from_env().unwrap().unwrap();
+        let strings = install.strings("English").unwrap();
+        let real = Names::default().with_strings(&strings);
+        assert_eq!(strings.get("RACE_190").map(str::trim), Some("Antaran"));
+        let id = EmpireId(2);
+        let first = empire_race(&s, &real, id).unwrap();
+        s.empires.iter_mut().find(|e| e.id == id).unwrap().race = moo3_sim::empire::ELDER_RACE;
+        for names in [&real, &Names::default()] {
+            assert_eq!(empire_race(&s, names, id).as_deref(), Some("Antaran"));
+        }
+        assert_ne!(first, "Antaran");
     }
 
     fn home(s: &GameState) -> (EmpireId, usize) {

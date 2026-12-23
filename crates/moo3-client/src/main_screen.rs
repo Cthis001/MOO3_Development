@@ -6498,6 +6498,26 @@ mod tests {
         assert_eq!(code_of(6, "TACHDI"), Some("tac"));
     }
 
+    /// The in-box's two, the matrix's cell and the ambassador's still.
+    #[test]
+    fn the_antarans_pictures_are_in_the_install() {
+        let Some(install) = moo3_data::Install::from_env() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let mut assets = crate::assets::Assets::open(&install.unwrap()).unwrap();
+        for name in [
+            "pic_ant_off",
+            "pic_ant_on",
+            "pic_mtx_ant_sm",
+            "pic_dip_antaran00",
+        ] {
+            let p = assets.picture_named(name).expect(name);
+            eprintln!("{name}: {} by {}", p.width, p.height);
+            assert!(p.width > 0 && p.height > 0, "{name}");
+        }
+    }
+
     #[test]
     fn fits_the_original_screen() {
         assert_eq!(fit([800.0, 600.0]), (1.0, [0.0, 0.0]));
