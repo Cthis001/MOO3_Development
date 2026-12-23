@@ -8380,6 +8380,51 @@ fn slider(view: &mut View, level: i64, expected: i64) -> [i64; 2] {
     [low, high]
 }
 
+/// The low and high lines beside a slider, in the rect `at`: the game puts
+/// the strings `<table>LOW` and `<table>HGH` over the layout's own texts
+/// (`0x42af60`, `0x42b950`), which are the wrong way round on the
+/// Oppressometer and say "for you empire".
+fn level_words(
+    view: &mut View,
+    strings: Option<&moo3_data::Strings>,
+    at: &str,
+    table: &str,
+    levels: [i64; 2],
+) {
+    for ((end, place), level) in [("LOW", ""), ("HGH", "#2")].into_iter().zip(levels) {
+        let Some(words) = strings.and_then(|s| s.get(&format!("{table}{end}"))) else {
+            continue;
+        };
+        let mut v = View::default();
+        v.values.insert(words.to_owned(), level.to_string());
+        view.texts
+            .insert(format!("{at}{place}"), crate::screen::fill(words, &v));
+    }
+}
+
+/// The string SELECTED ITEM DETAILS shows for a policy category. Regional
+/// zoning describes its chosen setting and Government Type the government
+/// in its box (`0x42b490`: `EMPL4DE1` to `EMPL4DE9`, Unification's is
+/// `EMPL4DE0`); the others have one description each.
+pub fn policy_details(
+    panel: usize,
+    state: &GameState,
+    player: Option<EmpireId>,
+    queued: &[Command],
+    pick: Option<u8>,
+) -> Option<String> {
+    let &(rect, _, key) = POLICIES.get(panel)?;
+    match rect {
+        "RZoningR" => ZONING_TEXTS.get(ZONING_START).map(|k| (*k).to_owned()),
+        "GovTypeR" => {
+            let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
+            let g = pick.unwrap_or_else(|| queued_government(queued, e.government));
+            (1..=10).contains(&g).then(|| format!("EMPL4DE{}", g % 10))
+        }
+        _ => Some(key.to_owned()),
+    }
+}
+
 /// The open policy panel's view: the oppressometer and forced labour
 /// sliders at the empire's (or the queued) setting with their low and high
 /// marks, the government picked, and the colonization policy's On or Off
@@ -8391,6 +8436,7 @@ pub fn policy_panel(
     player: Option<EmpireId>,
     queued: &[Command],
     pick: Option<u8>,
+    strings: Option<&moo3_data::Strings>,
 ) -> View {
     let mut view = View::default();
     let Some(e) = shown_empire(state, player).and_then(|id| state.empire(id)) else {
@@ -8410,16 +8456,7 @@ pub fn policy_panel(
                 moo3_sim::government::expected_oppression(t, species, e.government)
             });
             let [low, high] = slider(&mut view, level, expected);
-            view.values.insert(
-                "Currently a setting of %oppressHigh% or above is considered high for you empire."
-                    .into(),
-                high.to_string(),
-            );
-            view.values.insert(
-                "Currently a setting of %oppressLow% or below is considered low for your empire."
-                    .into(),
-                low.to_string(),
-            );
+            level_words(&mut view, strings, "EUINRect@283,91", "EMPL2", [low, high]);
         }
         Some("Emp_Policies_Labor_Panel") => {
             let level = queued_level(queued, true, e.slave_oppression);
@@ -8431,16 +8468,7 @@ pub fn policy_panel(
             // the panel shows the original's start, Allowed (cthis's
             // screenshot).
             view.radio.insert("FLUChces".into(), 0);
-            view.values.insert(
-                "Currently a slider setting of %laborLow% or below is considered low for your empire."
-                    .into(),
-                low.to_string(),
-            );
-            view.values.insert(
-                "Currently a slider setting of %laborHigh% or above is considered high for you empire."
-                    .into(),
-                high.to_string(),
-            );
+            level_words(&mut view, strings, "EUINRect@447,91", "EMPL5", [low, high]);
         }
         Some("Emp_Policies_RegionalZoning_Panel") => {
             // The empire-wide zoning choice is not in the sim: the panel
@@ -8798,16 +8826,53 @@ mod policy_tests {
         assert_eq!(up, Some(Command::SetOppression { level: 10 }));
         let down = policy_click(4, "LowerRct", false, &s, None, &top, None).0;
         assert!(matches!(down, Some(Command::SetSlaveOppression { .. })));
-        let v = policy_panel(1, &s, None, &top, None);
+        let v = policy_panel(1, &s, None, &top, None, None);
         assert_eq!(v.shift["Thumb"], [on_bar(10), 0.0]);
-        assert!(v.values.keys().any(|k| k.contains("%oppressLow%")));
+    }
+
+    #[test]
+    fn the_level_lines_are_the_games_own_low_first() {
+        let strings = policy_strings();
+        let s = state();
+        let v = policy_panel(1, &s, None, &[], None, Some(&strings));
+        assert!(v.texts["EUINRect@283,91"].ends_with("or below is low for your empire."));
+        assert!(v.texts["EUINRect@283,91#2"].ends_with("or above is high for your empire."));
+        let number = |t: &str| t.split(' ').nth(1).unwrap().parse::<i64>().unwrap();
+        assert!(number(&v.texts["EUINRect@283,91"]) < number(&v.texts["EUINRect@283,91#2"]));
+        let v = policy_panel(4, &s, None, &[], None, Some(&strings));
+        assert!(v.texts["EUINRect@447,91"].starts_with("Slider "));
+        assert!(v.texts["EUINRect@447,91#2"].ends_with("or above is high for your empire."));
+    }
+
+    fn policy_strings() -> moo3_data::Strings {
+        let text = "\\*EMPL2LOW Set %oppressLow% or below is low for your empire.\n\
+                    \\*EMPL2HGH Set %oppressHigh% or above is high for your empire.\n\
+                    \\*EMPL5LOW Slider %laborLow% or below is low for your empire.\n\
+                    \\*EMPL5HGH Slider %laborHigh% or above is high for your empire.\n";
+        let mut strings = moo3_data::Strings::default();
+        strings.insert(moo3_data::StringTable::parse_str("t.txt", text));
+        strings
+    }
+
+    #[test]
+    fn the_details_follow_the_government_in_the_box() {
+        let s = state();
+        let details = |queued: &[Command], pick| policy_details(3, &s, None, queued, pick);
+        assert_eq!(details(&[], Some(9)).as_deref(), Some("EMPL4DE9"));
+        assert_eq!(details(&[], Some(10)).as_deref(), Some("EMPL4DE0"));
+        let queued = [Command::SetGovernment { government: 6 }];
+        assert_eq!(details(&queued, None).as_deref(), Some("EMPL4DE6"));
+        assert_eq!(details(&[], Some(0)), None);
+        // The other categories keep their one text, zoning its choice's.
+        let of = |panel| policy_details(panel, &s, None, &[], Some(9)).unwrap();
+        assert_eq!([of(0), of(1), of(2)], ["EMPL1DSC", "EMPL2DSC", "EMPL3DE2"]);
     }
 
     #[test]
     fn the_colonization_panel_orders_the_policy() {
         let mut s = state();
         // Off at the start: the second button is lit.
-        let v = policy_panel(0, &s, None, &[], None);
+        let v = policy_panel(0, &s, None, &[], None, None);
         assert_eq!(v.radio[COLONIZATION_GROUP], 1);
         let on = policy_click(0, "RBtnR001", false, &s, None, &[], None).0;
         assert_eq!(on, Some(Command::SetAutoColonize { on: true }));
@@ -8824,7 +8889,7 @@ mod policy_tests {
         );
         // The queued order shows at once, then the empire's own setting.
         let queued = [on.unwrap()];
-        let v = policy_panel(0, &s, None, &queued, None);
+        let v = policy_panel(0, &s, None, &queued, None, None);
         assert_eq!(v.radio[COLONIZATION_GROUP], 0);
         let id = shown_empire(&s, None).unwrap();
         s.empires
@@ -8833,12 +8898,12 @@ mod policy_tests {
             .unwrap()
             .auto_colonize = true;
         assert_eq!(
-            policy_panel(0, &s, None, &[], None).radio[COLONIZATION_GROUP],
+            policy_panel(0, &s, None, &[], None, None).radio[COLONIZATION_GROUP],
             0
         );
         let queued = [off.unwrap()];
         assert_eq!(
-            policy_panel(0, &s, None, &queued, None).radio[COLONIZATION_GROUP],
+            policy_panel(0, &s, None, &queued, None, None).radio[COLONIZATION_GROUP],
             1
         );
     }
@@ -8857,7 +8922,7 @@ mod policy_tests {
         }
         let (order, _) = policy_click(3, "ChgGovtR", false, &s, None, &[], Some(pick));
         assert_eq!(order, Some(Command::SetGovernment { government: pick }));
-        let v = policy_panel(3, &s, None, &[], Some(pick));
+        let v = policy_panel(3, &s, None, &[], Some(pick), None);
         assert_eq!(
             v.texts["GTypeDDM"],
             moo3_sim::government::NAMES[usize::from(pick)]

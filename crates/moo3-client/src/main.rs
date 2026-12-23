@@ -3290,16 +3290,9 @@ impl Hud {
             screen.name == main_screen::EMPIRE_SCREEN,
             Some(self.policy.unwrap_or(0)),
         ) {
-            // Regional zoning describes its chosen setting.
-            let key = if main_screen::POLICIES.get(i).map(|p| p.0) == Some("RZoningR") {
-                main_screen::ZONING_TEXTS
-                    .get(main_screen::ZONING_START)
-                    .copied()
-            } else {
-                main_screen::POLICIES.get(i).map(|p| p.2)
-            };
+            let key = main_screen::policy_details(i, state, player, queued, self.government_pick);
             let words = key
-                .and_then(|k| self.strings.as_ref()?.get(k))
+                .and_then(|k| self.strings.as_ref()?.get(&k))
                 .unwrap_or_default();
             content
                 .view
@@ -4631,7 +4624,14 @@ impl Hud {
             .into_iter()
             .find(|a| a.name == main_screen::POLICY_RECT)?
             .at;
-        let mut view = main_screen::policy_panel(i, state, player, queued, self.government_pick);
+        let mut view = main_screen::policy_panel(
+            i,
+            state,
+            player,
+            queued,
+            self.government_pick,
+            self.strings.as_ref(),
+        );
         // The colonization choices' words, which the layout leaves as
         // placeholders for the game to fill.
         if let (Some("Emp_Policies_Colonization_Panel"), Some(s)) =
