@@ -2618,8 +2618,7 @@ pub(crate) fn produce(
             // A region in revolt wrecks what is around it (`0x6be950`),
             // before the next region's unrest is worked out.
             if region.population > Fixed::ZERO && region.unrest_state == crate::government::REVOLT {
-                let max = info
-                    .region_limits(&rules.population, planet, &mods)
+                let max = crate::migration::rooms(rules, planet, Some((&info, empire.effects)))
                     .get(i)
                     .copied()
                     .unwrap_or(Fixed::ONE);

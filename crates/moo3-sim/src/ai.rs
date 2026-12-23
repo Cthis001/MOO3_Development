@@ -62,7 +62,9 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     out.extend(crate::military_ai::garrison(
         state, empire, &taken, &mut rng,
     ));
-    out.extend(crate::military_ai::land_or_bombard(state, empire));
+    if empire == crate::empire::NEW_ORIONS {
+        out.extend(crate::military_ai::smackdown_arrival(state, empire, None));
+    }
     foreign_office(state, empire, &mut rng, &mut out);
     // A computer empire's last steps (`0x654780`): an Antaran
     // expedition, an enemy, the senate, then for the New Orions their

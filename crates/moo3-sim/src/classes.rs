@@ -72,7 +72,15 @@ pub struct Standing {
     /// Colony `+0x7b`: the planet was conquered (the ownership check found
     /// all its regions another empire's, `0x69c8b0`).
     pub conquered: bool,
+    /// Planet `+0x78` while above 0: turns since it was last struck, from
+    /// [`STRUCK`] down. While 2 or more its people are not too few to
+    /// keep it ([`crate::breakaway::few_people`]).
+    pub struck: u8,
 }
+
+/// What any collateral damage sets [`Standing::struck`] to (`0x6af100`,
+/// from the region's damage step `0x6c0620`).
+pub const STRUCK: u8 = 5;
 
 impl Standing {
     /// A planet with a new owner (`0x69c8b0`): settled from nobody, or
@@ -112,6 +120,10 @@ impl StableHash for Standing {
         h.u32(u32::from(self.since));
         h.bool(self.acquired);
         h.bool(self.conquered);
+        // Hashed only when set, so other games hash as before.
+        if self.struck > 0 {
+            h.u8(self.struck);
+        }
     }
 }
 

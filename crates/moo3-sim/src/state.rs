@@ -993,6 +993,8 @@ impl GameState {
         };
         self.diplomacy.reset_trade();
         let mut conflicts = Vec::new();
+        // How every battle was set up, those between computers too.
+        let mut planned = Vec::new();
         let mut owners = self.owners();
         let mut known = self.empires.len();
         for phase in Phase::ALL {
@@ -1006,7 +1008,8 @@ impl GameState {
                         crate::battle::fight_scheduled_battles(self, &conflicts);
                     crate::blockade::set(&mut self.galaxy.systems, &battles);
                     report.battles = battles;
-                    report.schedule = schedule;
+                    report.schedule = schedule.iter().filter(|s| s.person).cloned().collect();
+                    planned = schedule;
                     self.file_research_requests(&report.battles);
                     for b in &report.battles {
                         let assault = self.assault(b, &report.schedule);
@@ -1026,8 +1029,7 @@ impl GameState {
                 }
                 Phase::Bombardment => {
                     crate::ground::bombard_planets(self);
-                    report.attacks =
-                        crate::bombardment::phase(self, &report.battles, &report.schedule);
+                    report.attacks = crate::bombardment::phase(self, &report.battles, &planned);
                 }
                 Phase::EmpirePhases => self.spy_phases(),
             }
@@ -1830,6 +1832,12 @@ impl GameState {
             .map(|(e, fx)| (e.race, fx.as_slice()))
             .collect();
         let growth = crate::homeworld::grow(&rules, &self.galaxy.systems, &owners, fresh);
+        // Each planet's turn starts by counting this down (`0x699100`).
+        for p in self.galaxy.systems.iter_mut().flatten() {
+            for p in &mut p.planets {
+                p.standing.struck = p.standing.struck.saturating_sub(1);
+            }
+        }
         crate::homeworld::apply_growth(&mut self.galaxy.systems, &growth);
         // What the planet screen shows of it.
         let planets = self.galaxy.systems.iter_mut().flatten();
@@ -6546,21 +6554,18 @@ impl crate::events::Host for EventHost<'_> {
             .planet_mut(at)
             .and_then(|p| p.owner)
             .and_then(|o| self.state.empire(o))
-            .map(|e| (e.race, e.effects()));
+            .map(|e| (e.id, e.race, e.effects()));
         let rules = self.rules;
         let Some(planet) = self.planet_mut(at) else {
             return;
         };
         let strength = u32::try_from(strength.max(0)).unwrap_or(0);
+        let owner = owner
+            .as_ref()
+            .and_then(|(id, race, fx)| Some((rules.race_for(*id, *race)?, fx.as_slice())));
+        let rooms = crate::migration::rooms(rules, planet, owner.as_ref().map(|(i, fx)| (i, *fx)));
+        let max = rooms.get(region).copied().unwrap_or(Fixed::ONE);
         crate::planet_buildings::collateral(&rules.research, planet, region, class, strength, rng);
-        let limits = owner
-            .and_then(|(race, fx)| {
-                rules
-                    .race(race)
-                    .map(|i| i.region_limits(&rules.population, planet, &i.modifiers(&fx)))
-            })
-            .unwrap_or_default();
-        let max = limits.get(region).copied().unwrap_or(Fixed::ONE);
         if let Some(r) = planet.body.regions.get_mut(region) {
             r.population = crate::ground::bombard_population(r.population, max, strength);
         }

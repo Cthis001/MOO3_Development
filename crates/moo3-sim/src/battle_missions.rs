@@ -227,7 +227,8 @@ pub enum Came {
     Won(usize, usize),
 }
 
-/// A battle with a person in it, as the combat scheduler shows it.
+/// How a battle was set up. The combat scheduler shows those with a person
+/// in them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scheduled {
     pub star: StarId,
@@ -249,6 +250,8 @@ pub struct Scheduled {
     /// made one.
     pub missions: [u8; 2],
     pub came: Came,
+    /// A person is in it, so the combat scheduler shows it.
+    pub person: bool,
 }
 
 impl Scheduled {

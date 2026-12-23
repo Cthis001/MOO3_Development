@@ -1515,19 +1515,15 @@ pub fn hit_planet(
         strength / regions as u32
     };
     if share > 0 {
-        for i in 0..regions {
+        // What falls here still counts until the planet's next turn.
+        let owner = planet
+            .owner
+            .and_then(|o| owners.iter().find(|(id, _, _)| *id == o))
+            .and_then(|(id, race, fx)| Some((races.race_for(*id, *race)?, fx.as_slice())));
+        let rooms = crate::migration::rooms(&races, planet, owner.as_ref().map(|(i, fx)| (i, *fx)));
+        for (i, &max) in rooms.iter().enumerate() {
             // A bombardment aims at military targets (class 0).
             crate::planet_buildings::collateral(&races.research, planet, i, 0, share, rng);
-            let limits = planet
-                .owner
-                .and_then(|o| owners.iter().find(|(id, _, _)| *id == o))
-                .and_then(|(_, race, fx)| {
-                    races.race(*race).map(|info| {
-                        info.region_limits(&races.population, planet, &info.modifiers(fx))
-                    })
-                })
-                .unwrap_or_default();
-            let max = limits.get(i).copied().unwrap_or(Fixed::ONE);
             let region = &mut planet.body.regions[i];
             region.population = bombard_population(region.population, max, share);
         }
@@ -2257,6 +2253,13 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
         // in turn, attacker first (`0x5978a0`), aimed at the side's target
         // class (side `+0x6c`, always 0: no window sets it) and reported to
         // no one.
+        let lord = info(owner).zip(effects.iter().find(|(id, _)| *id == owner));
+        let rooms = crate::migration::rooms(
+            &races,
+            planet,
+            lord.as_ref().map(|(i, (_, fx))| (i, fx.as_slice())),
+        );
+        let max = rooms.get(outcome.region).copied().unwrap_or(Fixed::ONE);
         for (s, &setting) in settings.iter().enumerate() {
             let shots = outcome.tallies[s].shots_at;
             let strength = battle_collateral(shots, setting, outcome.special[s]);
@@ -2268,14 +2271,6 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
                 strength,
                 &mut rng,
             );
-            let max = info(owner)
-                .zip(effects.iter().find(|(id, _)| *id == owner))
-                .and_then(|(i, (_, fx))| {
-                    i.region_limits(&races.population, planet, &i.modifiers(fx))
-                        .get(outcome.region)
-                        .copied()
-                })
-                .unwrap_or(Fixed::ONE);
             if let Some(r) = planet.body.regions.get_mut(outcome.region) {
                 r.population = bombard_population(r.population, max, strength);
             }

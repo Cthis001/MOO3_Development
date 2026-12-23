@@ -1246,20 +1246,13 @@ its bombardment power (`0x525c70`):
 7. Otherwise it bombards at level 1 and looks again, up to four times,
    landing as soon as step 6 holds.
 
-**In the port** (`military_ai::land_or_bombard`, run by `ai.rs` after
-the deployment): there are no battles at planets yet, so the step runs
-each turn for every colony of an empire at war with this one at a star
-where it has task forces that are not moving. Planet bases are not
-ported, and the owner's ships of base designs at the star count as the
-planet's ships. Bombardments come later in the port's turn, so the AI
-bombards once a turn (an order for each task force, as the port
-bombards with one task force at a time) and looks again the next turn.
-Each force counts with its empire's ground equipment (pass 197). Planet
-destroyers came in pass 187
-([`ground-combat.md`](ground-combat.md), "Destroying a planet"). A task force that
-lands disbands, so it gives no orders at the system's later planets (the
-original runs the step per planet after a battle there, so this case
-does not come up).
+**In the port** the step is `bombardment::phase` (row 9.60): once a turn
+after the space battles, at the planet each side won by assault
+([`ground-combat.md`](ground-combat.md), "The bombardment phase"), with
+the up to four looks of step 7. Until then it was an order given every
+turn at every enemy planet the empire's fleets stood at. Each force
+counts with its empire's ground equipment (pass 197). Planet destroyers
+came in pass 187 ("Destroying a planet" there).
 
 ## Colony task forces (pass 67)
 
@@ -2441,8 +2434,8 @@ the planet's star, the strike takes the shortest way over every link
 (`military_ai::any_route`): the original's way (`0x6d3f40` with flags 4)
 is not traced, and the New Orions explore little.
 
-**The arrival in the port (pass 151):** `military_ai::land_or_bombard`
-runs `smackdown_arrival` for the New Orions. There are no battles at
+**The arrival in the port (pass 151):** the New Orions' orders run
+`military_ai::smackdown_arrival`. There are no battles at
 planets yet, so it runs each turn for their attack task forces that are
 not moving and are at their target star. Base designs of the owner at
 the star stand for defence bases, as for other empires. The port's duty

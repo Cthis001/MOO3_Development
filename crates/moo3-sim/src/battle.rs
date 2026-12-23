@@ -1596,8 +1596,8 @@ struct Plan {
     missions: [u8; 2],
     at: Option<usize>,
     outcome: Outcome,
-    /// What the combat scheduler shows, for a battle with a person.
-    scheduled: Option<crate::battle_missions::Scheduled>,
+    /// How it was set up; the combat scheduler shows those with a person.
+    scheduled: crate::battle_missions::Scheduled,
 }
 
 /// The defence bases that keep a planet from being taken without a
@@ -1689,25 +1689,24 @@ fn plan(
             .empire(o)
             .is_some_and(|e| e.controller == crate::Controller::Human)
     });
+    let went = missions;
+    let scheduled = |came| bm::Scheduled {
+        star,
+        empires: [owners[0][0], owners[1][0]],
+        sides: owners.clone(),
+        ships: [sides[0].len(), sides[1].len()],
+        strength: strength.clone(),
+        open,
+        computer,
+        missions: went,
+        came,
+        person,
+    };
     if person {
         let mut order: Vec<(usize, usize)> = (0..2)
             .flat_map(|i| planets[i].iter().map(move |&(_, p)| (p, i)))
             .collect();
         order.sort_unstable();
-        let went = missions;
-        let scheduled = |came| {
-            Some(bm::Scheduled {
-                star,
-                empires: [owners[0][0], owners[1][0]],
-                sides: owners.clone(),
-                ships: [sides[0].len(), sides[1].len()],
-                strength: strength.clone(),
-                open,
-                computer,
-                missions: went,
-                came,
-            })
-        };
         let (pairing, at) = bm::pair(&mut missions, &mut targets, &order, coin);
         if pairing == bm::Pairing::NoFight {
             return Plan {
@@ -1754,7 +1753,7 @@ fn plan(
         missions,
         at,
         outcome: Outcome::Fight,
-        scheduled: None,
+        scheduled: scheduled(bm::Came::Fought(at)),
     }
 }
 
@@ -2082,8 +2081,8 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
     fight_scheduled_battles(state, conflicts).0
 }
 
-/// [`fight_battles`], with the combat scheduler's view of each battle
-/// with a person in it.
+/// [`fight_battles`], with how each battle was set up. The combat
+/// scheduler shows those with a person in them.
 pub fn fight_scheduled_battles(
     state: &mut crate::GameState,
     conflicts: &[Conflict],
@@ -2112,7 +2111,7 @@ pub fn fight_scheduled_battles(
                 .collect()
         });
         let plan = plan(state, c.star, &owners, &sides, &planets, &orders.missions);
-        schedule.extend(plan.scheduled.clone());
+        schedule.push(plan.scheduled.clone());
         let defending = [0, 1].map(|i| {
             plan.missions[i] == crate::battle_missions::DEFEND
                 || (plan.at.is_some() && !planets[i].is_empty())
@@ -3369,7 +3368,7 @@ mod tests {
         let (fought, schedule) = meeting_with(true, DEFENSIVE_FRONT, [100, 100], None);
         assert!(off(&fought));
         assert_eq!(schedule.len(), 1);
-        let b = &schedule[0];
+        let b = schedule[0].clone();
         assert_eq!((b.computer, b.missions), ([HOLD, HOLD], [HOLD, HOLD]));
         assert_eq!((b.came, b.ships), (Came::CalledOff, [1, 1]));
         assert_eq!(b.open[0], [false, true, false, false, true]);
@@ -3380,9 +3379,10 @@ mod tests {
         let (fought, schedule) = meeting_with(true, DEFENSIVE_FRONT, [100, 100], Some(ASSAULT));
         assert!(off(&fought));
         assert_eq!(schedule[0].missions, [HOLD, HOLD]);
-        // Without a person nothing is scheduled.
+        // Without a person it is set up too, but the scheduler shows none.
         let (fought, schedule) = meeting_with(false, DEFENSIVE_FRONT, [100, 100], None);
-        assert_eq!((fought.len(), schedule.len()), (1, 0));
+        assert_eq!((fought.len(), schedule.len()), (1, 1));
+        assert!(!schedule[0].person && b.person);
     }
 
     /// With no planets each side may intercept or hold. On a defensive

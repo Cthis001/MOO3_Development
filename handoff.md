@@ -21,11 +21,13 @@ Branch `claude/project-thread-lky2vw`, PR 488.
   empire's system without a treaty, defence that holds nothing back, attacks on
   shared systems first. Original saves now bring the Guardian, the Antaran
   expeditions and the artifacts.
+* 9.60 and 9.47: computers attack from orbit only a planet they have just won;
+  struck planets keep their last people for a few turns; missing sound names.
 
 ## What is next
 
 What is left of 9.4 (its plan row lists it), then the open Direct rows of
-section 9: 9.10's missing reports, 9.60, and discovery for 9.17, 9.33, 9.34,
+section 9: 9.10's missing reports, and discovery for 9.17, 9.33, 9.34,
 9.37, 9.43 and 9.45 to 9.56.
 
 ## How to measure again
@@ -35,8 +37,18 @@ paths point at this thread's worktree, so change `Cargo.toml` if it is gone).
 `census START TURNS` compares totals after a long run (set `NOEXPL=1`: the port
 now loads exploration itself), `offroad START TURNS` counts legs, `turn` and
 `sit` compare single turns, `blkturn FROM TO` blockades. `born START TURNS` counts
-new task forces, `def FROM TO` lists them turn by turn beside the original's. The save tests want
+new task forces, `war START TURNS` planets lost and taken, `strike TURN...` the New
+Orions' punishments, `def FROM TO` lists them turn by turn beside the original's. The save tests want
 `MOO3_COMPARE_DIR=C:\Users\c_thi\MOO3_RE\savegames_backup`.
+
+## Leads
+
+* Played on for 35 turns from turn 65, the port loses 23 colonies where the
+  original loses 3; single turns match, so something builds up over a run.
+* The strike of turn 46 is weaker than the original's (its force is drawn).
+* Late turns take about twice as long as main's: by turn 170 of `--galaxy E
+  --seed 1` there are about 11,500 ships and 14 empires (7,000 and 9 before).
+* Three empire turns pay 1 or 2 credits too much or too little upkeep.
 
 ## Not done
 

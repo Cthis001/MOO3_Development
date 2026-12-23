@@ -87,10 +87,13 @@ Run for every planet by its star's end-of-turn step (star slot 62,
 * with few people, it is lost to no one (`0x6a2c40(2, 0xff)`,
   `LostPlanetPopDown`): when three times its people (slot 19, the
   regions' populations) is below 1, and either it has no people or its
-  counter at `+0x78` is below 2. The counter counts down each planet
-  turn (`0x699100`), but nothing sets it above 0: the constructor sets 0
-  and a conquest (`0x6a27a0`) -1, so in practice a third of a unit is the
-  line. (A counter of 5 would make the reason 0, a conquest.) Its regions
+  counter at `+0x78` is below 2. Any collateral damage to a region
+  (`0x6c0620`: bombardment, ground battles, events, revolts) sets it to 5
+  (body slot 7, `0x6af100`) and each planet turn takes one off
+  (`0x699100`), so a struck planet keeps its last people for a few turns.
+  Lost with the counter still at 5, the reason is 0, a conquest. The
+  constructor sets 0 and `0x6a27a0` (destroyed) -1. In the port
+  `classes::Standing::struck`, read from saves too. Its regions
   with people go to the political unit of their race; those without are
   left with no race (`0xff`). The port's `few_people` and
   `GameState::abandon`. The original's outpost ship lands only on an

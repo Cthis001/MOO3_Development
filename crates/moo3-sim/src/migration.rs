@@ -884,6 +884,45 @@ fn target_line() -> Fixed {
     Fixed::from_raw(Fixed::ONE.raw() / 4 * 3)
 }
 
+/// What each region holds of the people living in it (region slot 15 with
+/// the region's slot 20, its own people), as damage to a region asks
+/// (`0x6c0620`). `owner` is the planet's owner, if any. An empty region
+/// counts 1: it has no one to lose.
+pub(crate) fn rooms(
+    rules: &RaceRules,
+    planet: &Planet,
+    owner: Option<(&RaceInfo<'_>, &[Entry])>,
+) -> Vec<Fixed> {
+    let lists = PlanetLists::new(rules, planet, owner, false);
+    let own = owner.map(|o| people_of(o.0));
+    let mut known: Vec<(People, Vec<Fixed>)> = Vec::new();
+    let mut out = Vec::with_capacity(planet.body.regions.len());
+    for (i, region) in planet.body.regions.iter().enumerate() {
+        let Some(who) = living(region, own) else {
+            out.push(Fixed::ONE);
+            continue;
+        };
+        if !known.iter().any(|(p, _)| *p == who) {
+            let info = match owner {
+                Some((info, _)) if Some(who) == own => Some(*info),
+                _ => rules.people(who),
+            };
+            let limits = info.map_or_else(Vec::new, |i| {
+                lists.terms(&rules.population, planet, &i).limits
+            });
+            known.push((who, limits));
+        }
+        let limits = known.iter().find(|(p, _)| *p == who);
+        out.push(
+            limits
+                .and_then(|(_, l)| l.get(i))
+                .copied()
+                .unwrap_or(Fixed::ONE),
+        );
+    }
+    out
+}
+
 /// [`Crowding`] for `owner`'s planet. `fresh` is
 /// [`PlanetLists::new`]'s.
 pub(crate) fn crowding(

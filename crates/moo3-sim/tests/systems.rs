@@ -5433,13 +5433,20 @@ fn real_computer_empires_attack() {
                     assert!(!units.is_empty());
                     transports += 1;
                 }
-                Command::LandTroops { .. } => landed += 1,
                 Command::GarrisonTroops { .. } => garrisons += 1,
                 Command::BreakUpForce { .. } => breakups += 1,
                 Command::SetWarFooting { level } => footings.push(*level),
-                Command::Bombard { .. } => bombarded += 1,
+                // They attack planets only after a won assault.
+                Command::Bombard { .. } | Command::LandTroops { .. } => {
+                    panic!("ordered with the turn: {c:?}")
+                }
                 _ => {}
             }
+        }
+        for a in &r.attacks {
+            let (was, now) = (a.before, a.now());
+            landed += usize::from(now.troops < was.troops);
+            bombarded += usize::from(now.population < was.population);
         }
     }
     eprintln!(
@@ -7991,6 +7998,12 @@ fn a_planet_whose_people_die_out_is_lost_to_no_one() {
     assert!(!moo3_sim::breakaway::few_people(&p));
     p.body.regions[0].population = Fixed::from_raw(Fixed::ONE.raw() / 3);
     assert!(moo3_sim::breakaway::few_people(&p));
+    // Struck in the last turns, it is kept while anyone is left.
+    p.standing.struck = 2;
+    assert!(!moo3_sim::breakaway::few_people(&p));
+    p.standing.struck = 1;
+    assert!(moo3_sim::breakaway::few_people(&p));
+    p.standing.struck = 0;
     // An outpost's planet is kept, as the original's has no owner.
     p.outpost = Some(0);
     assert!(!moo3_sim::breakaway::few_people(&p));
@@ -11727,7 +11740,7 @@ fn a_won_assault_leads_to_the_bombardment_phase() {
     };
     // Nothing said: the computer bombards once at full strength.
     let (_, r) = orbital_turn(&s, &[]);
-    assert_eq!(r.attacks.len(), 1, "{:?}", r.schedule);
+    assert_eq!(r.attacks.len(), 1, "{:?}", r.battles);
     let a = &r.attacks[0];
     assert_eq!((a.by, a.star, a.orbit), (me, star, orbit));
     assert_eq!(a.steps.len(), 1);
@@ -11763,6 +11776,67 @@ fn a_won_assault_leads_to_the_bombardment_phase() {
     let steps = &r.attacks[0].steps;
     assert_eq!(steps[0].after, a.now());
     assert!(steps[1].after.population < steps[0].after.population);
+}
+
+/// A computer empire attacks from orbit only the planet it won by assault,
+/// in the same phase (`0x4758f0`), and not where its ships merely stand.
+#[test]
+fn computer_winners_attack_the_planet_they_won() {
+    let (mut s, me, star, orbit) = orbital_setup(0);
+    s.empires[1].controller = moo3_sim::Controller::Ai;
+    let far = moo3_core::Fixed::from_int(20_000);
+    let gun = moo3_sim::combat::Weapon {
+        max_accuracy: moo3_core::Fixed::ONE,
+        accuracy_start: far,
+        accuracy_end: far + far,
+        near_damage: moo3_core::Fixed::from_int(10),
+        far_damage: moo3_core::Fixed::from_int(10),
+        damage_start: far,
+        damage_end: far + far,
+        shots: 1,
+        fire_delay: moo3_core::Fixed::ONE,
+        shield_penetration: moo3_core::Fixed::ONE,
+        armor_piercing: moo3_core::Fixed::ONE,
+        visual: 0,
+    };
+    // With armed ships it always goes for the planet in a holy war.
+    for d in &mut s.empires[1].designs {
+        d.combat.defenses.hull = moo3_core::Fixed::from_int(100);
+        d.combat.mounts = vec![gun];
+    }
+    let foe = s.galaxy.systems[star.0 as usize]
+        .iter()
+        .flat_map(|y| &y.planets)
+        .find(|p| p.orbit == orbit)
+        .and_then(|p| p.owner)
+        .unwrap();
+    let rel = s.diplomacy.relation_mut(me, foe).unwrap();
+    for side in &mut rel.sides {
+        side.border_policy = moo3_sim::diplomacy::HOLY_WAR_FRONT;
+    }
+    let attacks = |s: &moo3_sim::GameState| {
+        let mut s = s.clone();
+        let found = moo3_sim::battle::find_battles(&s);
+        let (battles, planned) = moo3_sim::battle::fight_scheduled_battles(&mut s, &found);
+        assert!(planned.iter().all(|b| !b.person), "{planned:?}");
+        moo3_sim::bombardment::phase(&mut s, &battles, &planned)
+    };
+    let won = attacks(&s);
+    assert_eq!(won.len(), 1, "{won:?}");
+    let a = &won[0];
+    assert_eq!((a.by, a.star, a.orbit, a.person), (me, star, orbit, false));
+    assert!(a.now().population < a.before.population, "{a:?}");
+    // With a quiet front they only blockade it.
+    let rel = s.diplomacy.relation_mut(me, foe).unwrap();
+    for side in &mut rel.sides {
+        side.border_policy = moo3_sim::diplomacy::QUIET_FRONT;
+    }
+    assert!(attacks(&s).is_empty());
+    // And no attack is ordered with the turn.
+    assert!(!moo3_sim::ai::orders(&s, me).iter().any(|c| matches!(
+        c,
+        moo3_sim::Command::Bombard { .. } | moo3_sim::Command::LandTroops { .. }
+    )));
 }
 
 #[test]

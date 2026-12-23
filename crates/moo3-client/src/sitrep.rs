@@ -662,6 +662,12 @@ mod tests {
         // A kind with no text shows its name.
         let r = Report::new(me, "Unknown");
         assert_eq!(write(&state, &names, &r, 0).text, "Unknown");
+        // One with no row is not in the turn's list.
+        let mut turn = state.clone().advance_turn();
+        turn.reports = vec![Report::new(me, "Found"), r];
+        let list = changes(&state, &state, &turn, me, &names);
+        assert_eq!(list.len(), 1, "{list:?}");
+        assert_ne!(list[0].text, "Unknown");
     }
 
     #[test]

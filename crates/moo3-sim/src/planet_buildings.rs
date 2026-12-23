@@ -496,6 +496,9 @@ enum Spot {
 /// The original marks what it destroys and removes it at the planet's
 /// next turn (region slot 65, `0x6c12c0`, which moves the second general
 /// area into the first slot when the first goes); here it goes at once.
+///
+/// Whatever it destroys, the planet counts as struck
+/// ([`crate::classes::Standing::struck`]).
 pub fn collateral(
     rules: &ResearchRules,
     planet: &mut Planet,
@@ -505,6 +508,9 @@ pub fn collateral(
     rng: &mut moo3_core::GameRng,
 ) -> u32 {
     let regions = planet.body.regions.len() as i64;
+    if region < planet.body.regions.len() {
+        planet.standing.struck = crate::classes::STRUCK;
+    }
     let Some(r) = planet.body.regions.get(region) else {
         return 0;
     };
