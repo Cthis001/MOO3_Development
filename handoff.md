@@ -2,14 +2,14 @@
 
 What the last thread did and what the next one needs. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (SHIP TASK
-FORCE) is `git show 17d3fdc:handoff.md`: its "Left" and "For the next QA"
-still stand, and so do the older ones it names.
+[`docs/project-plan.md`](docs/project-plan.md). The handoffs before are `git show 765adaf:handoff.md` (the diplomacy
+messages) and `git show 17d3fdc:handoff.md` (SHIP TASK FORCE): their "Left"
+and "For the next QA" still stand, and so do the older ones they name.
 
 ## What this thread did
 
 Screen gaps found by QA round 15 (plan row 7.14), on branch
-`claude/project-thread-u603ia`. Plan:
+`claude/project-thread-fnu0op`. Plan:
 [`docs/plans/qa15-screens.md`](docs/plans/qa15-screens.md); write-ups:
 `docs/reverse-engineering/ui-layouts.md`, the sections marked "(QA round 15)".
 

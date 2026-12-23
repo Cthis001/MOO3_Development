@@ -1906,6 +1906,10 @@ impl Hud {
                 .and_then(|r| moo3_data::rules::sitrep::load(&r).ok())
                 .unwrap_or_default();
             moo3_client::sitrep::load_names(&mut names, &types, s);
+            names.diplo = install
+                .and_then(|i| i.rules().ok())
+                .map(|r| moo3_data::rules::diplo_words::load(&r))
+                .unwrap_or_default();
         }
         let race_list = install
             .and_then(moo3_client::choose_race::Races::load)
@@ -3195,8 +3199,7 @@ impl Hud {
         let me = main_screen::shown_empire(&session.state, session.player);
         if self.fo_senate && !me.is_some_and(|me| main_screen::senate_tab_open(&session.state, me))
         {
-            self.fo_senate = false;
-            self.fo_diplomacy = true;
+            self.open_diplomacy();
         }
     }
 
@@ -4526,12 +4529,27 @@ impl Hud {
         self.fo_exchange.wheel(&game, &self.all, spot, q, by)
     }
 
+    /// The foreign office's DIPLOMACY tab, as it is chosen or the office is
+    /// opened at it: nobody picked (`0x435b10`).
+    fn open_diplomacy(&mut self) {
+        self.fo_senate = false;
+        self.fo_diplomacy = true;
+        self.fo_exchange.open();
+        self.fo_theme = None;
+    }
+
+    /// The SitRep's link to the messages, followed.
+    fn follow_to_diplomacy(&mut self) {
+        self.open = Some(main_screen::FOREIGN_OFFICE_FRAME.to_owned());
+        self.open_diplomacy();
+        self.sounds.push(moo3_client::screen::PANEL_OPENS);
+    }
+
     /// Whether the foreign office is the screen open.
     fn foreign_office_open(&self) -> bool {
         self.open
-            .as_ref()
-            .and_then(|o| self.all.get(&o.to_ascii_lowercase()))
-            .is_some_and(|s| s.name == main_screen::FOREIGN_OFFICE)
+            .as_deref()
+            .is_some_and(|o| o.eq_ignore_ascii_case(main_screen::FOREIGN_OFFICE_FRAME))
     }
 
     /// The foreign office's ORION SENATE panel, where it goes, and what
@@ -5201,6 +5219,19 @@ impl Hud {
                         };
                         let most = self.shown_sitrep().len().saturating_sub(1);
                         self.sitrep_scroll = self.sitrep_scroll.saturating_add_signed(by).min(most);
+                        return (true, None);
+                    }
+                    // A report about messages leads to them: the original
+                    // presses the foreign office's button with the DIPLOMACY
+                    // tab set (`0x456740`), and the SitRep closes. There
+                    // only the linked word takes the click.
+                    let link = self
+                        .sitrep_rows(list)
+                        .into_iter()
+                        .find(|(_, y, h)| q[1] >= *y && q[1] < y + h)
+                        .and_then(|(item, ..)| item.link);
+                    if link == Some(moo3_client::sitrep::Link::Diplomacy) && !right {
+                        self.follow_to_diplomacy();
                     }
                     return (true, None);
                 }
@@ -5462,10 +5493,7 @@ impl Hud {
                         return (true, None);
                     }
                     Some(main_screen::DIPLOMACY_TAB) => {
-                        self.fo_senate = false;
-                        self.fo_diplomacy = true;
-                        self.fo_exchange.close();
-                        self.fo_theme = None;
+                        self.open_diplomacy();
                         return (true, None);
                     }
                     Some(main_screen::MATRIX_TAB) => {
@@ -6108,6 +6136,9 @@ impl Hud {
                     } else {
                         moo3_client::screen::PANEL_OPENS
                     });
+                    if self.fo_diplomacy && self.foreign_office_open() {
+                        self.open_diplomacy();
+                    }
                     // The empire screen opens on its first policy,
                     // colonization, as the original's does.
                     self.policy = None;
@@ -7744,24 +7775,14 @@ impl Hud {
         let Some(list) = areas.iter().find(|a| a.name == "ReprtRct") else {
             return out;
         };
-        let items = self.shown_sitrep();
-        let first = self.sitrep_scroll.min(items.len().saturating_sub(1));
-        let mut y = list.at[1];
-        let bottom = list.at[1] + list.size[1];
-        for item in items.iter().skip(first) {
-            let Some(l) = self
-                .all
-                .get(&sitrep::template(item.severity).to_ascii_lowercase())
-            else {
+        for (item, y, _) in self.sitrep_rows(list) {
+            let template = sitrep::template(item.severity).to_ascii_lowercase();
+            let Some(l) = self.all.get(&template) else {
                 continue;
             };
             let Some(root) = l.roots().next() else {
                 continue;
             };
-            let h = root.size().unwrap_or_default()[1];
-            if y + h > bottom && y > list.at[1] {
-                break;
-            }
             let mut v = View::default();
             v.texts.insert("EvntTxtR".into(), item.text.clone());
             if !item.icon.is_empty() {
@@ -7774,6 +7795,32 @@ impl Hud {
                 &v,
                 painter,
             ));
+        }
+        out
+    }
+
+    /// The reports that fit the SitRep's list, from the scrolled one down:
+    /// each with its top and its height.
+    fn sitrep_rows(
+        &self,
+        list: &moo3_client::screen::Area,
+    ) -> Vec<(moo3_client::sitrep::Item, f32, f32)> {
+        use moo3_client::sitrep;
+        let items = self.shown_sitrep();
+        let first = self.sitrep_scroll.min(items.len().saturating_sub(1));
+        let mut y = list.at[1];
+        let bottom = list.at[1] + list.size[1];
+        let mut out = Vec::new();
+        for item in items.into_iter().skip(first) {
+            let template = sitrep::template(item.severity).to_ascii_lowercase();
+            let Some(root) = self.all.get(&template).and_then(|l| l.roots().next()) else {
+                continue;
+            };
+            let h = root.size().unwrap_or_default()[1];
+            if y + h > bottom && y > list.at[1] {
+                break;
+            }
+            out.push((item, y, h));
             y += h + sitrep::ITEM_GAP;
         }
         out
@@ -11971,6 +12018,22 @@ mod tests {
         // A screen over it takes its clicks.
         hud.open = Some(main_screen::PLANET_INFO.to_owned());
         assert_eq!(hud.system_click(last.centre, false, &state, me, &[]), None);
+    }
+
+    /// The SitRep's link opens the office at DIPLOMACY, whichever of its
+    /// tabs showed last, with nobody picked.
+    #[test]
+    fn the_sitreps_link_opens_the_diplomacy_tab() {
+        let (mut hud, _) = notes_game();
+        hud.open = Some(main_screen::SITREP.to_owned());
+        assert!(!hud.foreign_office_open());
+        (hud.fo_senate, hud.fo_diplomacy) = (true, false);
+        hud.fo_exchange.them = Some(EmpireId(2));
+        hud.fo_theme = Some(EmpireId(2));
+        hud.follow_to_diplomacy();
+        assert!(hud.foreign_office_open());
+        assert_eq!((hud.fo_senate, hud.fo_diplomacy), (false, true));
+        assert_eq!((hud.fo_exchange.them, hud.fo_theme), (None, None));
     }
 
     #[test]

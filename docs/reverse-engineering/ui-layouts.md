@@ -731,6 +731,23 @@ empire's messages have been looked at, not on the picked box. `StatIcnG` is
 the messages while one is unanswered, else a new exchange. A pronouncement or
 gift is never marked answered, so it always counts as waiting.
 
+The boxes are drawn for empires 0 to 31 in id order (`0x4355a0`), whoever is
+picked or has written; each frame's colour is that empire's own relation with
+the player (`0x42f1d0`), so a declaration of war colours the box of the
+empire it was made on.
+
+*Who is picked* (`0x8f5508`) is forgotten (set to 0xff) each time the tab is
+built (`0x435b10`): when the foreign office opens, when DIPLOMACY is chosen
+again and every turn. Coming back from an exchange keeps it (`0x42fb30`).
+
+*How long mail stays*: a box counts the player's read list with that empire,
+all of it (`0x43bf00`): their messages, and the player's own that came back
+answered. The list is emptied right after the next orders (`0x5b5000`),
+looked at or not and answered or not. Only a message answered Stall comes
+back the next turn, being read again. So a message on another box the turn
+after is a new one or a stalled one. The port's list lives as long; until
+8.4 it left the player's own answered proposals out of the in-box.
+
 **The panel** (`NewDMsgR`):
 
 * `MsgTrRct` holds a tree of the kinds (`MsgTypeHeader`, `MsgTypeText`
@@ -769,8 +786,10 @@ goes back to the end of its category. Exchange Items (`ViewItmR`) shows what a
 message trades and drops the answer picked. After an answer the next
 unanswered message shows, else the in-box.
 
-Left out: the tooltips (`SRMOVRTX`), which the port has nowhere yet; the
-ambassador's words (plan 9.58), for which the message's name shows;
+**The ambassador's words** (`MsgTranR`) are in [diplomacy.md](diplomacy.md),
+"The ambassador's words".
+
+Left out: the tooltips (`SRMOVRTX`), which the port has nowhere yet;
 `FO_DiplomaticInfo` (plan 9.57).
 
 ## Foreign office: Orion Senate
