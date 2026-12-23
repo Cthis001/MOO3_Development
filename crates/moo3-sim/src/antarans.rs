@@ -9,6 +9,12 @@
 //! one of the artifacts nobody has yet, which opens its Antaran technology
 //! (`AntarX01` to `AntarX05`) to the empire.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x464970: Who holds which Antaran artifact.
+// - 0x4649b0: Who holds which Antaran artifact.
+// - 0x464a50: Who holds which Antaran artifact.
+
 use moo3_core::{EmpireId, Fixed, GameRng, StableHash, StateHasher, TaskForceId};
 use moo3_data::rules::AntaranRules;
 

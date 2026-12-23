@@ -10,6 +10,10 @@
 //! values turned into `Option`, and an error naming the file, table, row
 //! and column when the data does not fit.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x6b0d50: Which terrain and cloud pictures a planet or moon gets.
+
 pub mod ai_tables;
 pub mod antarans;
 pub mod combat;

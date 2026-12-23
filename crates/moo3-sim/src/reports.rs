@@ -11,6 +11,13 @@
 //! Reports are not part of the game's state hash: they are what the turn
 //! said, handed out in [`crate::TurnReport::reports`].
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x68dc60: Reports a spy trained or lost, or a special found.
+// - 0x6c4680: Reports a spy trained or lost, or a special found.
+// - 0x6c47d0: Reports a spy trained or lost, or a special found.
+// - 0x6c6000: Reports a spy trained or lost, or a special found.
+
 use crate::modifiers::Tag;
 use moo3_core::{EmpireId, StarId};
 

@@ -3,6 +3,10 @@
 //! (`tAIMilitary` `+0x50`). See `docs/reverse-engineering/ai.md`,
 //! "Defending colonies".
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x4a31e0: Lists the systems an empire's ships and planets see, with their range.
+
 use std::collections::BTreeSet;
 
 use moo3_core::{EmpireId, Fixed, StarId};

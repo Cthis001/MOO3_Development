@@ -14,6 +14,10 @@
 // - 0x625a70: A colony ship's target: the player's list first (empty for computers), else the draw
 //   the port makes.
 // - 0x6d3b40: A free scout's star for the explore step.
+// - 0x462300: A colony landing or a planet that may be asked for.
+// - 0x462320: A colony landing or a planet that may be asked for.
+// - 0x5a6ec0: A colony landing or a planet that may be asked for.
+// - 0x63c3c0: A colony landing or a planet that may be asked for.
 
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};

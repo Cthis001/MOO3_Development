@@ -7,6 +7,7 @@
 // - 0x67d100: Empire slot 252: finds a pool ground unit of a type and level for a force.
 // - 0x59d4d0: tGroundForce constructor with its three bytes (type, experience, level).
 // - 0x4d2100: Turn step 13: ground battle clean-up (gcbtDone).
+// - 0x637770: A landing force that has troops lands them.
 
 use moo3_core::{Fixed, GameRng};
 

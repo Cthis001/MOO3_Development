@@ -40,6 +40,15 @@
 // - 0x679650: Empire slot 158: order 0xc to the spy office (operation points and their cost);
 //   Command::SpyOperations.
 // - 0x67d500: Empire slot 163: order 0xb to the spy office (buy item i); Command::SpyItem.
+// - 0x689bc0: Spies on the bench, away, or by empire; training and upkeep.
+// - 0x68c330: Spies on the bench, away, or by empire; training and upkeep.
+// - 0x68c380: Spies on the bench, away, or by empire; training and upkeep.
+// - 0x68ca90: Spies on the bench, away, or by empire; training and upkeep.
+// - 0x68e020: Spies on the bench, away, or by empire; training and upkeep.
+// - 0x6ccf70: Spies on the bench, away, or by empire; training and upkeep.
+// - 0x6cd8c0: Spies on the bench, away, or by empire; training and upkeep.
+// - 0x6d25e0: Spies on the bench, away, or by empire; training and upkeep.
+// - 0x6ce6c0: How many spies an office may hold (SpyTotal).
 
 use moo3_core::hash::{StableHash, StateHasher};
 use moo3_core::{EmpireId, Fixed, GameRng, StarId};

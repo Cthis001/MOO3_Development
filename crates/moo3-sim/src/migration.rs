@@ -10,6 +10,7 @@
 // docs/parity/function-verdicts.tsv):
 // - 0x6b7100: Migration over every system of an empire.
 // - 0x6b7270: Who leaves a planet and how many.
+// - 0x67cab0: Migration of the local player's empire: the port plans it for each person.
 
 use moo3_core::{EmpireId, Fixed, GameRng, StarId};
 use moo3_data::rules::MigrationTables;

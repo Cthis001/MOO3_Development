@@ -230,3 +230,430 @@ addr	row	verdict	port	note
 0x6fb020	8.12	Covered	moo3-net/src/turn.rs	The host passes each event on to its recipients but itself.
 0x691710	8.8	N/A		Reads LeaderBonus: nothing reads LeaderStats or LeaderStatMults, and the style tables only 0x6919b0.
 0x6919b0	8.8	N/A		Rolls a leader's change of style; only leader slot 36 (0x68ef60) calls it, and no caller of that was found.
+0x403a50	8.12	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x403a90	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x405e10	8.12	N/A		Deletes the object (its C++ destructor).
+0x4067e0	8.9	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x408e30	8.9	N/A		Deletes the object (its C++ destructor).
+0x4090e0	8.9	N/A		Returns a field.
+0x40a740	8.9	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x4158f0	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x4204f0	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x4232f0	8.10	N/A		Deletes the object (its C++ destructor).
+0x4233d0	8.10	N/A		Deletes the object (its C++ destructor).
+0x43c5b0	8.10	N/A		Deletes the object (its C++ destructor).
+0x43c650	8.10	N/A		Deletes the object (its C++ destructor).
+0x448d80	8.11	N/A		Deletes the object (its C++ destructor).
+0x45bc80	8.10	N/A		Deletes the object (its C++ destructor).
+0x45df00	8.9	N/A		Returns or adds to a field; the port keeps the value on its own type.
+0x462300	8.10	Covered	moo3-sim/src/settling.rs	A colony landing or a planet that may be asked for.
+0x462320	8.10	Covered	moo3-sim/src/settling.rs	A colony landing or a planet that may be asked for.
+0x462470	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x464970	8.10	Covered	moo3-sim/src/antarans.rs	Who holds which Antaran artifact.
+0x4649b0	8.10	Covered	moo3-sim/src/antarans.rs	Who holds which Antaran artifact.
+0x464a50	8.10	Covered	moo3-sim/src/antarans.rs	Who holds which Antaran artifact.
+0x46b180	8.10	Covered	moo3-sim/src/state.rs	Which side of a battle a person commands.
+0x496f00	8.10	N/A		Deletes the object (its C++ destructor).
+0x49a260	8.10	Covered	moo3-sim/src/fleet.rs	A task force's ships, speed, cost, or the design's index in its empire.
+0x49ab90	8.10	Covered	moo3-sim/src/military_ai.rs	Counts the military ministry reads: ships, troops aboard and hull sizes.
+0x49b710	8.9	N/A		Deletes the object (its C++ destructor).
+0x49ca90	8.11	Covered	moo3-sim/src/fleet.rs	A task force's ships, speed, cost, or the design's index in its empire.
+0x49e3f0	8.10	Covered	moo3-sim/src/military_ai.rs	Counts the military ministry reads: ships, troops aboard and hull sizes.
+0x49e480	8.10	N/A		Builds an order and queues it for the turn; the port makes a Command instead.
+0x49e6b0	8.9	N/A		Deletes the object (its C++ destructor).
+0x49e720	8.12	N/A		Deletes the object (its C++ destructor).
+0x4a31e0	8.10	Covered	moo3-sim/src/sight.rs	Lists the systems an empire's ships and planets see, with their range.
+0x4a66e0	8.12	N/A		Passes a call on to every ministry, sector, system or planet AI below; the rule is in what it calls, and the port calls that directly.
+0x4abef0	8.10	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x4ac000	8.12	N/A		Turn loop of the original's windows and network states; the port has its own.
+0x4ad860	8.12	N/A		Deletes the object (its C++ destructor).
+0x4ae130	8.10	N/A		Turn loop of the original's windows and network states; the port has its own.
+0x4ae700	8.10	N/A		Turn loop of the original's windows and network states; the port has its own.
+0x4c6250	8.12	N/A		Turn loop of the original's windows and network states; the port has its own.
+0x4ce2c0	8.9	Covered	moo3-sim/src/blockade.rs	Own planets in a blockaded system (the PLANETS screen's filter).
+0x4d0810	8.12	N/A		Turn loop of the original's windows and network states; the port has its own.
+0x4d0970	8.12	N/A		Turn loop of the original's windows and network states; the port has its own.
+0x4d09c0	8.12	N/A		Turn loop of the original's windows and network states; the port has its own.
+0x4d0a20	8.12	N/A		Turn loop of the original's windows and network states; the port has its own.
+0x4d20b0	8.12	N/A		Turn loop of the original's windows and network states; the port has its own.
+0x4d22e0	8.12	N/A		Turn loop of the original's windows and network states; the port has its own.
+0x4d2720	8.12	N/A		Turn loop of the original's windows and network states; the port has its own.
+0x4eb260	8.12	N/A		Deletes the object (its C++ destructor).
+0x559de0	8.11	N/A		Deletes the object (its C++ destructor).
+0x55b510	8.11	Covered	moo3-sim/src/research.rs	Level cost, field points, or a school's share of a field.
+0x55d310	8.11	Covered	moo3-sim/src/research.rs	Level cost, field points, or a school's share of a field.
+0x55e2c0	8.11	N/A		Returns or adds to a field; the port keeps the value on its own type.
+0x5608b0	8.9	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x560e30	8.11	Covered	moo3-sim/src/research.rs	Level cost, field points, or a school's share of a field.
+0x578ba0	8.11	N/A		Builds an order and queues it for the turn; the port makes a Command instead.
+0x57f2e0	8.9	N/A		Builds an order and queues it for the turn; the port makes a Command instead.
+0x57f430	8.9	N/A		Builds an order and queues it for the turn; the port makes a Command instead.
+0x582d60	8.9	Covered	moo3-sim/src/economy.rs	Area base figures: jobs, capacity, employees and industry stream.
+0x58c490	8.11	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x58ccb0	8.9	N/A		Pictures, files or drawing only.
+0x58f770	8.10	Covered	moo3-sim/src/military_ai.rs	How many ships a formation or force size takes.
+0x592420	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x59b820	8.11	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x59e020	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x5a0420	8.10	Covered	moo3-sim/src/military_ai.rs	How many ships a formation or force size takes.
+0x5a27c0	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x5a6ec0	8.9	Covered	moo3-sim/src/settling.rs	A colony landing or a planet that may be asked for.
+0x5bdfe0	8.10	Covered	moo3-sim/src/diplomacy.rs	A band of the relation one empire has with another, by record or race.
+0x5be0b0	8.10	Covered	moo3-sim/src/diplomacy.rs	A band of the relation one empire has with another, by record or race.
+0x5be0f0	8.10	Covered	moo3-sim/src/diplomacy.rs	A band of the relation one empire has with another, by record or race.
+0x5c08a0	8.10	N/A		Deletes the object (its C++ destructor).
+0x5c1a00	8.12	N/A		Turn loop of the original's windows and network states; the port has its own.
+0x5c2d90	8.11	N/A		Deletes the object (its C++ destructor).
+0x5cd800	8.12	N/A		Deletes the object (its C++ destructor).
+0x5ce200	8.10	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5d5040	8.12	N/A		Deletes the object (its C++ destructor).
+0x5d6260	8.9	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5d62c0	8.9	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5d6320	8.9	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5d63b0	8.9	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5d6410	8.9	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5d6470	8.9	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5d64d0	8.11	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5d6610	8.9	Covered	moo3-sim/src/economy.rs	Area base figures: jobs, capacity, employees and industry stream.
+0x5f5300	8.9	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5f5350	8.9	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5f53f0	8.9	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5f6300	8.12	N/A		Writes the object to the save or network stream; the port has its own format.
+0x6015d0	8.10	N/A		Deletes the object (its C++ destructor).
+0x601680	8.10	N/A		Deletes the object (its C++ destructor).
+0x604220	8.12	N/A		Deletes the object (its C++ destructor).
+0x6048d0	8.12	N/A		Deletes the object (its C++ destructor).
+0x604940	8.12	N/A		Deletes the object (its C++ destructor).
+0x613b70	8.9	N/A		Writes the object to the save or network stream; the port has its own format.
+0x615030	8.11	N/A		Copies the training line for a recruit or a save; the port has its own.
+0x61b290	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x61b4d0	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x61b550	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x61b5d0	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x61b650	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x61b680	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x61b6c0	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x61c260	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x61c570	8.10	N/A		Deletes the object (its C++ destructor).
+0x61c6e0	8.10	N/A		Deletes the object (its C++ destructor).
+0x61c7d0	8.10	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x61c8f0	8.10	N/A		Deletes the object (its C++ destructor).
+0x61cda0	8.10	N/A		Builds an order and queues it for the turn; the port makes a Command instead.
+0x61dc60	8.10	N/A		Deletes the object (its C++ destructor).
+0x61dcb0	8.10	N/A		Deletes the object (its C++ destructor).
+0x61dd00	8.10	N/A		Deletes the object (its C++ destructor).
+0x61de50	8.10	N/A		Turn loop of the original's windows and network states; the port has its own.
+0x61e0b0	8.10	N/A		Passes a call on to every ministry, sector, system or planet AI below; the rule is in what it calls, and the port calls that directly.
+0x6200c0	8.9	N/A		Returns or adds to a field; the port keeps the value on its own type.
+0x620100	8.10	N/A		Passes a call on to every ministry, sector, system or planet AI below; the rule is in what it calls, and the port calls that directly.
+0x620260	8.10	N/A		Passes a call on to every ministry, sector, system or planet AI below; the rule is in what it calls, and the port calls that directly.
+0x6202c0	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x6203a0	8.10	N/A		Deletes the object (its C++ destructor).
+0x620470	8.10	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x623030	8.10	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x624010	8.9	N/A		Deletes the object (its C++ destructor).
+0x624060	8.9	N/A		Deletes the object (its C++ destructor).
+0x625e10	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x626900	8.10	Covered	moo3-sim/src/ai.rs	Order in which a computer empire's ministries and sector admirals act.
+0x6296c0	8.10	N/A		Empty in the shipped game.
+0x62a340	8.9	N/A		Returns a field.
+0x62a350	8.9	N/A		Returns a field.
+0x631d80	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x637770	8.10	Covered	moo3-sim/src/ground.rs	A landing force that has troops lands them.
+0x63c3c0	8.10	Covered	moo3-sim/src/settling.rs	A colony landing or a planet that may be asked for.
+0x63cfca	8.9	Covered	moo3-sim/src/names.rs	Name generator case (letter pair counts).
+0x63ff30	8.10	N/A		Deletes the object (its C++ destructor).
+0x640070	8.10	N/A		Deletes the object (its C++ destructor).
+0x6425c0	8.10	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x642690	8.10	N/A		Deletes the object (its C++ destructor).
+0x652760	8.10	N/A		Deletes the object (its C++ destructor).
+0x6546f0	8.10	N/A		Builds an order and queues it for the turn; the port makes a Command instead.
+0x654a30	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x658b10	8.10	N/A		Returns a field.
+0x658b30	8.10	N/A		Deletes the object (its C++ destructor).
+0x6599e0	8.10	N/A		Deletes the object (its C++ destructor).
+0x659cc0	8.9	N/A		Deletes the object (its C++ destructor).
+0x659e40	8.10	Covered	moo3-sim/src/ai.rs	Order in which a computer empire's ministries and sector admirals act.
+0x65be50	8.10	N/A		Deletes the object (its C++ destructor).
+0x65bfd0	8.10	N/A		Passes a call on to every ministry, sector, system or planet AI below; the rule is in what it calls, and the port calls that directly.
+0x65c090	8.10	N/A		Deletes the object (its C++ destructor).
+0x65c0e0	8.10	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x65c200	8.10	N/A		Deletes the object (its C++ destructor).
+0x65c250	8.10	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x65c320	8.10	N/A		Deletes the object (its C++ destructor).
+0x65c600	8.10	N/A		Passes a call on to every ministry, sector, system or planet AI below; the rule is in what it calls, and the port calls that directly.
+0x65c660	8.11	N/A		Passes a call on to every ministry, sector, system or planet AI below; the rule is in what it calls, and the port calls that directly.
+0x65c6b0	8.10	Covered	moo3-sim/src/ai.rs	Order in which a computer empire's ministries and sector admirals act.
+0x65cad0	8.10	N/A		Passes a call on to every ministry, sector, system or planet AI below; the rule is in what it calls, and the port calls that directly.
+0x65cb20	8.10	N/A		Passes a call on to every ministry, sector, system or planet AI below; the rule is in what it calls, and the port calls that directly.
+0x65d360	8.9	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x65d480	8.10	N/A		Passes a call on to every ministry, sector, system or planet AI below; the rule is in what it calls, and the port calls that directly.
+0x65d520	8.10	N/A		Passes a call on to every ministry, sector, system or planet AI below; the rule is in what it calls, and the port calls that directly.
+0x65d5b0	8.10	N/A		Passes a call on to every ministry, sector, system or planet AI below; the rule is in what it calls, and the port calls that directly.
+0x65d620	8.10	N/A		Passes a call on to every ministry, sector, system or planet AI below; the rule is in what it calls, and the port calls that directly.
+0x65fff0	8.10	N/A		Pictures, files or drawing only.
+0x664580	8.9	Covered	moo3-sim/src/planet_buildings.rs	Buildings: places, kinds, what they are worth, or how many an area takes.
+0x6645d0	8.9	Covered	moo3-sim/src/demolition.rs	Marks a building or an area's buildings destroyed, or takes the first one.
+0x6653d0	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x666680	8.10	Covered	moo3-sim/src/capital.rs	Which system or planet is the capital's or the main one.
+0x6666d0	8.10	Covered	moo3-sim/src/capital.rs	Which system or planet is the capital's or the main one.
+0x667300	8.10	Covered	moo3-sim/src/shipyard.rs	Finished queue items leave the queue, or an item is moved in it.
+0x6676a0	8.10	Covered	moo3-sim/src/planet_buildings.rs	Buildings: places, kinds, what they are worth, or how many an area takes.
+0x667ae0	8.9	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x667c60	8.9	N/A		Deletes the object (its C++ destructor).
+0x667d40	8.9	N/A		Returns a field.
+0x667d50	8.9	N/A		Returns a field.
+0x667d80	8.9	Covered	moo3-sim/src/spending.rs	What a point costs in a price tier, and buying in those tiers.
+0x669510	8.10	Covered	moo3-sim/src/economy.rs	Area base figures: jobs, capacity, employees and industry stream.
+0x669530	8.10	Covered	moo3-sim/src/economy.rs	Area base figures: jobs, capacity, employees and industry stream.
+0x669550	8.10	Covered	moo3-sim/src/economy.rs	Area base figures: jobs, capacity, employees and industry stream.
+0x6696e0	8.10	Covered	moo3-sim/src/economy.rs	Area base figures: jobs, capacity, employees and industry stream.
+0x669940	8.9	Covered	moo3-sim/src/planet_buildings.rs	Buildings: places, kinds, what they are worth, or how many an area takes.
+0x669c90	8.9	Covered	moo3-sim/src/labour.rs	How many labourers an area wants, or how its spare ones go.
+0x669d00	8.9	N/A		Robot workers: a shipped game never makes one (forced-labour.md).
+0x669e50	8.9	Covered	moo3-sim/src/labour.rs	How many labourers an area wants, or how its spare ones go.
+0x669fb0	8.9	Covered	moo3-sim/src/labour.rs	How many labourers an area wants, or how its spare ones go.
+0x66a350	8.9	Covered	moo3-sim/src/demolition.rs	Marks a building or an area's buildings destroyed, or takes the first one.
+0x66a3a0	8.9	Covered	moo3-sim/src/demolition.rs	Marks a building or an area's buildings destroyed, or takes the first one.
+0x66a6f0	8.9	Covered	moo3-sim/src/planet_buildings.rs	Buildings: places, kinds, what they are worth, or how many an area takes.
+0x66a9d0	8.9	Covered	moo3-sim/src/planet_buildings.rs	Buildings: places, kinds, what they are worth, or how many an area takes.
+0x66abf0	8.9	Covered	moo3-sim/src/labour.rs	How many labourers an area wants, or how its spare ones go.
+0x66b4d0	8.9	Covered	moo3-sim/src/labour.rs	How many labourers an area wants, or how its spare ones go.
+0x66b6d0	8.9	Covered	moo3-sim/src/government.rs	The government area joins its empire's list, which its Tag_Values read.
+0x66bc30	8.9	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x66cae0	8.9	Covered	moo3-sim/src/labour.rs	How many labourers an area wants, or how its spare ones go.
+0x66dd60	8.9	Covered	moo3-sim/src/labour.rs	How many labourers an area wants, or how its spare ones go.
+0x66e270	8.9	Covered	moo3-sim/src/labour.rs	How many labourers an area wants, or how its spare ones go.
+0x66ec80	8.11	Covered	moo3-sim/src/labour.rs	How many labourers an area wants, or how its spare ones go.
+0x66f650	8.11	N/A		Deletes the object (its C++ destructor).
+0x66f720	8.9	N/A		Deletes the object (its C++ destructor).
+0x66f800	8.9	N/A		Deletes the object (its C++ destructor).
+0x66f8b0	8.9	N/A		Deletes the object (its C++ destructor).
+0x66f960	8.9	N/A		Deletes the object (its C++ destructor).
+0x66fa90	8.9	N/A		Deletes the object (its C++ destructor).
+0x66fb40	8.9	N/A		Deletes the object (its C++ destructor).
+0x66fc10	8.9	N/A		Deletes the object (its C++ destructor).
+0x672910	8.11	N/A		Deletes the object (its C++ destructor).
+0x673dd0	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x673e80	8.9	Covered	moo3-sim/src/military_ai.rs	Counts the military ministry reads: ships, troops aboard and hull sizes.
+0x673ef0	8.9	Covered	moo3-sim/src/military_ai.rs	Counts the military ministry reads: ships, troops aboard and hull sizes.
+0x6741f0	8.9	Covered	moo3-sim/src/labour.rs	How many labourers an area wants, or how its spare ones go.
+0x675800	8.9	N/A		Returns or adds to a field; the port keeps the value on its own type.
+0x675a10	8.9	N/A		Builds an order and queues it for the turn; the port makes a Command instead.
+0x675ac0	8.9	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x675e50	8.9	Covered	moo3-sim/src/breakaway.rs	Breaks up each planet of a bankrupt empire.
+0x676580	8.9	Covered	moo3-sim/src/homeworld.rs	SpcePort modifier above 0: the Space Port area may be built.
+0x676730	8.9	N/A		Never called in the shipped game.
+0x6767c0	8.9	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x6768f0	8.9	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x676d00	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x676d50	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x676df0	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x677030	8.9	Covered	moo3-sim/src/fleet.rs	A task force's ships, speed, cost, or the design's index in its empire.
+0x6773c0	8.9	Covered	moo3-sim/src/finance_ai.rs	Figures the finance adviser reads.
+0x6775a0	8.9	Covered	moo3-sim/src/spending.rs	What a point costs in a price tier, and buying in those tiers.
+0x677a90	8.9	Covered	moo3-sim/src/budget.rs	Sets a budget item and sees that it can be paid.
+0x677b70	8.9	Covered	moo3-sim/src/finance_ai.rs	Figures the finance adviser reads.
+0x677dd0	8.9	Covered	moo3-sim/src/budget.rs	Sets a budget item and sees that it can be paid.
+0x677ff0	8.9	N/A		Returns a field.
+0x678010	8.9	N/A		Returns a field.
+0x678b70	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x678c00	8.9	Covered	moo3-sim/src/finance_ai.rs	Figures the finance adviser reads.
+0x678f90	8.9	Covered	moo3-sim/src/military_ai.rs	Counts the military ministry reads: ships, troops aboard and hull sizes.
+0x679710	8.9	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x67c8a0	8.9	Covered	moo3-sim/src/fleet.rs	A task force's ships, speed, cost, or the design's index in its empire.
+0x67c900	8.9	Covered	moo3-sim/src/fog.rs	Marks a system seen or a scout's target.
+0x67c920	8.9	N/A		Builds an order and queues it for the turn; the port makes a Command instead.
+0x67c9c0	8.9	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x67cab0	8.9	Covered	moo3-sim/src/migration.rs	Migration of the local player's empire: the port plans it for each person.
+0x67cb00	8.9	N/A		Returns or adds to a field; the port keeps the value on its own type.
+0x67d3f0	8.9	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x67d720	8.9	N/A		Builds an order and queues it for the turn; the port makes a Command instead.
+0x67d7c0	8.9	N/A		Builds an order and queues it for the turn; the port makes a Command instead.
+0x67d9e0	8.9	N/A		Builds an order and queues it for the turn; the port makes a Command instead.
+0x67da70	8.9	N/A		Deletes the object (its C++ destructor).
+0x67db10	8.9	N/A		Returns or adds to a field; the port keeps the value on its own type.
+0x67dc30	8.9	N/A		Returns or adds to a field; the port keeps the value on its own type.
+0x67dc60	8.9	N/A		Returns a field.
+0x67dcf0	8.9	N/A		Returns a field.
+0x67dd90	8.9	N/A		Returns or adds to a field; the port keeps the value on its own type.
+0x67ddb0	8.9	N/A		Returns or adds to a field; the port keeps the value on its own type.
+0x67dde0	8.9	N/A		Returns or adds to a field; the port keeps the value on its own type.
+0x67de40	8.9	N/A		Returns or adds to a field; the port keeps the value on its own type.
+0x67de50	8.9	N/A		Returns or adds to a field; the port keeps the value on its own type.
+0x67ecd0	8.9	Covered	moo3-sim/src/events.rs	Planet modifier effects reach the planet or its owner's planets.
+0x67ef00	8.9	Covered	moo3-sim/src/events.rs	Planet modifier effects reach the planet or its owner's planets.
+0x681a40	8.11	N/A		Deletes the object (its C++ destructor).
+0x681ad0	8.9	N/A		Deletes the object (its C++ destructor).
+0x681bf0	8.11	N/A		Deletes the object (its C++ destructor).
+0x681c80	8.11	N/A		Deletes the object (its C++ destructor).
+0x681d10	8.11	N/A		Deletes the object (its C++ destructor).
+0x682240	8.12	N/A		Deletes the object (its C++ destructor).
+0x682320	8.9	N/A		Deletes the object (its C++ destructor).
+0x682460	8.9	N/A		Deletes the object (its C++ destructor).
+0x6824f0	8.9	N/A		Deletes the object (its C++ destructor).
+0x682550	8.9	N/A		Deletes the object (its C++ destructor).
+0x682b30	8.9	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x682c90	8.9	N/A		Robot workers: a shipped game never makes one (forced-labour.md).
+0x682cd0	8.9	N/A		Robot workers: a shipped game never makes one (forced-labour.md).
+0x684470	8.9	N/A		Deletes the object (its C++ destructor).
+0x684520	8.9	N/A		Deletes the object (its C++ destructor).
+0x689200	8.11	N/A		Never called in the shipped game.
+0x689bc0	8.11	Covered	moo3-sim/src/spies.rs	Spies on the bench, away, or by empire; training and upkeep.
+0x68a240	8.11	N/A		Never called in the shipped game.
+0x68c330	8.11	Covered	moo3-sim/src/spies.rs	Spies on the bench, away, or by empire; training and upkeep.
+0x68c380	8.11	Covered	moo3-sim/src/spies.rs	Spies on the bench, away, or by empire; training and upkeep.
+0x68ca90	8.11	Covered	moo3-sim/src/spies.rs	Spies on the bench, away, or by empire; training and upkeep.
+0x68d820	8.11	N/A		Never called in the shipped game.
+0x68d910	8.11	N/A		Never called in the shipped game.
+0x68df30	8.11	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x68dfc0	8.11	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x68e020	8.11	Covered	moo3-sim/src/spies.rs	Spies on the bench, away, or by empire; training and upkeep.
+0x693280	8.9	N/A		Deletes the object (its C++ destructor).
+0x6932d0	8.9	N/A		Deletes the object (its C++ destructor).
+0x694000	8.10	N/A		Returns or adds to a field; the port keeps the value on its own type.
+0x697ec0	8.9	Covered	moo3-sim/src/military_ai.rs	Counts the military ministry reads: ships, troops aboard and hull sizes.
+0x699c70	8.9	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x69b540	8.9	Covered	moo3-sim/src/spending.rs	What a point costs in a price tier, and buying in those tiers.
+0x69da90	8.9	N/A		Returns or adds to a field; the port keeps the value on its own type.
+0x6a0ea0	8.9	Covered	moo3-sim/src/spending.rs	What a point costs in a price tier, and buying in those tiers.
+0x6a1f20	8.9	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x6a3650	8.10	Covered	moo3-sim/src/planet_buildings.rs	Buildings: places, kinds, what they are worth, or how many an area takes.
+0x6a4410	8.9	Covered	moo3-sim/src/economy.rs	Area base figures: jobs, capacity, employees and industry stream.
+0x6a44d0	8.9	Covered	moo3-sim/src/economy.rs	Area base figures: jobs, capacity, employees and industry stream.
+0x6a8fe0	8.9	Covered	moo3-sim/src/local_defence.rs	Planet shields of a planet (PlanShld).
+0x6a9320	8.9	Covered	moo3-sim/src/military_ai.rs	Counts the military ministry reads: ships, troops aboard and hull sizes.
+0x6a9660	8.9	Covered	moo3-sim/src/military_ai.rs	Counts the military ministry reads: ships, troops aboard and hull sizes.
+0x6a96b0	8.9	Covered	moo3-sim/src/military_ai.rs	Counts the military ministry reads: ships, troops aboard and hull sizes.
+0x6ac820	8.9	Covered	moo3-sim/src/shipyard.rs	Finished queue items leave the queue, or an item is moved in it.
+0x6af490	8.9	N/A		Deletes the object (its C++ destructor).
+0x6b18a0	8.9	N/A		Deletes the object (its C++ destructor).
+0x6b22d0	8.9	N/A		Deletes the object (its C++ destructor).
+0x6b2630	8.9	N/A		Calls the planet's scan view for its level; the port works the view out when it is asked for.
+0x6b2e20	8.9	N/A		Deletes the object (its C++ destructor).
+0x6b3110	8.9	N/A		Deletes the object (its C++ destructor).
+0x6b3400	8.9	N/A		Deletes the object (its C++ destructor).
+0x6b3620	8.9	N/A		Deletes the object (its C++ destructor).
+0x6b46a0	8.9	N/A		Deletes the object (its C++ destructor).
+0x6b46f0	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b47b0	8.9	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x6b4820	8.9	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x6b48c0	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b4950	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b4c60	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b4cb0	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b4d30	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b4db0	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b4e30	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b4ed0	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b4f50	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b4fa0	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b5010	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b5080	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b50d0	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b5120	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b5180	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b51d0	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b5220	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b5270	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b52d0	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b5420	8.9	N/A		Returns or adds to a field; the port keeps the value on its own type.
+0x6b5440	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b54a0	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b5530	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b55c0	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b5620	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b56b0	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b5710	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b5770	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b57d0	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b58c0	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b5970	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b59c0	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b5a10	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b5a60	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b5ac0	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b5b50	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6bf9f0	8.9	N/A		Returns or adds to a field; the port keeps the value on its own type.
+0x6c21d0	8.9	N/A		Deletes the object (its C++ destructor).
+0x6c2950	8.9	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x6c2f60	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6c2fc0	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6c3ab0	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6c3b30	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6c3b90	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6c3c00	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6c3c70	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6c40a0	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6c4120	8.9	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6c6930	8.9	N/A		Deletes the object (its C++ destructor).
+0x6c6ae0	8.9	N/A		Deletes the object (its C++ destructor).
+0x6c9bd0	8.9	Covered	moo3-sim/src/terraform.rs	A climate point's distance table by index.
+0x6cc5a0	8.11	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x6ccf70	8.11	Covered	moo3-sim/src/spies.rs	Spies on the bench, away, or by empire; training and upkeep.
+0x6cd8c0	8.11	Covered	moo3-sim/src/spies.rs	Spies on the bench, away, or by empire; training and upkeep.
+0x6d25e0	8.11	Covered	moo3-sim/src/spies.rs	Spies on the bench, away, or by empire; training and upkeep.
+0x6d3ec0	8.10	Covered	moo3-sim/src/lanes.rs	Route search with the empire's own limits.
+0x6d44b0	8.10	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x6dd7e0	8.12	N/A		Deletes the object (its C++ destructor).
+0x6e9b40	8.11	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x6ece90	8.12	N/A		Pictures, files or drawing only.
+0x6f3f70	8.9	N/A		Fixed-point arithmetic; moo3-core has its own.
+0x6f4130	8.10	N/A		Fixed-point arithmetic; moo3-core has its own.
+0x6f4170	8.10	N/A		Fixed-point arithmetic; moo3-core has its own.
+0x6f43f0	8.9	N/A		Fixed-point arithmetic; moo3-core has its own.
+0x6f44d0	8.10	N/A		Fixed-point arithmetic; moo3-core has its own.
+0x6f4d30	8.10	N/A		Fixed-point arithmetic; moo3-core has its own.
+0x6f4da0	8.11	N/A		Fixed-point arithmetic; moo3-core has its own.
+0x6fb860	8.12	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x78a8f0	8.10	N/A		Pictures, files or drawing only.
+0x404030	9.41	Covered	moo3-data/src/rules/starsheet.rs	Reads the star sheet's constants.
+0x40a490	9.41	Covered	moo3-data/src/rules/galaxy.rs	Reads the custom galaxy settings.
+0x4116c0	9.41	Covered	moo3-data/src/rules/homeworld.rs	Reads the default homeworld and the ground combat sheet for a new game.
+0x419030	9.41	Covered	moo3-data/src/rules/modifier_scale.rs	Reads the diplomacy modifier scale.
+0x4ae450	9.41	Covered	moo3-data/src/rules/combat.rs	Reads the weapon, warhead and fighter sheets.
+0x4bad60	9.41	Covered	moo3-client/src/race_picks.rs	The race picks screen: lists the picks, adds up their points and keeps to the rules between them.
+0x4bb280	9.41	Covered	moo3-client/src/race_picks.rs	The race picks screen: lists the picks, adds up their points and keeps to the rules between them.
+0x4bb6d0	9.41	Covered	moo3-client/src/race_picks.rs	The race picks screen: lists the picks, adds up their points and keeps to the rules between them.
+0x4bbbc0	9.41	Covered	moo3-client/src/race_picks.rs	The race picks screen: lists the picks, adds up their points and keeps to the rules between them.
+0x4bcc60	9.41	Covered	moo3-client/src/race_picks.rs	The race picks screen: lists the picks, adds up their points and keeps to the rules between them.
+0x4d0280	9.41	N/A		Loads the texts of the turn screens (SitRep, Master's Notes, spies, victory); the port loads them with the other tables.
+0x4e6810	9.41	N/A		Developer's technology test, not in the shipped game's menus.
+0x500b80	9.41	Covered	moo3-client/src/main_screen.rs	A ship part's description for SELECTED ITEM INFORMATION.
+0x5553e0	9.41	Covered	moo3-data/src/rules/tech.rs	Reads the schools, fields, classes and applications.
+0x555690	9.41	Covered	moo3-data/src/rules/tech.rs	Reads the schools, fields, classes and applications.
+0x556160	9.41	Covered	moo3-data/src/rules/tech.rs	Reads the schools, fields, classes and applications.
+0x556a00	9.41	Covered	moo3-data/src/rules/tech.rs	Reads the schools, fields, classes and applications.
+0x58d370	9.41	Covered	moo3-data/src/rules/ground.rs	Names of the ground unit and tactics columns, and their readers.
+0x58d980	9.41	Covered	moo3-data/src/rules/ground.rs	Names of the ground unit and tactics columns, and their readers.
+0x58e670	9.41	Covered	moo3-data/src/rules/ground.rs	Names of the ground unit and tactics columns, and their readers.
+0x58e6c0	9.41	Covered	moo3-data/src/rules/ground.rs	Names of the ground unit and tactics columns, and their readers.
+0x58ed70	9.41	Covered	moo3-data/src/rules/ground.rs	Names of the ground unit and tactics columns, and their readers.
+0x58eea0	9.41	Covered	moo3-data/src/rules/ground.rs	Names of the ground unit and tactics columns, and their readers.
+0x5a0470	9.41	Covered	moo3-data/src/rules/fleet.rs	Reads ShipNumbers.
+0x5a7352	9.41	N/A		Name of one weapon column (a switch case).
+0x5a7358	9.41	N/A		Name of one weapon column (a switch case).
+0x5a735e	9.41	N/A		Name of one weapon column (a switch case).
+0x5a7364	9.41	N/A		Name of one weapon column (a switch case).
+0x5a736a	9.41	N/A		Name of one weapon column (a switch case).
+0x5a7370	9.41	N/A		Name of one weapon column (a switch case).
+0x5a7376	9.41	N/A		Name of one weapon column (a switch case).
+0x5a737c	9.41	N/A		Name of one weapon column (a switch case).
+0x5a7382	9.41	N/A		Name of one weapon column (a switch case).
+0x5a7388	9.41	N/A		Name of one weapon column (a switch case).
+0x5a738e	9.41	N/A		Name of one weapon column (a switch case).
+0x5a7394	9.41	N/A		Name of one weapon column (a switch case).
+0x5a739a	9.41	N/A		Name of one weapon column (a switch case).
+0x5a73a0	9.41	N/A		Name of one weapon column (a switch case).
+0x5a73a6	9.41	N/A		Name of one weapon column (a switch case).
+0x5cc360	9.41	Covered	moo3-data/src/rules/sitrep.rs	Picks a report's or a message's row and column: text, priority, class.
+0x5cd470	9.41	Covered	moo3-data/src/rules/sitrep.rs	Picks a report's or a message's row and column: text, priority, class.
+0x6524e0	9.41	Covered	moo3-data/src/rules/ai_tables.rs	Reads AIPlanet.txt.
+0x68dc60	9.41	Covered	moo3-sim/src/reports.rs	Reports a spy trained or lost, or a special found.
+0x6c4680	9.41	Covered	moo3-sim/src/reports.rs	Reports a spy trained or lost, or a special found.
+0x6c47d0	9.41	Covered	moo3-sim/src/reports.rs	Reports a spy trained or lost, or a special found.
+0x6c6000	9.41	Covered	moo3-sim/src/reports.rs	Reports a spy trained or lost, or a special found.
+0x6b0d50	9.41	Covered	moo3-data/src/rules/mod.rs	Which terrain and cloud pictures a planet or moon gets.
+0x6ce6c0	9.41	Covered	moo3-sim/src/spies.rs	How many spies an office may hold (SpyTotal).
+0x6dd240	9.41	Covered	moo3-data/src/rules/star_lane.rs	Reads StarLaneInfo.
+0x4d94e0	9.41	Gap		Sets up the space battle screen: its panels, and the ship and debris models of each species. The debris is row 9.15; the screen itself is row 8.1, on hold for cthis's play-through.

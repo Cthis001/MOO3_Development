@@ -16,6 +16,9 @@
 // - 0x620010: tAIEmpire slot 12: the military's band.
 // - 0x678050: The finance adviser's income.
 // - 0x678120: The finance adviser's expenses.
+// - 0x6773c0: Figures the finance adviser reads.
+// - 0x677b70: Figures the finance adviser reads.
+// - 0x678c00: Figures the finance adviser reads.
 
 use std::collections::BTreeMap;
 

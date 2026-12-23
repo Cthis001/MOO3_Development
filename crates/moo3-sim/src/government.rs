@@ -7,6 +7,7 @@
 // docs/parity/function-verdicts.tsv):
 // - 0x672c30: Empire slot 74: the starting government.
 // - 0x4be430: The new-game screen sets the difficulty that DifficultyModifiers reads.
+// - 0x66b6d0: The government area joins its empire's list, which its Tag_Values read.
 
 use moo3_core::{Fixed, GameRng, StableHash, StateHasher};
 use moo3_data::rules::government::{GovernmentTables, GOVERNMENTS};

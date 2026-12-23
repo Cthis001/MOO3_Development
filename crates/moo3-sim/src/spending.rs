@@ -13,6 +13,10 @@
 // - 0x673a20: Empire slot 77: the treasury and research points from the planets' ledgers.
 // - 0x6774c0: Empire slot 208: research points (planets' sum, less the research share, plus 0x6775c0
 //   and AddReseE). The share (+0x678) is not ported, as economy-turn.md says.
+// - 0x667d80: What a point costs in a price tier, and buying in those tiers.
+// - 0x6775a0: What a point costs in a price tier, and buying in those tiers.
+// - 0x69b540: What a point costs in a price tier, and buying in those tiers.
+// - 0x6a0ea0: What a point costs in a price tier, and buying in those tiers.
 
 use moo3_core::{Fixed, StableHash, StateHasher};
 
@@ -407,6 +411,10 @@ pub struct Bought {
     pub research: i64,
     /// The research points each price tier sold (colony `+0x1b0`).
     pub research_tiers: [i64; TIERS],
+    /// What went into building, and the build points each price tier
+    /// sold for it.
+    pub building: i64,
+    pub build_tiers: [i64; TIERS],
     /// Build points for the military queue.
     pub military_points: i64,
     /// Build points for the planetary queue.
@@ -794,7 +802,7 @@ pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
         c.research,
         parts[RESEARCH],
     );
-    let points = buy_research(c.build_prices, c.build_level, c.industry, building);
+    let (points, build_tiers) = buy_in_tiers(c.build_prices, c.build_level, c.industry, building);
     let [military_points, planetary_points, improvement_points] =
         share_points(Fixed::from_int(points), money, NO_LIMIT);
     b.research_points = research;
@@ -810,6 +818,8 @@ pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
     Bought {
         research,
         research_tiers,
+        building,
+        build_tiers,
         military_points,
         planetary_points,
         improvement_points,

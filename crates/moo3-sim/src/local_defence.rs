@@ -11,6 +11,7 @@
 // - 0x559f20: The empire's known technologies with a value.
 // - 0x696c30: Planet slot 208: queues the MoblCent building.
 // - 0x6a3790: Planet slot 373: its missile, fire and fighter bases.
+// - 0x6a8fe0: Planet shields of a planet (PlanShld).
 
 use crate::building::{design_near, hull_range};
 use crate::command::Command;

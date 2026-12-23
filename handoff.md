@@ -80,11 +80,15 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
   the planet screen; queues drop what has no place; terraforming suits the most
   numerous people; planets keep their first leader; each orbital belongs to its
   planet (`fleet::Ship::orbit`); CUSTOMIZE's mineral and biodiversity picks work.
+* 9.39: the 377 small rule functions have verdicts. They led to military grants
+  (`moo3_sim::military_grants`), which now buy build points for the planets'
+  military queues.
+* 9.41: the 50 same-data functions are read; only battle debris (9.15) is missing.
 
 ## What is next
 
 What is left of 9.4 (its plan row lists it), then the open Direct rows of
-section 9: 9.54, then the Verify rows 9.39 to 9.42. 4.12 needs another two-PC LAN run.
+section 9: 9.54, then the Verify rows 9.40 and 9.42. 4.12 needs another two-PC LAN run.
 
 ## How to measure again
 

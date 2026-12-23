@@ -135,6 +135,18 @@ impl Pollution {
             .unwrap_or(Fixed::ZERO)
     }
 
+    /// The clean-up a planet leaves the empire's military grants after
+    /// `spending` AU of its own building (`0x6a03f0`, the last argument).
+    /// The original means what it can still absorb, but gives all it
+    /// absorbs (`absorbed`), as long as there is nothing to clean.
+    pub fn allowance(&self, spending: i64, absorbed: Fixed) -> Fixed {
+        if self.level(spending) > Fixed::ZERO {
+            Fixed::ZERO
+        } else {
+            absorbed
+        }
+    }
+
     /// What a region's areas make with the mess about (region slot 47,
     /// `0x6be9c0`).
     pub fn output_factor(&self) -> Fixed {

@@ -2,6 +2,19 @@
 //! RACE's CUSTOMIZE: the race's picks, each with its options and what
 //! they cost, the points left, and the empire's name.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x4bad60: The race picks screen: lists the picks, adds up their points and keeps to the rules
+//   between them.
+// - 0x4bb280: The race picks screen: lists the picks, adds up their points and keeps to the rules
+//   between them.
+// - 0x4bb6d0: The race picks screen: lists the picks, adds up their points and keeps to the rules
+//   between them.
+// - 0x4bbbc0: The race picks screen: lists the picks, adds up their points and keeps to the rules
+//   between them.
+// - 0x4bcc60: The race picks screen: lists the picks, adds up their points and keeps to the rules
+//   between them.
+
 use moo3_data::rules::race::{RaceKey, RacePicks};
 
 use crate::choose_race::Card;

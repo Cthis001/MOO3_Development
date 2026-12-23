@@ -12,6 +12,9 @@
 // docs/parity/function-verdicts.tsv):
 // - 0x55b580: Opens a school's fields.
 // - 0x55d250: The research total subtracted at the start (slider reset).
+// - 0x55b510: Level cost, field points, or a school's share of a field.
+// - 0x55d310: Level cost, field points, or a school's share of a field.
+// - 0x560e30: Level cost, field points, or a school's share of a field.
 
 use moo3_core::{Fixed, GameRng, StableHash, StateHasher};
 use moo3_data::rules::research::ResearchTables;

@@ -17,6 +17,9 @@
 // - 0x659eb0: Sector admirals: task forces by order 73 kind.
 // - 0x65b7d0: Sector admiral turn: splits the sector's task forces by order 73 kind (explore,
 //   settle).
+// - 0x626900: Order in which a computer empire's ministries and sector admirals act.
+// - 0x659e40: Order in which a computer empire's ministries and sector admirals act.
+// - 0x65c6b0: Order in which a computer empire's ministries and sector admirals act.
 
 use moo3_core::{EmpireId, Fixed, GameRng};
 

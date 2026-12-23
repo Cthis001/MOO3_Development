@@ -6,6 +6,7 @@
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):
 // - 0x61b7e0: Reads AITables.
+// - 0x6524e0: Reads AIPlanet.txt.
 
 use moo3_core::Fixed;
 

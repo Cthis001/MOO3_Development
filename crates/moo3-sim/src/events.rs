@@ -14,6 +14,8 @@
 // - 0x67bf30: Empire power (slot 255): events::power.
 // - 0x67c450: Empire slot 322: looks over the entourage for EvLdrMod and never finds one, so the
 //   event does nothing (events.rs, Leader).
+// - 0x67ecd0: Planet modifier effects reach the planet or its owner's planets.
+// - 0x67ef00: Planet modifier effects reach the planet or its owner's planets.
 
 use moo3_core::{EmpireId, Fixed, GameRng, StableHash, StarId, StateHasher};
 use moo3_data::modifier::{parse_one, Op};

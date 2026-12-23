@@ -1,6 +1,10 @@
 //! The main game screen (plan 6.4): the original's `MainUI_Screen` layout
 //! with this game's numbers in it.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x500b80: A ship part's description for SELECTED ITEM INFORMATION.
+
 use moo3_core::EmpireId;
 use moo3_sim::{Command, GameState};
 

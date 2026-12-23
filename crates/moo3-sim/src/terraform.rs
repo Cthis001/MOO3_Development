@@ -10,6 +10,10 @@
 //! move a planet at most `TFormRin` climate classes from where it started,
 //! and into Paradise only with `TFormPar`.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x6c9bd0: A climate point's distance table by index.
+
 use moo3_core::Fixed;
 use moo3_data::rules::population::{PopulationTables, TerraformCost};
 use moo3_data::rules::SpeciesHabitability;

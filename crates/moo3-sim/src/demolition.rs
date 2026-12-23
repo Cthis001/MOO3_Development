@@ -17,6 +17,9 @@
 // - 0x66a260: Area slot 21: remove marked buildings not yet built, sum their Cost.
 // - 0x66b530: Government area slot 21: remove the marked buildings, sum their Cost.
 // - 0x66b630: Government area slot 23: removes destroyed buildings.
+// - 0x6645d0: Marks a building or an area's buildings destroyed, or takes the first one.
+// - 0x66a350: Marks a building or an area's buildings destroyed, or takes the first one.
+// - 0x66a3a0: Marks a building or an area's buildings destroyed, or takes the first one.
 
 use moo3_core::{EmpireId, Fixed};
 

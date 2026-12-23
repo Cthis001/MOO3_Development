@@ -11,6 +11,10 @@
 // - 0x6c31b0: Sector slot 30: troop room of its task forces' ships (TrpCap) plus the system's.
 // - 0x6c32f0: Sector slot 99: registers each of its task forces at the place it is (deep space, a
 //   star and its neighbours, a lane); the port keeps the place on the task force.
+// - 0x49a260: A task force's ships, speed, cost, or the design's index in its empire.
+// - 0x49ca90: A task force's ships, speed, cost, or the design's index in its empire.
+// - 0x677030: A task force's ships, speed, cost, or the design's index in its empire.
+// - 0x67c8a0: A task force's ships, speed, cost, or the design's index in its empire.
 
 use crate::combat::WeaponRow;
 use moo3_core::{EmpireId, Fixed, GameRng, ShipId, StableHash, StarId, StateHasher, TaskForceId};

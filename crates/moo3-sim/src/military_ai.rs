@@ -20,6 +20,17 @@
 // - 0x629e90: The first item a colony can build from its buildable list.
 // - 0x62b670: The 0.2-floor lottery over missions 0, 1, 3, 4 for an orbital ship.
 // - 0x632470: The least of a system's planets' defences.
+// - 0x49ab90: Counts the military ministry reads: ships, troops aboard and hull sizes.
+// - 0x49e3f0: Counts the military ministry reads: ships, troops aboard and hull sizes.
+// - 0x58f770: How many ships a formation or force size takes.
+// - 0x5a0420: How many ships a formation or force size takes.
+// - 0x673e80: Counts the military ministry reads: ships, troops aboard and hull sizes.
+// - 0x673ef0: Counts the military ministry reads: ships, troops aboard and hull sizes.
+// - 0x678f90: Counts the military ministry reads: ships, troops aboard and hull sizes.
+// - 0x697ec0: Counts the military ministry reads: ships, troops aboard and hull sizes.
+// - 0x6a9320: Counts the military ministry reads: ships, troops aboard and hull sizes.
+// - 0x6a9660: Counts the military ministry reads: ships, troops aboard and hull sizes.
+// - 0x6a96b0: Counts the military ministry reads: ships, troops aboard and hull sizes.
 
 use std::collections::{BTreeMap, BTreeSet};
 

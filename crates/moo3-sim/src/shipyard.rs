@@ -7,6 +7,8 @@
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):
 // - 0x665b60: A technology's queue list: adds the areas (case 2).
+// - 0x667300: Finished queue items leave the queue, or an item is moved in it.
+// - 0x6ac820: Finished queue items leave the queue, or an item is moved in it.
 
 use moo3_core::{Fixed, StableHash, StateHasher};
 
@@ -153,12 +155,28 @@ pub fn progress(queue: &mut Vec<BuildItem>, points: i64) -> Vec<BuildItem> {
     progress_checked(queue, points, |_| true).0
 }
 
+/// [`progress`] with points an empire's military grants bought
+/// (`0x665470` with 0), which do not count as a turn.
+pub(crate) fn progress_granted(queue: &mut Vec<BuildItem>, points: i64) -> Vec<BuildItem> {
+    advance(queue, points, false, |_| true).0
+}
+
 /// [`progress`], with `check` asked first about each item reached (the
 /// improvement queue's areas, `0x64b7a0`): an item it refuses leaves the
 /// queue unbuilt, and is returned second.
 pub fn progress_checked(
     queue: &mut Vec<BuildItem>,
     points: i64,
+    check: impl FnMut(&mut BuildItem) -> bool,
+) -> (Vec<BuildItem>, Vec<BuildItem>) {
+    advance(queue, points, true, check)
+}
+
+/// [`progress_checked`]; `turn` says whether an item's turns count up.
+fn advance(
+    queue: &mut Vec<BuildItem>,
+    points: i64,
+    turn: bool,
     mut check: impl FnMut(&mut BuildItem) -> bool,
 ) -> (Vec<BuildItem>, Vec<BuildItem>) {
     let mut left = points.min(i64::from(i32::MAX));
@@ -174,7 +192,7 @@ pub fn progress_checked(
         if item.cost == 0 {
             item.turns += 1;
         } else if item.progress < item.cost {
-            item.turns += 1;
+            item.turns += i64::from(turn);
             let mut want = (item.cost - item.progress).max(1);
             want = (want - (item.min_turns - item.turns).max(0)).max(0);
             let given = left.min(want).max(0);

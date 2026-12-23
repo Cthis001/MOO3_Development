@@ -10,6 +10,16 @@
 // docs/parity/function-verdicts.tsv):
 // - 0x6699d0: Area slot 1: each labourer's survival check.
 // - 0x669d80: Area slot 10: frees every labourer when the area has no owner.
+// - 0x669c90: How many labourers an area wants, or how its spare ones go.
+// - 0x669e50: How many labourers an area wants, or how its spare ones go.
+// - 0x669fb0: How many labourers an area wants, or how its spare ones go.
+// - 0x66abf0: How many labourers an area wants, or how its spare ones go.
+// - 0x66b4d0: How many labourers an area wants, or how its spare ones go.
+// - 0x66cae0: How many labourers an area wants, or how its spare ones go.
+// - 0x66dd60: How many labourers an area wants, or how its spare ones go.
+// - 0x66e270: How many labourers an area wants, or how its spare ones go.
+// - 0x66ec80: How many labourers an area wants, or how its spare ones go.
+// - 0x6741f0: How many labourers an area wants, or how its spare ones go.
 
 use moo3_core::{Fixed, GameRng, StateHasher};
 use moo3_data::rules::LabourRules;

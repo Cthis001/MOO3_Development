@@ -9,6 +9,12 @@
 // - 0x6642a0: Building slot 1: its modifier tags of one key into a list.
 // - 0x6643b0: Building slot 2: all its modifier tags into a list.
 // - 0x651af0: AI planet slot 19: puts a building of a technology in a region's area.
+// - 0x664580: Buildings: places, kinds, what they are worth, or how many an area takes.
+// - 0x6676a0: Buildings: places, kinds, what they are worth, or how many an area takes.
+// - 0x669940: Buildings: places, kinds, what they are worth, or how many an area takes.
+// - 0x66a6f0: Buildings: places, kinds, what they are worth, or how many an area takes.
+// - 0x66a9d0: Buildings: places, kinds, what they are worth, or how many an area takes.
+// - 0x6a3650: Buildings: places, kinds, what they are worth, or how many an area takes.
 
 use moo3_core::{Fixed, StateHasher};
 

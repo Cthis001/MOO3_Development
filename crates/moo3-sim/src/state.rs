@@ -19,6 +19,7 @@
 //   ground combat, ageing and the autosave. The port runs the same order in State::advance.
 // - 0x68fea0: Resolves a 32-bit object id and returns nothing if the object's id changed, so a stale
 //   order fails; the port's orders name their target and are rejected when it is gone.
+// - 0x46b180: Which side of a battle a person commands.
 
 use moo3_core::{stable_hash, EmpireId, Fixed, GameRng, StableHash, StateHasher};
 
@@ -1586,6 +1587,7 @@ impl GameState {
                     taxes: e.taxes,
                     oppression: e.oppression,
                     slave_oppression: e.slave_oppression,
+                    military_grants: e.budget_items[crate::empire::MILITARY_GRANTS],
                     effects: fx,
                     holdings: &e.holdings,
                     kept_taxes: &e.kept_taxes,
@@ -1678,6 +1680,8 @@ impl GameState {
                 // 77 (`+0x32c`), and the ledger shows the next ones
                 // (`+0x330`, empire slot 26).
                 e.treasury = e.treasury.saturating_add(i.gifts);
+                // Military grants with nothing left to buy come back.
+                e.treasury = e.treasury.saturating_add(i.grants_left);
                 e.ledger.planet_gifts = i.planned_gifts;
                 let mut mods = rules
                     .race_for(e.id, e.race)

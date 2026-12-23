@@ -477,6 +477,47 @@ through slot 186.
 `Command::SetGift` (tag 86) is order 101. The save import reads `+0xac` and
 `+0xb0`. None of the saves in hand has a gift.
 
+## Military grants (plan 9.39)
+
+Budget item 1 leaves the treasury with the other items early in empire slot 78
+(`0x6777c0`). At the end of the slot, once every planet has spent its own budget,
+`0x633990` spends it on the planets' military queues. It needs the empire's
+military ministry, which every empire has.
+
+**The list.** Planet slot 45 (`0x69be90`) adds the planet when its military
+queue still holds something and its industry is above 0. An entry is `0x38`
+bytes: the planet; the building it may do before clean-up counts (`+8`); what an
+AU costs with its clean-up after that (`+0x10`, `0x6a0010`); and what each of the
+eight price tiers still sells (`+0x18`, industry less what the planet bought
+there, from slot 365; the last tier has no end once the planet has bought
+anything). The allowance at `+8` is meant to be what the planet can still absorb,
+but `0x6a03f0` clears the pollution before it subtracts, so it is all the planet
+absorbs, or 0 with anything to clean.
+
+**Paying.** `n` points in tier `t` cost `P = ceil(n × OverDriveProd)`, at the
+empire's `OverProd` level (empire slot 213). With the allowance `f` rounded: `P`
+when `P < f` (and `f` goes down by it), else `f + ceil((P − f) × factor)` (and
+`f` is 0). With less money than that, the points are the money over the price
+(times the factor), rounded, and the money is gone. The points go into the queue
+as the planet's own do (`0x665470`), but do not count as a turn, so an item that
+has never had a turn is not finished by them.
+
+**The order.** Each planet starts in its first tier with room; within a tier the
+planets with the most industry come first (`0x633910`). For tiers 0 to 6:
+
+1. The front items the tier has more room for than they need, and that the money
+   pays for whole, or that have had 5 turns, are bought in a random order, each
+   as far as the tier goes. This repeats until there are none (at most 10,000
+   times).
+2. Then each planet in order fills its whole queue as far as the tier goes, and
+   moves to the next tier.
+
+In the last tier the planets take turns, the front item each, for three rounds at
+most. What is left goes back to the treasury (slot `0x450`).
+
+**Ported** in `moo3_sim::military_grants`, right after the planets spend. Before,
+the money left the treasury and bought nothing.
+
 ## Pulling areas down (5.10)
 
 An area is pulled down in two steps: an order marks it, and the planet

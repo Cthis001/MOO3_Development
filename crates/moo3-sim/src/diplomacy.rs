@@ -15,6 +15,9 @@
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):
 // - 0x5b5500: A new relations record starts both sides at 1.
+// - 0x5bdfe0: A band of the relation one empire has with another, by record or race.
+// - 0x5be0b0: A band of the relation one empire has with another, by record or race.
+// - 0x5be0f0: A band of the relation one empire has with another, by record or race.
 
 use moo3_core::hash::{StableHash, StateHasher};
 use moo3_core::rng::GameRng;

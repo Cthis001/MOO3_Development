@@ -8,6 +8,10 @@
 //! and the planet scans on each [`Planet`]. See
 //! `docs/reverse-engineering/fog-of-war.md`.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x67c900: Marks a system seen or a scout's target.
+
 use crate::galaxy::Galaxy;
 use crate::system::Planet;
 use moo3_core::{EmpireId, StableHash, StarId, StateHasher};
