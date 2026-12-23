@@ -1798,8 +1798,12 @@ pub(crate) fn unit_item(
 
 /// Everything a planet's build list offers, in list order: the designs,
 /// then the ground units the empire can recruit.
-pub fn build_picks(state: &GameState, e: &moo3_sim::Empire) -> Vec<BuildPick> {
-    let mut out: Vec<BuildPick> = buildable_designs(e)
+pub fn build_picks(
+    state: &GameState,
+    e: &moo3_sim::Empire,
+    p: &moo3_sim::system::Planet,
+) -> Vec<BuildPick> {
+    let mut out: Vec<BuildPick> = buildable_designs(state, e, p)
         .into_iter()
         .map(BuildPick::Design)
         .collect();
@@ -1813,13 +1817,22 @@ pub fn build_picks(state: &GameState, e: &moo3_sim::Empire) -> Vec<BuildPick> {
     out
 }
 
-/// The designs a planet can build: the empire's, less deleted and
-/// obsolete ones, by index.
-pub fn buildable_designs(e: &moo3_sim::Empire) -> Vec<u16> {
+/// The designs a planet can build (`0x665b60`): the empire's, less
+/// deleted and obsolete ones and those larger than the planet's shipyard
+/// modules allow, by index.
+pub fn buildable_designs(
+    state: &GameState,
+    e: &moo3_sim::Empire,
+    p: &moo3_sim::system::Planet,
+) -> Vec<u16> {
+    let Some(rules) = state.races.as_deref() else {
+        return Vec::new();
+    };
+    let limit = moo3_sim::planet_buildings::max_hull(&rules.research, p);
     e.designs
         .iter()
         .enumerate()
-        .filter(|(_, d)| !d.deleted && !d.obsolete)
+        .filter(|(_, d)| !d.deleted && !d.obsolete && d.hull_size <= limit)
         .filter_map(|(i, _)| u16::try_from(i).ok())
         .collect()
 }
@@ -1915,7 +1928,7 @@ pub fn build_queue_content(
         BuildPick::Design(d) => e.designs.get(usize::from(d)).map(|d| d.cost.trunc()),
         BuildPick::Troop(k) => unit_cost(state, e, usize::from(k)),
     };
-    for p in build_picks(state, e) {
+    for p in build_picks(state, e, planet) {
         let mark = if pick == Some(p) { "> " } else { "" };
         let what = match p {
             BuildPick::Design(d) => name(d),
@@ -2564,7 +2577,7 @@ pub fn planet_info_content(
     let t = &mut c.view.texts;
     t.insert(
         "SYrdCapR#2".into(),
-        crate::system_screen::shipyard_word(state, Some(me), names),
+        crate::system_screen::shipyard_word(state, p, names),
     );
     t.insert(
         "SpecialR#2".into(),
@@ -5825,11 +5838,7 @@ fn planet_passes(state: &GameState, me: EmpireId, r: &PlanetRow, filters: u8) ->
                 && moo3_sim::blockade::blockaded(&state.galaxy.systems, r.star, me))
 }
 
-pub(crate) fn planet_at(
-    state: &GameState,
-    star: usize,
-    orbit: u8,
-) -> Option<&moo3_sim::system::Planet> {
+pub fn planet_at(state: &GameState, star: usize, orbit: u8) -> Option<&moo3_sim::system::Planet> {
     state
         .galaxy
         .systems
@@ -7283,9 +7292,19 @@ mod tests {
         let row = planets.iter().position(|p| p.owner == Some(me)).unwrap();
         let orbit = own_planet_at(&state, home, row, me).unwrap();
         assert_eq!(own_planet_at(&state, home, row, EmpireId(2)), None);
-        let picks = build_picks(&state, &state.empires[1]);
-        let designs = buildable_designs(&state.empires[1]);
+        let picks = build_picks(&state, &state.empires[1], &planets[row]);
+        let designs = buildable_designs(&state, &state.empires[1], &planets[row]);
         assert_eq!(picks[0], BuildPick::Design(designs[0]));
+        // Without its shipyard modules the planet builds hulls up to 4.
+        let mut bare = planets[row].clone();
+        assert_eq!(bare.buildings.len(), 2);
+        bare.buildings.clear();
+        let e = &state.empires[1];
+        let small = buildable_designs(&state, e, &bare);
+        assert!(small.len() < designs.len());
+        assert!(small
+            .iter()
+            .all(|&d| e.designs[usize::from(d)].hull_size <= 4));
         let pick = picks[0];
         let names = Names::default();
         let c = build_queue_content(&state, Some(me), &names, home, orbit, Some(pick), None, &[])

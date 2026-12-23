@@ -146,8 +146,21 @@ original:
 | Research points | 0.70, now 1.12 | 0.90, now 1.01 |
 | Maintenance | 1.41, now 1.26 | 1.19, now 1.30 |
 
-Still off: ships queued (2.3 times), `MatConMd` (22 / 66), planetary shields
-(2 / 16).
+**Ships queued, since ported too.** Every colony took the empire's largest
+hull; the original limits each to 4 plus its shipyard modules and has it
+order a module in place of a ship too large. In the original's saves 1,417
+of 1,449 queued ships fit that limit. Before and after:
+
+| Figure | 30+30 | 70+30 |
+|---|---|---|
+| Ships in the queues | 205, now 105 / 84 | 354, now 226 / 155 |
+| `BscSysMd` built | 33, now 49 / 48 | 79, now 110 / 116 |
+| `SWLEMMod` built | 16, now 36 / 35 | 66, now 91 / 92 |
+| `MatConMd` built | 0, now 3 / 2 | 22, now 65 / 66 |
+| Maintenance | 1.26, now 1.22 | 1.30, now 1.12 |
+
+Still off: ships queued (1.25 to 1.5 times), planetary shields (2 / 16),
+ground units in the pool (half), missile bases early on.
 
 ## 9.4 Settling, scouting and defence
 

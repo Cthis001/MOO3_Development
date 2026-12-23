@@ -190,6 +190,13 @@ pub fn has(planet: &Planet, id: Tag) -> bool {
     planet.buildings.contains(&id)
 }
 
+/// The largest hull `planet` can build (planet slot `0x334`, `0x695eb0`):
+/// 4, plus the `Hull_Bld` of the modules it has.
+pub fn max_hull(rules: &ResearchRules, planet: &Planet) -> i64 {
+    let modules = planet.buildings.iter().filter_map(|&b| rule(rules, b));
+    4 + modules.map(|a| a.hull_bld).sum::<i64>()
+}
+
 /// Regions with an area of `kind` in a general slot (planet slot 292,
 /// `0x6a41d0`).
 pub fn regions_with(planet: &Planet, kind: AreaKind) -> usize {

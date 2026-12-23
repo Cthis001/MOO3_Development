@@ -504,9 +504,7 @@ in the capital's list for that queue (`0x666650`), the capital orders a
 shipyard module instead (planet slot 206, `0x695f30`). There is no check
 of the player type, so a person's capital gets them too. (Pass 153 read
 this as single-player only; it is not.) The port does this in
-`ai.rs` `first_colony_ships` (pass 154) and leaves out the shipyard
-module, which it never needs, since every colony takes the empire's
-largest hull.
+`ai.rs` `first_colony_ships` (pass 154).
 
 The New Orions run this step too (pass 132): only the colony ship and
 transport weights leave them out. In autosaves 6 to 10 their capital's
@@ -556,8 +554,10 @@ smaller one; else the smallest larger one.
 tries), takes the first item it can build (`0x629e90`: in its buildable
 list, so a design whose hull fits the planet's `_BldHull` plus 4). The
 first half of the colonies take any item; the others only an item whose
-cost over the planet's build points (`0x310`) is under 11. Items nobody
-takes are dropped.
+cost over the planet's build points (`0x310`) is under 11. A ship too large for the planet is taken all the same while the empire's
+largest hull is above the planet's limit: the planet orders a shipyard
+module in its place (slot 206, below) and the ship is given up. Items
+nobody takes are dropped.
 
 **Local defence** (`0x629fd0`, pass 152): before the count, each colony
 may queue an orbital or system ship, a planetary defence, a deployment
@@ -572,8 +572,10 @@ from the modules it has built. Without the two starting modules no
 colony ship (hull 5, size 6) can be built.
 
 **In the port** (`building.rs`, `ai.rs` `ships`). The four weights, the
-design picks and the placing are ported. Planetary buildings are not, so
-every colony counts the empire's largest hull. Differences: every free ship counts as ready; the deployed
+design picks and the placing are ported, and since plan 9.3 (2026-12-23)
+each colony's own hull limit with the shipyard modules. In the original's
+saves of turns 30 to 100, 1,417 of the 1,449 ships queued fit their
+planet's limit. Differences: every free ship counts as ready; the deployed
 ships are those in task forces; the troop room is the task forces' only;
 the relation test reads stance neutral or war; a colony's build points
 are its industry; troops go to the military queue with the ships (since
@@ -742,9 +744,10 @@ system defence's orbital and system ships. Pass 153 added the planetary
 defence building and the deployment centre, both ordered with
 `BuildBuilding` into the military queue.
 
-The shipyard module is never needed in the port, because every colony
-takes the empire's largest hull as its limit. Pass 181 added the system
-colony ship (`Ctx::system_colony_ship`).
+Pass 181 added the system colony ship (`Ctx::system_colony_ship`), and
+plan 9.3 the shipyard module (`shipyard_module`). An order for a module
+the planet has already ordered this turn is dropped (no planet in the
+saves has the same module queued twice, of 929 queued).
 
 Differences from the original:
 

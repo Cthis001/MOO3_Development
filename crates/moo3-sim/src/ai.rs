@@ -504,8 +504,8 @@ fn senate(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
 /// ([`crate::building::next_item`]); then the colonies take them, the
 /// half with the most industry first and any item, the rest only items
 /// they can build in under 11 turns of their industry. A colony takes
-/// the first item it can build (a ship whose hull is not too large for
-/// it), at most one for each free place in its queue.
+/// the first item it can build (one whose hull is too large for it goes,
+/// for a shipyard module in its place), at most one for each free place in its queue.
 fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
     use crate::building::{self, Counts, Item};
     use crate::modifiers::Tag;
@@ -527,9 +527,8 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
     // player type 2).
     let person = e.controller == crate::empire::Controller::Human;
     // The largest hull the empire can build (empire slot `0x384`). A
-    // planet's own limit (planet slot `0x334`: 4 plus its buildings'
-    // `Hull_Bld`) needs planetary buildings, not ported: every colony
-    // takes the empire's.
+    // colony's own limit is less until it has the shipyard modules.
+    let known = e.tech.known_ids(&rules.research);
     let max_hull = e.tech.max_hull(&rules.research);
     out.extend(first_colony_ships(state, empire, max_hull));
     // Each colony's local defence comes first (`0x629fd0`).
@@ -636,7 +635,10 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
     colonies.sort_by_key(|(_, p)| std::cmp::Reverse(p.economy.industry.trunc()));
     let half = colonies.len().saturating_sub(1) / 2;
     for (i, (star, p)) in colonies.iter().enumerate() {
-        let room = max_hull;
+        let room = crate::planet_buildings::max_hull(&rules.research, p);
+        // The module it would build toward a larger ship.
+        let module =
+            crate::local_defence::shipyard_module(state, empire, &known, max_hull, *star, p.orbit);
         let rate = p.economy.industry.trunc();
         for _ in p.ship_queue.len()..3 {
             if items.is_empty() {
@@ -650,9 +652,12 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
                     }
                 }
                 match it {
-                    Item::Ship(d) => designs
-                        .get(usize::from(d))
-                        .is_some_and(|d| !d.deleted && !d.obsolete && d.hull_size <= room),
+                    Item::Ship(d) => {
+                        designs
+                            .get(usize::from(d))
+                            .is_some_and(|d| !d.deleted && !d.obsolete && d.hull_size <= room)
+                            || module.is_some()
+                    }
                     Item::Troop(_) => true,
                 }
             };
@@ -660,7 +665,17 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
                 continue;
             };
             let star = StarId(*star as u32);
-            out.push(match items.remove(k) {
+            let item = items.remove(k);
+            if let Item::Ship(d) = item {
+                let size = designs.get(usize::from(d)).map(|d| d.hull_size);
+                if size.map_or(true, |s| s > room) {
+                    // The ship is given up for a module.
+                    let order = module.clone().flatten();
+                    out.extend(order.filter(|c| !out.contains(c)));
+                    continue;
+                }
+            }
+            out.push(match item {
                 Item::Ship(design) => Command::BuildShips {
                     star,
                     orbit: p.orbit,
@@ -682,10 +697,9 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
 /// New Orions fills its capital's ship queue to two items with colony
 /// ships (`0x6297a0`, before the colonies' local defence): the starship
 /// design of mission 8 (`0x62b400(8, 2)`, the last one, as colony ships
-/// have no size range), one order for each free place. A design the
-/// capital cannot build would have it queue a shipyard module instead
-/// (planet slot 206), which the port never needs, as every colony takes
-/// the empire's largest hull.
+/// have no size range), one order for each free place. For a
+/// design the capital cannot build it queues a shipyard module instead
+/// (planet slot 206).
 pub fn first_colony_ships(state: &GameState, empire: EmpireId, max_hull: i64) -> Vec<Command> {
     use crate::fleet::HullKind;
     if state.turn != 0 || empire == crate::empire::NEW_ORIONS {
@@ -715,11 +729,20 @@ pub fn first_colony_ships(state: &GameState, empire: EmpireId, max_hull: i64) ->
     ) else {
         return Vec::new();
     };
-    if e.designs
-        .get(usize::from(design))
-        .map_or(true, |d| d.hull_size > max_hull)
-    {
+    let Some(size) = e.designs.get(usize::from(design)).map(|d| d.hull_size) else {
         return Vec::new();
+    };
+    if let Some(rules) = state.races.as_deref() {
+        if size > crate::planet_buildings::max_hull(&rules.research, p) && p.ship_queue.len() < 2 {
+            let known = e.tech.known_ids(&rules.research);
+            let star = home.0 as usize;
+            return crate::local_defence::shipyard_module(
+                state, empire, &known, max_hull, star, orbit,
+            )
+            .flatten()
+            .into_iter()
+            .collect();
+        }
     }
     (p.ship_queue.len()..2)
         .map(|_| Command::BuildShips {

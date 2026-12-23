@@ -271,8 +271,8 @@ fn offers(g: &Game, which: u8) -> Vec<Choice> {
         })
         .map(Choice::Building)
         .collect();
-    if which == 0 {
-        let (units, ships): (Vec<_>, Vec<_>) = ms::build_picks(g.state, e)
+    if let (0, Some(planet)) = (which, g.planet()) {
+        let (units, ships): (Vec<_>, Vec<_>) = ms::build_picks(g.state, e, planet)
             .into_iter()
             .partition(|p| matches!(p, ms::BuildPick::Troop(_)));
         out.extend(units.into_iter().chain(ships).map(Choice::Item));
