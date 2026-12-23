@@ -223,7 +223,8 @@ planet's specials) are dropped. They are not part of the state hash.
   bombarding empire `WeBombarded`, each with the other empire and the
   planet. The call carries a report flag from its caller (planet slot
   316, `0x6a5880`, from `0x637720` and `0x43e2e0`); the port reports
-  every ordered bombardment. With the destroy flag the reports are
+  every bombardment ordered before the turn, and the first one at a
+  planet in the bombardment phase. With the destroy flag the reports are
   `TheyDestroyed` and `WeDestroyed` (ported in pass 187,
   [ground-combat.md](ground-combat.md)).
 * Not yet: `TaskForceDisband` and `GroundForceDisband` give the turns

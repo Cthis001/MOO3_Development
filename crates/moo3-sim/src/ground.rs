@@ -1133,8 +1133,10 @@ pub struct GroundForce {
     pub name: String,
 }
 
-/// The longest name the ground force screen gives a force.
-pub const MAX_FORCE_NAME: usize = 17;
+/// The longest name a force may have. The original's box makes names longer
+/// than it shows ("57 Command Center Division"); its own limit on typing is
+/// not traced.
+pub const MAX_FORCE_NAME: usize = 32;
 
 /// The ground forces an empire has now, on planets and aboard its task
 /// forces (empire slot `0x3e0`, `0x676da0`).
