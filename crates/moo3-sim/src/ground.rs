@@ -1971,8 +1971,21 @@ pub fn return_to_pool(pool: &mut Vec<Option<Trooper>>, unit: Trooper) {
 }
 
 /// Break a force up (`0x59d920`): its units go back to the empire's pool,
-/// each to wait [`REGROUP_TURNS`] before it may join another force.
-pub fn disband_force(pool: &mut Vec<Option<Trooper>>, force: GroundForce) {
+/// each to wait [`REGROUP_TURNS`] before it may join another force. Its
+/// empire is told, when it had any.
+pub fn disband_force(
+    pool: &mut Vec<Option<Trooper>>,
+    force: GroundForce,
+    reports: &mut Vec<crate::reports::Report>,
+) {
+    use crate::reports::{kind, Report, Value};
+    if !force.units.is_empty() {
+        let mut r = Report::new(force.empire, kind::GROUND_FORCE_DISBAND)
+            .value1(Value::Number(i64::from(REGROUP_TURNS)))
+            .value2(Value::Text(force.name));
+        r.value3 = Some(Value::Number(force.units.len() as i64));
+        reports.push(r);
+    }
     for mut unit in force.units {
         unit.regroup = REGROUP_TURNS;
         return_to_pool(pool, unit);
@@ -2006,6 +2019,7 @@ pub fn take_from_pool(pool: &mut [Option<Trooper>], units: &[u32]) -> Result<Vec
 pub fn break_up_marked(
     troops: &mut Vec<GroundForce>,
     pools: &mut [(moo3_core::EmpireId, &mut Vec<Option<Trooper>>)],
+    reports: &mut Vec<crate::reports::Report>,
 ) {
     if !troops.iter().any(|f| f.breaking) {
         return;
@@ -2016,7 +2030,7 @@ pub fn break_up_marked(
             continue;
         }
         match pools.iter_mut().find(|(id, _)| *id == force.empire) {
-            Some((_, pool)) => disband_force(pool, force),
+            Some((_, pool)) => disband_force(pool, force, reports),
             None => troops.push(GroundForce {
                 breaking: false,
                 ..force
@@ -2066,6 +2080,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
     let Some(races) = state.races.clone() else {
         return Vec::new();
     };
+    let mut told = Vec::new();
     let mut records = Vec::new();
     let rules = &races.ground;
     let sieges = std::mem::take(&mut state.ground.sieges);
@@ -2331,7 +2346,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
             let side = [attacker, owner].iter().position(|&e| e == force.empire);
             if side.is_some_and(|s| beaten[s]) {
                 if let Some(e) = pools.iter_mut().find(|(id, _)| *id == force.empire) {
-                    disband_force(&mut e.1, force);
+                    disband_force(&mut e.1, force, &mut told);
                 }
             } else if !force.units.is_empty() {
                 let fought = side.is_some();
@@ -2387,6 +2402,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
             l.planets += 1;
         });
     }
+    state.reports.append(&mut told);
     records
 }
 
@@ -3590,7 +3606,10 @@ mod tests {
             fought: false,
             name: String::new(),
         };
-        disband_force(&mut pool, force);
+        let mut told = Vec::new();
+        disband_force(&mut pool, force, &mut told);
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0].value3, Some(crate::reports::Value::Number(4)));
         assert_eq!(pool.len(), 5);
         assert!(pool.iter().flatten().all(|u| u.regroup >= 2));
         regroup_pool(&mut pool);
@@ -3752,7 +3771,7 @@ mod tests {
             (moo3_core::EmpireId(1), &mut mine),
             (moo3_core::EmpireId(2), &mut theirs),
         ];
-        break_up_marked(&mut troops, &mut pools);
+        break_up_marked(&mut troops, &mut pools, &mut Vec::new());
         assert_eq!(troops, vec![force(1, 2, false)]);
         assert_eq!(mine.iter().flatten().count(), 4);
         let waiting = mine.iter().flatten().filter(|u| u.regroup == REGROUP_TURNS);

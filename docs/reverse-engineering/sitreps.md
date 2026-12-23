@@ -228,10 +228,23 @@ planet's specials) are dropped. They are not part of the state hash.
   planet in the bombardment phase. With the destroy flag the reports are
   `TheyDestroyed` and `WeDestroyed` (ported in pass 187,
   [ground-combat.md](ground-combat.md)).
-* Not yet: `TaskForceDisband` and `GroundForceDisband` give the turns
-  the units wait in the delay box (`0x49a340`, `0x499b90`; the wait is
-  ported since pass 140, the reports are not). `TaskForceFormed` comes from an AI command
-  (`0x61d170`, type `0x2f`) not matched to the port's orders yet.
+* **Forces** (9.10): a task force disbanded into the reserve tells
+  `TaskForceDisband` (`0x49c460`) with the longest wait of its ships, its
+  name and its ships; a ground force broken up, on a planet, aboard or
+  after a lost battle, `GroundForceDisband` (`0x59d920`) with the same for
+  its units. One formed on a planet tells `GroundForceFormed` (`0x591970`),
+  and a colony or outpost ship sent by a person's own ministry
+  `ColonyTFChristened` or `OutpostTFChristened` (`0x6274c0`, `0x627e30`).
+* **Leaders** (9.10): `EntourageLeader` (`0x673340`) and `LeaderDied`
+  (`0x68e800`) with the name, made up from the row's species and race when
+  the leader is hired (`0x640030`).
+* **Scandals** (9.10): one of the three worst levels tells its target
+  `CitizenFearT` (`0x689ed0`) with its capital.
+* **Sabotage** (9.10): `0x55fd80` posts `TechOverrunRaceUnknown`, which has
+  no `ReportType` row, so nothing shows.
+* Not yet: `TaskForceFormed`, from an AI command (`0x61d170`, type `0x2f`)
+  not matched to the port's orders, and never seen in the saves;
+  `ColonyTFDisbanded` (`0x65b200`), after a colony task force failed twice.
 
 Not known: what `[0x9d8d94] +0x8c` is. The specials' reports also need
 it set; it may be off while the galaxy is made, in which case the
@@ -267,10 +280,7 @@ original, which tells none of them:
 | "The treasury is in debt: N AU" | none; `EmpireBankrupt` warns with fewer than 11 turns of money left |
 | "Field reached level N" | `TechTheoreticalComplete` (SITRF008); the line is dropped as it told the same thing twice |
 
-Not raised yet, with their rows: `EntourageLeader` (`0x673340`; ENTLD001
-to 003, "Having heard tales of your Empire's success..."; needs the
-leader's generated name, plan 8.8). The original also writes
-technology, leader and planet names as links (`<H>` with `0x587410`,
+The original also writes technology, leader and planet names as links (`<H>` with `0x587410`,
 `0x587500`, `0x587170`), shown underlined and clickable; the port's text
 has no underline or link yet.
 

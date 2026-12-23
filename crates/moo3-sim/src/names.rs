@@ -274,6 +274,21 @@ impl NameRules {
         }
     }
 
+    /// A first and a last name in one (`0x63ef70`), for an entourage
+    /// leader.
+    pub fn person(&self, species: i64, race: i64, rng: &mut GameRng) -> String {
+        if self.is_empty() {
+            return String::new();
+        }
+        let key = key(species, race);
+        LeaderName {
+            first: self.name(&key, 0, rng),
+            last: self.name(&key, 1, rng),
+            ..LeaderName::default()
+        }
+        .full()
+    }
+
     /// `0x63eb00` (first, `which` 0) and `0x63ed20` (last, 1).
     fn name(&self, key: &str, which: usize, rng: &mut GameRng) -> String {
         const FIRST: [(&str, &str); 7] = [

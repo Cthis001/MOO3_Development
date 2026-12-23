@@ -7192,7 +7192,9 @@ mod tests {
             let both = [order.clone(), local.unwrap()];
             assert_eq!(settle_order(&s, home, other, me, &both), None);
         }
-        // The game lands the colony at the end of the turn.
+        // The game lands the colony at the end of the turn. The planet is
+        // ours once a whole unit of people lives there; until then we hold
+        // the regions they live in.
         let r = state.advance(&[moo3_sim::CommandBuffer {
             issuer: moo3_sim::Issuer::Empire(me),
             turn: state.turn,
@@ -7200,7 +7202,8 @@ mod tests {
         }]);
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
         let planets = &state.galaxy.systems[home].as_ref().unwrap().planets;
-        assert_eq!(planets[free[0]].owner, Some(me));
+        let there = &planets[free[0]];
+        assert!(there.owner == Some(me) || moo3_sim::migration::holds_region(there, me));
     }
 
     #[test]

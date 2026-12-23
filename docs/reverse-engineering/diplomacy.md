@@ -351,9 +351,12 @@ messages (`0x5b6070`) and picks one by lottery.
 ### What the port does
 
 `Command::SendMessage` (order 90); the receiver reads it in the same
-turn's diplomacy step, as above, with the rolls drawn from the diplomacy
-stream when it is first read (the original rolls when the message is
-made). Ranges are scaled by the decimals of the values, not of the text.
+turn's diplomacy step, as above. Its four modifier lists are rolled as
+the order is carried out, from a diplomacy stream of its own (9.51): the
+original rolls them as it makes the message (slot 0, `0x5b5f20`, called
+right after each constructor), also for a kept promise about a third
+empire (`0x5bb1d0`). The answer's own rolls (slot 11) are drawn when the
+AI answers, in both. Ranges are scaled by the decimals of the values, not of the text.
 `TradeAmt`, the notices and the moral outrage of ending enforced peace
 are not ported.
 

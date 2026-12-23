@@ -255,7 +255,13 @@ turn. Otherwise every ship in the three rings, in order:
   otherwise picks a region (`0x6ad900`) and adds
   `StartingPopulation[climate class][ColonyShip] x pods` there
   (`MilitaryAI.txt`, read by `0x686be0`; the class is the race's
-  `0x6ca800` class for the planet). The ship is used up.
+  `0x6ca800` class for the planet). The ship is used up. The people are
+  put down for the empire, but the planet stays without an owner until
+  the ownership check (`0x69c8b0`) finds a whole unit of them there, the
+  same turn on a good planet; on a poor one (0.35 to 0.8 a pod) it takes
+  a second pod or growth, and further pods land beside the first. Before
+  row 9.65 the port gave the planet at once, so such colonies were founded
+  and lost again within a few turns.
 - with outpost pods (`0x462bc0`): fails if the planet is owned or has
   its outpost already (planet `+0x1a8`); otherwise marks that region as
   the outpost and settles it with `StartingPopulation[class][OutpostShip]`

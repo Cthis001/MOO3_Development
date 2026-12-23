@@ -6398,7 +6398,15 @@ fn a_task_force_disbanded_away_sends_its_ships_home() {
         turn: s.turn,
         commands: vec![Command::DisbandTaskForce { task_force: tf }],
     };
-    s.advance(&[order]);
+    let told = s.advance(&[order]).reports;
+    // Its owner is told, with how many ships went back.
+    let told: Vec<_> = told
+        .iter()
+        .filter(|r| r.kind == moo3_sim::reports::kind::TASK_FORCE_DISBAND && r.empire == me)
+        .collect();
+    assert_eq!(told.len(), 1);
+    let count = moo3_sim::reports::Value::Number(ships.len() as i64);
+    assert_eq!(told[0].value3, Some(count));
     for &i in &ships {
         let x = &s.fleets.ships[i];
         assert_eq!(x.task_force, None);
@@ -8869,8 +8877,12 @@ fn real_games_raise_reports_the_report_table_knows() {
     assert!(all
         .iter()
         .any(|r| r.kind == moo3_sim::reports::kind::SPECIAL_DISCOVERED));
-    // A senate proposal's (`OSP...SRP`) has no row, so it is never shown.
-    let proposal = |k: &str| k.starts_with("OSP") && k.ends_with("SRP");
+    // A senate proposal's (`OSP...SRP`) has no row, nor has a sabotaged
+    // project's, so they are never shown.
+    let proposal = |k: &str| {
+        k.starts_with("OSP") && k.ends_with("SRP")
+            || k == moo3_sim::reports::kind::TECH_OVERRUN_UNKNOWN
+    };
     for r in &all {
         assert!(
             moo3_data::rules::sitrep::find(&types, &r.kind).is_some() || proposal(&r.kind),

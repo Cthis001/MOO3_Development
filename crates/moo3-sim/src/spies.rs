@@ -263,6 +263,11 @@ pub trait Host {
     fn steal(&mut self, victim: EmpireId, thief: EmpireId, rng: &mut GameRng) -> Option<usize>;
     /// The id of technology `app`, for a report.
     fn tech_id(&self, app: usize) -> Option<String>;
+    /// `empire`'s capital planet (empire slot 85), for a report.
+    fn capital(&self, empire: EmpireId) -> Option<(moo3_core::StarId, u8)> {
+        let _ = empire;
+        None
+    }
     /// Post a situation report.
     fn report(&mut self, report: Report);
     /// Whether `a` and `b` have a relation record (`0x5b36a0`).
@@ -1170,9 +1175,13 @@ impl Dice<'_> {
         let unrest = self.rng.range_i64(1, row.unrest_die + 1) + row.unrest_mod;
         if matches!(level, Some(2..=4)) {
             // Slot 59 (`0x689ed0`): `EvEmpMod` `MdUnrest-=` on the target,
-            // which posts no report and whose modifier the ageing step
-            // drops.
+            // whose modifier the ageing step drops; the target hears
+            // `CitizenFearT` with its capital.
             let _ = crate::events::effect_of("EvEmpMod", &format!("MdUnrest-={unrest}"), self.rng);
+            let mut r = Report::new(target, crate::reports::kind::CITIZEN_FEAR);
+            let capital = self.host.capital(target);
+            r.value1 = capital.map(|(star, orbit)| Value::Planet { star, orbit });
+            self.host.report(r);
         }
         match self.accused(s, target) {
             Some(accused) => self.diplomatic_fallout(target, accused, level),
@@ -2566,8 +2575,10 @@ mod tests {
         let mut log = Log::default();
         phase(&world, &mut spies, 5, &mut log, &mut GameRng::new(5));
         assert!(log.flags.is_empty());
-        // Empire modifiers post no target report: only the owner hears.
-        assert_eq!(log.reports.len(), 1);
+        // The owner hears of the mission, the target of its people's fear.
+        let told: Vec<_> = log.reports.iter().map(|r| r.kind.as_str()).collect();
+        assert_eq!(told.len(), 2, "{told:?}");
+        assert!(told.contains(&crate::reports::kind::CITIZEN_FEAR));
     }
 
     #[test]

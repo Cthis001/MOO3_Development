@@ -203,7 +203,7 @@ impl GameState {
                     });
                 }
             } else if let Some(e) = self.empires.iter_mut().find(|e| e.id == force.empire) {
-                crate::ground::disband_force(&mut e.troop_pool, force);
+                crate::ground::disband_force(&mut e.troop_pool, force, &mut self.reports);
             }
         }
         self.ground

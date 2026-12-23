@@ -949,6 +949,19 @@ impl GameState {
         GameRng::stream(self.seed, &full)
     }
 
+    /// Send a message with its lists rolled, as the original rolls them the
+    /// moment it makes one (slot 0, `0x5b5f20`).
+    fn send_message(&mut self, mut m: crate::diplomacy::Message) -> Result<(), String> {
+        if let Some(rules) = &self.races {
+            let waiting = self.diplomacy.relation(m.from, m.to);
+            let waiting = waiting.and_then(|r| r.side(m.to));
+            let waiting = waiting.map_or(0, |s| s.inbox.len() as u64);
+            let key = [5, u64::from(m.from.0), u64::from(m.to.0), waiting];
+            m.roll_lists(&rules.diplomacy, &mut self.diplomacy_rng(&key));
+        }
+        self.diplomacy.send(m)
+    }
+
     /// The turn part of every random stream's key: the turn plus 1, or 0
     /// while a new game is made.
     fn turn_key(&self) -> u64 {
@@ -1304,7 +1317,7 @@ impl GameState {
             }
             self.fleets.task_forces[i].scrapping = false;
             if std::mem::take(&mut self.fleets.task_forces[i].disbanding) {
-                self.fleets.disband(i, |s| regroup.reserve(s));
+                self.disband_told(i, &regroup);
                 // The forces aboard break up, the last first (`0x49a340`,
                 // `0x59d920`): their units go back to the pool to
                 // regroup.
@@ -1312,7 +1325,8 @@ impl GameState {
                 let owner = tf.owner;
                 if let Some(e) = self.empires.iter_mut().find(|e| e.id == owner) {
                     for force in std::mem::take(&mut tf.troops).into_iter().rev() {
-                        crate::ground::disband_force(&mut e.troop_pool, force);
+                        let reports = &mut self.reports;
+                        crate::ground::disband_force(&mut e.troop_pool, force, reports);
                     }
                 }
             }
@@ -1339,7 +1353,7 @@ impl GameState {
                 .troops
                 .iter_mut()
                 .for_each(crate::ground::train_force);
-            crate::ground::break_up_marked(&mut planet.troops, &mut pools);
+            crate::ground::break_up_marked(&mut planet.troops, &mut pools, &mut self.reports);
         }
         // Each empire's turn (slot 44) counts its reserve ships' wait down,
         // then its troop pool's.
@@ -1436,7 +1450,12 @@ impl GameState {
             // The senate's laws were applied just before (`0x4ac140`).
             Self::apply_events(&self.events, &mut self.empires, &mut self.galaxy.systems);
             for e in &mut self.empires {
-                crate::leaders::age(&mut e.entourage);
+                for name in crate::leaders::age(&mut e.entourage) {
+                    let kind = crate::reports::kind::LEADER_DIED;
+                    let name = crate::reports::Value::Text(name);
+                    let told = crate::reports::Report::new(e.id, kind).value1(name);
+                    self.reports.push(told);
+                }
                 e.leader_effects = crate::leaders::modifiers(&rules.leaders, &e.entourage);
                 e.law_effects = self.senate.law_effects(&rules.senate, e.id);
                 // Then the empire's own (slot 47).
@@ -1750,13 +1769,15 @@ impl GameState {
             // leader (slot 335).
             let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 2]);
             for e in self.empires.iter_mut().filter(|e| e.alive) {
-                crate::leaders::maybe_hire(
+                let told = crate::leaders::maybe_hire(
                     &rules.leaders,
+                    &rules.names,
                     &mut self.hired,
                     e.id,
                     &mut e.entourage,
                     &mut rng,
                 );
+                self.reports.extend(told);
                 e.leader_effects = crate::leaders::modifiers(&rules.leaders, &e.entourage);
             }
         }
@@ -2422,6 +2443,31 @@ impl GameState {
             "no planet at star {} gathers the fleets",
             star.0
         )))
+    }
+
+    /// Disband a task force into the reserve and tell its owner
+    /// (`0x49c460`): the longest wait of its ships, its name and how many
+    /// they are.
+    fn disband_told(&mut self, index: usize, regroup: &RegroupTable) {
+        use crate::reports::{kind, Report, Value};
+        let Some(tf) = self.fleets.task_forces.get(index) else {
+            return;
+        };
+        let (owner, name) = (tf.owner, tf.name.clone());
+        let (wait, ships) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
+        self.fleets.disband(index, |s| {
+            let (turns, home) = regroup.reserve(s);
+            wait.set(wait.get().max(turns));
+            ships.set(ships.get() + 1);
+            (turns, home)
+        });
+        if wait.get() > 0 {
+            let mut told = Report::new(owner, kind::TASK_FORCE_DISBAND)
+                .value1(Value::Number(i64::from(wait.get())))
+                .value2(Value::Text(name));
+            told.value3 = Some(Value::Number(ships.get()));
+            self.reports.push(told);
+        }
     }
 
     /// What [`crate::fleet::regroup_turns`] reads for each empire.
@@ -4378,7 +4424,7 @@ impl GameState {
                 self.empire(*to)
                     .filter(|e| e.alive)
                     .ok_or(Rejection::NoSuchEmpire(*to))?;
-                self.diplomacy.send(message).map_err(Rejection::Invalid)
+                self.send_message(message).map_err(Rejection::Invalid)
             }
             (
                 Issuer::Empire(id),
@@ -4404,7 +4450,7 @@ impl GameState {
                 }
                 let mut m = Message::new(FULFILL_OBLIGATION, id, *to, *emphasis, true);
                 m.against = Some(*against);
-                self.diplomacy.send(m).map_err(Rejection::Invalid)
+                self.send_message(m).map_err(Rejection::Invalid)
             }
             (
                 Issuer::Empire(id),
@@ -4424,7 +4470,7 @@ impl GameState {
                     .ok_or(Rejection::NoSuchEmpire(*to))?;
                 let put = (*kind, *emphasis);
                 crate::exchange::message(self, (id, *to), put, gives, asks)
-                    .and_then(|m| self.diplomacy.send(m))
+                    .and_then(|m| self.send_message(m))
                     .map_err(Rejection::Invalid)
             }
             (
@@ -5616,7 +5662,7 @@ impl GameState {
                     crate::ground::place_force(planet, *star, force, &mut self.ground);
                 }
                 let regroup = self.regroup_table();
-                self.fleets.disband(index, |s| regroup.reserve(s));
+                self.disband_told(index, &regroup);
                 Ok(())
             }
             (
@@ -5718,6 +5764,21 @@ impl GameState {
                 let tf = &mut self.fleets.task_forces[new.0 as usize];
                 tf.colonize = *target;
                 tf.route = route.clone();
+                // Sent by the person's ministry, not by the person.
+                if let (true, Some((star, orbit))) = (self.advising, *target) {
+                    use crate::reports::{kind, Report, Value};
+                    let outpost = self.fleets.ships.get(ship.0 as usize).is_some_and(|s| {
+                        let design = designs.get(usize::from(s.design));
+                        design.is_some_and(|d| d.colony_pods == 0)
+                    });
+                    let kind = if outpost {
+                        kind::OUTPOST_TF_CHRISTENED
+                    } else {
+                        kind::COLONY_TF_CHRISTENED
+                    };
+                    let at = Value::Planet { star, orbit };
+                    self.reports.push(Report::new(id, kind).value1(at));
+                }
                 Ok(())
             }
             (Issuer::Empire(id), Command::SettleInSystem { ship, orbit }) => {
@@ -5863,6 +5924,13 @@ impl GameState {
                     name: force_name(name),
                 };
                 crate::ground::place_force(planet, *star, force, &mut self.ground);
+                let at = crate::reports::Value::Planet {
+                    star: *star,
+                    orbit: *orbit,
+                };
+                let kind = crate::reports::kind::GROUND_FORCE_FORMED;
+                let told = crate::reports::Report::new(id, kind).value1(at);
+                self.reports.push(told);
                 Ok(())
             }
             (Issuer::Empire(id), Command::AddWaypoint { task_force, star }) => {
@@ -6437,6 +6505,10 @@ impl crate::spies::Host for EventHost<'_> {
         }
     }
 
+    fn capital(&self, empire: EmpireId) -> Option<(moo3_core::StarId, u8)> {
+        crate::events::Host::capital(self, empire)
+    }
+
     fn reach(&self, empire: EmpireId) -> Vec<usize> {
         crate::events::Host::reach(self, empire, 1)
     }
@@ -6530,6 +6602,17 @@ impl crate::events::Host for EventHost<'_> {
     fn sabotage(&mut self, empire: EmpireId, app: usize) {
         if let Some(e) = self.state.empire_mut(empire) {
             crate::projects::sabotage(&mut e.tech, app);
+            // It is told with the turns it needed before.
+            let id = self.rules.research.applications.get(app);
+            let project = e.tech.apps.get(app).and_then(|a| a.project);
+            if let (Some(id), Some(p)) = (id, project) {
+                use crate::reports::{kind, Report, Value};
+                let mut told = Report::new(empire, kind::TECH_OVERRUN_UNKNOWN)
+                    .value1(Value::Tech(id.id.clone()))
+                    .value2(Value::Number(p.turns_left()));
+                told.value3 = Some(Value::Number(p.rate));
+                self.state.reports.push(told);
+            }
         }
     }
 
@@ -6546,14 +6629,16 @@ impl crate::events::Host for EventHost<'_> {
     fn hire(&mut self, empire: EmpireId, rng: &mut GameRng) {
         let state = &mut *self.state;
         if let Some(e) = state.empires.iter_mut().find(|e| e.id == empire) {
-            crate::leaders::hire(
+            let told = crate::leaders::hire(
                 &self.rules.leaders,
+                &self.rules.names,
                 &mut state.hired,
                 empire,
                 &mut e.entourage,
                 rng,
             );
             e.leader_effects = crate::leaders::modifiers(&self.rules.leaders, &e.entourage);
+            state.reports.extend(told);
         }
     }
 

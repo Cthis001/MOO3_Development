@@ -61,11 +61,27 @@ fn pick_region(planet: &Planet, owner: (EmpireId, Option<People>)) -> Option<usi
     best.map(|(i, _)| i)
 }
 
-/// Land `population` of `owner`'s people in a region and give it the
-/// planet. The original gives the planet at the turn's ownership check
-/// (`0x69c8b0`), and with it every region (planet slot `0x228`,
-/// `0x693c90`): natives living in the others stay who they are and
-/// answer to the new owner.
+/// Put `population` of `owner`'s people down in a region of a planet
+/// nobody owns (region slots 14 and 13). The region is the empire's now,
+/// the planet not yet: it goes to it at the turn's ownership check
+/// ([`crate::migration::claimant`]) once a whole unit of its people lives
+/// there, so a pod on a poor planet may need a second one, or years of
+/// growth. Until then more pods may land.
+fn put_down(
+    planet: &mut Planet,
+    region: usize,
+    (owner, own): (EmpireId, Option<People>),
+    population: Fixed,
+) {
+    if let Some(r) = planet.body.regions.get_mut(region) {
+        r.people = own;
+        r.holder = Some(owner);
+        crate::migration::add(r, population);
+    }
+}
+
+/// Settle an outpost's region and give `owner` the planet, which the
+/// original leaves without an owner.
 fn settle(
     planet: &mut Planet,
     region: usize,
@@ -119,7 +135,7 @@ fn land(
             };
         };
         let pop = colonists.colony[class] * Fixed::from_int(design.colony_pods);
-        settle(planet, region, owner, pop);
+        put_down(planet, region, owner, pop);
         Landing::Landed { colony }
     } else if design.outpost_pods > 0 {
         if planet.owner.is_some() || planet.outpost.is_some() {
@@ -541,6 +557,50 @@ mod tests {
             r.holder = Some(EmpireId(2));
         }
         assert_eq!(pick_region(&p, (me, mine)), None);
+    }
+
+    /// A colony ship puts its people down and no more: the planet is the
+    /// empire's once a whole unit of them lives there.
+    #[test]
+    fn a_planet_is_claimed_with_a_whole_unit_of_people() {
+        let me = EmpireId(1);
+        let own = Some(People {
+            species: 2,
+            race: 4,
+        });
+        let pods = |colony_pods| Design {
+            data: None,
+            name: String::new(),
+            kind: crate::fleet::HullKind::Star,
+            mission: 8,
+            warp_speed: Fixed::ONE,
+            colony_pods,
+            outpost_pods: 0,
+            troop_capacity: 0,
+            hull_size: 0,
+            bombard: Fixed::ZERO,
+            cost: Fixed::ZERO,
+            deleted: false,
+            obsolete: false,
+            combat: Default::default(),
+        };
+        let each = Fixed::parse_decimal("0.35").unwrap();
+        let table = Colonists {
+            colony: [each; 8],
+            ..Default::default()
+        };
+        let mut p = planet(vec![region([None; 3], 0)]);
+        p.owner = None;
+        for landed in 1..=3 {
+            let went = land(&mut p, &pods(1), (me, own), 0, &table);
+            assert!(matches!(went, Landing::Landed { colony: true }));
+            assert_eq!(p.owner, None);
+            let r = &p.body.regions[0];
+            assert_eq!((r.people, r.holder), (own, Some(me)));
+            assert_eq!(r.population, each * Fixed::from_int(landed));
+            let claimed = crate::migration::claimant(&p.body.regions);
+            assert_eq!(claimed, (landed == 3).then_some(me));
+        }
     }
 
     /// Who may land beside another empire's ships, by the treaty between

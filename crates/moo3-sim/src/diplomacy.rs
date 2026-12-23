@@ -331,8 +331,8 @@ pub struct Message {
     /// The emphasis of the answer (`+0x14`), 7 before one.
     pub reply_emphasis: u8,
     /// The rolled `OfferMods`, `ReceiveMods`, `AcceptMods` and
-    /// `OngoingMods` (`+0x18` to `+0x3c`), empty until the message is
-    /// first read.
+    /// `OngoingMods` (`+0x18` to `+0x3c`), rolled as the message is made
+    /// ([`Message::roll_lists`]).
     pub mods: Vec<Vec<Rolled>>,
     /// A trade agreement's size (`+0x4c`), see [`trade_size`].
     pub size: u32,
@@ -377,6 +377,19 @@ impl Message {
             counter: Vec::new(),
             against: None,
             tribute: 0,
+        }
+    }
+
+    /// Roll its four lists, once: the original does it as it makes a
+    /// message (slot 0, `0x5b5f20`).
+    pub(crate) fn roll_lists(&mut self, rules: &DiplomacyRules, rng: &mut GameRng) {
+        let Some(kind) = rules.messages.get(usize::from(self.kind)) else {
+            return;
+        };
+        if self.mods.is_empty() {
+            let lists = [&kind.offer, &kind.receive, &kind.accept, &kind.ongoing];
+            let rolled = lists.map(|list| list.iter().map(|x| roll(x, rng)).collect());
+            self.mods = rolled.into();
         }
     }
 
@@ -1770,9 +1783,8 @@ fn read_messages(
         if usize::from(m.kind) >= rules.messages.len() {
             continue;
         }
-        if m.mods.is_empty() {
-            roll_lists(&mut m, rules, rng);
-        }
+        // Only one sent before lists were rolled as messages are made.
+        m.roll_lists(rules, rng);
         let pronounced = m.status == status::PRONOUNCED;
         // The receiver is told of the breaks and wars pronounced, and of
         // the answers to its proposals.
@@ -1970,15 +1982,6 @@ pub fn promised_tribute(item: &crate::exchange::Item) -> i64 {
     }
 }
 
-/// Roll a message's four lists.
-fn roll_lists(m: &mut Message, rules: &DiplomacyRules, rng: &mut GameRng) {
-    if let Some(kind) = rules.messages.get(usize::from(m.kind)) {
-        for list in [&kind.offer, &kind.receive, &kind.accept, &kind.ongoing] {
-            m.mods.push(list.iter().map(|x| roll(x, rng)).collect());
-        }
-    }
-}
-
 /// `from` keeps the promise it gave `to` (slot 10 of the two
 /// pronouncement items).
 ///
@@ -2009,7 +2012,7 @@ pub fn keep_promise(
         if kind == PAY_TRIBUTE {
             m.tribute = tribute;
         }
-        roll_lists(&mut m, rules, rng);
+        m.roll_lists(rules, rng);
         let outrage = take_effect(r, i, &m, (b, a), rules, rng);
         receive(r, i, &m, b);
         m.status = status::DONE;
@@ -2028,7 +2031,9 @@ pub fn keep_promise(
         .relation_mut(third, from)
         .and_then(|r| r.side_mut(third))
     {
-        side.inbox.push(Message::new(kind, from, third, 3, false));
+        let mut m = Message::new(kind, from, third, 3, false);
+        m.roll_lists(rules, rng);
+        side.inbox.push(m);
     }
     let row = usize::from(kind).checked_sub(usize::from(IMPOSE_SANCTIONS));
     let Some(row) = row.and_then(|i| rules.third_party.get(i)) else {
@@ -2078,7 +2083,7 @@ pub fn join_wars(
         }
         let i = usize::from(enemy != r.empires.0);
         let mut m = Message::new(DECLARE_WAR, ally, enemy, 3, true);
-        roll_lists(&mut m, rules, rng);
+        m.roll_lists(rules, rng);
         let outrage = take_effect(r, i, &m, (e, a), rules, rng);
         receive(r, i, &m, e);
         m.status = status::DONE;
@@ -2104,7 +2109,7 @@ fn replace(
     r.pronouncements
         .retain(|x| x.kind != old || x.from != m.from);
     let mut made = Message::new(new, m.from, m.to, 3, false);
-    roll_lists(&mut made, rules, rng);
+    made.roll_lists(rules, rng);
     r.pronouncements.push(made);
 }
 
@@ -2923,6 +2928,22 @@ mod tests {
             assert_eq!(s.casus_belli - cb, want, "{cb} {v}");
             assert_eq!(s.casus_belli_change, want);
         }
+    }
+
+    /// A message's lists are rolled as it is made; reading it rolls
+    /// nothing more (9.51).
+    #[test]
+    fn a_message_rolls_its_lists_once() {
+        let r = rules();
+        let mut m = Message::new(DECLARE_WAR, EmpireId(0), EmpireId(1), 3, false);
+        assert!(m.mods.is_empty());
+        m.roll_lists(&r, &mut GameRng::new(1));
+        assert_eq!(m.mods.len(), 4);
+        let made = m.clone();
+        let mut rng = GameRng::new(2);
+        m.roll_lists(&r, &mut rng);
+        assert_eq!(m, made);
+        assert_eq!(rng.next_u64(), GameRng::new(2).next_u64(), "no roll");
     }
 
     #[test]

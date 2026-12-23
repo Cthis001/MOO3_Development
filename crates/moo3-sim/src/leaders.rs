@@ -23,6 +23,9 @@ pub struct EntourageRule {
     /// Its description's string id (`LEADDE52`), as saves name it.
     pub description: String,
     pub modifiers: Vec<Entry>,
+    /// Whose names it takes (`-1` when the row has none).
+    pub species: i64,
+    pub race: i64,
     pub min_luck: i64,
     pub max_luck: i64,
 }
@@ -59,6 +62,8 @@ impl LeaderRules {
                     name: l.name.clone(),
                     description: l.description.clone(),
                     modifiers: l.modifiers.iter().filter_map(Entry::from_data).collect(),
+                    species: l.species,
+                    race: l.race,
                     min_luck: l.min_luck,
                     max_luck: l.max_luck,
                 })
@@ -74,19 +79,22 @@ impl LeaderRules {
 }
 
 /// A leader in an empire's entourage.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entourage {
     /// Its row in [`LeaderRules::entourage`].
     pub leader: u16,
     /// Turns it has left (leader `+0x06`, its "luck"); it leaves when this
     /// drops below 0.
     pub luck: i64,
+    /// Its name (`+0x20`), made up when it is hired (`0x640030`).
+    pub name: String,
 }
 
 impl StableHash for Entourage {
     fn stable_hash(&self, h: &mut StateHasher) {
         h.u32(u32::from(self.leader));
         h.i64(self.luck);
+        h.str(&self.name);
     }
 }
 
@@ -117,58 +125,63 @@ pub fn modifiers(rules: &LeaderRules, entourage: &[Option<Entourage>; PLACES]) -
 
 /// Start of an empire's turn (slot 44): each entourage leader's job
 /// (`0x68f970`) ages it a turn (`0x68e800`), and one whose luck runs out
-/// leaves.
-pub fn age(entourage: &mut [Option<Entourage>; PLACES]) {
+/// leaves. Returns the names of those, for `LeaderDied`.
+pub fn age(entourage: &mut [Option<Entourage>; PLACES]) -> Vec<String> {
+    let mut died = Vec::new();
     for place in entourage.iter_mut().rev() {
         if let Some(e) = place {
             e.luck -= 1;
             if e.luck < 0 {
+                died.push(std::mem::take(&mut e.name));
                 *place = None;
             }
         }
     }
+    died
 }
 
 /// End of an empire's turn (slot 335, `0x673250`): with a free place, a
 /// chance by places taken to hire a leader ([`hire`]).
 pub fn maybe_hire(
     rules: &LeaderRules,
+    names: &crate::names::NameRules,
     hired: &mut Hired,
     empire: EmpireId,
     entourage: &mut [Option<Entourage>; PLACES],
     rng: &mut GameRng,
-) {
+) -> Option<crate::reports::Report> {
     let taken = entourage.iter().flatten().count();
-    let Some(&chance) = rules.hire_per_mille.get(taken) else {
-        return;
-    };
+    let chance = *rules.hire_per_mille.get(taken)?;
     if rng.range_i64(0, 1000) >= chance {
-        return;
+        return None;
     }
-    hire(rules, hired, empire, entourage, rng);
+    hire(rules, names, hired, empire, entourage, rng)
 }
 
 /// Hire an entourage leader (slot 342, `0x673340`): one the empire has
-/// not had, into the first free place.
+/// not had, into the first free place. The empire is told
+/// (`EntourageLeader`).
 pub fn hire(
     rules: &LeaderRules,
+    names: &crate::names::NameRules,
     hired: &mut Hired,
     empire: EmpireId,
     entourage: &mut [Option<Entourage>; PLACES],
     rng: &mut GameRng,
-) {
-    let Some(index) = pick_unhired(rules, hired, empire, rng) else {
-        return;
-    };
+) -> Option<crate::reports::Report> {
+    use crate::reports::{kind, Report, Value};
+    let index = pick_unhired(rules, hired, empire, rng)?;
     // The first free place (`0x673340` walks them from the last).
-    let Some(place) = entourage.iter_mut().find(|p| p.is_none()) else {
-        return;
-    };
+    let place = entourage.iter_mut().find(|p| p.is_none())?;
     let r = &rules.entourage[index];
+    let luck = rng.range_i64(r.min_luck, r.max_luck);
+    let name = names.person(r.species, r.race, rng);
     *place = Some(Entourage {
         leader: index as u16,
-        luck: rng.range_i64(r.min_luck, r.max_luck),
+        luck,
+        name: name.clone(),
     });
+    Some(Report::new(empire, kind::ENTOURAGE_LEADER).value1(Value::Text(name)))
 }
 
 /// Pick an entourage leader the empire has not had (`0x691da0`): a roll
@@ -512,6 +525,8 @@ mod tests {
                     name: format!("L{i}"),
                     description: String::new(),
                     modifiers: Vec::new(),
+                    species: 0,
+                    race: 0,
                     min_luck: 2,
                     max_luck: 3,
                 })
@@ -640,11 +655,16 @@ mod tests {
     fn hires_up_to_the_chances_and_never_twice() {
         let r = rules();
         let mut hired = Hired::default();
-        let mut e = [None; PLACES];
+        let names = crate::names::NameRules::default();
+        let mut e: [Option<Entourage>; PLACES] = Default::default();
         let mut rng = GameRng::new(7);
+        let mut told = 0;
         for _ in 0..5 {
-            maybe_hire(&r, &mut hired, EmpireId(1), &mut e, &mut rng);
+            let report = maybe_hire(&r, &names, &mut hired, EmpireId(1), &mut e, &mut rng);
+            told += usize::from(report.is_some());
         }
+        // Each hire is told.
+        assert_eq!(told, 3);
         // The fourth place has no chance.
         assert_eq!(e.iter().flatten().count(), 3);
         let mut ids: Vec<_> = e.iter().flatten().map(|x| x.leader).collect();
@@ -654,14 +674,14 @@ mod tests {
         assert!(e.iter().flatten().all(|x| x.luck == 2));
         assert_eq!(hired.0.iter().filter(|&&b| b & 2 != 0).count(), 3);
         // Leaders leave once their luck drops below 0.
-        age(&mut e);
-        age(&mut e);
+        assert!(age(&mut e).is_empty());
+        assert!(age(&mut e).is_empty());
         assert_eq!(e.iter().flatten().count(), 3);
-        age(&mut e);
+        assert_eq!(age(&mut e).len(), 3);
         assert_eq!(e.iter().flatten().count(), 0);
         // Only two leaders are left for this empire.
         for _ in 0..5 {
-            maybe_hire(&r, &mut hired, EmpireId(1), &mut e, &mut rng);
+            maybe_hire(&r, &names, &mut hired, EmpireId(1), &mut e, &mut rng);
         }
         assert_eq!(e.iter().flatten().count(), 2);
     }

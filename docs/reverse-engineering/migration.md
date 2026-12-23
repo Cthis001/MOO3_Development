@@ -253,10 +253,12 @@ Left out, each said in the code:
 - **Wormholes.** The walk follows the port's star lanes. Whether the
   original's list of a star's lanes also holds its wormhole was not
   checked.
-- **What loose regions send.** An empire can hold regions on a planet
-  nobody owns (pass 179, below). The original lets those regions push
-  and spill their people too. They hold under one unit between them, so
-  the port leaves that out.
+
+**What loose regions send (9.65).** An empire can hold regions on a planet
+nobody owns (pass 179, below). Those regions spill and push their people
+too: `0x6b68d0` asks for the region's own empire, and `0x6b7100` runs the
+empire's loose regions after its planets in each system. The port does the
+same.
 
 The planet's limit (slot 171) adds up what each region holds of its own
 people, or of the planet's main people where it is empty (corrected in

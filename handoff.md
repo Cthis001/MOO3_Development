@@ -23,11 +23,14 @@ Branch `claude/project-thread-lky2vw`, PR 488.
   expeditions and the artifacts.
 * 9.60 and 9.47: computers attack from orbit only a planet they have just won;
   struck planets keep their last people for a few turns; missing sound names.
+* 9.51, 9.52 and 9.65: a message's lists are rolled as it is made; garrison
+  lists last from turn to turn; a planet is claimed only once a whole unit of
+  people lives there.
 
 ## What is next
 
 What is left of 9.4 (its plan row lists it), then the open Direct rows of
-section 9: 9.10's missing reports, and discovery for 9.17, 9.33, 9.34,
+section 9: discovery for 9.17, 9.33, 9.34,
 9.37, 9.43 and 9.45 to 9.56.
 
 ## How to measure again
@@ -43,11 +46,12 @@ Orions' punishments, `def FROM TO` lists them turn by turn beside the original's
 
 ## Leads
 
-* Played on for 35 turns from turn 65, the port loses 23 colonies where the
-  original loses 3; single turns match, so something builds up over a run.
+* Played on for 35 turns from turn 65, the port loses 9 of 67 new colonies
+  where the original loses 3 (9.65). Most of the 9 are Zpalapaakt ones that
+  shrink from the turn they land: look at which planets they choose.
 * The strike of turn 46 is weaker than the original's (its force is drawn).
-* Late turns take about twice as long as main's: by turn 170 of `--galaxy E
-  --seed 1` there are about 11,500 ships and 14 empires (7,000 and 9 before).
+* `AgeGalaxy` (about 160 ms late in a game) is now the slowest late phase;
+  battles were made much faster with the same results.
 * Three empire turns pay 1 or 2 credits too much or too little upkeep.
 
 ## For the next QA

@@ -407,6 +407,29 @@ pub mod kind {
     pub const COLONY_FAILED_NO_REGION: &str = "ColonyFailedNoRegion";
     /// The same for an outpost ship.
     pub const OUTPOST_FAILED_NO_REGION: &str = "OutpostFailedNoRegion";
+    /// An entourage leader joined (`0x673340`) or died (`0x68e800`):
+    /// value 1 its name.
+    pub const ENTOURAGE_LEADER: &str = "EntourageLeader";
+    pub const LEADER_DIED: &str = "LeaderDied";
+    /// A task force disbanded into the reserve (`0x49c460`): value 1 the
+    /// longest wait of its ships, value 2 its name, value 3 its ships.
+    pub const TASK_FORCE_DISBAND: &str = "TaskForceDisband";
+    /// A ground force broken up (`0x59d920`), with the same values for its
+    /// units.
+    pub const GROUND_FORCE_DISBAND: &str = "GroundForceDisband";
+    /// A ground force formed on a planet (`0x591970`): value 1 the planet.
+    pub const GROUND_FORCE_FORMED: &str = "GroundForceFormed";
+    /// The ministry sends a colony ship (`0x6274c0`) or an outpost ship
+    /// (`0x627e30`): value 1 the planet.
+    pub const COLONY_TF_CHRISTENED: &str = "ColonyTFChristened";
+    pub const OUTPOST_TF_CHRISTENED: &str = "OutpostTFChristened";
+    /// A scandal stirs unrest in an empire (`0x689ed0`): value 1 its
+    /// capital.
+    pub const CITIZEN_FEAR: &str = "CitizenFearT";
+    /// A project sabotaged (`0x55fd80`): value 1 the technology, value 2
+    /// the turns left, value 3 its points a turn. The table has no such
+    /// row, so nothing shows.
+    pub const TECH_OVERRUN_UNKNOWN: &str = "TechOverrunRaceUnknown";
 }
 
 #[cfg(test)]

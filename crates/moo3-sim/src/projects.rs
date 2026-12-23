@@ -149,6 +149,17 @@ pub struct Project {
     pub discovered: bool,
 }
 
+impl Project {
+    /// The turns it still needs, at least 1; 1,000 for one with no money
+    /// (`0x560c50`, less the part of a roll it adds).
+    pub fn turns_left(&self) -> i64 {
+        if self.rate <= 0 {
+            return 1000;
+        }
+        ((self.cost - self.points + self.rate - 1) / self.rate).max(1)
+    }
+}
+
 /// What an empire brings to its overrun, discovery and bonus scores: its
 /// seed slot, its slave oppression (empire `+0x204`) and its `TechOver`,
 /// `TechDisc` and `TechPosO` modifiers.
@@ -685,8 +696,7 @@ pub fn turn(
             continue;
         }
         if late {
-            let left = (p.cost - p.points + p.rate - 1) / p.rate.max(1);
-            told.push((i, Told::Overrun(left.max(1))));
+            told.push((i, Told::Overrun(p.turns_left())));
         }
         if (p.cost * 9) / 10 <= p.points {
             told.push((i, Told::Prototype));

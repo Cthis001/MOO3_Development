@@ -508,7 +508,7 @@ impl Empire {
             research_carry: 0,
             tech: Default::default(),
             designs: Vec::new(),
-            entourage: [None; crate::leaders::PLACES],
+            entourage: Default::default(),
             leader_effects: Vec::new(),
             law_effects: Vec::new(),
             government_effects: Vec::new(),
