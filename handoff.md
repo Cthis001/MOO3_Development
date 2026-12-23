@@ -64,12 +64,12 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
   catches up; RESUME GAME lists the original's saves too.
 * 9.22: the original's keys and its hot key list (`?`); Enter and Space no
   longer end the turn, Shift+Enter does. 9.21: the pop-up help boxes.
+* 9.49: an outpost leaves its planet unowned; only its region is the empire's.
 
 ## What is next
 
 What is left of 9.4 (its plan row lists it), then the open Direct rows of
-section 9: discovery for
-9.37, 9.49 and 9.54. 4.12 needs another two-PC LAN run.
+section 9: 9.37 and 9.54. 4.12 needs another two-PC LAN run.
 
 ## How to measure again
 

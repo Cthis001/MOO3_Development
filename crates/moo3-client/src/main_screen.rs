@@ -1224,7 +1224,8 @@ pub struct CivLine {
 pub const CIV_LINE: f32 = 34.0;
 
 /// The empires the viewer sees at `star`, the most planets first: those
-/// holding a planet the viewer knows of there, and those with ships there
+/// holding a planet the viewer knows of there, those with people on one
+/// nobody owns (an outpost each, `0x56edc0`), and those with ships there
 /// while the viewer can see them.
 pub fn system_civs(state: &GameState, star: usize, viewer: Option<EmpireId>) -> Vec<CivLine> {
     let star_id = moo3_core::StarId(star as u32);
@@ -1250,17 +1251,18 @@ pub fn system_civs(state: &GameState, star: usize, viewer: Option<EmpireId>) -> 
     let system = state.galaxy.systems.get(star).and_then(|s| s.as_ref());
     if let (true, Some(system)) = (explored, system) {
         for p in &system.planets {
-            let owner = match viewer {
-                Some(v) => moo3_sim::fog::view(p, v).surface.and_then(|s| s.owner),
-                None => p.owner,
-            };
-            let Some(i) = owner.and_then(|o| line(&mut out, o)) else {
+            let seen =
+                viewer.is_none_or(|v| moo3_sim::fog::scan(p, v) >= moo3_sim::fog::Scan::Surface);
+            if !seen {
                 continue;
-            };
-            if p.outpost.is_some() {
-                out[i].outposts += 1;
-            } else {
+            }
+            if let Some(i) = p.owner.and_then(|o| line(&mut out, o)) {
                 out[i].colonies += 1;
+            }
+            for e in p.settlers() {
+                if let Some(i) = line(&mut out, e) {
+                    out[i].outposts += 1;
+                }
             }
         }
     }
@@ -6047,7 +6049,8 @@ pub const PLANET_ORDERS: [&str; 3] = ["Send Colony Ship", "Send Outpost Ship", "
 /// - Send Colony Ship and Send Outpost Ship send the first idle colony
 ///   task force of the viewer's that carries that kind of pod (colony or
 ///   outpost) to settle it (order 73), when no one holds it as far as the
-///   viewer knows and nothing is on its way already;
+///   viewer knows and nothing is on its way already; no outpost ship goes
+///   where the viewer has its outpost already (`0x4cbe50`);
 /// - Set Migration makes it a migration target (order 36), or stops it
 ///   where it is one already.
 pub fn planet_order(
@@ -6073,6 +6076,7 @@ pub fn planet_order(
         .and_then(|s| s.owner)
         .is_some()
         || settling(state, star, orbit, viewer, queued)
+        || button == 1 && p.outpost_of() == Some(viewer)
     {
         return None;
     }
@@ -6614,7 +6618,7 @@ pub fn fit(window: [f32; 2]) -> (f32, [f32; 2]) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -6623,7 +6627,7 @@ mod tests {
         assert_eq!(fit([1600.0, 900.0]), (1.5, [200.0, 0.0]));
     }
 
-    fn region(people: i64, unrest_state: u8) -> moo3_sim::system::Region {
+    pub(crate) fn region(people: i64, unrest_state: u8) -> moo3_sim::system::Region {
         moo3_sim::system::Region {
             holder: None,
             terrain: 0,
@@ -6643,7 +6647,7 @@ mod tests {
         }
     }
 
-    fn planet(orbit: u8, owner: Option<EmpireId>) -> moo3_sim::system::Planet {
+    pub(crate) fn planet(orbit: u8, owner: Option<EmpireId>) -> moo3_sim::system::Planet {
         use moo3_core::Fixed;
         let economy = moo3_sim::economy::Ledger {
             bio: Fixed::from_int(12),

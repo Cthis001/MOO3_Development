@@ -405,6 +405,11 @@ pub mod kind {
     pub const COLONY_FAILED_NO_REGION: &str = "ColonyFailedNoRegion";
     /// The same for an outpost ship.
     pub const OUTPOST_FAILED_NO_REGION: &str = "OutpostFailedNoRegion";
+    /// An outpost ship found an outpost on its planet (`0x462bc0`): value 1
+    /// the planet, value 2 whose it is.
+    pub const OWNED_OUTPOST_EXISTS: &str = "OwnedOutpostExists";
+    /// The same when the outpost is nobody's any more.
+    pub const UNOWNED_OUTPOST_EXISTS: &str = "UnownedOutpostExists";
     /// An entourage leader joined (`0x673340`) or died (`0x68e800`):
     /// value 1 its name.
     pub const ENTOURAGE_LEADER: &str = "EntourageLeader";

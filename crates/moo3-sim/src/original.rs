@@ -347,7 +347,7 @@ fn planet(p: &gam::Planet) -> Planet {
         economy: Ledger::default(),
         tax_rate: Fixed::ZERO,
         budget: Default::default(),
-        outpost: None,
+        outpost: (p.field_1a8 != 0xff).then_some(p.field_1a8),
         improvement_queue: Vec::new(),
         ship_queue: Vec::new(),
         planet_queue: Vec::new(),

@@ -342,6 +342,14 @@ system (star slot `0xa8`, `0x6d5f20`), a factor `f` starting at 1:
   × its colonies at border stars + its colonies at interior stars + 1 if
   its capital was met). The walk counts a system once per path.
 
+The report goes by empires, not planets (row 9.49): a star keeps one
+object for each empire there (`tSystemImp`), which is a colony when it has
+a planet (byte slot `0x12c`, the planet count) and otherwise an outpost
+when it has regions on planets nobody owns (`0x138`). So each count above
+goes up once an empire and system however many planets it has there, and a
+full ally's (`0x5be280` test `0x17`) are left out. The port's
+`settling::present`.
+
 The base is divided by 4 when the planet's climate class for the race,
 less the empire's `TFormRin` level (empire slot `0x358`), is 4 or 5, and
 by 8 when higher. The worth is the base × `f²`, rounded up.
@@ -353,8 +361,8 @@ by star then orbit, and is ordered there (`AddWaypoint`, `Colonize`).
 Differences:
 
 * Each free colony ship is made a task force and sent the same turn
-  (`FormColonyTaskForce`), as the original does (row 9.4); outposts and the
-  player's lists are left out. The original's request also stays taken while
+  (`FormColonyTaskForce`), as the original does (row 9.4); outpost ships and
+  the player's lists are left out. The original's request also stays taken while
   a colony ship in the system is bound for the planet, which the port does
   not read from a save.
 * The list is rebuilt each turn in star and orbit order; the original's
@@ -362,12 +370,12 @@ Differences:
 * The route is the cheapest way along the lanes and wormholes the empire
   knows (plan 9.63, "Routes keep to the lanes" below), from the task
   force's star; the original's tree starts from the empire's systems.
-* A colony is an owned planet without an outpost; an outpost one with.
-  So a planet with an outpost is never a candidate, and the 0.1 limit
-  never applies. The other × 2 factors do since pass 180
-  (`settling::peopled`). Not read: alliances, a planet's own ships or guardians. A star's links
-  are its lanes and wormholes: the walks (`0x6d5f20`, `0x6d6370`,
-  `0x6d67a0`) skip a link whose slot 15 says off-road.
+* A star's links are its lanes and wormholes: the walks (`0x6d5f20`,
+  `0x6d6370`, `0x6d67a0`) skip a link whose slot 15 says off-road.
+* Not read: a planet's own ships or guardians. The original also counts a
+  neighbouring system it has not explored for the × 0.6 when it has contact
+  with the empire whose number is the colony's place in that system's list
+  (`0x5bdf80` is given the place, not the owner); the port does not.
 * The draw uses the empire's AI stream.
 * A computer empire learns of planets through its scouts (below).
 

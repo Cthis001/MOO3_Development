@@ -7935,11 +7935,13 @@ impl Hud {
             }
         }
         let spots = sys::orbit_spots(state, v.star, player);
-        let colour = |owner: Option<EmpireId>| {
-            owner.map_or([150, 150, 150], |o| {
-                let c = moo3_client::scene::empire_color(state, o);
-                [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
-            })
+        let colour = |s: &sys::OrbitSpot| {
+            let c = match s.owner {
+                Some(o) => moo3_client::scene::empire_color(state, o),
+                None if s.contested => moo3_client::scene::CONTESTED,
+                None => return [150, 150, 150],
+            };
+            [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
         };
         // A ring for each planet, in its holder's colour (`0x492190`),
         // cut off at the map's edges.
@@ -7947,7 +7949,7 @@ impl Hud {
             if let Some(ring) = painter.picture(&sys::ring_picture(s.ring)) {
                 let w = (ring.width as f32).min(sys::AREA_SIZE[0]);
                 let h = (ring.height as f32).min(sys::AREA_SIZE[1]);
-                let ring = sys::tinted(ring, colour(s.owner));
+                let ring = sys::tinted(ring, colour(s));
                 let ring = moo3_client::system_screen::cropped(ring, w as u32, h as u32);
                 out.push(Placed {
                     image: ring,
@@ -7999,7 +8001,7 @@ impl Hud {
             }
             if let Some(style) = &style {
                 let mut st = style.clone();
-                st.colour = Some(colour(s.owner).map(|c| c.max(110)));
+                st.colour = Some(colour(s).map(|c| c.max(110)));
                 if let Some(img) = painter.text(&s.name, &st) {
                     let size = [img.width as f32 / k, img.height as f32 / k];
                     out.push(Placed {
@@ -8440,6 +8442,7 @@ impl Hud {
             let Some(words) = state.galaxy.names.get(star.id.0 as usize) else {
                 continue;
             };
+            let words = &scene::star_words(state, star.id, player, words);
             let colour = [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
             let key = (words.clone(), colour, scale.to_bits());
             let mut labels = self.star_labels.borrow_mut();

@@ -443,27 +443,17 @@ pub fn depth_shade(depth: f32, range: f32) -> f32 {
 /// as the original's star list does (`0x565380`): the name shows when the
 /// viewer has explored the star, or when an empire holding a planet there
 /// is one the viewer has contact with. It is white with no holder, in the
-/// holder's colour with one, and with several in the viewer's colour if
-/// it is one of them, else the contested grey. The planets' true holders
-/// count, not what the viewer has scanned.
+/// holder's colour with one. With several it is the owner's colour if only
+/// one planet has an owner, else the viewer's if it owns a planet there,
+/// else the contested grey. An empire with people on a planet nobody owns,
+/// such as an outpost, is a holder too. The planets' true holders count,
+/// not what the viewer has scanned.
 pub fn star_label(
     state: &GameState,
     star: moo3_core::StarId,
     viewer: Option<EmpireId>,
 ) -> Option<[f32; 4]> {
-    let mut holders: Vec<EmpireId> = Vec::new();
-    if let Some(system) = state
-        .galaxy
-        .systems
-        .get(star.0 as usize)
-        .and_then(|s| s.as_ref())
-    {
-        for o in system.planets.iter().filter_map(|p| p.owner) {
-            if !holders.contains(&o) {
-                holders.push(o);
-            }
-        }
-    }
+    let (owners, holders) = star_holders(state, star);
     if let Some(v) = viewer {
         let met = |o: EmpireId| {
             o == v
@@ -479,11 +469,62 @@ pub fn star_label(
     Some(match holders.as_slice() {
         [] => UNHELD,
         [one] => empire_color(state, *one),
-        many => match viewer.filter(|v| many.contains(v)) {
-            Some(v) => empire_color(state, v),
-            None => CONTESTED,
+        _ => match (owners.as_slice(), viewer.filter(|v| owners.contains(v))) {
+            ([one], _) => empire_color(state, *one),
+            (_, Some(v)) => empire_color(state, v),
+            _ => CONTESTED,
         },
     })
+}
+
+/// Who holds something at a star: each owned planet's owner, and every
+/// empire there once, those with only people on planets nobody owns too.
+fn star_holders(state: &GameState, star: moo3_core::StarId) -> (Vec<EmpireId>, Vec<EmpireId>) {
+    let system = state.galaxy.systems.get(star.0 as usize);
+    let planets = || {
+        system
+            .iter()
+            .flat_map(|s| s.iter())
+            .flat_map(|s| &s.planets)
+    };
+    let owners: Vec<EmpireId> = planets().filter_map(|p| p.owner).collect();
+    let mut holders: Vec<EmpireId> = Vec::new();
+    let settlers = planets().flat_map(|p| p.settlers());
+    for o in owners.iter().copied().chain(settlers) {
+        if !holders.contains(&o) {
+            holders.push(o);
+        }
+    }
+    (owners, holders)
+}
+
+/// A star's name as the map writes it for `viewer` (`0x565380`): in
+/// brackets when the viewer is one of several holders, and in small
+/// letters when there are only outposts there.
+pub fn star_words(
+    state: &GameState,
+    star: moo3_core::StarId,
+    viewer: Option<EmpireId>,
+    name: &str,
+) -> String {
+    let (owners, holders) = star_holders(state, star);
+    let shared = holders.len() > 1 && viewer.is_some_and(|v| holders.contains(&v));
+    held_words(name, shared, owners.is_empty() && !holders.is_empty())
+}
+
+/// A name as the maps write it: in brackets when `shared`, in small
+/// letters when held by outposts only.
+pub fn held_words(name: &str, shared: bool, outposts: bool) -> String {
+    let name = if shared {
+        format!("({name})")
+    } else {
+        name.to_owned()
+    };
+    if outposts {
+        name.to_ascii_lowercase()
+    } else {
+        name
+    }
 }
 
 /// The owner `viewer` sees at a star: as [`owner_of`], counting only
@@ -675,6 +716,54 @@ mod tests {
             .stars
             .iter()
             .all(|st| star_label(&s, st.id, None).is_some()));
+    }
+
+    #[test]
+    fn outposts_colour_and_change_a_stars_name() {
+        let mut s = game();
+        let (me, them) = (EmpireId(1), EmpireId(2));
+        // A system of two planets nobody owns, the first with two regions.
+        use crate::main_screen::tests::{planet, region};
+        let (at, star) = (0, moo3_core::StarId(0));
+        let mut planets = vec![planet(1, None), planet(2, None)];
+        planets[0].body.regions = vec![region(0, 0); 2];
+        let one = moo3_core::Fixed::ONE;
+        s.galaxy.systems = vec![Some(moo3_sim::system::StarSystem {
+            blockaded: Vec::new(),
+            star: moo3_sim::system::StarInfo {
+                luminosity_class: "V".into(),
+                spectral: "G2".into(),
+                temperature: 5800,
+                luminosity: one,
+                mass: one,
+                radius: one,
+                first_orbit: 1,
+                age: 1000,
+            },
+            planets,
+        })];
+        let mut settle = |region: usize, e: EmpireId| {
+            let system = s.galaxy.systems[at].as_mut().unwrap();
+            let r = &mut system.planets[0].body.regions[region];
+            r.holder = Some(e);
+            r.population = moo3_core::Fixed::ONE;
+            s.clone()
+        };
+        let one = settle(0, them);
+        let theirs = Some(empire_color(&one, them));
+        assert_eq!(star_label(&one, star, None), theirs);
+        assert_eq!(star_words(&one, star, Some(me), "Sol"), "sol");
+        // The viewer has one there too, but no planet: still contested.
+        let two = settle(1, me);
+        assert_eq!(star_label(&two, star, None), Some(CONTESTED));
+        assert_eq!(star_words(&two, star, Some(me), "Sol"), "(sol)");
+        assert_eq!(star_words(&two, star, None, "Sol"), "sol");
+        // A planet's owner comes before outposts.
+        let mut three = two;
+        three.galaxy.systems[at].as_mut().unwrap().planets[1].owner = Some(them);
+        let label = star_label(&three, star, None);
+        assert_eq!(label, Some(empire_color(&three, them)));
+        assert_eq!(star_words(&three, star, None, "Sol"), "Sol");
     }
 
     #[test]

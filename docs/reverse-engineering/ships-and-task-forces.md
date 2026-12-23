@@ -265,7 +265,15 @@ turn. Otherwise every ship in the three rings, in order:
 - with outpost pods (`0x462bc0`): fails if the planet is owned or has
   its outpost already (planet `+0x1a8`); otherwise marks that region as
   the outpost and settles it with `StartingPopulation[class][OutpostShip]`
-  (`0x6ad690`), whatever the pod count. The ship is used up.
+  (`0x6ad690`), whatever the pod count. The ship is used up. The planet
+  stays unowned: the empire only holds the region, just as after a colony
+  pod, and the ownership check gives it the planet once a whole unit of its
+  people lives there. The mark (`+0x1a8`) is never cleared, so a planet
+  takes one outpost ever, even after that one's people are gone. Planet
+  slot `0x254` (`0x6ad7d0`) gives the holder of the marked region, and
+  slot `0x25c` (`0x6ad800`) every empire with people on an unowned planet
+  (the port's `Planet::outpost_of` and `Planet::settlers`, row 9.49). It
+  is saved with the planet.
 - with neither, it is noted.
 
 A region is picked (`0x6ad900`) among those not owned by another empire

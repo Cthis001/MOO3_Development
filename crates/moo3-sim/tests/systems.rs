@@ -2153,9 +2153,9 @@ fn settlers_at_home() -> (
 ) {
     use moo3_sim::{Controller, EmpireSetup, GameState};
     let mut config = fleet_config();
-    std::sync::Arc::make_mut(config.fleet.as_mut().unwrap())
-        .colonists
-        .colony = [moo3_core::Fixed::from_int(2); 8];
+    let colonists = &mut std::sync::Arc::make_mut(config.fleet.as_mut().unwrap()).colonists;
+    colonists.colony = [moo3_core::Fixed::from_int(2); 8];
+    colonists.outpost = [moo3_core::Fixed::from_ratio(1, 4).unwrap(); 8];
     let setups: Vec<_> = (0..2)
         .map(|i| EmpireSetup {
             name: format!("E{i}"),
@@ -2190,6 +2190,70 @@ fn settlers_at_home() -> (
         .unwrap()
         .id;
     (s, me, home, orbit, tf)
+}
+
+/// An outpost leaves its planet unowned, as the original's does: its
+/// empire only holds the region. No second one lands, and a full unit of
+/// people makes it a colony.
+#[test]
+fn an_outpost_leaves_its_planet_unowned() {
+    use moo3_core::Fixed;
+    use moo3_sim::reports::{kind, Value};
+    use moo3_sim::{Command, CommandBuffer, Controller, Issuer};
+    let (mut s, me, home, orbit, tf) = settlers_at_home();
+    s.empires[1].controller = Controller::Human;
+    let ship = s.fleets.task_forces[tf.0 as usize].rings.core[0];
+    let design = usize::from(s.fleets.ships[ship.0 as usize].design);
+    let d = &mut s.empires[1].designs[design];
+    (d.colony_pods, d.outpost_pods) = (0, 1);
+    let told = |turn: &moo3_sim::TurnReport| {
+        let here = Some(Value::Planet { star: home, orbit });
+        let mine = turn
+            .reports
+            .iter()
+            .filter(|r| r.empire == me && r.value1 == here);
+        let mine = mine.map(|r| (r.kind.to_string(), r.value2.clone()));
+        mine.collect::<Vec<_>>()
+    };
+    // Sends the ship, back from the dead after the first time, and gives
+    // what its owner is told of the planet.
+    let send = |s: &mut moo3_sim::GameState| {
+        let gone = &mut s.fleets.ships[ship.0 as usize];
+        (gone.gone, gone.task_force) = (false, Some(tf));
+        let t = &mut s.fleets.task_forces[tf.0 as usize];
+        (t.disbanded, t.rings.core) = (false, vec![ship]);
+        let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+        b.push(Command::Colonize {
+            task_force: tf,
+            star: home,
+            orbit,
+        });
+        let turn = s.advance(&[b]);
+        assert!(turn.rejected.is_empty());
+        told(&turn)
+    };
+    assert_eq!(send(&mut s), []);
+    let p = planet_at(&mut s, home, orbit).clone();
+    assert_eq!((p.owner, p.outpost_of()), (None, Some(me)));
+    assert_eq!(p.settlers(), [me]);
+    assert!(s.fleets.ships[ship.0 as usize].gone);
+
+    // The planet takes one outpost, ever.
+    let exists = |k: &str, e| vec![(k.to_owned(), e)];
+    let whose = Some(Value::Empire(me));
+    assert_eq!(send(&mut s), exists(kind::OWNED_OUTPOST_EXISTS, whose));
+    assert!(!s.fleets.ships[ship.0 as usize].gone);
+    let region = usize::from(p.outpost.unwrap());
+    let r = &mut planet_at(&mut s, home, orbit).body.regions[region];
+    (r.population, r.people, r.holder) = (Fixed::ZERO, None, None);
+    assert_eq!(send(&mut s), exists(kind::UNOWNED_OUTPOST_EXISTS, None));
+
+    let r = &mut planet_at(&mut s, home, orbit).body.regions[region];
+    *r = p.body.regions[region].clone();
+    r.population = Fixed::from_int(2);
+    let turn = s.advance(&[]);
+    assert_eq!(told(&turn), exists(kind::NEW_COLONY, None));
+    assert_eq!(planet_at(&mut s, home, orbit).owner, Some(me));
 }
 
 /// On its way a task force stops where another empire has ships, but not
@@ -8389,9 +8453,6 @@ fn a_planet_whose_people_die_out_is_lost_to_no_one() {
     p.standing.struck = 1;
     assert!(moo3_sim::breakaway::few_people(&p));
     p.standing.struck = 0;
-    // An outpost's planet is kept, as the original's has no owner.
-    p.outpost = Some(0);
-    assert!(!moo3_sim::breakaway::few_people(&p));
     s.abandon(star, orbit, moo3_sim::breakaway::reason::DEPOPULATED);
     let after = planet(&mut s);
     assert_eq!(after.owner, None);

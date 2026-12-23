@@ -183,8 +183,12 @@ pub struct OrbitSpot {
     pub diameter: f32,
     pub name: String,
     /// Its holder as the viewer knows it, for the ring's and the name's
-    /// colour.
+    /// colour: its owner, or on a planet nobody owns the one empire with
+    /// people there, or the viewer if it is one of several.
     pub owner: Option<EmpireId>,
+    /// Several empires have people there, none of them the viewer: drawn
+    /// in the contested grey.
+    pub contested: bool,
     pub size: u8,
 }
 
@@ -241,13 +245,28 @@ pub fn orbit_spots(state: &GameState, star: usize, viewer: Option<EmpireId>) -> 
         .map(|(index, p)| {
             let ring = usize::from(p.orbit).clamp(1, 8);
             let r = ring_radius(ring);
+            // Who has people on a planet nobody owns, once the viewer has
+            // seen its surface.
+            let seen =
+                viewer.is_none_or(|v| moo3_sim::fog::scan(p, v) >= moo3_sim::fog::Scan::Surface);
+            let settlers = if seen { p.settlers() } else { Vec::new() };
+            let ours = viewer.filter(|v| settlers.contains(v));
+            let holder = match settlers.as_slice() {
+                [one] => Some(*one),
+                _ => ours,
+            };
             OrbitSpot {
                 orbit: p.orbit,
                 ring,
                 centre: [STAR_AT[0] + r * cos, STAR_AT[1] + r * sin],
                 diameter: planet_diameter(p.body.size),
-                name: planet_name(state, star, index),
-                owner: seen_owner(p, viewer),
+                name: crate::scene::held_words(
+                    &planet_name(state, star, index),
+                    settlers.len() > 1 && ours.is_some(),
+                    !settlers.is_empty(),
+                ),
+                owner: seen_owner(p, viewer).or(holder),
+                contested: settlers.len() > 1 && ours.is_none(),
                 size: p.body.size,
             }
         })
@@ -830,7 +849,8 @@ pub struct ForceButtons {
 /// The buttons' state: DISBAND SELECTED TASK FORCE needs one of the
 /// viewer's task forces picked and not yet to break up; SEND COLONY and
 /// SEND OUTPOST a picked planet that is not the viewer's (each says
-/// CANCEL ... once one is on its way, `0x625240`); SET MIGRATION a planet
+/// CANCEL ... once one is on its way, `0x625240`), and SEND OUTPOST one
+/// with no outpost on it either; SET MIGRATION a planet
 /// the viewer may make a migration target (CANCEL MIGRATION once it is).
 pub fn force_buttons(
     state: &GameState,
@@ -864,7 +884,7 @@ pub fn force_buttons(
             outpost.0 = word(names, "SYSCNOUT", "CANCEL OUTPOST");
         }
         colony.1 = !mine && !sent;
-        outpost.1 = !mine && !sent;
+        outpost.1 = !mine && !sent && p.outpost_of().is_none();
         let at = star_id(view.star);
         if state.may_target(at, p.orbit, v) {
             migration.1 = true;

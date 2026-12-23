@@ -682,8 +682,13 @@ unexplored) is 0 or more, or when an empire holding a planet there has
 contact with the player (`0x5bdf80`, relation `+0xc` above 0), or always
 under a debug flag (`0x97a11e`). The colour starts as white (`0x769680`
 colour 6). With one holder it is that empire's colour (and its flag goes
-in `+0x48`); with several, the player's own if one of them is the player,
-else grey `(15, 15, 15)` and the `ico_contestedsystem` picture. The true
+in `+0x48`). With several, it is the owner's if only one planet there has
+an owner, else the player's own if the player owns a planet there, else
+grey `(15, 15, 15)` and the `ico_contestedsystem` picture. A holder is a
+planet's owner or an empire with people on a planet nobody owns (planet
+slot `0x25c`: outposts). With several holders, the player among them, the
+name is in brackets; with no owned planet at all, only outposts, it is in
+small letters (`0x6e9930`; `scene::star_words`). The true
 holders count, not what the player has scanned. That is why the turn-1
 map names the two neighbours' home stars: the player starts in contact
 with them. Ported as `moo3_client::scene::star_label`; the port used to
@@ -2467,7 +2472,10 @@ below is placed from the map rect's corner (`StarDspR`, 2,22).
 
 **The view (`0x492190`).** Eight orbit slots. A slot with a planet gets
 its ring, picture `orbitring%02d` (`Graphics/UI/System`), tinted its
-holder's colour (palette colour 6 for no one, grey when contested). The
+holder's colour (palette colour 6 for no one, grey when contested). A
+planet nobody owns takes the colour of the one empire with people there,
+its name in small letters; with several, the player's colour and brackets
+if it is one of them, else the grey. The
 pictures are quarter circles round their top-left corner: the star sits
 in the map's top-left corner, and ring `n` has radius `0x33 + 0x5f * n`
 (146 for ring 1, 811 for ring 8; `orbitring08` is the map's size, 800

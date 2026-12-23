@@ -161,4 +161,3 @@ viewer has a planet or a task force of its own (`scene::in_sight`).
   sensor range is never read (task force stealth, `tFlotilla` `+0x2c`).
 - What espionage adds (the intelligence offices read planet slot 168 and
   353).
-- Whether outposts claim a planet the same way.

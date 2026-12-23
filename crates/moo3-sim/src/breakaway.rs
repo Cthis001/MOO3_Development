@@ -474,15 +474,7 @@ impl GameState {
 /// One struck in the last few turns
 /// ([`crate::classes::Standing::struck`] 2 or more) is kept while it has
 /// anyone at all.
-///
-/// An outpost's planet is spared: the original's outpost ship leaves the
-/// planet with no owner (`0x462bc0` lands only on an unowned planet and
-/// marks the outpost apart), where the port gives it the outpost's
-/// empire.
 pub fn few_people(p: &crate::system::Planet) -> bool {
-    if p.outpost.is_some() {
-        return false;
-    }
     let people = p
         .body
         .regions

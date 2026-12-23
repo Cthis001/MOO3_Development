@@ -80,26 +80,6 @@ fn put_down(
     }
 }
 
-/// Settle an outpost's region and give `owner` the planet, which the
-/// original leaves without an owner.
-fn settle(
-    planet: &mut Planet,
-    region: usize,
-    (owner, own): (EmpireId, Option<People>),
-    population: Fixed,
-) {
-    planet.owner = Some(owner);
-    crate::migration::rename(&mut planet.body.regions, None, own);
-    planet.keep_target_of(owner);
-    if let Some(r) = planet.body.regions.get_mut(region) {
-        r.people = None;
-        r.population += population;
-        if r.population < min_population() {
-            r.population = Fixed::ZERO;
-        }
-    }
-}
-
 /// How one ship's landing went.
 enum Landing {
     /// It settled and is gone; whether it was a colony ship.
@@ -107,6 +87,9 @@ enum Landing {
     /// It has pods but could not land (`bVar3` / `bVar4`); whether for
     /// want of a region, and whether it was a colony ship.
     Failed { no_region: bool, colony: bool },
+    /// An outpost ship found an outpost there already, and whose it is, if
+    /// anyone's.
+    OutpostThere(Option<EmpireId>),
     /// It has no pods.
     NoPods,
 }
@@ -138,11 +121,14 @@ fn land(
         put_down(planet, region, owner, pop);
         Landing::Landed { colony }
     } else if design.outpost_pods > 0 {
-        if planet.owner.is_some() || planet.outpost.is_some() {
+        if planet.owner.is_some() {
             return Landing::Failed {
                 no_region: false,
                 colony,
             };
+        }
+        if planet.outpost.is_some() {
+            return Landing::OutpostThere(planet.outpost_of());
         }
         let Some(region) = pick_region(planet, owner) else {
             return Landing::Failed {
@@ -152,10 +138,20 @@ fn land(
         };
         // An outpost lands the same amount whatever its pod count.
         planet.outpost = Some(region as u8);
-        settle(planet, region, owner, colonists.outpost[class]);
+        put_down(planet, region, owner, colonists.outpost[class]);
         Landing::Landed { colony }
     } else {
         Landing::NoPods
+    }
+}
+
+/// What an outpost ship tells its owner when the planet has an outpost
+/// already (`0x462bc0`): whose it is, or that it is nobody's.
+fn outpost_there(owner: EmpireId, whose: Option<EmpireId>) -> crate::reports::Report {
+    use crate::reports::{kind, Report, Value};
+    match whose {
+        Some(e) => Report::new(owner, kind::OWNED_OUTPOST_EXISTS).value2(Value::Empire(e)),
+        None => Report::new(owner, kind::UNOWNED_OUTPOST_EXISTS),
     }
 }
 
@@ -200,7 +196,7 @@ fn system_guards<'a>(
 }
 
 /// The kind of treaty in force between two empires (`0x5b2f00`).
-fn treaty(diplomacy: &Diplomacy, a: EmpireId, b: EmpireId) -> Option<u8> {
+pub(crate) fn treaty(diplomacy: &Diplomacy, a: EmpireId, b: EmpireId) -> Option<u8> {
     diplomacy
         .relation(a, b)
         .and_then(|r| r.treaty.as_ref())
@@ -248,7 +244,9 @@ fn kept_away(
 ///   outpost's `OutpostShipLanded`, `0x462bc0`, has no row either);
 /// * the first ship of the task force that finds no region,
 ///   `ColonyFailedNoRegion` or `OutpostFailedNoRegion` (one flag for
-///   both).
+///   both);
+/// * each outpost ship that finds an outpost there, `OwnedOutpostExists`
+///   or `UnownedOutpostExists`.
 pub fn land_colonies(
     fleets: &mut Fleets,
     systems: &mut [Option<StarSystem>],
@@ -284,7 +282,7 @@ pub fn land_colonies(
         let here = Value::Planet { star, orbit };
         // Someone has settled it: the task force keeps trying each turn.
         if let Some(holder) = planet.owner {
-            if holder != crate::guardian::GUARDIAN && planet.outpost.is_none() {
+            if holder != crate::guardian::GUARDIAN {
                 let has = |pods: fn(&Design) -> bool| {
                     let tf = &fleets.task_forces[i];
                     tf.rings
@@ -366,6 +364,10 @@ pub fn land_colonies(
                         };
                         reports.push(Report::new(owner, kind).value1(here.clone()));
                     }
+                }
+                Landing::OutpostThere(whose) => {
+                    failed = true;
+                    reports.push(outpost_there(owner, whose).value1(here.clone()));
                 }
                 Landing::NoPods => {
                     no_pods = true;
@@ -559,6 +561,9 @@ pub fn land_system_ships(
                     (false, None, _) => continue,
                 };
                 reports.push(report.value1(here));
+            }
+            Landing::OutpostThere(whose) => {
+                reports.push(outpost_there(owner, whose).value1(here));
             }
             Landing::NoPods => {}
         }

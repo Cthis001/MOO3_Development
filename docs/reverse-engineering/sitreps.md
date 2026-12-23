@@ -99,8 +99,10 @@ planet's specials) are dropped. They are not part of the state hash.
   `ColonyFailedNoRegion` or `OutpostFailedNoRegion` (one flag for both).
   `OutpostShipLanded` and `ColonyFailedGuardianPlanet` have no row
   ([original-bugs.md](../original-bugs.md), 22), so the port raises
-  neither. The port's outposts own their planet, so a colony or outpost
-  sent to one fails without a report.
+  neither. An outpost ship that finds an outpost on the planet
+  (`+0x1a8` set) tells `OwnedOutpostExists` with the planet and the empire
+  that holds the outpost's region, or `UnownedOutpostExists` when nobody
+  does any more; each such ship tells.
 * **Space battles** (`tCombatResultsForPlayer` slot 11, `0x468970`): each
   side is told whether it attacked or defended a planet or fought over
   a system, and whether it won, lost or neither (`SBAttackWon`,

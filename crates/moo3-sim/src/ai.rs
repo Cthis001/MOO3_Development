@@ -668,7 +668,7 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
             continue;
         };
         for p in &system.planets {
-            if p.owner == Some(empire) && p.outpost.is_none() {
+            if p.owner == Some(empire) {
                 colonies.push((star, ordered.applied(star, p)));
             }
         }
@@ -914,11 +914,8 @@ fn scout(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
         .iter()
         .enumerate()
         .filter(|(_, s)| {
-            s.as_ref().is_some_and(|s| {
-                s.planets
-                    .iter()
-                    .any(|p| p.owner == Some(empire) && p.outpost.is_none())
-            })
+            s.as_ref()
+                .is_some_and(|s| s.planets.iter().any(|p| p.owner == Some(empire)))
         })
         .map(|(i, _)| i)
         .collect();
@@ -944,18 +941,14 @@ fn scout(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
                 // A colony of the Guardian's, or of an empire it has met
                 // and has no treaty with.
                 let guarded = state.galaxy.systems[star].as_ref().is_some_and(|s| {
-                    s.planets
-                        .iter()
-                        .filter(|p| p.outpost.is_none())
-                        .filter_map(|p| p.owner)
-                        .any(|o| {
-                            let met = |o| {
-                                let r = state.diplomacy.relation(empire, o);
-                                r.is_some_and(|r| r.contact != 0)
-                            };
-                            o == crate::guardian::GUARDIAN
-                                || met(o) && !state.diplomacy.in_treaty(empire, o)
-                        })
+                    s.planets.iter().filter_map(|p| p.owner).any(|o| {
+                        let met = |o| {
+                            let r = state.diplomacy.relation(empire, o);
+                            r.is_some_and(|r| r.contact != 0)
+                        };
+                        o == crate::guardian::GUARDIAN
+                            || met(o) && !state.diplomacy.in_treaty(empire, o)
+                    })
                 });
                 if guarded {
                     continue;
@@ -1159,6 +1152,7 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
     // Every candidate, by star then orbit, with its worth. A system with
     // another empire's colony and system ships has none, unless they are
     // full allies.
+    let present = settling::present(&state.galaxy.systems);
     let mut reports: Vec<Option<Fixed>> = vec![None; state.galaxy.systems.len()];
     let mut candidates = Vec::new();
     for (star, system) in state.galaxy.systems.iter().enumerate() {
@@ -1175,7 +1169,7 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
                 continue;
             }
             let f = *reports[star]
-                .get_or_insert_with(|| settling::situation(&map.report(empire, star)));
+                .get_or_insert_with(|| settling::situation(&map.report(&present, empire, star)));
             if f == Fixed::ZERO {
                 continue;
             }

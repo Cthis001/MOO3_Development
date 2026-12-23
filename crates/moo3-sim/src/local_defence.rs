@@ -725,9 +725,7 @@ pub fn local_defence(
         let mut any = false;
         for p in s.planets.iter().filter(|p| p.owner == Some(me)) {
             any = true;
-            if p.outpost.is_none() {
-                colonies.push((star, p));
-            }
+            colonies.push((star, p));
         }
         if any {
             systems += 1;

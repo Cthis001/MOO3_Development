@@ -105,10 +105,8 @@ Run for every planet by its star's end-of-turn step (star slot 62,
   `classes::Standing::struck`, read from saves too. Its regions
   with people go to the political unit of their race; those without are
   left with no race (`0xff`). The port's `few_people` and
-  `GameState::abandon`. The original's outpost ship lands only on an
-  unowned planet (`0x462bc0`: `OutpostFailedColonyExists` otherwise) and
-  leaves it unowned, keeping the outpost apart; the port gives the planet
-  to the outpost's empire, so it spares planets with an outpost;
+  `GameState::abandon`. An outpost's planet has no owner (`0x462bc0`),
+  so this never touches it;
 * otherwise, if every region is in revolt (region slot 2 gives 4) or has
   no people, it breaks away with reason 1. The port requires at least one
   region with people.
@@ -172,7 +170,5 @@ unowned planets taken by the race with the most people there
 the new empire's flag (`GameState::found_empire`, `draw_flag`). Still
 not ported:
 
-* Outposts leaving their planet unowned (see above): the port gives the
-  planet the outpost's empire.
 * The new empire's leaders before the next turn (the port's turn gives
   it a ruler as for any empire without one).

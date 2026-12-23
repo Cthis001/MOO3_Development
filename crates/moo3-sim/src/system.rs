@@ -169,7 +169,8 @@ pub struct Planet {
     /// The colony's own money and spending.
     pub budget: crate::spending::Budget,
     /// The region an outpost ship settled (planet `+0x1a8`); a planet
-    /// takes one outpost.
+    /// takes one outpost, ever. The planet stays nobody's: see
+    /// [`Planet::outpost_of`].
     pub outpost: Option<u8>,
     /// The improvement queue (colony `+0x50`, planet slot 284, paid by
     /// spending category 3): economy areas, whose `design` is the area
@@ -227,6 +228,34 @@ pub struct Planet {
     /// its regions, the most first (planet slot 176, `0x6997f0`). Shown
     /// only, not hashed.
     pub unrest_causes: Vec<(String, Fixed)>,
+}
+
+impl Planet {
+    /// The empire whose outpost is here (planet slot `0x254`, `0x6ad7d0`):
+    /// whoever holds the region its outpost ship settled. Nobody once the
+    /// people there are gone.
+    pub fn outpost_of(&self) -> Option<EmpireId> {
+        let region = self.body.regions.get(usize::from(self.outpost?))?;
+        region.holder.or(self.owner)
+    }
+
+    /// The empires with people on a planet nobody owns (planet slot
+    /// `0x25c`, `0x6ad800`), the last region's first: outposts, and
+    /// colonies too small to claim it yet. None on an owned planet.
+    pub fn settlers(&self) -> Vec<EmpireId> {
+        let mut out = Vec::new();
+        if self.owner.is_some() {
+            return out;
+        }
+        for r in self.body.regions.iter().rev() {
+            if let Some(e) = r.holder.filter(|_| r.population > Fixed::ZERO) {
+                if !out.contains(&e) {
+                    out.push(e);
+                }
+            }
+        }
+        out
+    }
 }
 
 /// The longest name RENAME takes (its text box's limit).

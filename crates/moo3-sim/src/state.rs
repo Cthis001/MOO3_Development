@@ -1837,8 +1837,7 @@ impl GameState {
         self.move_people(&growth, &unowned);
         self.drop_settled();
         // A planet its people settle becomes the empire's colony at the
-        // ownership check, which tells it (`NewColony`); an outpost leaves
-        // the planet unowned in the original.
+        // ownership check, which tells it (`NewColony`).
         for &(star, orbit) in &unowned {
             let Some(p) = self
                 .galaxy
@@ -1849,7 +1848,7 @@ impl GameState {
             else {
                 continue;
             };
-            if let (Some(owner), None) = (p.owner, &p.outpost) {
+            if let Some(owner) = p.owner {
                 self.reports.push(
                     crate::reports::Report::new(owner, crate::reports::kind::NEW_COLONY)
                         .value1(crate::reports::Value::Planet { star, orbit }),
