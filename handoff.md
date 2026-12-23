@@ -1,47 +1,54 @@
-# Handoff: SHIP TASK FORCE finished, the star panel (rows 8.7, 8.3), 2026-12-23
+# Handoff
 
-This file holds only the last thread's notes for the next one. Each thread
+What the last thread did and what the next one needs. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
-diplomacy messages) is `git show 765adaf:handoff.md`; its "Left" and "For the
-next QA" still stand, as do the older ones it names.
+[`docs/project-plan.md`](docs/project-plan.md).
+The handoffs before are `git show 6dbbf4b:handoff.md` (SHIP TASK FORCE
+finished, the star panel) and `git show 765adaf:handoff.md` (the diplomacy
+messages): their "Left" and "For the next QA" still stand, and so do the
+older ones they name.
 
 ## What this thread did
 
-Branch `claude/project-thread-fr4s2z`. Plan:
-[`docs/plans/8.7-task-force-finish.md`](docs/plans/8.7-task-force-finish.md);
-write-ups: `docs/reverse-engineering/ui-layouts.md`, "SHIP TASK FORCE
-(ASSEMBLY)" and "The selected star's panel".
+Screen gaps found by QA round 15 (plan row 7.14), on branch
+`claude/project-thread-fnu0op`. Plan:
+[`docs/plans/qa15-screens.md`](docs/plans/qa15-screens.md); write-ups:
+`docs/reverse-engineering/ui-layouts.md`, the sections marked "(QA round 15)".
 
-* SHIP TASK FORCE: every item of the plan. `Fleets::places` (the length of an
-  empire's list) is new state, in the state hash. No golden hash changed, and
-  neither did the save version (13) or the protocol (15).
-* The star panel shows what the original's does, for every star.
-* **The orders its planet lines gave moved** (settle, land troops, bombard,
-  migration, open a ground battle) to the planets of the star system screen: a
-  right click marks for migration or bombards, a second left click (not a
-  double click) settles or lands troops.
-* `--drag X,Y,X,Y` drags before a screenshot, and `--battle-time` also turns
-  the ship models.
-
-## Checks
-
-fmt and clippy are clean. All tests pass with `MOO3_INSTALL_DIR` set but nine
-of `moo3-sim/tests/original.rs`, which fail the same way without this change.
-Row 9.55 says those tests read `MOO3_COMPARE_DIR`; they fail with it set to
-`MOO3_RE\longrun` too.
+* **Empire > Policies:** the Oppressometer's and Labor's low and high lines,
+  and the government's own description.
+* **Personnel > Espionage:** only empires holding an agent are listed; the
+  first spy is picked, with its picture; the stray blue square (a scroll
+  thumb of no length) is gone from every screen.
+* **Planets > Information:** the original's own order, the people's species,
+  race and share, the money line, Shipyard Capacity.
+* **Shipyards > SHIP DESIGN:** SELECTED ITEM INFORMATION, and the free space
+  on the capacity bar.
+* **Shipyards > FLEETS:** short names, OBSOLETE read from an original save,
+  the picked line light blue, and the six ship buttons. They give the new
+  order `Command::ScrapShips`; the turn scraps marked ships and pays for them
+  as the original does. Both lists scroll. Network protocol 16, save version
+  14. **An older port save of a game begun from an original `.gam` may not
+  load** ("another build or other rules"): the import now reads the obsolete
+  marks, and a save is replayed turn by turn. Load the `.gam` again instead.
 
 ## Left
 
-* Ships of one speed: the original's order depends on every sort since it was
-  started, so it can only be matched for a known start (bug 119).
-* Checked in the program only, not on the original's screen: dragging, the
-  dropdowns' sounds, the list's thumb, the model's turning, the grey buttons'
-  rule, the order of empires on the panel.
-* Other full screens keep their plain backing where the original dims the
-  game.
+* The Planets screen's sorts other than its own order were not traced again.
+* With no spy, the original shows 0 for the figures and greys AGENT INSERTION
+  and the retire button; the port leaves them blank and lit.
+* SELECTED ITEM INFORMATION is blank while a list of parts to add is open.
+* Scrap marks in an original save made in mid-turn are not read.
+* A marked ship that a later order puts in a task force still shows as
+  "SCRAP" until the turn, which leaves it alone.
+* `discovery::tests::a_probe_finds_the_host` and the FFmpeg movie test have
+  time limits and can fail on a busy PC.
 
 ## For the next QA
 
-In the original on the turn-200 save: drag a ship between two rings (what is
-drawn meanwhile), and the panel at a star with four or more empires.
+On the turn-200 KLACKON save:
+
+* **Achird I's money** reads 18078 AU in the port; QA saw 10410 AU in the
+  original, three turns later. The words match; the amount was not checked.
+* **Scrap ships in both games:** mark a reserve ship and a system ship, end
+  the turn, and compare the money each pays.

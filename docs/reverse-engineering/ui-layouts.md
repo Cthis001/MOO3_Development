@@ -1835,9 +1835,13 @@ line's bottom border is the next one's top. `0x4c9030` builds a line:
 
 `PlanSelBig` highlights the picked line.
 
-Not ported yet: the species and race words of the holder column, the
+The holder column's species and race words, the list's own order, the
+money line and Shipyard Capacity are ported since; see "Planets list's
+order and words (QA round 15)".
+
+Not ported yet: the
 planet classes (Classification shows the first `PLCLS` word), the
-planetary queue's item names, shipyard capacity, the food and minerals
+planetary queue's item names, the food and minerals
 colours' exact rule (the port: green above need, yellow at it, red
 below), and the AU line's colour rule (the port: cyan when the planet
 has AU).
@@ -2816,8 +2820,8 @@ layout) follows the worst region's state as the top bar's does.
 - The ships list's Size column names the hull class, `TAHULL{nn}` with nn
   the design's hull size less one (`TAHULL00` Lancer).
 - `FleetList_ButtonsShips` (Scrap Ship, Scrap Design, Scrap Obsolete, Cancel
-  One, Cancel Design, Cancel All) shows for the reserve and a system's ships;
-  greyed in the port until the sim has those orders.
+  One, Cancel Design, Cancel All) shows for the reserve and a system's ships
+  (they work since QA round 15, below).
 
 ### Screenshot audit E part 2 (planet screen)
 
@@ -2887,7 +2891,8 @@ has that list, so in NEW DESIGN it returns at once.
   -, kind 2 greys + at 999 and - at 1. It also fills SELECTED ITEM
   INFORMATION (`0x500b80` writes the part's description template with
   `%Unicode%`, `%SystCost%`, `%Speed%` and the rest, `0x516290` lays it
-  out as `ShipDesign_ItemInfoLine` rows). Not ported yet.
+  out as `ShipDesign_ItemInfoLine` rows). Ported; see "SELECTED ITEM
+  INFORMATION (QA round 15)".
 - **Details** (`0x5006a0`): line 1 the size, class and mission names
   (two spaces apart); line 2 `SDSMCost` and the cost rounded
   (`BUDGXXAU`, "Cost: 470 AU"); line 3 `SDSMSSpd` "System Speed: n Gm/s"
@@ -2926,6 +2931,77 @@ builds the list again. The list marks obsolete designs with `SDSCSLOB`.
   (`0x512a00`), Scrap Design marks every ship of the row (`0x512a20`),
   Scrap Obsolete does that for each obsolete row, Cancel One takes one
   off (`0x512a40`), Cancel Design and Cancel All clear the row's or every
-  row's marks (`0x512a60`). The order that scraps marked reserve ships is
-  given later (not traced here); the port has no order for single ships
-  (8.9's gap on orders 56, 76 and 84), so it shows the buttons greyed.
+  row's marks (`0x512a60`). The turn scraps what is marked; see "FLEETS:
+  short names, rows and scrap marks (QA round 15)".
+
+## Policies' words (QA round 15)
+
+- The low and high lines of the Oppressometer (`0x42af60`) are the strings
+  `EMPL2LOW` and `EMPL2HGH`, of the Labor panel (`0x42b950`) `EMPL5LOW` and
+  `EMPL5HGH`. The layout's own words for them are placeholders: the
+  Oppressometer's are swapped, and one is misspelt.
+- SELECTED ITEM DETAILS describes the government picked in the box
+  (`0x42b490`), not the policy line.
+
+## Espionage tab (QA round 15)
+
+- AGENTS IN THE FIELD (`0x446000`) lists only empires that hold an agent of
+  the viewer's: inserted and fielded spies count, those in prison do not.
+- LIST OF SPIES opens on its first spy (`0x445b70`), whose picture goes by
+  its owner's species and race (`0x447c50`).
+- The blue square in the spy's description was not the original's: it was
+  the port's scroll thumb for text that needs no scrolling. A thumb of no
+  length is no longer drawn on any screen.
+- With no spy, the original shows 0 for the figures and greys AGENT
+  INSERTION and the retire button. The port leaves the figures blank and the
+  buttons lit.
+
+## Planets list's order and words (QA round 15)
+
+- The list's own order, which also settles ties in every sort, is the
+  system's name A to Z, then the orbit (`0x4cd940`). Of the sorts only this
+  one was traced again.
+- A row someone holds names the species and race most of the planet's people
+  are, with that people's share (`0x4c9530`, `0x4c96b0`).
+- Money reads "10410 AU" beside its icon; Shipyard Capacity names the largest
+  hull class.
+
+## SELECTED ITEM INFORMATION (QA round 15)
+
+`0x500b80` writes the picked line of the parts box (`0x511a50`, `0x512210`)
+from the `SDEI` strings: for the armour line its cost, thickness, points and
+threshold; for a part its cost, space and own figures, its modifications
+last. The capacity bar's red part stops short of the top by the space still
+free (`0x516410`), and the figures turn red when the parts do not fit. In the
+port the panel is blank while a list of parts to add is open.
+
+## FLEETS: short names, rows and scrap marks (QA round 15)
+
+- **Names.** The task force list takes its sizes from `FLSVS` (Detach, Squad,
+  Flot, Wave, Pack, Armada) and its missions from `TFMVS` (`0x513210`); the
+  ship list its hull sizes from `SHIVS` (`0x5128d0`, the hull size less one)
+  and its missions from `SHMVS` (`0x512880`, by the design's mission). Both
+  lists also sort by the short mission word.
+- **Rows.** `0x514d50` swaps the grey backing of a `FleetList_ForceItem`
+  (`sdfFIBkT`) for `c4vi_bb_1pb`, blue, or for `c4x_1pb` once the task force
+  is marked to be scrapped or disbanded. The picked row's `FleetList_FleetHL`
+  (`c4white_semi`) lies between that ground and the words, so the picked line
+  is light blue with black words. The ship list's `FleetList_ShipHL` does the
+  same.
+- **Obsolete.** The design's mark is its `+0xba`, in the save the third of
+  the bytes at its end; the port reads it (`original.rs`).
+- **The buttons.** `0x5157d0` only hooks them (`0x5151d0`, `0x515210`,
+  `0x515250`, `0x5152a0`, `0x5152e0`, `0x515320`); nothing greys them.
+  `0x512aa0` marks a row's ships from the first unmarked one and takes marks
+  off from the first marked one, sending an order per ship: 76 for a reserve
+  ship (empire `+0x2ac`), 75 for a system's (system `+0xa4`).
+- **The turn.** Marked reserve ships go at the start of the empire's budget
+  step (`0x6777c0`, through `0x676c40`), each paying its price times the
+  `ScrapVal` of ships in reserve, cut to a whole number; a system's go in
+  its own step (`0x6da450`, through `0x6db850`) at the `ScrapVal` of ships
+  in service, before its planets spend. No mark outlives the turn.
+- **Scrolling.** The bars' thumbs are `sdfFLDSH` (task forces, 11 rows
+  shown) and `sdfSLHok` (ships, 13 rows).
+- **In the port** both orders are `Command::ScrapShips`, one for each press,
+  and the marks are `GameState::scrap_marks`, empty between turns. Marks
+  already set in an original save made in mid-turn are not read.
