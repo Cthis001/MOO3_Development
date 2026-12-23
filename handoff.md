@@ -1,46 +1,48 @@
-# Handoff: the ORION SENATE tab (row 8.5), 2026-12-23
+# Handoff: the Orion Senate over turns (row 8.5, part 2), 2026-12-23
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoffs
-before are `git show 8a1ec29:handoff.md` (QA round 15 screens) and
-`git show 6dbbf4b:handoff.md` (SHIP TASK FORCE finished, the star panel):
-their "Left" and "For the next QA" still stand, and so do the older ones they
-name.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before is
+`git show 201aa30:handoff.md` (the ORION SENATE tab, part 1): its "For the
+next QA" still stands, and so do the older ones it names.
 
 ## What this thread did
 
-Branch `claude/project-thread-mchlty`. Plan:
-[`docs/plans/8.5-senate-cast-your-vote.md`](docs/plans/8.5-senate-cast-your-vote.md);
-write-up: `docs/reverse-engineering/ui-layouts.md`, "Foreign office: Orion
-Senate".
+Branch `claude/project-thread-5rri3x`. Plan:
+[`docs/plans/8.5-senate-over-turns.md`](docs/plans/8.5-senate-over-turns.md);
+write-ups: `docs/reverse-engineering/senate.md` ("The AI's proposals",
+"Measured over turns") and `ui-layouts.md`, "Foreign office: Orion Senate".
 
-* `senate_screen.rs` (new): the LAWS and BILLS lists with icons, colours by
-  state and wrapped names, and the CAST YOUR VOTE panel. It replaces the
-  stand-ins in `main_screen.rs`.
-* The save import reads each member's votes, the punishments and the
-  president (`GameState::from_original`). A port save of a game begun from
-  an original `.gam` may not load after this, since a save is replayed turn by
-  turn from the import. Load the `.gam` again instead.
-* A law's name comes from its `Title` string, here and in the SitRep.
-* One fault of the original recorded, bug 120.
-
-**Why a click on a bill did nothing for QA:** the panel opened at the place
-the layout parks it, behind the BILLS box. The original slides it over the
-chamber.
-
-**The chamber picture was right:** the original picks one of five at random
-each session; QA's wide view is `pic_senate04`.
+* **Bills.** A computer empire whose candidate bills all weigh 0 proposes the
+  first of them, as the original does (bug 121). That is how isolations come
+  up; the port never proposed one before.
+* **Election.** The tab opens by itself, after a turn and on a load, while the
+  player still has a vote to give; the SitRep stays shut that turn. The ballot
+  shows both rulers' portraits, names and flags, starts at ABSTAIN, and locks
+  once a vote is given.
+* **Law panel.** A click on a law opens it. "Ignore this law?" sends the new
+  order `IgnoreLaw` (the original's `0x28`): the law does nothing to that
+  empire, and each other member takes it badly every turn.
+* **Saves.** An election's candidates (found again on a load, as the original
+  does), the ballots cast, the laws' years and the laws ignored. These count in
+  the state's hash (save version 15), so **the port's own older saves no longer
+  load**; the original's `.gam` files do.
+* The SitRep's "... is awaiting your response." is one of the original's own
+  three wordings (`BILLPR01`), so it stays.
 
 ## Left
 
-* The law panel (a click on a law); traced, addresses in the write-up.
-* The panel's 15-frame slide, and the SitRep's link that opens a bill.
-* A save made during an election loads without its two candidates or the
-  ballots cast.
+* The panels' 15-frame slides, the SitRep's link that opens a bill, and the
+  SitRep button's blink when an election keeps it shut.
+* `ground::weighted_draw`, which other parts of the AI share, still counts
+  entries of weight 0 in its average. The original drops them. Not changed,
+  since it reaches far beyond the senate.
+* The original was not run again: its rate of bills is known from its own
+  saves and one watched run, not from a set of runs over turns 2 to 20.
 
 ## For the next QA
 
-The original was not run for this. On the turn-200 KLACKON save, compare the
-height of a two-line row, the CAST YOUR VOTE tab's top edge, and the panel
-after a bill is seconded (the vote buttons, and how a cast vote is greyed).
+On a game at turn 21: the tab opening by itself, the portraits' and flags'
+places, and the greyed ballot after a vote. On a game with a law in force: the
+law panel's place and row heights, and its last line ("#LQ05LAW#" and the
+like, bug 122).
