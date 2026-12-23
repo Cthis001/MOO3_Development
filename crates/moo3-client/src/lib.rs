@@ -35,6 +35,7 @@ pub mod nebula;
 pub mod net;
 pub mod new_game;
 pub mod options;
+pub mod orbital;
 pub mod orders;
 pub mod personnel;
 pub mod planet_screen;

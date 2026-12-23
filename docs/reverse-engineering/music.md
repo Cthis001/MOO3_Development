@@ -55,7 +55,7 @@ Evon, Psilon) win their battles in silence (`docs/original-bugs.md`).
 |---|---|---|
 | `tGameStatePlayingGame_v4` (`0x4d0280`), `0x42fb30`, `0x43bec0` | 5 | the game opens; the diplomacy screen closes; the combat screens close |
 | `0x488530(0)` from the combat scheduler (`0x47f840`) | 3, 2 or 0 | the turn's space battles: Victory when the battles won plus drawn outnumber those lost, Defeat when fewer, Buildup when equal |
-| `0x488530(1)`, `(2)` from the scheduler's later phases (`0x484dd0`, `0x486a30`) | as above | the ground battle phases |
+| `0x488530(1)`, `(2)` from the scheduler's later phases (`0x484dd0`, `0x486a30`) | as above | the bombardment phase, then the ground one |
 | `tGameStateSpaceCombat_v4` (`0x4d9d30`) | 1 | a space battle is fought on screen |
 | `0x434eb0` (diplomacy, `DiploRct`) | 4 | talking to an empire, in **its** race's theme |
 

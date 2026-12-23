@@ -158,8 +158,20 @@ pub enum Click {
     CedeAll,
 }
 
-fn inside(p: [f32; 2], (at, size): ([f32; 2], [f32; 2])) -> bool {
+pub(crate) fn inside(p: [f32; 2], (at, size): ([f32; 2], [f32; 2])) -> bool {
     (0..2).all(|i| (at[i]..at[i] + size[i]).contains(&p[i]))
+}
+
+/// The place in the list of the row under a point of the screen, and the
+/// point in the row.
+pub(crate) fn on_row(p: [f32; 2]) -> Option<(usize, [f32; 2])> {
+    let [x, y] = [p[0] - LIST_AT[0], p[1] - LIST_AT[1]];
+    if !(0.0..ENTRY_SIZE[0]).contains(&x) || y < 0.0 {
+        return None;
+    }
+    let place = (y / STEP) as usize;
+    let y = y - place as f32 * STEP;
+    (place < SHOWN && y < ENTRY_SIZE[1]).then_some((place, [x, y]))
 }
 
 /// What is under a point of the screen, with these rows in its list from
@@ -174,15 +186,7 @@ pub fn click(p: [f32; 2], rows: &[Row], first: usize) -> Option<Click> {
     if inside(p, LIST_UP) || inside(p, LIST_DOWN) {
         return Some(Click::Scroll(inside(p, LIST_DOWN)));
     }
-    let [x, y] = [p[0] - LIST_AT[0], p[1] - LIST_AT[1]];
-    if !(0.0..ENTRY_SIZE[0]).contains(&x) || y < 0.0 {
-        return None;
-    }
-    let place = (y / STEP) as usize;
-    let y = y - place as f32 * STEP;
-    if place >= SHOWN || y >= ENTRY_SIZE[1] {
-        return None;
-    }
+    let (place, [x, y]) = on_row(p)?;
     let i = first + place;
     if rows.get(i)?.done {
         return Some(Click::Row(i));
@@ -395,7 +399,7 @@ const RESULT_WIDE: f32 = 254.0;
 const FRIENDS: usize = 2;
 const ENEMIES: usize = 3;
 
-fn empire_name(state: &GameState, id: EmpireId) -> String {
+pub(crate) fn empire_name(state: &GameState, id: EmpireId) -> String {
     state.empire(id).map(|e| e.name.clone()).unwrap_or_default()
 }
 
@@ -416,7 +420,7 @@ fn star(state: &GameState, star: StarId, v: &mut View) {
 /// The names in a row's two boxes: `sides` gives the friends without the
 /// player, then the enemies, each with what stands at its right. `open` is a row
 /// not committed yet, whose computer players are green.
-fn names(
+pub(crate) fn names(
     state: &GameState,
     layouts: [&'static str; 2],
     sides: [Vec<(EmpireId, String)>; 2],

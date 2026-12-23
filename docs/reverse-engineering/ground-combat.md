@@ -902,6 +902,55 @@ full strength. Since pass 95 each region's share also hits its buildings
 and areas (`planet_buildings::collateral`). The reports, the AI's choice
 to bombard and the destroy flag (below) came later.
 
+## The bombardment phase (plan 8.2, 2026-12-23)
+
+After the space battles the original's scheduler has a second phase
+(`0x484dd0`; the ground one is `0x486a30`), in which a won assault attacks
+its planet from orbit.
+
+**Which planets (`0x4758f0`).** A battle flags its planet when the winning
+side went in on Assault Planet against it, and it goes to that side's lead
+person. An empire gets at most one planet a turn at a star, and none at a
+star where it lost or drew a battle or had one called off (`0x475ec0` asks
+only who did not win; original bug 108). With no planet for the player the
+phase is skipped.
+
+**AI Control (`0x637080`)** is the computer's own step for one planet:
+bombard, destroy or land, as [`ai.md`](ai.md) "Landing troops and bombarding"
+has it. It is what a row starts on, and what CEDE ALL (`0x486980`) does for
+every row, those already committed too (original bug 106).
+
+**Control Combat** gives five orders (`0x43ec70`):
+
+* DESTROY PLANET, once, when a task force of the player's can;
+* BOMBARD, at most 4 times: every task force of the player's side bombards;
+* UNLOAD, once: a bombardment at the highest level, after which neither can
+  be used;
+* LAND TROOPS, at most 4 times: each lands a quarter of the task forces with
+  troops there were at first, and one more;
+* LAND ALL TROOPS, once.
+
+The landings take the allies' carriers with the player's own (original bug
+107). Troops that land fight in the turn's ground combat, not here.
+
+**In the port** the turn is played whole before the scheduler shows, with AI
+Control for every planet (`moo3_sim::bombardment::phase`).
+`TurnReport::attacks` has each planet's figures before and after each act.
+What the player does is the order `OrbitalAttack { star, orbit, act }`, and
+the turn is played again with those given so far, as with the battle orders;
+a network game sends them the way it sends battle orders. Each planet has a
+random stream of its own, so attacking one does not change another. The
+owner and the attacker hear of the first bombardment of the turn only.
+
+**Not as the original yet:**
+
+* the computer empires' own step runs every turn for every enemy planet
+  their fleets stand at, not only after a won battle;
+* the port's landing and bombardment from the system panel, ordered before
+  the turn, stay;
+* the ground phase's scheduler page (`grdEntry`) is not built: ground
+  battles open one after another.
+
 ## Destroying a planet (pass 187)
 
 **Who can** (`0x49f3d0`, for each ship of the task force still there,

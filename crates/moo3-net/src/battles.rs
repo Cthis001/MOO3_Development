@@ -33,6 +33,11 @@
 //! battle no other person is in it counts from the battle's start, as in
 //! the original; where another person may be watching already, from the
 //! host's clock (the port's choice, for the same reason).
+//!
+//! What a person does in the bombardment phase (`Command::OrbitalAttack`)
+//! goes the same way. Someone with a planet to attack is not taken as done
+//! when the battles are over by the clock: the others wait for them, as in
+//! the original.
 
 use crate::conn::Connection;
 use crate::message::Message;
@@ -47,7 +52,8 @@ use std::time::{Duration, Instant};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BattleMove {
     /// Orders for the battles (only `Command::BattleOrder`,
-    /// `Command::BattleMission` and `Command::TakePart`).
+    /// `Command::BattleMission`, `Command::TakePart` and
+    /// `Command::OrbitalAttack`).
     Orders(Vec<Command>),
     /// They are done with the battles.
     Done,
@@ -92,19 +98,27 @@ pub(crate) struct Round {
 }
 
 /// Whether a turn that came out as `report` has a battle a person is in
-/// (one with a film): then it is fought before the hash check.
+/// (one with a film), or a planet one attacks from orbit: then it is
+/// fought before the hash check.
 pub fn needed(report: &TurnReport) -> bool {
-    report.battles.iter().any(|b| b.film.is_some())
+    !report.attacks.is_empty() || report.battles.iter().any(|b| b.film.is_some())
 }
 
 impl Round {
-    /// Whether `empire` is in one of those battles.
+    /// Whether `empire` attacks a planet from orbit.
+    pub fn attacks(&self, empire: u8) -> bool {
+        let e = EmpireId(empire.into());
+        self.report.attacks.iter().any(|a| a.by == e)
+    }
+
+    /// Whether `empire` is in one of those battles, or attacks a planet.
     pub fn in_battle(&self, empire: u8) -> bool {
         let e = EmpireId(empire.into());
-        self.report.battles.iter().any(|b| {
-            b.film.is_some()
-                && (b.empires.contains(&e) || b.allies.iter().flatten().any(|a| a.empire == e))
-        })
+        self.attacks(empire)
+            || self.report.battles.iter().any(|b| {
+                b.film.is_some()
+                    && (b.empires.contains(&e) || b.allies.iter().flatten().any(|a| a.empire == e))
+            })
     }
 
     /// When the last of those battles is over, in hundredths of a second.
@@ -134,7 +148,10 @@ fn battle_orders(b: &CommandBuffer) -> Result<u8, TurnError> {
     let only = b.commands.iter().all(|c| {
         matches!(
             c,
-            Command::BattleOrder { .. } | Command::BattleMission { .. } | Command::TakePart { .. }
+            Command::BattleOrder { .. }
+                | Command::BattleMission { .. }
+                | Command::TakePart { .. }
+                | Command::OrbitalAttack { .. }
         )
     });
     match (b.issuer, only) {
@@ -237,7 +254,7 @@ pub(crate) fn host_round(
         if mine_done {
             std::thread::sleep(Duration::from_millis(10));
         } else if let Some(e) = me {
-            let over = i64::from(clock(start)) > round.end() + AFTER_END;
+            let over = i64::from(clock(start)) > round.end() + AFTER_END && !round.attacks(e);
             match side.next(Duration::from_millis(10)) {
                 Some(BattleMove::Orders(o)) if !o.is_empty() => {
                     inputs.push((e, buffer(e, turn, o), false));
@@ -336,7 +353,7 @@ pub(crate) fn client_round(
         if done {
             std::thread::sleep(Duration::from_millis(10));
         } else {
-            let over = i64::from(clock(start)) > round.end() + AFTER_END;
+            let over = i64::from(clock(start)) > round.end() + AFTER_END && !round.attacks(empire);
             match side.next(Duration::from_millis(10)) {
                 Some(BattleMove::Orders(o)) if !o.is_empty() => {
                     conn.send(&Message::BattleInput {

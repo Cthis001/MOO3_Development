@@ -1036,6 +1036,7 @@ mod tests {
             breaking: false,
             kind: 0,
             fought: false,
+            name: String::new(),
         };
         let fleets = &mut state.fleets.task_forces;
         let tf = fleets.iter_mut().find(|t| t.owner == me).unwrap();

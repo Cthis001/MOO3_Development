@@ -213,6 +213,9 @@ pub struct Showing<'a> {
     pub ground: bool,
     pub army: bool,
     pub scheduler: bool,
+    /// The scheduler's bombardment phase, and ORBITAL ATTACK over it.
+    pub bombardment: bool,
+    pub orbital_attack: bool,
 }
 
 /// The screen number for what is up, or none for a screen that asks for
@@ -230,6 +233,12 @@ pub fn screen_of(s: &Showing<'_>) -> Option<u8> {
     }
     if s.scheduler {
         return Some(24);
+    }
+    if s.orbital_attack {
+        return Some(28);
+    }
+    if s.bombardment {
+        return Some(25);
     }
     let Some(open) = s.open else {
         return Some(if s.system { 2 } else { 0 });
