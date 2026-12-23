@@ -1127,7 +1127,10 @@ mod tests {
             "wsTest.txt",
             "\\!RACE0\r\n\\-Human\r\n\\-Evon\r\n\r\n\\*RACE_080 Darlok\r\n\\*RACE_190 Antaran\r\n",
         ));
-        let names = Names::default().with_strings(&strings);
+        let names = Names {
+            strings,
+            ..Names::default()
+        };
         let name = |species, race| race_name(&names, species, race);
         assert_eq!(name(0, 1).as_deref(), Some("Evon"));
         assert_eq!(name(8, 0).as_deref(), Some("Darlok"));
@@ -1145,8 +1148,12 @@ mod tests {
         };
         let install = moo3_data::Install::from_env().unwrap().unwrap();
         let strings = install.strings("English").unwrap();
-        let real = Names::default().with_strings(&strings);
-        assert_eq!(strings.get("RACE_190").map(str::trim), Some("Antaran"));
+        let real = Names {
+            strings,
+            ..Names::default()
+        };
+        assert_eq!(race_name(&real, 19, 0).as_deref(), Some("Antaran"));
+        assert_eq!(race_name(&real, 6, 0).as_deref(), Some("Klackon"));
         let id = EmpireId(2);
         let first = empire_race(&s, &real, id).unwrap();
         s.empires.iter_mut().find(|e| e.id == id).unwrap().race = moo3_sim::empire::ELDER_RACE;
