@@ -85,11 +85,13 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
   military queues.
 * 9.41: the 50 same-data functions are read; only battle debris (9.15) is missing.
 * 9.40: the 541 small functions of the QA areas are read; no gap.
+* 9.42: the 2,267 unclassified functions are linked to the code that uses them
+  ([`docs/parity/function-links.tsv`](docs/parity/function-links.tsv)); no gap.
 
 ## What is next
 
 What is left of 9.4 (its plan row lists it), then the open Direct rows of
-section 9: 9.54, then the Verify row 9.42. 4.12 needs another two-PC LAN run.
+section 9: 9.54. The Verify rows are done. 4.12 needs another two-PC LAN run.
 
 ## How to measure again
 

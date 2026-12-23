@@ -352,3 +352,30 @@ The three the original loads and the port does not:
 
 "No caller found" is from reading the disassembly for the table's address and
 the slot's offset; a call through a computed address would not show.
+
+## 9.42 Unclassified functions
+
+`tools/re/link_functions.py` climbs from each function to the first classed code
+that reaches it. All 2,267 link up; the list is
+[`function-links.tsv`](function-links.tsv) (`linked` "beside" means nothing
+reaches it, so the areas are its neighbours' in the exe).
+
+| Used by | Functions | KB |
+|---|---:|---:|
+| Screens, files and the network only | 945 | 174 |
+| Those and rule areas | 745 | 119 |
+| Rule areas only | 577 | 100 |
+
+The 784 that touch the game's state or serve only rule areas were read in part,
+and in full where they looked like rules; the other 1,483 were skimmed. Nearly all
+are lists, trees, sorting, texts, windows and order messages. The rules among them
+are ported:
+
+* `0x6a07b0`, `0x6a0ba0`: a planet's pollution, before and after building.
+* `0x6cd7b0`: a new spy's training time with `SpyTime`.
+* `0x6a3530`: does a planet lie within the harvest ring (`BioHRing`)?
+* `0x699060`: buildings that no longer have a place go.
+* `0x677bd0`: a share in thousandths of the money there is.
+* `0x549ac0` to `0x54a300`: a task force's nine other ways to choose a target
+  (nearest, weakest and so on). The original always takes the first way
+  (`0x546dbc`), so they never run.
