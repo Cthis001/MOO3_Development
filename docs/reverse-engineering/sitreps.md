@@ -250,6 +250,23 @@ yellow. What the sim does not report yet is still found by comparing
 the state before and after the turn (refused orders, planets won and
 lost some other way, task forces arrived, research levels, debt).
 
+### "You have pending Diplomacy messages." (8.4)
+
+`PendingMessages` (texts `DIPLO001` to `DIPLO003`, icon
+`ICO_SitRep_PendingMessages`) is posted by `0x5be770`, once a turn, when the
+local player read any new message (status 8) but the end of trade agreements
+(9), the end of treaties (10) or a declaration of war (14), which have
+reports of their own. A proposal counts; an answer to the player's own does
+not. It is an event, so it is in the blue box, below the red reports, and no
+filter hides it. On loading, `0x588430` clears the list and posts the saved
+reports again, so it shows once.
+
+The word "Diplomacy" in it is a link, `<H>#<Diplomacy>#Diplomacy<H>`. Its
+click (`0x456740`) sets the foreign office's tab to DIPLOMACY, presses the
+foreign office's button and closes the SitRep. In the port a click anywhere
+on the report does so, and the word is not marked as a link. The links to
+planets and other screens are not followed yet.
+
 ## The port's texts against the original's (plan 8.6)
 
 Every report the sim raises is written from its `ReportType` row's own

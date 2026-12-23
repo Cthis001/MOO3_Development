@@ -2,9 +2,9 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the first
-part of the SHIP TASK FORCE screen) is `git show 17d3fdc:handoff.md`; the
-older ones it names still stand for what they leave open.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
+diplomacy messages) is `git show 765adaf:handoff.md`; its "Left" and "For the
+next QA" still stand, as do the older ones it names.
 
 ## What this thread did
 
@@ -34,7 +34,7 @@ Row 9.55 says those tests read `MOO3_COMPARE_DIR`; they fail with it set to
 ## Left
 
 * Ships of one speed: the original's order depends on every sort since it was
-  started, so it can only be matched for a known start (bug 116).
+  started, so it can only be matched for a known start (bug 119).
 * Checked in the program only, not on the original's screen: dragging, the
   dropdowns' sounds, the list's thumb, the model's turning, the grey buttons'
   rule, the order of empires on the panel.
