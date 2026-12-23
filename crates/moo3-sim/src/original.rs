@@ -330,7 +330,16 @@ fn planet(p: &gam::Planet) -> Planet {
         improvement_queue: Vec::new(),
         ship_queue: Vec::new(),
         planet_queue: Vec::new(),
-        scans: Vec::new(),
+        // By slot; by empire once they are known (`GameState::from_original`).
+        scans: p
+            .scans
+            .iter()
+            .map(|s| match s.level {
+                3 => crate::fog::Scan::Surface,
+                4 | 5 => crate::fog::Scan::Full,
+                _ => crate::fog::Scan::None,
+            })
+            .collect(),
         troops: Vec::new(),
         event_effects: Vec::new(),
         labourers: Vec::new(),

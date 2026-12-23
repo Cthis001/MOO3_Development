@@ -1,4 +1,4 @@
-# Handoff: section 9 discovery, first batch, 2026-12-23
+# Handoff: section 9 discovery, star lanes and loaded saves, 2026-12-23
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
@@ -7,30 +7,28 @@ messages) is `git show d0218be:handoff.md`.
 
 ## What this thread did
 
-Branch `claude/project-thread-lky2vw`. Compared the original with the port from
-row 9.2 on, on the Windows PC. No game code changed.
+Branch `claude/project-thread-lky2vw`, PR 488.
 
-* Plan: [`docs/plans/9-discovery.md`](docs/plans/9-discovery.md).
-* Evidence: [`docs/parity/verification-9.md`](docs/parity/verification-9.md).
-* Rows 9.2, 9.3, 9.4, 9.6, 9.10, 9.11, 9.35, 9.36 and 9.38 updated.
-* New rows 9.60, 9.61 and 9.62.
+* Compared the original with the port from row 9.2 on. Plan:
+  [`docs/plans/9-discovery.md`](docs/plans/9-discovery.md); evidence:
+  [`docs/parity/verification-9.md`](docs/parity/verification-9.md).
+* Fixed what cthis asked for: computer fleets keep to the star lanes (9.61).
+* Fixed what a loaded original save lost (9.60, 9.62) and the save tests (9.55).
 
-## What matters most
+## What is next
 
-1. **9.61**: computer fleets travel off the lanes and crawl. The original's
-   never do. It happens in new games too, and it likely distorts settling,
-   war and money, so fix it before tuning 9.3 or 9.4.
-2. **9.60 and 9.62**: a loaded original save forgets explored stars, and a
-   breakaway empire in it is taken for a person's. Fix both before trusting a
-   comparison that plays on from a loaded save.
+9.2 is traced and ready to port. 9.35 with 9.11 after it. Then 9.3 and 9.4:
+computers still send about twice the original's colony task forces and get half
+its research areas.
 
 ## How to measure again
 
 The probes are in `C:\Users\c_thi\MOO3_RE\disc9\probe` (outside the repo; their
 paths point at this thread's worktree, so change `Cargo.toml` if it is gone).
-`census START TURNS` compares totals after a long run, `offroad START TURNS`
-counts legs, `turn` and `sit` compare single turns. Once 9.60 is fixed, drop
-their own exploration patch.
+`census START TURNS` compares totals after a long run (set `NOEXPL=1`: the port
+now loads exploration itself), `offroad START TURNS` counts legs, `turn` and
+`sit` compare single turns. The save tests want
+`MOO3_COMPARE_DIR=C:\Users\c_thi\MOO3_RE\savegames_backup`.
 
 ## Not done
 

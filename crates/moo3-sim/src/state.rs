@@ -310,6 +310,15 @@ impl GameState {
         let orion = crate::original::new_orions_star(&players);
         let mut galaxy = crate::original::galaxy(&g, orion);
         let mut e = crate::original::empires(&header, &players, &g, &races, &mut galaxy);
+        // An empire that broke away takes a low slot too, but was not there
+        // on the first turn the power graph has: the computer plays it.
+        if let Some(first) = small.power.entries.first() {
+            for (x, &slot) in e.empires.iter_mut().zip(&e.slots) {
+                if first.field_148.get(usize::from(slot)) == Some(&0) {
+                    x.controller = Controller::Ai;
+                }
+            }
+        }
         // The save keeps the Colonization policy of the player who made
         // it (the no-sync data's last byte).
         if small.no_sync.colonization == Some(1) {
@@ -339,7 +348,33 @@ impl GameState {
             ^ u64::from(n[4] as u32).rotate_left(21)
             ^ u64::from(n[5] as u32).rotate_left(42);
         let mut fog = crate::fog::Fog::new(&galaxy);
+        for p in galaxy
+            .systems
+            .iter_mut()
+            .flatten()
+            .flat_map(|s| &mut s.planets)
+        {
+            // By slot until now ([`crate::original::galaxy`]).
+            p.scans = e
+                .slots
+                .iter()
+                .map(|&slot| p.scans.get(usize::from(slot)).copied().unwrap_or_default())
+                .collect();
+        }
         fog.claim_owned(&mut galaxy);
+        // The systems each empire has explored (star `+0x5c`, a byte a
+        // slot: 2 when explored).
+        for (i, star) in g.stars.iter().enumerate() {
+            for (id, &slot) in e.slots.iter().enumerate() {
+                if star.field_5c.get(usize::from(slot)) == Some(&2) {
+                    fog.explore(
+                        &mut galaxy,
+                        EmpireId(id as u32),
+                        moo3_core::StarId(i as u32),
+                    );
+                }
+            }
+        }
         let mut senate = crate::senate::Senate::new(std::iter::empty());
         for (i, &slot) in e.slots.iter().enumerate() {
             if let (Some(&(seat, _)), Some(place)) = (
@@ -814,6 +849,14 @@ impl GameState {
         state.open_turn();
         state.draws = moo3_core::rng::draws().wrapping_sub(first_draw);
         state
+    }
+
+    /// What travel costs: the rules' table, else the exe's defaults.
+    pub(crate) fn travel_costs(&self) -> crate::travel::TravelCosts {
+        self.fleet_rules
+            .as_ref()
+            .map(|r| r.travel)
+            .unwrap_or_default()
     }
 
     pub fn empire(&self, id: EmpireId) -> Option<&Empire> {

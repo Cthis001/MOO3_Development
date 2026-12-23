@@ -772,7 +772,7 @@ fn scout(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
     if free == 0 || idle.is_empty() {
         return;
     }
-    let links = settling::links(&state.galaxy);
+    let links = settling::links(&state.galaxy, &state.travel_costs());
     let map = Map {
         systems: &state.galaxy.systems,
         links: &links,
@@ -782,8 +782,8 @@ fn scout(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
     let explored = |s: usize| state.fog.is_explored(empire, StarId(s as u32));
     // The stars at the ends of known links that it has not explored, in
     // star order (empire slot `0x364`).
-    let mut targets: Vec<usize> = (0..links.len())
-        .filter(|&s| !explored(s) && links[s].iter().any(|&n| explored(n)))
+    let mut targets: Vec<usize> = (0..links.near.len())
+        .filter(|&s| !explored(s) && links.near[s].iter().any(|&n| explored(n)))
         .collect();
     let colonies: Vec<usize> = state
         .galaxy
@@ -943,7 +943,7 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
         .level(terraform_tag)
         .unwrap_or_else(|| mods.add(terraform_tag))
         .trunc();
-    let links = settling::links(&state.galaxy);
+    let links = settling::links(&state.galaxy, &state.travel_costs());
     let map = Map {
         systems: &state.galaxy.systems,
         links: &links,

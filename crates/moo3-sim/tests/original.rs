@@ -1,5 +1,6 @@
 //! The map built from the original's own saves (plan 7.5). Needs the
-//! install (`MOO3_INSTALL_DIR`) and its saves; checks structure only.
+//! install (`MOO3_INSTALL_DIR`) and its saves, or those under
+//! `MOO3_COMPARE_DIR` when that is set; checks structure only.
 
 #![allow(clippy::unwrap_used)]
 
@@ -11,7 +12,10 @@ fn saves() -> Vec<std::path::PathBuf> {
         return Vec::new();
     };
     let mut out = Vec::new();
-    let mut dirs = vec![std::path::Path::new(&dir).join("SaveGameFiles")];
+    let mut dirs = match std::env::var("MOO3_COMPARE_DIR") {
+        Ok(other) => vec![other.into()],
+        Err(_) => vec![std::path::Path::new(&dir).join("SaveGameFiles")],
+    };
     while let Some(d) = dirs.pop() {
         let Ok(rd) = std::fs::read_dir(&d) else {
             continue;
@@ -1463,5 +1467,60 @@ fn places_are_the_saves_own() {
         let newest = state.events.history.last().unwrap();
         assert_eq!(state.events.ranks, newest.ranks, "{file}");
         assert_eq!(state.events.power, newest.power, "{file}");
+    }
+}
+
+/// What each empire has explored comes in with the save, and an empire that
+/// broke away during the game is the computer's, though its slot is low.
+#[test]
+fn explored_stars_and_breakaways_come_in() {
+    use std::sync::Arc;
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: no .gam files in the install's SaveGameFiles");
+        return;
+    }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(Arc::new(moo3_sim::FleetRules::new(&rules, &designs))),
+        ..Default::default()
+    };
+    // One save in ten is enough of a long game.
+    for path in saves.iter().rev().step_by(10) {
+        let data = std::fs::read(path).unwrap();
+        let file = path.display().to_string();
+        let save = Save::parse(&file, &data).unwrap();
+        let g = save.galaxy(&file).unwrap();
+        let first = save.small_sections(&file).unwrap().power.entries;
+        let state = moo3_sim::GameState::from_original(&data, &file, &config).unwrap();
+        for p in save.players(&file).unwrap() {
+            // Two people may both be called HUMAN; those are passed over.
+            let mut same = state
+                .empires
+                .iter()
+                .filter(|e| e.name == p.empire.name.trim_end() || e.name == p.empire.name);
+            let (Some(e), None) = (same.next(), same.next()) else {
+                continue;
+            };
+            for (i, star) in g.stars.iter().enumerate() {
+                if star.field_5c.get(usize::from(p.slot)) == Some(&2) {
+                    let star = moo3_core::StarId(i as u32);
+                    assert!(state.fog.is_explored(e.id, star), "{file}: {} {i}", e.name);
+                }
+            }
+            let there = first
+                .first()
+                .map_or(true, |t| t.field_148[usize::from(p.slot)] > 0);
+            let person = (1..16).contains(&p.slot) && there;
+            assert_eq!(
+                e.controller == moo3_sim::Controller::Human,
+                person,
+                "{file}: {}",
+                e.name
+            );
+        }
     }
 }

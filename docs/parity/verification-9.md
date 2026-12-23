@@ -9,9 +9,9 @@ rule. **BLOCKED** = cannot be tested until a stated feature exists.
 
 | Row | Area | Verdict | Result so far |
 |---|---|---|---|
-| new 9.60 | Loading an original save | Gap | Each empire forgets the stars it has explored |
-| new 9.61 | Computer fleets' routes | Gap | They travel off the lanes; the original's never do |
-| new 9.62 | Loading an original save | Gap | A breakaway empire is loaded as a person's |
+| new 9.60 | Loading an original save | Covered since | Each empire forgot the stars it had explored; fixed |
+| new 9.61 | Computer fleets' routes | Covered since | They travelled off the lanes; fixed |
+| new 9.62 | Loading an original save | Covered since | A breakaway empire was loaded as a person's; fixed |
 | 9.2 | Blockades | Gap | Traced in full; none in the port |
 | 9.3 | Planet governor, build choices | Gap | Several buildings are never queued; too few research areas; too many ships |
 | 9.4 | Settling, scouting, defence | Gap | 9.61 is the main cause; too many task forces, many idle |
@@ -35,6 +35,9 @@ loaded with `GameState::from_original`. Two measures:
   save of T+1. 70 pairs.
 * **Long run**: load turn T, play 10 or 30 turns, compare the eight computer
   empires' totals with the save of that turn (30+10, 30+30, 60+30, 70+30).
+
+The figures below were taken before 9.60 to 9.62 were fixed; the plan rows have
+the figures after.
 
 Limits: a long run rolls its own dice, so only differences well past chance
 count here. The person in the save gave orders that the port does not get.
@@ -136,7 +139,8 @@ code, not a test.
 Colony task forces under way 61/12, 67/21 and 87/25 (30+30, 60+30, 70+30); all
 task forces 116/68, 206/81, 226/89; idle ones 70/18, 82/21, 104/25; on attack
 duty 11/3, 51/8, 54/17. Fix 9.61 first and measure again: ships that never
-arrive explain part of it, how much is not known.
+arrive explain part of it. After the fix (30+30, colony task forces not counted
+again): task forces 89/68, idle 39/18, attack duty 9/3, maintenance 1.25 times.
 
 ## 9.10 Reports
 

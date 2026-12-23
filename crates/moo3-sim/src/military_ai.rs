@@ -1044,7 +1044,7 @@ pub fn deploy(
                 .unwrap_or(Fixed::ZERO)
                 .trunc(),
         );
-    let links = crate::settling::links(galaxy);
+    let links = crate::settling::links(galaxy, &state.travel_costs());
     let yards = gathering_systems(state, me);
     let mut plan = Plan {
         state,
@@ -1830,7 +1830,7 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
     };
     let effects = e.effects();
     let galaxy = &state.galaxy;
-    let links = crate::settling::links(galaxy);
+    let links = crate::settling::neighbours(galaxy);
     let values = crate::planet_value::Valuer::new(state);
     let tag = crate::modifiers::Tag::new;
     let margin = garrison_margin();
@@ -2407,36 +2407,6 @@ pub fn fight_target(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<C
     out
 }
 
-/// The stars from `from` to `to` (not counting `from`) along the fewest
-/// links, known or not; the lowest star first on a tie. The strike's way
-/// (`0x6d3f40` with the New Orions' slot and flags 4) is not traced: the
-/// port takes the known way ([`crate::settling::route`]) and, as the New
-/// Orions explore little, this one when there is none.
-fn any_route(links: &[Vec<usize>], from: usize, to: usize) -> Option<Vec<StarId>> {
-    let mut prev = vec![usize::MAX; links.len()];
-    *prev.get_mut(from)? = from;
-    let mut queue = std::collections::VecDeque::from([from]);
-    while let Some(s) = queue.pop_front() {
-        if s == to {
-            let mut out = Vec::new();
-            let mut at = s;
-            while at != from {
-                out.push(StarId(at as u32));
-                at = prev[at];
-            }
-            out.reverse();
-            return Some(out);
-        }
-        for &m in links.get(s)? {
-            if prev.get(m) == Some(&usize::MAX) {
-                prev[m] = s;
-                queue.push_back(m);
-            }
-        }
-    }
-    None
-}
-
 /// The New Orions punish no more often than every this many turns
 /// (`0x638630` waits for slot 108 to reach 5).
 const SMACKDOWN_WAIT: i64 = 5;
@@ -2674,15 +2644,12 @@ pub fn smackdown(
     let Some(home) = e.home else {
         return out;
     };
-    let links = crate::settling::links(galaxy);
-    let map = crate::settling::Map {
-        systems: &galaxy.systems,
-        links: &links,
-        fog: &state.fog,
-        home: e.home,
-    };
-    let route = crate::settling::route(&map, me, home.0 as usize, star.0 as usize)
-        .or_else(|| any_route(&links, home.0 as usize, star.0 as usize))
+    let links = crate::settling::links(galaxy, &state.travel_costs());
+    // Along any lane, known or not (`0x6d3f40` with flags 4), and off the
+    // lanes only where none leads there.
+    let (from, to) = (home.0 as usize, star.0 as usize);
+    let route = crate::settling::any_route(&links, from, to)
+        .or_else(|| crate::travel::fewest_links(&crate::settling::neighbours(galaxy), from, to))
         .unwrap_or_default();
     const MISSIONS: [(u8, &[u32]); 5] = [(0, &[0, 2]), (1, &[1]), (2, &[3]), (3, &[4]), (4, &[6])];
     let designs = e.designs.as_slice();

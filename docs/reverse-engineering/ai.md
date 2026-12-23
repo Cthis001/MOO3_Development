@@ -346,17 +346,46 @@ Differences:
   left out.
 * The list is rebuilt each turn in star and orbit order; the original's
   order is the order planets were scanned, with holes refilled.
-* The route is the fewest links the empire knows from the task force's
-  star; the original's tree starts from the empire's systems and weighs
-  travel cost.
+* The route is the cheapest way along the lanes and wormholes the empire
+  knows (plan 9.61, "Routes keep to the lanes" below), from the task
+  force's star; the original's tree starts from the empire's systems.
 * A colony is an owned planet without an outpost; an outpost one with.
   So a planet with an outpost is never a candidate, and the 0.1 limit
   never applies. The other × 2 factors do since pass 180
-  (`settling::peopled`). Not read: alliances, a planet's own ships, guardians, or which lane
-  flags the walks skip. A star's links are its lanes, off-road links and
-  wormholes.
+  (`settling::peopled`). Not read: alliances, a planet's own ships or guardians. A star's links
+  are its lanes and wormholes: the walks (`0x6d5f20`, `0x6d6370`,
+  `0x6d67a0`) skip a link whose slot 15 says off-road.
 * The draw uses the empire's AI stream.
 * A computer empire learns of planets through its scouts (below).
+
+## Routes keep to the lanes (plan 9.61)
+
+The route tree (`0x6d3520`, called by `0x6d3c50`, `0x6d3b40`, `0x6d3ec0`)
+grows from its first stars by the cheapest travel cost, each link at its slot
+19 (a lane's length, 1 for a wormhole). Its flags:
+
+| Flag | Effect |
+|---|---|
+| 1 | do not stop at the target: reach every star |
+| 2 | go on only from a star the empire has explored, or the first one |
+| 4 | use a lane the empire does not know |
+| 8 | skip off-road links (`0x6d2e70`, link slot 15), and add no straight way |
+| 0x20 | add no straight way from the first stars |
+
+| Caller | Flags |
+|---|---|
+| Colony ships `0x6274c0`, outposts `0x627e30`, scouts `0x65a0b0` | `0x1b`, `0x19` |
+| Build step `0x6297a0`, deployment `0x62d5d0`, attack `0x630560` | `0xb` |
+| Defence `0x62f990` | 3 |
+| New Orions' strike `0x638630` | 4 |
+| A person's task force (`0x44d48f`, then `0x44d4d1`) | `0xa`, then 0 when there is no such way |
+
+So only defence, the strike and a person's fallback may leave the lanes, at 20
+times the cost. In 70 turns of the original's autosaves no task force does.
+The port (`settling::links`, `route`, `any_route`) keeps every computer's way
+to the lanes; the strike and a person's way leave them only when no lane leads
+there. Defence does not: such a trip would nearly always be past the turns it
+allows.
 
 ## Settling an empire's own systems (pass 181)
 

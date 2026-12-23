@@ -644,7 +644,7 @@ pub fn local_defence(
             HullKind::Star => {}
         }
     }
-    let links = crate::settling::links(&state.galaxy);
+    let links = crate::settling::links(&state.galaxy, &state.travel_costs());
     let map = crate::settling::Map {
         systems: &state.galaxy.systems,
         links: &links,

@@ -691,8 +691,8 @@ them. The port does the same: a click on a line picks it alone, Ctrl+click
 adds or drops a line, and while the panel shows the player's own forces a
 left click on another star sends the chosen ones there as waypoint orders
 (order 64: the route cleared, then each star of the path). The path is
-the fewest links the empire knows, as its computer player's
-(`settling::route`), else the fewest of all, else straight there
+the cheapest lanes the empire knows, as its computer player's
+(`settling::route`), else the cheapest of all, else straight there
 (`moo3_sim::travel::path`); Shift+click adds the path to the end of the
 route instead. The line's small print gives the destination with this
 turn's orders in and the turns to get there (`travel::eta`). Which keys
