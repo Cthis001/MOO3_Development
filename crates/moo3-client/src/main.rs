@@ -1104,12 +1104,12 @@ struct Hud {
     /// diplomatic theme plays until the foreign office closes
     /// (`0x434eb0`, `0x42fb30`).
     fo_theme: Option<EmpireId>,
-    /// The foreign office shows its ORION SENATE tab, with this bill
-    /// picked.
+    /// The foreign office shows its ORION SENATE tab, and what is open and
+    /// scrolled there.
     fo_senate: bool,
+    fo_bills: moo3_client::senate_screen::Tab,
     /// The Personnel screen's tabs and picks.
     personnel: moo3_client::personnel::Picks,
-    fo_bill: Option<usize>,
     /// PROPOSE NEW BILL is open, with the proposal and the empire picked.
     fo_propose: bool,
     fo_kind: Option<u8>,
@@ -2052,7 +2052,7 @@ impl Hud {
             fo_theme: None,
             fo_senate: false,
             personnel: moo3_client::personnel::Picks::first(),
-            fo_bill: None,
+            fo_bills: Default::default(),
             fo_propose: false,
             fo_kind: None,
             fo_target: None,
@@ -3186,6 +3186,8 @@ impl Hud {
             }
             None => Vec::new(),
         };
+        // The bills have moved on, so none is picked.
+        self.fo_bills = Default::default();
         // An empire that lost its seat is shown DIPLOMACY in place of the
         // senate (`0x43bb50` sets the remembered tab back to 0).
         let me = main_screen::shown_empire(&session.state, session.player);
@@ -4452,41 +4454,43 @@ impl Hud {
             .is_some_and(|s| s.name == main_screen::FOREIGN_OFFICE)
     }
 
-    /// The foreign office's ORION SENATE panel, where it goes, and what
-    /// it shows, while that tab is chosen.
-    fn senate_panel(
-        &self,
-        screen: &moo3_data::layout::Layout,
-        origin: [f32; 2],
-        state: &GameState,
-        player: Option<EmpireId>,
-        queued: &[Command],
-    ) -> Option<(
-        &moo3_data::layout::Layout,
-        [f32; 2],
-        main_screen::ScreenContent,
-    )> {
+    /// Where the foreign office's ORION SENATE panel goes, while that tab
+    /// is chosen.
+    fn senate_at(&self, screen: &moo3_data::layout::Layout, origin: [f32; 2]) -> Option<[f32; 2]> {
         if screen.name != main_screen::FOREIGN_OFFICE || !self.fo_senate {
             return None;
         }
-        let layout = self
-            .all
-            .get(&main_screen::SENATE_TAB.to_ascii_lowercase())?;
-        let at = moo3_client::screen::areas(screen, origin, &View::default())
+        moo3_client::screen::areas(screen, origin, &View::default())
             .into_iter()
-            .find(|a| a.name == main_screen::FOREIGN_PANEL_AT)?
-            .at;
-        let mut content =
-            main_screen::senate_content(state, player, self.fo_bill, queued, &self.names.strings)?;
-        content.view.pictures.insert(
-            main_screen::ELECTION_AT.into(),
-            format!("pic_senate{:02}", self.senate_picture),
-        );
-        if self.fo_propose {
-            // The open panel takes the heading button's place.
-            content.view.hide.push("NwBilRct".into());
-        }
-        Some((layout, at, content))
+            .find(|a| a.name == main_screen::FOREIGN_PANEL_AT)
+            .map(|a| a.at)
+    }
+
+    /// The mouse wheel over a list of the ORION SENATE tab at window point
+    /// `p`: whether it scrolled one.
+    fn senate_wheel(
+        &mut self,
+        p: [f32; 2],
+        by: isize,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> bool {
+        let spot = self
+            .open_content(state, player, queued)
+            .and_then(|(screen, origin, _)| self.senate_at(screen, origin));
+        let Some(spot) = spot else {
+            return false;
+        };
+        let (scale, at) = self.fit;
+        let q = [(p[0] - at[0]) / scale, (p[1] - at[1]) / scale];
+        let game = moo3_client::senate_screen::Game {
+            state,
+            strings: &self.names.strings,
+            player,
+            queued,
+        };
+        self.fo_bills.wheel(&game, &self.all, spot, q, by)
     }
 
     /// The panels over the ORION SENATE tab: the presidential ballot
@@ -4505,13 +4509,15 @@ impl Hud {
         main_screen::ScreenContent,
     )> {
         let mut out = Vec::new();
-        let Some((tab, at, content)) = self.senate_panel(screen, origin, state, player, queued)
-        else {
+        let panel = |name: &str| self.all.get(&name.to_ascii_lowercase());
+        let (Some(at), Some(tab)) = (
+            self.senate_at(screen, origin),
+            panel(main_screen::SENATE_TAB),
+        ) else {
             return out;
         };
-        let parts = moo3_client::screen::areas(tab, at, &content.view);
-        let panel = |name: &str| self.all.get(&name.to_ascii_lowercase());
-        if self.fo_bill.is_none() && !self.fo_propose {
+        let parts = moo3_client::screen::areas(tab, at, &View::default());
+        if self.fo_bills.bill.is_none() && !self.fo_propose {
             let box_at = parts
                 .iter()
                 .find(|a| a.name == main_screen::ELECTION_AT)
@@ -5393,48 +5399,30 @@ impl Hud {
                 (self.fo_propose, self.fo_kind, self.fo_target) = picks;
                 return (true, order);
             }
-            if let Some((panel, at, senate)) =
-                self.senate_panel(screen, origin, state, player, queued)
-            {
-                let parts = moo3_client::screen::areas(panel, at, &senate.view);
-                let inside = |name: &str| parts.iter().find(|a| a.name == name && a.contains(q));
-                if inside(main_screen::PROPOSE_OPEN).is_some() {
+            if let Some(at) = self.senate_at(screen, origin) {
+                let tab = self.all.get(&main_screen::SENATE_TAB.to_ascii_lowercase());
+                let open = tab.is_some_and(|tab| {
+                    moo3_client::screen::areas(tab, at, &View::default())
+                        .iter()
+                        .any(|a| a.name == main_screen::PROPOSE_OPEN && a.contains(q))
+                });
+                if open {
                     self.fo_propose = true;
-                    self.fo_bill = None;
+                    self.fo_bills.close();
                     return (true, None);
                 }
-                if let Some(list) = inside(main_screen::SENATE_BILLS) {
-                    if let Some(t) = senate.tables.get(1) {
-                        if let Some(row) = t.row_at(list.at[1], q[1]) {
-                            self.fo_bill = Some(row);
-                        }
-                    }
-                    return (true, None);
-                }
-                if let Some(pick) = self.fo_bill {
-                    if inside(main_screen::SENATE_CLOSE).is_some() {
-                        self.fo_bill = None;
-                        return (true, None);
-                    }
-                    if inside(main_screen::SENATE_SECOND).is_some() {
-                        return (true, main_screen::senate_second_order(state, pick));
-                    }
-                    if let Some(group) = inside(main_screen::SENATE_VOTE) {
-                        let button = parts
-                            .iter()
-                            .filter(|a| a.name.starts_with("RBtnR") && a.contains(q))
-                            .filter(|a| {
-                                a.at[0] >= group.at[0]
-                                    && a.at[1] >= group.at[1]
-                                    && a.at[0] < group.at[0] + group.size[0]
-                                    && a.at[1] < group.at[1] + group.size[1]
-                            })
-                            .find_map(|a| a.name["RBtnR".len()..].parse::<usize>().ok());
-                        let order = button
-                            .and_then(|b| b.checked_sub(1))
-                            .and_then(|b| main_screen::senate_vote_order(state, pick, b));
-                        return (true, order);
-                    }
+                let game = moo3_client::senate_screen::Game {
+                    state,
+                    strings: &self.names.strings,
+                    player,
+                    queued,
+                };
+                let mut bills = self.fo_bills.clone();
+                if let Some(order) = bills.click(&game, &self.all, at, q) {
+                    // A bill's panel takes the place of a new one's.
+                    self.fo_propose &= bills.bill.is_none();
+                    self.fo_bills = bills;
+                    return (true, order);
                 }
             }
             if let Some(at) = self.diplomacy_at(screen, origin) {
@@ -6909,9 +6897,16 @@ impl Hud {
             };
             out.extend(self.fo_exchange.pieces(&game, &self.all, at, painter));
         }
-        if let Some((panel, at, content)) = self.senate_panel(screen, origin, state, player, queued)
-        {
-            out.extend(content_pictures(panel, at, &content, painter));
+        if let Some(at) = self.senate_at(screen, origin) {
+            let game = moo3_client::senate_screen::Game {
+                state,
+                strings: &self.names.strings,
+                player,
+                queued,
+            };
+            let chamber = format!("pic_senate{:02}", self.senate_picture);
+            let how = (chamber, self.fo_propose);
+            out.extend(self.fo_bills.pieces(&game, &self.all, at, how, painter));
         }
         for (panel, at, content) in self.senate_extras(screen, origin, state, player, queued) {
             out.extend(content_pictures(panel, at, &content, painter));
@@ -10636,6 +10631,18 @@ impl ApplicationHandler for App {
                         self.refresh();
                     }
                     return;
+                }
+                if self.hud.foreign_office_open() && self.hud.fo_senate {
+                    let by = (-steps * 3.0).round() as isize;
+                    let (state, player) = (&self.session.state, self.session.player);
+                    let queued = self.session.queued();
+                    if self
+                        .hud
+                        .senate_wheel(self.cursor, by, state, player, queued)
+                    {
+                        self.refresh();
+                        return;
+                    }
                 }
                 if self.hud.foreign_office_open() && self.hud.fo_diplomacy {
                     let by = (-steps * 3.0).round() as isize;

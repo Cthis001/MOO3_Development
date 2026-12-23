@@ -1120,9 +1120,12 @@ fn place(
                 out.push(Placed::at(image, at));
             } else if class == "SMSTTILE" || class == "TRISTILE" {
                 // A panel's black heading keeps its height: only its picture's
-                // foot is drawn on, so a lower rect cuts its empty top.
+                // foot is drawn on, so a lower rect cuts its empty top. The
+                // senate's blue CAST YOUR VOTE and LAW tabs (`c1ix_2pb`) are
+                // no such headings: they would stick out of their panel.
                 let over = (image.height as f32 - size[1]).max(0.0);
-                let over = if name == "Tab" { over } else { 0.0 };
+                let heading = name == "Tab" && picture_name(hook) != Some("c1ix_2pb");
+                let over = if heading { over } else { 0.0 };
                 let (at, size) = ([at[0], at[1] - over], [size[0], size[1] + over]);
                 let mut parts = Placed::nine_slice(&image, at, size);
                 if let Some(a) = tile_opacity(class, hook) {
