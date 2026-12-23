@@ -2152,20 +2152,73 @@ empires' flags. `0x45e1bd` calls `0x6b4400` with 0, which gives
 (`0x6b3a80` of its `+0x1a`). The counts themselves were already filled
 (QA v4's "Theirs 0" does not show on the turn-80 save).
 
+## The Victory screen's figures (row 8.6)
+
+The screen opens in `0x461490`. Checked against the original's screen on the
+KLACKON turn-200 save.
+
+**OVERVIEW** (`0x45d2c0`).
+
+* The analysis list (`0x45df20`) is the empire slots in order, each one the
+  player has a relation record with, or the player. It picks its first line
+  each time the tab opens. The New Orions are slot 0, so the tab opens on
+  them once met, and on the player (slot 1 in a new game) before that. Both
+  earlier observations come from this one rule.
+* Ours and Theirs count live ships in task forces, not the reserve, and not
+  those on Antaran expeditions (91 - 12 = 79 on the save). The original walks
+  the task forces its sectors hold; whether one in flight is among them is
+  not settled, and the port counts it.
+* Interest Rates is the surplus rate, 0.06 for a computer empire, printed as
+  `%0.2f%%`; an empire in debt shows its debt rate, negative, in red.
+* Strongest Allies and Worst Enemies go through power ranks 1 to 6 and take
+  the first slot with each rank only (`original-bugs.md`, 121).
+* Unrest Level is empire slot 98 (`0x679880`) over planet slot 178
+  (`0x699ae0`): the mean unrest of the regions with people, each planet's
+  sum no less than 0.
+* Current Relations is `RELBR` by band, the state `RELST`, Casus Belli our
+  own side's band in `CASBL`; the three read `N/A` for the player's own
+  empire, whose Rules of Engagement box is greyed and empty.
+* Rules of Engagement is our side's border policy: names `BRDRP` 0 to 2,
+  description `BRDRD`. The original sends order 32 when the pick changes or
+  the screen closes (`0x4616d0`); the port sends `SetBorderPolicy` on the pick.
+* Forced labour is not in the sim and always shows Allowed.
+
+**STATUS** (`0x45ea10`).
+
+* Other civilizations: every other living slot, the New Orions too.
+* The Senate share (`0x5c1540`, `0x5c34c0`) is the player's per cent of the
+  last count, truncated. It is kept with the Senate and is 0% for an empire
+  that did not stand.
+* Victory Points is the power score truncated; the position is its place.
+* An Antaran X shows only the player's own part: Not Discovered until it is
+  taken, then the state of the player's own project (`0x55b800`). The port
+  said "Recovered by" because it read the guardians' mark for "nobody"
+  (slot 255) as a finder.
+* The expedition sizes start at Detachment. Deploy uses the computer
+  players' builder (`0x62d0a0`) and order 86.
+* Status of Expeditions has one line a task force, numbered over all phases.
+* Not ported: the Senate's and the X's headings are grey when that victory is
+  off (the colour is not traced).
+
 ## Victory screen's HISTORY list (QA v5)
 
 `Victory_Powergraph_Panel`'s list (`EmprsLst`) stacks a row of
-`EmprsTmp` (171 by 25) for each empire: the viewer and every empire it
-has met. Each row has these parts:
+`EmprsTmp` (171 by 25) for each empire of the power graph's own list
+(`0x6cae40`), in the order they appeared on it, that is the viewer or was
+ever met. An empire met once and lost since stays (Talauius, turns 108 to
+158 on the KLACKON save). Each row has these parts:
 
 * a tick box (`IncEmprB`) that puts the empire on the graph;
 * its flag (`EmprFlgG`, `pflagNN_g` in the empire's colour);
 * its name.
 
-Clicking a row picks the empire whose turn data the panel shows. "Graph
-Empire History By" (`GraphByB`) lists `HISTR`: Planets, Technology Level,
-Population Count, Score. The port keeps no turn-by-turn history yet, so
-the graph stays empty and the box shows Planets.
+Clicking a row picks the empire whose turn data the panel shows, apart from
+the one picked on OVERVIEW. "Graph Empire History By" (`GraphByB`) lists
+`HISTR`: Planets, Technology Level, Population Count, Score.
+
+The flat blue line near the bottom of the KLACKON save's graph is the New
+Orions' three planets. The original draws it too (at y = 465). The teal line
+that ends highest is Kinokovi's, 72 planets at turn 200, in both games.
 
 ### The HISTORY graph (QA v14)
 
@@ -2543,8 +2596,7 @@ the rect's place and takes its clicks first.
 
 * **Victory.** HISTORY and STATUS (`Victory_Powergraph_Panel`,
   `Victory_VictoryConditions_Panel`) go at `VcDstRct`, over the
-  overview (`EmOvrRct`, hidden). STATUS's `SetAntER` is a drop-down in
-  the original (here a click steps on, a right click back) and
+  overview (`EmOvrRct`, hidden). STATUS's `SetAntER` is a drop-down and
   `DployExR` sends the expedition; `ExpStusR`'s rows (`OutbondR`,
   `DstinatR`, `ArcheolR`, `InbondR`) each take their list at
   `TFsListR@100,0`.
@@ -2863,10 +2915,10 @@ layout) follows the worst region's state as the top bar's does.
 - The LOCATION tab's map shows the whole galaxy in cthis's screenshot of the
   original, so the port fits the galaxy to the box (no closer than 0.65 of
   the main map's opening scale) and shrinks the star pictures with it.
-- The victory overview opens on the player's own empire, which heads the
-  analysis list. Military-Political Economy is the empire's war footing,
-  forced labour shows Allowed (not in the sim), Heavy Foot one decimal;
-  allies are empires in alliance, enemies those at war, else "None"; the
+- The victory overview opens on the first empire of its analysis list ("The
+  Victory screen's figures"): the player's own only until it meets the New
+  Orions. Military-Political Economy is the empire's war footing,
+  forced labour shows Allowed (not in the sim), Heavy Foot one decimal; the
   relation lines read N/A for the empire itself.
 
 ### Screenshot audit G part 2 (Shipyards FLEETS)

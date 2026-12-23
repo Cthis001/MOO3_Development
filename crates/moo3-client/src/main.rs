@@ -1097,14 +1097,19 @@ struct Hud {
     planet: moo3_client::planet_screen::PlanetScreen,
     /// Whether the shipyards show their FLEETS tab, and what it picked.
     ship_fleets: bool,
-    /// The victory screen's tab: 0 OVERVIEW, 1 HISTORY, 2 STATUS; and
-    /// the task force picked to send on an Antaran expedition.
+    /// The victory screen's tab: 0 OVERVIEW, 1 HISTORY, 2 STATUS.
     victory_tab: usize,
+    /// Its drop-down list that is open.
+    victory_menu: Option<VictoryMenu>,
+    /// The empire picked on its HISTORY tab, apart from the overview's:
+    /// the player's own until one is.
+    history_pick: Option<EmpireId>,
     /// How the Victory screen's HISTORY tab is set.
     history: main_screen::HistoryView,
     /// Shift and Ctrl, which change what some arrows do.
     keys: winit::keyboard::ModifiersState,
-    expedition_pick: Option<moo3_core::TaskForceId>,
+    /// The size of Antaran expedition picked (`FLSZE`).
+    expedition_size: usize,
     fleet_picks: main_screen::FleetPicks,
     /// The foreign office shows its DIPLOMACY tab: this list, about this
     /// empire. The original keeps the tab between openings in a byte of
@@ -2063,9 +2068,11 @@ impl Hud {
             planet: Default::default(),
             ship_fleets: false,
             victory_tab: 0,
+            victory_menu: None,
+            history_pick: None,
             history: Default::default(),
             keys: Default::default(),
-            expedition_pick: None,
+            expedition_size: 0,
             fleet_picks: main_screen::FleetPicks::default(),
             fo_diplomacy: true,
             fo_exchange: Default::default(),
@@ -3322,7 +3329,8 @@ impl Hud {
                 .insert("PolDescR".into(), words.to_owned());
         }
         if let (true, Some(them)) = (screen.name == main_screen::VICTORY_SCREEN, self.analysed) {
-            if let Some(view) = main_screen::victory_view(state, player, them) {
+            if let Some(view) = main_screen::victory_view(state, player, them, &self.names, queued)
+            {
                 content.view = view;
             }
         }
@@ -3748,14 +3756,147 @@ impl Hud {
             .at;
         let content = if self.victory_tab == 1 {
             let me = main_screen::shown_empire(state, player)?;
-            let them = self
-                .analysed
-                .unwrap_or_else(|| main_screen::analysed_empire(state, me));
-            main_screen::victory_history(state, me, them, &self.history)
+            let them = self.history_pick.unwrap_or(me);
+            main_screen::victory_history(state, me, them, &self.names, &self.history)
         } else {
-            main_screen::victory_status(state, player, self.expedition_pick)
+            main_screen::victory_status(state, player, &self.names, self.expedition_size)
         };
         Some((layout, at, content))
+    }
+
+    /// The victory screen as it opens (`0x461490`): the overview's first
+    /// empire, HISTORY's own, the smallest expedition.
+    fn victory_opens(&mut self) {
+        self.analysed = None;
+        self.history_pick = None;
+        self.victory_menu = None;
+        self.expedition_size = 0;
+    }
+
+    /// The victory screen's open drop-down list.
+    fn victory_list(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<moo3_client::dropdown::Dropdown> {
+        use moo3_client::dropdown::{Dropdown, Item};
+        let menu = self.victory_menu?;
+        let me = main_screen::shown_empire(state, player)?;
+        let them = self
+            .analysed
+            .unwrap_or_else(|| main_screen::analysed_empire(state, me));
+        let (screen, origin, _) = self.open_content(state, player, queued)?;
+        if screen.name != main_screen::VICTORY_SCREEN {
+            return None;
+        }
+        let find = |l: &moo3_data::layout::Layout, at, name: &str| {
+            moo3_client::screen::areas(l, at, &View::default())
+                .into_iter()
+                .find(|a| a.name == name)
+        };
+        let (area, lines, picked) = match menu {
+            VictoryMenu::Empire => {
+                let all = main_screen::analysable_empires(state, me);
+                let picked = all.iter().position(|e| *e == them).unwrap_or(0);
+                let name = |e| state.empire(e).map(|e| e.name.clone()).unwrap_or_default();
+                let lines: Vec<String> = all.into_iter().map(name).collect();
+                let area = find(screen, origin, main_screen::ANALYSED_BOX)?;
+                (area, lines, picked)
+            }
+            VictoryMenu::Engagement => {
+                let now = main_screen::engagement(state, me, them, queued)?;
+                let lines = main_screen::engagement_lines(&self.names);
+                let picked = usize::from(now).min(lines.len() - 1);
+                let area = find(screen, origin, main_screen::ENGAGEMENT_BOX)?;
+                (area, lines, picked)
+            }
+            VictoryMenu::Expedition => {
+                let (panel, at, _) = self.victory_panel(screen, origin, state, player)?;
+                let lines = main_screen::expedition_sizes(&self.names);
+                let area = find(panel, at, main_screen::EXPEDITION_BOX)?;
+                (area, lines, self.expedition_size)
+            }
+        };
+        let items: Vec<Item> = lines.into_iter().map(Item::from).collect();
+        Some(Dropdown::open(area.at, area.size, items, picked))
+    }
+
+    /// A click while a drop-down of the victory screen is open: a line is
+    /// picked, anywhere else closes the list. The order it gives, if any.
+    fn victory_pick(
+        &mut self,
+        q: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<Command> {
+        let list = self.victory_list(state, player, queued);
+        let line = list.as_ref().and_then(|l| l.line_at(q));
+        let menu = self.victory_menu.take()?;
+        let line = line?;
+        let me = main_screen::shown_empire(state, player)?;
+        match menu {
+            VictoryMenu::Empire => {
+                let all = main_screen::analysable_empires(state, me);
+                self.analysed = all.get(line).copied();
+                None
+            }
+            VictoryMenu::Engagement => {
+                let empire = self
+                    .analysed
+                    .unwrap_or_else(|| main_screen::analysed_empire(state, me));
+                let now = main_screen::engagement(state, me, empire, queued)?;
+                let policy = u8::try_from(line).ok()?;
+                (policy != now).then_some(Command::SetBorderPolicy { empire, policy })
+            }
+            VictoryMenu::Expedition => {
+                self.expedition_size = line;
+                None
+            }
+        }
+    }
+
+    /// The STATUS tab's lines on the expeditions, each laid out from its
+    /// template in its phase's row.
+    fn expedition_lines(
+        &self,
+        panel: &moo3_data::layout::Layout,
+        at: [f32; 2],
+        view: &View,
+        state: &GameState,
+        player: Option<EmpireId>,
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        let mut out = Vec::new();
+        let (name, rect) = main_screen::EXPEDITION_LINE;
+        let Some(me) = main_screen::shown_empire(state, player) else {
+            return out;
+        };
+        let Some(template) = self.all.get(&name.to_ascii_lowercase()) else {
+            return out;
+        };
+        let Some(node) = template.nodes.iter().find(|n| n.name.text() == rect) else {
+            return out;
+        };
+        let parts = moo3_client::screen::areas(panel, at, view);
+        for (row, lines) in main_screen::expedition_rows(state, &self.names, me) {
+            let Some(row) = parts.iter().find(|a| a.name == row) else {
+                continue;
+            };
+            for (i, words) in lines.into_iter().enumerate() {
+                let to = [
+                    row.at[0] + main_screen::EXPEDITION_WORDS,
+                    row.at[1] + i as f32 * main_screen::EXPEDITION_STEP,
+                ];
+                let mut v = View::default();
+                v.texts.insert(rect.into(), words);
+                out.extend(moo3_client::screen::lay_out_node_at(
+                    template, node, to, &v, painter,
+                ));
+            }
+        }
+        out
     }
 
     /// The FLEETS list: a row of `FleetList_ForceItem` for each line, its
@@ -4366,9 +4507,7 @@ impl Hud {
         let (Some(list), Some(node)) = (list, node) else {
             return out;
         };
-        let them = self
-            .analysed
-            .unwrap_or_else(|| main_screen::analysed_empire(state, me));
+        let them = self.history_pick.unwrap_or(me);
         let empires = main_screen::history_empires(state, me);
         for (i, e) in empires
             .into_iter()
@@ -5201,7 +5340,11 @@ impl Hud {
             }
         }
         if let Some((screen, origin, content)) = self.open_content(state, player, queued) {
+            let victory = screen.name == main_screen::VICTORY_SCREEN;
             let tables = moo3_client::screen::areas(screen, origin, &View::default());
+            if victory && self.victory_menu.is_some() {
+                return (true, self.victory_pick(q, state, player, queued));
+            }
             // The screen's own CLOSE button.
             let close = moo3_client::screen::hit(&tables, q)
                 .is_some_and(|a| a.label.eq_ignore_ascii_case("close"));
@@ -5309,7 +5452,9 @@ impl Hud {
             if screen.name == main_screen::VICTORY_SCREEN {
                 if let Some(o) = opens.as_deref() {
                     if o == main_screen::VICTORY_OVERVIEW {
+                        // It opens on the first empire each time.
                         self.victory_tab = 0;
+                        self.analysed = None;
                         return (true, None);
                     }
                     if let Some(k) = main_screen::VICTORY_TABS.iter().position(|t| *t == o) {
@@ -5346,7 +5491,7 @@ impl Hud {
                                         None => hidden.push(e),
                                     }
                                 } else {
-                                    self.analysed = Some(e);
+                                    self.history_pick = Some(e);
                                 }
                             }
                             return (true, None);
@@ -5355,23 +5500,14 @@ impl Hud {
                     let name = moo3_client::screen::hit(&parts, q).map(|a| a.name.clone());
                     let me = main_screen::shown_empire(state, player);
                     match (name.as_deref(), me) {
-                        (Some(main_screen::EXPEDITION_BOX), Some(me)) => {
-                            self.expedition_pick = main_screen::next_expedition(
-                                state,
-                                me,
-                                self.expedition_pick,
-                                right,
-                            );
+                        (Some(main_screen::EXPEDITION_BOX), Some(_)) => {
+                            self.victory_menu = Some(VictoryMenu::Expedition);
                             return (true, None);
                         }
                         (Some(main_screen::DEPLOY_EXPEDITION), Some(me)) => {
-                            let order = self
-                                .expedition_pick
-                                .filter(|t| {
-                                    main_screen::expedition_candidates(state, me).contains(t)
-                                })
-                                .map(|t| Command::SendExpedition { task_force: t });
-                            self.expedition_pick = None;
+                            let size = u8::try_from(self.expedition_size).unwrap_or(0);
+                            let order =
+                                moo3_sim::military_ai::expedition_of_size(state, me, size, queued);
                             return (true, order);
                         }
                         (Some("CnfrmBtR"), _) => {
@@ -5889,15 +6025,18 @@ impl Hud {
                 }
             }
             if screen.name == main_screen::VICTORY_SCREEN {
-                let picked = tables
-                    .iter()
-                    .any(|a| a.name == main_screen::ANALYSED_BOX && a.contains(q));
+                let on = |name| tables.iter().any(|a| a.name == name && a.contains(q));
+                if on(main_screen::ANALYSED_BOX) {
+                    self.victory_menu = Some(VictoryMenu::Empire);
+                    return (true, None);
+                }
                 let me = main_screen::shown_empire(state, player);
-                if let (true, Some(me)) = (picked, me) {
-                    let now = self
-                        .analysed
-                        .unwrap_or_else(|| main_screen::analysed_empire(state, me));
-                    self.analysed = Some(main_screen::next_analysed(state, me, now, right));
+                let other = me.is_some_and(|me| {
+                    let first = || main_screen::analysed_empire(state, me);
+                    self.analysed.unwrap_or_else(first) != me
+                });
+                if other && on(main_screen::ENGAGEMENT_BOX) {
+                    self.victory_menu = Some(VictoryMenu::Engagement);
                     return (true, None);
                 }
             }
@@ -6044,6 +6183,7 @@ impl Hud {
                 if let Some(target) = &area.opens {
                     let same = self.open.as_deref() == Some(target.as_str());
                     self.open = (!same).then(|| target.clone());
+                    self.victory_opens();
                     // The tab's panel opens or closes with its sound.
                     self.sounds.push(if same {
                         moo3_client::screen::PANEL_CLOSES
@@ -7069,7 +7209,13 @@ impl Hud {
             if self.victory_tab == 1 {
                 out.extend(self.history_graph(panel, at, &content.view, state, player, painter));
                 out.extend(self.history_rows(panel, at, &content.view, state, player, painter));
+            } else {
+                let view = &content.view;
+                out.extend(self.expedition_lines(panel, at, view, state, player, painter));
             }
+        }
+        if let Some(list) = self.victory_list(state, player, queued) {
+            out.extend(list.pictures(painter));
         }
         if let Some(((panel, at, content), buttons)) =
             self.fleets_panels(screen, origin, state, player, queued)
@@ -11814,6 +11960,15 @@ fn line(
         at: [0, 1].map(|i| middle[i] - size[i] / 2.0),
         size,
     })
+}
+
+/// The victory screen's drop-down lists: the empire analysed, the Rules
+/// of Engagement with it, and the size of an Antaran expedition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum VictoryMenu {
+    Empire,
+    Engagement,
+    Expedition,
 }
 
 /// The HISTORY tab's arrows and boxes: the turn shown, the Y scale, the

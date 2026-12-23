@@ -59,7 +59,7 @@ addr	row	verdict	port	note
 0x6791a0	8.9	Covered	moo3-sim/src/military_ai.rs	Slot 111 clears the ready-ship tallies that slot 112 refills: the port counts afresh.
 0x679470	8.9	Covered	moo3-sim/src/military_ai.rs	Slot 112 ready ship count for expeditions.
 0x679650	8.9	Covered	moo3-sim/src/spies.rs	Empire slot 158: order 0xc to the spy office (operation points and their cost); Command::SpyOperations. Was marked a Gap (per-empire risk) until 9.1.
-0x679880	8.9	Gap		Empire slot 98: average of a planet value (planet slot 178) over its planets. Use not traced.
+0x679880	8.9	Covered	moo3-sim/src/government.rs	Empire slot 98: mean unrest of the regions with people (planet slot 178, 0x699ae0); the Victory screen's Unrest Level.
 0x67b700	8.9	N/A		Slot 149 (tSendActiveShipsToDelayBox): no spy mission or event table uses it (spies.md).
 0x67baf0	8.9	N/A		Empire slot 152 (destroy reserve ships): no table uses it (spies.md).
 0x67bba0	8.9	N/A		Empire slot 153 (delay active ground units): no table uses it (spies.md).
