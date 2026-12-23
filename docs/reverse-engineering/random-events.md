@@ -115,27 +115,48 @@ strictly more power (an empty slot has 0).
 (`0x6b9ed0`; `PowerGraphMods` into `0x97ee50`, the `UnitValues` `Own`
 column into `0x9c5f08`, a missing cell reading as 1):
 
-* people: from each planet's regions, those of the empire's race count
-  `RacePopMult` (4), of its species too `SpeciesPopMult` (2) more,
-  others `NonRacePopMult` (1);
-* the three schools `PS`, `EN` and `MC`: the level needed byte (`+0x11`)
-  of the empire's record (not ported: the port does not keep it);
+* people, through a list kept by species and race (planet slot 175,
+  `0x695b10`; a region with any unrest, `+0x1c` above 0, is left out).
+  Two bugs decide what they count:
+  * the list is not emptied between planets, and is added up again after
+    each one, so a planet's people count once for it and once for every
+    planet after it, in the order the empire came to have them;
+  * people whose race number is the empire's own are meant to count
+    `RacePopMult` (4), those of its species too `SpeciesPopMult` (2)
+    more, and others `NonRacePopMult` (1). But the empire's pair is read
+    from its capital (`0x6958a0`) the wrong way round, so its species is
+    compared with their race number. Race numbers are an empire's own
+    (natives' are 0), so an empire's own people count as others, 1 each.
+    Only natives under a Human empire (species 0) count 4. Without a
+    capital the pair comes from the empire and is right;
+* the fields of the schools `PS`, `EN` and `MC`: their `+0x11` byte (the
+  highest level needed), added up. No empire has the `Antar` field in any
+  of the saves (0 of 774 empires), so it is left out;
 * the treasury over `TreasuryDiv` (100);
-* the sizes of its ships (`+0x488`, `+0x49c`, `+0x4ac`, counted by slot
-  112; not ported);
-* its ground units by type, summed from three tallies (`+0x3d4`,
-  `+0x400`, `+0x42c`; slot 112 counts the units in the empire's pool
-  into the last two): the chain multiplies the running total by each
+* the hull numbers (`0x49f0f0`) of its ships with a mission under 7, in
+  task forces and in reserve, ready or waiting (`+0x488`, `+0x49c`,
+  `+0x4ac`, counted by slot 112, `0x679470`, and sector slot 78). System
+  ships and orbitals are not counted;
+* its ground units by type, in forces and in its pool (`+0x3d4`,
+  `+0x400`, `+0x42c`): the chain multiplies the running total by each
   type's value instead of each count by its own, `(((((n0 u1 + n1) u2 +
   n2) u3 + n3) u4 + n4) u5 + n6 + n7 + n10) u6` (Infantry to Battleoid,
-  then Support; ported as read, with the pool);
-* planet shields and bases (the sectors' slots 55 and 58, times the last
-  two values; not ported, no buildings).
+  then Support);
+* how many buildings its planets have with `PlanShld` (times 4), and with
+  ` MisBase`, `FireBase` or `FightBas` (times 1): each counts once,
+  whatever its value (planet slot 373, `0x6a3790`), on the planet, its
+  regions and their areas.
+
+**The fields' average level** (`+0x128`) leaves the lowest field out.
 
 A loaded save's newest entry gives the port its power and places
 (`Events::keep_history`); they are not worked out again until a turn is
-played. The missing terms make the port's own places differ from the saves'
-(plan row 9.35).
+played.
+
+**Checked (plan 9.35).** Worked out from the original's saves of turns 30
+to 100, the port's power is the saved one to the last digit for 738 of 744
+empires (the other six are 1 or 2 over), and the place and the average
+field level are right for all 744.
 
 The rankings also settle ties in the senate and feed the spies' risk
-(both still read none in the port).
+(`spies.md`).

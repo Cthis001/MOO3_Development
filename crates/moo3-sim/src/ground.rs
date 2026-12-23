@@ -136,10 +136,57 @@ pub fn pick_troop(
 /// any whose squared weight is below `floor` x the average squared
 /// weight (rounded up) is left out. One roll of `rng` in `[0, sum)`.
 pub fn weighted_pick<T: Copy>(entries: &[(T, i64)], floor: Fixed, rng: &mut GameRng) -> Option<T> {
+    weighted_draw(entries, floor, true, rng)
+}
+
+/// [`weighted_pick`] with the list's "squared" flag clear: each entry
+/// counts with its weight as it is.
+pub fn plain_pick<T: Copy>(entries: &[(T, i64)], floor: Fixed, rng: &mut GameRng) -> Option<T> {
+    weighted_draw(entries, floor, false, rng)
+}
+
+/// The original's weighted list made by `0x420090` with 0 or 1: each
+/// entry counts with its weight as it is, and only entries of at least
+/// `share` of the largest weight (rounded up) take part.
+pub fn top_pick<T: Copy>(entries: &[(T, i64)], share: Fixed, rng: &mut GameRng) -> Option<T> {
+    let max = entries.iter().map(|&(_, w)| w).max()?;
+    if max <= 0 {
+        return None;
+    }
+    let threshold = ceil(Fixed::from_int(max) * share);
+    let sum: i64 = entries
+        .iter()
+        .map(|&(_, w)| w)
+        .filter(|&w| w >= threshold)
+        .sum();
+    let roll = rng.range_i64(0, sum);
+    let mut acc = 0;
+    for &(t, w) in entries.iter().rev() {
+        if w < threshold || w <= 0 {
+            continue;
+        }
+        acc += w;
+        if roll < acc {
+            return Some(t);
+        }
+    }
+    None
+}
+
+fn weighted_draw<T: Copy>(
+    entries: &[(T, i64)],
+    floor: Fixed,
+    squared: bool,
+    rng: &mut GameRng,
+) -> Option<T> {
     if entries.is_empty() {
         return None;
     }
-    let sq = |w: i64| if w < 1 { 0 } else { w * w };
+    let sq = |w: i64| match w {
+        ..=0 => 0,
+        w if squared => w * w,
+        w => w,
+    };
     let total: i64 = entries.iter().map(|&(_, w)| sq(w)).sum();
     if total == 0 {
         // The entry with the largest weight (`0x4209c0`): none is above 0.
@@ -1468,19 +1515,15 @@ pub fn hit_planet(
         strength / regions as u32
     };
     if share > 0 {
-        for i in 0..regions {
+        // What falls here still counts until the planet's next turn.
+        let owner = planet
+            .owner
+            .and_then(|o| owners.iter().find(|(id, _, _)| *id == o))
+            .and_then(|(id, race, fx)| Some((races.race_for(*id, *race)?, fx.as_slice())));
+        let rooms = crate::migration::rooms(&races, planet, owner.as_ref().map(|(i, fx)| (i, *fx)));
+        for (i, &max) in rooms.iter().enumerate() {
             // A bombardment aims at military targets (class 0).
             crate::planet_buildings::collateral(&races.research, planet, i, 0, share, rng);
-            let limits = planet
-                .owner
-                .and_then(|o| owners.iter().find(|(id, _, _)| *id == o))
-                .and_then(|(_, race, fx)| {
-                    races.race(*race).map(|info| {
-                        info.region_limits(&races.population, planet, &info.modifiers(fx))
-                    })
-                })
-                .unwrap_or_default();
-            let max = limits.get(i).copied().unwrap_or(Fixed::ONE);
             let region = &mut planet.body.regions[i];
             region.population = bombard_population(region.population, max, share);
         }
@@ -2210,6 +2253,13 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
         // in turn, attacker first (`0x5978a0`), aimed at the side's target
         // class (side `+0x6c`, always 0: no window sets it) and reported to
         // no one.
+        let lord = info(owner).zip(effects.iter().find(|(id, _)| *id == owner));
+        let rooms = crate::migration::rooms(
+            &races,
+            planet,
+            lord.as_ref().map(|(i, (_, fx))| (i, fx.as_slice())),
+        );
+        let max = rooms.get(outcome.region).copied().unwrap_or(Fixed::ONE);
         for (s, &setting) in settings.iter().enumerate() {
             let shots = outcome.tallies[s].shots_at;
             let strength = battle_collateral(shots, setting, outcome.special[s]);
@@ -2221,14 +2271,6 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
                 strength,
                 &mut rng,
             );
-            let max = info(owner)
-                .zip(effects.iter().find(|(id, _)| *id == owner))
-                .and_then(|(i, (_, fx))| {
-                    i.region_limits(&races.population, planet, &i.modifiers(fx))
-                        .get(outcome.region)
-                        .copied()
-                })
-                .unwrap_or(Fixed::ONE);
             if let Some(r) = planet.body.regions.get_mut(outcome.region) {
                 r.population = bombard_population(r.population, max, strength);
             }

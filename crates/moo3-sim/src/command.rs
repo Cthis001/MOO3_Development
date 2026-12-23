@@ -414,9 +414,16 @@ pub enum Command {
     /// Cancel Scrap Order). Marking it takes order 79's mark off, as the
     /// tab sends order 79 with 0 alongside (`0x5133b0`, `0x513650`).
     ScrapTaskForce { task_force: TaskForceId, on: bool },
-    /// Make a colony task force of one of the issuer's free colony ships,
-    /// where it is (the military AI's colony step, `0x6274c0`).
-    FormColonyTaskForce { ship: ShipId },
+    /// Make a colony task force of one of the issuer's free colony ships
+    /// (the military AI's colony step, `0x6274c0`) at `star`, a system it
+    /// gathers its fleets at (`None` for its home), and with a `target`
+    /// send it along `route` to settle that planet (orders 73 and 64).
+    FormColonyTaskForce {
+        ship: ShipId,
+        star: Option<StarId>,
+        target: Option<(StarId, u8)>,
+        route: Vec<StarId>,
+    },
     /// Send one of the issuer's system ships with colony or outpost pods
     /// to settle the planet at `orbit` of its own system, or call it back
     /// (order 65, `0x41`).
@@ -700,7 +707,12 @@ impl Command {
             Self::ForgetRefits => 40,
             Self::BreakUpForce { .. } => 41,
             Self::DisbandTaskForce { .. } => 42,
-            Self::FormColonyTaskForce { .. } => 43,
+            Self::FormColonyTaskForce {
+                star: None,
+                target: None,
+                ..
+            } => 43,
+            Self::FormColonyTaskForce { .. } => 102,
             Self::SetWarFooting { .. } => 44,
             Self::BuildBuilding { .. } => 45,
             Self::SetSpendingShare { .. } => 46,
@@ -1203,7 +1215,24 @@ impl CommandBuffer {
                     w.extend(task_force.0.to_le_bytes());
                     w.push(u8::from(*on));
                 }
-                Command::FormColonyTaskForce { ship } => w.extend(ship.0.to_le_bytes()),
+                Command::FormColonyTaskForce {
+                    ship,
+                    star,
+                    target,
+                    route,
+                } => {
+                    w.extend(ship.0.to_le_bytes());
+                    if star.is_some() || target.is_some() {
+                        let none = u32::MAX;
+                        w.extend(star.map_or(none, |s| s.0).to_le_bytes());
+                        w.extend(target.map_or(none, |t| t.0 .0).to_le_bytes());
+                        w.push(target.map_or(0, |t| t.1));
+                        w.extend((route.len() as u32).to_le_bytes());
+                        for s in route {
+                            w.extend(s.0.to_le_bytes());
+                        }
+                    }
+                }
                 Command::SendOffer {
                     to,
                     kind,
@@ -1742,7 +1771,27 @@ impl CommandBuffer {
                 },
                 43 => Command::FormColonyTaskForce {
                     ship: ShipId(r.u32()?),
+                    star: None,
+                    target: None,
+                    route: Vec::new(),
                 },
+                102 => {
+                    let ship = ShipId(r.u32()?);
+                    let star = Some(StarId(r.u32()?)).filter(|s| s.0 != u32::MAX);
+                    let to = StarId(r.u32()?);
+                    let orbit = r.u8()?;
+                    let n = r.u32()?;
+                    let mut route = Vec::new();
+                    for _ in 0..n {
+                        route.push(StarId(r.u32()?));
+                    }
+                    Command::FormColonyTaskForce {
+                        ship,
+                        star,
+                        target: (to.0 != u32::MAX).then_some((to, orbit)),
+                        route,
+                    }
+                }
                 42 => Command::DisbandTaskForce {
                     task_force: TaskForceId(r.u32()?),
                 },
@@ -2337,7 +2386,18 @@ mod tests {
             task_force: TaskForceId(9),
             on: true,
         })
-        .push(Command::FormColonyTaskForce { ship: ShipId(12) })
+        .push(Command::FormColonyTaskForce {
+            ship: ShipId(12),
+            star: None,
+            target: None,
+            route: Vec::new(),
+        })
+        .push(Command::FormColonyTaskForce {
+            ship: ShipId(13),
+            star: Some(StarId(6)),
+            target: Some((StarId(300), 4)),
+            route: vec![StarId(7), StarId(300)],
+        })
         .push(Command::DestroyPlanet {
             task_force: TaskForceId(7),
             star: StarId(300),
@@ -2587,9 +2647,9 @@ mod tests {
         assert!(CommandBuffer::decode(&extra).is_err());
         let mut bad_tag = CommandBuffer::new(Issuer::System, 0).encode();
         bad_tag[6] = 1; // count = 1
-        bad_tag.extend([102, 0]);
+        bad_tag.extend([250, 0]);
         let e = CommandBuffer::decode(&bad_tag).unwrap_err();
-        assert!(e.message.contains("unknown command tag 102"), "{e}");
+        assert!(e.message.contains("unknown command tag 250"), "{e}");
         // A huge count must not allocate.
         let mut huge = CommandBuffer::new(Issuer::System, 0).encode();
         huge[6..10].copy_from_slice(&u32::MAX.to_le_bytes());

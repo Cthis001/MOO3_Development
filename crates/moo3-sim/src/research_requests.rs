@@ -630,6 +630,7 @@ mod tests {
                 tables: Default::default(),
                 lower_better: Default::default(),
                 scales: Default::default(),
+                priorities: Default::default(),
             };
             let mut research = Research::new(&rules);
             research.fields[0].level = 2;

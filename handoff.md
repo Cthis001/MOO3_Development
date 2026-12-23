@@ -2,9 +2,10 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (SitRep
-alternates) is `git show d31be87:handoff.md`; the bombardment phase's is
-`git show 5a93319:handoff.md`, whose "Not done" list still stands.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before
+(section 9 discovery, PR 488) is `git show 7327b75:handoff.md`: **its "What
+is next", "Leads" and "For the next QA" still stand.** The bombardment
+phase's is `git show 5a93319:handoff.md`, with its "Not done" list.
 
 ## What this thread did
 

@@ -341,22 +341,60 @@ draws a target from the unowned planets the empire has a surface scan of,
 by star then orbit, and is ordered there (`AddWaypoint`, `Colonize`).
 Differences:
 
-* The port's colony ships start in task forces, so the idle task force is
-  sent rather than a new one made; outposts and the player's lists are
-  left out.
+* Each free colony ship is made a task force and sent the same turn
+  (`FormColonyTaskForce`), as the original does (row 9.4); outposts and the
+  player's lists are left out. The original's request also stays taken while
+  a colony ship in the system is bound for the planet, which the port does
+  not read from a save.
 * The list is rebuilt each turn in star and orbit order; the original's
   order is the order planets were scanned, with holes refilled.
-* The route is the fewest links the empire knows from the task force's
-  star; the original's tree starts from the empire's systems and weighs
-  travel cost.
+* The route is the cheapest way along the lanes and wormholes the empire
+  knows (plan 9.63, "Routes keep to the lanes" below), from the task
+  force's star; the original's tree starts from the empire's systems.
 * A colony is an owned planet without an outpost; an outpost one with.
   So a planet with an outpost is never a candidate, and the 0.1 limit
   never applies. The other × 2 factors do since pass 180
-  (`settling::peopled`). Not read: alliances, a planet's own ships, guardians, or which lane
-  flags the walks skip. A star's links are its lanes, off-road links and
-  wormholes.
+  (`settling::peopled`). Not read: alliances, a planet's own ships or guardians. A star's links
+  are its lanes and wormholes: the walks (`0x6d5f20`, `0x6d6370`,
+  `0x6d67a0`) skip a link whose slot 15 says off-road.
 * The draw uses the empire's AI stream.
 * A computer empire learns of planets through its scouts (below).
+
+## Routes keep to the lanes (plan 9.63)
+
+The route tree (`0x6d3520`, called by `0x6d3c50`, `0x6d3b40`, `0x6d3ec0`)
+grows from its first stars by the cheapest travel cost, each link at its slot
+19 (a lane's length, 1 for a wormhole). Its flags:
+
+| Flag | Effect |
+|---|---|
+| 1 | do not stop at the target: reach every star |
+| 2 | go on only from a star the empire may pass (`0x6d33f0`, below), or the first one |
+| 4 | use a lane the empire does not know |
+| 8 | skip off-road links (`0x6d2e70`, link slot 15), and add no straight way |
+| 0x20 | add no straight way from the first stars |
+
+| Caller | Flags |
+|---|---|
+| Colony ships `0x6274c0`, outposts `0x627e30`, scouts `0x65a0b0` | `0x1b`, `0x19` |
+| Build step `0x6297a0`, deployment `0x62d5d0`, attack `0x630560` | `0xb` |
+| Defence `0x62f990` | 3 |
+| New Orions' strike `0x638630` | 4 |
+| A person's task force (`0x44d48f`, then `0x44d4d1`) | `0xa`, then 0 when there is no such way |
+
+**Stars it may pass (`0x6d33f0`, row 9.4).** A way goes on from a star
+where the empire holds planets or regions. It goes on from any other only
+when the empire has explored it and has a treaty in force (`0x5be1d0`) with
+everyone who holds something there, the Guardian included: war, plain
+neutrality and no contact all block. Any star may still be where a way ends.
+Port: `settling::Map::passes`.
+
+So only defence, the strike and a person's fallback may leave the lanes, at 20
+times the cost. In 70 turns of the original's autosaves no task force does.
+The port (`settling::links`, `route`, `any_route`) keeps every computer's way
+to the lanes; the strike and a person's way leave them only when no lane leads
+there. Defence does not: such a trip would nearly always be past the turns it
+allows.
 
 ## Settling an empire's own systems (pass 181)
 
@@ -433,19 +471,20 @@ can be made):
 
 Free scouts not drawn get order 79.
 
+**The target set (row 9.4).** The empire's set (`+0x2e8`, slot `0x364`)
+holds the unexplored stars across a lane or wormhole, not an off-road
+link, from a star it has explored. A star leaves it when a scout is sent
+there (`0x36c`) and comes back when that scout's order ends (`0x49bfa0`
+case 0). In 11 saves the set worked out this way, less the targets of the
+scouts under way, is the saved one except for a few stale stars. A target
+is passed over when a colony of the Guardian's is there, or one of an
+empire it has met with no treaty; an empire it has not met does not count.
+
 **In the port** (`ai.rs`, `scout`). The empire is one sector, and its
-scouts are its reconnaissance task forces (mission 4 in
-`TaskForceRules.txt`; the starting game gives two) and any task force
-with an explore order (kind 0, loaded from a save; the original's
-admiral makes these from free ships of any mission). Idle ones are routed
-to the drawn stars (`AddWaypoint`); arriving explores the system as any
-task force does. Differences: no new scouts are made from free ships
-(the port's ships start in task forces), so the port gives scouts no
-order 79 (they would never come back): a scout that is not sent stays
-where it is, the targets are rebuilt each
-turn from the fog (stars not explored with a link to an explored one),
-another empire's colony counts as hostile, the routes are the fewest
-known links, and the draw uses the empire's AI stream.
+scouts are the task forces with an explore order (kind 0). New ones come
+from the reserve and go out the same turn; idle ones are disbanded. The
+targets are worked out from the lanes each turn, as above. The draw uses
+the empire's AI stream.
 
 ## Ordering ships and troops (the military ministry, pass 66)
 
@@ -458,8 +497,11 @@ counts the reserve: the empire's free ships (its `+0x29c` list), by the
 design's ship mission (`+0x48`), ready (`0x1f8`: `+0x498`, `+0x4c8`) or
 not yet (`0x1fc`: `+0x4a8`, `+0x4f0`); and its pool of ground units by
 type (`0x1c8`, `0x1cc`). Each sector then counts its deployed ships
-(slot `0x204`: `+0x484`, `+0x540`). Each pick adds to a third set
-(`0x200`: `+0x4b8`, `+0x518`; troops `0x1d0`: `+0x3d0`, `+0x458`).
+(slot `0x204`: `+0x484`, `+0x540`), and the starships and ground units
+already in its planets' military queues into a third set (`0x200`:
+`+0x4b8`, `+0x518`; troops `0x1d0`: `+0x3d0`, `+0x458`), to which each
+pick then adds. Only starships are in those lists; system ships and
+orbitals belong to their systems and planets.
 
 **How many.** Every colony with fewer than three items in that queue
 (for a person only those with slot `0x3c4`, the viceroy switch, set and
@@ -475,17 +517,16 @@ in the capital's list for that queue (`0x666650`), the capital orders a
 shipyard module instead (planet slot 206, `0x695f30`). There is no check
 of the player type, so a person's capital gets them too. (Pass 153 read
 this as single-player only; it is not.) The port does this in
-`ai.rs` `first_colony_ships` (pass 154) and leaves out the shipyard
-module, which it never needs, since every colony takes the empire's
-largest hull.
+`ai.rs` `first_colony_ships` (pass 154).
 
 The New Orions run this step too (pass 132): only the colony ship and
 transport weights leave them out. In autosaves 6 to 10 their capital's
 ship queue fills with warships (missions 0, 4 and 5, hulls 8 and 9);
 the port had them order nothing.
 
-**The draw** (`0x62a360`). A squared weighted list (floor 0.2 × the
-average, `"0.2"`, `"0"` at `0x92254d`) gets four categories; the drawn
+**The draw** (`0x62a360`). A plain weighted list (its "squared" byte,
+`+0x28`, is set and then cleared again; floor 0.2 × the average, `"0.2"`,
+`"0"` at `0x92254d`) gets four categories; the drawn
 one is removed (`0x420760(1)`) and the draw repeats when it yields
 nothing. `u(r)` is `MilitaryAI.txt` `UrgencyToFillReserves` for the
 first of 10%, 20%, ..., 100%, 120%, 150% that `100r` is under, else the
@@ -493,9 +534,9 @@ last (`0x686660`); `B` is `BuildItemBalance`.
 
 | Key | What | Weight |
 |---|---|---|
-| 5 | Ground units (`0x62ce00`) | `u(troops / 40n) × 100 × B` (grunts), `n` one more than the empires whose relation (`0x5be080`) is 2 or 3 |
+| 5 | Ground units (`0x62ce00`) | `u(troops / 40n) × 100 × B` (grunts), `n` one more than the empires its border policy (`0x5be080`) is 2 or 3 towards |
 | 0 | Colony ships (`0x62ca00`, not the New Orions) | `(11 − colony ships ready, not ready, picked, deployed) × 100 × B`, at least 0 |
-| 1 | Transports (`0x62cc60`, not the New Orions) | `r` = troop room (empire slot `0x78`: the systems' and the task forces') over `max(4 × troops / 5, 1)`; `u(r)` when `r < 1`, else 0; less 1 when above 1; `× 100 × B` |
+| 1 | Transports (`0x62cc60`, not the New Orions) | `r` = troop room (empire slot `0x78`: the task forces', `0x6c31b0`, the free ships', `0x673e20`, and that of the ships in its planets' queues, `0x6a93a0`) over `max(4 × troops / 5, 1)`; `u(r)` when `r < 1`, else 0; less 1 when above 1; `× 100 × B` |
 | 2 | Warships (`0x62cad0`) | `w = ceil(deployed × ReserveSize(level) / 100)`; `u(reserve and picks / w)` (9999 when `w` is 0), at least `level + 2`; `× 100 × B × 2` |
 
 `level` is the empire's war footing (`+0x14c`, set by setting order 0;
@@ -506,7 +547,7 @@ forces").
 * **Colony ships** take a starship design of mission 8 (`0x62b400(8,
   2)`), **transports** mission 7.
 * **Warships** (`0x62bb80`): each mission 0 to 6 gets `ceil((want − has)
-  × 10 + 2)` when above 0, `has` being its share of the reserve and the
+  × 10 + 2)` when above 0 (a list with squared weights), `has` being its share of the reserve and the
   picks, `want` its `ShipRatios` share among the missions the empire has
   a starship design for (empire slot `0x55c`; a seventh each when none
   has a ratio). One is drawn (removed if no design comes of it); mission
@@ -523,12 +564,19 @@ the last, the first of that mission, hull kind and size; else the largest
 smaller one; else the smallest larger one.
 
 **Placing them.** The colonies are put in order of industry (planet slot
-`0x2d4`, most first). Each, while it has a free place (at most three
-tries), takes the first item it can build (`0x629e90`: in its buildable
-list, so a design whose hull fits the planet's `_BldHull` plus 4). The
-first half of the colonies take any item; the others only an item whose
-cost over the planet's build points (`0x310`) is under 11. Items nobody
-takes are dropped.
+`0x2d4`, most first), and the items in order of cost, the cheapest first
+and equal ones as picked (a tree by cost, `0x63b4d0`). Each colony, while
+it has a free place (at most three tries), takes the first item it can
+build (`0x629e90`: in its buildable list, so a design whose hull fits the
+planet's `_BldHull` plus 4). The first half of the colonies take any item;
+the others only an item whose cost over the points their military queue
+gets (slots `0x2fc` and `0x310`, from the money planned for category 1) is
+under 11. That money is bounded by what the queue still needs, so a poorer
+colony with an empty queue takes nothing. The dear items, colony ships
+above all, are therefore often left over. A ship too large for the planet
+is taken all the same while the empire's largest hull is above the planet's limit: the planet orders a shipyard
+module in its place (slot 206, below) and the ship is given up. Items
+nobody takes are dropped.
 
 **Local defence** (`0x629fd0`, pass 152): before the count, each colony
 may queue an orbital or system ship, a planetary defence, a deployment
@@ -543,13 +591,17 @@ from the modules it has built. Without the two starting modules no
 colony ship (hull 5, size 6) can be built.
 
 **In the port** (`building.rs`, `ai.rs` `ships`). The four weights, the
-design picks and the placing are ported. Planetary buildings are not, so
-every colony counts the empire's largest hull. Differences: every free ship counts as ready; the deployed
-ships are those in task forces; the troop room is the task forces' only;
-the relation test reads stance neutral or war; a colony's build points
-are its industry; troops go to the military queue with the ships (since
-pass 98, as in the original); the turn-1 colony ships and local
-defence are left out; the draws use the AI stream. Missions without a
+design picks and the placing are ported, and since plan 9.3 (2026-12-23)
+each colony's own hull limit with the shipyard modules. In the original's
+saves of turns 30 to 100, 1,417 of the 1,449 ships queued fit their
+planet's limit. Since plan 9.4 (2026-12-23) the counts, the plain draw,
+the order by cost and the poorer colonies' points are the original's too:
+one turn from each of the saves of turns 30 to 59 and 70 to 99 adds 607
+and 1,310 items to the queues against 625 and 1,357 (before: 820 and
+1,995), and each step sees the queues with the earlier steps' orders in
+them, so none passes three items (in the original's saves none does).
+Differences: every free ship counts as ready, which only the per-list
+split shows; the draws use the AI stream. Missions without a
 hull range (colony ships, 8) take the last design of the mission, as the
 original's size −1 does.
 
@@ -652,7 +704,7 @@ else `other` (70, 1.0, 95). `P = min(round(multiplier × s) + base, cap)`.
      No design ("c" = 99 as its size) queues nothing.
 2. When `s` is above 10 (`0x9055d0`), a roll under `min((s - 10) × 5,
    95)` stops here with nothing queued.
-3. A **system ship**: `0x62b850` counts the system's ships by mission
+3. A **system ship**: `0x62b850` (a plain weighted list) counts the system's ships by mission
    (`+0x48` of each design, missions 0 to 9). With `c` = missions 0, 1, 3
    and 4 and `t = c +` missions 5 and 6 `+ 1`, the lottery holds missions
    0, 1, 3 and 4 at `1000 - 1000 × count / t`, 5 the same when `c` is above
@@ -713,9 +765,10 @@ system defence's orbital and system ships. Pass 153 added the planetary
 defence building and the deployment centre, both ordered with
 `BuildBuilding` into the military queue.
 
-The shipyard module is never needed in the port, because every colony
-takes the empire's largest hull as its limit. Pass 181 added the system
-colony ship (`Ctx::system_colony_ship`).
+Pass 181 added the system colony ship (`Ctx::system_colony_ship`), and
+plan 9.3 the shipyard module (`shipyard_module`). An order for a module
+the planet has already ordered this turn is dropped (no planet in the
+saves has the same module queued twice, of 929 queued).
 
 Differences from the original:
 
@@ -923,7 +976,10 @@ While it is less than the want, the military acts in two steps.
    fire, carrier and recon. A mission is dropped when the free ships
    there cannot form it (`0x5a2100`). It is also dropped when the task
    force would be stronger than what is still needed, or than the
-   reserve above what is kept back. A detachment (size 0) is always
+   reserve above what is kept back. The defense keeps nothing back:
+   `0x62d5d0` passes 0 to both of its passes, and what it does keep only to
+   the attack (row 9.4; the port kept it back from both, so it sent
+   detachments where the original sends whole armadas). A detachment (size 0) is always
    taken. A task force that is taken gets its duty and route, and its
    strength comes off the reserve.
 
@@ -953,6 +1009,11 @@ with a ratio of 3:
   sent or formed this turn;
 * short of that, it sends what is still free and forms new task forces
   from what is left of the reserve.
+
+"The biggest task force already defending the system" is looked for among
+all the empire's task forces with that duty (`0x62fde0`), not only those the
+gather took, and the first pass's own count by the second. So a system with
+an armada on its way gets nothing more (row 9.4).
 
 **In the port** both passes are `Plan::defend`. The New Orions' idle task forces are disbanded (pass 87, "Disbanding task forces").
 
@@ -1008,13 +1069,15 @@ has a planet and that this empire has explored.
   * If this empire already attacks that one (the gather's mask), it is
     doubled.
   * If a star is in the empire's `+0x35c` set it is tripled, or if it is
-    in its `+0x38c` set it is multiplied by 1.5. The port applies
-    neither yet. Both sets are filled: `+0x35c` holds the systems it
-    shares with another empire (`Empire::shared_stars`; see "The star
-    sets" in [`diplomacy.md`](diplomacy.md)), and star slot 50
-    (`0x6d6e50`) adds to `+0x38c`, whose rule is not written up.
-* **The draw.** One empire is drawn from the squared weighted list with
-  a `0.2` floor. Unless the two are at war:
+    in its `+0x38c` set it is multiplied by 1.5. `+0x35c` holds the
+    systems it shares with another empire (`Empire::shared_stars`; see
+    "The star sets" in [`diplomacy.md`](diplomacy.md)); the port applies it
+    since row 9.4. Star slot 50 (`0x6d6e50`) adds to `+0x38c` other
+    empires' systems met on a walk of up to 10 lanes out. In the saves of
+    turns 70 and 95 it is empty for 9 of 10 empires and holds 3 stars for
+    the other, so the port leaves it out.
+* **The draw.** One empire is drawn from a plain weighted list (the
+  "squared" byte is cleared) with a `0.2` floor. Unless the two are at war:
   * a casus belli band above 10 gives up;
   * a band above 4, or no record, makes a second draw between going ahead
     (the empire's weight) and holding off (2000).
@@ -1022,8 +1085,9 @@ has a planet and that this empire has explored.
   that can be reached and hold one of its systems. Every star has the
   empire's weight. The original works out `100000` over the length of
   the way to each star, scaled by 1.5 for stars already under attack,
-  then adds the empire's weight instead. The `+0x35c` and `+0x38c` stars
-  would come first.
+  then adds the empire's weight instead. When any star in reach is in the
+  `+0x35c` set, only those count, and with all of them under attack there
+  is no target; then likewise `+0x38c`.
 
 **A new attack** (`0x630b10`). It needs a reserve above what the empire
 keeps back, and at most four systems already under attack. The target
@@ -1182,20 +1246,13 @@ its bombardment power (`0x525c70`):
 7. Otherwise it bombards at level 1 and looks again, up to four times,
    landing as soon as step 6 holds.
 
-**In the port** (`military_ai::land_or_bombard`, run by `ai.rs` after
-the deployment): there are no battles at planets yet, so the step runs
-each turn for every colony of an empire at war with this one at a star
-where it has task forces that are not moving. Planet bases are not
-ported, and the owner's ships of base designs at the star count as the
-planet's ships. Bombardments come later in the port's turn, so the AI
-bombards once a turn (an order for each task force, as the port
-bombards with one task force at a time) and looks again the next turn.
-Each force counts with its empire's ground equipment (pass 197). Planet
-destroyers came in pass 187
-([`ground-combat.md`](ground-combat.md), "Destroying a planet"). A task force that
-lands disbands, so it gives no orders at the system's later planets (the
-original runs the step per planet after a battle there, so this case
-does not come up).
+**In the port** the step is `bombardment::phase` (row 9.60): once a turn
+after the space battles, at the planet each side won by assault
+([`ground-combat.md`](ground-combat.md), "The bombardment phase"), with
+the up to four looks of step 7. Until then it was an order given every
+turn at every enemy planet the empire's fleets stood at. Each force
+counts with its empire's ground equipment (pass 197). Planet destroyers
+came in pass 187 ("Destroying a planet" there).
 
 ## Colony task forces (pass 67)
 
@@ -1318,8 +1375,8 @@ deployed) / (1 + r)` units, truncated; the shortfall `u` gives the threat
 list `75u/100` less the others, the second list `45u/100` less the
 third's, the third `20u/100`. The last quarter stays in the pool.
 
-**The draw.** One squared weighted list (floor 0.2 x the average, as
-the ship orders'). The threat list's entries go in with weight `3v/50 +
+**The draw.** One plain weighted list (floor 0.2 x the average, as the
+ship orders': the "squared" byte is cleared). The threat list's entries go in with weight `3v/50 +
 1` (`v` the planet's value, unsigned) and are drawn while the list has
 entries and the threat share is above 0:
 
@@ -1456,8 +1513,7 @@ the Antaran expeditions and before the order-78 break-ups
 duty, no colony target, no troops and no colony ships, leaving any they
 gave a duty this turn; the free warship task forces sent nowhere are
 disbanded after the last defense, not before it, so the last defense's
-own picks stay. Scouts are left alone, since no new scouts are made from
-free ships. A task force is blocked when it gets away from a space
+own picks stay. Idle scouts are disbanded too (row 9.4). A task force is blocked when it gets away from a space
 battle ([`combat-and-columns.md`](combat-and-columns.md), "Retreats",
 pass 162): the deployment leaves it out of its gather and disbands it
 at the end, and the New Orions disband theirs with the rest.
@@ -2225,10 +2281,10 @@ has the most of them (the lowest star on a tie). The original's new
 task forces of the military already hold their ships when the count is
 made, so the port first forms the empire's earlier orders this turn
 (`FormTaskForce`, `FormTaskForceFor`, `FormTransport`,
-`FormColonyTaskForce`) on a copy of the fleets. Not checked against the
-saves, which the port does not read for expeditions: in a test game the
-New Orions send their first on turn 1 and the others from about turn
-60.
+`FormColonyTaskForce`) on a copy of the fleets. Expeditions under way and
+the artifacts taken are read from a save since row 9.4 (`original::fleets`,
+`original::antarans`). In 30 single turns from turn 70 the port sends 9
+where the original sent 12, all of size 1 in both.
 
 ## Choosing an enemy (pass 148)
 
@@ -2335,7 +2391,7 @@ marked:
    strike is short of its aim and fewer than 10 task forces are formed
    (`DAT_009055d0`): the missions the New Orions have designs for (slot
    `0x3f0` with style 2; mission 0 also for ship mission 2) are drawn by
-   `TaskForceRatios` (`0x686880`) from the squared list with a 0.2
+   `TaskForceRatios` (`0x686880`) from a plain list with a 0.2
    floor. The builder takes the reserve (`0x5a11c0`; when it cannot, the
    size ends) and forms the mission at the size (`0x5a2100`); a mission
    it cannot form is dropped. A task force whose ships' design `+0x80`
@@ -2378,8 +2434,8 @@ the planet's star, the strike takes the shortest way over every link
 (`military_ai::any_route`): the original's way (`0x6d3f40` with flags 4)
 is not traced, and the New Orions explore little.
 
-**The arrival in the port (pass 151):** `military_ai::land_or_bombard`
-runs `smackdown_arrival` for the New Orions. There are no battles at
+**The arrival in the port (pass 151):** the New Orions' orders run
+`military_ai::smackdown_arrival`. There are no battles at
 planets yet, so it runs each turn for their attack task forces that are
 not moving and are at their target star. Base designs of the owner at
 the star stand for defence bases, as for other empires. The port's duty

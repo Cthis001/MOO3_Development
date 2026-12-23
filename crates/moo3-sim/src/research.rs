@@ -47,6 +47,15 @@ pub struct FieldRule {
     pub base: Fixed,
 }
 
+impl FieldRule {
+    /// Whether empires have the field: none has the Antaran one in any of
+    /// the original's saves, so averages and sums over an empire's fields
+    /// leave it out.
+    pub fn held(&self) -> bool {
+        self.id.trim() != "Antar"
+    }
+}
+
 /// Schools and fields in the order the original keeps them: its maps are
 /// keyed by the id right-aligned in 8 bytes and compare the last four bytes
 /// first (`0x45bf70`).
@@ -63,6 +72,9 @@ pub struct ResearchRules {
     /// Each tag's `UpOrDown` sign and `Scale Factor` (`Modifiers.txt`),
     /// which the planet governor prices buildings with.
     pub scales: std::collections::BTreeMap<crate::modifiers::Tag, (char, Fixed)>,
+    /// What the planet governor's goals start at, by war footing
+    /// (`Modifiers.txt`; [`crate::governor::Goals::start`]).
+    pub priorities: std::collections::BTreeMap<crate::modifiers::Tag, [i64; 5]>,
 }
 
 /// The last value a technology's own tags give `tag` (`0x664a70` walks
@@ -233,6 +245,11 @@ impl ResearchRules {
                 .collect(),
             scales: scale
                 .scales
+                .iter()
+                .map(|(t, &v)| (crate::modifiers::Tag::new(t), v))
+                .collect(),
+            priorities: scale
+                .priorities
                 .iter()
                 .map(|(t, &v)| (crate::modifiers::Tag::new(t), v))
                 .collect(),

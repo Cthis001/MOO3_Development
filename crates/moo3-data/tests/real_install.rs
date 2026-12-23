@@ -926,11 +926,14 @@ fn the_radio_report_has_its_lines_and_voices() {
             if strings.get(tag).is_none() {
                 wordless.push(tag.clone());
             }
-            if !voices.contains(&tag.to_ascii_uppercase()) {
+            let file = moo3_data::rules::radio::voice(&tag.to_ascii_uppercase()).to_owned();
+            if !voices.contains(&file) {
                 silent.push(tag.clone());
             }
         }
     }
     eprintln!("{tags} tags; without a voice: {silent:?}; without words: {wordless:?}");
-    assert!(tags > 300 && silent.len() < 10 && wordless.len() < 10);
+    assert!(tags > 300 && silent.is_empty() && wordless.len() < 10);
+    assert_eq!(tables.by_unit_type.rows[0][2], "RSUINFW3");
+    assert!(tables.listener_plan.rows.iter().any(|r| r[0] == "RSTSDW01"));
 }

@@ -1,5 +1,6 @@
 //! The map built from the original's own saves (plan 7.5). Needs the
-//! install (`MOO3_INSTALL_DIR`) and its saves; checks structure only.
+//! install (`MOO3_INSTALL_DIR`) and its saves, or those under
+//! `MOO3_COMPARE_DIR` when that is set; checks structure only.
 
 #![allow(clippy::unwrap_used)]
 
@@ -11,7 +12,10 @@ fn saves() -> Vec<std::path::PathBuf> {
         return Vec::new();
     };
     let mut out = Vec::new();
-    let mut dirs = vec![std::path::Path::new(&dir).join("SaveGameFiles")];
+    let mut dirs = match std::env::var("MOO3_COMPARE_DIR") {
+        Ok(other) => vec![other.into()],
+        Err(_) => vec![std::path::Path::new(&dir).join("SaveGameFiles")],
+    };
     while let Some(d) = dirs.pop() {
         let Ok(rd) = std::fs::read_dir(&d) else {
             continue;
@@ -211,7 +215,7 @@ fn the_map_comes_from_the_save() {
         }
         assert!(colonies > 0, "{file}");
         // Designs, ships and task forces.
-        let fleets = moo3_sim::original::fleets(&players, &g, &mut e, &weapons).unwrap();
+        let (fleets, _) = moo3_sim::original::fleets(&players, &g, &mut e, &weapons).unwrap();
         let slots: usize = players
             .iter()
             .filter(|p| e.of_slot(p.slot).is_some())
@@ -1464,4 +1468,97 @@ fn places_are_the_saves_own() {
         assert_eq!(state.events.ranks, newest.ranks, "{file}");
         assert_eq!(state.events.power, newest.power, "{file}");
     }
+}
+
+/// What each empire has explored comes in with the save, and an empire that
+/// broke away during the game is the computer's, though its slot is low.
+#[test]
+fn explored_stars_and_breakaways_come_in() {
+    use std::sync::Arc;
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: no .gam files in the install's SaveGameFiles");
+        return;
+    }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(Arc::new(moo3_sim::FleetRules::new(&rules, &designs))),
+        ..Default::default()
+    };
+    // One save in ten is enough of a long game.
+    for path in saves.iter().rev().step_by(10) {
+        let data = std::fs::read(path).unwrap();
+        let file = path.display().to_string();
+        let save = Save::parse(&file, &data).unwrap();
+        let g = save.galaxy(&file).unwrap();
+        let first = save.small_sections(&file).unwrap().power.entries;
+        let state = moo3_sim::GameState::from_original(&data, &file, &config).unwrap();
+        for p in save.players(&file).unwrap() {
+            // Two people may both be called HUMAN; those are passed over.
+            let mut same = state
+                .empires
+                .iter()
+                .filter(|e| e.name == p.empire.name.trim_end() || e.name == p.empire.name);
+            let (Some(e), None) = (same.next(), same.next()) else {
+                continue;
+            };
+            for (i, star) in g.stars.iter().enumerate() {
+                if star.field_5c.get(usize::from(p.slot)) == Some(&2) {
+                    let star = moo3_core::StarId(i as u32);
+                    assert!(state.fog.is_explored(e.id, star), "{file}: {} {i}", e.name);
+                }
+            }
+            let there = first
+                .first()
+                .map_or(true, |t| t.field_148[usize::from(p.slot)] > 0);
+            let person = (1..16).contains(&p.slot) && there;
+            assert_eq!(
+                e.controller == moo3_sim::Controller::Human,
+                person,
+                "{file}: {}",
+                e.name
+            );
+        }
+    }
+}
+
+/// The Antaran artifacts and the expeditions under way come in with a save.
+#[test]
+fn artifacts_and_expeditions_are_read() {
+    use moo3_core::EmpireId;
+    use moo3_data::gam::small::{Antarans, Artifact};
+    use moo3_sim::antarans::Expedition;
+    let artifact = |taken, holders: &[u8]| Artifact {
+        taken,
+        technology: 0,
+        holders: holders.to_vec(),
+    };
+    let saved = Antarans {
+        artifacts: vec![
+            artifact(0, &[255]),
+            artifact(1, &[25, 40]),
+            artifact(0, &[]),
+            artifact(0, &[]),
+            artifact(1, &[]),
+        ],
+        field_last: Default::default(),
+    };
+    let sent = Expedition {
+        task_force: moo3_core::TaskForceId(3),
+        empire: EmpireId(4),
+        phase: 0,
+        finds: 0,
+        brought: false,
+        countdown: 81,
+    };
+    let of_slot = |slot| (slot == 25).then_some(EmpireId(4));
+    let a = moo3_sim::original::antarans(&saved, vec![sent], &of_slot);
+    assert_eq!(a.claimed, [false, true, false, false, true]);
+    // 255 is a Guardian's; a slot with no empire is left out.
+    assert_eq!(a.holders[0], [moo3_sim::guardian::NOBODY]);
+    assert_eq!(a.holders[1], [EmpireId(4)]);
+    assert_eq!(a.expeditions, [sent]);
 }

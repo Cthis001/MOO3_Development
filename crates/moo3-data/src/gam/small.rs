@@ -682,33 +682,36 @@ fn leader_history(r: &mut Reader) -> Result<LeaderHistory> {
     })
 }
 
-/// One Antaran raid (`0x5cfa00`).
+/// One Antaran artifact (`0x5cfa00`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Raid {
-    pub field_00: u32,
-    pub field_08: u64,
-    pub field_14: Vec<u8>,
+pub struct Artifact {
+    /// Someone has taken it (`+0`).
+    pub taken: u32,
+    /// Its technology (`+0x08`), `AntarX01` to `AntarX05`.
+    pub technology: u64,
+    /// The empire slots that have it (`+0x14`), 255 for a Guardian's.
+    pub holders: Vec<u8>,
 }
 
 /// The Antarans (`ANTARXSV`, `0x5cfad0`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Antarans {
-    pub raids: Vec<Raid>,
+    pub artifacts: Vec<Artifact>,
     pub field_last: u8,
 }
 
 fn antarans(r: &mut Reader) -> Result<Antarans> {
     r.version()?;
-    let raids = r.list8(|r| {
+    let artifacts = r.list8(|r| {
         r.version()?;
-        Ok(Raid {
-            field_00: r.u32()?,
-            field_08: r.u64()?,
-            field_14: r.list32(|r| r.u8())?,
+        Ok(Artifact {
+            taken: r.u32()?,
+            technology: r.u64()?,
+            holders: r.list32(|r| r.u8())?,
         })
     })?;
     Ok(Antarans {
-        raids,
+        artifacts,
         field_last: r.u8()?,
     })
 }

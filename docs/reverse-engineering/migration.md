@@ -161,8 +161,11 @@ For each part:
    ([`original-bugs.md`](../original-bugs.md), row 39). Below a quarter
    of a part, the rest is dropped.
 
-Both draws use the original's weighted list (`0x4201c0` mode 2), which
-squares the weights.
+Both draws go through `0x6b7610`: a weighted list of `0x420090(1)`, whose
+"squared" byte is clear, so each entry counts with its weight as it is;
+only those of at least a fifth of the largest weight (rounded up) take
+part. (`0x4201c0`'s mode 2 only says that equal keys are not merged; it
+is the byte at `+0x28` that makes the draw count squares.)
 
 A region's people below 0.0008 are gone (`0x6be030`), and the region
 forgets its species.
@@ -242,7 +245,7 @@ migration from `ECONOMY, 7`.
 
 Left out, each said in the code:
 
-- **Blockades.** The port has none, so the walk never stops for one.
+- **Blockades** stop the walk as in the original (plan 9.2, `economy-turn.md`).
 - **The uninhabitable mark** on a body (`+0x18`).
 - **Species 5's hosts** (`0x6cadb0`) in the planet pull's count of like
   regions.

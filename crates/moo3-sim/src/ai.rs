@@ -62,7 +62,9 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     out.extend(crate::military_ai::garrison(
         state, empire, &taken, &mut rng,
     ));
-    out.extend(crate::military_ai::land_or_bombard(state, empire));
+    if empire == crate::empire::NEW_ORIONS {
+        out.extend(crate::military_ai::smackdown_arrival(state, empire, None));
+    }
     foreign_office(state, empire, &mut rng, &mut out);
     // A computer empire's last steps (`0x654780`): an Antaran
     // expedition, an enemy, the senate, then for the New Orions their
@@ -503,9 +505,11 @@ fn senate(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
 /// three items asks for the difference; that many items are drawn
 /// ([`crate::building::next_item`]); then the colonies take them, the
 /// half with the most industry first and any item, the rest only items
-/// they can build in under 11 turns of their industry. A colony takes
-/// the first item it can build (a ship whose hull is not too large for
-/// it), at most one for each free place in its queue.
+/// they can build in under 11 turns of what their military queue gets
+/// ([`crate::spending::military_points`]; one with nothing queued gets
+/// nothing, so takes nothing). A colony takes
+/// the first item it can build (one whose hull is too large for it goes,
+/// for a shipyard module in its place), at most one for each free place in its queue.
 fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
     use crate::building::{self, Counts, Item};
     use crate::modifiers::Tag;
@@ -527,14 +531,23 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
     // player type 2).
     let person = e.controller == crate::empire::Controller::Human;
     // The largest hull the empire can build (empire slot `0x384`). A
-    // planet's own limit (planet slot `0x334`: 4 plus its buildings'
-    // `Hull_Bld`) needs planetary buildings, not ported: every colony
-    // takes the empire's.
+    // colony's own limit is less until it has the shipyard modules.
+    let known = e.tech.known_ids(&rules.research);
     let max_hull = e.tech.max_hull(&rules.research);
-    out.extend(first_colony_ships(state, empire, max_hull));
+    // Each step sees the queues with the orders of the one before in them.
+    let mut ordered = crate::local_defence::Ordered::default();
+    let first = first_colony_ships(state, empire, max_hull);
+    for c in &first {
+        ordered.add(state, empire, c);
+    }
+    out.extend(first);
     // Each colony's local defence comes first (`0x629fd0`).
     out.extend(crate::local_defence::local_defence(
-        state, empire, max_hull, rng,
+        state,
+        empire,
+        max_hull,
+        &mut ordered,
+        rng,
     ));
     let designs = &e.designs;
     // The New Orions order warships and ground units like anyone else
@@ -548,10 +561,14 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
         .fleets
         .ships
         .iter()
-        .filter(|s| s.owner == empire && !s.gone)
+        .filter(|s| s.owner == empire && !s.gone && !state.fleets.away(s))
     {
+        // Only starships are among the empire's free ships and its task
+        // forces' (`0x679470`, `0x6c2aa0`); system ships and orbitals
+        // belong to their systems and planets.
         let Some(m) = designs
             .get(usize::from(s.design))
+            .filter(|d| d.kind == crate::fleet::HullKind::Star)
             .map(|d| d.mission as usize)
         else {
             continue;
@@ -569,46 +586,80 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
             *n += 1;
         }
     }
+    // What its planets' military queues held before these orders counts as
+    // picked (sector slot `0x138`, `0x6c2aa0`): the starships, by entry,
+    // and the ground units.
+    let planets = state.galaxy.systems.iter().flatten();
+    let queues = planets
+        .flat_map(|s| &s.planets)
+        .filter(|p| p.owner == Some(empire));
+    for i in queues.flat_map(|p| &p.ship_queue) {
+        let kind = usize::from(i.design);
+        if i.building.is_some() {
+            continue;
+        }
+        if i.troop {
+            if let Some(n) = c.troops.get_mut(kind) {
+                *n += 1;
+            }
+        } else if let Some(d) = designs.get(kind) {
+            // Their room for troops counts too (planet slot `0x78`,
+            // `0x6a93a0`).
+            c.transport_capacity += d.troop_capacity;
+            if let (crate::fleet::HullKind::Star, Some(n)) =
+                (d.kind, c.queued.get_mut(d.mission as usize))
+            {
+                *n += 1;
+            }
+        }
+    }
+    // One more than the empires it wages total or holy war on by its border
+    // policy (`0x5be080` reads 2 or 3).
     c.fronts = 1 + state
         .empires
         .iter()
         .filter(|o| o.id != empire)
-        .filter(|o| {
-            state.diplomacy.relation(empire, o.id).is_some_and(|r| {
-                matches!(
-                    r.stance,
-                    crate::diplomacy::Stance::Neutral | crate::diplomacy::Stance::War
-                )
-            })
-        })
+        .filter_map(|o| state.diplomacy.relation(empire, o.id)?.side(empire))
+        .filter(|s| (2..4).contains(&s.border_policy))
         .count() as i64;
-    c.transport_capacity = state
+    c.transport_capacity += state
         .fleets
         .task_forces
         .iter()
         .enumerate()
         .filter(|(_, t)| t.owner == empire && t.active())
         .map(|(i, _)| state.fleets.troop_capacity(i, designs))
-        .sum();
+        .sum::<i64>();
+    // And its free ships' room (empire slot `0x78`, `0x673e20`).
+    c.transport_capacity += state
+        .fleets
+        .ships
+        .iter()
+        .filter(|s| s.owner == empire && !s.gone && s.task_force.is_none())
+        .filter_map(|s| designs.get(usize::from(s.design)))
+        .map(|d| d.troop_capacity)
+        .sum::<i64>();
     let knows = |u: usize| crate::ground::knows_unit(&rules.research, &e.tech, u);
     let mix = crate::ground::troop_mix(&rules.ground.troop_ratios, knows);
     // The colonies, and the places free in their ship queues.
-    let mut colonies: Vec<(usize, &crate::system::Planet)> = Vec::new();
+    let mut colonies: Vec<(usize, crate::system::Planet)> = Vec::new();
     for (star, system) in state.galaxy.systems.iter().enumerate() {
         let Some(system) = system else {
             continue;
         };
         for p in &system.planets {
-            if p.owner == Some(empire)
-                && p.outpost.is_none()
-                && p.ship_queue.len() < 3
-                && !(person && (p.viceroy_off || p.repeat))
-            {
-                colonies.push((star, p));
+            if p.owner == Some(empire) && p.outpost.is_none() {
+                colonies.push((star, ordered.applied(star, p)));
             }
         }
     }
-    let picks: usize = colonies.iter().map(|(_, p)| 3 - p.ship_queue.len()).sum();
+    let room = |p: &crate::system::Planet| {
+        if person && (p.viceroy_off || p.repeat) {
+            return 0;
+        }
+        3usize.saturating_sub(p.ship_queue.len())
+    };
+    let picks: usize = colonies.iter().map(|(_, p)| room(p)).sum();
     let mut items = Vec::new();
     for _ in 0..picks {
         // The level is the war footing (empire `+0x14c`).
@@ -631,17 +682,32 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
                 .map(|i| i.cost)
         }
     };
+    // The picks are kept by cost, the cheapest first and ties as picked
+    // (`0x63b4d0`), so the richest colonies take the cheap items and dear
+    // ones, colony ships above all, are often left over and dropped.
+    items.sort_by_key(|&i| cost(i).unwrap_or(0));
     // Most industry first (planet slot `0x2d4`); the sort keeps star order
     // on ties.
     colonies.sort_by_key(|(_, p)| std::cmp::Reverse(p.economy.industry.trunc()));
     let half = colonies.len().saturating_sub(1) / 2;
-    for (i, (star, p)) in colonies.iter().enumerate() {
-        let room = max_hull;
-        let rate = p.economy.industry.trunc();
-        for _ in p.ship_queue.len()..3 {
+    for (i, (star, p)) in colonies.iter_mut().enumerate() {
+        let places = room(p);
+        if places == 0 {
+            continue;
+        }
+        let largest = crate::planet_buildings::max_hull(&rules.research, p);
+        let rate = if i > half {
+            crate::spending::military_points(state, p)
+        } else {
+            0
+        };
+        for _ in 0..places {
             if items.is_empty() {
                 break;
             }
+            // The module it would build toward a larger ship.
+            let module =
+                crate::local_defence::shipyard_module(state, empire, &known, max_hull, *star, p);
             let fits = |&it: &Item| {
                 if i > half {
                     let Some(c) = cost(it) else { return false };
@@ -650,25 +716,43 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
                     }
                 }
                 match it {
-                    Item::Ship(d) => designs
-                        .get(usize::from(d))
-                        .is_some_and(|d| !d.deleted && !d.obsolete && d.hull_size <= room),
+                    Item::Ship(d) => {
+                        designs
+                            .get(usize::from(d))
+                            .is_some_and(|d| !d.deleted && !d.obsolete && d.hull_size <= largest)
+                            || module.is_some()
+                    }
                     Item::Troop(_) => true,
                 }
             };
             let Some(k) = items.iter().position(fits) else {
                 continue;
             };
-            let star = StarId(*star as u32);
-            out.push(match items.remove(k) {
+            let at = StarId(*star as u32);
+            let item = items.remove(k);
+            if let Item::Ship(d) = item {
+                let size = designs.get(usize::from(d)).map(|d| d.hull_size);
+                if size.map_or(true, |s| s > largest) {
+                    // The ship is given up for a module.
+                    if let Some(c) = module.flatten() {
+                        if let Command::BuildBuilding { tech, .. } = &c {
+                            let item = state.building_item(empire, at, p.orbit, *tech);
+                            p.ship_queue.extend(item.ok().map(|(i, _)| i));
+                        }
+                        out.push(c);
+                    }
+                    continue;
+                }
+            }
+            out.push(match item {
                 Item::Ship(design) => Command::BuildShips {
-                    star,
+                    star: at,
                     orbit: p.orbit,
                     design,
                     count: 1,
                 },
                 Item::Troop(u) => Command::RecruitTroops {
-                    star,
+                    star: at,
                     orbit: p.orbit,
                     kind: u as u8,
                     count: 1,
@@ -682,10 +766,9 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
 /// New Orions fills its capital's ship queue to two items with colony
 /// ships (`0x6297a0`, before the colonies' local defence): the starship
 /// design of mission 8 (`0x62b400(8, 2)`, the last one, as colony ships
-/// have no size range), one order for each free place. A design the
-/// capital cannot build would have it queue a shipyard module instead
-/// (planet slot 206), which the port never needs, as every colony takes
-/// the empire's largest hull.
+/// have no size range), one order for each free place. For a
+/// design the capital cannot build it queues a shipyard module instead
+/// (planet slot 206).
 pub fn first_colony_ships(state: &GameState, empire: EmpireId, max_hull: i64) -> Vec<Command> {
     use crate::fleet::HullKind;
     if state.turn != 0 || empire == crate::empire::NEW_ORIONS {
@@ -715,11 +798,18 @@ pub fn first_colony_ships(state: &GameState, empire: EmpireId, max_hull: i64) ->
     ) else {
         return Vec::new();
     };
-    if e.designs
-        .get(usize::from(design))
-        .map_or(true, |d| d.hull_size > max_hull)
-    {
+    let Some(size) = e.designs.get(usize::from(design)).map(|d| d.hull_size) else {
         return Vec::new();
+    };
+    if let Some(rules) = state.races.as_deref() {
+        if size > crate::planet_buildings::max_hull(&rules.research, p) && p.ship_queue.len() < 2 {
+            let known = e.tech.known_ids(&rules.research);
+            let star = home.0 as usize;
+            return crate::local_defence::shipyard_module(state, empire, &known, max_hull, star, p)
+                .flatten()
+                .into_iter()
+                .collect();
+        }
     }
     (p.ship_queue.len()..2)
         .map(|_| Command::BuildShips {
@@ -731,60 +821,73 @@ pub fn first_colony_ships(state: &GameState, empire: EmpireId, max_hull: i64) ->
         .collect()
 }
 
-/// The sector admiral's scouts (`0x65a0b0`; see `ai.md`, "Scouting"). Up
-/// to four reconnaissance task forces at a time head for unexplored
-/// stars at the ends of known lanes. While there is room, each pass
-/// weighs every such star with a way to it from the empire's colonies
-/// ([`crate::settling::scout_weight`], from the nearest idle scout) and
-/// draws one from the squared list with a floor of 0.2 × the average;
-/// that scout is routed there. A scout much nearer home than the target
-/// (more than one step further from it than the colonies are) is left
-/// where it is. The empire is one sector; the original's admiral per
-/// sector, its new scouts from free ships and its order 79 are not ported.
+/// The sector admiral's scouts (`0x65a0b0`; see `ai.md`, "Scouting"): the
+/// task forces with an explore order. Up to four at a time head for
+/// unexplored stars at the ends of known lanes; those between stars, or at
+/// one not explored yet, count against the four and are left alone. While
+/// there is room, each pass weighs every such star with a way to it from
+/// the empire's colonies ([`crate::settling::scout_weight`], from the
+/// nearest idle scout, or from the systems it gathers its fleets at for a
+/// new one) and draws one from the squared list with a floor of 0.2 x the
+/// average. That scout is routed there, or, when it is more than one step
+/// further from it than a new one would be, disbanded (order 79). A new
+/// one is made of the reserve's ships (`0x659fd0`): the smallest size of
+/// the first mission they can form of 1, 0, 2, 3 and 4. Scouts not drawn
+/// are disbanded, all of them when there is nothing to explore. The empire
+/// is one sector.
 fn scout(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
-    use crate::settling::{self, Map};
+    use crate::settling::{self, Map, Ways};
     use moo3_core::StarId;
-    let Some(e) = state.empire(empire) else {
+    let (Some(e), Some(rules)) = (state.empire(empire), state.fleet_rules.as_deref()) else {
         return;
     };
     const SCOUTS: usize = 4;
+    /// The missions a new scout is tried as, in order.
+    const AS: [u8; 5] = [1, 0, 2, 3, 4];
+    let explored = |s: usize| state.fog.is_explored(empire, StarId(s as u32));
     let scouts: Vec<_> = state
         .fleets
         .task_forces
         .iter()
         .filter(|t| {
-            let explorer = t.mission == 4
-                || t.duty
-                    .is_some_and(|d| d.kind == crate::fleet::duty::EXPLORE);
-            t.owner == empire && t.active() && explorer && t.colonize.is_none()
+            let explorer = t
+                .duty
+                .is_some_and(|d| d.kind == crate::fleet::duty::EXPLORE);
+            t.owner == empire && t.active() && !t.blocked && explorer
         })
         .collect();
-    let busy = scouts
-        .iter()
-        .filter(|t| t.travel.is_some() || !t.route.is_empty())
-        .count();
-    let mut free = SCOUTS.saturating_sub(busy);
     let idle: Vec<_> = scouts
         .iter()
-        .filter(|t| t.travel.is_none() && t.route.is_empty())
+        .filter(|t| t.travel.is_none() && explored(t.star.0 as usize))
         .copied()
         .collect();
-    if free == 0 || idle.is_empty() {
-        return;
-    }
-    let links = settling::links(&state.galaxy);
+    let mut free = SCOUTS.saturating_sub(scouts.len() - idle.len());
+    let links = settling::links(&state.galaxy, &state.travel_costs());
     let map = Map {
         systems: &state.galaxy.systems,
         links: &links,
         fog: &state.fog,
+        diplomacy: &state.diplomacy,
         home: e.home,
     };
-    let explored = |s: usize| state.fog.is_explored(empire, StarId(s as u32));
-    // The stars at the ends of known links that it has not explored, in
-    // star order (empire slot `0x364`).
-    let mut targets: Vec<usize> = (0..links.len())
-        .filter(|&s| !explored(s) && links[s].iter().any(|&n| explored(n)))
-        .collect();
+    // The stars across a lane or wormhole from an explored one that it has
+    // not explored, in star order (empire slot `0x364`; star slot 53 adds
+    // none across an off-road link). One a scout is sent to leaves the set
+    // until that scout's order ends (`0x49bfa0`).
+    let mut near = vec![false; state.galaxy.stars.len()];
+    for l in &state.galaxy.lanes {
+        for (a, b) in [(l.from, l.to), (l.to, l.from)] {
+            if explored(a.0 as usize) && !explored(b.0 as usize) {
+                near[b.0 as usize] = true;
+            }
+        }
+    }
+    for d in scouts.iter().filter_map(|t| t.duty) {
+        if let Some(n) = near.get_mut(d.target.0 as usize) {
+            *n = false;
+        }
+    }
+    let mut targets: Vec<usize> = (0..near.len()).filter(|&s| near[s]).collect();
     let colonies: Vec<usize> = state
         .galaxy
         .systems
@@ -799,60 +902,133 @@ fn scout(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
         })
         .map(|(i, _)| i)
         .collect();
-    let from_colonies = settling::hops(&map, empire, &colonies);
-    let from_scout: Vec<Vec<Option<u32>>> = idle
-        .iter()
-        .map(|t| settling::hops(&map, empire, &[t.star.0 as usize]))
-        .collect();
     let mut left: Vec<usize> = (0..idle.len()).collect();
     let floor = Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO);
-    while free > 0 && !left.is_empty() {
-        let mut entries = Vec::new();
-        for &star in &targets {
-            let Some(c) = from_colonies[star] else {
-                continue;
-            };
-            let guarded = state.galaxy.systems[star].as_ref().is_some_and(|s| {
-                s.planets
-                    .iter()
-                    .any(|p| p.owner.is_some_and(|o| o != empire) && p.outpost.is_none())
-            });
-            if guarded {
-                continue;
-            }
-            // The nearest idle scout, the last one first on a tie.
-            let mut best: Option<(u32, usize)> = None;
-            for &i in left.iter().rev() {
-                if let Some(h) = from_scout[i][star] {
-                    if h >= 1 && best.map_or(true, |(b, _)| h < b) {
-                        best = Some((h, i));
+    if free > 0 && !targets.is_empty() {
+        let from_colonies = settling::hops(&map, empire, &colonies);
+        let gathers = crate::military_ai::gathering_systems(state, empire);
+        let from_yards = Ways::from(&map, empire, &gathers);
+        let from_scout: Vec<Ways> = idle
+            .iter()
+            .map(|t| Ways::from(&map, empire, &[t.star.0 as usize]))
+            .collect();
+        let steps = |w: &Ways, star: usize| w.to(star).map(|(_, p)| p.len() as u32);
+        let mut fleets = crate::military_ai::fleets_after(state, empire, rules, &e.designs, out);
+        let mut new = true;
+        while free > 0 && !targets.is_empty() && (new || !left.is_empty()) {
+            let mut entries = Vec::new();
+            for &star in &targets {
+                let Some(c) = from_colonies[star] else {
+                    continue;
+                };
+                // A colony of the Guardian's, or of an empire it has met
+                // and has no treaty with.
+                let guarded = state.galaxy.systems[star].as_ref().is_some_and(|s| {
+                    s.planets
+                        .iter()
+                        .filter(|p| p.outpost.is_none())
+                        .filter_map(|p| p.owner)
+                        .any(|o| {
+                            let met = |o| {
+                                let r = state.diplomacy.relation(empire, o);
+                                r.is_some_and(|r| r.contact != 0)
+                            };
+                            o == crate::guardian::GUARDIAN
+                                || met(o) && !state.diplomacy.in_treaty(empire, o)
+                        })
+                });
+                if guarded {
+                    continue;
+                }
+                // A new one, then the nearest idle scout, the last one
+                // first on a tie.
+                let mut best: Option<(u32, Option<usize>)> = None;
+                if new {
+                    best = steps(&from_yards, star).map(|h| (h, None));
+                }
+                for &i in left.iter().rev() {
+                    if let Some(h) = steps(&from_scout[i], star) {
+                        if h >= 1 && best.map_or(true, |(b, _)| h < b) {
+                            best = Some((h, Some(i)));
+                        }
                     }
                 }
+                let Some((h, i)) = best.filter(|b| b.0 > 0) else {
+                    continue;
+                };
+                entries.push(((star, i), settling::scout_weight(c, h)));
             }
-            let Some((h, i)) = best else { continue };
-            entries.push(((star, i), settling::scout_weight(c, h)));
-        }
-        let Some((star, i)) = crate::ground::weighted_pick(&entries, floor, rng) else {
-            break;
-        };
-        left.retain(|&x| x != i);
-        free -= 1;
-        let tf = idle[i];
-        let home = from_colonies[star].unwrap_or(0) + 1;
-        let away = from_scout[i][star].unwrap_or(u32::MAX).saturating_add(1);
-        if home + 1 < away {
-            continue;
-        }
-        let Some(path) = settling::route(&map, empire, tf.star.0 as usize, star) else {
-            continue;
-        };
-        targets.retain(|&s| s != star);
-        for s in path {
+            let Some((star, i)) = crate::ground::weighted_pick(&entries, floor, rng) else {
+                break;
+            };
+            let target = StarId(star as u32);
+            let yard = from_yards.to(star);
+            let Some(i) = i else {
+                let Some((source, path)) = yard else { break };
+                let made = AS.iter().copied().find(|&m| {
+                    crate::fleet::form_task_force(
+                        &rules.task_forces,
+                        &mut fleets,
+                        empire,
+                        &e.designs,
+                        source,
+                        m,
+                        0,
+                        0,
+                        None,
+                    )
+                    .is_some()
+                });
+                let Some(mission) = made else {
+                    new = false;
+                    continue;
+                };
+                out.push(Command::FormTaskForceFor {
+                    star: source,
+                    mission,
+                    size: 0,
+                    kind: crate::fleet::duty::EXPLORE,
+                    target,
+                    against: None,
+                    route: path,
+                });
+                targets.retain(|&s| s != star);
+                free -= 1;
+                continue;
+            };
+            left.retain(|&x| x != i);
+            free -= 1;
+            let tf = idle[i];
+            // Stars on each way, both ends counted; none without a way.
+            let home = yard.map_or(0, |(_, p)| p.len() + 1);
+            let path = from_scout[i].to(star).map(|(_, p)| p);
+            let Some(path) = path.filter(|p| p.len() < home + 1) else {
+                out.push(Command::DisbandTaskForce { task_force: tf.id });
+                continue;
+            };
+            targets.retain(|&s| s != star);
+            out.push(Command::SetDuty {
+                task_force: tf.id,
+                kind: crate::fleet::duty::EXPLORE,
+                target,
+                against: None,
+            });
             out.push(Command::AddWaypoint {
                 task_force: tf.id,
-                star: Some(s),
+                star: None,
             });
+            for s in path {
+                out.push(Command::AddWaypoint {
+                    task_force: tf.id,
+                    star: Some(s),
+                });
+            }
         }
+    }
+    for i in left {
+        out.push(Command::DisbandTaskForce {
+            task_force: idle[i].id,
+        });
     }
 }
 
@@ -861,8 +1037,8 @@ fn scout(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
 /// order, draws an unowned planet the empire has scanned, weighted by its
 /// worth to the empire's race, and is routed there to settle it. A planet
 /// drawn this turn, or already some task force's target, is not drawn
-/// again. The original forms a new task force for each free colony ship;
-/// the port's colony ships start in task forces, so those are used.
+/// again. Then each free colony ship becomes a new task force, sent the
+/// same way.
 fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
     use crate::settling::{self, Map};
     use moo3_core::StarId;
@@ -943,11 +1119,12 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
         .level(terraform_tag)
         .unwrap_or_else(|| mods.add(terraform_tag))
         .trunc();
-    let links = settling::links(&state.galaxy);
+    let links = settling::links(&state.galaxy, &state.travel_costs());
     let map = Map {
         systems: &state.galaxy.systems,
         links: &links,
         fog: &state.fog,
+        diplomacy: &state.diplomacy,
         home: e.home,
     };
     // Every candidate, by star then orbit, with its worth.
@@ -1045,25 +1222,34 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
             orbit,
         });
     }
-    // Each free colony ship with an open target it can reach becomes a
-    // colony task force (mission 6, the smallest size) where it is; it is
-    // sent out once it is idle, next turn. The original draws the target
-    // and sends it in the same step.
-    let mut open = candidates.len().saturating_sub(taken.len());
+    // Each free colony ship, while a planet it can reach is open, becomes a
+    // colony task force (mission 6, the smallest size) at the system the
+    // way starts from, of those the empire gathers its fleets at, and goes
+    // at once.
+    if free.is_empty() {
+        return;
+    }
+    let gathers = crate::military_ai::gathering_systems(state, empire);
+    let ways = settling::Ways::from(&map, empire, &gathers);
     for s in free {
-        if open == 0 {
+        let open: Vec<_> = candidates
+            .iter()
+            .filter(|(t, _)| !taken.contains(t) && ways.to(t.0 .0 as usize).is_some())
+            .copied()
+            .collect();
+        let Some(target) = settling::draw(&open, rng) else {
             break;
-        }
-        let from = s.star.0 as usize;
-        let reachable = candidates.iter().any(|((t, o), _)| {
-            !taken.contains(&(*t, *o))
-                && settling::route(&map, empire, from, t.0 as usize).is_some()
+        };
+        let Some((from, route)) = ways.to(target.0 .0 as usize) else {
+            break;
+        };
+        taken.push(target);
+        out.push(Command::FormColonyTaskForce {
+            ship: s.id,
+            star: Some(from),
+            target: Some(target),
+            route,
         });
-        if !reachable {
-            continue;
-        }
-        open -= 1;
-        out.push(Command::FormColonyTaskForce { ship: s.id });
     }
 }
 
@@ -1117,6 +1303,23 @@ fn planets(
             .collect()
     };
     let (improvements, planetary) = (offers(Queue::Improvements), offers(Queue::Planetary));
+    // Every planet's goals start at the same figures, and look at how far
+    // the empire uses its research capacity.
+    let start = governor::Goals::start(&rules.research.priorities, e.war_footing);
+    let capacity = state
+        .galaxy
+        .systems
+        .iter()
+        .flatten()
+        .flat_map(|s| &s.planets)
+        .filter(|p| p.owner == Some(empire))
+        .fold(Fixed::ZERO, |a, p| a + p.economy.research)
+        .trunc();
+    let over = info
+        .modifiers(&effects)
+        .add(crate::modifiers::Tag::new("OverRsch"));
+    let research_use = governor::research_use(e.research, capacity, over);
+    let values = crate::planet_value::Valuer::new(state);
     for (star, system) in state.galaxy.systems.iter().enumerate() {
         let Some(system) = system else {
             continue;
@@ -1166,20 +1369,25 @@ fn planets(
                     });
                 }
             }
-            let plan_goals = e
-                .plans
-                .goals(&rules.development_plans, planet.standing.classes);
+            let mut plan_goals = start.clone();
+            e.plans.add_goals(
+                &rules.development_plans,
+                planet.standing.classes,
+                &mut plan_goals,
+            );
             let queues = if viceroy {
                 &[Queue::Improvements, Queue::Planetary][..]
             } else {
                 &[Queue::Improvements][..]
             };
+            let defence = i64::from(values.value(star.0 as usize, planet).defence);
             for &queue in queues {
                 let row = if queue == Queue::Planetary { 1 } else { 2 };
                 let pick = governor_pick(
                     rules,
-                    plan_goals,
+                    plan_goals.clone(),
                     (&sites, population, jobs),
+                    (research_use, defence),
                     &mods,
                     planet,
                     military,
@@ -1228,7 +1436,7 @@ fn planets(
                         };
                         (new, command)
                     }
-                    governor::Item::Building(tech, _) => {
+                    governor::Item::Building(tech) => {
                         let Ok((new, _)) = state.building_item(empire, star, planet.orbit, tech)
                         else {
                             continue;
@@ -1493,6 +1701,7 @@ fn governor_pick(
     rules: &crate::homeworld::RaceRules,
     plans: governor::Goals,
     (sites, population, jobs): (&crate::homeworld::AreaSites, Fixed, Fixed),
+    (research_use, defence): (Fixed, i64),
     mods: &crate::modifiers::Modifiers,
     planet: &crate::system::Planet,
     system_military: usize,
@@ -1536,11 +1745,36 @@ fn governor_pick(
         system_seat: governor::system_seat(seats),
         imperial_seat: governor::imperial_seat(seats),
         has_system_seat: crate::planet_buildings::has(planet, crate::planet_buildings::SYSTEM_SEAT),
+        regions: planet.body.regions.len(),
+        lush: sites.lush,
+        rich: sites.rich,
+        biodiversity: planet.body.biodiversity,
+        climate: sites.climate,
+        ecosystem: planet
+            .body
+            .regions
+            .iter()
+            .fold(2, |a, r| a.min(r.ecosystem)),
+        gravity: sites.gravity,
+        max_population: sites
+            .regions
+            .iter()
+            .fold(Fixed::ZERO, |a, r| a + r.max_population),
+        research_use,
+        defence,
+        terraform: sites.terraform,
         ..PlanetFacts::default()
     };
     for r in &planet.body.regions {
         for k in general(&r.areas) {
             f.counts[usize::from(k.code())] += 1;
+        }
+        // Areas marked to be pulled down do not count here.
+        for (k, marked) in r.areas.0.iter().zip(&r.marked).take(2) {
+            if let (Some(k), None) = (k, marked) {
+                f.built += 1;
+                f.built_research += usize::from(*k == AreaKind::Research);
+            }
         }
     }
     // A queued farm or mine is counted at the best region's yield; the
@@ -1660,11 +1894,11 @@ fn governor_pick(
             crate::planet_buildings::place_code(a, planet, &rules.placement, &sites.regions) != 0
         })
         .map(|a| {
-            let (priority, goals) = building_priority(&goals, planet, a);
+            let (priority, serves) = building_priority(&goals, planet, a);
             Candidate {
-                item: governor::Item::Building(Tag::new(&a.id), goals),
-                jobs: Fixed::ZERO,
+                item: governor::Item::Building(Tag::new(&a.id)),
                 priority,
+                serves,
             }
         })
         .collect();
@@ -1689,11 +1923,7 @@ fn governor_pick(
             })
             .map(|k| {
                 let jobs = crate::economy::jobs(&rules.dea, k);
-                Candidate {
-                    item: governor::Item::Area(k),
-                    jobs,
-                    priority: governor::area_priority(&goals, k, jobs, cost(k)),
-                }
+                governor::area_candidate(&goals, k, jobs, cost(k))
             }),
     );
     // The priorities of the queue's first three items (`0x643280`),
@@ -1718,7 +1948,8 @@ fn governor_pick(
     for (w, p) in weights.iter_mut().zip(&base) {
         *w = p.round().max(0);
     }
-    let pick = governor::draw(&goals, &candidates, rng)?;
+    let item = governor::draw(&goals, &candidates, rng)?;
+    let priority = candidates.iter().find(|c| c.item == item)?.priority;
     let standings: Vec<Fixed> = items
         .iter()
         .take(3)
@@ -1734,15 +1965,15 @@ fn governor_pick(
     let own = items.iter().filter(|i| i.governor).count();
     let replaces = queue == Queue::Improvements && own >= governor::OWN_IMPROVEMENTS;
     let at = if replaces {
-        governor::replace(pick.priority, &standings)?
+        governor::replace(priority, &standings)?
     } else {
-        governor::place(pick.priority, &standings, items.len())?
+        governor::place(priority, &standings, items.len())?
     };
     Some(Pick {
-        item: pick.item,
+        item,
         at: u8::try_from(at).unwrap_or(u8::MAX),
         replaces,
-        priority: pick.priority,
+        priority,
     })
 }
 

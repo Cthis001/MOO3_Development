@@ -187,18 +187,20 @@ impl Audio {
         }
     }
 
+    fn voice(&self, tag: &str) -> Option<&Sound> {
+        let tag = tag.to_ascii_uppercase();
+        self.voices.get(moo3_data::rules::radio::voice(&tag))
+    }
+
     /// How long the voice `tag` plays, in seconds; `None` without it.
     /// File names are matched whatever their case, as Windows finds them.
     pub fn voice_length(&self, tag: &str) -> Option<f32> {
-        self.voices
-            .get(&tag.to_ascii_uppercase())
-            .map(Sound::seconds)
+        self.voice(tag).map(Sound::seconds)
     }
 
     /// Play the voice `tag`, at the interface sounds' volume.
     pub fn play_voice(&self, tag: &str) {
-        let voice = self.voices.get(&tag.to_ascii_uppercase());
-        if let (Some(s), Ok(mut m)) = (voice, self.mixer.lock()) {
+        if let (Some(s), Ok(mut m)) = (self.voice(tag), self.mixer.lock()) {
             m.play(s);
         }
     }
@@ -216,8 +218,14 @@ impl Audio {
         }
     }
 
-    /// Play an interface sound by its file stem.
+    /// Play an interface sound by its file stem. `Moo3Sounds.txt` names a
+    /// file for text drawing that did not ship; the one that did plays.
     pub fn play(&self, name: &str) {
+        let name = if name == "textdrawA" {
+            "textdrawD"
+        } else {
+            name
+        };
         if let (Some(s), Ok(mut m)) = (self.sounds.get(name), self.mixer.lock()) {
             m.play(s);
         }

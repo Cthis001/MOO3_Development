@@ -15,6 +15,7 @@ use moo3_data::gam::players::{Player, Position, Ship as Flotilla};
 use moo3_data::gam::small;
 use moo3_data::gam::Header;
 
+use crate::antarans::Expedition;
 use crate::combat::WeaponRow;
 use crate::economy::{AreaKind, Areas, Ledger};
 use crate::empire::{Controller, Empire, BUDGET_ITEMS, COLOURS, FLAGS};
@@ -331,7 +332,16 @@ fn planet(p: &gam::Planet) -> Planet {
         improvement_queue: Vec::new(),
         ship_queue: Vec::new(),
         planet_queue: Vec::new(),
-        scans: Vec::new(),
+        // By slot; by empire once they are known (`GameState::from_original`).
+        scans: p
+            .scans
+            .iter()
+            .map(|s| match s.level {
+                3 => crate::fog::Scan::Surface,
+                4 | 5 => crate::fog::Scan::Full,
+                _ => crate::fog::Scan::None,
+            })
+            .collect(),
         troops: Vec::new(),
         event_effects: Vec::new(),
         labourers: Vec::new(),
@@ -343,7 +353,11 @@ fn planet(p: &gam::Planet) -> Planet {
         moves: Default::default(),
         unrest_causes: Vec::new(),
         zones: Vec::new(),
-        standing: Default::default(),
+        // `+0x78`: turns since it was struck (-1 when destroyed).
+        standing: crate::classes::Standing {
+            struck: u8::try_from(p.body.field_18[0] as i8).unwrap_or(0),
+            ..Default::default()
+        },
         // `+0x178`, set from the start (`0x693500`).
         viceroy_off: p.field_178 == 0,
         // The military queue's `+0x18`, with the colony.
@@ -370,6 +384,7 @@ fn system(s: &gam::Star) -> StarSystem {
             age: i64::from(s.field_a0),
         },
         planets: s.planets.iter().map(planet).collect(),
+        blockaded: Vec::new(),
     }
 }
 
@@ -961,8 +976,8 @@ pub fn leaders(
 }
 
 /// The empires from the players section: the New Orions (slot 0) as
-/// empire 0, then the header's players in slot order. Others (the
-/// guardian in slot 32) are left out: the port has no such empire. A
+/// empire 0, then the header's players in slot order. The Guardian (slot
+/// 32) is no empire in the port ([`guardian`] reads what it holds). A
 /// player in a slot below 16 is a person.
 ///
 /// From each empire record: the name, flag and colour, race (from the
@@ -1134,6 +1149,9 @@ pub fn empires(
                 let Some(Some(s)) = galaxy.systems.get_mut(usize::from(*star)) else {
                     continue;
                 };
+                if system.field_8c != 0 {
+                    s.blockaded.push(id);
+                }
                 for (k, (orbit, unit)) in system.planets.iter().enumerate() {
                     if let Some(planet) = s.planets.iter_mut().find(|x| x.orbit == *orbit) {
                         planet.owner = Some(id);
@@ -1193,6 +1211,7 @@ pub fn empires(
             // took it (`+0x78`) and how (`+0x7a`, `+0x7b`).
             if let Some(c) = &gp.colony {
                 planet.standing = crate::classes::Standing {
+                    struck: planet.standing.struck,
                     classes: c.field_10.map(|v| u8::try_from(v).unwrap_or(0)),
                     since: c.field_78,
                     acquired: c.field_7a[0] != 0,
@@ -1414,7 +1433,9 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
 ///   force: the save does not say where, so they are put at the capital;
 /// * task forces (`tFlotilla`, `0x5fd730`, in each sector), whose job
 ///   (`0x5fd5d0`) holds the three rings, the name, the mission
-///   (`+0x60`) and size (`+0x64`).
+///   (`+0x60`) and size (`+0x64`);
+/// * the Antaran expeditions it has out, with the same job each. They
+///   are returned beside the fleets.
 ///
 /// A task force's place is its position: at a star, or on a lane with
 /// the star it left (`+0x08` of the position), how far it has gone and
@@ -1425,15 +1446,15 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
 /// attacks at `+0x27` (no sample has one). Deep-space positions (none
 /// in the samples) are taken as at the star of their `+0x18`.
 ///
-/// Ships of slots with no empire (the guardian's) are left out. A design
-/// that does not read is an error.
+/// The Guardian's ships are read by [`guardian`]. A design that does not read is an error.
 pub fn fleets(
     players: &[Player],
     galaxy: &gam::Galaxy,
     empires: &mut Empires,
     weapons: &[WeaponRow],
-) -> moo3_data::Result<Fleets> {
+) -> moo3_data::Result<(Fleets, Vec<Expedition>)> {
     let mut fleets = Fleets::default();
+    let mut expeditions = Vec::new();
     for p in players {
         let Some(id) = empires.of_slot(p.slot) else {
             continue;
@@ -1521,8 +1542,123 @@ pub fn fleets(
                 fleets.task_forces.push(t);
             }
         }
+        // The Antaran expeditions it has out (`+0x274`).
+        for (_, g) in &p.empire.groups.items {
+            let tf = TaskForceId(fleets.task_forces.len() as u32);
+            let star = StarId(g.star);
+            let mut rings: [Vec<ShipId>; 3] = Default::default();
+            for (ring, places) in rings.iter_mut().zip(&g.group.places) {
+                for (_, slot) in &places.items {
+                    ring.extend(add(&mut fleets, slot, star, Some(tf)));
+                }
+            }
+            let [core, escorts, pickets] = rings;
+            fleets.task_forces.push(TaskForce {
+                id: tf,
+                owner: id,
+                name: g.group.name.clone(),
+                mission: u8::try_from(g.group.field_a[0]).unwrap_or(0),
+                size: u8::try_from(g.group.field_a[1]).unwrap_or(0),
+                stealth: g.group.field_b,
+                star,
+                rings: Rings {
+                    core,
+                    escorts,
+                    pickets,
+                },
+                travel: None,
+                route: Vec::new(),
+                colonize: None,
+                disbanded: false,
+                disbanding: false,
+                scrapping: false,
+                troops: Vec::new(),
+                expedition: true,
+                duty: None,
+                last_star: None,
+                blocked: false,
+                fresh: false,
+                strike_orbit: None,
+            });
+            expeditions.push(Expedition {
+                task_force: tf,
+                empire: id,
+                phase: u8::try_from(g.phase).unwrap_or(0),
+                finds: u8::try_from(g.finds).unwrap_or(0),
+                brought: g.brought != 0,
+                countdown: i64::from(g.countdown as i32),
+            });
+        }
     }
-    Ok(fleets)
+    Ok((fleets, expeditions))
+}
+
+/// The Antaran artifacts (`ANTARXSV`): which are taken, and who has each.
+pub fn antarans(
+    saved: &small::Antarans,
+    expeditions: Vec<Expedition>,
+    of_slot: &dyn Fn(u8) -> Option<EmpireId>,
+) -> crate::antarans::Antarans {
+    let mut out = crate::antarans::Antarans {
+        expeditions,
+        ..Default::default()
+    };
+    let places = out.claimed.iter_mut().zip(&mut out.holders);
+    for ((claimed, holders), a) in places.zip(&saved.artifacts) {
+        *claimed = a.taken != 0;
+        *holders = a
+            .holders
+            .iter()
+            .filter_map(|&slot| match slot {
+                0xff => Some(crate::guardian::NOBODY),
+                _ => of_slot(slot),
+            })
+            .collect();
+    }
+    out
+}
+
+/// The Guardian's planets and ships (the player in slot 32, which is no
+/// empire in the port): each planet its systems hold is
+/// [`GUARDIAN`](crate::guardian::GUARDIAN)'s, and each of its ships there
+/// is one of its one design, the first.
+pub fn guardian(players: &[Player], g: &gam::Galaxy, galaxy: &mut Galaxy, fleets: &mut Fleets) {
+    use crate::guardian::GUARDIAN;
+    let Some(p) = players.iter().find(|p| u32::from(p.slot) == GUARDIAN.0) else {
+        return;
+    };
+    let mut add = |star: StarId| {
+        fleets.ships.push(Ship {
+            id: ShipId(fleets.ships.len() as u32),
+            owner: GUARDIAN,
+            design: 0,
+            star,
+            task_force: None,
+            gone: false,
+            regroup: 0,
+            settle: None,
+        });
+    };
+    for (_, star, system) in p.empire.sectors.iter().flat_map(|(_, s)| &s.systems) {
+        for _ in &system.places.items {
+            add(StarId(u32::from(*star)));
+        }
+        let Some(Some(s)) = galaxy.systems.get_mut(usize::from(*star)) else {
+            continue;
+        };
+        for (orbit, _) in &system.planets {
+            if let Some(planet) = s.planets.iter_mut().find(|x| x.orbit == *orbit) {
+                planet.owner = Some(GUARDIAN);
+            }
+        }
+    }
+    for (star, s) in g.stars.iter().enumerate() {
+        for (_, slot) in s.planets.iter().flat_map(|p| &p.used_slots) {
+            if slot.field_04 == p.slot {
+                add(StarId(star as u32));
+            }
+        }
+    }
 }
 
 fn empires_slots(slots: &[u8]) -> impl Fn(u8) -> Option<EmpireId> + '_ {

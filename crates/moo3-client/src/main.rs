@@ -5514,7 +5514,8 @@ impl Hud {
                     .find(|a| a.name == main_screen::BUILD_ITEMS && a.contains(q));
                 let picks = main_screen::shown_empire(state, player)
                     .and_then(|id| state.empire(id))
-                    .map(|e| main_screen::build_picks(state, e))
+                    .zip(main_screen::planet_at(state, star, orbit))
+                    .map(|(e, p)| main_screen::build_picks(state, e, p))
                     .unwrap_or_default();
                 if let (Some(list), Some(t)) = (list, content.tables.first()) {
                     if let Some(&d) = t.row_at(list.at[1], q[1]).and_then(|r| picks.get(r)) {

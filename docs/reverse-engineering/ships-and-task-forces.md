@@ -54,8 +54,8 @@ calls it `mission`). The shipped designs agree with their names: colony
 The builder starts from the empire's free star ships at a place
 (`0x5a11c0`). With the size's numbers `min`, `max`, `pickets`,
 `escorts`, `mission`, and the empire's two size settings `a` and `b`
-(empire `+0x210` and `+0x211`, each capped at 4; who sets them is not
-traced):
+(empire `+0x210` and `+0x211`, each capped at 4; the starting government sets
+both to 4, `0x685140`, so a task force fills to `MaxShip`):
 
 ```text
 span        = (max - min) * a / 4
@@ -87,8 +87,15 @@ design's warp speed (`+0x90`) and `n` empire slot 206 (`0x67c8a0`, kept
 at `+0xcf2`): how many systems of the empire's first sector pass the
 system's slot 27, from slot 205. The original compares the speed with 70
 and 700 and `n` with 0 and keeps neither result. In the samples every
-empire has one sector, holding its systems, so the port counts the
-systems where the empire holds a planet. The empire's turn (slot 44,
+empire has one sector, holding its systems. Slot 205 lists the systems it
+gathers its fleets at (its capital's and those with a `MoblCent`), so `n` is
+how many of those it has (row 9.4).
+
+**One reserve (row 9.4).** The reserve is the empire's (`+0x29c`), not a
+star's: a new task force takes ships from all of it and appears at any of
+those gathering systems (`0x5a27d0`), a person's too. The port keeps a star
+with each free ship, for its screens, and does not look at it when a task
+force is formed. The empire's turn (slot 44,
 `0x6736f0`) first counts every reserve ship's wait down by one
 (`0x462470` with 1), then its ground pool's (`0x59f8b0`). The samples
 agree: a scout of one system's empire shows 4 the turn it came out
@@ -452,7 +459,7 @@ it.
 - Whether the planet's own owner byte (`+0x14`) is set by the first pod
   that lands or later; the port sets the owner at once, so a second
   colony ship in the same task force fails.
-- The empire size settings (`+0x210`) and the run-time flag at `0x97a10c` (0 in a new game).
+- The run-time flag at `0x97a10c` (0 in a new game).
 - What `0x5be1d0` tests, and what the order 64 flag at `tFlotilla`
   `+0x2c` blocks.
 - Colonizing, combat on arrival, and the shipyards that build new ships.

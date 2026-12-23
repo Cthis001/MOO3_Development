@@ -378,6 +378,7 @@ mod tests {
             tables: Default::default(),
             lower_better: Default::default(),
             scales: Default::default(),
+            priorities: Default::default(),
         }
     }
 

@@ -645,7 +645,7 @@ pub(crate) fn region_jobs(
 
 /// Region slot 6 (`0x6694d0`): the mineral level, 0 to 5, from the planet's
 /// minerals and the race's skill with the region's terrain.
-fn mineral_level(cx: &Context<'_>, planet: &Planet, region: &Region) -> usize {
+pub(crate) fn mineral_level(cx: &Context<'_>, planet: &Planet, region: &Region) -> usize {
     level_of(cx, planet.body.minerals, region.terrain)
 }
 

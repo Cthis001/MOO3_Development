@@ -22,8 +22,8 @@
 //! the leaders' spy skills, and the AI's use of spies (`crate::ai`). The
 //! original has no moles, and its disinformation points are worked out
 //! only by the screens (`docs/reverse-engineering/spies.md`, pass 139).
-//! Still left (plan 9.11): the other effects on the ground unit pool
-//! (`0x67bba0` to `0x67be80`) and spy risk's relation and ranking terms.
+//! No table uses the other effects on the ground unit pool (`0x67bba0`,
+//! `0x67bd70`, `0x67be80`), so they are not ported.
 
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):
@@ -1226,7 +1226,7 @@ impl Dice<'_> {
     /// Slots 56 and 61 (`0x68a5b0`, `0x68d020`): whom the target blames.
     /// The scandal roll (with the owner's press) gives a certainty; a
     /// lottery over its row picks rightly accused, a known enemy or none
-    /// (weights squared, the 0.2 threshold). A known enemy is drawn the
+    /// (weights as they are, the 0.2 threshold). A known enemy is drawn the
     /// same way from the empires the target has no record with (2 balls
     /// each: the original counts minus the two relation bands, -1 each
     /// without a record). Rightly accused falls through to the "none"
@@ -1264,7 +1264,7 @@ impl Dice<'_> {
             .filter(|e| e.id != target && !self.host.met(target, e.id))
             .map(|e| (e.id, 2))
             .collect();
-        crate::ground::weighted_pick(
+        crate::ground::plain_pick(
             &strangers,
             Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO),
             self.rng,
@@ -1575,10 +1575,11 @@ pub fn enqueue(rules: &SpyRules, mods: &Modifiers, office: &mut Office, circle: 
 }
 
 /// `0x6cd290`'s lottery (and `0x6cd180`, `0x6cd450`): the generic
-/// weighted list, entries merged by key (`0x4201c0` mode 0), squared,
-/// with the `"0.2"` threshold.
+/// weighted list, entries merged by key (`0x4201c0` mode 0), each with
+/// its weight as it is (they all clear the "squared" flag), with the
+/// `"0.2"` threshold.
 fn lottery(rng: &mut GameRng, balls: &[(usize, i64)]) -> Option<usize> {
-    crate::ground::weighted_pick(balls, Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO), rng)
+    crate::ground::plain_pick(balls, Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO), rng)
 }
 
 /// Adds `w` balls for `key`, merging with an entry already there
@@ -1757,6 +1758,29 @@ pub fn cancel(office: &mut Office, index: usize) -> Option<i64> {
     } else {
         0
     })
+}
+
+/// What the powers add to the risk of `me` spying on `other` (`0x689810`):
+/// a third of the difference in the last snapshot, for when `me` is
+/// placed level or better and against when it is behind. The first turn
+/// has no snapshot yet and adds nothing.
+pub fn power_risk(events: &crate::events::Events, me: EmpireId, other: EmpireId) -> i64 {
+    let (a, b) = (me.0 as usize, other.0 as usize);
+    let at = |i: usize| Some((*events.power.get(i)?, *events.ranks.get(i)?));
+    let (Some(mine), Some(theirs)) = (at(a), at(b)) else {
+        return 0;
+    };
+    let gap = if mine.0 > theirs.0 {
+        mine.0 - theirs.0
+    } else {
+        theirs.0 - mine.0
+    };
+    let gap = gap.div_int(3).round();
+    if mine.1 <= theirs.1 {
+        gap
+    } else {
+        -gap
+    }
 }
 
 /// Office slot 11 (`0x68c8b0`), at the start of the empire's turn: the
@@ -2835,6 +2859,18 @@ mod tests {
         e[0].internal_security = leader(9);
         e[1].government_offices = leader(9);
         assert_eq!(cover_up_total(&r, Some(&e[0]), &e[1], 1), 38);
+    }
+
+    #[test]
+    fn the_powers_make_the_weaker_riskier() {
+        let mut events = crate::events::Events::default();
+        events.power[1] = Fixed::from_int(100);
+        events.power[2] = Fixed::from_int(70);
+        events.ranks = crate::events::rank(&events.power);
+        let risk = |a, b| power_risk(&events, EmpireId(a), EmpireId(b));
+        assert_eq!((risk(1, 2), risk(2, 1)), (10, -10));
+        // Level powers share a place and add nothing.
+        assert_eq!(risk(3, 4), 0);
     }
 
     #[test]

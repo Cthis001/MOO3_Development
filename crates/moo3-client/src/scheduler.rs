@@ -629,6 +629,7 @@ mod tests {
 
     fn battle(open: [bool; 5]) -> Scheduled {
         Scheduled {
+            person: true,
             star: StarId(3),
             empires: [EmpireId(1), EmpireId(2)],
             sides: [vec![EmpireId(1)], vec![EmpireId(2), EmpireId(4)]],
@@ -734,6 +735,7 @@ mod tests {
             lost: [3, 0],
             retreated: [0; 2],
             winner: Some(EmpireId(1)),
+            called_off: false,
             allies: [vec![ally], Vec::new()],
             film: None,
         };

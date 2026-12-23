@@ -69,8 +69,9 @@ state 2 when every dependency is met; 1 when the empire has every field
 named and only the first dependency is short, by no more than the allowance
 (5 from the callers); otherwise not added. A state-1 field
 moves to 2 once its dependencies are met. The shipped `TechFields` table
-lists no dependencies, so every field opens at game start, the Antaran
-field included (in the Energy school, at a cost multiplier of 1000).
+lists no dependencies, so every field opens at game start. The Antaran field
+(in the Energy school, at a cost multiplier of 1000) is not in the original's
+saves until an empire has it ([`save-files.md`](save-files.md)).
 
 A new field starts at **level 1**, with 0 points, slider 0 and 0 points a
 turn. Its cost is the cost of level 2.

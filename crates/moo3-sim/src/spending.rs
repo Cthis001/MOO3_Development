@@ -624,6 +624,19 @@ pub fn planned_building(
     shares: Option<&[u16; CATEGORIES]>,
     pollution: &crate::pollution::Pollution,
 ) -> i64 {
+    planned_money(prices, level, planet, shares, pollution)
+        .iter()
+        .sum()
+}
+
+/// [`planned_building`] by queue: military, planetary, improvements.
+fn planned_money(
+    prices: &[Vec<Fixed>],
+    level: usize,
+    planet: &crate::system::Planet,
+    shares: Option<&[u16; CATEGORIES]>,
+    pollution: &crate::pollution::Pollution,
+) -> [i64; 3] {
     let (b, l) = (&planet.budget, &planet.economy);
     let parts = split(
         to_split(b, l.gross_product),
@@ -643,8 +656,26 @@ pub fn planned_building(
         queues.map(|q| crate::shipyard::points_left(q)),
         pollution,
     )
-    .iter()
-    .sum()
+}
+
+/// The build points a planet's military queue would get as things stand
+/// (planet slots `0x3f4`, `0x2fc` and `0x310`, as `0x6297a0` reads them):
+/// its part of what the three queues' planned money buys together. A queue
+/// with nothing left to pay for gets none.
+pub fn military_points(state: &crate::state::GameState, planet: &crate::system::Planet) -> i64 {
+    let (Some(rules), Some(owner)) = (state.races.as_ref(), planet.owner) else {
+        return 0;
+    };
+    let mods = state.empire_modifiers(owner);
+    let level =
+        usize::try_from(mods.add(crate::modifiers::Tag::new("OverProd")).round()).unwrap_or(0);
+    let prices = &rules.dea.overdrive_production;
+    let mut pollution = planet.budget.pollution;
+    pollution.refresh(&planet.economy, &rules.base_values, &mods);
+    let money = planned_money(prices, level, planet, None, &pollution);
+    let industry = planet.economy.industry.trunc();
+    let points = buy_in_tiers(prices, level, industry, money.iter().sum()).0;
+    share_points(Fixed::from_int(points), money, NO_LIMIT)[0]
 }
 
 /// An empire's production points, as the galaxy screen's top bar shows

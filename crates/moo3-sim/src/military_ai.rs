@@ -128,9 +128,6 @@ pub fn border_policy(
 /// Ship missions below this are warships (design `+0x48` under 7): their
 /// hulls make an empire's strength.
 pub(crate) const WARSHIP_MISSIONS: u32 = 7;
-/// Task force missions 0 to 3 (long range, short range, indirect fire,
-/// carrier) are the warship task forces the military sends.
-const WARSHIP_TASK_FORCES: u8 = 4;
 /// Most task forces formed for one threat (`DAT_009055d0`).
 const MAX_FORMED: usize = 10;
 /// How far past the threat a defender may arrive, in turns (`0x62ef00`).
@@ -216,6 +213,15 @@ fn destination(
     (at, turns(left, speed).max(0))
 }
 
+/// The star of [`destination`] alone (`0x49de00`).
+fn heading(tf: &TaskForce) -> StarId {
+    tf.route
+        .last()
+        .copied()
+        .or(tf.travel.map(|l| l.to))
+        .unwrap_or(tf.star)
+}
+
 /// The turns a path of stars from `from` takes at `speed`.
 fn path_turns(
     costs: &crate::travel::TravelCosts,
@@ -275,6 +281,10 @@ struct Plan<'a> {
     yards: Vec<usize>,
     /// Ships new task forces took this turn.
     taken: BTreeSet<ShipId>,
+    /// By threatened star, one more than the largest size formed to
+    /// defend it this turn: the second pass forms none smaller, as those
+    /// of the first have their duty by then (`0x62fde0`).
+    formed: BTreeMap<usize, u8>,
     /// Troop pool units new transports took this turn.
     units_taken: Vec<u32>,
     out: Vec<Command>,
@@ -337,31 +347,39 @@ impl Plan<'_> {
                         sent.push(f.clone());
                     }
                 }
+                let sent_sizes: Vec<u8> = sent.iter().map(|f: &Force| f.size).collect();
                 forces.defenders.entry(star).or_default().extend(sent);
                 if have < want {
                     // New task forces, at least a size larger than the
-                    // biggest already defending it.
-                    let smallest = forces
-                        .defenders
-                        .get(&star)
-                        .into_iter()
-                        .flatten()
-                        .map(|f| f.size.saturating_add(1))
+                    // biggest already defending it, of all it has: not
+                    // only those the gather looked at.
+                    let smallest = self
+                        .bound(star, duty::DEFEND)
+                        .chain(sent_sizes)
+                        .map(|size| size.saturating_add(1))
+                        .chain(self.formed.get(&star).copied())
                         .max()
                         .unwrap_or(0)
                         .min(5);
                     if let Some((source, path)) = self.yard_for(star) {
-                        self.form(
+                        let sizes = self.form(
                             star,
                             duty::DEFEND,
                             None,
                             want,
                             &mut have,
+                            // The defense keeps nothing back: both calls
+                            // pass 0 (`0x62d5d0`).
+                            Fixed::ZERO,
                             smallest,
                             source,
                             &path,
                             rng,
                         );
+                        if let Some(s) = sizes.iter().max() {
+                            let least = self.formed.entry(star).or_default();
+                            *least = (*least).max(s + 1);
+                        }
                     }
                 }
             }
@@ -481,7 +499,6 @@ impl Plan<'_> {
                 .iter()
                 .filter(|s| {
                     s.owner == self.me
-                        && s.star == source
                         && !s.gone
                         && s.task_force.is_none()
                         && s.regroup == 0
@@ -524,36 +541,45 @@ impl Plan<'_> {
         }
     }
 
+    /// The sizes of all its task forces with a duty of `kind` going to
+    /// `star`, those the gather left out too (`0x62fde0`, `0x630b10`).
+    fn bound(&self, star: usize, kind: u8) -> impl Iterator<Item = u8> + '_ {
+        let of = move |tf: &&TaskForce| {
+            tf.owner == self.me
+                && tf.active()
+                && tf.duty.is_some_and(|d| d.kind == kind)
+                && heading(tf).0 as usize == star
+        };
+        self.state
+            .fleets
+            .task_forces
+            .iter()
+            .filter(of)
+            .map(|t| t.size)
+    }
+
     fn hull(&self, s: &Ship) -> Fixed {
         self.designs
             .get(usize::from(s.design))
             .map_or(Fixed::ZERO, |d| d.combat.defenses.hull)
     }
 
-    /// The nearest of its [`yards`](Plan::yards) to `target` (fewest
-    /// steps along known links, then the lowest id) and the way from it
-    /// (empire slot `0x330` over the tree from them).
+    /// The one of its [`yards`](Plan::yards) with the cheapest known way
+    /// to `target`, and that way (empire slot `0x330` over the tree from
+    /// them).
     fn yard_for(&self, target: usize) -> Option<(StarId, Vec<StarId>)> {
-        let hops = crate::settling::hops(&self.map, self.me, &[target]);
-        let star = self
-            .yards
-            .iter()
-            .filter_map(|&y| hops.get(y).copied().flatten().map(|h| (h, y)))
-            .min()?
-            .1;
-        let path = crate::settling::route(&self.map, self.me, star, target)?;
-        Some((StarId(star as u32), path))
+        crate::settling::Ways::from(&self.map, self.me, &self.yards).to(target)
     }
 
-    /// New task forces for `target` from the free starships at `source`
-    /// (`0x62f240`): sizes from Armada down to `smallest`, stopping two
+    /// New task forces for `target`, formed at `source` from the free
+    /// starships (`0x62f240`): sizes from Armada down to `smallest`, stopping two
     /// sizes below the first one formed, after [`MAX_FORMED`], or once
     /// `have` reaches `want`. For each size the missions it has designs
     /// for are drawn by `TaskForceRatios`; a mission is dropped when the
     /// ships cannot form it, or when the task force would be stronger
-    /// than what is still wanted or than the reserve above what it
-    /// keeps (a defending detachment is always taken). Each one formed
-    /// gets its duty and route, and comes off the reserve.
+    /// than what is still wanted or than the reserve above `keep` (a
+    /// defending detachment is always taken). Each one formed gets its
+    /// duty and route, and comes off the reserve.
     #[allow(clippy::too_many_arguments)]
     fn form(
         &mut self,
@@ -562,6 +588,7 @@ impl Plan<'_> {
         against: Option<EmpireId>,
         want: Fixed,
         have: &mut Fixed,
+        keep: Fixed,
         smallest: u8,
         source: StarId,
         path: &[StarId],
@@ -576,7 +603,6 @@ impl Plan<'_> {
             .iter()
             .filter(|s| {
                 s.owner == self.me
-                    && s.star == source
                     && !s.gone
                     && s.task_force.is_none()
                     && s.regroup == 0
@@ -609,7 +635,7 @@ impl Plan<'_> {
                 .map(|&(m, _)| (m, ratios[usize::from(m)]))
                 .collect();
             while *have < want
-                && self.reserve > self.keep
+                && self.reserve > keep
                 && !entries.is_empty()
                 && sizes.len() < MAX_FORMED
             {
@@ -624,7 +650,7 @@ impl Plan<'_> {
                     &mut left,
                     m,
                     size,
-                    (0, 0),
+                    crate::fleet::SIZE_SETTINGS,
                 );
                 let Some(rings) = rings else {
                     entries.retain(|&(x, _)| x != m);
@@ -638,7 +664,7 @@ impl Plan<'_> {
                     .filter_map(|id| ships.get(id.0 as usize))
                     .fold(Fixed::ZERO, |a, s| a + self.hull(s));
                 let always = kind == duty::DEFEND && size == 0;
-                if !always && (s > want - *have || s > self.reserve - self.keep) {
+                if !always && (s > want - *have || s > self.reserve - keep) {
                     entries.retain(|&(x, _)| x != m);
                     continue;
                 }
@@ -722,6 +748,7 @@ impl Plan<'_> {
         let parties = state.parties(self.races);
         let species = |id: EmpireId| parties.iter().find(|p| p.id == id).map(|p| p.species);
         let floor = Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO);
+        let shared: &[StarId] = state.empire(me).map_or(&[], |e| &e.shared_stars);
         let mut entries: Vec<(u32, i64)> = Vec::new();
         for i in 0..32u32 {
             let other = EmpireId(i);
@@ -778,9 +805,16 @@ impl Plan<'_> {
             if mask & (1 << i) != 0 {
                 w = w * Fixed::from_int(2);
             }
+            // One of the stars it could attack is a system they share.
+            if known[i as usize]
+                .iter()
+                .any(|&s| usable(s) && shared.contains(&StarId(s as u32)))
+            {
+                w = w * Fixed::from_int(3);
+            }
             entries.push((i, w.round()));
         }
-        let pick = crate::ground::weighted_pick(&entries, floor, rng)?;
+        let pick = crate::ground::plain_pick(&entries, floor, rng)?;
         let other = EmpireId(pick);
         let weight = entries.iter().find(|e| e.0 == pick).map_or(0, |e| e.1);
         let at_war = state
@@ -794,7 +828,7 @@ impl Plan<'_> {
             }
             if b.map_or(true, |b| b > 4) {
                 // Second thoughts: going ahead against 2000 for holding off.
-                let go = crate::ground::weighted_pick(&[(true, weight), (false, 2000)], floor, rng);
+                let go = crate::ground::plain_pick(&[(true, weight), (false, 2000)], floor, rng);
                 if go != Some(true) {
                     return None;
                 }
@@ -802,12 +836,19 @@ impl Plan<'_> {
         }
         // One of its systems, all alike: the original works out a weight
         // from each one's distance but then adds the empire's weight.
+        // With a system they share in reach, only such systems count, even
+        // when all of those are under attack already.
+        let reached = |s: usize| reach.get(s).copied().flatten().is_some();
+        let sharing = |s: usize| shared.contains(&StarId(s as u32));
+        let first = known[pick as usize]
+            .iter()
+            .any(|&s| reached(s) && sharing(s));
         let stars: Vec<(usize, i64)> = known[pick as usize]
             .iter()
-            .filter(|&&s| usable(s))
+            .filter(|&&s| usable(s) && (!first || sharing(s)))
             .map(|&s| (s, weight))
             .collect();
-        let star = crate::ground::weighted_pick(&stars, floor, rng)?;
+        let star = crate::ground::plain_pick(&stars, floor, rng)?;
         Some((star, other))
     }
 }
@@ -879,7 +920,7 @@ pub fn deploy(
         *threats.entry(star).or_insert(Fixed::ZERO) += s;
     }
     let threat: Fixed = threats.values().fold(Fixed::ZERO, |a, &v| a + v);
-    // Its own warship task forces: defenders bound for a threatened
+    // Its own task forces, of any mission: defenders bound for a threatened
     // system (`B`), attackers by target (`D`, and the mask of the
     // empires they attack), and the free ones (`A`).
     let mut defenders: BTreeMap<usize, Vec<Force>> = BTreeMap::new();
@@ -896,7 +937,6 @@ pub fn deploy(
             || !tf.fresh
             || !tf.active()
             || tf.blocked
-            || tf.mission >= WARSHIP_TASK_FORCES
             || tf.colonize.is_some()
             || !tf.troops.is_empty()
             || settlers(designs, ships, tf)
@@ -1028,7 +1068,7 @@ pub fn deploy(
     let mut deployed = Fixed::ZERO;
     for s in ships
         .iter()
-        .filter(|s| s.owner == me && !s.gone && warship(s))
+        .filter(|s| s.owner == me && !s.gone && warship(s) && !state.fleets.away(s))
     {
         if s.task_force.is_some() {
             deployed += hull(s);
@@ -1045,7 +1085,7 @@ pub fn deploy(
                 .unwrap_or(Fixed::ZERO)
                 .trunc(),
         );
-    let links = crate::settling::links(galaxy);
+    let links = crate::settling::links(galaxy, &state.travel_costs());
     let yards = gathering_systems(state, me);
     let mut plan = Plan {
         state,
@@ -1057,6 +1097,7 @@ pub fn deploy(
             systems: &galaxy.systems,
             links: &links,
             fog: &state.fog,
+            diplomacy: &state.diplomacy,
             home: e.home,
         },
         reserve,
@@ -1066,6 +1107,7 @@ pub fn deploy(
         // ship sent to settle, a scout): they are not free when its new
         // task forces form.
         taken: already_taken(state, me, fleet_rules, designs, earlier),
+        formed: BTreeMap::new(),
         units_taken: Vec::new(),
         out: Vec::new(),
     };
@@ -1114,11 +1156,9 @@ pub fn deploy(
         if let Some((star, against)) = plan.pick_target(&known, &targeted, mask, &reach, false, rng)
         {
             if let Some((source, path)) = plan.yard_for(star) {
-                let smallest = attackers
-                    .get(&star)
-                    .into_iter()
-                    .flatten()
-                    .map(|(f, _)| f.size.saturating_add(1))
+                let smallest = plan
+                    .bound(star, duty::ATTACK)
+                    .map(|size| size.saturating_add(1))
                     .fold(1, u8::max)
                     .min(5);
                 let want = plan.reserve - plan.keep;
@@ -1129,6 +1169,7 @@ pub fn deploy(
                     Some(against),
                     want,
                     &mut have,
+                    plan.keep,
                     smallest,
                     source,
                     &path,
@@ -1456,8 +1497,7 @@ pub(crate) fn troops_on(
 /// after the turn's space battles for the stars where the New Orions
 /// fought (`only`), and from their AI each turn for their attack task
 /// forces that are not moving and are at their target star (`None`). At a planet
-/// with defence bases (the owner's base designs at the star, as for
-/// [`land_or_bombard`]) or at their own, nothing. Otherwise, when they
+/// with defence bases (the owner's base designs at the star) or at their own, nothing. Otherwise, when they
 /// are at war with the empire they were sent against (`0x5bdfb0` gives
 /// 3), or the planet is that empire's, every task force there bombards it
 /// at level 4 (`0x637720`). At the target planet a
@@ -1557,155 +1597,6 @@ pub(crate) fn smackdown_arrival(
     out
 }
 
-/// Landing troops and bombarding planets (`0x637080`). The original runs
-/// it for a computer empire's side after a battle at a planet
-/// (`0x475bd0`), with the side's task forces there. The port's battles
-/// do take in planets ([`crate::planet_combat`]), but this is not yet
-/// called after them: it runs with the computer's other orders each turn,
-/// for every colony of an empire at war with this one at a star where it
-/// has task forces (not moving), in star and orbit order:
-///
-/// * a planet with defense bases (planet slot 58) or ships of its own
-///   (slot 60, here the owner's bases at the star) is left alone;
-/// * with no troops aboard, and none of mine or of a treaty partner's on
-///   the planet, the first task force with a planet destroyer destroys it
-///   (`0x6377e0`), or failing that it is bombarded at full strength;
-/// * if another empire's troops are fighting there, it is left alone;
-/// * if the planet has people and my troops aboard and on the planet are
-///   stronger than the owner's there, every task force with troops lands
-///   them;
-/// * otherwise it is bombarded at level 1. The original bombards up to
-///   four times in a row, looking again after each; here bombardments
-///   happen later in the turn, so the AI bombards once a turn and looks
-///   again the next.
-///
-/// A task force that lands its troops disbands, so it gives no orders at
-/// the system's later planets.
-///
-/// A bombardment is ordered for each of the task forces, as the port
-/// bombards with one task force at a time (the original with the side's
-/// total). The New Orions' own branch is not ported.
-pub fn land_or_bombard(state: &GameState, me: EmpireId) -> Vec<Command> {
-    let mut out = Vec::new();
-    let Some(races) = state.races.as_deref() else {
-        return out;
-    };
-    if me == crate::empire::NEW_ORIONS {
-        return smackdown_arrival(state, me, None);
-    }
-    let ground = &races.ground;
-    let gear = crate::ground::equipment(state);
-    let my_gear = crate::ground::gear_of(&gear, me);
-    let fleets = &state.fleets;
-    let mut stars: BTreeMap<StarId, Vec<&TaskForce>> = BTreeMap::new();
-    for tf in &fleets.task_forces {
-        if tf.owner == me && tf.active() && tf.travel.is_none() {
-            stars.entry(tf.star).or_default().push(tf);
-        }
-    }
-    for (star, mut tfs) in stars {
-        let Some(system) = state
-            .galaxy
-            .systems
-            .get(star.0 as usize)
-            .and_then(|s| s.as_ref())
-        else {
-            continue;
-        };
-        for planet in &system.planets {
-            let Some(owner) = planet.owner.filter(|&o| o != me) else {
-                continue;
-            };
-            let at_war = state
-                .diplomacy
-                .relation(me, owner)
-                .is_some_and(|r| r.stance == Stance::War);
-            if !at_war {
-                continue;
-            }
-            let bases = fleets.ships.iter().any(|s| {
-                s.owner == owner
-                    && !s.gone
-                    && s.star == star
-                    && state
-                        .empire(owner)
-                        .and_then(|e| e.designs.get(usize::from(s.design)))
-                        .is_some_and(|d| d.kind == HullKind::Orbital)
-            });
-            if bases {
-                continue;
-            }
-            // `0x637660`: my troops aboard.
-            let mut aboard = 0;
-            let mut carrying = false;
-            for tf in &tfs {
-                if !tf.troops.is_empty() {
-                    carrying = true;
-                    aboard += tf
-                        .troops
-                        .iter()
-                        .filter(|f| f.empire == me)
-                        .map(|f| force_strength(ground, f, my_gear.as_ref()))
-                        .sum::<i64>();
-                }
-            }
-            let (held, other, theirs, alone) =
-                troops_on(ground, &state.diplomacy, planet, me, &gear);
-            let bombard = |out: &mut Vec<Command>, level: u8| {
-                for tf in &tfs {
-                    out.push(Command::Bombard {
-                        task_force: tf.id,
-                        star,
-                        orbit: planet.orbit,
-                        level,
-                    });
-                }
-            };
-            if !carrying && alone {
-                let destroyer = tfs
-                    .iter()
-                    .find(|t| crate::destroy::carries_destroyer(state, t));
-                if let Some(tf) = destroyer {
-                    out.push(Command::DestroyPlanet {
-                        task_force: tf.id,
-                        star,
-                        orbit: planet.orbit,
-                    });
-                    continue;
-                }
-                bombard(&mut out, crate::ground::FULL_BOMBARDMENT);
-                continue;
-            }
-            if other.is_some_and(|o| o != me) {
-                continue;
-            }
-            let mine = aboard + if other == Some(me) { theirs } else { 0 };
-            let people = planet
-                .body
-                .regions
-                .iter()
-                .fold(Fixed::ZERO, |a, r| a + r.population);
-            if people > Fixed::ZERO && held < mine {
-                for tf in &tfs {
-                    if !tf.troops.is_empty() {
-                        out.push(Command::LandTroops {
-                            task_force: tf.id,
-                            star,
-                            orbit: planet.orbit,
-                        });
-                    }
-                }
-                // A task force that lands its troops disbands, so it
-                // takes no part at the system's other planets.
-                tfs.retain(|t| t.troops.is_empty());
-            } else {
-                bombard(&mut out, 1);
-            }
-        }
-    }
-    out
-}
-
 /// How exposed the star is to other empires (`0x697aa0`, before the
 /// planet's value): 2 when another empire has a system there, else 1
 /// when a linked star has two empires' systems or another empire's, else
@@ -1791,7 +1682,7 @@ fn garrison_margin() -> Fixed {
 /// others) to the threat list, 25% (`45u/100` less the first) to the
 /// second, 20% (`20u/100`) to the third, the rest staying in reserve.
 ///
-/// **The draw.** One squared weighted list (floor 0.2 of the average)
+/// **The draw.** One plain weighted list (floor 0.2 of the average)
 /// across all three lists. The threat list's planets go in first with
 /// weight `3v/50 + 1` (`v` the planet's value); while the list has
 /// entries and the threat share is above 0, one is drawn and taken out:
@@ -1831,7 +1722,7 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
     };
     let effects = e.effects();
     let galaxy = &state.galaxy;
-    let links = crate::settling::links(galaxy);
+    let links = crate::settling::neighbours(galaxy);
     let values = crate::planet_value::Valuer::new(state);
     let tag = crate::modifiers::Tag::new;
     let margin = garrison_margin();
@@ -1965,7 +1856,7 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
             if lottery.is_empty() || share <= 0 {
                 break;
             }
-            let Some(key) = crate::ground::weighted_pick(&lottery, floor, rng) else {
+            let Some(key) = crate::ground::plain_pick(&lottery, floor, rng) else {
                 break;
             };
             if let Some(pos) = lottery.iter().position(|(k, _)| *k == key) {
@@ -2171,7 +2062,7 @@ pub fn expedition(state: &GameState, me: EmpireId, earlier: &[Command]) -> Optio
         .iter()
         .max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0)))
         .map(|(s, _)| *s)?;
-    let pool = crate::fleet::free_ships(&fleets, me, designs, star);
+    let pool = crate::fleet::free_ships(&fleets, me, designs);
     for n in (0..=size).rev() {
         for &(m, _) in &missions {
             let mut left = pool.clone();
@@ -2182,7 +2073,7 @@ pub fn expedition(state: &GameState, me: EmpireId, earlier: &[Command]) -> Optio
                 &mut left,
                 m,
                 n,
-                (0, 0),
+                crate::fleet::SIZE_SETTINGS,
             )
             .is_some()
             {
@@ -2219,7 +2110,7 @@ fn already_taken(
 /// The fleets once `me`'s orders so far this turn (`earlier`) have formed
 /// their task forces: the original's builders work on the reserve as the
 /// military left it.
-fn fleets_after(
+pub fn fleets_after(
     state: &GameState,
     me: EmpireId,
     rules: &crate::fleet::FleetRules,
@@ -2263,8 +2154,10 @@ fn fleets_after(
                     units.len() as i64,
                 );
             }
-            Command::FormColonyTaskForce { ship } => {
-                crate::fleet::form_colony_task_force(tf, &mut fleets, me, designs, *ship);
+            Command::FormColonyTaskForce { ship, star, .. } => {
+                let star = star.or(state.empire(me).and_then(|e| e.home));
+                let star = star.unwrap_or(StarId(0));
+                crate::fleet::form_colony_task_force(tf, &mut fleets, me, designs, *ship, star);
             }
             _ => {}
         }
@@ -2407,36 +2300,6 @@ pub fn fight_target(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<C
     }
     out.push(Command::SetFightTarget { empire: pick });
     out
-}
-
-/// The stars from `from` to `to` (not counting `from`) along the fewest
-/// links, known or not; the lowest star first on a tie. The strike's way
-/// (`0x6d3f40` with the New Orions' slot and flags 4) is not traced: the
-/// port takes the known way ([`crate::settling::route`]) and, as the New
-/// Orions explore little, this one when there is none.
-fn any_route(links: &[Vec<usize>], from: usize, to: usize) -> Option<Vec<StarId>> {
-    let mut prev = vec![usize::MAX; links.len()];
-    *prev.get_mut(from)? = from;
-    let mut queue = std::collections::VecDeque::from([from]);
-    while let Some(s) = queue.pop_front() {
-        if s == to {
-            let mut out = Vec::new();
-            let mut at = s;
-            while at != from {
-                out.push(StarId(at as u32));
-                at = prev[at];
-            }
-            out.reverse();
-            return Some(out);
-        }
-        for &m in links.get(s)? {
-            if prev.get(m) == Some(&usize::MAX) {
-                prev[m] = s;
-                queue.push_back(m);
-            }
-        }
-    }
-    None
 }
 
 /// The New Orions punish no more often than every this many turns
@@ -2657,6 +2520,7 @@ pub fn smackdown(
         .ships
         .iter()
         .filter(|s| s.star == star && !s.gone && s.task_force.is_none())
+        .filter(|s| !crate::battle::in_reserve(state, s))
     {
         goal += hull_of(s);
     }
@@ -2676,20 +2540,17 @@ pub fn smackdown(
     let Some(home) = e.home else {
         return out;
     };
-    let links = crate::settling::links(galaxy);
-    let map = crate::settling::Map {
-        systems: &galaxy.systems,
-        links: &links,
-        fog: &state.fog,
-        home: e.home,
-    };
-    let route = crate::settling::route(&map, me, home.0 as usize, star.0 as usize)
-        .or_else(|| any_route(&links, home.0 as usize, star.0 as usize))
+    let links = crate::settling::links(galaxy, &state.travel_costs());
+    // Along any lane, known or not (`0x6d3f40` with flags 4), and off the
+    // lanes only where none leads there.
+    let (from, to) = (home.0 as usize, star.0 as usize);
+    let route = crate::settling::any_route(&links, from, to)
+        .or_else(|| crate::travel::fewest_links(&crate::settling::neighbours(galaxy), from, to))
         .unwrap_or_default();
     const MISSIONS: [(u8, &[u32]); 5] = [(0, &[0, 2]), (1, &[1]), (2, &[3]), (3, &[4]), (4, &[6])];
     let designs = e.designs.as_slice();
     let ratios = races.military_build.task_force_ratios;
-    let mut pool = crate::fleet::free_ships(&fleets, me, designs, home);
+    let mut pool = crate::fleet::free_ships(&fleets, me, designs);
     let mut have = Fixed::ZERO;
     let mut formed = 0usize;
     for size in (0..=5u8).rev() {
@@ -2706,7 +2567,7 @@ pub fn smackdown(
             .map(|&(m, _)| (m, ratios[usize::from(m)]))
             .collect();
         while have < goal && !entries.is_empty() && formed < MAX_FORMED {
-            let Some(m) = crate::ground::weighted_pick(&entries, floor, rng) else {
+            let Some(m) = crate::ground::plain_pick(&entries, floor, rng) else {
                 break;
             };
             if pool.is_empty() {
@@ -2720,7 +2581,7 @@ pub fn smackdown(
                 &mut left,
                 m,
                 size,
-                (0, 0),
+                crate::fleet::SIZE_SETTINGS,
             ) else {
                 entries.retain(|&(x, _)| x != m);
                 continue;

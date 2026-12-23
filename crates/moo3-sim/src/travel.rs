@@ -237,11 +237,11 @@ pub fn move_fleets(
 }
 
 /// The stars a task force of `empire` goes through from `from` to `to`
-/// (not counting `from`): the fewest links the empire knows (one end
+/// (not counting `from`): the cheapest lanes the empire knows (one end
 /// explored), as its computer player routes its own (`settling::route`).
 /// With no such way (the far end is past stars it has not explored), the
-/// fewest links of all; with none at all, `to` alone: the task force goes
-/// straight there, off the lanes. Reads the state only, so a client may
+/// cheapest lanes of all; then the fewest links with off-road ones; with
+/// none at all, `to` alone: the task force goes straight there. Reads the state only, so a client may
 /// plan with it and send the result as waypoint orders.
 pub fn path(
     state: &crate::GameState,
@@ -252,22 +252,24 @@ pub fn path(
     if from == to {
         return Vec::new();
     }
-    let links = crate::settling::links(&state.galaxy);
+    let links = crate::settling::links(&state.galaxy, &state.travel_costs());
     let map = crate::settling::Map {
         systems: &state.galaxy.systems,
         links: &links,
         fog: &state.fog,
+        diplomacy: &state.diplomacy,
         home: state.empire(empire).and_then(|e| e.home),
     };
     let (a, b) = (from.0 as usize, to.0 as usize);
     crate::settling::route(&map, empire, a, b)
         .filter(|p| !p.is_empty())
-        .or_else(|| fewest_links(&links, a, b))
+        .or_else(|| crate::settling::any_route(&links, a, b))
+        .or_else(|| fewest_links(&crate::settling::neighbours(&state.galaxy), a, b))
         .unwrap_or_else(|| vec![to])
 }
 
 /// The stars from `from` to `to` (not `from`) along the fewest `links`.
-fn fewest_links(links: &[Vec<usize>], from: usize, to: usize) -> Option<Vec<StarId>> {
+pub(crate) fn fewest_links(links: &[Vec<usize>], from: usize, to: usize) -> Option<Vec<StarId>> {
     let mut prev = vec![usize::MAX; links.len()];
     *prev.get_mut(from)? = from;
     let mut queue = std::collections::VecDeque::from([from]);

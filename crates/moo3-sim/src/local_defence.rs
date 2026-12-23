@@ -204,9 +204,10 @@ fn floor() -> Fixed {
     Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO)
 }
 
-/// Draw and remove one key of a 0.2-floor lottery.
+/// Draw and remove one key of a 0.2-floor lottery (`0x62b670` and
+/// `0x62b850` clear their lists' "squared" flag).
 fn draw(entries: &mut Vec<(u32, i64)>, rng: &mut GameRng) -> Option<u32> {
-    let k = crate::ground::weighted_pick(entries, floor(), rng)?;
+    let k = crate::ground::plain_pick(entries, floor(), rng)?;
     if let Some(i) = entries.iter().position(|&(m, _)| m == k) {
         entries.remove(i);
     }
@@ -304,12 +305,105 @@ pub fn planetary_defence(
     best.map(|(id, _)| id).or(drawn).or(no_code.0)
 }
 
+/// The buildings `p` can add to its military queue (`0x666020` on
+/// colony `+0x18`), in map order: security buildings the empire knows,
+/// a system one only on the system's main planet and an imperial one
+/// only on the capital, a planet building with its allowance, none
+/// already queued, with a place on the planet.
+fn security_offers<'a>(
+    state: &GameState,
+    me: EmpireId,
+    rules: &'a crate::homeworld::RaceRules,
+    known: &std::collections::BTreeSet<&str>,
+    star: usize,
+    p: &Planet,
+) -> Vec<&'a AppRule> {
+    use crate::planet_buildings::{Place, Queue};
+    let is_main = state
+        .galaxy
+        .systems
+        .get(star)
+        .and_then(|s| s.as_ref())
+        .and_then(|s| crate::ai::main_planet(s, me))
+        == Some(p.orbit);
+    let is_capital = state.empire(me).and_then(|e| e.home.zip(e.capital))
+        == Some((StarId(star as u32), p.orbit));
+    rules
+        .research
+        .applications
+        .iter()
+        .filter(|a| crate::planet_buildings::queue_of(a) == Some(Queue::Military))
+        .filter(|a| known.contains(a.id.as_str()))
+        .filter(|a| (!a.building.system || is_main) && (!a.building.imperial || is_capital))
+        .filter(|a| {
+            matches!(
+                a.building.place,
+                Some(Place::Area(_) | Place::Region | Place::Planet)
+            )
+        })
+        .filter(|a| {
+            (a.building.place != Some(Place::Planet) && a.building.special.is_none())
+                || crate::planet_buildings::allowance(&rules.research, p, a) >= 1
+        })
+        .filter(|a| {
+            let id = Tag::new(&a.id);
+            !p.ship_queue
+                .iter()
+                .any(|i| i.building.map(|b| b.0) == Some(id))
+        })
+        .filter(|a| {
+            state
+                .building_item(me, StarId(star as u32), p.orbit, Tag::new(&a.id))
+                .is_ok()
+        })
+        .collect()
+}
+
+/// A shipyard module in place of a ship too large for the planet `p` of
+/// `star` (planet slot 206, `0x695f30`): `None` when the planet
+/// already builds the empire's largest hull (`max_hull`) or has no
+/// building to add to its military queue; else the cheapest module it can
+/// build, or nothing when there is none (the ship is given up all the
+/// same).
+pub(crate) fn shipyard_module(
+    state: &GameState,
+    me: EmpireId,
+    known: &std::collections::BTreeSet<&str>,
+    max_hull: i64,
+    star: usize,
+    p: &Planet,
+) -> Option<Option<Command>> {
+    let rules = state.races.as_deref()?;
+    if max_hull <= crate::planet_buildings::max_hull(&rules.research, p) {
+        return None;
+    }
+    let offers = security_offers(state, me, rules, known, star, p);
+    if offers.is_empty() {
+        return None;
+    }
+    let cheapest = offers
+        .iter()
+        .filter(|a| a.hull_bld > 0 && !p.buildings.contains(&Tag::new(&a.id)))
+        .min_by_key(|a| a.cost.map_or(i64::MAX, Fixed::round));
+    Some(cheapest.map(|a| build(star, p, Tag::new(&a.id))))
+}
+
+/// Order a building in the military queue, at the place the queue's
+/// length gives (the original passes it as the position).
+fn build(star: usize, p: &Planet, tech: Tag) -> Command {
+    Command::BuildBuilding {
+        star: StarId(star as u32),
+        orbit: p.orbit,
+        tech,
+        at: u8::try_from(p.ship_queue.len()).unwrap_or(u8::MAX),
+    }
+}
+
 /// What the colonies' local defence reads of the empire, worked out once.
 struct Ctx<'a> {
     me: EmpireId,
     rules: &'a crate::homeworld::RaceRules,
     known: std::collections::BTreeSet<&'a str>,
-    capital: Option<(usize, u8)>,
     designs: &'a [Design],
     max_hull: i64,
     frontier: Frontier,
@@ -352,61 +446,8 @@ impl Ctx<'_> {
             .count()
     }
 
-    /// The buildings `p` can add to its military queue (`0x666020` on
-    /// colony `+0x18`), in map order: security buildings the empire knows,
-    /// a system one only on the system's main planet and an imperial one
-    /// only on the capital, a planet building with its allowance, none
-    /// already queued, with a place on the planet.
     fn offers(&self, state: &GameState, star: usize, p: &Planet) -> Vec<&AppRule> {
-        use crate::planet_buildings::{Place, Queue};
-        let is_main = state
-            .galaxy
-            .systems
-            .get(star)
-            .and_then(|s| s.as_ref())
-            .and_then(|s| crate::ai::main_planet(s, self.me))
-            == Some(p.orbit);
-        let is_capital = self.capital == Some((star, p.orbit));
-        self.rules
-            .research
-            .applications
-            .iter()
-            .filter(|a| crate::planet_buildings::queue_of(a) == Some(Queue::Military))
-            .filter(|a| self.known.contains(a.id.as_str()))
-            .filter(|a| (!a.building.system || is_main) && (!a.building.imperial || is_capital))
-            .filter(|a| {
-                matches!(
-                    a.building.place,
-                    Some(Place::Area(_) | Place::Region | Place::Planet)
-                )
-            })
-            .filter(|a| {
-                (a.building.place != Some(Place::Planet) && a.building.special.is_none())
-                    || crate::planet_buildings::allowance(&self.rules.research, p, a) >= 1
-            })
-            .filter(|a| {
-                let id = Tag::new(&a.id);
-                !p.ship_queue
-                    .iter()
-                    .any(|i| i.building.map(|b| b.0) == Some(id))
-            })
-            .filter(|a| {
-                state
-                    .building_item(self.me, StarId(star as u32), p.orbit, Tag::new(&a.id))
-                    .is_ok()
-            })
-            .collect()
-    }
-
-    /// Order a building in the military queue, at the place the queue's
-    /// length gives (the original passes it as the position).
-    fn build(star: usize, p: &Planet, tech: Tag) -> Command {
-        Command::BuildBuilding {
-            star: StarId(star as u32),
-            orbit: p.orbit,
-            tech,
-            at: u8::try_from(p.ship_queue.len()).unwrap_or(u8::MAX),
-        }
+        security_offers(state, self.me, self.rules, &self.known, star, p)
     }
 
     /// A deployment centre (`0x62b000`, planet slot 208).
@@ -418,20 +459,29 @@ impl Ctx<'_> {
         self.offers(state, star, p)
             .iter()
             .any(|a| Tag::new(&a.id) == id)
-            .then(|| Self::build(star, p, id))
+            .then(|| build(star, p, id))
     }
 
-    /// Order `design` at the planet when its hull fits (the shipyard
-    /// module a larger one would need is not ported).
-    fn order(&self, star: usize, p: &Planet, design: Option<u16>) -> Option<Command> {
+    /// Order `design` at the planet, or a shipyard module when its hull is
+    /// too large there ([`Ctx::module`]).
+    fn order(
+        &self,
+        state: &GameState,
+        star: usize,
+        p: &Planet,
+        design: Option<u16>,
+    ) -> Option<Option<Command>> {
         let d = design?;
         let size = self.designs.get(usize::from(d))?.hull_size;
-        (size <= self.max_hull).then_some(Command::BuildShips {
+        if size > crate::planet_buildings::max_hull(&self.rules.research, p) {
+            return shipyard_module(state, self.me, &self.known, self.max_hull, star, p);
+        }
+        Some(Some(Command::BuildShips {
             star: StarId(star as u32),
             orbit: p.orbit,
             design: d,
             count: 1,
-        })
+        }))
     }
 
     /// How many planets at `star` a system colony ship could settle
@@ -458,7 +508,7 @@ impl Ctx<'_> {
 
     /// The empire's system colony ships at `star`, built or in its
     /// planets' queues (system slot 131, `0x6dbea0`).
-    fn settling_ships(&self, state: &GameState, star: usize) -> usize {
+    fn settling_ships(&self, state: &GameState, star: usize, ordered: &Ordered) -> usize {
         let settler = |design: u16| {
             self.designs
                 .get(usize::from(design))
@@ -472,6 +522,7 @@ impl Ctx<'_> {
             .flat_map(|s| &s.planets)
             .filter(|p| p.owner == Some(self.me))
             .flat_map(|p| &p.ship_queue)
+            .chain(ordered.at(star))
             .filter(|i| i.building.is_none() && !i.troop && settler(i.design));
         built.count() + queued.count()
     }
@@ -479,7 +530,13 @@ impl Ctx<'_> {
     /// A system colony ship (`0x62b090`): mission 8, with at most two
     /// items in the queue and at most one of them a colony or outpost
     /// ship.
-    fn system_colony_ship(&self, star: usize, p: &Planet, rng: &mut GameRng) -> Option<Command> {
+    fn system_colony_ship(
+        &self,
+        state: &GameState,
+        star: usize,
+        p: &Planet,
+        rng: &mut GameRng,
+    ) -> Option<Option<Command>> {
         let pods = p.ship_queue.iter().filter(|i| {
             i.building.is_none()
                 && !i.troop
@@ -492,7 +549,7 @@ impl Ctx<'_> {
             return None;
         }
         let d = pick_design(self.designs, 8, HullKind::System, self.max_hull, rng);
-        self.order(star, p, d)
+        self.order(state, star, p, d)
     }
 
     /// A system defence (`0x62a880`).
@@ -503,7 +560,7 @@ impl Ctx<'_> {
         star: usize,
         p: &Planet,
         rng: &mut GameRng,
-    ) -> Option<Command> {
+    ) -> Option<Option<Command>> {
         if p.ship_queue.len() > 2 || self.class6(p) > 1 {
             return None;
         }
@@ -545,7 +602,7 @@ impl Ctx<'_> {
                     .fold(Fixed::ZERO, |a, v| a + v.value)
             };
             if let Some(tech) = planetary_defence(&offers, have, rng) {
-                return Some(Self::build(star, p, tech));
+                return Some(Some(build(star, p, tech)));
             }
             let room = 3 * p.moons.len() as i64 + 3;
             if self.orbitals.get(star).copied().unwrap_or(0) < room {
@@ -555,8 +612,9 @@ impl Ctx<'_> {
                     Some(m) => m,
                     None => 2,
                 };
-                let d = design_near(self.designs, m, HullKind::Orbital, self.max_hull);
-                if let Some(c) = self.order(star, p, d) {
+                let own = crate::planet_buildings::max_hull(&self.rules.research, p);
+                let d = design_near(self.designs, m, HullKind::Orbital, own);
+                if let Some(c) = self.order(state, star, p, d) {
                     return Some(c);
                 }
             }
@@ -581,18 +639,76 @@ impl Ctx<'_> {
                 break d;
             }
         };
-        self.order(star, p, Some(design))
+        self.order(state, star, p, Some(design))
+    }
+}
+
+/// What an empire has ordered so far this turn into its planets' military
+/// queues, by star and orbit. The original's orders take effect at once,
+/// so each step sees the queues as the one before left them (none of the
+/// queues in its saves holds more than three items, or a building twice).
+#[derive(Debug, Clone, Default)]
+pub struct Ordered(std::collections::BTreeMap<(usize, u8), Vec<crate::shipyard::BuildItem>>);
+
+impl Ordered {
+    /// Take note of `me`'s order `c`; other orders than a ship, a ground
+    /// unit or a building are passed over.
+    pub fn add(&mut self, state: &GameState, me: EmpireId, c: &Command) {
+        let (star, orbit, item) = match c {
+            Command::BuildShips {
+                star,
+                orbit,
+                design,
+                count,
+            } => (star, orbit, state.ship_item(me, *design, *count).ok()),
+            Command::RecruitTroops {
+                star,
+                orbit,
+                kind,
+                count,
+            } => {
+                let item = state.races.as_deref().and_then(|r| {
+                    let mods = state.empire_modifiers(me);
+                    let tag = Tag::new("mBuildAU");
+                    let kind = usize::from(*kind);
+                    let (add, mul) = (mods.add(tag), mods.mul(tag));
+                    crate::ground::recruit_order(&r.research, kind, *count, add, mul)
+                });
+                (star, orbit, item)
+            }
+            Command::BuildBuilding {
+                star, orbit, tech, ..
+            } => {
+                let item = state.building_item(me, *star, *orbit, *tech);
+                (star, orbit, item.ok().map(|(i, _)| i))
+            }
+            _ => return,
+        };
+        let at = (star.0 as usize, *orbit);
+        self.0.entry(at).or_default().extend(item);
+    }
+
+    /// The planet `p` of `star` with its orders in its military queue.
+    pub fn applied(&self, star: usize, p: &Planet) -> Planet {
+        let mut p = p.clone();
+        let more = self.0.get(&(star, p.orbit)).into_iter().flatten();
+        p.ship_queue.extend(more.cloned());
+        p
+    }
+
+    fn at(&self, star: usize) -> impl Iterator<Item = &crate::shipyard::BuildItem> {
+        self.0.range((star, 0)..=(star, u8::MAX)).flat_map(|e| e.1)
     }
 }
 
 /// The local defence of `me`'s colonies (`0x629fd0` for each colony with
 /// fewer than three items in its ship queue, from `0x6297a0`). `max_hull`
-/// is the hull limit every colony takes (planetary modules are not
-/// ported). The orders go before the ship-ordering draw's.
+/// is the largest hull the empire can build. The orders go before the ship-ordering draw's.
 pub fn local_defence(
     state: &GameState,
     me: EmpireId,
     max_hull: i64,
+    ordered: &mut Ordered,
     rng: &mut GameRng,
 ) -> Vec<Command> {
     let mut out = Vec::new();
@@ -644,11 +760,12 @@ pub fn local_defence(
             HullKind::Star => {}
         }
     }
-    let links = crate::settling::links(&state.galaxy);
+    let links = crate::settling::links(&state.galaxy, &state.travel_costs());
     let map = crate::settling::Map {
         systems: &state.galaxy.systems,
         links: &links,
         fog: &state.fog,
+        diplomacy: &state.diplomacy,
         home: e.home,
     };
     let home = e.home.map(|h| h.0 as usize);
@@ -659,7 +776,6 @@ pub fn local_defence(
         me,
         rules,
         known: e.tech.known_ids(&rules.research),
-        capital: e.home.zip(e.capital).map(|(h, o)| (h.0 as usize, o)),
         designs: &e.designs,
         max_hull,
         frontier: frontier(state, me),
@@ -684,7 +800,9 @@ pub fn local_defence(
         // A person's colony with the viceroy off or a repeating military
         // queue is passed over, keeping its place in the order
         // (`0x6297a0`).
-        if p.ship_queue.len() >= 3 || (person && (p.viceroy_off || p.repeat)) {
+        // The planet with the orders so far in its queue.
+        let mut here = ordered.applied(star, p);
+        if here.ship_queue.len() >= 3 || (person && (p.viceroy_off || p.repeat)) {
             continue;
         }
         let r = Fixed::from_int(rank as i64).div_int(total);
@@ -698,18 +816,13 @@ pub fn local_defence(
             .and_then(|s| s.as_ref())
             .and_then(|s| crate::ai::main_planet(s, me))
             == Some(p.orbit);
-        let mut count = p.ship_queue.len();
-        // The planet with the buildings ordered so far in its queue, so
-        // that none is ordered twice.
-        let mut here = p.clone();
-        let mut order_one = |here: &mut Planet, c: Command| {
-            if let Command::BuildBuilding { tech, .. } = &c {
-                if let Ok((item, _)) = state.building_item(me, StarId(star as u32), p.orbit, *tech)
-                {
-                    here.ship_queue.push(item);
-                }
+        let mut count = here.ship_queue.len();
+        let mut order_one = |here: &mut Planet, ordered: &mut Ordered, c: Option<Command>| {
+            if let Some(c) = c {
+                ordered.add(state, me, &c);
+                *here = ordered.applied(star, p);
+                out.push(c);
             }
-            out.push(c);
         };
         while count <= 2 {
             count += 1;
@@ -728,7 +841,7 @@ pub fn local_defence(
             }
             if rng.range_i64(0, 100) < l {
                 if let Some(c) = ctx.system_defence(state, b, star, &here, rng) {
-                    order_one(&mut here, c);
+                    order_one(&mut here, ordered, c);
                     continue;
                 }
             }
@@ -750,30 +863,30 @@ pub fn local_defence(
                 centre = d > 0;
                 if rng.range_i64(0, 100) < d {
                     if let Some(c) = ctx.deployment_centre(state, star, &here) {
-                        order_one(&mut here, c);
+                        order_one(&mut here, ordered, Some(c));
                         continue;
                     }
                 }
             }
             if threatened && r > least_defended() {
                 if let Some(c) = ctx.system_defence(state, b, star, &here, rng) {
-                    order_one(&mut here, c);
+                    order_one(&mut here, ordered, c);
                     continue;
                 }
                 if centre {
                     if let Some(c) = ctx.deployment_centre(state, star, &here) {
-                        order_one(&mut here, c);
+                        order_one(&mut here, ordered, Some(c));
                         continue;
                     }
                 }
             }
             // With planets left to settle here, perhaps a colony ship for
             // them.
-            if ctx.settling_ships(state, star) < ctx.open_planets(state, star)
+            if ctx.settling_ships(state, star, ordered) < ctx.open_planets(state, star)
                 && rng.range_i64(0, 100) < b.system_colony_ship
             {
-                if let Some(c) = ctx.system_colony_ship(star, &here, rng) {
-                    order_one(&mut here, c);
+                if let Some(c) = ctx.system_colony_ship(state, star, &here, rng) {
+                    order_one(&mut here, ordered, c);
                 }
             }
         }

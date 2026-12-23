@@ -28,7 +28,7 @@ In file order:
 | `FRGNRLSV` | `0x5bea50`, `0x5beae0` | foreign relations |
 | `ORNSENSV` | `0x5c1a20`, `0x5c1a50` | the Orion Senate |
 | `LDRHSTSV` | `0x691e80`, `0x691fc0` | leader history |
-| `ANTARXSV` | `0x5cf960`, `0x5cfad0` | the Antarans |
+| `ANTARXSV` | `0x5cf960`, `0x5cfad0` | the five Antaran artifacts: taken or not, technology, the slots that have it (255 for a Guardian's) |
 | `EVENTSSV` | `0x6bb1b0`, `0x6bb230` | events |
 | `NOSYNCSV` | `0x4ac9a0`, `0x4aca00` | data kept outside the turn hash |
 | `MASTERSV` | `0x4ed720`, `0x4ed750` | the Master's notes the player has seen |
@@ -238,7 +238,9 @@ other races in slots 24 to 31 and a guardian in slot 32. Its parts:
   * the foreign offices (`0x5fe210`);
   * the intelligence offices (`0x606390`): seven leaders, the spies
     (`0x614ad0`) and the operations (`0x614f60`);
-  * the groups it holds (`0x5cf790`);
+  * the Antaran expeditions it has out (`0x5cf790`): the task force with
+    its ships, phase, finds, whether it has brought an artifact, countdown,
+    the star it left and the empire's slot;
   * two population lists;
   * the ground units waiting in its pool (`0x606020`): a name, then
     type, level and experience (`+0x24` to `+0x28`), turns to wait

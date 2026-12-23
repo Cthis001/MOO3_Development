@@ -15,14 +15,17 @@
 //   the port makes.
 // - 0x6d3b40: A free scout's star for the explore step.
 
-use std::collections::VecDeque;
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, VecDeque};
 
 use moo3_core::{EmpireId, Fixed, GameRng, StarId};
 
 use crate::fog::Fog;
 use crate::galaxy::Galaxy;
 use crate::homeworld::ColonyRegion;
+use crate::lanes::Lane;
 use crate::system::{People, Planet, Region, StarSystem};
+use crate::travel::TravelCosts;
 
 /// How far the system report looks along the lanes (the `9` passed to star
 /// slots `0xb0`, `0xb4` and `0xb8`).
@@ -64,9 +67,41 @@ fn outpost(p: &Planet) -> bool {
     p.owner.is_some() && p.outpost.is_some()
 }
 
-/// The stars one link away from each star: lanes, then off-road links,
-/// then wormholes, each in the galaxy's order.
-pub(crate) fn links(galaxy: &Galaxy) -> Vec<Vec<usize>> {
+/// The ways out of each star that computer empires use: star lanes, then
+/// wormholes, each in the galaxy's order. Off-road links are left out: the
+/// route tree (`0x6d2e70`, flag 8) and the walks around a star (`0x6d5f20`,
+/// `0x6d6370`, `0x6d67a0`) all skip a link whose slot 15 says off-road.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Links {
+    /// The stars one link away from each star.
+    pub near: Vec<Vec<usize>>,
+    /// What going there costs, by the same index.
+    cost: Vec<Vec<Fixed>>,
+}
+
+pub(crate) fn links(galaxy: &Galaxy, costs: &TravelCosts) -> Links {
+    let near = join(galaxy, galaxy.lanes.iter());
+    let cost = near
+        .iter()
+        .enumerate()
+        .map(|(a, l)| {
+            l.iter()
+                .map(|&b| {
+                    crate::travel::leg_cost(costs, galaxy, StarId(a as u32), StarId(b as u32))
+                        .unwrap_or(Fixed::ZERO)
+                })
+                .collect()
+        })
+        .collect();
+    Links { near, cost }
+}
+
+/// The stars one link away from each star, off-road links too.
+pub(crate) fn neighbours(galaxy: &Galaxy) -> Vec<Vec<usize>> {
+    join(galaxy, galaxy.lanes.iter().chain(&galaxy.offroad))
+}
+
+fn join<'a>(galaxy: &Galaxy, lanes: impl Iterator<Item = &'a Lane>) -> Vec<Vec<usize>> {
     let mut out = vec![Vec::new(); galaxy.stars.len()];
     let mut add = |a: StarId, b: StarId| {
         let (a, b) = (a.0 as usize, b.0 as usize);
@@ -76,7 +111,7 @@ pub(crate) fn links(galaxy: &Galaxy) -> Vec<Vec<usize>> {
         out[a].push(b);
         out[b].push(a);
     };
-    for l in galaxy.lanes.iter().chain(&galaxy.offroad) {
+    for l in lanes {
         add(l.from, l.to);
     }
     for w in &galaxy.wormholes {
@@ -115,8 +150,9 @@ pub(crate) struct Report {
 /// What the report reads about the galaxy.
 pub(crate) struct Map<'a> {
     pub systems: &'a [Option<StarSystem>],
-    pub links: &'a [Vec<usize>],
+    pub links: &'a Links,
     pub fog: &'a Fog,
+    pub diplomacy: &'a crate::diplomacy::Diplomacy,
     /// The empire's capital: its home star.
     pub home: Option<StarId>,
 }
@@ -133,10 +169,26 @@ impl Map<'_> {
         self.fog.is_explored(empire, StarId(star as u32))
     }
 
+    /// Whether a way may go on from the star (`0x6d33f0`): the empire has
+    /// planets or people there itself, or it has explored the star and
+    /// every empire that has any there, the Guardian too, has a treaty in
+    /// force with it (`0x5be1d0`).
+    fn passes(&self, empire: EmpireId, star: usize) -> bool {
+        let there = || {
+            self.planets(star).iter().flat_map(|p| {
+                p.owner
+                    .into_iter()
+                    .chain(p.body.regions.iter().filter_map(|r| r.holder))
+            })
+        };
+        there().any(|e| e == empire)
+            || self.explored(empire, star) && there().all(|e| self.diplomacy.in_treaty(empire, e))
+    }
+
     /// Slot `0x94`: each link from the star known to the empire (one end
     /// explored).
     fn interior(&self, empire: EmpireId, star: usize) -> bool {
-        self.links.get(star).map_or(true, |l| {
+        self.links.near.get(star).map_or(true, |l| {
             l.iter()
                 .all(|&n| self.explored(empire, star) || self.explored(empire, n))
         })
@@ -157,7 +209,7 @@ impl Map<'_> {
     /// Slot `0xb4` from each neighbour: the nearest systems first, so a
     /// walk of at most [`REACH`] steps.
     fn reaches(&self, empire: EmpireId, star: usize) -> bool {
-        let mut seen = vec![false; self.links.len()];
+        let mut seen = vec![false; self.links.near.len()];
         let mut queue = VecDeque::new();
         if let Some(s) = seen.get_mut(star) {
             *s = true;
@@ -167,7 +219,7 @@ impl Map<'_> {
             if d >= REACH {
                 continue;
             }
-            for &n in self.links.get(s).map_or(&[][..], |l| l.as_slice()) {
+            for &n in self.links.near.get(s).map_or(&[][..], |l| l.as_slice()) {
                 if seen[n] {
                     continue;
                 }
@@ -202,7 +254,7 @@ impl Map<'_> {
         }
         path.push(star);
         let mut all = true;
-        for &n in self.links.get(star).map_or(&[][..], |l| l.as_slice()) {
+        for &n in self.links.near.get(star).map_or(&[][..], |l| l.as_slice()) {
             if !path.contains(&n) && !self.enclosed(empire, n, depth - 1, path) {
                 all = false;
             }
@@ -253,7 +305,7 @@ impl Map<'_> {
             return;
         }
         path.push(star);
-        for &n in self.links.get(star).map_or(&[][..], |l| l.as_slice()) {
+        for &n in self.links.near.get(star).map_or(&[][..], |l| l.as_slice()) {
             if !path.contains(&n) && depth > 1 {
                 self.count(empire, n, depth - 1, path, r);
             }
@@ -284,7 +336,7 @@ impl Map<'_> {
                 r.other_outpost = true;
             }
         }
-        let near = self.links.get(star).map_or(&[][..], |l| l.as_slice());
+        let near = self.links.near.get(star).map_or(&[][..], |l| l.as_slice());
         r.enemy_near = near
             .iter()
             .any(|&n| self.explored(empire, n) && self.foreign_colony(empire, n));
@@ -397,93 +449,115 @@ pub(crate) fn target_value(base: Fixed, class: i64, terraform: i64, f: Fixed) ->
 /// largest weight (rounded up) take part. Entries go in at the front, so
 /// the draw walks them last to first. One roll of `rng`.
 pub(crate) fn draw<T: Copy>(entries: &[(T, i64)], rng: &mut GameRng) -> Option<T> {
-    let max = entries.iter().map(|&(_, w)| w).max()?;
-    if max <= 0 {
-        return None;
-    }
-    let threshold = crate::projects::ceil(Fixed::from_int(max) * dec("0.5"));
-    let sum: i64 = entries
-        .iter()
-        .map(|&(_, w)| w)
-        .filter(|&w| w >= threshold)
-        .sum();
-    let roll = rng.range_i64(0, sum);
-    let mut acc = 0;
-    for &(t, w) in entries.iter().rev() {
-        if w < threshold || w <= 0 {
-            continue;
-        }
-        acc += w;
-        if roll < acc {
-            return Some(t);
-        }
-    }
-    None
+    crate::ground::top_pick(entries, dec("0.5"), rng)
 }
 
-/// The stars from `from` to `to` (not counting `from`) along the fewest
-/// links the empire knows, or `None` when there is no such way. The
-/// original reads a tree of the cheapest ways out of the empire's systems
-/// (`0x6d3c50`, `0x6d3d30`).
+/// The cheapest ways out of `sources` (`0x6d3520`): each star reached, with
+/// the star before it on its way (itself for a source). With an empire,
+/// only by the links it knows, and on from a star only if it may pass it
+/// ([`Map::passes`], flag 2); without one, by every link (flag 4).
+fn tree(
+    links: &Links,
+    knows: Option<(&Map<'_>, EmpireId)>,
+    sources: &[usize],
+) -> Vec<Option<usize>> {
+    let n = links.near.len();
+    let explored = |s: usize| knows.map_or(true, |(m, e)| m.explored(e, s));
+    let passes: Vec<bool> = (0..n)
+        .map(|s| knows.map_or(true, |(m, e)| m.passes(e, s)))
+        .collect();
+    let mut best: Vec<Option<Fixed>> = vec![None; n];
+    let mut prev = vec![None; n];
+    let mut heap = BinaryHeap::new();
+    for &s in sources {
+        if s < n && best[s].is_none() {
+            best[s] = Some(Fixed::ZERO);
+            prev[s] = Some(s);
+            heap.push(Reverse((Fixed::ZERO, s)));
+        }
+    }
+    while let Some(Reverse((cost, s))) = heap.pop() {
+        if best[s] != Some(cost) || !(passes[s] || prev[s] == Some(s)) {
+            continue;
+        }
+        for (&m, &leg) in links.near[s].iter().zip(&links.cost[s]) {
+            if !(explored(s) || explored(m)) {
+                continue;
+            }
+            let c = cost + leg;
+            if best[m].map_or(true, |b| c < b) {
+                best[m] = Some(c);
+                prev[m] = Some(s);
+                heap.push(Reverse((c, m)));
+            }
+        }
+    }
+    prev
+}
+
+fn way(prev: &[Option<usize>], to: usize) -> Option<Vec<StarId>> {
+    let mut out = Vec::new();
+    let mut at = to;
+    loop {
+        let before = (*prev.get(at)?)?;
+        if before == at {
+            break;
+        }
+        out.push(StarId(at as u32));
+        at = before;
+    }
+    out.reverse();
+    Some(out)
+}
+
+/// The stars from `from` to `to` (not counting `from`) along the cheapest
+/// lanes and wormholes the empire knows, or `None` when there is no such
+/// way (`0x6d3c50`, `0x6d3d30`).
 pub(crate) fn route(
     map: &Map<'_>,
     empire: EmpireId,
     from: usize,
     to: usize,
 ) -> Option<Vec<StarId>> {
-    if from == to {
-        return Some(Vec::new());
-    }
-    let n = map.links.len();
-    let mut prev = vec![usize::MAX; n];
-    let mut queue = VecDeque::new();
-    *prev.get_mut(from)? = from;
-    queue.push_back(from);
-    while let Some(s) = queue.pop_front() {
-        for &m in &map.links[s] {
-            if prev[m] != usize::MAX || !(map.explored(empire, s) || map.explored(empire, m)) {
-                continue;
-            }
-            prev[m] = s;
-            if m == to {
-                let mut out = vec![StarId(m as u32)];
-                let mut at = s;
-                while at != from {
-                    out.push(StarId(at as u32));
-                    at = prev[at];
-                }
-                out.reverse();
-                return Some(out);
-            }
-            queue.push_back(m);
-        }
-    }
-    None
+    way(&tree(map.links, Some((map, empire)), &[from]), to)
 }
 
-/// Steps from the nearest of `sources` to every star along links the
-/// empire knows (one end explored), or `None` where there is no way.
-pub(crate) fn hops(map: &Map<'_>, empire: EmpireId, sources: &[usize]) -> Vec<Option<u32>> {
-    let n = map.links.len();
-    let mut out = vec![None; n];
-    let mut queue = VecDeque::new();
-    for &s in sources {
-        if s < n && out[s].is_none() {
-            out[s] = Some(0);
-            queue.push_back(s);
-        }
+/// The same along any lane or wormhole, known or not (`0x6d3f40` with
+/// flags 4).
+pub(crate) fn any_route(links: &Links, from: usize, to: usize) -> Option<Vec<StarId>> {
+    way(&tree(links, None, &[from]), to)
+}
+
+/// The cheapest known ways out of any of several stars (`0x6d3c50` over a
+/// list of them, `0x6d3d30` for one star).
+pub(crate) struct Ways(Vec<Option<usize>>);
+
+impl Ways {
+    pub(crate) fn from(map: &Map<'_>, empire: EmpireId, sources: &[usize]) -> Self {
+        Self(tree(map.links, Some((map, empire)), sources))
     }
-    while let Some(s) = queue.pop_front() {
-        let d = out[s].unwrap_or(0);
-        for &m in &map.links[s] {
-            if out[m].is_some() || !(map.explored(empire, s) || map.explored(empire, m)) {
-                continue;
+
+    /// The source the cheapest way to `to` starts at, and the stars after
+    /// it on that way.
+    pub(crate) fn to(&self, to: usize) -> Option<(StarId, Vec<StarId>)> {
+        let mut at = to;
+        loop {
+            let before = (*self.0.get(at)?)?;
+            if before == at {
+                return Some((StarId(at as u32), way(&self.0, to)?));
             }
-            out[m] = Some(d + 1);
-            queue.push_back(m);
+            at = before;
         }
     }
-    out
+}
+
+/// Steps along the cheapest known way from any of `sources` to every star,
+/// or `None` where there is no way.
+pub(crate) fn hops(map: &Map<'_>, empire: EmpireId, sources: &[usize]) -> Vec<Option<u32>> {
+    let prev = tree(map.links, Some((map, empire)), sources);
+    (0..prev.len())
+        .map(|s| way(&prev, s).map(|w| w.len() as u32))
+        .collect()
 }
 
 /// The scouting weight of an unexplored star (`0x65a0b0`): `30 - 5 ×` the
@@ -514,6 +588,26 @@ mod tests {
 
     fn f(v: i64) -> Fixed {
         Fixed::from_int(v)
+    }
+
+    #[test]
+    fn routes_take_the_cheapest_known_lanes() {
+        // 0 to 3 directly costs 10, by 1 and 2 costs 3; 4 hangs off 3.
+        let mut links = Links {
+            near: vec![Vec::new(); 6],
+            cost: vec![Vec::new(); 6],
+        };
+        for (a, b, c) in [(0, 3, 10), (0, 1, 1), (1, 2, 1), (2, 3, 1), (3, 4, 1)] {
+            for (x, y) in [(a, b), (b, a)] {
+                links.near[x].push(y);
+                links.cost[x].push(f(c));
+            }
+        }
+        let stars = |v: &[u32]| Some(v.iter().map(|&s| StarId(s)).collect::<Vec<_>>());
+        assert_eq!(any_route(&links, 0, 3), stars(&[1, 2, 3]));
+        assert_eq!(any_route(&links, 0, 0), stars(&[]));
+        // Star 5 has no lane, so there is no way to it.
+        assert_eq!(any_route(&links, 0, 5), None);
     }
 
     #[test]
