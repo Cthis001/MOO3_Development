@@ -4339,6 +4339,227 @@ pub fn capacity_words(d: &moo3_data::ShipDesign) -> String {
     )
 }
 
+/// The capacity bar's red part (`CapASize`, `0x516410`): the parts' space
+/// over the hull's, from the bar's foot up, never more than all of it. The
+/// white bar behind it shows above it for the space still free.
+pub const CAPACITY_BAR: &str = "EUINRect@1,0";
+const CAPACITY_BAR_SIZE: [f32; 2] = [14.0, 192.0];
+
+/// How tall the capacity bar's red part is for design `d`.
+fn capacity_bar(d: &moo3_data::ShipDesign) -> f32 {
+    use moo3_sim::designer::{total, total_of};
+    let used = total_of(d, total::USED).raw() as f32;
+    let room = total_of(d, total::CAPACITY).raw() as f32;
+    if room <= 0.0 {
+        return 0.0;
+    }
+    CAPACITY_BAR_SIZE[1] * (used / room).clamp(0.0, 1.0)
+}
+
+/// SELECTED ITEM INFORMATION: a line of it (`ShipDesign_ItemInfoLine`), how
+/// far apart its lines are, how many fit, the list and its bar's names.
+pub const ITEM_INFO_LINE: &str = "ShipDesign_ItemInfoLine";
+pub const ITEM_INFO_STEP: f32 = 17.0;
+pub const ITEM_INFO_SHOWN: usize = 9;
+pub const ITEM_INFO_LIST: &str = "SRSDInfo";
+pub const ITEM_INFO_THUMB: &str = "SHSDInfo";
+/// The list's box and its scroll bar, from the list's corner.
+pub const ITEM_INFO_BOX: [f32; 2] = [231.0, 167.0];
+pub const ITEM_INFO_BAR: f32 = 216.0;
+
+/// A figure with two places, the rest cut off (`0x6f3bf0`).
+fn two_places(v: moo3_data::ships::Fixed) -> String {
+    let raw = v.raw();
+    let part = raw.unsigned_abs();
+    let cents = ((part & 0xffff) * 100) >> 16;
+    let sign = if raw < 0 { "-" } else { "" };
+    format!("{sign}{}.{cents:02}", part >> 16)
+}
+
+/// SELECTED ITEM INFORMATION's lines for the parts box's picked line of
+/// design `d`: each its words on the left and its figure on the right.
+/// `item` is the design's item, none for the armour line. The lines are
+/// made by `0x500b80`, worded by `0x511a50` (the `SDEI....` strings) and
+/// put in the order `0x512210` ranks them in: the name, the cost, the space
+/// taken, then the item's own figures, its modifications last.
+pub fn item_info(
+    names: &Names,
+    d: &moo3_data::ShipDesign,
+    item: Option<usize>,
+) -> Vec<(String, String)> {
+    use moo3_data::ships::{Fixed, Item, Tag};
+    use moo3_sim::designer::{base_of, count_of, total};
+    let word = |k: &str, or: &str| names.strings.get(k).unwrap_or(or).to_owned();
+    let of = |k: &str, or: &str, v: String| word(k, or).replace("%value%", &v);
+    let whole = |v: Fixed| moo3_core::Fixed::from_raw(v.raw()).round();
+    let money = |v: i64| of("BUDGXXAU", "%value% AU", v.to_string());
+    let tag = |t: &Tag| {
+        let key = t.as_str().trim().to_ascii_uppercase();
+        names.parts.get(&key).cloned().unwrap_or(key)
+    };
+    let cost = |v: String| (100, word("SDEICOST", "Cost:"), v);
+    let mut out: Vec<(u32, String, String)> = Vec::new();
+    let mut mods: Vec<&Tag> = Vec::new();
+    let Some(i) = item else {
+        let named = |k: fn(&Item) -> bool| {
+            d.frame
+                .iter()
+                .find(|c| k(&c.item))
+                .map(|c| part_name(names, c))
+                .unwrap_or_default()
+        };
+        return vec![
+            (
+                named(|i| matches!(i, Item::ArmorClass { .. })),
+                String::new(),
+            ),
+            (
+                word("SDEICOST", "Cost:"),
+                money(whole(d.totals[total::ARMOR_COST])),
+            ),
+            (
+                word("SDEITHCK", "Armor Thickness:"),
+                named(|i| matches!(i, Item::ArmorThickness { .. })),
+            ),
+            (
+                word("SDEIARMO", "Armor Points:"),
+                whole(d.totals[total::ARMOR]).to_string(),
+            ),
+            (
+                word("SDEIDEFL", "Deflection Threshold:"),
+                two_places(d.totals[total::DEFLECTS]),
+            ),
+        ];
+    };
+    let Some(c) = d.items.get(i) else {
+        return Vec::new();
+    };
+    let Some(base) = base_of(&c.item) else {
+        return Vec::new();
+    };
+    let count = i64::from(count_of(c));
+    let amount = match &c.item {
+        Item::Empty(s) | Item::Standard(s) => s.amount,
+        Item::Engine { standard, .. }
+        | Item::Shield { standard, .. }
+        | Item::ShieldSize { standard, .. }
+        | Item::Warp { standard, .. }
+        | Item::MissileRack { standard, .. } => standard.amount,
+        Item::Weapon(w) => w.standard.amount,
+        Item::FighterChassis(f) => f.standard.amount,
+        _ => Fixed(0),
+    };
+    out.push((0, part_name(names, c), String::new()));
+    out.push(cost(money(whole(base.value) * count)));
+    let space = two_places(Fixed(amount.raw() * count));
+    out.push((200, word("SDEISPAC", "Space Used:"), space));
+    let damage = |v: Fixed| {
+        let all = (whole(v) * count).to_string();
+        (400, word("SDEINEDM", "Max Damage:"), all)
+    };
+    let again = |v: Fixed| {
+        let time = of("SDEIOSEC", "%value% sec", two_places(v));
+        (1350, word("SDEIFDEL", "Recharge:"), time)
+    };
+    match &c.item {
+        Item::MissileRack {
+            number, chassis, ..
+        } => {
+            out.push(damage(chassis.warhead.values[4]));
+            out.push((600, word("SDEIRAKS", "Rack Size:"), number.to_string()));
+            out.push(again(chassis.values[3]));
+            mods.extend(chassis.warhead.tags.iter().chain(&chassis.tags));
+        }
+        Item::Engine { values, .. } => {
+            let v = of("SDEIOSSP", "%value% Gm/s", whole(values[0]).to_string());
+            out.push((300, word("SDEISPEE", "Speed:"), v));
+        }
+        Item::Shield {
+            values, tag: size, ..
+        } => {
+            out.push((1100, word("SDEIGNSZ", "Generator Size:"), tag(size)));
+            let v = whole(values[1]).to_string();
+            out.push((1200, word("SDEISHDS", "Shield Capacity:"), v));
+            let v = whole(values[2]).to_string();
+            out.push((1300, word("SDEIRECH", "Recharge Rate:"), v));
+        }
+        Item::Warp { value, .. } => {
+            let v = of("SDEIOWSP", "%value%  LY/s", whole(*value).to_string());
+            out.push((325, word("SDEIWSPE", "Speed:"), v));
+        }
+        Item::Weapon(w) => {
+            out.push(damage(w.values[3]));
+            let v = of("SDEIORNG", "%value% Gm", whole(w.values[2]).to_string());
+            out.push((500, word("SDEIADIE", "Max Range:"), v));
+            out.push(again(w.value2));
+            out.push((350, word("SDEIMOUN", "Mount:"), tag(&w.mount)));
+            mods.extend(&w.modifications);
+        }
+        Item::FighterChassis(f) => {
+            let gun = tag(&f.weapon.base.application);
+            out.push((700, word("SDEIWUNI", "Weapon:"), gun));
+            out.push(damage(f.weapon.values[4]));
+            out.push(again(f.values[2]));
+            mods.extend(f.tags.iter().chain(&f.weapon.tags));
+        }
+        _ => {}
+    }
+    if !mods.is_empty() {
+        let heading = word("SDEIMODI", "Modifications:");
+        out.push((1400, heading, String::new()));
+        out.extend(mods.into_iter().map(|m| (1400, tag(m), String::new())));
+    }
+    out.sort_by_key(|l| l.0);
+    out.into_iter().map(|l| (l.1, l.2)).collect()
+}
+
+/// The lines SELECTED ITEM INFORMATION shows on NEW DESIGN: the picked
+/// line's of the design being made, none while a part list is open.
+pub fn new_design_info(
+    state: &GameState,
+    player: Option<EmpireId>,
+    names: &Names,
+    nd: &NewDesign,
+) -> Vec<(String, String)> {
+    let mut opening = NewDesign::default();
+    let nd = if nd.started {
+        nd
+    } else {
+        seed_new_design(state, player, &mut opening);
+        &opening
+    };
+    let (Some(d), None, Some(line)) = (&nd.draft, nd.adding, nd.part_pick) else {
+        return Vec::new();
+    };
+    match bucket_lines(names, &d.design).get(line) {
+        Some(l) => item_info(names, &d.design, l.item),
+        None => Vec::new(),
+    }
+}
+
+/// The same on CURRENT DESIGNS, for the picked design's picked part.
+pub fn current_design_info(
+    state: &GameState,
+    player: Option<EmpireId>,
+    names: &Names,
+    picks: CurrentPicks,
+) -> Vec<(String, String)> {
+    let Some(e) = shown_empire(state, player).and_then(|id| state.empire(id)) else {
+        return Vec::new();
+    };
+    let shown = current_designs(state, e, picks);
+    let design = shown
+        .get(picks.design.min(shown.len().saturating_sub(1)))
+        .and_then(|&i| e.designs[i].data.as_deref());
+    let Some(d) = design else {
+        return Vec::new();
+    };
+    match bucket_lines(names, d).get(picks.part) {
+        Some(l) => item_info(names, d, l.item),
+        None => Vec::new(),
+    }
+}
+
 /// Fill the design panel's shared parts for design `d`: the NAME box, the
 /// details lines, the capacity, and the parts box with line `part` picked
 /// (its buttons greyed by its kind).
@@ -4355,6 +4576,15 @@ fn show_design(
         v.texts.insert(format!("DetlRect/{k}"), words);
     }
     v.texts.insert(CAPACITY.into(), capacity_words(d));
+    let tall = capacity_bar(d);
+    v.sizes
+        .insert(CAPACITY_BAR.into(), [CAPACITY_BAR_SIZE[0], tall]);
+    v.shift
+        .insert(CAPACITY_BAR.into(), [0.0, CAPACITY_BAR_SIZE[1] - tall]);
+    use moo3_sim::designer::{total, total_of};
+    if total_of(d, total::USED) > total_of(d, total::CAPACITY) {
+        v.colours.insert(CAPACITY.into(), [255, 0, 0]);
+    }
     let lines = bucket_lines(names, d);
     let picked = part.filter(|p| *p < lines.len());
     grey_part_buttons(v, picked.and_then(|p| lines.get(p)));
@@ -6974,6 +7204,119 @@ mod tests {
             let (n, name) = r[0].split_at(2);
             n.parse::<u32>().is_ok() && name.starts_with(' ')
         }));
+    }
+
+    /// What `0x500b80` tells of a line, in `0x512210`'s order.
+    #[test]
+    fn the_picked_part_is_told_in_the_games_order() {
+        let Some(state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let names = Names::default();
+        let e = state.empire(EmpireId(1)).unwrap();
+        let mut kinds = std::collections::BTreeSet::new();
+        for d in e.designs.iter().filter_map(|d| d.data.as_deref()) {
+            let armour = item_info(&names, d, None);
+            let titles: Vec<&str> = armour.iter().skip(1).map(|l| l.0.as_str()).collect();
+            assert_eq!(
+                titles,
+                [
+                    "Cost:",
+                    "Armor Thickness:",
+                    "Armor Points:",
+                    "Deflection Threshold:"
+                ]
+            );
+            assert!(armour[1].1.ends_with(" AU"));
+            for (i, c) in d.items.iter().enumerate().skip(1) {
+                let lines = item_info(&names, d, Some(i));
+                assert_eq!(lines[0], (part_name(&names, c), String::new()));
+                assert_eq!(lines[1].0, "Cost:");
+                assert_eq!(lines[2].0, "Space Used:");
+                let more: Vec<&str> = lines.iter().skip(3).map(|l| l.0.as_str()).collect();
+                let kind = c.class.as_str().trim();
+                match kind {
+                    "ShEngine" => assert_eq!(more, ["Speed:"]),
+                    "ShipWarp" => assert!(lines[3].1.ends_with("LY/s")),
+                    "ShldTech" => assert_eq!(
+                        more,
+                        ["Generator Size:", "Shield Capacity:", "Recharge Rate:"]
+                    ),
+                    "ShWepSys" => {
+                        assert_eq!(
+                            more[..4],
+                            ["Mount:", "Max Damage:", "Max Range:", "Recharge:"]
+                        );
+                        let moo3_data::ships::Item::Weapon(w) = &c.item else {
+                            panic!()
+                        };
+                        let each = moo3_core::Fixed::from_raw(w.values[3].raw()).round();
+                        let all = each * i64::from(moo3_sim::designer::count_of(c));
+                        assert_eq!(lines[4].1, all.to_string());
+                    }
+                    "TAMISRAK" => {
+                        assert_eq!(more[..3], ["Max Damage:", "Rack Size:", "Recharge:"]);
+                    }
+                    "FtrChass" => {
+                        assert_eq!(more[..3], ["Max Damage:", "Weapon:", "Recharge:"]);
+                    }
+                    _ => assert!(more.is_empty(), "{kind}: {more:?}"),
+                }
+                kinds.insert(kind.to_owned());
+            }
+        }
+        assert!(kinds.contains("ShWepSys") && kinds.contains("ShEngine"));
+        // The tab opens with the armour line's.
+        let nd = NewDesign::default();
+        let open = new_design_info(&state, Some(EmpireId(1)), &names, &nd);
+        assert_eq!(open.len(), 5);
+        // None while a list of parts to add is open.
+        let mut adding = nd;
+        seed_new_design(&state, Some(EmpireId(1)), &mut adding);
+        adding.adding = Some(0);
+        assert!(new_design_info(&state, Some(EmpireId(1)), &names, &adding).is_empty());
+    }
+
+    #[test]
+    fn two_places_are_cut_not_rounded() {
+        use moo3_data::ships::Fixed;
+        assert_eq!(two_places(Fixed(86_000)), "1.31");
+        assert_eq!(two_places(Fixed(0xffff)), "0.99");
+        assert_eq!(two_places(Fixed(3 << 16)), "3.00");
+        assert_eq!(two_places(Fixed(-(3 << 15))), "-1.50");
+    }
+
+    /// The bar's red part ends short of its top by the space still free.
+    #[test]
+    fn the_capacity_bar_leaves_the_free_space_white() {
+        let Some(state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        use moo3_data::ships::Fixed;
+        use moo3_sim::designer::total;
+        let e = state.empire(EmpireId(1)).unwrap();
+        let mut d = e
+            .designs
+            .iter()
+            .find_map(|d| d.data.as_deref())
+            .unwrap()
+            .clone();
+        d.totals[total::USED] = Fixed(854 << 16);
+        d.totals[total::CAPACITY] = Fixed(862 << 16);
+        let mut v = View::default();
+        show_design(&mut v, &state, &Names::default(), &d, Some(0));
+        let red = v.sizes[CAPACITY_BAR][1];
+        assert!((red - 192.0 * 854.0 / 862.0).abs() < 0.01);
+        assert!((v.shift[CAPACITY_BAR][1] + red - 192.0).abs() < 0.01);
+        assert!(!v.colours.contains_key(CAPACITY));
+        // Overfull: all red, and the figures too.
+        d.totals[total::USED] = Fixed(900 << 16);
+        let mut v = View::default();
+        show_design(&mut v, &state, &Names::default(), &d, Some(0));
+        assert_eq!(v.sizes[CAPACITY_BAR][1], 192.0);
+        assert_eq!(v.colours[CAPACITY], [255, 0, 0]);
     }
 
     #[test]
