@@ -997,10 +997,11 @@ While it is less than the want, the military acts in two steps.
 free ones and the new ones (pass 75):
 
 * **Guards.** When the defense is under twice the threat, it takes
-  guards (duty kind 2) from systems under no threat (`0x62ff90`). Nothing
-  gives that duty: of every caller of order 73 (`0x49be50`), none passes
-  kind 2 or 4 (checked in pass 161), so the original finds none either
-  and the port has nothing to add.
+  guards (duty kind 2) from systems under no threat (`0x62ff90`). No
+  order 73 (`0x49be50`) passes kind 2 or 4 (checked in pass 161), but a
+  settling task force left with only ships without pods is given kind 2
+  directly (`0x49aef0`, `0x49bf50`; plan 9.36). The military only looks at
+  task forces made since its last orders, so it seldom meets one.
 * **Attackers and later defenders.** When the defense is under 1.5 times
   the threat, it takes attackers (`0x630040`), by target star, each by
   the same rules as a free task force (`0x62ef00`). Then it takes the

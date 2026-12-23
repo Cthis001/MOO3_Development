@@ -281,11 +281,12 @@ A population under 0.0008 is cleared (`0x6be030`).
 Afterwards, if only ships without pods were there to note and no pod ship
 failed, the commonest ship mission in the core ring (transports aside)
 picks a garrison kind (`LRSS_Garrison` for 0 and 2, `SRSS` 1, `IF` 3,
-`Carrier` 4, `Recon` 6), and the task force guards the system (kind 2).
+`Carrier` 4, `Recon` 6). That becomes the task force's name (`+0x08`) and
+its mission (`+0x60`, 0 to 4 in the order `LRSS`, `SRSS`, `IF`, `Carrier`,
+`Recon`), and it guards the system (order 73 kind 2, `0x49bf50`).
 Otherwise its mission ends (`0x49a340`): the ships go back to the empire
-and the task force is marked finished (`+0x75`). The port records the
-garrison case by clearing the order and keeping the task force; guarding
-is not ported yet.
+and the task force is marked finished (`+0x75`). The port does the same
+(plan 9.36).
 
 ## Shipyards
 

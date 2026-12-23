@@ -317,9 +317,9 @@ impl Plan<'_> {
     /// task forces, then forms new ones (`0x62fde0`). In mode 1, short of
     /// 1.5 times the threat, it also takes attackers, then the defenders
     /// of the systems after it (`0x630040`). What the system defends
-    /// itself with counts as defenders already there. Mode 1 would first take
-    /// guards (kind 2) from systems under no threat when short of twice
-    /// it (`0x62ff90`); nothing gives that duty in the port.
+    /// itself with counts as defenders already there, and so do guards
+    /// (kind 2). Mode 1 first takes guards from systems under no threat
+    /// when short of twice the threat (`0x62ff90`).
     fn defend(
         &mut self,
         order: &[usize],
@@ -336,6 +336,10 @@ impl Plan<'_> {
                 .defenders
                 .get(&star)
                 .map_or(Fixed::ZERO, |l| arrived(l))
+                + forces
+                    .garrisons
+                    .get(&star)
+                    .map_or(Fixed::ZERO, |l| arrived(l))
                 + forces.guards.get(&star).copied().unwrap_or(Fixed::ZERO);
             if have < want {
                 let mut sent = Vec::new();
@@ -383,11 +387,28 @@ impl Plan<'_> {
                     }
                 }
             }
-            let short = threat * Fixed::from_ratio(3, 2).unwrap_or(Fixed::ONE);
-            if !mode1 || have >= short {
+            if !mode1 {
                 continue;
             }
             let mut sent = Vec::new();
+            let twice = threat * Fixed::from_int(2);
+            for (_, list) in forces
+                .garrisons
+                .iter_mut()
+                .filter(|(at, _)| !threats.contains_key(at))
+            {
+                for f in list.iter_mut() {
+                    if have < twice && self.try_send(f, star, twice, &mut have) {
+                        sent.push(f.clone());
+                    }
+                }
+                list.retain(|f| !f.sent);
+            }
+            let short = threat * Fixed::from_ratio(3, 2).unwrap_or(Fixed::ONE);
+            if have >= short {
+                forces.defenders.entry(star).or_default().extend(sent);
+                continue;
+            }
             for list in forces.attackers.values_mut() {
                 if have >= short {
                     break;
@@ -927,6 +948,7 @@ pub fn deploy(
     let mut attackers: BTreeMap<usize, Vec<(Force, Option<EmpireId>)>> = BTreeMap::new();
     let mut mask: u32 = 0;
     let mut free: Vec<Force> = Vec::new();
+    let mut garrisons: BTreeMap<usize, Vec<Force>> = BTreeMap::new();
     let mut deployed_free = Fixed::ZERO;
     let mut deployed_defending = Fixed::ZERO;
     for tf in state.fleets.listed() {
@@ -967,9 +989,9 @@ pub fn deploy(
                 }
                 attackers.entry(f.dest).or_default().push((f, d.against));
             }
-            // Explorers (kind 0) and guards (kind 2) are not the
-            // military's to send; the original counts guards in its `C`
-            // map, which the port fills from the systems instead.
+            // Guards defend the system they are in (the gather's `C`).
+            Some(d) if d.kind == duty::GUARD => garrisons.entry(f.dest).or_default().push(f),
+            // Explorers (kind 0) are not the military's to send.
             Some(d) if d.kind != duty::DEFEND && d.kind != duty::FREE => {}
             _ => {
                 deployed_free += f.strength;
@@ -1013,7 +1035,8 @@ pub fn deploy(
         let Some(list) = defenders.get_mut(&star) else {
             continue;
         };
-        let guard = guards.get(&star).copied().unwrap_or(Fixed::ZERO);
+        let guard = guards.get(&star).copied().unwrap_or(Fixed::ZERO)
+            + garrisons.get(&star).map_or(Fixed::ZERO, |l| arrived(l));
         let mut spare = arrived(list) + guard - threats[&star];
         if spare <= Fixed::ZERO {
             continue;
@@ -1123,6 +1146,7 @@ pub fn deploy(
             free: &mut free,
             defenders: &mut defenders,
             guards: &guards,
+            garrisons: &mut garrisons,
             attackers: &mut attackers,
         };
         plan.defend(&order, &threats, ratio, true, &mut forces, rng);
@@ -1278,6 +1302,7 @@ pub fn deploy(
             free: &mut free,
             defenders: &mut defenders,
             guards: &guards,
+            garrisons: &mut garrisons,
             attackers: &mut attackers,
         };
         plan.defend(
@@ -1327,6 +1352,8 @@ struct Forces<'a> {
     /// What each threatened system defends itself with
     /// ([`system_guard`]).
     guards: &'a BTreeMap<usize, Fixed>,
+    /// Task forces that guard the system they are in ([`duty::GUARD`]).
+    garrisons: &'a mut BTreeMap<usize, Vec<Force>>,
     attackers: &'a mut BTreeMap<usize, Vec<(Force, Option<EmpireId>)>>,
 }
 

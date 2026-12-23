@@ -383,9 +383,9 @@ pub fn land_colonies(
         }
         tf.colonize = None;
         if no_pods && !failed {
-            // Ships without pods stay on to guard the system (mission 2;
-            // not ported further) when the commonest ship mission in the
-            // core, transports aside, has a garrison kind.
+            // Ships without pods stay on to guard the system when the
+            // commonest ship mission in the core, transports aside, has a
+            // garrison kind: the task force's new mission and name.
             let mut best = None;
             let mut most = 0;
             for (k, &n) in kinds.iter().enumerate() {
@@ -394,7 +394,25 @@ pub fn land_colonies(
                     best = Some(k);
                 }
             }
-            if matches!(best, Some(0..=4 | 6)) {
+            let garrison = match best {
+                Some(0 | 2) => Some((0, "LRSS_Garrison")),
+                Some(1) => Some((1, "SRSS_Garrison")),
+                Some(3) => Some((2, "IF_Garrison")),
+                Some(4) => Some((3, "Carrier_Garrison")),
+                Some(6) => Some((4, "Recon_Garrison")),
+                _ => None,
+            };
+            if let Some((mission, name)) = garrison {
+                tf.mission = mission;
+                tf.name = name.to_owned();
+                // Order 73 is not taken after a retreat (`0x49bf50`).
+                if !tf.blocked {
+                    tf.duty = Some(crate::fleet::Duty {
+                        kind: crate::fleet::duty::GUARD,
+                        target: star,
+                        against: None,
+                    });
+                }
                 continue;
             }
         }

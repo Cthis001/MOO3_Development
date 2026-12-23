@@ -647,6 +647,9 @@ pub mod duty {
     /// Explore a star: the sector admiral's scouts (`0x65a0b0`). The
     /// military leaves these alone.
     pub const EXPLORE: u8 = 0;
+    /// Guard the system it is in: a settling task force left with only
+    /// ships without pods (`0x49aef0`).
+    pub const GUARD: u8 = 2;
     /// The military counts it free, as one with no order (`0x62e3b0`).
     /// What sets it is not traced; no sample holds one.
     pub const FREE: u8 = 4;

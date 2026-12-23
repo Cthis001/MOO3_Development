@@ -2261,6 +2261,42 @@ fn only_ships_without_a_treaty_stop_a_task_force() {
     assert_eq!(after(&s, &friends), far, "but not under a treaty");
 }
 
+/// Ships without pods stay on as a garrison where nothing of their task
+/// force could settle: the commonest core mission gives its kind and name.
+#[test]
+fn a_settling_task_force_without_pods_guards_the_system() {
+    use moo3_sim::fleet::duty;
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let (mut s, me, home, orbit, tf) = settlers_at_home();
+    let at = tf.0 as usize;
+    // The colony ship's design loses its pods and becomes a scout.
+    let rings = s.fleets.task_forces[at].rings.clone();
+    let ship = *rings
+        .core
+        .iter()
+        .chain(&rings.escorts)
+        .chain(&rings.pickets)
+        .next()
+        .unwrap();
+    let design = s.fleets.ships[ship.0 as usize].design;
+    s.fleets.task_forces[at].rings = Default::default();
+    s.fleets.task_forces[at].rings.core = vec![ship];
+    s.fleets.task_forces[at].colonize = Some((home, orbit));
+    let d = &mut s.empires[1].designs[usize::from(design)];
+    (d.colony_pods, d.outpost_pods, d.mission) = (0, 0, 6);
+    s.advance(&[]);
+    let t = &s.fleets.task_forces[at];
+    assert!(!t.disbanded && t.colonize.is_none(), "it stays");
+    assert_eq!((t.mission, t.name.as_str()), (4, "Recon_Garrison"));
+    let d = t.duty.unwrap();
+    assert_eq!((d.kind, d.target, d.against), (duty::GUARD, home, None));
+    // It takes new orders as any other.
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 1);
+    b.push(Command::DisbandTaskForce { task_force: tf });
+    assert_eq!(s.advance(&[b]).rejected.len(), 0);
+    assert!(s.fleets.task_forces[at].disbanded);
+}
+
 /// The fixture's species-only row: a people no empire plays.
 const NATIVES: moo3_sim::system::People = moo3_sim::system::People {
     species: 1,
