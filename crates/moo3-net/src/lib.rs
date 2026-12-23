@@ -45,8 +45,8 @@ pub use turn::{
 /// and choices; 7 the specials setting to the settings; 8 the turn timer;
 /// 9 the battle messages (plan 4.8); 10 the battle mission order; 11 the
 /// combats per turn to the settings; 12 the order that says how a person
-/// takes part in a battle.
-pub const PROTOCOL: u16 = 12;
+/// takes part in a battle; 13 the order that names a planet.
+pub const PROTOCOL: u16 = 13;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

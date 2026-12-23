@@ -1727,7 +1727,30 @@ impl GameState {
             .collect();
         let growth = crate::homeworld::grow(&rules, &self.galaxy.systems, &owners, fresh);
         crate::homeworld::apply_growth(&mut self.galaxy.systems, &growth);
+        // What the planet screen shows of it.
+        let planets = self.galaxy.systems.iter_mut().flatten();
+        for (planet, deltas) in planets.flat_map(|s| &mut s.planets).zip(&growth) {
+            planet.moves = crate::system::PeopleMoves {
+                growth: deltas.iter().fold(Fixed::ZERO, |a, &d| a + d),
+                ..Default::default()
+            };
+        }
         growth
+    }
+
+    /// The most people an owned planet holds, each region by its own
+    /// people's limit (the first figure of planet slot 174, `0x695b60`).
+    /// It is crowded past three quarters of it and overcrowded past 85%.
+    pub fn planet_limit(&self, planet: &crate::system::Planet) -> Fixed {
+        let (Some(rules), Some(e)) = (
+            self.races.as_deref(),
+            planet.owner.and_then(|o| self.empire(o)),
+        ) else {
+            return Fixed::ZERO;
+        };
+        rules.race_for(e.id, e.race).map_or(Fixed::ZERO, |info| {
+            crate::migration::crowding(rules, planet, (&info, &e.effects()), false).limit
+        })
     }
 
     /// Whether `empire` may make the planet at `orbit` of `star` a
@@ -3707,6 +3730,7 @@ impl GameState {
                 | Command::EndSmackdown { .. }
                 | Command::AimSmackdown { .. }
                 | Command::SetPlanetClass { .. }
+                | Command::SetPlanetName { .. }
                 | Command::SetDevelopmentPlan { .. }
                 | Command::SetBorderPolicy { .. }
                 | Command::SetWarFooting { .. }
@@ -4343,6 +4367,29 @@ impl GameState {
                     return Err(Rejection::NotAllowed);
                 }
                 planet.standing.classes[usize::from(*which)] = *class;
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetPlanetName { star, orbit, name }) => {
+                // Order 99, sent by RENAME (`0x572600`); its box takes 20
+                // letters and an empty name is refused.
+                let name = name.trim();
+                let chars = name.chars().count();
+                if chars == 0
+                    || chars > crate::system::MAX_PLANET_NAME
+                    || name.chars().any(char::is_control)
+                {
+                    return Err(Rejection::Invalid(format!(
+                        "planet names are 1 to {} printable characters",
+                        crate::system::MAX_PLANET_NAME
+                    )));
+                }
+                let planet = self.planet_mut(*star, *orbit).ok_or_else(|| {
+                    Rejection::Invalid(format!("no planet at orbit {orbit} of star {}", star.0))
+                })?;
+                if planet.owner != Some(id) {
+                    return Err(Rejection::NotAllowed);
+                }
+                planet.name = name.to_owned();
                 Ok(())
             }
             (Issuer::Empire(id), Command::SetDevelopmentPlan { class, slot, plan }) => {

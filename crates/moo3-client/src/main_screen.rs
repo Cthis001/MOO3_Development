@@ -3883,6 +3883,12 @@ pub fn roman(mut n: u32) -> String {
 /// planets, counted out from the star (`Sol III`). Without names, the
 /// star's number stands in.
 pub fn planet_name(state: &GameState, star: usize, index: usize) -> String {
+    let system = state.galaxy.systems.get(star).and_then(Option::as_ref);
+    if let Some(p) = system.and_then(|s| s.planets.get(index)) {
+        if !p.name.is_empty() {
+            return p.name.clone();
+        }
+    }
     let star = state
         .galaxy
         .names
@@ -6969,6 +6975,9 @@ mod tests {
         };
         moo3_sim::system::Planet {
             migration_targets: 0,
+            name: String::new(),
+            moves: Default::default(),
+            unrest_causes: Vec::new(),
             zones: Vec::new(),
             standing: Default::default(),
             orbit,

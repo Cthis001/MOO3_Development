@@ -10376,6 +10376,59 @@ fn migration_target_marks_come_and_go() {
     assert_eq!(planet_at(&mut dead, at, cap).migration_targets, mine);
 }
 
+/// RENAME's order (99) names one's own planet: 1 to 20 letters, spaces
+/// at the ends dropped; the name counts in the hash.
+#[test]
+fn a_planet_takes_the_name_its_owner_gives() {
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let (mut s, human, home, orbit, _) = settlers_at_home();
+    let e = s.empires.iter().find(|e| e.id == human).unwrap();
+    let (at, cap) = (e.home.unwrap(), e.capital.unwrap());
+    let refused = |s: &mut moo3_sim::GameState, star, orbit, name: &str| {
+        let mut b = CommandBuffer::new(Issuer::Empire(human), s.turn);
+        b.push(Command::SetPlanetName {
+            star,
+            orbit,
+            name: name.into(),
+        });
+        let turn = s.advance(&[b]);
+        let mine = turn.rejected.iter();
+        mine.filter(|r| r.issuer == Issuer::Empire(human)).count() == 1
+    };
+    let mut plain = s.clone();
+    assert!(!refused(&mut s, at, cap, "  New Terra "));
+    assert_eq!(planet_at(&mut s, at, cap).name, "New Terra");
+    plain.advance(&[]);
+    assert_ne!(s.state_hash(), plain.state_hash());
+    assert!(refused(&mut s, at, cap, "   "));
+    assert!(refused(&mut s, at, cap, "123456789012345678901"));
+    assert!(!refused(&mut s, at, cap, "12345678901234567890"));
+    // Not a planet of its own.
+    assert!(refused(&mut s, home, orbit, "Mine"));
+}
+
+/// The planet screen's figures: the turn's growth and people sent away,
+/// and what the regions' unrest comes from.
+#[test]
+fn a_planet_keeps_last_turns_growth_and_unrest_causes() {
+    use moo3_core::Fixed;
+    let (mut s, human, _, _, _) = settlers_at_home();
+    let e = s.empires.iter().find(|e| e.id == human).unwrap();
+    let (at, cap) = (e.home.unwrap(), e.capital.unwrap());
+    s.advance(&[]);
+    let people = |s: &mut moo3_sim::GameState| -> Fixed {
+        let p = planet_at(s, at, cap);
+        p.body.regions.iter().fold(Fixed::ZERO, |n, r| n + r.population)
+    };
+    let before = people(&mut s);
+    s.advance(&[]);
+    let after = people(&mut s);
+    let moves = planet_at(&mut s, at, cap).moves;
+    assert_eq!(moves.net(), after - before, "{moves:?}");
+    let causes = &planet_at(&mut s, at, cap).unrest_causes;
+    assert!(causes.windows(2).all(|w| w[0].1 >= w[1].1));
+}
+
 /// Each region works and eats as its own people do: another people on an
 /// empire's planet want their own food, and an economy area among them
 /// has their race's modifiers, not the owner's.

@@ -2364,12 +2364,16 @@ pub(crate) fn produce(
         let locals = locals(rules, &info, planet);
         let own = species_of(&info, tables, planet);
         let mut planet_mods = mods.clone();
+        let mut causes = crate::government::Causes::default();
         if let Some((op, v)) = tax_unrest(gov, empire.government, total_rate) {
             // The original fills this list twice a turn (with the orders,
             // `0x4ac530`, and as the turn ages) and empties the other
             // lists in between, but not this one (colony `+0x258`).
             planet_mods.push(unrest_tags::UNREST, op, v);
             planet_mods.push(unrest_tags::UNREST, op, v);
+            if op == Combine::Add {
+                causes.everywhere.push(("HighTax", v + v));
+            }
         }
         // Piracy on the empire's side of the system (system slot 17).
         if let Some(v) = piracy
@@ -2378,6 +2382,7 @@ pub(crate) fn produce(
             .and_then(|&(_, _, p)| crate::piracy::unrest(&gov.unrest_bad, p))
         {
             planet_mods.push(unrest_tags::UNREST, Combine::Add, v);
+            causes.everywhere.push(("Piracy", v));
         }
         // What the budget's unrest item bought (empire `+0x8dc`).
         for (_, _, v) in calmed
@@ -2406,8 +2411,14 @@ pub(crate) fn produce(
             }
             for &(_, v) in meal.unrest.iter().filter(|(r, _)| *r == i) {
                 m.push(unrest_tags::UNREST, Combine::Add, v);
+                causes.add("Harvester", v);
             }
             if region.population > Fixed::ZERO {
+                causes.region();
+                // The race's own restlessness, under its name.
+                let who = region.others().and_then(|p| rules.people(p)).unwrap_or(info);
+                let own = who.modifiers(&[]).raising(unrest_tags::UNREST);
+                causes.add(&who.race.name, own);
                 let food = crate::economy::food_share(
                     &planet.economy,
                     people.bio_food,
@@ -2415,11 +2426,19 @@ pub(crate) fn produce(
                 );
                 if let Some(v) = starvation_unrest(gov, food) {
                     m.push(unrest_tags::UNREST, Combine::Add, v);
+                    causes.add("Starve", v);
                 }
                 if let Some((op, v)) =
                     oppression_unrest(gov, people.family, empire.government, empire.oppression, &m)
                 {
                     m.push(unrest_tags::UNREST, op, v);
+                    // Below 0 either way when it calms them.
+                    let raises = Modifiers(vec![Entry {
+                        tag: unrest_tags::UNREST,
+                        op,
+                        value: v,
+                    }]);
+                    causes.add("OppBad", raises.raising(unrest_tags::UNREST));
                 }
             }
             update_unrest(gov, region, &m, rng);
@@ -2434,6 +2453,7 @@ pub(crate) fn produce(
                 wrecked += crate::government::revolt(&rules.research, planet, i, max, rng);
             }
         }
+        planet.unrest_causes = causes.sorted();
         // The planet tells its owner how much its revolts pulled down
         // (`0x699630`, `RevoltDestroyBuildings`).
         if wrecked > 0 {
@@ -2628,6 +2648,9 @@ mod tests {
         let [a, b] = areas;
         Planet {
             migration_targets: 0,
+            name: String::new(),
+            moves: Default::default(),
+            unrest_causes: Vec::new(),
             zones: Vec::new(),
             standing: Default::default(),
             orbit: 3,

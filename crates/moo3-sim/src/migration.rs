@@ -19,7 +19,7 @@ use crate::fog::Fog;
 use crate::homeworld::{GrowthTerms, PlanetLists, RaceInfo, RaceRules};
 use crate::lanes::Lane;
 use crate::modifiers::{Entry, Tag};
-use crate::system::{People, Planet, Region, StarSystem};
+use crate::system::{People, PeopleMoves, Planet, Region, StarSystem};
 
 /// What both steps read besides the map.
 pub(crate) struct Cx<'a> {
@@ -1102,6 +1102,15 @@ fn place(
             }
             if (s, p) != home {
                 flows.arrived[at] += moved;
+                // Both planets' figures for the turn (`0x6b76b0`).
+                let mut note = |(s, p): (usize, usize), f: fn(&mut PeopleMoves) -> &mut Fixed| {
+                    let system = systems.get_mut(s).and_then(Option::as_mut);
+                    if let Some(planet) = system.and_then(|sys| sys.planets.get_mut(p)) {
+                        *f(&mut planet.moves) += moved;
+                    }
+                };
+                note((s, p), |m| &mut m.arrived);
+                note(home, |m| &mut m.left);
             }
         }
         left -= piece;

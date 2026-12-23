@@ -338,6 +338,9 @@ fn planet(p: &gam::Planet) -> Planet {
         specials: p.specials.iter().filter_map(special).collect(),
         // Set once the empires are known ([`empires`]).
         migration_targets: 0,
+        name: String::new(),
+        moves: Default::default(),
+        unrest_causes: Vec::new(),
         zones: Vec::new(),
         standing: Default::default(),
         // `+0x178`, set from the start (`0x693500`).
@@ -1177,6 +1180,7 @@ pub fn empires(
             continue;
         };
         for (planet, gp) in system.planets.iter_mut().zip(&s.planets) {
+            planet.name.clone_from(&gp.name);
             // The migration target marks (`+0x160`) are a bit for each of
             // the save's empire slots; the port's are by its own ids.
             planet.migration_targets = (0..32u8)
@@ -1303,6 +1307,11 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
     planet.budget.pollution.mess = i64::from(c.field_c4[0] as i32);
     planet.budget.pollution.unpaid = i64::from(c.field_c4[1] as i32);
     planet.buildings = c.units.iter().map(|u| tag(u.tag)).collect();
+    planet.moves = crate::system::PeopleMoves {
+        growth: fixed(c.field_1d8[0]),
+        arrived: fixed(c.field_1d8[1]),
+        left: fixed(c.field_1d8[2]),
+    };
     planet.labourers = labourers(&c.population);
     // Last turn's ledger (colony `+0x08` on, the planet's `+0x00` on):
     // seven figures, eight words the port keeps elsewhere, industry

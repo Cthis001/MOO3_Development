@@ -452,6 +452,41 @@ pub fn update_unrest(
     }
 }
 
+/// What raises unrest on a planet, by the name the original gives each
+/// cause (`0x685c50`, `0x685620`), for the planet screen's UNREST tab.
+#[derive(Debug, Clone, Default)]
+pub struct Causes {
+    /// What every region with people feels.
+    pub everywhere: Vec<(&'static str, Fixed)>,
+    sums: Vec<(String, Fixed)>,
+}
+
+impl Causes {
+    /// Adds a cause's points, when it has any.
+    pub fn add(&mut self, cause: &str, points: Fixed) {
+        if points <= Fixed::ZERO {
+            return;
+        }
+        match self.sums.iter_mut().find(|(c, _)| c == cause) {
+            Some((_, sum)) => *sum += points,
+            None => self.sums.push((cause.to_owned(), points)),
+        }
+    }
+
+    /// One more region with people.
+    pub fn region(&mut self) {
+        for (cause, points) in self.everywhere.clone() {
+            self.add(cause, points);
+        }
+    }
+
+    /// The causes, the most points first (planet slot 176, `0x6997f0`).
+    pub fn sorted(mut self) -> Vec<(String, Fixed)> {
+        self.sums.sort_by_key(|c| std::cmp::Reverse(c.1));
+        self.sums
+    }
+}
+
 /// The target class a revolt aims at (` CollatCl` 2).
 pub const REVOLT_CLASS: i64 = 2;
 
@@ -537,6 +572,19 @@ pub fn empire_taxes(gross_product: i64, trade: i64, rate: Fixed) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unrest_causes_add_up_by_region() {
+        let mut c = Causes::default();
+        c.everywhere.push(("HighTax", Fixed::ONE));
+        c.region();
+        c.region();
+        c.add("Starve", Fixed::from_int(5));
+        c.add("Piracy", Fixed::from_int(-1));
+        let want = [("Starve", 5), ("HighTax", 2)];
+        let want = want.map(|(n, v)| (n.to_owned(), Fixed::from_int(v)));
+        assert_eq!(c.sorted(), want);
+    }
 
     #[test]
     fn empire_tax_rounds() {
