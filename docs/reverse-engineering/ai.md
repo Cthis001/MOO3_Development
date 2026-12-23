@@ -2229,8 +2229,9 @@ ships pay back half their price and ground units nothing.
   "Ground unit upkeep"). A scrapped ship is marked gone; a task force
   with no ship left is marked disbanded.
 * Slot 78 first scraps the reserve ships the player marked on the
-  fleet screen (the empire's mark array, `+0x2ac`). The port has no
-  such marks yet.
+  fleet screen (the empire's mark array, `+0x2ac`); the port does too
+  (`Command::ScrapShips`, `ui-layouts.md`, "FLEETS: short names, rows and
+  scrap marks").
 * The 400-turn and 200-turn sample games run exactly as before: no
   computer empire in them falls that far into debt.
 

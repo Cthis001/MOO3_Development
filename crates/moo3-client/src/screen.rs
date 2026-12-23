@@ -738,7 +738,13 @@ fn place(
     if thumb.as_ref().is_some_and(|t| view.still.contains(t)) {
         return;
     }
-    if let Some(&[start, length]) = thumb.and_then(|t| view.thumbs.get(&t)) {
+    let bar = thumb.as_ref().and_then(|t| view.thumbs.get(t));
+    if thumb.is_some() && bar.is_none() && size.contains(&0.0) {
+        // A bar the layout leaves with no thumb (the spy circles' words):
+        // the tile's corners alone made a stray square.
+        return;
+    }
+    if let Some(&[start, length]) = bar {
         let track = TRACK.with(std::cell::Cell::get);
         let along = usize::from(track[1] > track[0]);
         let across = 1 - along;
@@ -2292,6 +2298,20 @@ mod tests {
         assert_eq!(thumb(&placed), ([90.0, 24.0], [10.0, 16.0]));
         assert_eq!(scrolled("List").map(|s| s.first), Some(3));
         assert_eq!(scroll_step("List", 3, -1), 2);
+    }
+
+    #[test]
+    fn a_thumb_of_no_length_is_not_drawn() {
+        // The fixture's thumb is 10 by 0, as the spy circles' box has it.
+        let l = scroll_box_layout("");
+        let thumbs = |view: &View| {
+            let placed = lay_out(&l, [0.0, 0.0], view, &mut Fake);
+            placed.iter().filter(|p| p.at[0] == 90.0).count()
+        };
+        let mut view = View::default();
+        assert_eq!(thumbs(&view), 0);
+        view.thumbs.insert("Thumb".into(), [0.0, 0.5]);
+        assert_eq!(thumbs(&view), 1);
     }
 
     #[test]

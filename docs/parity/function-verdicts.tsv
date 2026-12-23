@@ -43,8 +43,8 @@ addr	row	verdict	port	note
 0x675c00	8.9	Covered	moo3-sim/src/breakaway.rs	Empire slot 341: makes a planet the capital and moves the seat of government.
 0x675d10	8.9	Covered	moo3-sim/src/capital.rs	Empire slot 14: on a new seat of government, sums the old capital's ImpeSeat and moves it (slot 341).
 0x6761d0	8.9	Covered	moo3-sim/src/breakaway.rs	Empire slot 90: takes a planet (breakaway, Guardian).
-0x676a60	8.9	Gap		Empire slot 239: order 76 with 1 on a reserve ship. The sim has no orders for reserve ships (the FLEETS tab's reserve buttons, 7.14 G).
-0x676b50	8.9	Gap		Empire slot 240: order 76 with 0 on a reserve ship (see slot 239).
+0x676a60	8.9	Covered	moo3-sim/src/state.rs	Empire slot 239: order 76 with 1 on a reserve ship (Command::ScrapShips).
+0x676b50	8.9	Covered	moo3-sim/src/state.rs	Empire slot 240: order 76 with 0 on a reserve ship (Command::ScrapShips).
 0x677080	8.9	N/A		Empire slot 72: writes its sectors to a byte buffer (save/network).
 0x6772a0	8.9	Covered	moo3-sim/src/economy.rs	Empire slot 31: the same over its sectors.
 0x6774c0	8.9	Covered	moo3-sim/src/spending.rs	Empire slot 208: research points (planets' sum, less the research share, plus 0x6775c0 and AddReseE). The share (+0x678) is not ported, as economy-turn.md says.

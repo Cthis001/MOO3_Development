@@ -3636,6 +3636,8 @@ pub struct FleetPicks {
     /// The picked row of the ship list (`FleetList_ShipHL`), the first
     /// as a line is picked (`0x514770`).
     pub ship: usize,
+    /// The first row shown of the task force list and of the ship list.
+    pub first: [usize; 2],
 }
 
 impl Default for FleetPicks {
@@ -3648,6 +3650,7 @@ impl Default for FleetPicks {
             ship_sort: 0,
             menu: None,
             ship: 0,
+            first: [0, 0],
         }
     }
 }
@@ -3757,8 +3760,53 @@ pub fn with_line(
     if !picks.line.is_some_and(|l| lines.contains(&l)) {
         picks.line = lines.first().copied();
         picks.ship = 0;
+        picks.first = [0, 0];
+    }
+    // The lists may have grown shorter with the turn.
+    let ships = fleet_ship_rows(state, Some(me), picks, names, &[]).len();
+    picks.ship = picks.ship.min(ships.saturating_sub(1));
+    for (first, n, shown) in [
+        (0, lines.len(), FLEET_LIST_SHOWN),
+        (1, ships, SHIP_LIST_SHOWN),
+    ] {
+        picks.first[first] = picks.first[first].min(n.saturating_sub(shown));
     }
     picks
+}
+
+/// How many whole rows the task force list and the ship list show.
+pub const FLEET_LIST_SHOWN: usize = 11;
+pub const SHIP_LIST_SHOWN: usize = 13;
+/// Their scroll bars' thumbs.
+pub const FLEET_THUMBS: [&str; 2] = ["sdfFLDSH", "sdfSLHok"];
+/// Their scroll bars: how far right of and above each list's corner, and
+/// how tall.
+pub const FLEET_BARS: [[f32; 3]; 2] = [[432.0, 2.0, 384.0], [246.0, 1.0, 220.0]];
+/// Where the ship list's side of the tab starts.
+pub const FLEET_SHIPS_SIDE: f32 = 489.0;
+
+/// The row of a list at `y` from its top, with `first` its first row shown
+/// and `shown` the whole rows it has room for: none below those or past
+/// its `total`.
+pub fn list_row(y: f32, step: f32, first: usize, shown: usize, total: usize) -> Option<usize> {
+    let row = (y / step).floor();
+    if row < 0.0 || row as usize >= shown {
+        return None;
+    }
+    Some(first + row as usize).filter(|r| *r < total)
+}
+
+/// The entry `i` of one of the FLEETS tab's lists of short names (`list`),
+/// else `or`: `SHMVS` ship missions, `SHIVS` ship sizes, `TFMVS` task force
+/// missions, `FLSVS` task force sizes. Some entries start with a space.
+fn short_name(names: &Names, list: &str, i: usize, or: &str) -> String {
+    names
+        .strings
+        .list(list)
+        .and_then(|l| l.get(i))
+        .map_or(or, String::as_str)
+        .trim()
+        .to_owned()
 }
 
 /// The ships of a line.
@@ -3870,8 +3918,10 @@ pub fn line_facts(state: &GameState, me: EmpireId, line: FleetLine, names: &Name
             let t = state.fleets.task_forces.get(id.0 as usize);
             let mission = t
                 .and_then(|t| rules.and_then(|r| r.missions.get(usize::from(t.mission))))
-                .map(|m| m.name.clone())
+                .map(|m| m.name.as_str())
                 .unwrap_or_default();
+            let which = t.map_or(usize::MAX, |t| usize::from(t.mission));
+            let mission = short_name(names, "TFMVS", which, mission);
             let at = t.map(|t| t.travel.as_ref().map_or(t.star, |l| l.to));
             (
                 t.map(|t| t.name.clone()).unwrap_or_default(),
@@ -3979,8 +4029,8 @@ pub fn fleet_item(
     state.empire(me)?;
     let facts = line_facts(state, me, line, names);
     let mut item = View::default();
-    // The original's rows show the list's pale ground through their cells
-    // (cthis's screenshot), not the template's grey backing.
+    // The row's own ground is drawn under it ([`fleet_ground`]), not the
+    // template's grey backing.
     item.unlit.push("EUINRect@75,109".into());
     // Each cell cuts its words at its edge, as the original's do.
     let cells = [
@@ -3998,8 +4048,9 @@ pub fn fleet_item(
                 .fleet_rules
                 .as_ref()
                 .and_then(|r| r.task_forces.sizes.get(usize::from(t.size)))
-                .map(|s| s.name.clone())
+                .map(|s| s.name.as_str())
                 .unwrap_or_default();
+            let size = short_name(names, "FLSVS", usize::from(t.size), size);
             let at = if t.travel.is_some() {
                 format!("to {}", facts.location)
             } else {
@@ -4034,15 +4085,116 @@ pub fn fleet_item(
     Some((item, layout, var))
 }
 
+/// The tile under a task force list row (`0x514d50` puts it in the row's
+/// backing): blue, or another once the task force is to be scrapped or
+/// disbanded. The picked row's `FleetList_FleetHL` pales it, under the
+/// row's words.
+pub fn fleet_ground(state: &GameState, line: FleetLine, queued: &[Command]) -> &'static str {
+    match line {
+        FleetLine::TaskForce(id) if fleet_marks(state, id, queued) != (false, false) => "c4x_1pb",
+        _ => "c4vi_bb_1pb",
+    }
+}
+
 /// A row of the ship list: a design of the picked line's ships.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct ShipRow {
-    name: String,
-    size: i64,
-    mission: String,
-    count: usize,
-    cost: moo3_core::Fixed,
-    obsolete: bool,
+pub struct ShipRow {
+    pub name: String,
+    pub size: i64,
+    pub mission: String,
+    pub cost: moo3_core::Fixed,
+    pub obsolete: bool,
+    /// The ships, in the list's order, and those marked to be scrapped.
+    pub ships: Vec<moo3_core::ShipId>,
+    pub marked: Vec<moo3_core::ShipId>,
+}
+
+/// A row of the ship list (`0x514310`) and how far apart the rows are.
+pub const SHIP_ITEM: &str = "FleetList_ShipItem";
+pub const SHIP_ITEM_LIT: &str = "FleetList_ShipHL";
+pub const SHIP_ITEM_STEP: f32 = 16.0;
+/// The six buttons under the reserve's and a system's ships.
+pub const SHIP_BUTTONS: [&str; 6] = [
+    "Scrap Ship",
+    "Scrap Design",
+    "Scrap Obsolete",
+    "Cancel One",
+    "Cancel Design",
+    "Cancel All",
+];
+
+/// What a ship row's template shows (`0x514310`): OBSOLETE over an
+/// obsolete design's (`SDSRPLIO`), and "SCRAP: n" with ships marked
+/// (`SDSRSICR`).
+pub fn ship_row_view(row: &ShipRow, names: &Names) -> View {
+    let word = |k: &str, or: &str| names.strings.get(k).unwrap_or(or).to_owned();
+    let mut v = View::default();
+    let hull = usize::try_from(row.size - 1).unwrap_or(usize::MAX);
+    let cells = [
+        ("sdfSINam", row.name.clone()),
+        (
+            "sdfSISiz",
+            short_name(names, "SHIVS", hull, &row.size.to_string()),
+        ),
+        ("sdfSIMis", row.mission.clone()),
+        ("sdfSINum", row.ships.len().to_string()),
+        ("sdfSIMaC", shown_cost(row.cost)),
+    ];
+    for (key, words) in cells {
+        v.texts.insert(key.into(), words);
+        v.clip.push(key.into());
+    }
+    let obsolete = if row.obsolete {
+        word("SDSRPLIO", "OBSOLETE")
+    } else {
+        String::new()
+    };
+    v.texts.insert("EUINRect@-38,-2".into(), obsolete);
+    let scrap = if row.marked.is_empty() {
+        String::new()
+    } else {
+        word("SDSRSICR", "SCRAP: %value%").replace("%value%", &row.marked.len().to_string())
+    };
+    v.texts.insert("EUINRect@53,-2".into(), scrap);
+    v
+}
+
+/// The order a press on one of [`SHIP_BUTTONS`] gives with row `pick` of
+/// `rows` picked, if it changes any mark (`0x5151d0` to `0x515320`). One
+/// more ship is marked from the row's first unmarked ship, one taken off
+/// from its first marked one (`0x512aa0`).
+pub fn ship_button_order(rows: &[ShipRow], pick: usize, button: usize) -> Option<Command> {
+    let left = |r: &ShipRow| -> Vec<moo3_core::ShipId> {
+        let free = r.ships.iter().filter(|s| !r.marked.contains(s));
+        free.copied().collect()
+    };
+    let row = rows.get(pick);
+    let ships = match button {
+        0 => row.map(left)?.into_iter().take(1).collect(),
+        1 => row.map(left)?,
+        2 => rows.iter().filter(|r| r.obsolete).flat_map(left).collect(),
+        3 => row?.marked.iter().copied().take(1).collect(),
+        4 => row?.marked.clone(),
+        5 => rows.iter().flat_map(|r| r.marked.clone()).collect(),
+        _ => Vec::new(),
+    };
+    (!ships.is_empty()).then_some(Command::ScrapShips {
+        ships,
+        on: button < 3,
+    })
+}
+
+/// The ships this turn's `queued` orders mark to be scrapped.
+fn scrap_marks(queued: &[Command]) -> std::collections::BTreeSet<moo3_core::ShipId> {
+    let mut out = std::collections::BTreeSet::new();
+    for c in queued {
+        match c {
+            Command::ScrapShips { ships, on: true } => out.extend(ships),
+            Command::ScrapShips { ships, on: false } => out.retain(|s| !ships.contains(s)),
+            _ => {}
+        }
+    }
+    out
 }
 
 /// The ship list's order by `sort` (`0x513790`): name and mission A
@@ -4052,7 +4204,7 @@ fn ship_order(a: &ShipRow, b: &ShipRow, sort: u8) -> std::cmp::Ordering {
         0 => a.name.cmp(&b.name),
         1 => b.size.cmp(&a.size),
         2 => a.mission.cmp(&b.mission),
-        3 => a.count.cmp(&b.count),
+        3 => a.ships.len().cmp(&b.ships.len()),
         4 => b.cost.cmp(&a.cost),
         _ => std::cmp::Ordering::Equal,
     }
@@ -4073,35 +4225,14 @@ pub fn fleet_menu_words(names: &Names, menu: FleetMenu) -> Vec<String> {
 }
 
 /// What the FLEETS tab shows: the Show boxes, the drop-downs' picks, the
-/// picked line's ships by design (name, size, mission, how many, cost),
-/// sorted by the ship list's drop-down. The task force list's rows are
-/// drawn from [`fleet_item`].
+/// place of its two lists, whose rows are drawn from [`fleet_item`] and
+/// [`ship_row_view`].
 pub fn fleets_content(
     state: &GameState,
     player: Option<EmpireId>,
     picks: FleetPicks,
     names: &Names,
 ) -> ScreenContent {
-    fleets_content_and_marks(state, player, picks, names).0
-}
-
-/// The ship list's rows whose design is obsolete, which the original
-/// marks OBSOLETE in red (`SDSRPLIO`, `0x514310`).
-pub fn obsolete_ship_rows(
-    state: &GameState,
-    player: Option<EmpireId>,
-    picks: FleetPicks,
-    names: &Names,
-) -> Vec<bool> {
-    fleets_content_and_marks(state, player, picks, names).1
-}
-
-fn fleets_content_and_marks(
-    state: &GameState,
-    player: Option<EmpireId>,
-    picks: FleetPicks,
-    names: &Names,
-) -> (ScreenContent, Vec<bool>) {
     let mut c = ScreenContent::default();
     for (k, key) in FLEET_SHOW_KEYS.iter().enumerate() {
         c.view
@@ -4117,71 +4248,69 @@ fn fleets_content_and_marks(
             c.view.texts.insert(key.into(), w.clone());
         }
     }
-    let mut marks = Vec::new();
-    let Some(me) = shown_empire(state, player) else {
-        return (c, marks);
-    };
-    let Some(e) = state.empire(me) else {
-        return (c, marks);
-    };
-    // The list draws a row of the original's own for each line
-    // ([`fleet_item`]); this table only keeps the list's place.
-    c.tables.push(Table::new(FLEET_LIST, &[0], &[]));
-    let ship_missions = state.fleet_rules.as_ref().map(|f| &f.task_forces.ships);
-    // The layout draws this list's headings itself.
-    // The layout draws this list's headings itself; the rows start at
-    // the list's top.
-    let mut ships = Table::new(FLEET_SHIPS, &[0, 270, 480, 690, 875], &[]);
-    if let Some(line) = picks.line {
-        let reserve = matches!(line, FleetLine::Reserves | FleetLine::DelayBox);
-        let mut by_design: Vec<(u16, usize)> = Vec::new();
-        for s in line_ships(state, me, line) {
-            match by_design.iter_mut().find(|(d, _)| *d == s.design) {
-                Some((_, n)) => *n += 1,
-                None => by_design.push((s.design, 1)),
-            }
-        }
-        let mut rows: Vec<ShipRow> = by_design
-            .into_iter()
-            .filter_map(|(d, n)| {
-                let design = e.designs.get(usize::from(d))?;
-                let each = ship_upkeep(state, me, d, reserve);
-                Some(ShipRow {
-                    name: design.name.clone(),
-                    size: design.hull_size,
-                    mission: ship_missions
-                        .and_then(|m| m.get(design.mission as usize))
-                        .map(|m| m.name.clone())
-                        .unwrap_or_default(),
-                    count: n,
-                    cost: each * moo3_core::Fixed::from_int(n as i64),
-                    obsolete: design.obsolete,
-                })
-            })
-            .collect();
-        rows.sort_by(|a, b| ship_order(a, b, picks.ship_sort));
-        marks = rows.iter().map(|r| r.obsolete).collect();
-        ships.rows = rows
-            .into_iter()
-            .map(|r| {
-                // The size column names the hull class ("Lancer",
-                // `TAHULL00`), as the original's list does.
-                let hull = names
-                    .strings
-                    .get(&format!("TAHULL{:02}", r.size - 1))
-                    .map_or_else(|| r.size.to_string(), str::to_owned);
-                vec![
-                    r.name,
-                    hull,
-                    r.mission,
-                    r.count.to_string(),
-                    shown_cost(r.cost),
-                ]
-            })
-            .collect();
+    if shown_empire(state, player).is_some() {
+        c.tables.push(Table::new(FLEET_LIST, &[0], &[]));
+        c.tables.push(Table::new(FLEET_SHIPS, &[0], &[]));
     }
-    c.tables.push(ships);
-    (c, marks)
+    c
+}
+
+/// The ship list's rows: the picked line's ships by design, sorted by the
+/// ship list's drop-down, with this turn's `queued` scrap marks (the
+/// reserve's and a system's ships only, `0x514310`).
+pub fn fleet_ship_rows(
+    state: &GameState,
+    player: Option<EmpireId>,
+    picks: FleetPicks,
+    names: &Names,
+    queued: &[Command],
+) -> Vec<ShipRow> {
+    let me = shown_empire(state, player);
+    let Some((me, e)) = me.and_then(|me| Some((me, state.empire(me)?))) else {
+        return Vec::new();
+    };
+    let Some(line) = picks.line else {
+        return Vec::new();
+    };
+    let ship_missions = state.fleet_rules.as_ref().map(|f| &f.task_forces.ships);
+    let reserve = matches!(line, FleetLine::Reserves | FleetLine::DelayBox);
+    let marks = match line {
+        FleetLine::Reserves | FleetLine::System(_) => scrap_marks(queued),
+        _ => Default::default(),
+    };
+    let mut by_design: Vec<(u16, Vec<moo3_core::ShipId>)> = Vec::new();
+    for s in line_ships(state, me, line) {
+        match by_design.iter_mut().find(|(d, _)| *d == s.design) {
+            Some((_, ships)) => ships.push(s.id),
+            None => by_design.push((s.design, vec![s.id])),
+        }
+    }
+    let mut rows: Vec<ShipRow> = by_design
+        .into_iter()
+        .filter_map(|(d, ships)| {
+            let design = e.designs.get(usize::from(d))?;
+            let each = ship_upkeep(state, me, d, reserve);
+            let mission = ship_missions
+                .and_then(|m| m.get(design.mission as usize))
+                .map(|m| m.name.as_str())
+                .unwrap_or_default();
+            Some(ShipRow {
+                name: design.name.clone(),
+                size: design.hull_size,
+                mission: short_name(names, "SHMVS", design.mission as usize, mission),
+                cost: each * moo3_core::Fixed::from_int(ships.len() as i64),
+                obsolete: design.obsolete,
+                marked: ships
+                    .iter()
+                    .copied()
+                    .filter(|s| marks.contains(s))
+                    .collect(),
+                ships,
+            })
+        })
+        .collect();
+    rows.sort_by(|a, b| ship_order(a, b, picks.ship_sort));
+    rows
 }
 
 /// What the player's empire can design with: its catalog of parts
@@ -4425,6 +4554,227 @@ pub fn capacity_words(d: &moo3_data::ShipDesign) -> String {
     )
 }
 
+/// The capacity bar's red part (`CapASize`, `0x516410`): the parts' space
+/// over the hull's, from the bar's foot up, never more than all of it. The
+/// white bar behind it shows above it for the space still free.
+pub const CAPACITY_BAR: &str = "EUINRect@1,0";
+const CAPACITY_BAR_SIZE: [f32; 2] = [14.0, 192.0];
+
+/// How tall the capacity bar's red part is for design `d`.
+fn capacity_bar(d: &moo3_data::ShipDesign) -> f32 {
+    use moo3_sim::designer::{total, total_of};
+    let used = total_of(d, total::USED).raw() as f32;
+    let room = total_of(d, total::CAPACITY).raw() as f32;
+    if room <= 0.0 {
+        return 0.0;
+    }
+    CAPACITY_BAR_SIZE[1] * (used / room).clamp(0.0, 1.0)
+}
+
+/// SELECTED ITEM INFORMATION: a line of it (`ShipDesign_ItemInfoLine`), how
+/// far apart its lines are, how many fit, the list and its bar's names.
+pub const ITEM_INFO_LINE: &str = "ShipDesign_ItemInfoLine";
+pub const ITEM_INFO_STEP: f32 = 17.0;
+pub const ITEM_INFO_SHOWN: usize = 9;
+pub const ITEM_INFO_LIST: &str = "SRSDInfo";
+pub const ITEM_INFO_THUMB: &str = "SHSDInfo";
+/// The list's box and its scroll bar, from the list's corner.
+pub const ITEM_INFO_BOX: [f32; 2] = [231.0, 167.0];
+pub const ITEM_INFO_BAR: f32 = 216.0;
+
+/// A figure with two places, the rest cut off (`0x6f3bf0`).
+fn two_places(v: moo3_data::ships::Fixed) -> String {
+    let raw = v.raw();
+    let part = raw.unsigned_abs();
+    let cents = ((part & 0xffff) * 100) >> 16;
+    let sign = if raw < 0 { "-" } else { "" };
+    format!("{sign}{}.{cents:02}", part >> 16)
+}
+
+/// SELECTED ITEM INFORMATION's lines for the parts box's picked line of
+/// design `d`: each its words on the left and its figure on the right.
+/// `item` is the design's item, none for the armour line. The lines are
+/// made by `0x500b80`, worded by `0x511a50` (the `SDEI....` strings) and
+/// put in the order `0x512210` ranks them in: the name, the cost, the space
+/// taken, then the item's own figures, its modifications last.
+pub fn item_info(
+    names: &Names,
+    d: &moo3_data::ShipDesign,
+    item: Option<usize>,
+) -> Vec<(String, String)> {
+    use moo3_data::ships::{Fixed, Item, Tag};
+    use moo3_sim::designer::{base_of, count_of, total};
+    let word = |k: &str, or: &str| names.strings.get(k).unwrap_or(or).to_owned();
+    let of = |k: &str, or: &str, v: String| word(k, or).replace("%value%", &v);
+    let whole = |v: Fixed| moo3_core::Fixed::from_raw(v.raw()).round();
+    let money = |v: i64| of("BUDGXXAU", "%value% AU", v.to_string());
+    let tag = |t: &Tag| {
+        let key = t.as_str().trim().to_ascii_uppercase();
+        names.parts.get(&key).cloned().unwrap_or(key)
+    };
+    let cost = |v: String| (100, word("SDEICOST", "Cost:"), v);
+    let mut out: Vec<(u32, String, String)> = Vec::new();
+    let mut mods: Vec<&Tag> = Vec::new();
+    let Some(i) = item else {
+        let named = |k: fn(&Item) -> bool| {
+            d.frame
+                .iter()
+                .find(|c| k(&c.item))
+                .map(|c| part_name(names, c))
+                .unwrap_or_default()
+        };
+        return vec![
+            (
+                named(|i| matches!(i, Item::ArmorClass { .. })),
+                String::new(),
+            ),
+            (
+                word("SDEICOST", "Cost:"),
+                money(whole(d.totals[total::ARMOR_COST])),
+            ),
+            (
+                word("SDEITHCK", "Armor Thickness:"),
+                named(|i| matches!(i, Item::ArmorThickness { .. })),
+            ),
+            (
+                word("SDEIARMO", "Armor Points:"),
+                whole(d.totals[total::ARMOR]).to_string(),
+            ),
+            (
+                word("SDEIDEFL", "Deflection Threshold:"),
+                two_places(d.totals[total::DEFLECTS]),
+            ),
+        ];
+    };
+    let Some(c) = d.items.get(i) else {
+        return Vec::new();
+    };
+    let Some(base) = base_of(&c.item) else {
+        return Vec::new();
+    };
+    let count = i64::from(count_of(c));
+    let amount = match &c.item {
+        Item::Empty(s) | Item::Standard(s) => s.amount,
+        Item::Engine { standard, .. }
+        | Item::Shield { standard, .. }
+        | Item::ShieldSize { standard, .. }
+        | Item::Warp { standard, .. }
+        | Item::MissileRack { standard, .. } => standard.amount,
+        Item::Weapon(w) => w.standard.amount,
+        Item::FighterChassis(f) => f.standard.amount,
+        _ => Fixed(0),
+    };
+    out.push((0, part_name(names, c), String::new()));
+    out.push(cost(money(whole(base.value) * count)));
+    let space = two_places(Fixed(amount.raw() * count));
+    out.push((200, word("SDEISPAC", "Space Used:"), space));
+    let damage = |v: Fixed| {
+        let all = (whole(v) * count).to_string();
+        (400, word("SDEINEDM", "Max Damage:"), all)
+    };
+    let again = |v: Fixed| {
+        let time = of("SDEIOSEC", "%value% sec", two_places(v));
+        (1350, word("SDEIFDEL", "Recharge:"), time)
+    };
+    match &c.item {
+        Item::MissileRack {
+            number, chassis, ..
+        } => {
+            out.push(damage(chassis.warhead.values[4]));
+            out.push((600, word("SDEIRAKS", "Rack Size:"), number.to_string()));
+            out.push(again(chassis.values[3]));
+            mods.extend(chassis.warhead.tags.iter().chain(&chassis.tags));
+        }
+        Item::Engine { values, .. } => {
+            let v = of("SDEIOSSP", "%value% Gm/s", whole(values[0]).to_string());
+            out.push((300, word("SDEISPEE", "Speed:"), v));
+        }
+        Item::Shield {
+            values, tag: size, ..
+        } => {
+            out.push((1100, word("SDEIGNSZ", "Generator Size:"), tag(size)));
+            let v = whole(values[1]).to_string();
+            out.push((1200, word("SDEISHDS", "Shield Capacity:"), v));
+            let v = whole(values[2]).to_string();
+            out.push((1300, word("SDEIRECH", "Recharge Rate:"), v));
+        }
+        Item::Warp { value, .. } => {
+            let v = of("SDEIOWSP", "%value%  LY/s", whole(*value).to_string());
+            out.push((325, word("SDEIWSPE", "Speed:"), v));
+        }
+        Item::Weapon(w) => {
+            out.push(damage(w.values[3]));
+            let v = of("SDEIORNG", "%value% Gm", whole(w.values[2]).to_string());
+            out.push((500, word("SDEIADIE", "Max Range:"), v));
+            out.push(again(w.value2));
+            out.push((350, word("SDEIMOUN", "Mount:"), tag(&w.mount)));
+            mods.extend(&w.modifications);
+        }
+        Item::FighterChassis(f) => {
+            let gun = tag(&f.weapon.base.application);
+            out.push((700, word("SDEIWUNI", "Weapon:"), gun));
+            out.push(damage(f.weapon.values[4]));
+            out.push(again(f.values[2]));
+            mods.extend(f.tags.iter().chain(&f.weapon.tags));
+        }
+        _ => {}
+    }
+    if !mods.is_empty() {
+        let heading = word("SDEIMODI", "Modifications:");
+        out.push((1400, heading, String::new()));
+        out.extend(mods.into_iter().map(|m| (1400, tag(m), String::new())));
+    }
+    out.sort_by_key(|l| l.0);
+    out.into_iter().map(|l| (l.1, l.2)).collect()
+}
+
+/// The lines SELECTED ITEM INFORMATION shows on NEW DESIGN: the picked
+/// line's of the design being made, none while a part list is open.
+pub fn new_design_info(
+    state: &GameState,
+    player: Option<EmpireId>,
+    names: &Names,
+    nd: &NewDesign,
+) -> Vec<(String, String)> {
+    let mut opening = NewDesign::default();
+    let nd = if nd.started {
+        nd
+    } else {
+        seed_new_design(state, player, &mut opening);
+        &opening
+    };
+    let (Some(d), None, Some(line)) = (&nd.draft, nd.adding, nd.part_pick) else {
+        return Vec::new();
+    };
+    match bucket_lines(names, &d.design).get(line) {
+        Some(l) => item_info(names, &d.design, l.item),
+        None => Vec::new(),
+    }
+}
+
+/// The same on CURRENT DESIGNS, for the picked design's picked part.
+pub fn current_design_info(
+    state: &GameState,
+    player: Option<EmpireId>,
+    names: &Names,
+    picks: CurrentPicks,
+) -> Vec<(String, String)> {
+    let Some(e) = shown_empire(state, player).and_then(|id| state.empire(id)) else {
+        return Vec::new();
+    };
+    let shown = current_designs(state, e, picks);
+    let design = shown
+        .get(picks.design.min(shown.len().saturating_sub(1)))
+        .and_then(|&i| e.designs[i].data.as_deref());
+    let Some(d) = design else {
+        return Vec::new();
+    };
+    match bucket_lines(names, d).get(picks.part) {
+        Some(l) => item_info(names, d, l.item),
+        None => Vec::new(),
+    }
+}
+
 /// Fill the design panel's shared parts for design `d`: the NAME box, the
 /// details lines, the capacity, and the parts box with line `part` picked
 /// (its buttons greyed by its kind).
@@ -4441,6 +4791,15 @@ fn show_design(
         v.texts.insert(format!("DetlRect/{k}"), words);
     }
     v.texts.insert(CAPACITY.into(), capacity_words(d));
+    let tall = capacity_bar(d);
+    v.sizes
+        .insert(CAPACITY_BAR.into(), [CAPACITY_BAR_SIZE[0], tall]);
+    v.shift
+        .insert(CAPACITY_BAR.into(), [0.0, CAPACITY_BAR_SIZE[1] - tall]);
+    use moo3_sim::designer::{total, total_of};
+    if total_of(d, total::USED) > total_of(d, total::CAPACITY) {
+        v.colours.insert(CAPACITY.into(), [255, 0, 0]);
+    }
     let lines = bucket_lines(names, d);
     let picked = part.filter(|p| *p < lines.len());
     grey_part_buttons(v, picked.and_then(|p| lines.get(p)));
@@ -5893,6 +6252,8 @@ pub fn planets_list(
 ) -> (View, Table, Vec<(usize, u8)>) {
     let mut rows = known_planet_rows(state, empire);
     rows.retain(|r| planet_passes(state, empire, r, filters));
+    // A stable sort, so ties keep the list's own order: the system's name,
+    // then the orbit.
     rows.sort_by(|a, b| {
         compare_planets(a, b, sort[0]).then_with(|| compare_planets(a, b, sort[1]))
     });
@@ -6051,10 +6412,11 @@ pub fn known_planet_rows(state: &GameState, empire: EmpireId) -> Vec<PlanetRow> 
             });
         }
     }
-    // One list in system order, each system's planets by orbit, the
-    // empire's own among the rest (`0x4ce690`): the original's turn-1
-    // list starts with the home system's first planet, not the homeworld.
-    out.sort_by_key(|r| (r.star, r.orbit));
+    // One list by the system's name, A to Z, then by the planet's place in
+    // its system, the empire's own among the rest: the original's sort by
+    // None (`0x4cd940`, whose last rule for every sort is this one).
+    let system = |r: &PlanetRow| state.galaxy.names.get(r.star);
+    out.sort_by_cached_key(|r| (system(r), r.star, r.orbit));
     out
 }
 
@@ -6242,20 +6604,17 @@ const YELLOW: [u8; 3] = [255, 255, 0];
 const RED: [u8; 3] = [255, 0, 0];
 const CYAN: [u8; 3] = [0, 255, 255];
 
-/// A number with commas between thousands.
-fn grouped(n: i64) -> String {
-    let digits = n.unsigned_abs().to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    if n < 0 {
-        out.insert(0, '-');
-    }
-    out
+/// A species family's name (`0x6caeb0`): the list `SPECS` for the eight one
+/// may play, a string for each of the others (`SPECS013`: Elder
+/// Civilization).
+fn species_name(names: &Names, species: i64) -> String {
+    let list = names.strings.list("SPECS");
+    usize::try_from(species)
+        .ok()
+        .and_then(|i| list?.get(i))
+        .map(String::as_str)
+        .or_else(|| names.strings.get(&format!("SPECS{species:03X}")))
+        .map_or_else(|| format!("Species {species}"), |w| w.trim().to_owned())
 }
 
 /// The line for the planet at `orbit` of `star`, as `me` sees it, with
@@ -6326,26 +6685,28 @@ pub fn planet_line(
             .insert(format!("{pop}/@11,5"), word("PLSRUNCO", "Uncontrolled"));
         v.texts.insert(format!("{pop}/@11,19"), String::new());
     }
-    // The species line and the dominant people's share are not ported
-    // (the race's display names are not traced); they stay empty.
-    v.texts.insert(format!("{pop}/@3,37"), String::new());
-    if status <= 1 && people > 0.0 {
-        let theirs: f64 = b
-            .regions
-            .iter()
-            .filter(|r| r.people.is_none())
-            .map(|r| r.population.to_f64())
-            .sum();
-        let pct = (theirs / people * 100.0).round() as i64;
-        v.texts.insert(
-            format!("{pop}/@4,53"),
+    // The people most of it are and their share (`0x4c9530`, `0x4c96b0`),
+    // on planets someone holds.
+    let dominant = (status <= 1)
+        .then(|| crate::system_screen::dominant(state, p))
+        .flatten();
+    let (species, share) = match dominant {
+        Some(((species, race), share)) => (
+            word("PLSRDPTN", "%species% - %race%")
+                .replace("%species%", &species_name(names, species))
+                .replace(
+                    "%race%",
+                    &crate::system_screen::race_name(names, species, race)
+                        .unwrap_or_else(|| format!("{species}_{race}")),
+                ),
             word("PLSRDPPC", "%value%%% of population")
-                .replace("%value%", &pct.to_string())
+                .replace("%value%", &((share * 100.0).round() as i64).to_string())
                 .replace("%%", "%"),
-        );
-    } else {
-        v.texts.insert(format!("{pop}/@4,53"), String::new());
-    }
+        ),
+        None => (String::new(), String::new()),
+    };
+    v.texts.insert(format!("{pop}/@3,37"), species);
+    v.texts.insert(format!("{pop}/@4,53"), share);
     // The middle column (`0x4c9e70`).
     let m = &mut line.middle_view;
     if status == 0 {
@@ -6353,8 +6714,11 @@ pub fn planet_line(
         let e = &p.economy;
         let n = |f: moo3_core::Fixed| (f.to_f64().round() as i64).to_string();
         let item = "plstRItm";
-        m.texts
-            .insert(format!("{item}/@44,51"), format!("AU {}", grouped(e.au)));
+        // The icon beside it, then the figure (`0x5641b0`).
+        m.texts.insert(
+            format!("{item}/@44,51"),
+            word("BUDGXXAU", "%value% AU").replace("%value%", &e.au.to_string()),
+        );
         let need_food = e.bio_food_needed;
         let need_minerals = e.mineral_food_needed + e.industry_minerals_wanted;
         let colour = |made: moo3_core::Fixed, need: moo3_core::Fixed| {
@@ -6488,7 +6852,11 @@ pub fn planet_line(
                 0 => word("PLSRBQPE", "- Planetary Queue Empty"),
                 n => item(format!("{n} planetary")),
             };
-            d.texts.insert("@7,50#2".into(), String::new());
+            // The largest hull its yards can build (`0x4ca950`).
+            d.texts.insert(
+                "@7,50#2".into(),
+                crate::system_screen::shipyard_word(state, p, names),
+            );
             vec![military, planetary]
         }
         1 => {
@@ -6767,6 +7135,13 @@ mod tests {
         assert_eq!(rows[1].name, "Star 1 III");
         state.galaxy.names = vec!["Alpha".into(), "Beta".into()];
         assert_eq!(planet_rows(&state, me)[1].name, "Beta III");
+        // Unsorted, the list still goes by the systems' names.
+        let mut two = state.clone();
+        two.galaxy.names = vec!["Beta".into(), "Zeta".into(), "Alpha".into()];
+        let again = two.galaxy.systems[1].clone();
+        two.galaxy.systems.push(again);
+        let (_, _, spots) = planets_list(&two, me, [0, 0], 1 << 3);
+        assert_eq!(spots, [(2, 2), (2, 5), (1, 2), (1, 5)]);
         // By unrest the worst comes first, by name A to Z; each line
         // keeps its star.
         let (view, t, stars) = planets_list(&state, me, [6, 1], 1 << 3);
@@ -7525,6 +7900,119 @@ mod tests {
             let (n, name) = r[0].split_at(2);
             n.parse::<u32>().is_ok() && name.starts_with(' ')
         }));
+    }
+
+    /// What `0x500b80` tells of a line, in `0x512210`'s order.
+    #[test]
+    fn the_picked_part_is_told_in_the_games_order() {
+        let Some(state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let names = Names::default();
+        let e = state.empire(EmpireId(1)).unwrap();
+        let mut kinds = std::collections::BTreeSet::new();
+        for d in e.designs.iter().filter_map(|d| d.data.as_deref()) {
+            let armour = item_info(&names, d, None);
+            let titles: Vec<&str> = armour.iter().skip(1).map(|l| l.0.as_str()).collect();
+            assert_eq!(
+                titles,
+                [
+                    "Cost:",
+                    "Armor Thickness:",
+                    "Armor Points:",
+                    "Deflection Threshold:"
+                ]
+            );
+            assert!(armour[1].1.ends_with(" AU"));
+            for (i, c) in d.items.iter().enumerate().skip(1) {
+                let lines = item_info(&names, d, Some(i));
+                assert_eq!(lines[0], (part_name(&names, c), String::new()));
+                assert_eq!(lines[1].0, "Cost:");
+                assert_eq!(lines[2].0, "Space Used:");
+                let more: Vec<&str> = lines.iter().skip(3).map(|l| l.0.as_str()).collect();
+                let kind = c.class.as_str().trim();
+                match kind {
+                    "ShEngine" => assert_eq!(more, ["Speed:"]),
+                    "ShipWarp" => assert!(lines[3].1.ends_with("LY/s")),
+                    "ShldTech" => assert_eq!(
+                        more,
+                        ["Generator Size:", "Shield Capacity:", "Recharge Rate:"]
+                    ),
+                    "ShWepSys" => {
+                        assert_eq!(
+                            more[..4],
+                            ["Mount:", "Max Damage:", "Max Range:", "Recharge:"]
+                        );
+                        let moo3_data::ships::Item::Weapon(w) = &c.item else {
+                            panic!()
+                        };
+                        let each = moo3_core::Fixed::from_raw(w.values[3].raw()).round();
+                        let all = each * i64::from(moo3_sim::designer::count_of(c));
+                        assert_eq!(lines[4].1, all.to_string());
+                    }
+                    "TAMISRAK" => {
+                        assert_eq!(more[..3], ["Max Damage:", "Rack Size:", "Recharge:"]);
+                    }
+                    "FtrChass" => {
+                        assert_eq!(more[..3], ["Max Damage:", "Weapon:", "Recharge:"]);
+                    }
+                    _ => assert!(more.is_empty(), "{kind}: {more:?}"),
+                }
+                kinds.insert(kind.to_owned());
+            }
+        }
+        assert!(kinds.contains("ShWepSys") && kinds.contains("ShEngine"));
+        // The tab opens with the armour line's.
+        let nd = NewDesign::default();
+        let open = new_design_info(&state, Some(EmpireId(1)), &names, &nd);
+        assert_eq!(open.len(), 5);
+        // None while a list of parts to add is open.
+        let mut adding = nd;
+        seed_new_design(&state, Some(EmpireId(1)), &mut adding);
+        adding.adding = Some(0);
+        assert!(new_design_info(&state, Some(EmpireId(1)), &names, &adding).is_empty());
+    }
+
+    #[test]
+    fn two_places_are_cut_not_rounded() {
+        use moo3_data::ships::Fixed;
+        assert_eq!(two_places(Fixed(86_000)), "1.31");
+        assert_eq!(two_places(Fixed(0xffff)), "0.99");
+        assert_eq!(two_places(Fixed(3 << 16)), "3.00");
+        assert_eq!(two_places(Fixed(-(3 << 15))), "-1.50");
+    }
+
+    /// The bar's red part ends short of its top by the space still free.
+    #[test]
+    fn the_capacity_bar_leaves_the_free_space_white() {
+        let Some(state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        use moo3_data::ships::Fixed;
+        use moo3_sim::designer::total;
+        let e = state.empire(EmpireId(1)).unwrap();
+        let mut d = e
+            .designs
+            .iter()
+            .find_map(|d| d.data.as_deref())
+            .unwrap()
+            .clone();
+        d.totals[total::USED] = Fixed(854 << 16);
+        d.totals[total::CAPACITY] = Fixed(862 << 16);
+        let mut v = View::default();
+        show_design(&mut v, &state, &Names::default(), &d, Some(0));
+        let red = v.sizes[CAPACITY_BAR][1];
+        assert!((red - 192.0 * 854.0 / 862.0).abs() < 0.01);
+        assert!((v.shift[CAPACITY_BAR][1] + red - 192.0).abs() < 0.01);
+        assert!(!v.colours.contains_key(CAPACITY));
+        // Overfull: all red, and the figures too.
+        d.totals[total::USED] = Fixed(900 << 16);
+        let mut v = View::default();
+        show_design(&mut v, &state, &Names::default(), &d, Some(0));
+        assert_eq!(v.sizes[CAPACITY_BAR][1], 192.0);
+        assert_eq!(v.colours[CAPACITY], [255, 0, 0]);
     }
 
     #[test]
@@ -8313,7 +8801,8 @@ mod tests {
         assert!(!item.texts["sdfFINam"].is_empty());
         assert!(var.texts.contains_key("sdfFIMis"));
         assert!(var.texts["sdfFISta"].is_empty());
-        assert!(!c.tables[1].rows.is_empty());
+        let rows = fleet_ship_rows(&state, Some(me), picked, &names, &[]);
+        assert!(!rows.is_empty());
         assert!(c.view.checks[FLEET_SHOW_KEYS[0]]);
         assert!(c.view.checks[FLEET_SHOW_KEYS[2]]);
         assert_eq!(c.view.texts[FLEET_SORT_BOX], "Name");
@@ -8322,13 +8811,12 @@ mod tests {
         let first = with_line(&state, me, picks, &names);
         assert_eq!(first.line, lines.first().copied());
         assert_eq!(first.ship, 0);
-        let c0 = fleets_content(&state, Some(me), first, &names);
-        assert!(!c0.tables[1].rows.is_empty());
+        let rows0 = fleet_ship_rows(&state, Some(me), first, &names, &[]);
+        assert!(!rows0.is_empty());
         // Costs are whole numbers, cut down as the original's (fx_to_int).
-        for row in c0.tables[1].rows.iter().chain(&c.tables[1].rows) {
-            for cell in row {
-                assert!(!cell.contains('.'), "{row:?}");
-            }
+        for row in rows0.iter().chain(&rows) {
+            let v = ship_row_view(row, &names);
+            assert!(!v.texts["sdfSIMaC"].contains('.'), "{row:?}");
         }
         assert_eq!(
             shown_cost(moo3_core::Fixed::from_ratio(116, 10).unwrap()),
@@ -8345,9 +8833,10 @@ mod tests {
         if let Some(design) = design {
             let e = marked.empires.iter_mut().find(|e| e.id == me).unwrap();
             e.designs[design as usize].obsolete = true;
-            assert!(obsolete_ship_rows(&marked, Some(me), picked, &names)
-                .iter()
-                .any(|o| *o));
+            let rows = fleet_ship_rows(&marked, Some(me), picked, &names, &[]);
+            let row = rows.iter().find(|r| r.obsolete).unwrap();
+            let v = ship_row_view(row, &names);
+            assert_eq!(v.texts["EUINRect@-38,-2"], "OBSOLETE");
         }
         // The buttons' orders, and the marks they leave in the row.
         let disband = fleet_button_order(&state, id, 0, &[]);
@@ -8402,6 +8891,134 @@ mod tests {
             .iter()
             .all(|l| matches!(l, FleetLine::System(_))));
         assert!(only(0).is_empty());
+    }
+
+    /// Only a row that shows can be picked, and the picked row and the
+    /// scrolling stay inside lists that grew shorter.
+    #[test]
+    fn the_fleets_lists_scroll_and_pick_only_rows_that_show() {
+        assert_eq!(list_row(0.0, 16.0, 0, 13, 20), Some(0));
+        assert_eq!(list_row(207.0, 16.0, 7, 13, 20), Some(19));
+        // The strip under the last whole row holds no row.
+        assert_eq!(list_row(210.0, 16.0, 0, 13, 20), None);
+        assert_eq!(list_row(40.0, 16.0, 0, 13, 2), None);
+        assert_eq!(list_row(-1.0, 16.0, 0, 13, 20), None);
+        let Some(state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let names = Names::default();
+        let me = EmpireId(1);
+        let mut picks = with_line(&state, me, FleetPicks::default(), &names);
+        (picks.ship, picks.first) = (500, [500, 500]);
+        let picks = with_line(&state, me, picks, &names);
+        let rows = fleet_ship_rows(&state, Some(me), picks, &names, &[]);
+        assert_eq!(picks.ship, rows.len() - 1);
+        assert_eq!(picks.first[1], rows.len().saturating_sub(SHIP_LIST_SHOWN));
+    }
+
+    /// The six buttons change the picked row's marks as `0x5151d0` and the
+    /// rest do, and the turn scraps what is marked.
+    #[test]
+    fn the_ship_buttons_mark_ships_and_the_turn_scraps_them() {
+        use moo3_sim::{CommandBuffer, Issuer};
+        let row = |ids: std::ops::Range<u32>, obsolete, marked: &[u32]| ShipRow {
+            name: String::new(),
+            size: 8,
+            mission: String::new(),
+            cost: moo3_core::Fixed::ZERO,
+            obsolete,
+            ships: ids.map(moo3_core::ShipId).collect(),
+            marked: marked.iter().copied().map(moo3_core::ShipId).collect(),
+        };
+        let rows = [
+            row(0..3, false, &[0]),
+            row(3..5, true, &[]),
+            row(5..6, true, &[]),
+        ];
+        let ids = |button, pick| match ship_button_order(&rows, pick, button) {
+            Some(Command::ScrapShips { ships, on }) => {
+                (ships.iter().map(|s| s.0).collect::<Vec<_>>(), on)
+            }
+            None => (Vec::new(), false),
+            c => panic!("{c:?}"),
+        };
+        assert_eq!(ids(0, 0), (vec![1], true));
+        assert_eq!(ids(1, 0), (vec![1, 2], true));
+        assert_eq!(ids(2, 0), (vec![3, 4, 5], true));
+        assert_eq!(ids(3, 0), (vec![0], false));
+        assert_eq!(ids(4, 0), (vec![0], false));
+        assert_eq!(ids(5, 1), (vec![0], false));
+        // Nothing marked on the row: nothing to take off.
+        assert_eq!(ids(3, 1), (vec![], false));
+        assert_eq!(ids(0, 9), (vec![], false));
+        // The row says how many; none does so for a row without marks.
+        let names = Names::default();
+        let said = |r| ship_row_view(r, &names).texts["EUINRect@53,-2"].clone();
+        assert_eq!(said(&rows[0]), "SCRAP: 1");
+        assert_eq!(said(&rows[1]), "");
+
+        let Some(mut state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = EmpireId(1);
+        let id = state
+            .fleets
+            .task_forces
+            .iter()
+            .find(|t| t.owner == me && t.active())
+            .unwrap()
+            .id;
+        // Put a task force's ships in reserve, ready to serve.
+        state.fleets.task_forces[id.0 as usize].rings = Default::default();
+        state.fleets.task_forces[id.0 as usize].disbanded = true;
+        for s in &mut state.fleets.ships {
+            if s.task_force == Some(id) {
+                s.task_force = None;
+            }
+        }
+        let picks = FleetPicks {
+            line: Some(FleetLine::Reserves),
+            ..FleetPicks::default()
+        };
+        let rows = fleet_ship_rows(&state, Some(me), picks, &names, &[]);
+        let order = ship_button_order(&rows, 0, 1).unwrap();
+        let queued = [order.clone()];
+        let marked = fleet_ship_rows(&state, Some(me), picks, &names, &queued);
+        assert_eq!(marked[0].marked, marked[0].ships);
+        let mut plain = state.clone();
+        let turn = state.turn;
+        plain.advance(&[]);
+        let r = state.advance(&[CommandBuffer {
+            issuer: Issuer::Empire(me),
+            turn,
+            commands: vec![order],
+        }]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        for s in &rows[0].ships {
+            assert!(state.fleets.ships[s.0 as usize].gone);
+            assert!(!plain.fleets.ships[s.0 as usize].gone);
+        }
+        let money = |g: &GameState| g.empire(me).unwrap().treasury;
+        assert!(money(&state) > money(&plain));
+    }
+
+    #[test]
+    fn the_fleets_tab_uses_the_short_names() {
+        let mut strings = moo3_data::Strings::default();
+        strings.insert(moo3_data::StringTable::parse_str(
+            "wsUIElem.txt",
+            "\\!SHIVS\n\\- Lancer\n\\- B Cruiser\n\\!FLSVS\n\\-Detach\n\\-Squad\n",
+        ));
+        let names = Names {
+            strings,
+            ..Names::default()
+        };
+        assert_eq!(short_name(&names, "SHIVS", 1, "?"), "B Cruiser");
+        assert_eq!(short_name(&names, "FLSVS", 0, "?"), "Detach");
+        assert_eq!(short_name(&names, "FLSVS", 9, "Armada"), "Armada");
+        assert_eq!(short_name(&names, "SHMVS", 0, "Recon"), "Recon");
     }
 
     #[test]
@@ -8605,20 +9222,59 @@ mod tests {
     }
 
     #[test]
-    fn the_planets_list_runs_in_system_and_orbit_order() {
+    fn the_planets_list_runs_by_system_name_and_orbit() {
         let Some(state) = crate::orders::tests::real_game() else {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
             return;
         };
         let me = EmpireId(1);
         let rows = known_planet_rows(&state, me);
-        let spots: Vec<_> = rows.iter().map(|r| (r.star, r.orbit)).collect();
-        let mut sorted = spots.clone();
-        sorted.sort();
-        assert_eq!(spots, sorted);
+        let spots: Vec<_> = rows
+            .iter()
+            .map(|r| (state.galaxy.names[r.star].clone(), r.orbit))
+            .collect();
+        assert!(spots.is_sorted());
         // The homeworld is among its system's planets, not put first.
         let home = state.empire(me).and_then(|e| e.home).unwrap().0 as usize;
         assert!(rows.iter().any(|r| r.own && r.star == home));
+    }
+
+    #[test]
+    fn a_planet_line_names_its_people_yards_and_money() {
+        let Some(state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let mut strings = moo3_data::Strings::default();
+        strings.insert(moo3_data::StringTable::parse_str(
+            "t.txt",
+            "\\!SPECS\r\n\\-Kind0\r\n\\-Kind1\r\n\r\n\\*SPECS013 Elder\r\n",
+        ));
+        let names = Names {
+            strings,
+            ..Names::default()
+        };
+        assert_eq!(species_name(&names, 1), "Kind1");
+        assert_eq!(species_name(&names, 19), "Elder");
+        let me = EmpireId(1);
+        let own = known_planet_rows(&state, me)
+            .into_iter()
+            .find(|r| r.own)
+            .unwrap();
+        let line = planet_line(&state, me, &names, (own.star, own.orbit), 0).unwrap();
+        let p = planet_at(&state, own.star, own.orbit).unwrap();
+        let au = &line.middle_view.texts["plstRItm/@44,51"];
+        assert_eq!(*au, format!("{} AU", p.economy.au));
+        let people = &line.view.texts["plstRPop/@3,37"];
+        assert!(people.contains(" - "), "{people}");
+        assert_eq!(line.view.texts["plstRPop/@4,53"], "100% of population");
+        let hull = moo3_sim::planet_buildings::max_hull(&state.races.as_ref().unwrap().research, p);
+        let yards = &line.details_view.texts["@7,50#2"];
+        assert_eq!(
+            *yards,
+            hull.to_string(),
+            "the class's words come from the strings"
+        );
     }
 
     #[test]
@@ -8980,6 +9636,51 @@ fn slider(view: &mut View, level: i64, expected: i64) -> [i64; 2] {
     [low, high]
 }
 
+/// The low and high lines beside a slider, in the rect `at`: the game puts
+/// the strings `<table>LOW` and `<table>HGH` over the layout's own texts
+/// (`0x42af60`, `0x42b950`), which are the wrong way round on the
+/// Oppressometer and say "for you empire".
+fn level_words(
+    view: &mut View,
+    strings: Option<&moo3_data::Strings>,
+    at: &str,
+    table: &str,
+    levels: [i64; 2],
+) {
+    for ((end, place), level) in [("LOW", ""), ("HGH", "#2")].into_iter().zip(levels) {
+        let Some(words) = strings.and_then(|s| s.get(&format!("{table}{end}"))) else {
+            continue;
+        };
+        let mut v = View::default();
+        v.values.insert(words.to_owned(), level.to_string());
+        view.texts
+            .insert(format!("{at}{place}"), crate::screen::fill(words, &v));
+    }
+}
+
+/// The string SELECTED ITEM DETAILS shows for a policy category. Regional
+/// zoning describes its chosen setting and Government Type the government
+/// in its box (`0x42b490`: `EMPL4DE1` to `EMPL4DE9`, Unification's is
+/// `EMPL4DE0`); the others have one description each.
+pub fn policy_details(
+    panel: usize,
+    state: &GameState,
+    player: Option<EmpireId>,
+    queued: &[Command],
+    pick: Option<u8>,
+) -> Option<String> {
+    let &(rect, _, key) = POLICIES.get(panel)?;
+    match rect {
+        "RZoningR" => ZONING_TEXTS.get(ZONING_START).map(|k| (*k).to_owned()),
+        "GovTypeR" => {
+            let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
+            let g = pick.unwrap_or_else(|| queued_government(queued, e.government));
+            (1..=10).contains(&g).then(|| format!("EMPL4DE{}", g % 10))
+        }
+        _ => Some(key.to_owned()),
+    }
+}
+
 /// The open policy panel's view: the oppressometer and forced labour
 /// sliders at the empire's (or the queued) setting with their low and high
 /// marks, the government picked, and the colonization policy's On or Off
@@ -8991,6 +9692,7 @@ pub fn policy_panel(
     player: Option<EmpireId>,
     queued: &[Command],
     pick: Option<u8>,
+    strings: Option<&moo3_data::Strings>,
 ) -> View {
     let mut view = View::default();
     let Some(e) = shown_empire(state, player).and_then(|id| state.empire(id)) else {
@@ -9010,16 +9712,7 @@ pub fn policy_panel(
                 moo3_sim::government::expected_oppression(t, species, e.government)
             });
             let [low, high] = slider(&mut view, level, expected);
-            view.values.insert(
-                "Currently a setting of %oppressHigh% or above is considered high for you empire."
-                    .into(),
-                high.to_string(),
-            );
-            view.values.insert(
-                "Currently a setting of %oppressLow% or below is considered low for your empire."
-                    .into(),
-                low.to_string(),
-            );
+            level_words(&mut view, strings, "EUINRect@283,91", "EMPL2", [low, high]);
         }
         Some("Emp_Policies_Labor_Panel") => {
             let level = queued_level(queued, true, e.slave_oppression);
@@ -9031,16 +9724,7 @@ pub fn policy_panel(
             // the panel shows the original's start, Allowed (cthis's
             // screenshot).
             view.radio.insert("FLUChces".into(), 0);
-            view.values.insert(
-                "Currently a slider setting of %laborLow% or below is considered low for your empire."
-                    .into(),
-                low.to_string(),
-            );
-            view.values.insert(
-                "Currently a slider setting of %laborHigh% or above is considered high for you empire."
-                    .into(),
-                high.to_string(),
-            );
+            level_words(&mut view, strings, "EUINRect@447,91", "EMPL5", [low, high]);
         }
         Some("Emp_Policies_RegionalZoning_Panel") => {
             // The empire-wide zoning choice is not in the sim: the panel
@@ -9398,16 +10082,53 @@ mod policy_tests {
         assert_eq!(up, Some(Command::SetOppression { level: 10 }));
         let down = policy_click(4, "LowerRct", false, &s, None, &top, None).0;
         assert!(matches!(down, Some(Command::SetSlaveOppression { .. })));
-        let v = policy_panel(1, &s, None, &top, None);
+        let v = policy_panel(1, &s, None, &top, None, None);
         assert_eq!(v.shift["Thumb"], [on_bar(10), 0.0]);
-        assert!(v.values.keys().any(|k| k.contains("%oppressLow%")));
+    }
+
+    #[test]
+    fn the_level_lines_are_the_games_own_low_first() {
+        let strings = policy_strings();
+        let s = state();
+        let v = policy_panel(1, &s, None, &[], None, Some(&strings));
+        assert!(v.texts["EUINRect@283,91"].ends_with("or below is low for your empire."));
+        assert!(v.texts["EUINRect@283,91#2"].ends_with("or above is high for your empire."));
+        let number = |t: &str| t.split(' ').nth(1).unwrap().parse::<i64>().unwrap();
+        assert!(number(&v.texts["EUINRect@283,91"]) < number(&v.texts["EUINRect@283,91#2"]));
+        let v = policy_panel(4, &s, None, &[], None, Some(&strings));
+        assert!(v.texts["EUINRect@447,91"].starts_with("Slider "));
+        assert!(v.texts["EUINRect@447,91#2"].ends_with("or above is high for your empire."));
+    }
+
+    fn policy_strings() -> moo3_data::Strings {
+        let text = "\\*EMPL2LOW Set %oppressLow% or below is low for your empire.\n\
+                    \\*EMPL2HGH Set %oppressHigh% or above is high for your empire.\n\
+                    \\*EMPL5LOW Slider %laborLow% or below is low for your empire.\n\
+                    \\*EMPL5HGH Slider %laborHigh% or above is high for your empire.\n";
+        let mut strings = moo3_data::Strings::default();
+        strings.insert(moo3_data::StringTable::parse_str("t.txt", text));
+        strings
+    }
+
+    #[test]
+    fn the_details_follow_the_government_in_the_box() {
+        let s = state();
+        let details = |queued: &[Command], pick| policy_details(3, &s, None, queued, pick);
+        assert_eq!(details(&[], Some(9)).as_deref(), Some("EMPL4DE9"));
+        assert_eq!(details(&[], Some(10)).as_deref(), Some("EMPL4DE0"));
+        let queued = [Command::SetGovernment { government: 6 }];
+        assert_eq!(details(&queued, None).as_deref(), Some("EMPL4DE6"));
+        assert_eq!(details(&[], Some(0)), None);
+        // The other categories keep their one text, zoning its choice's.
+        let of = |panel| policy_details(panel, &s, None, &[], Some(9)).unwrap();
+        assert_eq!([of(0), of(1), of(2)], ["EMPL1DSC", "EMPL2DSC", "EMPL3DE2"]);
     }
 
     #[test]
     fn the_colonization_panel_orders_the_policy() {
         let mut s = state();
         // Off at the start: the second button is lit.
-        let v = policy_panel(0, &s, None, &[], None);
+        let v = policy_panel(0, &s, None, &[], None, None);
         assert_eq!(v.radio[COLONIZATION_GROUP], 1);
         let on = policy_click(0, "RBtnR001", false, &s, None, &[], None).0;
         assert_eq!(on, Some(Command::SetAutoColonize { on: true }));
@@ -9424,7 +10145,7 @@ mod policy_tests {
         );
         // The queued order shows at once, then the empire's own setting.
         let queued = [on.unwrap()];
-        let v = policy_panel(0, &s, None, &queued, None);
+        let v = policy_panel(0, &s, None, &queued, None, None);
         assert_eq!(v.radio[COLONIZATION_GROUP], 0);
         let id = shown_empire(&s, None).unwrap();
         s.empires
@@ -9433,12 +10154,12 @@ mod policy_tests {
             .unwrap()
             .auto_colonize = true;
         assert_eq!(
-            policy_panel(0, &s, None, &[], None).radio[COLONIZATION_GROUP],
+            policy_panel(0, &s, None, &[], None, None).radio[COLONIZATION_GROUP],
             0
         );
         let queued = [off.unwrap()];
         assert_eq!(
-            policy_panel(0, &s, None, &queued, None).radio[COLONIZATION_GROUP],
+            policy_panel(0, &s, None, &queued, None, None).radio[COLONIZATION_GROUP],
             1
         );
     }
@@ -9457,7 +10178,7 @@ mod policy_tests {
         }
         let (order, _) = policy_click(3, "ChgGovtR", false, &s, None, &[], Some(pick));
         assert_eq!(order, Some(Command::SetGovernment { government: pick }));
-        let v = policy_panel(3, &s, None, &[], Some(pick));
+        let v = policy_panel(3, &s, None, &[], Some(pick), None);
         assert_eq!(
             v.texts["GTypeDDM"],
             moo3_sim::government::NAMES[usize::from(pick)]

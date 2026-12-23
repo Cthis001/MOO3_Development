@@ -2,9 +2,11 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (SHIP
-TASK FORCE finished, the star panel) is `git show 6dbbf4b:handoff.md`: its
-"Left" and "For the next QA" still stand, as do the older ones it names.
+[`docs/project-plan.md`](docs/project-plan.md). The handoffs
+before are `git show 8a1ec29:handoff.md` (QA round 15's screens) and
+`git show 6dbbf4b:handoff.md` (SHIP TASK FORCE finished, the star panel):
+their "Left" and "For the next QA" still stand, as do the older ones they
+name.
 
 ## What this thread did
 
