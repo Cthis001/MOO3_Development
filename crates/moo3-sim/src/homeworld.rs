@@ -1173,6 +1173,16 @@ pub(crate) struct AreaSites {
     pub farms_reach: bool,
     /// What one fully staffed factory would make here.
     pub factory: Fixed,
+    /// A region with fertility above 7, and one with minerals above 3.
+    pub lush: bool,
+    pub rich: bool,
+    /// The planet's climate class for its owner's race.
+    pub climate: u8,
+    /// Gravity levels between the planet and what the race likes.
+    pub gravity: u8,
+    /// What finishing its terraforming costs and the money estimate, when
+    /// it can go on.
+    pub terraform: Option<(Fixed, Fixed)>,
 }
 
 /// [`AreaSites`] for `planet`, owned by a race `info` with `mods`. A
@@ -1232,8 +1242,21 @@ pub(crate) fn area_sites(
             }
         })
         .collect();
+    let terraform = terraform_of(rules, info, mods, planet);
+    let terraform = terraform.possible(&planet.body).then(|| {
+        (
+            terraform.to_finish(&planet.body),
+            terraform.estimate(&planet.body),
+        )
+    });
+    let any = |f: &dyn Fn(&crate::system::Region) -> bool| planet.body.regions.iter().any(f);
     AreaSites {
         regions,
+        lush: any(&|r| crate::economy::fertility(&cx, r) > 7),
+        rich: any(&|r| crate::economy::mineral_level(&cx, planet, r) > 3),
+        climate: cx.species.class,
+        gravity: planet.body.gravity.abs_diff(cx.species.gravity),
+        terraform,
         spaceports,
         farms_reach: crate::economy::farms_reach(&cx),
         factory: crate::economy::capacity(&cx, crate::economy::AreaKind::Industry, Fixed::ONE),

@@ -13,7 +13,7 @@ rule. **BLOCKED** = cannot be tested until a stated feature exists.
 | new 9.63 | Computer fleets' routes | Covered since | They travelled off the lanes; fixed |
 | new 9.64 | Loading an original save | Covered since | A breakaway empire was loaded as a person's; fixed |
 | 9.2 | Blockades | Covered since | None in the port before; 80 of 101 now the same a turn later |
-| 9.3 | Planet governor, build choices | Gap | Several buildings are never queued; too few research areas; too many ships |
+| 9.3 | Planet governor, build choices | Mostly covered since | Areas and most buildings within about 10% after 30 turns; still too many ships queued |
 | 9.4 | Settling, scouting, defence | Gap | 9.63 is the main cause; too many task forces, many idle |
 | 9.6 | Peoples and migration | Gap | Over one turn, 88% of regions hold the same people as the save |
 | 9.7 | Economy details | Partly checked | Only the building counts: 99.3% of planets the same after a turn |
@@ -127,9 +127,27 @@ Long runs, port against original, computer empires together:
 * Recreation and military areas come out about double from turn 60.
 * Colonies, population and total areas are within about 13%.
 
-The likely cause is the goals the row lists as never scored (`ImpRes`,
-`ResDEA`), and the empty list that seeds the goals. That is a reading of the
-code, not a test.
+**Since ported.** The cause was the goals: the port started them all at 0,
+where the original starts each modifier at its `Modifiers.txt` priority, and
+never scored research, rich and lush regions, room for people, gravity,
+infrastructure and others. After 30 turns, before and after, against the
+original:
+
+| Figure | 30+30 | 70+30 |
+|---|---|---|
+| Research areas | 28, now 107 / 96 | 108, now 223 / 210 |
+| Government areas | 35, now 61 / 59 | 88, now 117 / 108 |
+| Industry areas | 226, now 193 / 188 | 547, now 466 / 446 |
+| Mines | 374, now 291 / 275 | 639, now 544 / 510 |
+| `HydroFrm` | 19, now 85 / 126 | 127, now 208 / 242 |
+| `AdvRsrch` | | 11, now 98 / 129 |
+| `AstroUni` | 0, now 7 / 5 | 21, now 61 / 59 |
+| `SanInfra` | | 0, now 212 / 213 |
+| Research points | 0.70, now 1.12 | 0.90, now 1.01 |
+| Maintenance | 1.41, now 1.26 | 1.19, now 1.30 |
+
+Still off: ships queued (2.3 times), `MatConMd` (22 / 66), planetary shields
+(2 / 16).
 
 ## 9.4 Settling, scouting and defence
 

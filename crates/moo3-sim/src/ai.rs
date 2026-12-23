@@ -1117,6 +1117,23 @@ fn planets(
             .collect()
     };
     let (improvements, planetary) = (offers(Queue::Improvements), offers(Queue::Planetary));
+    // Every planet's goals start at the same figures, and look at how far
+    // the empire uses its research capacity.
+    let start = governor::Goals::start(&rules.research.priorities, e.war_footing);
+    let capacity = state
+        .galaxy
+        .systems
+        .iter()
+        .flatten()
+        .flat_map(|s| &s.planets)
+        .filter(|p| p.owner == Some(empire))
+        .fold(Fixed::ZERO, |a, p| a + p.economy.research)
+        .trunc();
+    let over = info
+        .modifiers(&effects)
+        .add(crate::modifiers::Tag::new("OverRsch"));
+    let research_use = governor::research_use(e.research, capacity, over);
+    let values = crate::planet_value::Valuer::new(state);
     for (star, system) in state.galaxy.systems.iter().enumerate() {
         let Some(system) = system else {
             continue;
@@ -1166,20 +1183,25 @@ fn planets(
                     });
                 }
             }
-            let plan_goals = e
-                .plans
-                .goals(&rules.development_plans, planet.standing.classes);
+            let mut plan_goals = start.clone();
+            e.plans.add_goals(
+                &rules.development_plans,
+                planet.standing.classes,
+                &mut plan_goals,
+            );
             let queues = if viceroy {
                 &[Queue::Improvements, Queue::Planetary][..]
             } else {
                 &[Queue::Improvements][..]
             };
+            let defence = i64::from(values.value(star.0 as usize, planet).defence);
             for &queue in queues {
                 let row = if queue == Queue::Planetary { 1 } else { 2 };
                 let pick = governor_pick(
                     rules,
-                    plan_goals,
+                    plan_goals.clone(),
                     (&sites, population, jobs),
+                    (research_use, defence),
                     &mods,
                     planet,
                     military,
@@ -1228,7 +1250,7 @@ fn planets(
                         };
                         (new, command)
                     }
-                    governor::Item::Building(tech, _) => {
+                    governor::Item::Building(tech) => {
                         let Ok((new, _)) = state.building_item(empire, star, planet.orbit, tech)
                         else {
                             continue;
@@ -1493,6 +1515,7 @@ fn governor_pick(
     rules: &crate::homeworld::RaceRules,
     plans: governor::Goals,
     (sites, population, jobs): (&crate::homeworld::AreaSites, Fixed, Fixed),
+    (research_use, defence): (Fixed, i64),
     mods: &crate::modifiers::Modifiers,
     planet: &crate::system::Planet,
     system_military: usize,
@@ -1536,11 +1559,36 @@ fn governor_pick(
         system_seat: governor::system_seat(seats),
         imperial_seat: governor::imperial_seat(seats),
         has_system_seat: crate::planet_buildings::has(planet, crate::planet_buildings::SYSTEM_SEAT),
+        regions: planet.body.regions.len(),
+        lush: sites.lush,
+        rich: sites.rich,
+        biodiversity: planet.body.biodiversity,
+        climate: sites.climate,
+        ecosystem: planet
+            .body
+            .regions
+            .iter()
+            .fold(2, |a, r| a.min(r.ecosystem)),
+        gravity: sites.gravity,
+        max_population: sites
+            .regions
+            .iter()
+            .fold(Fixed::ZERO, |a, r| a + r.max_population),
+        research_use,
+        defence,
+        terraform: sites.terraform,
         ..PlanetFacts::default()
     };
     for r in &planet.body.regions {
         for k in general(&r.areas) {
             f.counts[usize::from(k.code())] += 1;
+        }
+        // Areas marked to be pulled down do not count here.
+        for (k, marked) in r.areas.0.iter().zip(&r.marked).take(2) {
+            if let (Some(k), None) = (k, marked) {
+                f.built += 1;
+                f.built_research += usize::from(*k == AreaKind::Research);
+            }
         }
     }
     // A queued farm or mine is counted at the best region's yield; the
@@ -1660,11 +1708,11 @@ fn governor_pick(
             crate::planet_buildings::place_code(a, planet, &rules.placement, &sites.regions) != 0
         })
         .map(|a| {
-            let (priority, goals) = building_priority(&goals, planet, a);
+            let (priority, serves) = building_priority(&goals, planet, a);
             Candidate {
-                item: governor::Item::Building(Tag::new(&a.id), goals),
-                jobs: Fixed::ZERO,
+                item: governor::Item::Building(Tag::new(&a.id)),
                 priority,
+                serves,
             }
         })
         .collect();
@@ -1689,11 +1737,7 @@ fn governor_pick(
             })
             .map(|k| {
                 let jobs = crate::economy::jobs(&rules.dea, k);
-                Candidate {
-                    item: governor::Item::Area(k),
-                    jobs,
-                    priority: governor::area_priority(&goals, k, jobs, cost(k)),
-                }
+                governor::area_candidate(&goals, k, jobs, cost(k))
             }),
     );
     // The priorities of the queue's first three items (`0x643280`),
@@ -1718,7 +1762,8 @@ fn governor_pick(
     for (w, p) in weights.iter_mut().zip(&base) {
         *w = p.round().max(0);
     }
-    let pick = governor::draw(&goals, &candidates, rng)?;
+    let item = governor::draw(&goals, &candidates, rng)?;
+    let priority = candidates.iter().find(|c| c.item == item)?.priority;
     let standings: Vec<Fixed> = items
         .iter()
         .take(3)
@@ -1734,15 +1779,15 @@ fn governor_pick(
     let own = items.iter().filter(|i| i.governor).count();
     let replaces = queue == Queue::Improvements && own >= governor::OWN_IMPROVEMENTS;
     let at = if replaces {
-        governor::replace(pick.priority, &standings)?
+        governor::replace(priority, &standings)?
     } else {
-        governor::place(pick.priority, &standings, items.len())?
+        governor::place(priority, &standings, items.len())?
     };
     Some(Pick {
-        item: pick.item,
+        item,
         at: u8::try_from(at).unwrap_or(u8::MAX),
         replaces,
-        priority: pick.priority,
+        priority,
     })
 }
 

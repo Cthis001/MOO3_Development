@@ -3,7 +3,9 @@
 //! effect, `0x55ec90`), the better value is kept: the higher one, unless
 //! the tag's `UpOrDown` is not `+` (`0x418f90`). `Scale Factor` tells the
 //! planet governor how much one point of the modifier is worth
-//! (`0x418ab0`). The other columns are for the AI.
+//! (`0x418ab0`). The last five columns are what the governor's goals start
+//! at, by the empire's war footing (`0x643af0`). `Base Priority` is not read
+//! by the port.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -22,7 +24,18 @@ pub struct ModifierScale {
     pub lower_better: BTreeSet<String>,
     /// Each tag's `UpOrDown` sign (`+`, `-` or `!`) and `Scale Factor`.
     pub scales: BTreeMap<String, (char, Fixed)>,
+    /// Each tag's priority by war footing, `Peace and Prosperity` to `Holy
+    /// War`, for the tags whose sign is not `!`.
+    pub priorities: BTreeMap<String, [i64; 5]>,
 }
+
+const FOOTINGS: [&str; 5] = [
+    "Peace and Prosperity",
+    "Peace Through Strength",
+    "Limited War",
+    "Total War",
+    "Holy War",
+];
 
 impl ModifierScale {
     pub fn higher_is_better(&self, tag: &str) -> bool {
@@ -42,10 +55,15 @@ pub fn load(set: &RuleSet) -> Result<ModifierScale> {
     let cx = Ctx::new(set, FILE, "Modifier Scale")?;
     let mut lower_better = BTreeSet::new();
     let mut scales = BTreeMap::new();
+    let mut priorities = BTreeMap::new();
     for row in &cx.table.rows {
         let sign = cx.str(row, "UpOrDown")?.trim();
         if sign != "+" {
             lower_better.insert(row.key.trim().to_owned());
+        }
+        if !sign.starts_with('!') {
+            let of = |c: &str| cx.str_or_empty(row, c).trim().parse().unwrap_or(0);
+            priorities.insert(row.key.trim().to_owned(), FOOTINGS.map(of));
         }
         let factor = Fixed::parse_decimal(cx.str_or_empty(row, "Scale Factor").trim())
             .unwrap_or(Fixed::ZERO);
@@ -57,5 +75,6 @@ pub fn load(set: &RuleSet) -> Result<ModifierScale> {
     Ok(ModifierScale {
         lower_better,
         scales,
+        priorities,
     })
 }
