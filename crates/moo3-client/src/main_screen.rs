@@ -693,33 +693,44 @@ pub const DEPLOY: &str = "DspTFBtn";
 /// The panel's CREATE GROUND TRANSPORT button.
 pub const GROUND_TRANSPORT: &str = "DspGFBtn";
 
-/// The viewer's free star ships at `star` (in no task force), less those
-/// a queued order already takes.
+/// Whether the viewer can form task forces at `star`: it gathers its fleets
+/// there (its capital's system, or one with a Mobilization Center).
+fn gathers(state: &GameState, star: usize, viewer: EmpireId) -> bool {
+    moo3_sim::military_ai::gathering_systems(state, viewer).contains(&star)
+}
+
+/// The fleets once the viewer's queued orders have formed their task
+/// forces.
+fn fleets_after(
+    state: &GameState,
+    viewer: EmpireId,
+    queued: &[Command],
+) -> Option<moo3_sim::fleet::Fleets> {
+    let e = state.empire(viewer)?;
+    let rules = state.fleet_rules.as_ref()?;
+    Some(moo3_sim::military_ai::fleets_after(
+        state, viewer, rules, &e.designs, queued,
+    ))
+}
+
+/// The viewer's free star ships that may deploy at `star`, less those a
+/// queued order already takes. The reserve is the whole empire's, open at
+/// every system it gathers its fleets at and at no other.
 fn free_ships(
     state: &GameState,
     star: usize,
     viewer: EmpireId,
     queued: &[Command],
 ) -> Vec<moo3_core::ShipId> {
-    let Some(e) = state.empire(viewer) else {
+    let Some(e) = state
+        .empire(viewer)
+        .filter(|_| gathers(state, star, viewer))
+    else {
         return Vec::new();
     };
-    let star_id = moo3_core::StarId(star as u32);
-    let formed = queued.iter().any(|c| {
-        matches!(c, Command::FormTaskForce { star: s, .. }
-            | Command::FormTransport { star: s, .. } if *s == star_id)
-    });
-    if formed {
-        return Vec::new();
-    }
-    moo3_sim::fleet::free_ships(&state.fleets, viewer, &e.designs, star_id)
-        .into_iter()
-        .filter(|id| {
-            !queued
-                .iter()
-                .any(|c| matches!(c, Command::FormColonyTaskForce { ship } if ship == id))
-        })
-        .collect()
+    fleets_after(state, viewer, queued)
+        .map(|f| moo3_sim::fleet::free_ships(&f, viewer, &e.designs))
+        .unwrap_or_default()
 }
 
 /// The ground units in the player's pool that queued orders already take.
@@ -755,13 +766,8 @@ pub fn transport_order(
     }
     let rules = &state.fleet_rules.as_ref()?.task_forces;
     let star = moo3_core::StarId(star as u32);
-    // Ships a queued colony order takes are not free for the transport.
-    let mut fleets = state.fleets.clone();
-    for ship in fleets.ships.iter_mut() {
-        if ship.owner == viewer && !free.contains(&ship.id) && ship.task_force.is_none() {
-            ship.task_force = Some(moo3_core::TaskForceId(u32::MAX));
-        }
-    }
+    // Ships a queued order takes are not free for the transport.
+    let mut fleets = fleets_after(state, viewer, queued)?;
     let carried = units.len() as i64;
     moo3_sim::fleet::form_transport(rules, &mut fleets, viewer, &e.designs, star, carried)?;
     Some(Command::FormTransport {
@@ -776,8 +782,8 @@ pub fn transport_order(
     })
 }
 
-/// The order DEPLOY TASK FORCE gives for the viewer's free ships at
-/// `star`: a free colony ship becomes a colony task force on its own (as
+/// The order DEPLOY TASK FORCE gives at `star` for the viewer's free
+/// ships: a free colony ship becomes a colony task force on its own (as
 /// the computer's colony step does, `0x6274c0`); otherwise the ships form
 /// a task force of the first mission they can make, at the smallest size
 /// (order 55). The original asks for the mission and size in a dialog,
@@ -799,18 +805,24 @@ pub fn deploy_order(
             .is_some_and(|d| d.colony_pods > 0)
     });
     if let Some(&ship) = colony {
-        return Some(Command::FormColonyTaskForce { ship });
+        return Some(Command::FormColonyTaskForce {
+            ship,
+            star: Some(moo3_core::StarId(star as u32)),
+            target: None,
+            route: Vec::new(),
+        });
     }
     if free.is_empty() {
         return None;
     }
     let rules = &state.fleet_rules.as_ref()?.task_forces;
     let star_id = moo3_core::StarId(star as u32);
+    let after = fleets_after(state, viewer, queued)?;
     (0..rules.missions.len())
         .filter_map(|m| u8::try_from(m).ok())
         .filter(|&m| m != moo3_sim::fleet::COLONY_TASK_FORCE)
         .find(|&m| {
-            let mut fleets = state.fleets.clone();
+            let mut fleets = after.clone();
             moo3_sim::fleet::form_task_force(
                 rules,
                 &mut fleets,
@@ -1798,8 +1810,12 @@ pub(crate) fn unit_item(
 
 /// Everything a planet's build list offers, in list order: the designs,
 /// then the ground units the empire can recruit.
-pub fn build_picks(state: &GameState, e: &moo3_sim::Empire) -> Vec<BuildPick> {
-    let mut out: Vec<BuildPick> = buildable_designs(e)
+pub fn build_picks(
+    state: &GameState,
+    e: &moo3_sim::Empire,
+    p: &moo3_sim::system::Planet,
+) -> Vec<BuildPick> {
+    let mut out: Vec<BuildPick> = buildable_designs(state, e, p)
         .into_iter()
         .map(BuildPick::Design)
         .collect();
@@ -1813,13 +1829,22 @@ pub fn build_picks(state: &GameState, e: &moo3_sim::Empire) -> Vec<BuildPick> {
     out
 }
 
-/// The designs a planet can build: the empire's, less deleted and
-/// obsolete ones, by index.
-pub fn buildable_designs(e: &moo3_sim::Empire) -> Vec<u16> {
+/// The designs a planet can build (`0x665b60`): the empire's, less
+/// deleted and obsolete ones and those larger than the planet's shipyard
+/// modules allow, by index.
+pub fn buildable_designs(
+    state: &GameState,
+    e: &moo3_sim::Empire,
+    p: &moo3_sim::system::Planet,
+) -> Vec<u16> {
+    let Some(rules) = state.races.as_deref() else {
+        return Vec::new();
+    };
+    let limit = moo3_sim::planet_buildings::max_hull(&rules.research, p);
     e.designs
         .iter()
         .enumerate()
-        .filter(|(_, d)| !d.deleted && !d.obsolete)
+        .filter(|(_, d)| !d.deleted && !d.obsolete && d.hull_size <= limit)
         .filter_map(|(i, _)| u16::try_from(i).ok())
         .collect()
 }
@@ -1915,7 +1940,7 @@ pub fn build_queue_content(
         BuildPick::Design(d) => e.designs.get(usize::from(d)).map(|d| d.cost.trunc()),
         BuildPick::Troop(k) => unit_cost(state, e, usize::from(k)),
     };
-    for p in build_picks(state, e) {
+    for p in build_picks(state, e, planet) {
         let mark = if pick == Some(p) { "> " } else { "" };
         let what = match p {
             BuildPick::Design(d) => name(d),
@@ -2564,7 +2589,7 @@ pub fn planet_info_content(
     let t = &mut c.view.texts;
     t.insert(
         "SYrdCapR#2".into(),
-        crate::system_screen::shipyard_word(state, Some(me), names),
+        crate::system_screen::shipyard_word(state, p, names),
     );
     t.insert(
         "SpecialR#2".into(),
@@ -5820,14 +5845,12 @@ fn planet_passes(state: &GameState, me: EmpireId, r: &PlanetRow, filters: u8) ->
         && (!on(4) || !enemy_here())
         && (!on(5) || mine_in_system())
         && (!on(6) || similar())
-        && (!on(7) || r.owner == Some(me) && enemy_here())
+        && (!on(7)
+            || r.owner == Some(me)
+                && moo3_sim::blockade::blockaded(&state.galaxy.systems, r.star, me))
 }
 
-pub(crate) fn planet_at(
-    state: &GameState,
-    star: usize,
-    orbit: u8,
-) -> Option<&moo3_sim::system::Planet> {
+pub fn planet_at(state: &GameState, star: usize, orbit: u8) -> Option<&moo3_sim::system::Planet> {
     state
         .galaxy
         .systems
@@ -6551,6 +6574,7 @@ mod tests {
         state.galaxy.systems = vec![
             None,
             Some(moo3_sim::system::StarSystem {
+                blockaded: Vec::new(),
                 star,
                 planets: vec![planet(2, Some(me)), planet(3, None), planet(5, Some(me))],
             }),
@@ -6772,6 +6796,7 @@ mod tests {
         let mut state = GameState::new(7, &moo3_sim::GalaxyConfig::default());
         let star = 0;
         state.galaxy.systems = vec![Some(moo3_sim::system::StarSystem {
+            blockaded: Vec::new(),
             star: moo3_sim::system::StarInfo {
                 luminosity_class: "V".into(),
                 spectral: "G2".into(),
@@ -7279,9 +7304,19 @@ mod tests {
         let row = planets.iter().position(|p| p.owner == Some(me)).unwrap();
         let orbit = own_planet_at(&state, home, row, me).unwrap();
         assert_eq!(own_planet_at(&state, home, row, EmpireId(2)), None);
-        let picks = build_picks(&state, &state.empires[1]);
-        let designs = buildable_designs(&state.empires[1]);
+        let picks = build_picks(&state, &state.empires[1], &planets[row]);
+        let designs = buildable_designs(&state, &state.empires[1], &planets[row]);
         assert_eq!(picks[0], BuildPick::Design(designs[0]));
+        // Without its shipyard modules the planet builds hulls up to 4.
+        let mut bare = planets[row].clone();
+        assert_eq!(bare.buildings.len(), 2);
+        bare.buildings.clear();
+        let e = &state.empires[1];
+        let small = buildable_designs(&state, e, &bare);
+        assert!(small.len() < designs.len());
+        assert!(small
+            .iter()
+            .all(|&d| e.designs[usize::from(d)].hull_size <= 4));
         let pick = picks[0];
         let names = Names::default();
         let c = build_queue_content(&state, Some(me), &names, home, orbit, Some(pick), None, &[])
@@ -7464,7 +7499,7 @@ mod tests {
             &["Free ships".to_owned(), free.to_string()]
         );
         // The colony ship goes first, on its own; then the rest form a
-        // task force; then nothing is left to deploy.
+        // task forces, until nothing is left to deploy.
         let first = deploy_order(&state, home, me, &[]).unwrap();
         assert!(
             matches!(first, Command::FormColonyTaskForce { .. }),
@@ -7474,7 +7509,7 @@ mod tests {
         let second = deploy_order(&state, home, me, &queued);
         assert!(second.is_some(), "the scouts form nothing");
         let mut orders = vec![first];
-        if let Some(o) = second.clone() {
+        while let Some(o) = deploy_order(&state, home, me, &orders) {
             assert!(matches!(o, Command::FormTaskForce { size: 0, .. }), "{o:?}");
             orders.push(o);
         }
@@ -7721,6 +7756,7 @@ mod tests {
                 lost: [0, 1],
                 retreated: [0, 0],
                 winner: Some(a),
+                called_off: false,
                 allies: Default::default(),
                 film: None,
             },
@@ -7733,6 +7769,7 @@ mod tests {
                 lost: [1, 0],
                 retreated: [0, 0],
                 winner: None,
+                called_off: false,
                 allies: Default::default(),
                 film: None,
             },

@@ -16,9 +16,11 @@ style below are rows of `AIPlanet.txt`'s `PlanetAIValues` table, read by
    tags (` DEAFarm`, ` DEAMine`, ` DEAManu`, `DEAResea`, `  DEAGov`,
    `  DEAMil`, `  DEARec`, `DEASPort`; `0x667a20` gives an area code's
    tag). `0x6427e0` seeds it, with 0, from a global list
-   (`[0x9d8d94] + 0x68`, entries whose type is not `!`). `0x643af0` sets
-   each entry's value from that list's column for the empire's focus
-   (empire slot `0x298`). `0x643c80` adds three more lists: the one under
+   (`[0x9d8d94] + 0x68`: the `Modifier Scale` table of `Modifiers.txt`,
+   rows whose `UpOrDown` is not `!`). `0x643af0` sets each entry's value
+   from that table's column for the empire's war footing (empire slot
+   `0x298`, `+0x14c`): `Peace and Prosperity` to `Holy War`. In the
+   shipped table all five columns are the same, 1 or 0. `0x643c80` adds three more lists: the one under
    key `0x922e7c`, and the two from planet slots `0x4a0` and `0x4a4`.
 2. **Scoring**, `0x644c70` (below).
 3. The three remembered priorities of each of the planet's three queues
@@ -53,7 +55,8 @@ scores nothing.
 * **Unemployment.** `u = (pop − jobs) / pop`, doubled when below 0;
   `Employee += u × UnemPri`.
 * **A person's requests** (colony `+0x74`, 16-byte entries): for each
-  area kind the tag starts at 0, gains `PlayDEAI` when the player asked
+  area kind the tag is set to 0 (so what the table and the development
+  plans gave it is lost, original-bugs row 110), gains `PlayDEAI` when the player asked
   for that kind, or loses `PlayDEAD` when the player asked for another.
   It loses `DEARedNB` per area of that kind in the queue
   (`0x6676a0(kind, 2)`), and every kind loses `DEARedAB` when any area is
@@ -69,8 +72,7 @@ scores nothing.
   - when slot `0x404` (`0x6a23e0`: balance plus needs above the food
     produced) holds, or the needs are exactly 0:
     `max((t − r) × 100, k) × NeedFood`;
-  - else, with a balance below `XtraFood` or `r ≤ t` (the left operand
-    of `0x6f4170` was lost; read as `r`): `10 × XtraFood × NeedFood`;
+  - else, with a balance below `XtraFood` or `r ≤ t`: `10 × XtraFood × NeedFood`;
   - else `max(1, ScrpFPct − 100r)`.
 
   With no needs it is 5.
@@ -91,7 +93,7 @@ scores nothing.
   planet's industry (slot `0x2d4`) is under 20, ` DEAManu` gains
   `(20 − that) × 10`; then ` DEAManu` gains `FrstFact` with no factory,
   else `ManufCap` gains `d × FactCap`. Otherwise, with factories,
-  `ManufEff` gains `|d| × FactEff`. ` DEAManu` gains `d × ManDEA`. When
+  `ManufEff` gains `(the mineral value + |d|) × FactEff`. ` DEAManu` gains `d × ManDEA`. When
   the planet's average factory efficiency (`0x643050`: the list of slot
   `0x484` less its largest and smallest, over 3) is under 1, `ManufEff`
   and `OverProd` gain `(1 − it) × FactEff`. `ManuConv` gains `FactCons`,
@@ -113,9 +115,12 @@ scores nothing.
 * **Terraforming.** With planet slot `0x1ec` and slot `0x1e8` or `0x1e4`
   above 0: `TFormCst` gains `5 − slot 0x1e4`.
 * `mMaintAU`, `mBuildAU` and `mTaxColl` each gain 5.
-* **Research.** When the planet has no more regions than research areas
-  queued and built (doubled at level 0): `x` = empire slot `0x33c` /
-  slot `0x344` (0 when that is 0), over its `OverRsch` (at least 1).
+* **Research.** When the planet has no more regions than general areas
+  (any kind but spaceports) queued and built (slot `0x48c`; doubled at
+  level 0): `x` = the empire's research points (slot `0x33c`, `+0x110`)
+  over its research capacity (slot `0x344`, `+0x118`; 0 when that is 0),
+  over its `OverRsch` adds plus 1 (1 when that is 0). The research areas
+  below are the built ones (slot `0x490`), without the queue's.
   With a research area, `ReseaCap`, `ReseaEff` and `OverRsch` gain
   `ImpRes × x`; `DEAResea` gains `ResDEA × x` over (research areas + 1).
   `TTperPop` gains `TTPPop`.
@@ -167,7 +172,7 @@ priority `p`:
   A goal not in the map adds nothing.
 * **A ship** (type 1): `1.25 + PlanDef × 1.25`.
 * **Anything else** (buildings): the seats' values, `SPort` for class 5,
-  the least of `RecCap`, `RecEff`, `  DEARec` for class 7, then
+  the greatest of 1, `RecCap`, `RecEff`, `  DEARec` for class 7, then
   `−5 × (turns − 1)` and each of its technology's tags (not `Cost` or
   `MinTurn`) times the goal's priority. A seat worth nothing is −10.
 
@@ -213,14 +218,18 @@ original; a full queue of three gets a new item only when it outranks
 one of them, which a fresh area rarely does (each queued item gets at
 least 300 for its place).
 
+Since plan 9.3 (2026-12-23) the goal map holds every tag, starts at the
+table's column (`Goals::start`) and is scored in full, but for the
+differences below. A tag whose priority is under 1 is not in the draw of
+goals at all (it used to count toward the average there).
+
 Differences:
 
-* The goal map starts empty (the original seeds it from a list by the
-  empire's focus, not mapped).
-* Not scored: lush and rich regions, research (`ImpRes`, `ResDEA`: the
-  empire fields they read are not mapped), zones (the empire's level is
-  taken as 1), seats, `MilUni`, the factory efficiency terms, a person's
-  requests, and every goal no area serves.
+* Not scored: zones (the empire's level, setting 4, `+0x208`, is taken as
+  1, where every empire starts and no computer moves it), the planet's
+  average factory efficiency (its last five turns' figures, planet
+  `+0x180`, are not kept; at most 5 points on `ManufEff` and `OverProd`
+  once a planet has five turns behind it), and a person's requests.
 * The draw uses the empire's AI stream, not the game stream.
 * A queued farm or mine counts the best region's yield; the original's
   queued area already has a region, and the port places areas when they
@@ -261,7 +270,8 @@ at 1. A seat adds its own goal (`0x9232a8`, `0x9232c0`) and is -10 when
 that is 0 or less. Class 5 bots (`0x682a30`: `MineBots` 0, `BioBots` 1,
 `ComBots` 2, `ManuBots` 3, `MickBots` 4, `EconBots` 5, `GovBots` 6,
 `HapyBots` 7, `SciBots` 8) add the `SPort` planet value; class 7 the
-least of 1, `RecCap`, `RecEff` and `  DEARec` when above 0. Then `p -=
+greatest of 1, `RecCap`, `RecEff` and `  DEARec` (an earlier version of
+this page said the least). Then `p -=
 5 x (turns - 1)`, and each of the technology's values (not `Cost` or
 `MinTurn`) whose tag is in the goal map adds the goal's priority times
 the value's worth `w` (`0x418ab0`, on the `Modifiers.txt` table
@@ -294,9 +304,7 @@ it and the scrapping step, is the viceroy switch (5.10): set to 1 when a
 planet is made (`0x692cd1`, `0x692fa3`, `0x6935a2`), it comes back from a
 save as saved and is changed only by order 72 (see "The viceroy switch"
 below). Every planet in the saves in hand has it set. Since pass 102
-the seats are drawn too (below). Not ported: goals the port does not score
-(a building serving only those is never drawn, as in the original when
-their priority is 0).
+the seats are drawn too (below).
 
 ## The spending split (`0x64c910`, pass 101)
 
@@ -651,7 +659,7 @@ ships land (`GameState::planet_classes`); owners' turns are noted where
 the turn already finds new owners (`new_rates`). `Plans` on each empire
 (imported from `field_1d8`), orders 23/24 as `SetPlanetClass` and 45 as
 `SetDevelopmentPlan`, and `governor::score_from` starts from the plans'
-goals (only the goals the port scores count). Against the long game's
+goals. Against the long game's
 autosaves 30 to 40 the classes match for 487 of 533 colonies. Most of the
 rest are Frontier where the port says Secondary: the port counts the
 empires owning planets at a star, and the original's star lists hold

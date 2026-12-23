@@ -309,7 +309,8 @@ pub struct StartRow {
 ///
 /// System ships and orbitals outside task forces cost nothing: the New
 /// Orions' 64 system ships are not in the sum their saves show, so the
-/// original keeps them off the empire's reserve list (`+0x29c`). What its
+/// original keeps them off the empire's reserve list (`+0x29c`). Nor do
+/// ships away on an Antaran expedition ([`Fleets::away`]). What its
 /// ground units cost (slot 335, `+0x2c0`) is [`crate::ground::upkeep`].
 pub fn maintenance(
     rates: &[Fixed; 10],
@@ -319,7 +320,8 @@ pub fn maintenance(
 ) -> i64 {
     use moo3_data::rules::fleet::upkeep;
     let mut sum = Fixed::ZERO;
-    for s in fleets.ships.iter().filter(|s| s.owner == empire && !s.gone) {
+    let on_map = |s: &&Ship| s.owner == empire && !s.gone && !fleets.away(s);
+    for s in fleets.ships.iter().filter(on_map) {
         let Some(d) = designs.get(usize::from(s.design)) else {
             continue;
         };
@@ -938,6 +940,15 @@ impl Fleets {
         self.listed_twice.clear();
     }
 
+    /// It is off the map on an Antaran expedition. The original takes such
+    /// a task force off its empire's list (order 86), so its ships are in
+    /// none of the empire's sums: they cost no upkeep, for one.
+    pub fn away(&self, ship: &Ship) -> bool {
+        ship.task_force
+            .and_then(|t| self.task_forces.get(t.0 as usize))
+            .is_some_and(|t| t.expedition)
+    }
+
     /// The task forces in the order their militaries' lists hold them,
     /// those listed twice first and again.
     pub fn listed(&self) -> impl Iterator<Item = &TaskForce> {
@@ -1009,6 +1020,11 @@ impl Builder<'_> {
         true
     }
 }
+
+/// Every empire's two size settings (`+0x210` and `+0x211`): its starting
+/// government sets both to 4 (`0x685140`), so a task force is filled to
+/// its size's most ships while the pool lasts.
+pub const SIZE_SETTINGS: (u8, u8) = (4, 4);
 
 /// Fill a task force of `mission` and `size` from `pool` (`0x5a2170`),
 /// taking the ships it uses out of `pool`. `spread` is the empire's two
@@ -1254,9 +1270,9 @@ pub fn give_starting_ships(
 }
 
 /// The ships a finished queue item makes (`0x666e70`): `count` ships of
-/// the design at the star where they were built. Star ships join the
-/// empire's free ships there, waiting for a task force; system and
-/// orbital ships stay at their star.
+/// the design at `star`. System and orbital ships stay where they were
+/// built; star ships join the empire's reserve, which is at no star
+/// (`+0x29c`, `0x673140`), and the port's caller gives its home star.
 pub fn launch(
     fleets: &mut Fleets,
     owner: EmpireId,
@@ -1278,7 +1294,9 @@ pub fn launch(
 }
 
 /// An empire's starting task forces (`0x6383b0`), from its free star
-/// ships at home.
+/// ships, at home. Only a person's empire starts with any
+/// (`tAIMilitary_v9`, `0x6242e0`, on turn 1): a computer's ships all start
+/// in its reserve.
 pub fn form_starting_task_forces(rules: &FleetRules, fleets: &mut Fleets, empire: &crate::Empire) {
     let Some(home) = empire.home else { return };
     for row in &rules.start_task_forces {
@@ -1298,20 +1316,15 @@ pub fn form_starting_task_forces(rules: &FleetRules, fleets: &mut Fleets, empire
     }
 }
 
-/// The free star ships of `owner` at `star`, by id: a task force
-/// builder's ships (`0x5a11c0`).
-pub fn free_ships(
-    fleets: &Fleets,
-    owner: EmpireId,
-    designs: &[Design],
-    star: StarId,
-) -> Vec<ShipId> {
+/// The free star ships of `owner`, by id: a task force builder's ships
+/// (`0x5a11c0`). The reserve is the whole empire's: a task force formed at
+/// any system it gathers its fleets at takes from all of it.
+pub fn free_ships(fleets: &Fleets, owner: EmpireId, designs: &[Design]) -> Vec<ShipId> {
     fleets
         .ships
         .iter()
         .filter(|s| {
             s.owner == owner
-                && s.star == star
                 && !s.gone
                 && s.task_force.is_none()
                 && s.regroup == 0
@@ -1346,7 +1359,7 @@ pub fn free_system_settlers(
 
 /// Form a transport task force (mission 5) of `owner` at `star` that can
 /// carry `troops` units ([`build_transport`]), named after its number.
-/// `None` if the ships there cannot form it.
+/// `None` if the free ships cannot form it.
 pub fn form_transport(
     rules: &TaskForceRules,
     fleets: &mut Fleets,
@@ -1355,17 +1368,16 @@ pub fn form_transport(
     star: StarId,
     troops: i64,
 ) -> Option<TaskForceId> {
-    let mut pool = free_ships(fleets, owner, designs, star);
+    let mut pool = free_ships(fleets, owner, designs);
     let (rings, size) = build_transport(rules, designs, &fleets.ships, &mut pool, troops)?;
     Some(push_task_force(
         fleets, owner, star, 5, size, 0, None, rings,
     ))
 }
 
-/// Form a task force of `mission` and `size` from `owner`'s free
-/// starships at `star`, in ship order ([`build`]). The empire's size
-/// settings are not traced yet and count 0. A task force without a name
-/// is called "Task Force" and its number. `None` when the ships there
+/// Form a task force of `mission` and `size` at `star` from `owner`'s free
+/// starships, in ship order ([`build`]). A task force without a name
+/// is called "Task Force" and its number. `None` when the free ships
 /// cannot make it.
 #[allow(clippy::too_many_arguments)]
 pub fn form_task_force(
@@ -1379,7 +1391,7 @@ pub fn form_task_force(
     stealth: u8,
     name: Option<String>,
 ) -> Option<TaskForceId> {
-    let mut pool = free_ships(fleets, owner, designs, star);
+    let mut pool = free_ships(fleets, owner, designs);
     let rings = build(
         rules,
         designs,
@@ -1387,7 +1399,7 @@ pub fn form_task_force(
         &mut pool,
         mission,
         size,
-        (0, 0),
+        SIZE_SETTINGS,
     )?;
     Some(push_task_force(
         fleets, owner, star, mission, size, stealth, name, rings,
@@ -1395,7 +1407,7 @@ pub fn form_task_force(
 }
 
 /// Make a colony task force (mission 6, the smallest size) of `owner`
-/// from one free colony ship, where it is (the military AI's `0x6274c0`:
+/// from one free colony ship at `star` (the military AI's `0x6274c0`:
 /// `0x5a2100(0, 6, 0)` with the ship it took). `None` if the ship is not
 /// a free colony starship of `owner` or cannot form one alone.
 pub fn form_colony_task_force(
@@ -1404,6 +1416,7 @@ pub fn form_colony_task_force(
     owner: EmpireId,
     designs: &[Design],
     ship: ShipId,
+    star: StarId,
 ) -> Option<TaskForceId> {
     let s = fleets.ships.get(ship.0 as usize)?;
     let colony = designs
@@ -1412,7 +1425,6 @@ pub fn form_colony_task_force(
     if s.owner != owner || s.gone || s.task_force.is_some() || !colony {
         return None;
     }
-    let star = s.star;
     let mut pool = vec![ship];
     let rings = build(
         rules,
@@ -1421,7 +1433,7 @@ pub fn form_colony_task_force(
         &mut pool,
         COLONY_TASK_FORCE,
         0,
-        (0, 0),
+        SIZE_SETTINGS,
     )?;
     Some(push_task_force(
         fleets,
@@ -1456,7 +1468,9 @@ pub(crate) fn push_task_force(
         .chain(&rings.escorts)
         .chain(&rings.pickets)
     {
-        fleets.ships[s.0 as usize].task_force = Some(id);
+        let ship = &mut fleets.ships[s.0 as usize];
+        ship.task_force = Some(id);
+        ship.star = star;
     }
     fleets.task_forces.push(TaskForce {
         id,
@@ -1663,6 +1677,14 @@ mod tests {
         rates[3] = Fixed::parse_decimal("0.005").unwrap();
         // 0.99 + 4.99 + nothing for the idle guard + 2.49, in 16.16.
         assert_eq!(maintenance(&rates, &designs, &fleets, EmpireId(0)), 8);
+        // Away on an expedition, a ship costs nothing.
+        let mut away = fleets.clone();
+        away.task_forces = vec![TaskForce {
+            expedition: true,
+            ..task_force(Vec::new(), Vec::new())
+        }];
+        assert!(away.away(&away.ships[1]) && !away.away(&away.ships[0]));
+        assert_eq!(maintenance(&rates, &designs, &away, EmpireId(0)), 0);
         // Ten idle fighters: 9.9, the rate as 65/65536.
         let fleets = Fleets {
             ships: super::tests::ships(&[0; 10]),

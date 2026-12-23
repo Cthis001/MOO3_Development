@@ -7,6 +7,10 @@
 //! then column; a cell outside a table is `ErrorVal` (`0x58f3b0`). See
 //! "The radio report" in `docs/reverse-engineering/ground-combat.md`.
 //! The file is optional: without it a battle has no report.
+//!
+//! Some cells name the wrong line. [`load`] puts right those whose own line
+//! and voice both shipped ([`SLIPS`]), and [`voice`] finds the voices filed
+//! under another name; the original is silent or repeats itself there.
 
 use super::RuleSet;
 
@@ -58,6 +62,29 @@ pub struct RadioTables {
     pub results: Tags,
 }
 
+/// Cells that repeat another line where their own has words and a voice:
+/// table, row, column, the tag written and the tag meant.
+const SLIPS: [(&str, &str, usize, &str, &str); 5] = [
+    ("TextByUnitType", "Infantry", 2, "RSUINFW2", "RSUINFW3"),
+    (PLANS, "Spread Defense", 0, "RSTFRW01", "RSTSDW01"),
+    (PLANS, "Spread Defense", 1, "RSTFRW02", "RSTSDW02"),
+    (PLANS, "Spread Defense", 2, "RSTFRL01", "RSTSDL01"),
+    (PLANS, "Spread Defense", 3, "RSTFRL01", "RSTSDL02"),
+];
+const PLANS: &str = "TextByListenerBattlePlan";
+
+/// The voice file of a line whose tag names no file; any other tag's is
+/// its own.
+pub fn voice(tag: &str) -> &str {
+    match tag {
+        "RSEDWO01" => "RSEDWW01",
+        "RSEDWO02" => "RSEDWW02",
+        "RSEDWO03" => "RSEDWW03",
+        "ESUARMW3" => "RSUARMW3",
+        _ => tag,
+    }
+}
+
 /// The tables; empty ones without the file or a table.
 pub fn load(set: &RuleSet) -> RadioTables {
     let Some(sheet) = set.sheet(RADIO_FILE) else {
@@ -69,7 +96,18 @@ pub fn load(set: &RuleSet) -> RadioTables {
             rows: t
                 .rows
                 .iter()
-                .map(|r| r.cells.iter().map(|c| c.trim().to_owned()).collect())
+                .map(|r| {
+                    let mut cells: Vec<String> =
+                        r.cells.iter().map(|c| c.trim().to_owned()).collect();
+                    for (table, row, col, wrong, right) in SLIPS {
+                        if (table, row) == (name, r.key.as_str()) {
+                            if let Some(c) = cells.get_mut(col).filter(|c| *c == wrong) {
+                                *c = right.to_owned();
+                            }
+                        }
+                    }
+                    cells
+                })
                 .collect(),
         })
     };
@@ -119,5 +157,23 @@ TableEnd\n";
         assert_eq!(t.results.get(0, 1), "WONB");
         assert_eq!(t.events.get(0, 0), ERROR);
         assert_eq!(load(&RuleSet::default()), RadioTables::default());
+    }
+
+    #[test]
+    fn puts_right_the_cells_that_name_another_line() {
+        let text = "TableStart\tTextByListenerBattlePlan\n\
+ColumnHeadingsStart\tWin1\tWin2\tLose1\tLose2\n\
+RowHeadingsStart\n\
+Fortify\tRSTFRW01\tRSTFRW02\tRSTFRL01\tRSTFRL01\n\
+Spread Defense\tRSTFRW01\tRSTFRW02\tRSTFRL01\tRSTFRL01\n\
+TableEnd\n";
+        let mut set = RuleSet::default();
+        set.insert(Spreadsheet::parse_str(RADIO_FILE, text).unwrap());
+        let plans = load(&set).listener_plan;
+        assert_eq!(plans.rows[0][0], "RSTFRW01");
+        let own = ["RSTSDW01", "RSTSDW02", "RSTSDL01", "RSTSDL02"];
+        assert_eq!(plans.rows[1], own);
+        assert_eq!(voice("RSEDWO02"), "RSEDWW02");
+        assert_eq!(voice("RSTSDW01"), "RSTSDW01");
     }
 }

@@ -354,24 +354,33 @@ fn group(r: &mut Reader) -> Result<Group> {
     })
 }
 
-/// A group the empire holds itself (`0x5cf790`).
+/// An Antaran expedition the empire has out (`0x5cf790`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeldGroup {
     pub group: Group,
-    pub field_a: [u32; 2],
-    pub field_b: u8,
-    pub field_c: [u32; 2],
-    pub field_d: u8,
+    /// Its phase (`+4`) and finds (`+8`).
+    pub phase: u32,
+    pub finds: u32,
+    /// It has brought an artifact (`+0xc`).
+    pub brought: u8,
+    /// Turns until it arrives (`+0x10`).
+    pub countdown: u32,
+    /// The star it left from (`+0x14`).
+    pub star: u32,
+    /// Its empire's slot (`+0x18`).
+    pub empire: u8,
 }
 
 fn held_group(r: &mut Reader) -> Result<HeldGroup> {
     r.version()?;
     Ok(HeldGroup {
         group: group(r)?,
-        field_a: r.array(|r| r.u32())?,
-        field_b: r.u8()?,
-        field_c: r.array(|r| r.u32())?,
-        field_d: r.u8()?,
+        phase: r.u32()?,
+        finds: r.u32()?,
+        brought: r.u8()?,
+        countdown: r.u32()?,
+        star: r.u32()?,
+        empire: r.u8()?,
     })
 }
 

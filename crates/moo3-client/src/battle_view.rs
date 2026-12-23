@@ -1523,6 +1523,7 @@ mod tests {
             lost: [0, 1],
             retreated: [0, 0],
             winner: Some(EmpireId(1)),
+            called_off: false,
             allies: Default::default(),
             film: Some(film),
         };

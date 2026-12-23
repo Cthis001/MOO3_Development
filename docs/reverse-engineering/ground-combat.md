@@ -600,7 +600,8 @@ A region's share (`0x6c0620`, with a target class):
   weight + 100 x regions) whose items are all gone falls to each of its
   rolls one time in ten;
 * people: `strength / 5` times the population loses `0.02 x population
-  / max` (max: the region's room for the race, slots `0x3c`/`0x50`), and
+  / max` (max: the region's room for the people living in it, slot 15
+  asked with slot 20, not for the owner's race; `migration::rooms`), and
   is wiped out under 0.02; the dead and destroyed count go into an
   event against the bombarding empire (`0x5becb0`).
 
@@ -934,7 +935,9 @@ The landings take the allies' carriers with the player's own (original bug
 107). Troops that land fight in the turn's ground combat, not here.
 
 **In the port** the turn is played whole before the scheduler shows, with AI
-Control for every planet (`moo3_sim::bombardment::phase`).
+Control for every planet (`moo3_sim::bombardment::phase`). A computer
+empire's side takes the same step at the planet it won, and only there
+(row 9.60).
 `TurnReport::attacks` has each planet's figures before and after each act.
 What the player does is the order `OrbitalAttack { star, orbit, act }`, and
 the turn is played again with those given so far, as with the battle orders;
@@ -944,8 +947,8 @@ owner and the attacker hear of the first bombardment of the turn only.
 
 **Not as the original yet:**
 
-* the computer empires' own step runs every turn for every enemy planet
-  their fleets stand at, not only after a won battle;
+* the New Orions' own branch (their punishment, [`ai.md`](ai.md)) also
+  runs with their orders each turn, not only after a battle;
 * the port's landing and bombardment from the system panel, ordered before
   the turn, stay;
 * the ground phase's scheduler page (`grdEntry`) is not built: ground
@@ -1137,9 +1140,10 @@ plays the tag as written, so each of these is silent or repeated there:
 | `TextByListenerBattlePlan`, Harass, Lose2 | `RSTHAL01` again | `RSTHAL02` (words, no voice) |
 | `TextByListenerBattlePlan`, Trap, Win2 | `RSTTRW01` again | `RSTTRW02` (words, no voice) |
 
-The port plays the tables as the original does (`moo3_sim::radio`);
-mapping these to the files that exist would be a fix of the original's
-data (re-audit-unresolvable.md, U-04).
+The port puts right the first three rows and Spread Defense's, whose own
+voices shipped (row 9.47, cthis's decision on U-04): the cells as the
+tables load (`moo3_data::rules::radio::load`), and the voices filed under
+another name when they play (`radio::voice`). The rest stay as written.
 
 The port records each ground battle in the turn's report
 (`ground::GroundRecord`, with a copy of the battle's stream once it is

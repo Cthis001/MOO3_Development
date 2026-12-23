@@ -538,6 +538,7 @@ mod tests {
         Attack {
             star: StarId(star),
             orbit: 2,
+            person: true,
             by: EmpireId(1),
             side: vec![EmpireId(1)],
             owner: EmpireId(2),

@@ -387,6 +387,11 @@ pub fn changes(
         if r.empire != player {
             continue;
         }
+        // A kind with no row in the report table is never shown, as in the
+        // original: a senate proposal passed, for one.
+        if !names.reports.is_empty() && !names.reports.contains_key(&r.kind) {
+            continue;
+        }
         // What was built on a planet, its unrest or a battle for it does
         // not say that it changed hands.
         let aside = r.kind == kind::CONSTRUCTION_COMPLETE
@@ -534,6 +539,7 @@ mod tests {
         let me = EmpireId(1);
         let mut before = GameState::new(3, &GalaxyConfig::default());
         before.galaxy.systems = vec![Some(StarSystem {
+            blockaded: Vec::new(),
             star: StarInfo {
                 luminosity_class: "V".into(),
                 spectral: "G2".into(),
@@ -610,6 +616,7 @@ mod tests {
         let me = EmpireId(1);
         let mut state = GameState::new(3, &GalaxyConfig::default());
         state.galaxy.systems = vec![Some(StarSystem {
+            blockaded: Vec::new(),
             star: StarInfo {
                 luminosity_class: "V".into(),
                 spectral: "G2".into(),
@@ -655,6 +662,12 @@ mod tests {
         // A kind with no text shows its name.
         let r = Report::new(me, "Unknown");
         assert_eq!(write(&state, &names, &r, 0).text, "Unknown");
+        // One with no row is not in the turn's list.
+        let mut turn = state.clone().advance_turn();
+        turn.reports = vec![Report::new(me, "Found"), r];
+        let list = changes(&state, &state, &turn, me, &names);
+        assert_eq!(list.len(), 1, "{list:?}");
+        assert_ne!(list[0].text, "Unknown");
     }
 
     #[test]

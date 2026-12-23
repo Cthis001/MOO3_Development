@@ -323,7 +323,13 @@ impl GameState {
                     continue;
                 }
                 if few_people(p) {
-                    emptied.push((StarId(s as u32), p.orbit));
+                    // Struck this very turn, it counts as taken.
+                    let why = if p.standing.struck == crate::classes::STRUCK {
+                        reason::CONQUERED
+                    } else {
+                        reason::DEPOPULATED
+                    };
+                    emptied.push((StarId(s as u32), p.orbit, why));
                     continue;
                 }
                 let mut people = p
@@ -347,15 +353,17 @@ impl GameState {
                 p.keep_target_of(e);
             }
         }
-        for (star, orbit) in emptied {
-            // Its owner is told (`LostPlanetPopDown`) first.
-            if let Some(owner) = self.planet_mut(star, orbit).and_then(|p| p.owner) {
+        for (star, orbit, why) in emptied {
+            // Its owner is told (`LostPlanetPopDown`) first, unless it was
+            // struck this turn.
+            let owner = self.planet_mut(star, orbit).and_then(|p| p.owner);
+            if let Some(owner) = owner.filter(|_| why == reason::DEPOPULATED) {
                 self.reports.push(
                     crate::reports::Report::new(owner, crate::reports::kind::LOST_PLANET_POP_DOWN)
                         .value1(crate::reports::Value::Planet { star, orbit }),
                 );
             }
-            self.abandon(star, orbit, reason::DEPOPULATED);
+            self.abandon(star, orbit, why);
         }
         for (star, orbit) in leaving {
             // Its owner is told (`RevoltPlanetLeft`, `0x6aeca0`) first.
@@ -372,10 +380,10 @@ impl GameState {
 
 /// Whether an owned planet has too few people to keep (`0x69c8b0`): three
 /// times its people (planet slot 19, the regions' populations) below 1.
+/// One struck in the last few turns
+/// ([`crate::classes::Standing::struck`] 2 or more) is kept while it has
+/// anyone at all.
 ///
-/// The original also spares a planet with people whose counter at
-/// `+0x78` is 2 or more, but nothing sets that counter above 0 (it is 0
-/// from the start and -1 after a conquest), so the port leaves it out.
 /// An outpost's planet is spared: the original's outpost ship leaves the
 /// planet with no owner (`0x462bc0` lands only on an unowned planet and
 /// marks the outpost apart), where the port gives it the outpost's
@@ -389,5 +397,6 @@ pub fn few_people(p: &crate::system::Planet) -> bool {
         .regions
         .iter()
         .fold(moo3_core::Fixed::ZERO, |a, r| a + r.population);
-    people * moo3_core::Fixed::from_int(3) < moo3_core::Fixed::ONE
+    let few = people * moo3_core::Fixed::from_int(3) < moo3_core::Fixed::ONE;
+    few && (people == moo3_core::Fixed::ZERO || p.standing.struck < 2)
 }

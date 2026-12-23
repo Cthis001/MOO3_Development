@@ -1807,6 +1807,7 @@ pub(crate) mod tests {
 
     pub(crate) fn system(planet: Planet) -> Option<StarSystem> {
         Some(StarSystem {
+            blockaded: Vec::new(),
             star: crate::system::StarInfo {
                 luminosity_class: "V".into(),
                 spectral: "G2".into(),

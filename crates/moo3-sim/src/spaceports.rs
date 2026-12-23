@@ -8,8 +8,8 @@
 //! That money is the planet's trade (planet `+0x38`), which is taxed
 //! beside its gross product.
 //!
-//! Not ported: a blockaded system's ports sell nothing to other systems;
-//! the port has no blockades.
+//! A blockaded system's ports are left off what reaches other systems
+//! ([`crate::blockade`]).
 
 use moo3_core::{EmpireId, Fixed};
 use moo3_data::rules::dea::DeaTables;
@@ -122,12 +122,14 @@ fn merge(list: &mut Vec<Goods>, g: Goods) {
 /// What every planet with ports earns by trade (star slot 64, `0x6d4e40`,
 /// then planet slot 361, `0x69e7f0`): `planets` has each one's star and
 /// ports, `links` the stars one jump from each star, off-road links
-/// included, and `relation` the trade multiplier between two empires.
+/// included, `relation` the trade multiplier between two empires, and
+/// `blockaded` whether an empire's system at a star is blockaded.
 pub fn trade(
     rates: &Rates,
     links: &[Vec<usize>],
     planets: &[(usize, Vec<Port>)],
     relation: &dyn Fn(EmpireId, EmpireId) -> Fixed,
+    blockaded: &dyn Fn(usize, EmpireId) -> bool,
 ) -> Vec<i64> {
     // Planets list a port at every distance it reaches (planet slot 239);
     // stars list it for their system, and at its furthest (star slot 33).
@@ -155,7 +157,7 @@ pub fn trade(
     }
     let away: std::collections::BTreeMap<usize, Lists> = stars
         .keys()
-        .map(|&star| (star, from_afar(&stars, links, star)))
+        .map(|&star| (star, from_afar(&stars, links, star, blockaded)))
         .collect();
     planets
         .iter()
@@ -197,6 +199,7 @@ fn from_afar(
     stars: &std::collections::BTreeMap<usize, Lists>,
     links: &[Vec<usize>],
     star: usize,
+    blockaded: &dyn Fn(usize, EmpireId) -> bool,
 ) -> Lists {
     let mut away = Lists::default();
     let Some(here) = stars.get(&star) else {
@@ -217,8 +220,11 @@ fn from_afar(
             }
         }
         let list = &mut away[jumps];
-        for goods in next.iter().filter_map(|n| stars.get(n)) {
+        for (&n, goods) in next.iter().filter_map(|n| stars.get_key_value(n)) {
             for g in goods[jumps..].iter().flatten() {
+                if blockaded(n, g.empire) {
+                    continue;
+                }
                 list.push(*g);
                 merge(list, *g);
             }
@@ -300,31 +306,35 @@ mod tests {
         Fixed::ONE
     }
 
+    fn open(_: usize, _: EmpireId) -> bool {
+        false
+    }
+
     #[test]
     fn a_lone_planet_has_nobody_to_sell_to() {
         let planets = [(0, vec![port(0, 1, 10, 1), port(0, 1, 6, 1)])];
-        assert_eq!(trade(&rates(), &row(1), &planets, &one), [0]);
+        assert_eq!(trade(&rates(), &row(1), &planets, &one, &open), [0]);
     }
 
     #[test]
     fn planets_of_a_system_trade() {
         // sqrt(16) x 9, and sqrt(9) x 16.
         let planets = [(0, vec![port(0, 1, 9, 1)]), (0, vec![port(0, 1, 16, 1)])];
-        assert_eq!(trade(&rates(), &row(1), &planets, &one), [36, 48]);
+        assert_eq!(trade(&rates(), &row(1), &planets, &one, &open), [36, 48]);
         // Another species of the same empire: sqrt(24 x 1.5) x 10.
         let planets = [(0, vec![port(0, 1, 10, 1)]), (0, vec![port(0, 2, 24, 1)])];
-        assert_eq!(trade(&rates(), &row(1), &planets, &one)[0], 60);
+        assert_eq!(trade(&rates(), &row(1), &planets, &one, &open)[0], 60);
         // Another empire: x 3 for the same species, x 2 for another, and
         // the relation's multiplier.
         let planets = [(0, vec![port(0, 1, 10, 1)]), (0, vec![port(1, 1, 12, 1)])];
-        assert_eq!(trade(&rates(), &row(1), &planets, &one)[0], 60);
+        assert_eq!(trade(&rates(), &row(1), &planets, &one, &open)[0], 60);
         let planets = [(0, vec![port(0, 1, 10, 1)]), (0, vec![port(1, 2, 18, 1)])];
-        assert_eq!(trade(&rates(), &row(1), &planets, &one)[0], 60);
+        assert_eq!(trade(&rates(), &row(1), &planets, &one, &open)[0], 60);
         let embargo = |_: EmpireId, _: EmpireId| Fixed::ZERO;
-        assert_eq!(trade(&rates(), &row(1), &planets, &embargo), [0, 0]);
+        assert_eq!(trade(&rates(), &row(1), &planets, &embargo, &open), [0, 0]);
         // A port with no capacity trades with nobody.
         let planets = [(0, vec![port(0, 1, 9, 0)]), (0, vec![port(0, 1, 16, 1)])];
-        assert_eq!(trade(&rates(), &row(1), &planets, &one), [0, 0]);
+        assert_eq!(trade(&rates(), &row(1), &planets, &one, &open), [0, 0]);
     }
 
     #[test]
@@ -332,7 +342,7 @@ mod tests {
         let links = row(3);
         let at = |a: i64, b: i64, star: usize| {
             let planets = [(0, vec![port(0, 1, 8, a)]), (star, vec![port(0, 1, 8, b)])];
-            trade(&rates(), &links, &planets, &one)
+            trade(&rates(), &links, &planets, &one, &open)
         };
         assert_eq!(at(1, 2, 1), [0, 0]);
         // Far goods count twice: sqrt(2 x 8) x 8 x 0.5 x 0.5.
@@ -353,7 +363,28 @@ mod tests {
                 (2, vec![port(0, 1, 8, range)]),
             ]
         };
-        assert_eq!(trade(&rates(), &links, &planets(4), &one), [4, 4]);
-        assert_eq!(trade(&rates(), &links, &planets(5), &one), [0, 0]);
+        assert_eq!(trade(&rates(), &links, &planets(4), &one, &open), [4, 4]);
+        assert_eq!(trade(&rates(), &links, &planets(5), &one, &open), [0, 0]);
+    }
+
+    /// A blockaded port sells nothing to other systems and others buy
+    /// nothing of its goods, but its own system still trades with it.
+    #[test]
+    fn a_blockade_keeps_ports_from_other_systems() {
+        let planets = [
+            (0, vec![port(0, 1, 8, 2)]),
+            (0, vec![port(0, 1, 8, 2)]),
+            (1, vec![port(0, 1, 8, 2)]),
+        ];
+        let at = |shut: usize| trade(&rates(), &row(2), &planets, &one, &|star, _| star == shut);
+        let free = trade(&rates(), &row(2), &planets, &one, &open);
+        let shut = at(0);
+        assert_eq!(shut[2], 0, "nothing reaches star 1");
+        assert!(free[2] > 0);
+        // The original marks what a port sells, not what it buys: the
+        // blockaded system still trades with star 1's port.
+        assert_eq!(shut[..2], free[..2]);
+        assert!(at(1)[0] < free[0]);
+        assert!(at(1)[0] > 0, "the system's own trade goes on");
     }
 }

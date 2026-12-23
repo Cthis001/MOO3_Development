@@ -101,7 +101,7 @@ pub(crate) struct Round {
 /// (one with a film), or a planet one attacks from orbit: then it is
 /// fought before the hash check.
 pub fn needed(report: &TurnReport) -> bool {
-    !report.attacks.is_empty() || report.battles.iter().any(|b| b.film.is_some())
+    report.attacks.iter().any(|a| a.person) || report.battles.iter().any(|b| b.film.is_some())
 }
 
 impl Round {
@@ -440,6 +440,7 @@ mod tests {
         use moo3_sim::battle_missions::{Came, Scheduled};
         let row = |star: u32, other: u32| Scheduled {
             star: StarId(star),
+            person: true,
             empires: [EmpireId(2), EmpireId(other)],
             sides: [vec![EmpireId(2)], vec![EmpireId(other)]],
             ships: [1, 1],

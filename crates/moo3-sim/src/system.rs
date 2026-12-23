@@ -258,6 +258,9 @@ impl Planet {
 pub struct StarSystem {
     pub star: StarInfo,
     pub planets: Vec<Planet>,
+    /// The empires whose systems here are blockaded (`tSystemImp`
+    /// `+0x8c`), in id order; see [`crate::blockade`].
+    pub blockaded: Vec<EmpireId>,
 }
 
 /// Highest orbit a planet may take.
@@ -540,6 +543,7 @@ impl StarSystem {
         let mut system = StarSystem {
             star,
             planets: Vec::new(),
+            blockaded: Vec::new(),
         };
         // Step 11.
         if first_orbit > LAST_PLANET_ORBIT {
@@ -774,6 +778,11 @@ impl StableHash for StarSystem {
         h.u8(s.first_orbit);
         h.i64(s.age);
         h.value(&self.planets);
+        // Only blockades are hashed, so games without them hash as before.
+        for e in &self.blockaded {
+            h.u8(0x42);
+            h.u32(e.0);
+        }
     }
 }
 

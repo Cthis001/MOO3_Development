@@ -65,6 +65,9 @@ port uses the turns the task force needs to reach the nearest Antaran X
 system in a straight line (that leg's cost over its speed, rounded up), at
 least 1.
 
+In the long game's saves a computer empire has up to three out at once, with
+countdowns that start as high as 90 or more turns.
+
 The port marks the task force `expedition`: it is in no battle, does not
 move, explores nothing and takes no orders, and its ships stay in its
 rings.

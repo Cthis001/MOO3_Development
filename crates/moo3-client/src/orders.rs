@@ -241,8 +241,8 @@ pub(crate) mod tests {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
             return;
         };
-        let me = EmpireId(0);
-        let home = state.empires[0].home.expect("a home star");
+        let me = EmpireId(1);
+        let home = state.empires[1].home.expect("a home star");
         let mine = task_forces_at(&state, me, home);
         let (first, rest) = mine.split_first().expect("task forces at home");
         // The farthest star the lanes reach, so the path has steps.
@@ -278,14 +278,10 @@ pub(crate) mod tests {
         // Nothing for a star it is at with nothing planned, nor for another
         // empire's task force.
         assert!(send_picked(&state, me, &[*first], home, false, &[]).is_empty());
-        let theirs = state
-            .fleets
-            .task_forces
-            .iter()
-            .find(|t| t.owner != me)
-            .map(|t| t.id)
-            .expect("another empire's task force");
-        assert!(send_picked(&state, me, &[theirs], far, false, &[]).is_empty());
+        // Computers start with none, so one of its own changes hands.
+        let mut taken = state.clone();
+        taken.fleets.task_forces[first.0 as usize].owner = EmpireId(2);
+        assert!(send_picked(&taken, me, &[*first], far, false, &[]).is_empty());
         // The sim takes them.
         let mut session = crate::Session::new(state, Some(me));
         for c in all {

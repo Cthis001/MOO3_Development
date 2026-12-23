@@ -18,7 +18,7 @@
 use moo3_core::Fixed;
 use moo3_data::rules::DevelopmentPlans;
 
-use crate::governor::{Goal, Goals};
+use crate::governor::Goals;
 use crate::modifiers::Tag;
 use moo3_core::{StableHash, StateHasher};
 
@@ -72,7 +72,15 @@ pub struct Standing {
     /// Colony `+0x7b`: the planet was conquered (the ownership check found
     /// all its regions another empire's, `0x69c8b0`).
     pub conquered: bool,
+    /// Planet `+0x78` while above 0: turns since it was last struck, from
+    /// [`STRUCK`] down. While 2 or more its people are not too few to
+    /// keep it ([`crate::breakaway::few_people`]).
+    pub struck: u8,
 }
+
+/// What any collateral damage sets [`Standing::struck`] to (`0x6af100`,
+/// from the region's damage step `0x6c0620`).
+pub const STRUCK: u8 = 5;
 
 impl Standing {
     /// A planet with a new owner (`0x69c8b0`): settled from nobody, or
@@ -112,6 +120,10 @@ impl StableHash for Standing {
         h.u32(u32::from(self.since));
         h.bool(self.acquired);
         h.bool(self.conquered);
+        // Hashed only when set, so other games hash as before.
+        if self.struck > 0 {
+            h.u8(self.struck);
+        }
     }
 }
 
@@ -287,8 +299,7 @@ impl Plans {
 
     /// `0x643c80`: what the plans add to a planet's goals, for "All
     /// Planets" and then each of its classes.
-    pub fn goals(&self, rules: &DevelopmentPlans, classes: [u8; 2]) -> Goals {
-        let mut g = Goals::default();
+    pub fn add_goals(&self, rules: &DevelopmentPlans, classes: [u8; 2], g: &mut Goals) {
         for class in [ALL_PLANETS, classes[0], classes[1]] {
             let Some(slots) = self.of(class) else {
                 continue;
@@ -300,13 +311,10 @@ impl Plans {
                     continue;
                 };
                 for (tag, v) in &plan.goals {
-                    if let Some(goal) = Goal::from_tag(Tag::new(tag)) {
-                        g.0[goal as usize] += *v * w * w;
-                    }
+                    g.add(Tag::new(tag), *v * w * w);
                 }
             }
         }
-        g
     }
 }
 
@@ -425,15 +433,17 @@ mod tests {
         let mut plans = Plans::default();
         plans.set(ALL_PLANETS, 0, Some(Tag::new("PlanMine")));
         plans.set(CORE, 1, Some(Tag::new("PlanMine")));
-        let g = plans.goals(&rules, [CORE, SWEET_SPOT]);
+        let goals = |classes| {
+            let mut g = Goals::default();
+            plans.add_goals(&rules, classes, &mut g);
+            g.get(Tag::new("MineEff"))
+        };
+        let g = goals([CORE, SWEET_SPOT]);
         // 100 + 100 x 0.7 x 0.7, about 149.
         let w = rules.weights[1];
         let hundred = Fixed::from_int(100);
-        assert_eq!(g.get(Goal::MineEff), hundred + hundred * w * w);
-        assert_eq!(g.get(Goal::MineEff).round(), 149);
-        assert_eq!(
-            plans.goals(&rules, [FRONTIER, SMALL]).get(Goal::MineEff),
-            Fixed::from_int(100)
-        );
+        assert_eq!(g, hundred + hundred * w * w);
+        assert_eq!(g.round(), 149);
+        assert_eq!(goals([FRONTIER, SMALL]), hundred);
     }
 }

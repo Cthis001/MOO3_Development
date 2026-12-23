@@ -397,10 +397,9 @@ pub fn survey_content(
     );
     t.insert("SpecialR#2".into(), specials(p, names));
     // Shipyard capacity: the largest hull, the player's planets only
-    // (`TAHULL%02d` of the capacity less one). The port takes the
-    // empire's largest hull: planets keep no shipyard of their own here.
+    // (`TAHULL%02d` of the capacity less one).
     let shipyard = if mine {
-        shipyard_word(state, viewer, names)
+        shipyard_word(state, p, names)
     } else {
         unknown(names)
     };
@@ -476,13 +475,10 @@ pub fn fertility_word(
 }
 
 /// Shipyard capacity: the largest hull (`TAHULL%02d` of the capacity
-/// less one). The port takes the empire's largest hull: planets keep no
-/// shipyard of their own here.
-pub fn shipyard_word(state: &GameState, viewer: Option<EmpireId>, names: &Names) -> String {
-    let hull = viewer
-        .and_then(|v| state.empire(v))
-        .zip(state.races.as_deref())
-        .map(|(e, r)| e.tech.max_hull(&r.research));
+/// less one) the planet's modules allow.
+pub fn shipyard_word(state: &GameState, p: &moo3_sim::system::Planet, names: &Names) -> String {
+    let rules = state.races.as_deref();
+    let hull = rules.map(|r| moo3_sim::planet_buildings::max_hull(&r.research, p));
     match hull {
         Some(h) if h > 0 => word(names, &format!("TAHULL{:02}", h - 1), &format!("{h}")),
         _ => unknown(names),
@@ -661,6 +657,7 @@ pub fn forces(
             .ships
             .iter()
             .filter(|s| !s.gone && s.star == at && s.task_force.is_none() && whose(s.owner))
+            .filter(|s| !moo3_sim::battle::in_reserve(state, s))
             .map(|s| Force::Ship(s.id)),
     );
     out

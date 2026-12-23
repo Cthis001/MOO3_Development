@@ -1596,8 +1596,8 @@ struct Plan {
     missions: [u8; 2],
     at: Option<usize>,
     outcome: Outcome,
-    /// What the combat scheduler shows, for a battle with a person.
-    scheduled: Option<crate::battle_missions::Scheduled>,
+    /// How it was set up; the combat scheduler shows those with a person.
+    scheduled: crate::battle_missions::Scheduled,
 }
 
 /// The defence bases that keep a planet from being taken without a
@@ -1689,25 +1689,24 @@ fn plan(
             .empire(o)
             .is_some_and(|e| e.controller == crate::Controller::Human)
     });
+    let went = missions;
+    let scheduled = |came| bm::Scheduled {
+        star,
+        empires: [owners[0][0], owners[1][0]],
+        sides: owners.clone(),
+        ships: [sides[0].len(), sides[1].len()],
+        strength: strength.clone(),
+        open,
+        computer,
+        missions: went,
+        came,
+        person,
+    };
     if person {
         let mut order: Vec<(usize, usize)> = (0..2)
             .flat_map(|i| planets[i].iter().map(move |&(_, p)| (p, i)))
             .collect();
         order.sort_unstable();
-        let went = missions;
-        let scheduled = |came| {
-            Some(bm::Scheduled {
-                star,
-                empires: [owners[0][0], owners[1][0]],
-                sides: owners.clone(),
-                ships: [sides[0].len(), sides[1].len()],
-                strength: strength.clone(),
-                open,
-                computer,
-                missions: went,
-                came,
-            })
-        };
         let (pairing, at) = bm::pair(&mut missions, &mut targets, &order, coin);
         if pairing == bm::Pairing::NoFight {
             return Plan {
@@ -1754,7 +1753,7 @@ fn plan(
         missions,
         at,
         outcome: Outcome::Fight,
-        scheduled: None,
+        scheduled: scheduled(bm::Came::Fought(at)),
     }
 }
 
@@ -1806,13 +1805,13 @@ fn strengths(
     out
 }
 
-/// The record of a battle one side won without a fight: what each side
-/// had, nothing lost.
-fn won_outright(
+/// The record of a battle that did not come to a fight: what each side
+/// had, nothing lost. One side won it, or the missions called it off.
+fn unfought(
     c: &Conflict,
     sides: &[Vec<usize>; 2],
     planets: &[Vec<(EmpireId, usize)>; 2],
-    side: usize,
+    winner: Option<usize>,
 ) -> BattleRecord {
     let (a, b) = c.empires;
     BattleRecord {
@@ -1823,7 +1822,8 @@ fn won_outright(
         hull: [0; 2],
         lost: [0; 2],
         retreated: [0; 2],
-        winner: Some([a, b][side]),
+        winner: winner.map(|side| [a, b][side]),
+        called_off: winner.is_none(),
         allies: [0, 1].map(|i| {
             c.allies[i]
                 .iter()
@@ -1952,7 +1952,7 @@ pub const MOST_SYSTEM_SHIPS: usize = 18;
 /// Whether a ship waits for a task force. The original keeps such ships on
 /// the empire's own list (`+0x29c`), at no star, so they neither fight nor
 /// are fought. The Guardian's ships stand with the system's.
-fn in_reserve(state: &crate::GameState, ship: &crate::fleet::Ship) -> bool {
+pub fn in_reserve(state: &crate::GameState, ship: &crate::fleet::Ship) -> bool {
     ship.task_force.is_none()
         && ship.owner != crate::guardian::GUARDIAN
         && state
@@ -2081,8 +2081,8 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
     fight_scheduled_battles(state, conflicts).0
 }
 
-/// [`fight_battles`], with the combat scheduler's view of each battle
-/// with a person in it.
+/// [`fight_battles`], with how each battle was set up. The combat
+/// scheduler shows those with a person in them.
 pub fn fight_scheduled_battles(
     state: &mut crate::GameState,
     conflicts: &[Conflict],
@@ -2111,27 +2111,37 @@ pub fn fight_scheduled_battles(
                 .collect()
         });
         let plan = plan(state, c.star, &owners, &sides, &planets, &orders.missions);
-        schedule.extend(plan.scheduled.clone());
+        schedule.push(plan.scheduled.clone());
         let defending = [0, 1].map(|i| {
             plan.missions[i] == crate::battle_missions::DEFEND
                 || (plan.at.is_some() && !planets[i].is_empty())
         });
         match plan.outcome {
-            Outcome::NoFight => continue,
+            Outcome::NoFight => {
+                records.push(unfought(c, &sides, &planets, None));
+                continue;
+            }
             Outcome::Won(side) => {
-                records.push(won_outright(c, &sides, &planets, side));
+                records.push(unfought(c, &sides, &planets, Some(side)));
                 continue;
             }
             Outcome::Fight => {}
         }
-        // Planets fight only in a battle at a planet.
+        // Planets fight only in a battle at a planet. A side left with
+        // nothing to fight with has lost at the first look (`0x544d10`).
+        let fights =
+            |i: usize| !sides[i].is_empty() || (plan.at.is_some() && !planets[i].is_empty());
+        match (fights(0), fights(1)) {
+            (true, true) => {}
+            (false, false) => continue,
+            (first, _) => {
+                let winner = usize::from(!first);
+                records.push(unfought(c, &sides, &planets, Some(winner)));
+                continue;
+            }
+        }
         if plan.at.is_none() {
             planets = [Vec::new(), Vec::new()];
-        }
-        if sides.iter().all(Vec::is_empty)
-            || (0..2).any(|i| sides[i].is_empty() && planets[i].is_empty())
-        {
-            continue;
         }
         let mut ids = Vec::new();
         let mut ships = Vec::new();
@@ -2260,6 +2270,7 @@ pub fn fight_scheduled_battles(
             lost: [0; 2],
             retreated: [0; 2],
             winner: None,
+            called_off: false,
             allies: [0, 1].map(|i| {
                 let ally = |&empire: &EmpireId| Ally {
                     empire,
@@ -2533,6 +2544,9 @@ pub struct BattleRecord {
     /// The main empire of the only side with ships left, if exactly one
     /// has.
     pub winner: Option<EmpireId>,
+    /// The two sides' missions called it off, so nothing fought (combat
+    /// record `+0x182`). Without a winner otherwise, time ran out.
+    pub called_off: bool,
     /// The empires that joined each side. The counts above are the whole
     /// side's, theirs included.
     pub allies: [Vec<Ally>; 2],
@@ -3154,8 +3168,10 @@ mod tests {
             ]
         );
         let records = fight_battles(&mut s, &found);
-        // The first battle leaves nobody for the second.
-        assert_eq!(records.len(), 1, "{records:?}");
+        // The first battle leaves nobody to face empire 2 in the second,
+        // which it wins without a fight.
+        assert_eq!(records.len(), 2, "{records:?}");
+        assert_eq!((records[1].winner, records[1].lost), (Some(e(2)), [0, 0]));
         let r = &records[0];
         assert_eq!((r.ships, r.lost, r.winner), ([2, 1], [2, 0], Some(e(2))));
         assert_eq!(r.hull, [160, 1000]);
@@ -3348,23 +3364,25 @@ mod tests {
     fn a_persons_mission_decides_their_side() {
         use crate::battle_missions::{Came, ASSAULT, HOLD, INTERCEPT};
         use crate::diplomacy::DEFENSIVE_FRONT;
+        let off = |b: &[BattleRecord]| b.len() == 1 && b[0].called_off && b[0].winner.is_none();
         let (fought, schedule) = meeting_with(true, DEFENSIVE_FRONT, [100, 100], None);
-        assert!(fought.is_empty());
+        assert!(off(&fought));
         assert_eq!(schedule.len(), 1);
-        let b = &schedule[0];
+        let b = schedule[0].clone();
         assert_eq!((b.computer, b.missions), ([HOLD, HOLD], [HOLD, HOLD]));
         assert_eq!((b.came, b.ships), (Came::CalledOff, [1, 1]));
         assert_eq!(b.open[0], [false, true, false, false, true]);
         let (fought, schedule) = meeting_with(true, DEFENSIVE_FRONT, [100, 100], Some(INTERCEPT));
-        assert_eq!(fought.len(), 1);
+        assert!(fought.len() == 1 && !fought[0].called_off);
         assert_eq!(schedule[0].missions, [INTERCEPT, HOLD]);
         assert_eq!(schedule[0].came, Came::Fought(None));
         let (fought, schedule) = meeting_with(true, DEFENSIVE_FRONT, [100, 100], Some(ASSAULT));
-        assert!(fought.is_empty());
+        assert!(off(&fought));
         assert_eq!(schedule[0].missions, [HOLD, HOLD]);
-        // Without a person nothing is scheduled.
+        // Without a person it is set up too, but the scheduler shows none.
         let (fought, schedule) = meeting_with(false, DEFENSIVE_FRONT, [100, 100], None);
-        assert_eq!((fought.len(), schedule.len()), (1, 0));
+        assert_eq!((fought.len(), schedule.len()), (1, 1));
+        assert!(!schedule[0].person && b.person);
     }
 
     /// With no planets each side may intercept or hold. On a defensive
@@ -3373,12 +3391,12 @@ mod tests {
     #[test]
     fn two_sides_holding_fight_only_without_a_person() {
         use crate::diplomacy::{DEFENSIVE_FRONT, TOTAL_WAR_FRONT};
-        assert_eq!(meeting(false, DEFENSIVE_FRONT, [100, 100]).len(), 1);
-        assert!(meeting(true, DEFENSIVE_FRONT, [100, 100]).is_empty());
+        assert!(!meeting(false, DEFENSIVE_FRONT, [100, 100])[0].called_off);
+        assert!(meeting(true, DEFENSIVE_FRONT, [100, 100])[0].called_off);
         // On total war the stronger side intercepts (its strength above
         // the enemy's times the advantage it needs, 1 with no rules), and
         // a hold against an intercept is fought away from the planets.
-        assert!(meeting(true, TOTAL_WAR_FRONT, [100, 100]).is_empty());
+        assert!(meeting(true, TOTAL_WAR_FRONT, [100, 100])[0].called_off);
         let r = meeting(true, TOTAL_WAR_FRONT, [300, 100]);
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].winner, Some(EmpireId(1)));

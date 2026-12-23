@@ -11,9 +11,9 @@
 //!
 //! The port plays the turn before that page shows, with the computer doing
 //! it, and plays it again with what the person orders instead
-//! ([`Command::OrbitalAttack`](crate::Command::OrbitalAttack)). Computer
-//! winners are not handled here: they still attack with their other orders
-//! ([`crate::military_ai::land_or_bombard`]).
+//! ([`Command::OrbitalAttack`](crate::Command::OrbitalAttack)). A computer
+//! winner takes the same step at the planet it won, and attacks no other.
+//! The New Orions' own branch is [`crate::military_ai`]'s.
 
 use moo3_core::{EmpireId, Fixed, GameRng, StableHash, StarId, StateHasher, TaskForceId};
 
@@ -108,14 +108,16 @@ pub struct Step {
     pub after: Figures,
 }
 
-/// A planet a person may attack from orbit this turn, for the turn's
+/// A planet its winner may attack from orbit this turn, for the turn's
 /// report.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Attack {
     pub star: StarId,
     pub orbit: u8,
-    /// The person, and every empire of their side of the battle.
+    /// The winner, and every empire of their side of the battle.
     pub by: EmpireId,
+    /// Whether the winner is a person, who gives the orders.
+    pub person: bool,
     pub side: Vec<EmpireId>,
     pub owner: EmpireId,
     /// One of the person's task forces can destroy the planet.
@@ -306,9 +308,18 @@ impl Place<'_> {
         }
     }
 
-    /// The computer's step at a planet its side won (`0x637080`): see
-    /// [`crate::military_ai::land_or_bombard`], which looks once a turn,
-    /// where this one looks again after each bombardment at level 1.
+    /// The computer's step at a planet its side won (`0x637080`):
+    ///
+    /// * nothing at a planet with ships or bases of its own, or its own;
+    /// * with no troops aboard and none of its or its allies' on the
+    ///   planet, the first task force with a planet destroyer destroys it
+    ///   (`0x6377e0`), or failing that it is bombarded at full strength;
+    /// * if another empire's troops are fighting there, it is left alone;
+    /// * if the planet has people and the winner's troops aboard and on the
+    ///   planet are stronger than the owner's there, every task force with
+    ///   troops lands them;
+    /// * otherwise it is bombarded at level 1 and looked at again, up to
+    ///   four times.
     fn auto(&self, state: &mut GameState, rng: &mut GameRng) {
         let Some(races) = state.races.clone() else {
             return;
@@ -394,8 +405,8 @@ impl Place<'_> {
     }
 }
 
-/// The person who leads a side: its main empire, or when that is a
-/// computer the only person on it (`0x475f10`).
+/// Who leads a side: its main empire, or when that is a computer the only
+/// person on it (`0x475f10`).
 fn leader(state: &GameState, side: &[EmpireId]) -> Option<EmpireId> {
     let person = |e: &&EmpireId| {
         let e = state.empire(**e);
@@ -405,10 +416,11 @@ fn leader(state: &GameState, side: &[EmpireId]) -> Option<EmpireId> {
         return Some(main);
     }
     let mut people = side.iter().filter(person);
-    people.next().copied().filter(|_| people.next().is_none())
+    let only = people.next().copied().filter(|_| people.next().is_none());
+    only.or(side.first().copied())
 }
 
-/// The planets won by assault this turn that a person attacks from orbit
+/// The planets won by assault this turn that the winner attacks from orbit
 /// (`0x4758f0`): for each battle whose winner went in to assault a planet of
 /// the other side, unless an empire of the winning side lost or drew a
 /// battle at the star or has a planet there to attack already.
@@ -461,16 +473,17 @@ fn won(
             continue;
         }
         busy.extend(ours.iter().map(|&e| (b.star, e)));
-        if let Some(by) = leader(state, ours) {
+        let by = leader(state, ours);
+        if let Some(by) = by.filter(|&e| e != crate::empire::NEW_ORIONS) {
             out.push((by, ours.clone(), b.star, p.orbit));
         }
     }
     out
 }
 
-/// The phase for the turn's people, after its space battles: each planet
-/// won is attacked as they ordered, or by the computer when they ordered
-/// nothing.
+/// The phase, after the turn's space battles: each planet won is attacked
+/// as the person who won it ordered, or by the computer when they ordered
+/// nothing or the winner is a computer empire.
 pub fn phase(
     state: &mut GameState,
     battles: &[BattleRecord],
@@ -495,6 +508,9 @@ pub fn phase(
         if acts.is_empty() {
             acts.push(Act::Auto);
         }
+        let person = state
+            .empire(by)
+            .is_some_and(|e| e.controller == Controller::Human);
         let before = place.figures(state);
         let destroyer = place.can_destroy(state);
         // One stream for the planet, so that what is done at one changes
@@ -511,6 +527,7 @@ pub fn phase(
             star,
             orbit,
             by,
+            person,
             side,
             owner,
             destroyer,

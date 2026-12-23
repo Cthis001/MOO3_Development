@@ -627,6 +627,12 @@ fn region_pull<'a>(
     score
 }
 
+/// Both draws keep the entries of at least a fifth of the largest weight,
+/// each with its weight as it is (`0x6b7610`, a list of `0x420090(1)`).
+fn share() -> Fixed {
+    Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO)
+}
+
 /// `0x6b8390`: the region of a planet that migrants of `who` move to,
 /// drawn by [`region_pull`] among those that pull at all; never the one
 /// they leave (`from`, when it is on this planet).
@@ -647,7 +653,7 @@ fn pick_region(
             (w > 0).then_some((j, w))
         })
         .collect();
-    crate::ground::weighted_pick(&list, Fixed::ZERO, rng)
+    crate::ground::top_pick(&list, share(), rng)
 }
 
 /// The part of [`planet_pull`] that stays the same while people move:
@@ -789,8 +795,9 @@ pub fn targeted(planet: &Planet, empire: EmpireId) -> bool {
 /// force is. Three things are the original's own: the empire in slot 0
 /// reaches no star but its own, star 0 is never reached, and only the
 /// first 256 stars count
-/// (`docs/original-bugs.md`). The original
-/// also stops at a blockaded system; the port has no blockades.
+/// (`docs/original-bugs.md`). The empire's own
+/// blockaded system starts no walk and lets none through
+/// ([`crate::blockade`]).
 pub fn jumps(
     lanes: &[Lane],
     fog: &Fog,
@@ -805,7 +812,7 @@ pub fn jumps(
         return out;
     };
     *start = Some(0);
-    if empire.0 == 0 {
+    if empire.0 == 0 || crate::blockade::blockaded(systems, from.0 as usize, empire) {
         return out;
     }
     let holders = |s: usize| {
@@ -816,7 +823,7 @@ pub fn jumps(
             any = true;
             mine |= o == empire;
         }
-        (mine, any)
+        (mine && !crate::blockade::blockaded(systems, s, empire), any)
     };
     let mut queue = vec![from.0 as usize];
     let mut next = 0;
@@ -875,6 +882,45 @@ pub struct Crowding {
 /// enough: three quarters, a constant in the exe (`0x92a21d`).
 fn target_line() -> Fixed {
     Fixed::from_raw(Fixed::ONE.raw() / 4 * 3)
+}
+
+/// What each region holds of the people living in it (region slot 15 with
+/// the region's slot 20, its own people), as damage to a region asks
+/// (`0x6c0620`). `owner` is the planet's owner, if any. An empty region
+/// counts 1: it has no one to lose.
+pub(crate) fn rooms(
+    rules: &RaceRules,
+    planet: &Planet,
+    owner: Option<(&RaceInfo<'_>, &[Entry])>,
+) -> Vec<Fixed> {
+    let lists = PlanetLists::new(rules, planet, owner, false);
+    let own = owner.map(|o| people_of(o.0));
+    let mut known: Vec<(People, Vec<Fixed>)> = Vec::new();
+    let mut out = Vec::with_capacity(planet.body.regions.len());
+    for (i, region) in planet.body.regions.iter().enumerate() {
+        let Some(who) = living(region, own) else {
+            out.push(Fixed::ONE);
+            continue;
+        };
+        if !known.iter().any(|(p, _)| *p == who) {
+            let info = match owner {
+                Some((info, _)) if Some(who) == own => Some(*info),
+                _ => rules.people(who),
+            };
+            let limits = info.map_or_else(Vec::new, |i| {
+                lists.terms(&rules.population, planet, &i).limits
+            });
+            known.push((who, limits));
+        }
+        let limits = known.iter().find(|(p, _)| *p == who);
+        out.push(
+            limits
+                .and_then(|(_, l)| l.get(i))
+                .copied()
+                .unwrap_or(Fixed::ONE),
+        );
+    }
+    out
 }
 
 /// [`Crowding`] for `owner`'s planet. `fresh` is
@@ -987,8 +1033,7 @@ struct Lot {
 /// A lot of more than one unit that may leave its planet goes in
 /// about-unit pieces (the lot over itself rounded). Each piece draws a
 /// planet among those within reach by [`planet_pull`] (the list is made
-/// once for the lot, with each weight squared as the original's draws
-/// count them) and then a region on it ([`pick_region`]; a planet with
+/// once for the lot; [`share`]) and then a region on it ([`pick_region`]; a planet with
 /// no region for them leaves the list). A lot that may not leave draws a
 /// region of its own planet. The piece moves only up to the planet's
 /// [`arrival_cap`], and the rest of it stays: the lot is still counted
@@ -1040,7 +1085,7 @@ fn place(
             while found.is_none() && !list.is_empty() {
                 let draws: Vec<(usize, i64)> =
                     list.iter().enumerate().map(|(k, e)| (k, e.1)).collect();
-                let Some(k) = crate::ground::weighted_pick(&draws, Fixed::ZERO, rng) else {
+                let Some(k) = crate::ground::top_pick(&draws, share(), rng) else {
                     break;
                 };
                 let (s, p) = list[k].0;

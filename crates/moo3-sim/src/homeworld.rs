@@ -1173,6 +1173,16 @@ pub(crate) struct AreaSites {
     pub farms_reach: bool,
     /// What one fully staffed factory would make here.
     pub factory: Fixed,
+    /// A region with fertility above 7, and one with minerals above 3.
+    pub lush: bool,
+    pub rich: bool,
+    /// The planet's climate class for its owner's race.
+    pub climate: u8,
+    /// Gravity levels between the planet and what the race likes.
+    pub gravity: u8,
+    /// What finishing its terraforming costs and the money estimate, when
+    /// it can go on.
+    pub terraform: Option<(Fixed, Fixed)>,
 }
 
 /// [`AreaSites`] for `planet`, owned by a race `info` with `mods`. A
@@ -1232,8 +1242,21 @@ pub(crate) fn area_sites(
             }
         })
         .collect();
+    let terraform = terraform_of(rules, info, mods, planet);
+    let terraform = terraform.possible(&planet.body).then(|| {
+        (
+            terraform.to_finish(&planet.body),
+            terraform.estimate(&planet.body),
+        )
+    });
+    let any = |f: &dyn Fn(&crate::system::Region) -> bool| planet.body.regions.iter().any(f);
     AreaSites {
         regions,
+        lush: any(&|r| crate::economy::fertility(&cx, r) > 7),
+        rich: any(&|r| crate::economy::mineral_level(&cx, planet, r) > 3),
+        climate: cx.species.class,
+        gravity: planet.body.gravity.abs_diff(cx.species.gravity),
+        terraform,
         spaceports,
         farms_reach: crate::economy::farms_reach(&cx),
         factory: crate::economy::capacity(&cx, crate::economy::AreaKind::Industry, Fixed::ONE),
@@ -2058,6 +2081,9 @@ pub(crate) struct TurnFacts<'a> {
     pub opening: bool,
     /// The off-road links, which spaceports trade along too.
     pub offroad: &'a [crate::lanes::Lane],
+    /// The blockades that end once the ports have traded
+    /// ([`crate::blockade::lifted`]).
+    pub lifted: &'a [(moo3_core::StarId, moo3_core::EmpireId)],
     /// The trade multiplier between two empires.
     pub relation: &'a dyn Fn(moo3_core::EmpireId, moo3_core::EmpireId) -> Fixed,
     /// Each empire's piracy by star ([`crate::piracy::piracy`]); empty
@@ -2592,8 +2618,7 @@ pub(crate) fn produce(
             // A region in revolt wrecks what is around it (`0x6be950`),
             // before the next region's unrest is worked out.
             if region.population > Fixed::ZERO && region.unrest_state == crate::government::REVOLT {
-                let max = info
-                    .region_limits(&rules.population, planet, &mods)
+                let max = crate::migration::rooms(rules, planet, Some((&info, empire.effects)))
                     .get(i)
                     .copied()
                     .unwrap_or(Fixed::ONE);
@@ -2648,7 +2673,12 @@ pub(crate) fn produce(
     }
     let (places, ports): (Vec<_>, Vec<_>) =
         ports.into_iter().map(|(at, p)| (at, (at.0, p))).unzip();
-    let traded = crate::spaceports::trade(&trade_rates, &links, &ports, turn.relation);
+    let traded =
+        crate::spaceports::trade(&trade_rates, &links, &ports, turn.relation, &|star, e| {
+            crate::blockade::blockaded(systems, star, e)
+        });
+    // Then each system's turn sees whether a foe is still there.
+    crate::blockade::lift(systems, turn.lifted);
     for ((star, index), income) in places.into_iter().zip(traded) {
         let system = systems.get_mut(star).and_then(Option::as_mut);
         if let Some(planet) = system.and_then(|s| s.planets.get_mut(index)) {
