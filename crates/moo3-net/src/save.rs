@@ -36,8 +36,9 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// scraps single ships (`Command::ScrapShips`). That build also reads which
 /// designs an original save marks obsolete, so an older save of a game
 /// begun from an original one with such marks stops at its first turn as
-/// "another build or other rules".
-pub(crate) const VERSION: u16 = 14;
+/// "another build or other rules". Version 15 added the order to ignore a
+/// law of the senate (`Command::IgnoreLaw`).
+pub(crate) const VERSION: u16 = 15;
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]

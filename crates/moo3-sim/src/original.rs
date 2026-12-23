@@ -603,9 +603,55 @@ pub fn senate_bills(
             b.yes = i64::from(item.field_a0[0] as i16);
             b.no = i64::from(item.field_a0[1] as i16);
             b.turns = i64::from(item.field_a0[2] as i16);
+            b.years = item.field_a8.map(|y| i64::from(y as i32));
             Some(b)
         })
         .collect()
+}
+
+/// The ballots cast in an election under way (`+0x48`, by slot: a
+/// candidate's slot, -1 none). Between elections the same list holds each
+/// candidate's share of the last one in percent, which is left out.
+pub fn senate_ballots(
+    saved: &small::Senate,
+    slots: &[u8],
+    senate: &mut crate::senate::Senate,
+) {
+    if saved.field_40 == 0 {
+        return;
+    }
+    let empire = |slot: u32| {
+        let i = slots.iter().position(|&s| u32::from(s) == slot)?;
+        Some(EmpireId(i as u32))
+    };
+    for (&slot, ballot) in slots.iter().zip(&mut senate.ballots) {
+        *ballot = saved
+            .field_48
+            .get(usize::from(slot))
+            .and_then(|&c| empire(c));
+    }
+}
+
+/// The laws each empire ignores (its map at `+0x6b8`, a law's id to
+/// whether it does).
+pub fn ignored_laws(
+    players: &[Player],
+    rules: &moo3_data::rules::senate::SenateRules,
+    of_slot: &dyn Fn(u8) -> Option<EmpireId>,
+    senate: &mut crate::senate::Senate,
+) {
+    for p in players {
+        let Some(e) = of_slot(p.slot) else {
+            continue;
+        };
+        for &(id, on) in &p.empire.field_6b8 {
+            let id = small::tag_text(id);
+            let row = rules.laws.iter().position(|l| l.id == id);
+            if let Some(row) = row.and_then(|r| u16::try_from(r).ok()) {
+                senate.ignore(e, row, on != 0);
+            }
+        }
+    }
 }
 
 /// A saved diplomatic message (`0x5b5a10`) as the port keeps one: `+4`
