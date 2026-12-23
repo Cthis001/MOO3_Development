@@ -14,7 +14,8 @@
 //! From then on the relay only copies bytes; the two ends speak the
 //! normal game protocol, so the handshake still checks the build and
 //! rules, and commit-reveal keeps the relay from learning orders early.
-//! A room closes when its host's control line does.
+//! A room closes when its host's control line does. When a new player takes
+//! over hosting, it opens the same room again by asking for its code.
 
 use crate::conn::{Connection, NetError};
 use crate::wire::{Reader, Writer};
@@ -22,7 +23,7 @@ use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The relay's usual port, one above the game's.
 pub const RELAY_PORT: u16 = crate::DEFAULT_PORT + 1;
@@ -34,7 +35,11 @@ const TAKE: u8 = 3;
 /// Characters of a room code: no 0/O or 1/I to misread.
 const CODE_CHARS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CODE_LEN: usize = 6;
-/// How long a new connection has to say what it wants.
+/// How often a host's control line says something, so that home routers do
+/// not forget a line that is quiet for a whole turn.
+const KEEP_OPEN: Duration = Duration::from_secs(45);
+/// How long a new connection has to say what it wants, and how long the relay
+/// has to answer.
 const GREETING_TIMEOUT: Duration = Duration::from_secs(10);
 /// Limits so one misbehaving user cannot fill the relay's memory.
 const MAX_ROOMS: usize = 1000;
@@ -85,10 +90,23 @@ fn reply(result: Result<&str, &str>) -> Vec<u8> {
     w.0
 }
 
+/// Whether `code` could be a room's code.
+fn is_code(code: &str) -> bool {
+    code.len() == CODE_LEN && code.bytes().all(|c| CODE_CHARS.contains(&c))
+}
+
+/// A relay's address as typed: [`crate::parse_address`], with the relay's
+/// usual port.
+pub fn parse_relay(text: &str) -> io::Result<SocketAddr> {
+    crate::discovery::address_with(text, RELAY_PORT)
+}
+
 /// Send a greeting and read the relay's answer.
 fn ask(s: &mut TcpStream, op: u8, code: &str, ticket: u32) -> Result<String, NetError> {
+    s.set_read_timeout(Some(GREETING_TIMEOUT))?;
     send_blob(s, &greeting(op, code, ticket))?;
     let body = read_blob(s)?;
+    s.set_read_timeout(None)?;
     let mut r = Reader::new(&body);
     let ok = r.u8()? == 0;
     let text = r.string()?;
@@ -100,9 +118,17 @@ fn ask(s: &mut TcpStream, op: u8, code: &str, ticket: u32) -> Result<String, Net
 }
 
 fn connect(relay: impl ToSocketAddrs) -> Result<TcpStream, NetError> {
-    let s = TcpStream::connect(relay)?;
-    s.set_nodelay(true)?;
-    Ok(s)
+    let mut last = io::Error::from(io::ErrorKind::AddrNotAvailable);
+    for addr in relay.to_socket_addrs()? {
+        match TcpStream::connect_timeout(&addr, GREETING_TIMEOUT) {
+            Ok(s) => {
+                s.set_nodelay(true)?;
+                return Ok(s);
+            }
+            Err(e) => last = e,
+        }
+    }
+    Err(last.into())
 }
 
 /// Join a game through a relay with the host's room code. The connection
@@ -119,18 +145,30 @@ pub struct RelayRoom {
     relay: SocketAddr,
     code: String,
     control: TcpStream,
+    /// When the control line last said something.
+    spoke: Instant,
 }
 
 impl RelayRoom {
     /// Open a room. Keep the room for as long as the game takes players.
     pub fn open(relay: impl ToSocketAddrs) -> Result<Self, NetError> {
+        Self::open_as(relay, "")
+    }
+
+    /// Open the room `code` again, for a player who takes over hosting:
+    /// refused while the old host still has it.
+    pub fn open_as(relay: impl ToSocketAddrs, code: &str) -> Result<Self, NetError> {
         let mut control = connect(relay)?;
         let relay = control.peer_addr()?;
-        let code = ask(&mut control, OPEN, "", 0)?;
+        let opened = ask(&mut control, OPEN, code, 0)?;
+        if !code.is_empty() && opened != code {
+            return Err(refused("the relay gave another room"));
+        }
         Ok(Self {
             relay,
-            code,
+            code: opened,
             control,
+            spoke: Instant::now(),
         })
     }
 
@@ -147,6 +185,39 @@ impl RelayRoom {
         let mut s = connect(self.relay)?;
         ask(&mut s, TAKE, &self.code, ticket)?;
         Connection::from_stream(s)
+    }
+
+    /// The next player's connection if one is waiting, without waiting for
+    /// one. A player who left again is passed over. An error means that the
+    /// room is closed.
+    pub fn poll(&mut self) -> Result<Option<Connection>, NetError> {
+        if self.spoke.elapsed() >= KEEP_OPEN {
+            self.control.write_all(&[0])?;
+            self.spoke = Instant::now();
+        }
+        self.control
+            .set_read_timeout(Some(Duration::from_millis(1)))?;
+        match self.control.peek(&mut [0]) {
+            Ok(0) => return Err(refused("the relay closed the room")),
+            Ok(_) => {}
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                return Ok(None)
+            }
+            Err(e) => return Err(e.into()),
+        }
+        self.control.set_read_timeout(Some(GREETING_TIMEOUT))?;
+        let body = read_blob(&mut self.control)?;
+        let ticket = Reader::new(&body).u32()?;
+        let taken = connect(self.relay).and_then(|mut s| {
+            ask(&mut s, TAKE, &self.code, ticket)?;
+            Connection::from_stream(s)
+        });
+        Ok(taken.ok())
     }
 }
 
@@ -239,7 +310,16 @@ fn serve(mut s: TcpStream, rooms: &Rooms) -> Result<(), NetError> {
                     send_blob(&mut s, &reply(Err("the relay is full")))?;
                     return Ok(());
                 }
-                let code = new_code(&rooms);
+                if rooms.contains_key(&code) {
+                    drop(rooms);
+                    send_blob(&mut s, &reply(Err("that room is open already")))?;
+                    return Ok(());
+                }
+                let code = if is_code(&code) {
+                    code
+                } else {
+                    new_code(&rooms)
+                };
                 rooms.insert(
                     code.clone(),
                     Room {
@@ -328,8 +408,44 @@ mod tests {
     #[test]
     fn codes_are_readable() {
         let code = new_code(&HashMap::new());
-        assert_eq!(code.len(), CODE_LEN);
-        assert!(code.bytes().all(|c| CODE_CHARS.contains(&c)));
+        assert!(is_code(&code), "{code}");
+        assert!(!is_code("") && !is_code("K7Q2M0") && !is_code("K7Q2MXX"));
+    }
+
+    #[test]
+    fn a_relay_address_has_the_relays_port() {
+        let port = |t: &str| parse_relay(t).unwrap().port();
+        assert_eq!(port("127.0.0.1"), RELAY_PORT);
+        assert_eq!(port("127.0.0.1:80"), 80);
+        assert!(parse_relay(" ").is_err());
+    }
+
+    #[test]
+    fn a_room_opens_again_with_its_code_once_its_host_is_gone() {
+        let relay = Relay::bind("127.0.0.1:0").unwrap().spawn();
+        let addr = relay.local_addr().unwrap();
+        let mut room = RelayRoom::open(addr).unwrap();
+        assert!(room.poll().unwrap().is_none());
+        let code = room.code().to_owned();
+        assert!(matches!(
+            RelayRoom::open_as(addr, &code),
+            Err(NetError::Refused(_))
+        ));
+        drop(room);
+        let until = Instant::now() + Duration::from_secs(5);
+        let mut room = loop {
+            match RelayRoom::open_as(addr, &code) {
+                Ok(r) => break r,
+                Err(e) => assert!(Instant::now() < until, "{e}"),
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(room.code(), code);
+        // A player who comes is found without waiting for one.
+        let _player = join(addr, &code.to_lowercase()).unwrap();
+        while room.poll().unwrap().is_none() {
+            assert!(Instant::now() < until, "nobody came");
+        }
     }
 
     #[test]

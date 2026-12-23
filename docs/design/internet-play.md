@@ -1,16 +1,17 @@
 # Design: internet play through Steam or Discord (plan 9.46)
 
 Written 2026-12-23 for cthis's decision on U-01: internet connections are
-to be managed by Steam or Discord. No code is written for it yet.
+to be managed by Steam or Discord. Room codes (step 2) are built (plan 9.66); nothing
+is written for Discord or Steam yet.
 
 ## What there is now
 
 * **LAN** and **IP Address** in Multi-player Setup, over TCP.
 * **A relay** (`moo3_net::relay`, the `moo3-relay` program, plan 4.9). The host
   opens a room and gets a six-character code; everyone connects out to the
-  relay, so nobody opens a port on their router. **The game cannot use it yet:**
-  no screen in `moo3-client` opens a room or takes a code, and nobody runs a
-  public relay.
+  relay, so nobody opens a port on their router. The game uses it through
+  Multi-player Setup's "Room code" (step 2). **Nobody runs a public relay yet**, so
+  players need the address of one that a friend runs.
 
 A game needs three things from the internet: a way to **find** each other, a way
 to **invite**, and a way to **carry the bytes** past home routers. Turns are
@@ -45,15 +46,21 @@ built; Steam does more by itself, but only for a game on Steam.
 
 ## The design
 
-1. **One place to plug a service in.** `moo3-net` keeps speaking its protocol
-   over a stream of bytes. `Connection` holds a `TcpStream` today; it becomes a
-   small trait (read, write, time out, close) with TCP as the first case. The
-   handshake, commit and reveal, and hashes do not change, so no service is
-   trusted with more than the relay is now.
-2. **Room codes in the game first.** Multi-player Setup's CONNECTION box has room
-   for a third way, "Room code", where the original's closed service was. CREATE
-   GAME then opens a room and shows its code; REQUEST JOIN takes one. The relay's
-   address is a setting, so anyone can run their own.
+1. **One place to plug a service in.** Not needed for room codes: a relay's
+   connection is a TCP stream too, so `moo3_client::net` only chooses where it
+   comes from (`HostAt`, `JoinAt`). A Steam connection would need more:
+   `Connection` holds a `TcpStream`, and would become a small trait (read, write,
+   time out, close). The handshake, commit and reveal, and hashes would not change,
+   so no service is trusted with more than the relay is now.
+2. **Room codes in the game: built (plan 9.66).** Multi-player Setup's CONNECTION
+   box has a third way, "Room code", where the original's closed service was, with a
+   box for the code and one for the relay's address, kept in `Settings.ini`
+   (`relayAddress`; port 25712 unless one is given). CREATE GAME opens a room and
+   its code goes in the box and the chat lines; REQUEST JOIN takes a code. A player
+   who drops comes back with the same code. When the host leaves, the player who
+   takes over opens the same room again, so the others find them there. The host's
+   line to the relay says something every 45 seconds, so that a home router does not
+   drop it during a long turn.
 3. **Discord on top.** While a game waits for players, the player's Discord status
    carries the party (its size and most) and a join secret made of the relay's
    address and the room code. Accepting an invite fills in the same code and

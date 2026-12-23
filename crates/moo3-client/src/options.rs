@@ -56,6 +56,10 @@ pub struct Options {
     /// The address last typed on MULTI-PLAYER SETUP, its four boxes
     /// joined by dots (`lastIPAddress`; `...` when they were empty).
     pub last_ip_address: String,
+    /// The relay that room codes go through (`relayAddress`, plan 9.66; not
+    /// in the original): a name or an address, with a port when it is not
+    /// the usual one. Empty until the player gives one.
+    pub relay: String,
 }
 
 /// The alarm's AM, PM and Off buttons (`alarmTimeAmPm`).
@@ -144,6 +148,7 @@ impl Default for Options {
             alarm_am_pm: ALARM_OFF,
             last_race_played: -1,
             last_ip_address: "...".to_owned(),
+            relay: String::new(),
         }
     }
 }
@@ -177,6 +182,7 @@ const ALARM_MINUTE: &str = "alarmTimeMinute";
 const ALARM_AM_PM: &str = "alarmTimeAmPm";
 const LAST_RACE: &str = "lastRacePlayed";
 const LAST_IP: &str = "lastIPAddress";
+const RELAY: &str = "relayAddress";
 
 impl Options {
     /// Reads settings text; what is missing or does not read keeps its
@@ -195,6 +201,10 @@ impl Options {
             }
             if key.trim() == LAST_IP {
                 o.last_ip_address = value.trim().to_owned();
+                continue;
+            }
+            if key.trim() == RELAY {
+                o.relay = value.trim().to_owned();
                 continue;
             }
             if key.trim() == LAST_RACE {
@@ -269,6 +279,7 @@ impl Options {
             "{LAST_IP}={}\n",
             self.last_ip_address
         )))
+        .chain(std::iter::once(format!("{RELAY}={}\n", self.relay)))
         .collect()
     }
 

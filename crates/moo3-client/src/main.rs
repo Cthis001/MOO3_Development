@@ -569,7 +569,7 @@ fn network_game(
         "the game starts: you play {}",
         state.empire(me).map_or("?", |e| e.name.as_str())
     );
-    let successor = net::Successor::new(&joined.start, &joined.role, versions);
+    let successor = net::Successor::new(&joined, versions);
     let turns = net::NetTurns::spawn_with(
         joined.role,
         joined.empire,
@@ -1692,19 +1692,25 @@ fn system_panel_origin(layout: &moo3_data::layout::Layout) -> [f32; 2] {
 }
 
 /// MULTI-PLAYER SETUP for the player `name`, its address boxes filled
-/// with the last address used (`lastIPAddress`, `0x4f19e0`).
+/// with the last address used (`lastIPAddress`, `0x4f19e0`) and its relay
+/// box with the last relay.
 fn setup_screen(name: &str) -> moo3_client::setup::Setup {
     let kept = moo3_client::options::Options::load(&moo3_client::options::path());
-    moo3_client::setup::Setup::new(name).with_address(&kept.last_ip_address)
+    moo3_client::setup::Setup::new(name)
+        .with_address(&kept.last_ip_address)
+        .with_relay(&kept.relay)
 }
 
 /// Keeps the address in the setup screen's boxes as `lastIPAddress`, as
-/// the original does on BACK (`0x4efdf0`) and REQUEST JOIN (`0x4f0350`).
-fn keep_address(address: &str) {
+/// the original does on BACK (`0x4efdf0`) and REQUEST JOIN (`0x4f0350`),
+/// and the relay's.
+fn keep_address(setup: &moo3_client::setup::Setup) {
+    let (address, relay) = (setup.address_kept(), setup.relay.text.trim());
     let path = moo3_client::options::path();
     let mut kept = moo3_client::options::Options::load(&path);
-    if kept.last_ip_address != address {
-        kept.last_ip_address = address.to_owned();
+    if kept.last_ip_address != address || kept.relay != relay {
+        kept.last_ip_address = address;
+        kept.relay = relay.to_owned();
         if let Err(e) = kept.save(&path) {
             eprintln!("moo3-client: {e}");
         }
@@ -2998,7 +3004,8 @@ impl Hud {
     )> {
         use moo3_client::setup;
         let s = self.setup.as_ref()?;
-        let screen = self.all.get(&setup::LAYOUT.to_ascii_lowercase())?.clone();
+        let mut screen = self.all.get(&setup::LAYOUT.to_ascii_lowercase())?.clone();
+        setup::add_room_boxes(&mut screen);
         let panel = s.panel_content().and_then(|(name, _)| {
             let layout = self.all.get(&name.to_ascii_lowercase())?.clone();
             Some((layout, s.panel?))
@@ -3096,7 +3103,15 @@ impl Hud {
         } else {
             let content = setup.content();
             let parts = areas(&screen, [0.0, 0.0], &content.view);
-            let boxes = ["0", "1", "2", "3", "ChatMsgR"];
+            let boxes = [
+                "0",
+                "1",
+                "2",
+                "3",
+                "ChatMsgR",
+                moo3_client::setup::ROOM_BOX,
+                moo3_client::setup::RELAY_BOX,
+            ];
             if let Some(a) = hit(&parts, q) {
                 setup.click(&a.name, &a.label, None)
             } else if let Some(a) = parts
@@ -9588,7 +9603,7 @@ impl App {
 
     /// Carry out what the setup screen's clicks and keys asked for.
     fn setup_actions(&mut self, event_loop: &ActiveEventLoop) {
-        use moo3_client::net::{host_lobby, join_lobby, LobbyOrder};
+        use moo3_client::net::{host_lobby, join_lobby, HostAt, JoinAt, LobbyOrder, Room};
         use moo3_client::setup::{Action, Connect, Listed};
         let actions = std::mem::take(&mut self.hud.setup_actions);
         for action in actions {
@@ -9610,7 +9625,12 @@ impl App {
                         .collect();
                     setup.show_saves(saves);
                 }
-                Action::Create { name, game, resume } => {
+                Action::Create {
+                    name,
+                    game,
+                    resume,
+                    relay,
+                } => {
                     let resume = match resume {
                         None => None,
                         Some(n) => {
@@ -9624,6 +9644,21 @@ impl App {
                             }
                         }
                     };
+                    if let Some(relay) = relay {
+                        keep_address(setup);
+                        setup.say(format!("Opening a room on {relay} ..."));
+                        setup.hosting = true;
+                        self.lobby = Some(host_lobby(
+                            HostAt::Relay(relay),
+                            versions(install.as_ref()),
+                            self.host.settings.clone(),
+                            self.host.seed,
+                            name,
+                            None,
+                            resume,
+                        ));
+                        continue;
+                    }
                     match std::net::TcpListener::bind(self.host.at.as_str()) {
                         Ok(listener) => {
                             let lan = setup.connect == Connect::Lan;
@@ -9669,10 +9704,17 @@ impl App {
                     }
                 }
                 Action::Join { address, name } => {
-                    keep_address(&setup.address_kept());
+                    keep_address(setup);
                     setup.say(format!("Joining {address} ..."));
                     setup.joining = true;
                     self.lobby = Some(join_lobby(address, versions(install.as_ref()), name));
+                }
+                Action::JoinRoom { relay, code, name } => {
+                    keep_address(setup);
+                    setup.say(format!("Joining room {code} ..."));
+                    setup.joining = true;
+                    let to = JoinAt::Room(Room { relay, code });
+                    self.lobby = Some(join_lobby(to, versions(install.as_ref()), name));
                 }
                 Action::Refresh => {
                     let found = moo3_net::discover(
@@ -9705,7 +9747,7 @@ impl App {
                     None => setup.say("Create or join a game to chat."),
                 },
                 Action::Back => {
-                    keep_address(&setup.address_kept());
+                    keep_address(setup);
                     if self.lobby.take().is_some() {
                         self.beacon = None;
                         setup.hosting = false;
@@ -9748,6 +9790,11 @@ impl App {
                         s.players = seats;
                     }
                 }
+                LobbyEvent::Room(code) => {
+                    if let Some(s) = &mut self.hud.setup {
+                        s.room_open(&code);
+                    }
+                }
                 LobbyEvent::ChooseRace => {
                     // The player's name, typed on the setup screen.
                     let name = self.hud.setup.as_ref().map(|s| {
@@ -9786,8 +9833,7 @@ impl App {
                         Ok((state, me, record)) => {
                             let flag = state.empire(me).map_or(1, |e| e.flag);
                             self.hud = Hud::load(install.as_ref(), flag, None);
-                            let successor =
-                                moo3_client::net::Successor::new(&joined.start, &joined.role, v);
+                            let successor = moo3_client::net::Successor::new(&joined, v);
                             self.net = Some(moo3_client::net::NetTurns::spawn_with(
                                 joined.role,
                                 joined.empire,

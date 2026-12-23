@@ -229,6 +229,11 @@ pub fn discover_at(targets: &[SocketAddr], wait: Duration) -> io::Result<Vec<Fou
 /// `[::1]:25711`. Without a port the game's port is used. Names are looked
 /// up; the first address found is taken.
 pub fn parse_address(text: &str) -> io::Result<SocketAddr> {
+    address_with(text, DEFAULT_PORT)
+}
+
+/// [`parse_address`] for a program whose usual port is `port`.
+pub(crate) fn address_with(text: &str, port: u16) -> io::Result<SocketAddr> {
     let t = text.trim();
     if t.is_empty() {
         return Err(io::Error::new(
@@ -239,14 +244,14 @@ pub fn parse_address(text: &str) -> io::Result<SocketAddr> {
     let with_port = if t.parse::<SocketAddr>().is_ok() {
         t.to_owned()
     } else if t.parse::<std::net::Ipv6Addr>().is_ok() {
-        format!("[{t}]:{DEFAULT_PORT}")
+        format!("[{t}]:{port}")
     } else if t
         .rsplit_once(':')
         .is_some_and(|(_, p)| p.parse::<u16>().is_ok())
     {
         t.to_owned()
     } else {
-        format!("{t}:{DEFAULT_PORT}")
+        format!("{t}:{port}")
     };
     with_port
         .to_socket_addrs()?
