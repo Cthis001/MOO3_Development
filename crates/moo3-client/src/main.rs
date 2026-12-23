@@ -2651,8 +2651,13 @@ impl Hud {
     ) -> Vec<Placed> {
         use moo3_client::orbital;
         use moo3_client::screen::Painter;
-        let content = orbital::screen_content(state, a, self.orbital.back, &self.names);
+        let mut content = orbital::screen_content(state, a, self.orbital.back, &self.names);
         let mut out = content_pictures(layout, [0.0, 0.0], &content, painter);
+        // Only laid out is it known whether the report has more than fits.
+        if let Some(bar) = orbital::still_bar(layout) {
+            content.view.still.push(bar);
+            out = content_pictures(layout, [0.0, 0.0], &content, painter);
+        }
         let areas = moo3_client::screen::areas(layout, [0.0, 0.0], &View::default());
         let find = |name: &str| areas.iter().find(|a| a.name == name);
         for (bar, share) in orbital::BARS.into_iter().zip(orbital::shares(a, a.now())) {
@@ -6281,6 +6286,17 @@ impl Hud {
             let Some(l) = self.layout_named(piece.layout) else {
                 continue;
             };
+            if let Some(size) = piece.lit {
+                let lit = moo3_client::screen::Painter::picture(
+                    painter,
+                    moo3_client::formation_window::LIT,
+                );
+                out.extend(lit.map(|image| Placed {
+                    image,
+                    at: piece.at,
+                    size,
+                }));
+            }
             let root = l.roots().next().and_then(|r| r.position());
             let root = root.unwrap_or_default();
             let at = [piece.at[0] - root[0], piece.at[1] - root[1]];

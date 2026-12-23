@@ -412,6 +412,12 @@ pub fn report(a: &Attack, strings: &Strings) -> Vec<String> {
     out
 }
 
+/// The report's scroll bar, when all of it was in its box as last drawn.
+pub fn still_bar(layout: &moo3_data::layout::Layout) -> Option<String> {
+    let fits = screen::scrolled(REPORT).is_none_or(|s| s.last == 0);
+    fits.then(|| screen::bar_name(layout, REPORT_BOX)).flatten()
+}
+
 /// How far a click on the report's scroll bar moves it.
 pub fn report_bar(areas: &[Area], p: [f32; 2]) -> Option<isize> {
     let area = areas.iter().find(|a| a.name == REPORT_BOX)?;

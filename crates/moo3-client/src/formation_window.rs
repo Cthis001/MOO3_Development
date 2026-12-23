@@ -71,6 +71,9 @@ const LISTS: [List; 2] = [
 /// A quality's heading and a unit's line: their layouts and heights.
 const HEADING: (&str, f32) = ("availGrt", 49.0);
 const UNIT: (&str, f32) = ("textUnit", 16.0);
+const UNIT_SIZE: [f32; 2] = [201.0, 16.0];
+/// What lights the picked unit's line.
+pub const LIT: &str = "c4white_semi";
 
 /// The box the force's name is typed in.
 const NAME: &str = "tskFName";
@@ -87,10 +90,9 @@ const TITLES: [&str; 3] = ["CbtValsR", "PrfValsR", "@10,207"];
 
 /// How far figures move right, clear of their labels: the count of units,
 /// then the picked unit's.
-const MOVED: [(&str, f32); 11] = [
+const MOVED: [(&str, f32); 10] = [
     ("@83,1", 10.0),
     ("@52,0", 18.0),
-    ("@88,0", 16.0),
     ("@43,0", 18.0),
     ("@32,0", 18.0),
     ("@46,0", 20.0),
@@ -189,6 +191,8 @@ pub struct Piece {
     pub layout: &'static str,
     pub at: [f32; 2],
     pub view: View,
+    /// The picked unit's line, lit over this size (`LISTSLCT`).
+    pub lit: Option<[f32; 2]>,
 }
 
 /// What a click on the screen does to it.
@@ -601,6 +605,7 @@ impl Window {
             let mut at = [area.at[0] + list.at[0], area.at[1] + list.at[1]];
             for line in &lines[shown.first..shown.first + shown.shown] {
                 let mut view = View::default();
+                let mut lit = None;
                 match *line {
                     Line::Quality(q) => {
                         let rules = game.rules();
@@ -614,12 +619,16 @@ impl Window {
                         let words = game.unit(u).map(|t| self.unit_words(game, i, t));
                         view.texts
                             .insert("unitName".into(), words.unwrap_or_default());
-                        let lit = f32::from(u8::from(self.picked == Some(u)));
-                        view.fades.insert(UNIT.0.into(), lit);
+                        lit = (self.picked == Some(u)).then_some(UNIT_SIZE);
                     }
                 }
                 let (layout, high) = line.layout();
-                out.push(Piece { layout, at, view });
+                out.push(Piece {
+                    layout,
+                    at,
+                    view,
+                    lit,
+                });
                 at[1] += high;
             }
         }
@@ -659,7 +668,6 @@ impl Window {
         let kept = self.rules(game);
         // Each rule after its number (`TFRULEFM`, "Rule 1: "), as the
         // original's (cthis's screenshot).
-        c.view.clip.extend(RULES.map(String::from));
         for (i, rect) in RULES.iter().enumerate() {
             let (mut words, kept) = kept.get(i).cloned().unwrap_or_default();
             if !words.is_empty() {
@@ -877,6 +885,7 @@ mod tests {
         assert_eq!(w.picked, Some(corps as u32));
         let c = w.content(game);
         assert_eq!(c.view.pictures["IconPicR/EUINRect"], "HumTnk");
+        assert!(w.pieces(game, &all).iter().any(|p| p.lit.is_some()));
         assert!(!c.view.texts["@2,86/@32,0"].is_empty());
         assert!(!c.view.texts["@1,17/@51,0"].is_empty());
         press(&mut w, middle(ADD), false);
