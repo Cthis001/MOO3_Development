@@ -3521,7 +3521,7 @@ impl Hud {
         if hit.panel == personnel::INSERTION {
             match hit.name.as_str() {
                 personnel::INSERT => {
-                    let order = personnel::insert_order(p);
+                    let order = personnel::insert_order(state, player, p);
                     p.inserting = false;
                     return Some(order);
                 }
@@ -3542,7 +3542,9 @@ impl Hud {
                 p.spy_list = false;
                 p.inserting = false;
             }
-            (_, Some(personnel::INSERTION)) => p.inserting = p.spy.is_some(),
+            (_, Some(personnel::INSERTION)) => {
+                p.inserting = personnel::picked_spy(state, player, p).is_some();
+            }
             (personnel::RETIRE, _) => {
                 return Some(personnel::retire_order(state, player, p, queued));
             }
@@ -3569,7 +3571,7 @@ impl Hud {
             }
             _ => match hit.row {
                 Some((personnel::TRAINING, r)) => p.training = Some(r),
-                Some((personnel::AGENTS, r)) => p.field = personnel::empire_row(state, player, r),
+                Some((personnel::AGENTS, r)) => p.field = personnel::field_row(state, player, r),
                 Some((personnel::COUNCIL, r)) => p.leader = r,
                 Some((personnel::SPIES, r)) => {
                     p.spy = personnel::spy_row(state, player, r);
