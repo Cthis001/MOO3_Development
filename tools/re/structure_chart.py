@@ -235,7 +235,7 @@ def main():
         if bad:
             raise SystemExit(f'flow.json: no plan row {bad}')
     dump('flow.json', flow)
-    head = subprocess.run(['git', '-C', a.repo, 'log', '-1', '--format=%h, %cs'], capture_output=True, text=True).stdout.strip()
+    head = subprocess.run(['git', '-C', a.repo, 'log', '-1', '--format=%h, %cs', '--', 'crates'], capture_output=True, text=True).stdout.strip()
     page = read(os.path.join(here, 'index.html')).replace('__STAMP__', f'Port code as of commit {head}.', 1)
     open(os.path.join(a.out, 'index.html'), 'w', encoding='utf-8', newline='\n').write(page)
     print(len(out), 'functions', sum(len(x) for x in callees.values()), 'direct calls', len(plan), 'plan rows')

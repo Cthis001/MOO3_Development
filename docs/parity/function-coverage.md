@@ -19,35 +19,35 @@ Byte counts are the function's size in the exe, a rough measure of how much rule
 
 | Kind | Functions | Bytes |
 |---|---:|---:|
-| Game rules | 2,909 | 1,321,791 |
-| Small methods of game classes (under 64 bytes) | 1,487 | 30,894 |
-| Helpers of rule code | 2,377 | 370,782 |
+| Game rules | 2,919 | 1,328,469 |
+| Small methods of game classes (under 64 bytes) | 1,485 | 30,832 |
+| Helpers of rule code | 2,374 | 369,106 |
 | Save and network field copiers | 795 | 200,366 |
-| Engine plumbing | 4,228 | 1,156,275 |
+| Engine plumbing | 4,222 | 1,151,273 |
 | Third-party libraries | 1,693 | 524,984 |
-| Not classified (shared, or no evidence either way) | 3,724 | 533,920 |
+| Not classified (shared, or no evidence either way) | 3,725 | 533,982 |
 
 | Rule functions by status | Functions | Bytes | Share of rule bytes |
 |---|---:|---:|---:|
-| cited | 1,460 | 999,395 | 75% |
-| same-data | 56 | 50,839 | 3% |
-| traced | 645 | 167,057 | 12% |
-| unseen | 748 | 104,500 | 7% |
+| cited | 1,482 | 1,009,942 | 76% |
+| same-data | 57 | 50,946 | 3% |
+| traced | 645 | 167,025 | 12% |
+| unseen | 735 | 100,556 | 7% |
 
 ## By subsystem
 
 | Subsystem | Rule functions | cited | same data | traced | unseen | Unseen bytes | Helpers |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Economy and population | 717 | 370 | 3 | 133 | 211 | 30,214 | 279 |
-| Space combat | 373 | 131 | 23 | 104 | 115 | 20,377 | 603 |
-| Diplomacy | 297 | 95 | 1 | 54 | 147 | 16,896 | 175 |
+| Space combat | 373 | 131 | 23 | 104 | 115 | 20,377 | 604 |
 | Galaxy and specials | 252 | 87 | 5 | 68 | 92 | 13,713 | 123 |
-| AI | 416 | 281 | 1 | 93 | 41 | 5,173 | 326 |
+| Diplomacy | 307 | 115 | 2 | 56 | 134 | 12,952 | 202 |
+| AI | 416 | 281 | 1 | 93 | 41 | 5,173 | 327 |
 | Ships and task forces | 135 | 76 | 1 | 23 | 35 | 3,426 | 83 |
-| Leaders | 78 | 43 | 0 | 16 | 19 | 3,116 | 60 |
+| Leaders | 79 | 44 | 0 | 16 | 19 | 3,116 | 58 |
 | Research | 68 | 49 | 3 | 8 | 8 | 2,681 | 35 |
 | Espionage | 104 | 72 | 1 | 17 | 14 | 1,893 | 74 |
-| Victory and reports | 130 | 76 | 6 | 35 | 13 | 1,603 | 320 |
+| Victory and reports | 129 | 77 | 6 | 33 | 13 | 1,603 | 290 |
 | Ground combat | 129 | 73 | 0 | 43 | 13 | 1,489 | 134 |
 | Turn processing and orders | 39 | 18 | 0 | 10 | 11 | 1,354 | 78 |
 | Other rules | 13 | 1 | 0 | 1 | 11 | 1,172 | 4 |
@@ -274,49 +274,6 @@ Plus 259 smaller ones (under 150 bytes, 20,964 bytes in all), listed in the full
 
 Plus 104 smaller ones (under 150 bytes, 8,854 bytes in all), listed in the full TSV.
 
-### Diplomacy
-
-| Address | Label | Bytes | Status | Role | Reads / class | Write-ups |
-|---|---|---:|---|---|---|---|
-| `0x5c7e10` | FUN_005c7e10 | 1,064 | traced |  |  | diplomacy |
-| `0x5cb680` | tDiploMatic_v9 | 772 | unseen | table loader | tDiploMatic |  |
-| `0x5b3170` | tCivRelationship_v1 | 621 | traced |  | tCivRelationship | diplomacy, government-unrest-research |
-| `0x5cb1e0` | FUN_005cb1e0 | 619 | traced |  | `Diplo`, `DiploExcuses.txt`, `DiploFormatLists.txt`, `DiploOffers.txt`, `DiploPEmphasisLists.txt`, `DiploREmphasisLists.txt` | combat-and-columns |
-| `0x5caf90` | tDiploMatic_v3 | 580 | unseen |  | tDiploMatic |  |
-| `0x5ccda0` | tDiploMatic_v5 | 525 | unseen | table loader | tDiploMatic, tSitrepReporter |  |
-| `0x5b3850` | FUN_005b3850 | 461 | traced |  |  | diplomacy |
-| `0x5be560` | FUN_005be560 | 416 | traced |  |  | diplomacy |
-| `0x5b5320` | FUN_005b5320 | 357 | traced |  |  | diplomacy |
-| `0x5be400` | FUN_005be400 | 338 | traced |  |  | diplomacy |
-| `0x5be2b0` | FUN_005be2b0 | 323 | traced |  |  | diplomacy |
-| `0x5cd5b0` | tStatementGenerator_v9 | 318 | unseen | table loader | `Define Type` |  |
-| `0x5c43e0` | tOrionSenateBill_v4 | 304 | unseen |  | tCeasePunishment, tCommendation |  |
-| `0x5c4510` | tOrionSenateBill_v5 | 304 | unseen |  | tCeasePunishment, tCommendation |  |
-| `0x5c4640` | tOrionSenateBill_v6 | 304 | unseen |  | tCeasePunishment, tCommendation |  |
-| `0x5cb450` | tDiploMatic_v10 | 303 | unseen |  | tDiploMatic |  |
-| `0x5c4f90` | tCeasePunishment_v3 | 299 | unseen |  | tCeasePunishment |  |
-| `0x5cc940` | tDiploMatic_v2 | 298 | unseen | table loader | tDiploMatic, tSitrepReporter |  |
-| `0x5cd100` | tStatementGenerator_v21 | 292 | unseen | table loader | `Format` |  |
-| `0x5b5200` | FUN_005b5200 | 280 | traced |  |  | diplomacy |
-| `0x5cbcb0` | FUN_005cbcb0 | 280 | unseen |  | `Attaboy`, `Embassy`, `Reason`, `State`, `Threat` |  |
-| `0x42f350` | FUN_0042f350 | 251 | traced |  |  | diplomacy |
-| `0x5ccb90` | tDiploMatic_v13 | 245 | unseen |  | tDiploMatic, tSitrepReporter |  |
-| `0x5cad50` | tDiploMatic_v1 | 237 | unseen |  | tDiploMatic |  |
-| `0x5c92e0` | tPayTributeToYouMessage_v1 | 224 | unseen |  | tPayTributeToYouMessage |  |
-| `0x5c9200` | tPayTributeToYouMessage_v2 | 217 | unseen |  | tPayTributeToYouMessage |  |
-| `0x5caeb0` | tDiploMatic_v15 | 217 | unseen | table loader | tDiploMatic |  |
-| `0x5b9be0` | tTechnologyExchangeItem_v10 | 204 | unseen |  | tTechnologyExchangeItem |  |
-| `0x5cd390` | tDiploMatic_v14 | 200 | unseen | table loader | tDiploMatic, tSitrepReporter |  |
-| `0x5d72c0` | FUN_005d72c0 | 194 | unseen |  | tExchangeMessage |  |
-| `0x403730` | tWarpLanePosition_v1 | 191 | unseen |  | tWarpLanePosition |  |
-| `0x5bd0c0` | tDemandGiftMessage_v26 | 187 | unseen |  | tDemandGiftMessage |  |
-| `0x637ce0` | FUN_00637ce0 | 181 | traced |  |  | diplomacy |
-| `0x5bd180` | tDemandGiftMessage_v1 | 179 | unseen |  | tDemandGiftMessage |  |
-| `0x402860` | tWarpLanePosition_v6 | 178 | unseen |  | tWarpLanePosition |  |
-| `0x5cacb0` | tDiploMatic_v0 | 155 | unseen |  | tDiploMatic |  |
-
-Plus 165 smaller ones (under 150 bytes, 12,515 bytes in all), listed in the full TSV.
-
 ### Galaxy and specials
 
 | Address | Label | Bytes | Status | Role | Reads / class | Write-ups |
@@ -370,6 +327,40 @@ Plus 165 smaller ones (under 150 bytes, 12,515 bytes in all), listed in the full
 | `0x6d7d40` | tNeutronStar_v58 | 158 | unseen |  | tBlackHole, tNeutronStar |  |
 
 Plus 113 smaller ones (under 150 bytes, 8,535 bytes in all), listed in the full TSV.
+
+### Diplomacy
+
+| Address | Label | Bytes | Status | Role | Reads / class | Write-ups |
+|---|---|---:|---|---|---|---|
+| `0x5c7e10` | FUN_005c7e10 | 1,064 | traced |  |  | diplomacy |
+| `0x42f760` | FUN_0042f760 | 876 | traced |  |  | diplomacy |
+| `0x5b3170` | tCivRelationship_v1 | 621 | traced |  | tCivRelationship | diplomacy, government-unrest-research |
+| `0x5b3850` | FUN_005b3850 | 461 | traced |  |  | diplomacy |
+| `0x5be560` | FUN_005be560 | 416 | traced |  |  | diplomacy |
+| `0x5b5320` | FUN_005b5320 | 357 | traced |  |  | diplomacy |
+| `0x5be400` | FUN_005be400 | 338 | traced |  |  | diplomacy |
+| `0x5be2b0` | FUN_005be2b0 | 323 | traced |  |  | diplomacy |
+| `0x5cd5b0` | tStatementGenerator_v9 | 318 | unseen | table loader | `Define Type` |  |
+| `0x5c43e0` | tOrionSenateBill_v4 | 304 | unseen |  | tCeasePunishment, tCommendation |  |
+| `0x5c4510` | tOrionSenateBill_v5 | 304 | unseen |  | tCeasePunishment, tCommendation |  |
+| `0x5c4640` | tOrionSenateBill_v6 | 304 | unseen |  | tCeasePunishment, tCommendation |  |
+| `0x5c4f90` | tCeasePunishment_v3 | 299 | unseen |  | tCeasePunishment |  |
+| `0x5b5200` | FUN_005b5200 | 280 | traced |  |  | diplomacy |
+| `0x42f350` | FUN_0042f350 | 251 | traced |  |  | diplomacy |
+| `0x5ccb90` | tDiploMatic_v13 | 245 | unseen |  | tDiploMatic, tSitrepReporter |  |
+| `0x5cad50` | tDiploMatic_v1 | 237 | unseen |  | tDiploMatic |  |
+| `0x5c92e0` | tPayTributeToYouMessage_v1 | 224 | unseen |  | tPayTributeToYouMessage |  |
+| `0x5c9200` | tPayTributeToYouMessage_v2 | 217 | unseen |  | tPayTributeToYouMessage |  |
+| `0x5b9be0` | tTechnologyExchangeItem_v10 | 204 | unseen |  | tTechnologyExchangeItem |  |
+| `0x5d72c0` | FUN_005d72c0 | 194 | unseen |  | tExchangeMessage |  |
+| `0x403730` | tWarpLanePosition_v1 | 191 | unseen |  | tWarpLanePosition |  |
+| `0x5bd0c0` | tDemandGiftMessage_v26 | 187 | unseen |  | tDemandGiftMessage |  |
+| `0x637ce0` | FUN_00637ce0 | 181 | traced |  |  | diplomacy |
+| `0x5bd180` | tDemandGiftMessage_v1 | 179 | unseen |  | tDemandGiftMessage |  |
+| `0x402860` | tWarpLanePosition_v6 | 178 | unseen |  | tWarpLanePosition |  |
+| `0x5cacb0` | tDiploMatic_v0 | 155 | unseen |  | tDiploMatic |  |
+
+Plus 163 smaller ones (under 150 bytes, 12,096 bytes in all), listed in the full TSV.
 
 ### AI
 
@@ -486,7 +477,6 @@ Plus 24 smaller ones (under 150 bytes, 1,698 bytes in all), listed in the full T
 | `0x4cc2e0` | FUN_004cc2e0 | 395 | traced |  |  | masters-notes |
 | `0x5cc1f0` | tSitrepReporter_v10 | 360 | traced |  | tSitrepReporter | sitreps |
 | `0x5879a0` | FUN_005879a0 | 346 | traced |  |  | sitreps |
-| `0x435b10` | FUN_00435b10 | 291 | traced |  |  | masters-notes |
 | `0x6574c0` | FUN_006574c0 | 260 | traced |  | `TechStartProject` | ai |
 | `0x4b9a20` | tGameStateEndGame_v5 | 257 | unseen |  | tGameStateEndGame |  |
 | `0x4ee790` | FUN_004ee790 | 246 | traced |  |  | masters-notes |
@@ -499,7 +489,7 @@ Plus 24 smaller ones (under 150 bytes, 1,698 bytes in all), listed in the full T
 | `0x51cf40` | FUN_0051cf40 | 159 | traced |  |  | masters-notes |
 | `0x422ec0` | FUN_00422ec0 | 151 | traced |  |  | masters-notes |
 
-Plus 20 smaller ones (under 150 bytes, 1,373 bytes in all), listed in the full TSV.
+Plus 19 smaller ones (under 150 bytes, 1,317 bytes in all), listed in the full TSV.
 
 ### Ground combat
 
@@ -632,6 +622,7 @@ Rule functions no Rust file cites, whose spreadsheet names the port reads. The m
 | `0x58d980` | FUN_0058d980 | 161 | `Accuracy`, `Armor`, `AttackStrength`, `Evade` | moo3-data/rules/combat.rs, moo3-data/rules/ground.rs, moo3-data/tests/real_install.rs |
 | `0x6ce6c0` | FUN_006ce6c0 | 153 | `SpyTotal` | moo3-sim/finance_ai.rs, moo3-sim/spies.rs |
 | `0x58d370` | FUN_0058d370 | 132 | `Accuracy`, `Armor`, `AttackStrength`, `Class` | moo3-data/rules/combat.rs, moo3-data/rules/events.rs, moo3-data/rules/ground.rs |
+| `0x5ccfb0` | FUN_005ccfb0 | 107 | `Definitions`, `Tablename` | moo3-data/rules/diplo_words.rs |
 | `0x58e670` | FUN_0058e670 | 80 | `Intensity`, `Min_Leader`, `Succeed`, `Vertical` | moo3-data/rules/ground.rs |
 | `0x5a0470` | FUN_005a0470 | 54 | `Escorts`, `MaxShip`, `MinShip`, `Mission` | moo3-data/rules/fleet.rs |
 | `0x4e6810` | tGameStateTechTest_v4 | 45 | `Research` | moo3-data/rules/dea.rs, moo3-data/rules/research.rs, moo3-sim/tests/turns.rs |
@@ -659,10 +650,10 @@ Rule functions no Rust file cites, whose spreadsheet names the port reads. The m
 | moo3-sim/state.rs | 106 | 68,236 |
 | moo3-sim/designer.rs | 60 | 45,971 |
 | moo3-sim/ground.rs | 88 | 45,702 |
+| moo3-client/main.rs | 27 | 44,824 |
 | moo3-client/main_screen.rs | 27 | 42,581 |
 | moo3-sim/reports.rs | 36 | 42,382 |
 | moo3-sim/military_ai.rs | 69 | 41,254 |
-| moo3-client/main.rs | 24 | 40,490 |
 | moo3-sim/migration.rs | 34 | 37,042 |
 | moo3-sim/battle.rs | 27 | 34,385 |
 | moo3-client/dust.rs | 5 | 33,191 |
@@ -674,7 +665,7 @@ Rule functions no Rust file cites, whose spreadsheet names the port reads. The m
 | moo3-sim/homeworld.rs | 35 | 26,325 |
 | moo3-client/battle_view.rs | 22 | 25,389 |
 | moo3-sim/tests/systems.rs | 19 | 24,320 |
-| moo3-sim/diplomacy.rs | 58 | 23,983 |
+| moo3-sim/diplomacy.rs | 60 | 24,257 |
 | moo3-sim/economy.rs | 55 | 23,104 |
 | moo3-sim/battle_missions.rs | 13 | 21,634 |
 | moo3-sim/spending.rs | 29 | 19,672 |
@@ -737,6 +728,8 @@ Rule functions no Rust file cites, whose spreadsheet names the port reads. The m
 | moo3-client/planet_screen/mod.rs | 1 | 5,445 |
 | moo3-data/rules/modifier_scale.rs | 4 | 5,426 |
 | moo3-data/rules/diplomacy.rs | 2 | 5,404 |
+| moo3-client/ambassador.rs | 16 | 5,368 |
+| moo3-client/sitrep.rs | 7 | 5,336 |
 | moo3-data/gam/players.rs | 7 | 5,194 |
 | moo3-sim/offers.rs | 2 | 5,174 |
 | moo3-data/rules/start.rs | 3 | 4,653 |
@@ -758,11 +751,11 @@ Rule functions no Rust file cites, whose spreadsheet names the port reads. The m
 | moo3-sim/destroy.rs | 7 | 3,498 |
 | moo3-sim/pollution.rs | 10 | 3,351 |
 | moo3-data/rules/senate.rs | 3 | 3,103 |
+| moo3-client/diplomacy_screen.rs | 3 | 3,099 |
 | moo3-data/rules/leader.rs | 5 | 2,854 |
 | moo3-sim/travel.rs | 11 | 2,850 |
 | moo3-sim/trade_stars.rs | 6 | 2,848 |
 | moo3-client/formation_window.rs | 2 | 2,834 |
-| moo3-client/sitrep.rs | 6 | 2,721 |
 | moo3-sim/film.rs | 1 | 2,648 |
 | moo3-client/options.rs | 1 | 2,586 |
 | moo3-data/rules/homeworld.rs | 1 | 2,585 |
@@ -793,6 +786,7 @@ Rule functions no Rust file cites, whose spreadsheet names the port reads. The m
 | moo3-data/gam/galaxy.rs | 2 | 791 |
 | moo3-data/rules/sitrep.rs | 2 | 788 |
 | moo3-sim/victory.rs | 3 | 686 |
+| moo3-data/rules/diplo_words.rs | 1 | 619 |
 | moo3-sim/modifiers.rs | 4 | 616 |
 | moo3-net/session.rs | 1 | 488 |
 | moo3-data/rules/antarans.rs | 1 | 464 |

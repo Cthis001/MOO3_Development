@@ -18,6 +18,7 @@ use moo3_sim::exchange::{Goods, Item, MAX_ITEMS};
 use moo3_sim::offers::{offers, Category, Offer};
 use moo3_sim::{Command, GameState};
 
+use crate::ambassador::{self, Dice, People};
 use crate::image::{Image, Placed};
 use crate::main_screen::{
     analysable_empires, planet_name, race_code, relation_colour, relation_level, shown_empire,
@@ -328,10 +329,9 @@ fn boxed(state: &GameState, viewer: EmpireId) -> Vec<EmpireId> {
     all
 }
 
-/// The messages `viewer` read this turn that show in the in-box: those
-/// from `them`, and its own proposals `them` answered with a
-/// counter-offer, by their place in the read list (the index
-/// `ReplyMessage` takes).
+/// The messages `viewer` read this turn, which all show in the in-box
+/// (`0x43bf00`): those from `them`, and its own that `them` answered. By
+/// their place in the read list (the index `ReplyMessage` takes).
 pub fn incoming(state: &GameState, viewer: EmpireId, them: EmpireId) -> Vec<(u32, &Message)> {
     let read = state
         .diplomacy
@@ -341,15 +341,20 @@ pub fn incoming(state: &GameState, viewer: EmpireId, them: EmpireId) -> Vec<(u32
         .unwrap_or_default();
     read.iter()
         .enumerate()
-        .filter(|(_, m)| (m.from == them) == m.counter.is_empty())
         .filter_map(|(n, m)| Some((u32::try_from(n).ok()?, m)))
         .collect()
 }
 
-/// Whether a message wants an answer of `viewer`: a pronouncement and a
-/// gift are only read (`+0x44`).
+/// Whether a message wants an answer of `viewer` (`+0x44`, `0x43bf00`): a
+/// pronouncement and a gift are only read, and so is a last answer to
+/// either side's proposal.
 fn wants_answer(m: &Message, viewer: EmpireId) -> bool {
-    m.from == viewer || !(d::is_pronouncement(m.kind) || m.kind == d::GIFT)
+    let open = match m.status {
+        status::REFUSED | status::NO_ANSWER | status::ACCEPTED => false,
+        status::COUNTER => m.from == viewer,
+        _ => true,
+    };
+    open && d::can_counter(m.kind)
 }
 
 /// The answers to a message, in the order of the string list `RSPNS`: No
@@ -396,6 +401,51 @@ fn category(g: Goods) -> usize {
 impl Game<'_> {
     fn viewer(&self) -> Option<EmpireId> {
         shown_empire(self.state, self.player)
+    }
+
+    /// What the ambassador of `them` says of their message at `index`.
+    ///
+    /// The original puts every message of the turn into words at once, in
+    /// empire order (`0x43bf00`), and some kinds repeat the row of the one
+    /// before, so this goes through them all too.
+    fn words(&self, them: EmpireId, index: u32) -> Option<String> {
+        let me = self.viewer()?;
+        let own = self.state.empire(me)?;
+        let race = self.state.races.as_deref()?.race_for(me, own.race);
+        let strings = &self.names.strings;
+        let species = race.and_then(|r| usize::try_from(r.race.ui_species?).ok())?;
+        let species = strings
+            .list("SPECS")
+            .and_then(|l| l.get(species))
+            .map(String::as_str)
+            .or_else(|| strings.get(&format!("SPECS{species:03X}")))?;
+        let (ruler, title) = own
+            .ruler
+            .as_ref()
+            .map(|r| (r.name.full(), r.name.title.trim().to_owned()))
+            .unwrap_or_default();
+        let mine = self.empire(me);
+        let mut row = 0;
+        let mut found = None;
+        for from in boxed(self.state, me) {
+            let name = self.empire(from);
+            let people = People {
+                them: &name,
+                me: &mine,
+                ruler: &ruler,
+                title: &title,
+                species,
+            };
+            for (n, m) in incoming(self.state, me, from) {
+                let mut dice = Dice::new(ambassador::seed(self.state.turn, n, m));
+                let words = &self.names.diplo;
+                let said = ambassador::speak(words, strings, people, m, me, &mut dice, &mut row);
+                if (from, n) == (them, index) {
+                    found = said;
+                }
+            }
+        }
+        found
     }
 
     fn word(&self, key: &str, english: &str) -> String {
@@ -602,14 +652,13 @@ fn list_hit<T: Copy>(lines: &[Line<T>], first: usize, area: &Area, q: [f32; 2]) 
 }
 
 impl Exchange {
-    /// The screen as it stands on `game`'s turn: what was put together on
-    /// an earlier turn is gone, and so is an exchange with an empire that
+    /// The screen as it stands on `game`'s turn: who was picked and what
+    /// was put together on an earlier turn is gone, and so is an exchange with an empire that
     /// is no more or out of contact.
     fn now(&self, game: &Game) -> Exchange {
         let mut x = self.clone();
         if x.turn != game.state.turn {
             x = Exchange {
-                them: self.them,
                 turn: game.state.turn,
                 ..Exchange::default()
             };
@@ -630,8 +679,15 @@ impl Exchange {
         x
     }
 
-    /// Goes back to the in-box, as the DIPLOMACY tab does.
-    pub fn close(&mut self) {
+    /// The DIPLOMACY tab chosen, or the foreign office opened at it
+    /// (`0x435b10`): the in-box, with nobody picked.
+    pub fn open(&mut self) {
+        self.close();
+        self.them = None;
+    }
+
+    /// Goes back to the in-box; the empire stays picked (`0x42fb30`).
+    fn close(&mut self) {
         self.panel = Panel::Inbox;
         self.draft = Draft::default();
     }
@@ -1119,7 +1175,7 @@ impl Exchange {
     /// The banner, its arrows, Exchange Items and the ambassador's words,
     /// which only an incoming message has.
     fn message_view(&self, game: &Game, (me, them): (EmpireId, EmpireId), v: &mut View) {
-        let Some((_, m)) = self.message(game).filter(|_| self.panel == Panel::Incoming) else {
+        let Some((index, m)) = self.message(game).filter(|_| self.panel == Panel::Incoming) else {
             for rect in ["MsgNaviR", "MsgTranR", VIEW_ITEMS] {
                 v.hide.push(rect.into());
             }
@@ -1139,9 +1195,9 @@ impl Exchange {
             .replace("%index%", &(self.page + 1).to_string())
             .replace("%total%", &count.to_string());
         v.texts.insert("MsgNaviR".into(), banner);
-        // The original's own words when it has no quote; the quote itself
-        // is not ported yet (plan 9.58).
-        v.texts.insert("MsgTranR".into(), game.kind(m.kind));
+        // The original's own fallback, when it has no words, is the name.
+        let words = game.words(them, index).unwrap_or_else(|| game.kind(m.kind));
+        v.texts.insert("MsgTranR".into(), words);
         for rect in ["MsgNaviR", "MsgTranR"] {
             v.fades.insert(rect.into(), 0.5);
         }
@@ -2295,8 +2351,8 @@ mod tests {
         let Some((mut state, layouts)) = game() else {
             return;
         };
-        // The player's own proposal waits once it is countered, and one of
-        // theirs the player countered does not.
+        // The player's own proposal waits once it is countered; one of
+        // theirs the player countered comes back with their last word.
         let mut own = Message::new(d::NON_AGGRESSION_PACT, ME, THEM, 3, false);
         let tribute = Goods::Promise {
             kind: d::PAY_TRIBUTE,
@@ -2308,9 +2364,13 @@ mod tests {
         }];
         let mut theirs = own.clone();
         (theirs.from, theirs.to) = (THEM, ME);
+        theirs.status = status::ACCEPTED;
+        own.status = status::COUNTER;
         reads(&mut state, vec![theirs, own]);
         let mut desk = Desk::new(&state, &layouts);
         desk.pick(true);
+        assert!(desk.x.type_lines(&desk.game(), &layouts).is_empty());
+        desk.button(NEXT);
         let lines = desk.x.type_lines(&desk.game(), &layouts);
         let rows: Vec<Row> = lines.iter().map(|l| l.row).collect();
         // A counter-offer takes no counter-offer.
@@ -2343,11 +2403,148 @@ mod tests {
         state.turn += 1;
         let desk = Desk::new(&state, &layouts);
         let now = x.now(&desk.game());
-        assert_eq!((now.panel, now.them), (Panel::Inbox, Some(THEM)));
+        // The original builds the tab again each turn, with nobody picked
+        // (`0x435b10`).
+        assert_eq!((now.panel, now.them), (Panel::Inbox, None));
         assert_eq!(now.draft, Draft::default());
         // Someone only watching can send nothing.
         let mut watching = desk.game();
         watching.player = None;
         assert_eq!(x.order(&watching), None);
+    }
+
+    #[test]
+    fn the_diplomacy_tab_opens_with_nobody_picked() {
+        let Some((state, layouts)) = game() else {
+            return;
+        };
+        let mut desk = Desk::new(&state, &layouts);
+        assert!(desk.greyed(NEW_EXCHANGE) && desk.greyed(VIEW_INCOMING));
+        desk.pick(false);
+        assert_eq!(desk.x.them, Some(THEM));
+        // Back from an exchange, the empire stays picked (`0x42fb30`).
+        desk.button(NEW_EXCHANGE);
+        desk.button(RETURN);
+        assert_eq!((desk.x.panel, desk.x.them), (Panel::Inbox, Some(THEM)));
+        desk.x.open();
+        assert_eq!(desk.x.them, None);
+        assert!(!desk.view().texts.contains_key("Header#2"));
+        assert!(desk.greyed(NEW_EXCHANGE) && desk.greyed(VIEW_INCOMING));
+    }
+
+    #[test]
+    fn an_answer_to_ones_own_proposal_is_only_read() {
+        let Some((mut state, layouts)) = game() else {
+            return;
+        };
+        let mut own = Message::new(d::NON_AGGRESSION_PACT, ME, THEM, 3, false);
+        (own.status, own.reply_emphasis) = (status::REFUSED, 4);
+        reads(&mut state, vec![own]);
+        let mut desk = Desk::new(&state, &layouts);
+        let b = desk.x.boxes(&desk.game()).remove(0);
+        assert_eq!((b.messages, b.unread, b.mark), (1, true, None));
+        desk.pick(true);
+        assert_eq!(desk.x.panel, Panel::Incoming);
+        assert!(desk.x.type_lines(&desk.game(), &layouts).is_empty());
+        assert!(desk.greyed(SEND) && desk.greyed(EMPHASIS));
+    }
+
+    /// The boxes are in empire order (`0x4355a0` walks the ids), whoever is
+    /// picked or has written, and war colours the one it is declared on.
+    #[test]
+    fn boxes_keep_their_order_and_colour() {
+        let Some((mut state, layouts)) = game() else {
+            return;
+        };
+        for id in 3..6 {
+            let mut e = state.empire(THEM).unwrap().clone();
+            e.id = EmpireId(id);
+            state.empires.push(e);
+        }
+        let alive: Vec<EmpireId> = state.empires.iter().map(|e| e.id).collect();
+        let others: Vec<EmpireId> = alive.into_iter().filter(|e| *e != ME).collect();
+        assert!(others.len() > 2, "{others:?}");
+        let first = state.diplomacy.relations[0].clone();
+        state.diplomacy.relations = others
+            .iter()
+            .map(|&e| {
+                let mut r = first.clone();
+                r.empires = (ME.min(e), ME.max(e));
+                r
+            })
+            .collect();
+        let row = |desk: &Desk| -> Vec<(EmpireId, usize, [u8; 3])> {
+            let boxes = desk.x.boxes(&desk.game());
+            boxes
+                .iter()
+                .map(|b| (b.empire, b.messages, b.colour))
+                .collect()
+        };
+        let mut desk = Desk::new(&state, &layouts);
+        let before = row(&desk);
+        let order: Vec<EmpireId> = before.iter().map(|b| b.0).collect();
+        assert_eq!(order, others);
+        desk.pick(false);
+        assert_eq!(row(&desk), before);
+        // War on the third; the second writes.
+        let mut later = state.clone();
+        let war = later.diplomacy.relation_mut(ME, others[2]).unwrap();
+        war.stance = d::Stance::War;
+        let kind = d::ECONOMIC_TRADE;
+        later
+            .diplomacy
+            .relation_mut(ME, others[1])
+            .unwrap()
+            .side_mut(ME)
+            .unwrap()
+            .read = vec![Message::new(kind, others[1], ME, 0, false)];
+        let after = row(&Desk::new(&later, &layouts));
+        let mut want = before;
+        want[1].1 = 1;
+        want[2].2 = relation_colour(5);
+        assert_ne!(relation_colour(5), relation_colour(3));
+        assert_eq!(after, want);
+    }
+
+    /// Every kind of message has words in the install's sheets, the same
+    /// each time it is opened.
+    #[test]
+    fn ambassadors_have_words_for_every_kind() {
+        let Some((mut state, layouts)) = game() else {
+            return;
+        };
+        let dir = std::env::var_os("MOO3_INSTALL_DIR").unwrap();
+        let install = moo3_data::install::Install::open(dir).unwrap();
+        let mut names = Names {
+            diplo: moo3_data::rules::diplo_words::load(&install.rules().unwrap()),
+            strings: install.strings("English").unwrap(),
+            ..Names::default()
+        };
+        let mut read: Vec<Message> = (1..34)
+            .map(|k| Message::new(k, THEM, ME, k % 7, false))
+            .collect();
+        for answer in 0..5 {
+            let mut own = Message::new(d::NON_AGGRESSION_PACT, ME, THEM, 3, false);
+            (own.status, own.reply_emphasis) = (answer, answer + 1);
+            read.push(own);
+        }
+        reads(&mut state, read.clone());
+        let mut desk = Desk::new(&state, &layouts);
+        std::mem::swap(&mut desk.names, &mut names);
+        let game = desk.game();
+        for (i, m) in read.iter().enumerate() {
+            let said = game.words(THEM, i as u32);
+            println!("{} {}: {said:?}", m.kind, m.status);
+            let said = said.expect("words");
+            assert!(
+                said.contains(&game.empire(THEM)) || said.len() > 10,
+                "{said}"
+            );
+            assert!(!said.contains('%'), "{said}");
+            assert_eq!(game.words(THEM, i as u32), Some(said));
+        }
+        // Without the sheets, the message's name.
+        desk.names.diplo = Default::default();
+        assert_eq!(desk.game().words(THEM, 0), None);
     }
 }
