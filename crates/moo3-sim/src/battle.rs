@@ -1205,7 +1205,7 @@ pub fn resolve_on(
                 };
                 match fired {
                     Some(_) => blind.clear(),
-                    None if !fighter => blind.push(key),
+                    None if !fighter && !blind.contains(&key) => blind.push(key),
                     None => {}
                 }
                 ships[i].mounts[m].ready_at = match fired {

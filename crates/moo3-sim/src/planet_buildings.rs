@@ -31,11 +31,7 @@ pub fn rule(rules: &ResearchRules, id: Tag) -> Option<&AppRule> {
     let mut key = [0u8; 8];
     key[..4].copy_from_slice(&id.0[4..]);
     key[4..].copy_from_slice(&id.0[..4]);
-    rules
-        .applications
-        .binary_search_by_key(&key, |a| crate::research::map_key(&a.id))
-        .ok()
-        .and_then(|i| rules.applications.get(i))
+    rules.application(key)
 }
 
 /// `0x6645e0`: whether `research` has every field at the level the

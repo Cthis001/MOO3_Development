@@ -615,6 +615,7 @@ mod tests {
         /// short by 4 and by 2 levels.
         fn setup(under_way: &[&str], shown: &[&str]) -> (ResearchRules, Research) {
             let rules = ResearchRules {
+                keys: Default::default(),
                 schools: vec![SchoolRule { id: "AA".into() }],
                 fields: vec![FieldRule {
                     id: "Fa".into(),

@@ -579,7 +579,7 @@ type Known = (People, EmpireId, (i64, i64));
 
 /// Each planet's growth and arrivals this turn (colony `+0x1d8` and
 /// `+0x1e0`), by planet in the systems' order.
-struct Flows {
+struct Flows<'a> {
     /// Each star's first planet.
     first: Vec<usize>,
     growth: Vec<Fixed>,
@@ -587,6 +587,33 @@ struct Flows {
     /// What does not change while people move: by planet, for a people
     /// and an asking empire, [`pull_base`]'s answer.
     base: Vec<Vec<Known>>,
+    /// Nor does this: by planet, how it reads to its owner (`None`) or to
+    /// an empire asking about one nobody owns. No list, limit or food
+    /// share looks at who lives where.
+    sites: Vec<Vec<(Option<EmpireId>, Site<'a>)>>,
+}
+
+impl<'a> Flows<'a> {
+    /// [`Site::new`] for the planet numbered `at`, made once.
+    fn site(
+        &mut self,
+        cx: &Cx<'a>,
+        at: usize,
+        star: StarId,
+        planet: &Planet,
+        asker: EmpireId,
+    ) -> &mut Site<'a> {
+        let reader = planet.owner.is_none().then_some(asker);
+        let sites = &mut self.sites[at];
+        let i = match sites.iter().position(|(r, _)| *r == reader) {
+            Some(i) => i,
+            None => {
+                sites.push((reader, Site::new(cx, star, planet, Some(asker))));
+                sites.len() - 1
+            }
+        };
+        &mut sites[i].1
+    }
 }
 
 /// `0x6b7fb0`: how strongly a region pulls migrants of `who`.
@@ -659,20 +686,18 @@ fn share() -> Fixed {
 /// `0x6b8390`: the region of a planet that migrants of `who` move to,
 /// drawn by [`region_pull`] among those that pull at all; never the one
 /// they leave (`from`, when it is on this planet).
-fn pick_region(
-    cx: &Cx<'_>,
-    star: StarId,
+fn pick_region<'a>(
+    cx: &Cx<'a>,
+    site: &mut Site<'a>,
     planet: &Planet,
     from: Option<usize>,
     who: People,
-    asker: EmpireId,
     rng: &mut GameRng,
 ) -> Option<usize> {
-    let mut site = Site::new(cx, star, planet, Some(asker));
     let list: Vec<(usize, i64)> = (0..planet.body.regions.len())
         .filter(|&j| Some(j) != from)
         .filter_map(|j| {
-            let w = region_pull(cx, &mut site, planet, j, who);
+            let w = region_pull(cx, site, planet, j, who);
             (w > 0).then_some((j, w))
         })
         .collect();
@@ -684,15 +709,8 @@ fn pick_region(
 /// (below 4, below 6, worse), rows 9 to 11 by how the gravity suits
 /// them, and row 7 for each person the planet could hold; and the
 /// planet's `mImmgrat` multipliers, truncated.
-fn pull_base(
-    cx: &Cx<'_>,
-    star: StarId,
-    planet: &Planet,
-    who: People,
-    asker: EmpireId,
-) -> (i64, i64) {
+fn pull_base<'a>(cx: &Cx<'a>, site: &mut Site<'a>, planet: &Planet, who: People) -> (i64, i64) {
     let pp = cx.tables.planet_pull.map(i64::from);
-    let mut site = Site::new(cx, star, planet, Some(asker));
     let immigration = site.lists.chain().mul(Tag::new("mImmgrat")).trunc();
     let gravity = site.info(cx, who).map(|i| i.gravity);
     let Some(terms) = site.terms(cx, planet, who) else {
@@ -734,9 +752,9 @@ fn pull_base(
 /// 8 is for a planet the empire made a migration target. The whole is
 /// multiplied by the planet's `mImmgrat`.
 #[allow(clippy::too_many_arguments)]
-fn planet_pull(
-    cx: &Cx<'_>,
-    flows: &mut Flows,
+fn planet_pull<'a>(
+    cx: &Cx<'a>,
+    flows: &mut Flows<'a>,
     at: usize,
     star: StarId,
     planet: &Planet,
@@ -764,7 +782,7 @@ fn planet_pull(
     let (base, immigration) = match known {
         Some(b) => b,
         None => {
-            let b = pull_base(cx, star, planet, who, asker);
+            let b = pull_base(cx, flows.site(cx, at, star, planet, asker), planet, who);
             flows.base[at].push((who, asker, b));
             b
         }
@@ -1069,10 +1087,10 @@ struct Lot {
 /// A region of a planet nobody owns that takes people is their empire's
 /// ([`Region::holder`]); the planet follows at the next ownership check
 /// ([`claimant`]).
-fn place(
-    cx: &Cx<'_>,
+fn place<'a>(
+    cx: &Cx<'a>,
     systems: &mut [Option<StarSystem>],
-    flows: &mut Flows,
+    flows: &mut Flows<'a>,
     reach: &[Option<u8>],
     lot: &Lot,
     rng: &mut GameRng,
@@ -1120,7 +1138,9 @@ fn place(
                     .and_then(|sys| sys.planets.get(p));
                 let from = ((s, p) == home).then_some(lot.region);
                 let region = planet.and_then(|planet| {
-                    pick_region(cx, StarId(s as u32), planet, from, lot.who, lot.owner, rng)
+                    let at = flows.first[s] + p;
+                    let site = flows.site(cx, at, StarId(s as u32), planet, lot.owner);
+                    pick_region(cx, site, planet, from, lot.who, rng)
                 });
                 match region {
                     Some(r) => found = Some((s, p, r)),
@@ -1137,8 +1157,9 @@ fn place(
                 .and_then(|sys| sys.planets.get(lot.planet))
                 .and_then(|planet| {
                     let star = StarId(lot.star as u32);
-                    let from = Some(lot.region);
-                    pick_region(cx, star, planet, from, lot.who, lot.owner, rng)
+                    let at = flows.first[lot.star] + lot.planet;
+                    let site = flows.site(cx, at, star, planet, lot.owner);
+                    pick_region(cx, site, planet, Some(lot.region), lot.who, rng)
                 })
                 .map(|r| (lot.star, lot.planet, r))
         };
@@ -1234,6 +1255,7 @@ pub(crate) fn migrate(
             .collect(),
         arrived: vec![Fixed::ZERO; count],
         base: vec![Vec::new(); count],
+        sites: (0..count).map(|_| Vec::new()).collect(),
     };
     let emigrate = Tag::new("mEmigrat");
     for e in 0..cx.empires.len().min(32) {

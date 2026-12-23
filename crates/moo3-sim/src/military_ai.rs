@@ -1858,15 +1858,24 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
             lists[0].push(post(0, calm));
         }
     }
+    // The lists hold a planet once for every turn it asked, so each value
+    // is kept.
+    let known = std::cell::RefCell::new(std::collections::BTreeMap::<(u32, u8), u64>::new());
     let value_of = |post: &Post| -> u64 {
-        galaxy
+        let key = (post.star.0, post.orbit);
+        if let Some(&v) = known.borrow().get(&key) {
+            return v;
+        }
+        let value = galaxy
             .systems
             .get(post.star.0 as usize)
             .and_then(|s| s.as_ref())
             .and_then(|s| s.planets.iter().find(|p| p.orbit == post.orbit))
             .map_or(0, |p| {
                 u64::from(values.value(post.star.0 as usize, p).total())
-            })
+            });
+        known.borrow_mut().insert(key, value);
+        value
     };
     let ours = |post: &Post| {
         galaxy

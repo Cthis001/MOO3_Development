@@ -75,7 +75,24 @@ pub struct ResearchRules {
     /// What the planet governor's goals start at, by war footing
     /// (`Modifiers.txt`; [`crate::governor::Goals::start`]).
     pub priorities: std::collections::BTreeMap<crate::modifiers::Tag, [i64; 5]>,
+    /// The technologies' map keys, side by side for looking them up.
+    pub keys: AppKeys,
 }
+
+/// Every technology's [`map_key`] as a number that sorts the same way,
+/// worked out at the first look-up. A turn asks for a building's
+/// technology many thousands of times. It is no rule of its own, so any
+/// two are equal.
+#[derive(Debug, Clone, Default)]
+pub struct AppKeys(std::sync::OnceLock<Vec<u64>>);
+
+impl PartialEq for AppKeys {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for AppKeys {}
 
 /// The last value a technology's own tags give `tag` (`0x664a70` walks
 /// them and keeps the last).
@@ -142,6 +159,21 @@ pub(crate) fn map_key(id: &str) -> [u8; 8] {
 }
 
 impl ResearchRules {
+    /// The technology whose [`map_key`] is `key`.
+    pub(crate) fn application(&self, key: [u8; 8]) -> Option<&AppRule> {
+        let apps = &self.applications;
+        let keys = self.keys.0.get_or_init(|| {
+            let keys = apps.iter().map(|a| u64::from_be_bytes(map_key(&a.id)));
+            keys.collect()
+        });
+        if keys.len() != apps.len() {
+            // The technologies were changed since.
+            let i = apps.binary_search_by_key(&key, |a| map_key(&a.id)).ok()?;
+            return apps.get(i);
+        }
+        apps.get(keys.binary_search(&u64::from_be_bytes(key)).ok()?)
+    }
+
     pub fn new(tree: &TechTree, tables: &ResearchTables, scale: &ModifierScale) -> Self {
         let mut schools: Vec<SchoolRule> = tree
             .schools
@@ -234,6 +266,7 @@ impl ResearchRules {
         applications.sort_by_key(|a| map_key(&a.id));
         applications.dedup_by(|a, b| map_key(&a.id) == map_key(&b.id));
         Self {
+            keys: AppKeys::default(),
             schools,
             fields,
             applications,

@@ -893,6 +893,7 @@ mod tests {
             level,
         };
         ResearchRules {
+            keys: Default::default(),
             schools: vec![SchoolRule { id: "AA".into() }],
             fields: vec![FieldRule {
                 id: "Fa".into(),
