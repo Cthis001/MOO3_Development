@@ -8861,6 +8861,7 @@ impl Hud {
             return Vec::new();
         };
         let help = moo3_client::screen::Help {
+            types: false,
             at: [0, 1].map(|i| (help.at[i] - at[i]) / scale),
             size: help.size.map(|s| s / scale),
             words,
@@ -9009,6 +9010,26 @@ struct Fight {
     done: bool,
 }
 
+/// The game's cursors as the window takes them ([`App::show_pointer`]).
+#[derive(Default)]
+struct Pointers {
+    /// How many times their own size they are made for.
+    times: u32,
+    /// Each one read: its pictures' times, and the pictures. `None` when
+    /// it does not read.
+    made: Vec<(moo3_client::cursors::Kind, Option<MadePointer>)>,
+    /// What shows, since when, which picture of it, and whether as the
+    /// system's own.
+    showing: Option<(moo3_client::cursors::Pointer, bool)>,
+    since: Option<std::time::Instant>,
+    frame: usize,
+}
+
+type MadePointer = (
+    moo3_client::cursors::Shape,
+    Vec<winit::window::CustomCursor>,
+);
+
 struct App {
     session: Session,
     /// The speakers, once the window is open (`None` when muted or with
@@ -9030,6 +9051,13 @@ struct App {
     movie_picture: Option<Image>,
     /// The talking ambassadors, when movies can play.
     clips: Option<moo3_client::clips::Clips>,
+    /// The cursors' folder, those read so far and the one showing.
+    cursors: Option<std::path::PathBuf>,
+    pointers: Pointers,
+    /// Whether the pointer is in the window, and when the map last moved
+    /// on with it at the edge.
+    pointer_in: bool,
+    edge_step: Option<std::time::Instant>,
     /// When the 3D models on the screen last turned a step.
     model_step: Option<std::time::Instant>,
     /// When the nebulae started turning, and whether the map shows them
@@ -9256,6 +9284,163 @@ impl App {
                 _ => next,
             };
             event_loop.set_control_flow(ControlFlow::WaitUntil(sooner));
+        }
+    }
+
+    /// Whether the galaxy map is what the player is on, with nothing
+    /// before it that takes the pointer.
+    fn on_map(&self) -> bool {
+        let h = &self.hud;
+        h.main
+            && self.movie.is_none()
+            && h.front.is_none()
+            && h.setup.is_none()
+            && h.open.is_none()
+            && h.system_view.is_none()
+            && h.encyclopedia.is_none()
+            && h.saves.is_none()
+            && h.options.is_none()
+            && h.alarm_box.is_none()
+            && h.battle.is_none()
+            && h.ground.is_none()
+            && !h.in_phase()
+            && !h.confirm_exit
+            && !h.confirm_new
+            && !self.waits()
+    }
+
+    /// Whether the game works and takes no clicks.
+    fn waits(&self) -> bool {
+        self.hud.waiting || self.hud.resolving.is_some() || self.session.playing()
+    }
+
+    /// The window's edge the pointer is at, when the map scrolls there
+    /// (`0x4516b0`).
+    fn at_edge(&self) -> Option<[i8; 2]> {
+        let free = self.pointer_in && !self.dragging && !self.hud.settings.edge_scroll_off;
+        let (scale, _) = main_screen::fit(self.camera.viewport);
+        (free && self.on_map())
+            .then(|| moo3_client::cursors::edge(self.cursor, self.camera.viewport, scale))
+            .flatten()
+    }
+
+    /// Scrolls the map while the pointer is at the window's edge.
+    fn scroll_at_edge(&mut self, event_loop: &ActiveEventLoop) {
+        const STEP: std::time::Duration = std::time::Duration::from_millis(16);
+        let Some(way) = self.at_edge() else {
+            self.edge_step = None;
+            return;
+        };
+        let now = std::time::Instant::now();
+        let last = *self.edge_step.get_or_insert(now);
+        let passed = now.duration_since(last);
+        if passed >= STEP {
+            self.edge_step = Some(now);
+            let (scale, _) = main_screen::fit(self.camera.viewport);
+            let speed = self.hud.settings.map_scroll_speed;
+            let by = moo3_client::cursors::scroll_speed(speed, self.camera.zoom / scale)
+                * passed.as_secs_f32().min(0.1);
+            let before = self.camera.center;
+            for (i, w) in way.into_iter().enumerate() {
+                self.camera.center[i] += by * f32::from(w);
+                // As far as the last star (`0x5678e0`).
+                if let Some((lo, hi)) = self.scene.bounds {
+                    self.camera.center[i] = self.camera.center[i].clamp(lo[i], hi[i]);
+                }
+            }
+            if self.camera.center != before {
+                self.moved_map();
+            }
+        }
+        wake_by(event_loop, self.edge_step.unwrap_or(now) + STEP);
+    }
+
+    /// Gives the window the cursor for what the pointer is on, and moves
+    /// an animated one on.
+    fn show_pointer(&mut self, event_loop: &ActiveEventLoop) {
+        use moo3_client::cursors::{pick, Now, Pointer, Shape};
+        let Some(window) = self.window.clone() else {
+            return;
+        };
+        let what = pick(Now {
+            movie: self.movie.is_some(),
+            waiting: self.waits(),
+            dragging: self.dragging && self.pressed_at.is_some_and(|p| p != self.cursor),
+            over_text: moo3_client::screen::types_under(self.cursor),
+            edge: self.at_edge(),
+        });
+        // CURSOR: System, or the game's own.
+        let own = self.hud.settings.lists[CURSOR_LIST] != 0;
+        let (scale, _) = main_screen::fit(self.camera.viewport);
+        let times = (scale.floor() as u32).clamp(1, 4);
+        if self.pointers.times != times {
+            self.pointers = Pointers {
+                times,
+                ..Pointers::default()
+            };
+        }
+        let now = std::time::Instant::now();
+        let new = self.pointers.showing != Some((what, own));
+        if new {
+            self.pointers.showing = Some((what, own));
+            self.pointers.since = Some(now);
+        }
+        let kind = match what {
+            Pointer::Game(kind) => kind,
+            _ => {
+                if new {
+                    window.set_cursor_visible(what != Pointer::Hidden);
+                    window.set_cursor(winit::window::CursorIcon::Text);
+                }
+                return;
+            }
+        };
+        let found = self.pointers.made.iter().position(|(k, _)| *k == kind);
+        let at = match (found, &self.cursors) {
+            (Some(i), _) => Some(i),
+            (None, Some(dir)) if own => {
+                let made = Shape::load(dir, kind, times).and_then(|s| {
+                    let [x, y] = s.point.map(|v| v as u16);
+                    let frames = s.frames.iter().map(|f| {
+                        let (w, h) = (f.width as u16, f.height as u16);
+                        let source =
+                            winit::window::CustomCursor::from_rgba(f.rgba.clone(), w, h, x, y)
+                                .map_err(|e| e.to_string())?;
+                        Ok(event_loop.create_custom_cursor(source))
+                    });
+                    let frames = frames.collect::<Result<Vec<_>, String>>()?;
+                    Ok((s, frames))
+                });
+                let made = made.map_err(|e| eprintln!("error: cursor: {e}")).ok();
+                self.pointers.made.push((kind, made));
+                Some(self.pointers.made.len() - 1)
+            }
+            _ => None,
+        };
+        let made = at.filter(|_| own).and_then(|i| {
+            let (_, made) = self.pointers.made.get(i)?;
+            made.as_ref()
+        });
+        let Some((shape, frames)) = made else {
+            if new {
+                window.set_cursor_visible(true);
+                window.set_cursor(system_pointer(kind));
+            }
+            return;
+        };
+        let since = self.pointers.since.unwrap_or(now);
+        let (frame, next) = shape.at(now.duration_since(since));
+        if new || frame != self.pointers.frame {
+            if let Some(c) = frames.get(frame) {
+                window.set_cursor(c.clone());
+            }
+            self.pointers.frame = frame;
+        }
+        if new {
+            window.set_cursor_visible(true);
+        }
+        if let Some(next) = next {
+            wake_by(event_loop, now + next);
         }
     }
 
@@ -10990,6 +11175,21 @@ impl App {
     }
 }
 
+/// GAME OPTIONS' CURSOR among the lists of its settings.
+const CURSOR_LIST: usize = 3;
+
+/// The system's cursor in place of the game's (`0x739930`). The edges'
+/// arrows have none.
+fn system_pointer(kind: moo3_client::cursors::Kind) -> winit::window::CursorIcon {
+    use moo3_client::cursors::Kind;
+    use winit::window::CursorIcon;
+    match kind {
+        Kind::Waiting => CursorIcon::Wait,
+        Kind::Direction => CursorIcon::AllScroll,
+        _ => CursorIcon::Default,
+    }
+}
+
 /// Wakes the event loop by `next`, or sooner if another part of the
 /// window wants it.
 fn wake_by(event_loop: &ActiveEventLoop, next: std::time::Instant) {
@@ -11035,6 +11235,8 @@ impl ApplicationHandler for App {
         }
         self.poll_turn(event_loop);
         self.tick_help(event_loop);
+        self.scroll_at_edge(event_loop);
+        self.show_pointer(event_loop);
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -11083,6 +11285,11 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        match event {
+            WindowEvent::CursorMoved { .. } => self.pointer_in = true,
+            WindowEvent::CursorLeft { .. } => self.pointer_in = false,
+            _ => {}
+        }
         if self.movie.is_none() && self.battle_input(&event) {
             return;
         }
@@ -12123,6 +12330,7 @@ fn main() -> ExitCode {
             None => moo3_data::Install::from_env().and_then(Result::ok),
         }
     };
+    let cursors = install.as_ref().map(moo3_data::Install::cursors);
     let movie_from = match (&install, args.no_movies) {
         (Some(i), false) => Some(i.movies_dir()),
         _ => None,
@@ -12181,6 +12389,10 @@ fn main() -> ExitCode {
         scene: Scene::default(),
         window: None,
         renderer: None,
+        cursors,
+        pointers: Pointers::default(),
+        pointer_in: false,
+        edge_step: None,
         cursor: [0.0; 2],
         front_held: false,
         hovered: None,

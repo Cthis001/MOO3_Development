@@ -79,6 +79,8 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
   more. A slow start no longer eats a short movie.
 * 9.19: ambassadors talk as a message is viewed (`clips.rs`, `Mixer::talk`). Not
   heard or watched beside the original yet.
+* 9.28: the game's own mouse cursors, and the galaxy map scrolls at the window's
+  edge (`cursors.rs`). Try both in the window; screenshots cannot show them.
 * 9.7: single buildings can be pulled down and queued improvements taken back from
   the planet screen; queues drop what has no place; terraforming suits the most
   numerous people; planets keep their first leader; each orbital belongs to its

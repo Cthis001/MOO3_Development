@@ -38,8 +38,7 @@ pub struct Options {
     pub control_shelf_up: bool,
     pub damage_text: bool,
     /// The six list boxes, each an item of its list in [`LISTS`]. The
-    /// cursor and the space combat detail are kept and shown, not yet
-    /// acted on.
+    /// space combat detail is kept and shown, not yet acted on.
     pub lists: [u8; 6],
     /// The combat scheduler's time in seconds, -1 for none.
     pub scheduler: i32,
@@ -48,6 +47,11 @@ pub struct Options {
     pub alarm_hour: u8,
     pub alarm_minute: u8,
     pub alarm_am_pm: u8,
+    /// How fast the map scrolls at the window's edge (`MapScrollingSpeed`),
+    /// and whether it does not (`galaxyPushScrollingDisabled`). No screen
+    /// sets them, in the original either.
+    pub map_scroll_speed: u32,
+    pub edge_scroll_off: bool,
     /// The race the person last played, numbered as the main menu's
     /// pictures are ([`crate::menu::RACES`]); -1 for none, as in a fresh
     /// `Moo3Prefs.ini` (`lastRacePlayed`, read by `0x41dc40` with -1 for
@@ -149,6 +153,8 @@ impl Default for Options {
             alarm_minute: 0,
             // A fresh `Moo3Prefs.ini` has `alarmTimeAmPm=2`: no alarm.
             alarm_am_pm: ALARM_OFF,
+            map_scroll_speed: 50,
+            edge_scroll_off: false,
             last_race_played: -1,
             last_ip_address: "...".to_owned(),
             relay: String::new(),
@@ -184,6 +190,8 @@ const SCHEDULER: &str = "MaxTimeAllowedForTheCombatSchedulerInSeconds";
 const ALARM_HOUR: &str = "alarmTimeHour";
 const ALARM_MINUTE: &str = "alarmTimeMinute";
 const ALARM_AM_PM: &str = "alarmTimeAmPm";
+const SCROLL_SPEED: &str = "MapScrollingSpeed";
+const SCROLL_OFF: &str = "galaxyPushScrollingDisabled";
 const LAST_RACE: &str = "lastRacePlayed";
 const LAST_IP: &str = "lastIPAddress";
 const RELAY: &str = "relayAddress";
@@ -239,6 +247,8 @@ impl Options {
                 NOTES => o.masters_notes = on,
                 SHELF => o.control_shelf_up = on,
                 DAMAGE => o.damage_text = on,
+                SCROLL_SPEED => o.map_scroll_speed = n,
+                SCROLL_OFF => o.edge_scroll_off = on,
                 ALARM_HOUR => o.alarm_hour = u8::try_from(n).unwrap_or(12),
                 ALARM_MINUTE => o.alarm_minute = u8::try_from(n).unwrap_or(0),
                 ALARM_AM_PM => o.alarm_am_pm = u8::try_from(n).unwrap_or(ALARM_OFF).min(ALARM_OFF),
@@ -267,6 +277,8 @@ impl Options {
             (NOTES, b(self.masters_notes)),
             (SHELF, b(self.control_shelf_up)),
             (DAMAGE, b(self.damage_text)),
+            (SCROLL_SPEED, self.map_scroll_speed),
+            (SCROLL_OFF, b(self.edge_scroll_off)),
             (ALARM_HOUR, u32::from(self.alarm_hour)),
             (ALARM_MINUTE, u32::from(self.alarm_minute)),
             (ALARM_AM_PM, u32::from(self.alarm_am_pm)),

@@ -117,6 +117,7 @@ mod tests {
 
     fn help(x: f32) -> Help {
         Help {
+            types: false,
             at: [x, 0.0],
             size: [50.0, 20.0],
             words: "Help".into(),

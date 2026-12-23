@@ -2993,3 +2993,43 @@ builds the list again. The list marks obsolete designs with `SDSCSLOB`.
 
 The port does the same (plan 9.21, `moo3_client::help_text`,
 `screen::help_box`), without closing and opening again every 15 seconds.
+
+## The mouse cursors (9.28)
+
+`0x41efd0` (and `0x4c5230` as the program starts) loads the 18 files of
+`GameAssets/Common/Cursors` when GAME OPTIONS' CURSOR (`0x97a064`) is not System,
+and numbers them from 1 in this order: arrow, friend, enemy, waiting, move, patrol,
+invalid target, attack, attack (moving), top right, top left, top, left, bottom
+right, bottom left, right, bottom, direction. The cursor object is at `0x9d9434`
+(vtable `0x93be18`: slot 2 shows a game cursor, slot 3 a system one). Windows shows a
+cursor file at the system's size, so the edge arrows, 64 pixels in their files, are
+32 on the screen.
+
+| When | Game | System |
+|---|---|---|
+| Everywhere else | 1 arrow | arrow |
+| The turn is worked on, the combat scheduler resolves (`0x4c41a0`, `0x4883d0`) | 4 waiting | wait |
+| The right button drags the galaxy map (`0x567c00`) | 18 direction | size all |
+| The pointer at the screen's edge on the galaxy map (`0x4516b0`) | 10 to 17 | (no change) |
+| Over a text box (`0x72f940`), both ways of the option | | text beam |
+| A movie plays (`0x4c3cb0`) | hidden | hidden |
+| Picking a planet to attack in the system view (`0x48fb00`, on while `0x9eb9d5`) | 3 enemy, 7 invalid | cross, no |
+| Space combat (`0x4d6d50`, `0x4d9070`, `0x533380`) | 1 to 3, 5 to 17 | arrow, cross, size, up |
+
+**The edges scroll the map.** `MainUI_Screen` has eight rects 2 pixels wide round the
+800 x 600 screen (`ScrollTL` to `ScrollLf`; the code calls them `ScrlMH0` to `7`,
+callbacks `0x44f5d0` on). While the pointer is in one, `0x4516b0` moves the map that
+way each frame, unless `galaxyPushScrollingDisabled` (`0x97a088`) is set, by
+
+    MapScrollingSpeed (50) * seconds * zoom ^ 1/4
+
+parsecs on each axis (`0x5676f0` across, `0x5677c0` along), and then keeps the centre
+within the outermost stars (`0x5678e0`). The zoom (`0x567c00`'s 1 to 6) is taken as
+pixels a parsec: star places reach the map display as they are (`0x566fd0`), and the
+opening view was measured at 6.0. At that zoom the map moves 78 parsecs, or 470
+pixels, a second. The arrow keys use the same two functions.
+
+**The port** (`cursors.rs`, `App::show_pointer`, `App::scroll_at_edge`) does all of
+the table but its last two rows, whose cursors come with the screens they belong to
+(9.26 and 8.1). The zone is the window's own edge. Cursors grow with the window in
+whole steps. Both settings are read from `Settings.ini` under the original's names.

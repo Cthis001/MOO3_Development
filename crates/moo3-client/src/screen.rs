@@ -1778,6 +1778,8 @@ pub struct Help {
     pub size: [f32; 2],
     pub words: String,
     pub key: Option<String>,
+    /// Not help, but a box to type in (`SRTXTEDT`).
+    pub types: bool,
 }
 
 thread_local! {
@@ -1796,9 +1798,33 @@ pub fn help_under(p: [f32; 2]) -> Option<Help> {
             .1
             .iter()
             .rev()
-            .find(|h| (0..2).all(|i| p[i] >= h.at[i] && p[i] < h.at[i] + h.size[i]))
+            .find(|h| !h.types && h.contains(p))
             .filter(|h| h.key.is_some() || !h.words.is_empty())
             .cloned()
+    })
+}
+
+impl Help {
+    fn contains(&self, p: [f32; 2]) -> bool {
+        (0..2).all(|i| p[i] >= self.at[i] && p[i] < self.at[i] + self.size[i])
+    }
+
+    /// Whether it hides what is under it ([`cover`]).
+    fn covers(&self) -> bool {
+        !self.types && self.key.is_none() && self.words.is_empty()
+    }
+}
+
+/// Whether a box to type in is at `p` (in the window), with no panel over
+/// it.
+pub fn types_under(p: [f32; 2]) -> bool {
+    HELPS.with(|s| {
+        s.borrow()
+            .1
+            .iter()
+            .rev()
+            .find(|h| (h.types || h.covers()) && h.contains(p))
+            .is_some_and(|h| h.types)
     })
 }
 
@@ -1810,6 +1836,18 @@ fn note_help(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View) {
     }
     let at = place_of(rect, &name, origin, view);
     for hook in layout.hooks(rect) {
+        let types = hook.class.text() == "SRTXTEDT";
+        if types {
+            HELPS.with(|s| {
+                s.borrow_mut().0.push(Help {
+                    at,
+                    size: rect.size().unwrap_or_default(),
+                    words: String::new(),
+                    key: None,
+                    types,
+                });
+            });
+        }
         if hook.class.text() != "SRMOVRTX" {
             continue;
         }
@@ -1819,6 +1857,7 @@ fn note_help(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View) {
             size: rect.size().unwrap_or_default(),
             words: words.unwrap_or_default().to_owned(),
             key: hook.values.get(4).and_then(string_key),
+            types: false,
         };
         if help.key.is_some() || !help.words.is_empty() {
             HELPS.with(|s| s.borrow_mut().0.push(help));
@@ -1969,6 +2008,7 @@ pub fn cover() {
             size: all.size,
             words: String::new(),
             key: None,
+            types: false,
         });
     });
     SHOWN.with(|s| s.borrow_mut().0.push(all));
