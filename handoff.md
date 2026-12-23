@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs
-before are `git show 8a1ec29:handoff.md` (QA round 15's screens) and
+before are `git show 201aa30:handoff.md` (the ORION SENATE tab),
+`git show 8a1ec29:handoff.md` (QA round 15 screens) and
 `git show 6dbbf4b:handoff.md` (SHIP TASK FORCE finished, the star panel):
 their "Left" and "For the next QA" still stand, as do the older ones they
 name.
@@ -30,7 +31,7 @@ figures" and "Victory screen's HISTORY list".
   longer picks the ships of the first.
 * The Senate keeps the last count's shares (`Senate::shares`, read from a
   save). They are not hashed, since no rule reads them; no golden hash moved.
-* Bugs 120 and 121 recorded.
+* Bugs 121 and 122 recorded.
 
 ## Left
 

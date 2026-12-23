@@ -387,15 +387,31 @@ impl GameState {
         }
         let mut senate = crate::senate::Senate::new(std::iter::empty());
         for (i, &slot) in e.slots.iter().enumerate() {
-            if let (Some(&(seat, _)), Some(place)) = (
+            // Each member's seat and votes (`+0x0c`), and its punishments
+            // (`+0x34`, a bit each).
+            if let (Some(&(seat, votes)), Some(place)) = (
                 small.senate.members.get(usize::from(slot)),
                 senate.seats.get_mut(i),
             ) {
                 *place = seat as i32 as i8;
+                senate.votes[i] = i64::from(votes as i32);
+            }
+            if let (Some(&bits), Some(place)) = (
+                small.senate.field_34.get(usize::from(slot)),
+                senate.punished.get_mut(i),
+            ) {
+                *place = bits as u8;
             }
         }
         if senate.seats.first() == Some(&crate::senate::seat::ORION) {
             senate.seat_new_orions();
+        }
+        // The president (`+0x50`), by slot.
+        if let Some(p) = u8::try_from(small.senate.field_50)
+            .ok()
+            .and_then(|slot| e.of_slot(slot))
+        {
+            senate.president = Some(p);
         }
         // The senate's clocks (`+0x3c` turns to the next law put forward,
         // `+0x40` an election under way, `+0x54` turns to the next one).

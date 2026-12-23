@@ -47,6 +47,7 @@ pub mod saves;
 pub mod scene;
 pub mod scheduler;
 pub mod screen;
+pub mod senate_screen;
 pub mod session;
 pub mod setup;
 pub mod sitrep;

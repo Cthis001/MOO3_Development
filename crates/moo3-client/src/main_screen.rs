@@ -2827,12 +2827,6 @@ pub const SENATE_BUTTON: &str = "OriSBtnR";
 pub fn senate_tab_open(state: &GameState, me: EmpireId) -> bool {
     state.senate.sits(me)
 }
-pub const SENATE_LAWS: &str = "LawsLstR";
-pub const SENATE_BILLS: &str = "BllsLstR";
-pub const SENATE_BILL: &str = "BillDtlR";
-pub const SENATE_VOTE: &str = "CastVteR";
-pub const SENATE_SECOND: &str = "CstVoteR";
-pub const SENATE_CLOSE: &str = "BillClsR";
 
 /// The PROPOSE NEW BILL panel (opened by its heading button over the
 /// tab's foot) and its rects.
@@ -2984,18 +2978,9 @@ pub fn ballot_order(state: &GameState, button: usize) -> Option<Command> {
     Some(Command::SenateBallot { candidate })
 }
 
-/// [`bill_title`] of a bill before the senate.
-fn bill_name(
-    state: &GameState,
-    strings: &moo3_data::Strings,
-    bill: &moo3_sim::senate::Bill,
-) -> String {
-    bill_title(state, strings, bill.id, bill.target)
-}
-
 /// A bill's or law's name (`0x5c3b50`): a proposal's `Title` string with
-/// the empire it is about in for `%empire%`, or an `Orion Senate Laws` row.
-/// With no target, or without the strings, a proposal's row name stands in.
+/// the empire it is about in for `%empire%`, or a law's. Without the
+/// strings, or a target for a proposal, the row's name stands in.
 pub fn bill_title(
     state: &GameState,
     strings: &moo3_data::Strings,
@@ -3008,7 +2993,10 @@ pub fn bill_title(
         moo3_sim::senate::BillId::Law(row) => {
             return rules
                 .and_then(|r| r.laws.get(usize::from(row)))
-                .map(|l| l.name.clone())
+                .map(|l| {
+                    let title = strings.get(&l.title).map(str::trim);
+                    title.unwrap_or(&l.name).to_owned()
+                })
                 .unwrap_or_else(|| format!("Law {row}"))
         }
     };
@@ -3021,126 +3009,6 @@ pub fn bill_title(
         Some(title) => title.trim().replace("%empire%", &e.name),
         None => format!("{base}: {}", e.name),
     }
-}
-
-/// How the orders name a bill: whether it is a law, its id, its target.
-fn bill_key(bill: &moo3_sim::senate::Bill) -> (bool, u16, Option<EmpireId>) {
-    match bill.id {
-        moo3_sim::senate::BillId::Proposal(k) => (false, u16::from(k), bill.target),
-        moo3_sim::senate::BillId::Law(row) => (true, row, None),
-    }
-}
-
-/// The vote buttons in `CastVteR`, by name order (`RBtnR001` Postpone,
-/// `RBtnR002` Abstain, `RBtnR003` Nay, `RBtnR004` Yea): the vote each
-/// gives, none for postponing.
-pub const VOTE_BUTTONS: [Option<u8>; 4] = [
-    None,
-    Some(moo3_sim::senate::vote::ABSTAIN),
-    Some(moo3_sim::senate::vote::AGAINST),
-    Some(moo3_sim::senate::vote::FOR),
-];
-
-/// The ORION SENATE tab: the laws in force, the bills before the senate
-/// and, for the picked bill (`pick`, by place among the bills), its
-/// name, stage, the votes cast and the player's vote, queued or cast.
-pub fn senate_content(
-    state: &GameState,
-    player: Option<EmpireId>,
-    pick: Option<usize>,
-    queued: &[Command],
-    strings: &moo3_data::Strings,
-) -> Option<ScreenContent> {
-    let me = shown_empire(state, player)?;
-    let senate = &state.senate;
-    let mut c = ScreenContent::default();
-    c.view.hide = ["LawDtlsR", "LawTempR"].map(String::from).to_vec();
-    // The lists are narrow: one column each.
-    let mut laws = Table::new(SENATE_LAWS, &[0], &["LAW"]);
-    for l in &senate.laws {
-        laws.rows.push(vec![bill_name(state, strings, l)]);
-    }
-    let mut bills = Table::new(SENATE_BILLS, &[0], &["BILL"]);
-    for (i, b) in senate.bills.iter().enumerate() {
-        let mark = if pick == Some(i) { "> " } else { "" };
-        bills
-            .rows
-            .push(vec![format!("{mark}{}", bill_name(state, strings, b))]);
-    }
-    c.tables.push(laws);
-    c.tables.push(bills);
-    let Some(b) = pick.and_then(|i| senate.bills.get(i)) else {
-        c.view.hide.push(SENATE_BILL.into());
-        return Some(c);
-    };
-    let key = bill_key(b);
-    let t = &mut c.view.texts;
-    t.insert("BillNmeR".into(), bill_name(state, strings, b));
-    let slot = usize::try_from(me.0).unwrap_or(usize::MAX);
-    let cast = b.votes.get(slot).copied().unwrap_or(0);
-    let queued_vote = queued.iter().rev().find_map(|c| match c {
-        Command::SenateVote {
-            law,
-            id,
-            target,
-            vote,
-        } if (*law, *id, *target) == key => Some(*vote),
-        _ => None,
-    });
-    let vote = queued_vote.unwrap_or(cast);
-    if let Some(button) = VOTE_BUTTONS.iter().position(|v| *v == Some(vote)) {
-        c.view.radio.insert(SENATE_VOTE.into(), button);
-    }
-    let seconded = queued.iter().any(
-        |c| matches!(c, Command::SenateSecond { law, id, target } if (*law, *id, *target) == key),
-    );
-    let status = match b.stage {
-        0 | 1 if seconded => "Seconded this turn".to_owned(),
-        0 | 1 => "Waiting for a second".to_owned(),
-        _ => format!("For {}, against {}", b.yes, b.no),
-    };
-    t.insert("VteStusR".into(), status);
-    let mut votes = Table::new("BlVteRct", &[0, 380, 720], &["", "", ""]);
-    for e in state.empires.iter().filter(|e| e.alive) {
-        let i = usize::try_from(e.id.0).unwrap_or(usize::MAX);
-        let seat = senate.seats.get(i).copied().unwrap_or(-1);
-        if seat < moo3_sim::senate::seat::MEMBER {
-            continue;
-        }
-        let v = match b.votes.get(i).copied().unwrap_or(0) {
-            moo3_sim::senate::vote::FOR => "Yea",
-            moo3_sim::senate::vote::AGAINST => "Nay",
-            moo3_sim::senate::vote::ABSTAIN => "Abstain",
-            _ => "-",
-        };
-        votes.rows.push(vec![
-            e.name.clone(),
-            senate.votes.get(i).copied().unwrap_or(0).to_string(),
-            v.into(),
-        ]);
-    }
-    c.tables.push(votes);
-    Some(c)
-}
-
-/// The order a vote button gives on the picked bill.
-pub fn senate_vote_order(state: &GameState, pick: usize, button: usize) -> Option<Command> {
-    let b = state.senate.bills.get(pick)?;
-    let vote = (*VOTE_BUTTONS.get(button)?)?;
-    let (law, id, target) = bill_key(b);
-    Some(Command::SenateVote {
-        law,
-        id,
-        target,
-        vote,
-    })
-}
-
-/// The order SECOND THIS BILL gives on the picked bill.
-pub fn senate_second_order(state: &GameState, pick: usize) -> Option<Command> {
-    let b = state.senate.bills.get(pick)?;
-    let (law, id, target) = bill_key(b);
-    Some(Command::SenateSecond { law, id, target })
 }
 
 /// The planet screen's PLANETARY INFRASTRUCTURE panel, where it goes
@@ -8680,82 +8548,6 @@ mod tests {
         let theirs = own_battles(&[joined], c);
         assert_eq!(theirs[0].empires, [b, a]);
         assert_eq!(battle_mood(&theirs, c), Some(Mood::Defeat));
-    }
-
-    #[test]
-    fn the_senate_tab_seconds_and_votes_on_bills() {
-        use moo3_sim::senate::{seat, vote, Bill, BillId};
-        let Some(mut state) = crate::orders::tests::real_game() else {
-            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
-            return;
-        };
-        let me = EmpireId(1);
-        let them = EmpireId(2);
-        state.senate.seats[1] = seat::MEMBER;
-        state.senate.seats[2] = seat::MEMBER;
-        state.senate.bills = vec![
-            Bill::new(
-                BillId::Proposal(moo3_sim::senate::kind::COMMENDATION),
-                Some(them),
-                Some(me),
-            ),
-            Bill::new(BillId::Law(0), None, None),
-        ];
-        state.senate.bills[1].stage = 2;
-        state.senate.bills[1].votes[2] = vote::FOR;
-        let c = senate_content(&state, Some(me), None, &[], &Default::default()).unwrap();
-        assert_eq!(c.tables[1].rows.len(), 2);
-        assert!(c.view.hide.contains(&SENATE_BILL.to_owned()));
-        let rules = &state.races.as_ref().unwrap().senate;
-        let first = format!("{}: {}", rules.proposals[1].name, state.empires[1].name);
-        assert_eq!(c.tables[1].rows[0][0], first);
-        // With the game's strings the title names the empire (`0x5c3b50`).
-        let mut strings = moo3_data::Strings::default();
-        let title = format!("\\*{} Praise for %empire%", rules.proposals[1].title.trim());
-        strings.insert(moo3_data::StringTable::parse_str("t.txt", &title));
-        let c = senate_content(&state, Some(me), None, &[], &strings).unwrap();
-        let want = format!("Praise for {}", state.empires[1].name);
-        assert_eq!(c.tables[1].rows[0][0], want);
-        // The bill waiting for a second.
-        let second = senate_second_order(&state, 0).unwrap();
-        let c = senate_content(
-            &state,
-            Some(me),
-            Some(0),
-            std::slice::from_ref(&second),
-            &Default::default(),
-        )
-        .unwrap();
-        assert_eq!(c.view.texts["VteStusR"], "Seconded this turn");
-        // The law being voted on: Yea is the fourth button.
-        let yea = senate_vote_order(&state, 1, 3).unwrap();
-        assert!(matches!(
-            yea,
-            Command::SenateVote {
-                law: true,
-                id: 0,
-                vote: vote::FOR,
-                ..
-            }
-        ));
-        assert!(senate_vote_order(&state, 1, 0).is_none());
-        let c = senate_content(
-            &state,
-            Some(me),
-            Some(1),
-            std::slice::from_ref(&yea),
-            &Default::default(),
-        )
-        .unwrap();
-        assert_eq!(c.view.radio[SENATE_VOTE], 3);
-        // Every member is listed (the New Orions too); empire 2 voted for.
-        let votes = &c.tables[2].rows;
-        let theirs = votes
-            .iter()
-            .find(|r| r[0] == state.empires[2].name)
-            .unwrap();
-        assert_eq!(theirs[2], "Yea");
-        assert!(votes.iter().any(|r| r[0] == state.empires[1].name));
     }
 
     #[test]
