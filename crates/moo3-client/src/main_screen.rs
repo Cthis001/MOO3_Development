@@ -5480,11 +5480,19 @@ pub const RACE_CODES: [&str; 17] = [
 ];
 
 /// An empire's race picture code (`hum`): the first three letters of its
-/// race's name in the rules (`HUMAN`, `TACHDI`).
+/// race's name in the rules (`HUMAN`, `TACHDI`). The New Orions' row is
+/// `Elder Civilizations`, but their pictures are the Antarans'.
 pub fn race_code(state: &GameState, id: EmpireId) -> Option<&'static str> {
     let e = state.empire(id)?;
-    let race = state.races.as_ref()?.race_for(id, e.race)?.race;
-    let low = race.name.to_ascii_lowercase();
+    let race = &state.races.as_ref()?.race_for(id, e.race)?.race;
+    code_of(race.species, &race.name)
+}
+
+fn code_of(species: i64, name: &str) -> Option<&'static str> {
+    if species == moo3_sim::empire::ELDER_SPECIES {
+        return Some("ant");
+    }
+    let low = name.to_ascii_lowercase();
     RACE_CODES.iter().copied().find(|c| low.starts_with(c))
 }
 
@@ -6482,6 +6490,13 @@ pub fn fit(window: [f32; 2]) -> (f32, [f32; 2]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_new_orions_have_the_antarans_pictures() {
+        assert_eq!(code_of(19, "Elder Civilizations"), Some("ant"));
+        assert_eq!(code_of(0, "HUMAN"), Some("hum"));
+        assert_eq!(code_of(6, "TACHDI"), Some("tac"));
+    }
 
     #[test]
     fn fits_the_original_screen() {
