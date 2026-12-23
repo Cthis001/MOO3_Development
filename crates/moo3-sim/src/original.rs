@@ -1546,6 +1546,12 @@ pub fn fleets(
                 fleets.task_forces.push(t);
             }
         }
+        // How long its list is, the empty places too. The original names
+        // new ones by the first sector's.
+        if let Some((_, sector)) = p.empire.sectors.first() {
+            fleets.places.insert(id, sector.ships.capacity);
+        }
+        fleets.make_places(id);
         // The Antaran expeditions it has out (`+0x274`).
         for (_, g) in &p.empire.groups.items {
             let tf = TaskForceId(fleets.task_forces.len() as u32);

@@ -4,7 +4,12 @@
 //! click anywhere else closes the list.
 
 use crate::image::{Image, Placed};
-use crate::screen::{self, Align, Painter, TextStyle};
+use crate::screen::{self, Align, Area, Painter, TextStyle};
+
+/// The sounds the pointer makes on a line (`DDWNROVR`), and the list when
+/// it closes, whatever the click was on (`DDWNCLSE`).
+pub const ROLLOVER: &str = "pulldwnroll";
+pub const CLOSE: &str = "pulldwnclose";
 
 /// How high the screen the lists open on is.
 const SCREEN_HIGH: f32 = 600.0;
@@ -61,8 +66,26 @@ impl Dropdown {
         (across && line >= 0.0 && (line as usize) < self.items.len()).then_some(line as usize)
     }
 
+    /// A line, for the pointer to find.
+    fn area(&self, i: usize) -> Area {
+        let at = [self.at[0], self.at[1] + self.size[1] * i as f32];
+        Area {
+            name: format!("dropDownLine{i}"),
+            at,
+            size: self.size,
+            opens: None,
+            clickable: true,
+            label: String::new(),
+            press: "",
+            rollover: Some(ROLLOVER),
+            local: at,
+            lights: false,
+        }
+    }
+
     /// The list on a dark ground, the line the box shows lit.
     pub fn pictures(&self, paint: &mut dyn Painter) -> Vec<Placed> {
+        screen::shown((0..self.items.len()).map(|i| self.area(i)));
         let (at, size) = (self.at, self.size);
         let tall = size[1] * self.items.len() as f32;
         let edge = [at[0] - 1.0, at[1] - 1.0];
@@ -131,5 +154,7 @@ mod tests {
         assert_eq!(under.line_at([15.0, 110.0]), None);
         assert_eq!(under.line_at([65.0, 125.0]), None);
         assert_eq!(list(540.0).at, [10.0, 480.0]);
+        let line = under.area(2);
+        assert_eq!((line.at, line.rollover), ([10.0, 160.0], Some(ROLLOVER)));
     }
 }

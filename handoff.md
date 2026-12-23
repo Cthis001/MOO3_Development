@@ -2,9 +2,11 @@
 
 What the last thread did and what the next one needs. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoffs before are `git show 765adaf:handoff.md` (the diplomacy
-messages) and `git show 17d3fdc:handoff.md` (SHIP TASK FORCE): their "Left"
-and "For the next QA" still stand, and so do the older ones they name.
+[`docs/project-plan.md`](docs/project-plan.md).
+The handoffs before are `git show 6dbbf4b:handoff.md` (SHIP TASK FORCE
+finished, the star panel) and `git show 765adaf:handoff.md` (the diplomacy
+messages): their "Left" and "For the next QA" still stand, and so do the
+older ones they name.
 
 ## What this thread did
 
