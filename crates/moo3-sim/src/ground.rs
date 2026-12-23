@@ -136,10 +136,57 @@ pub fn pick_troop(
 /// any whose squared weight is below `floor` x the average squared
 /// weight (rounded up) is left out. One roll of `rng` in `[0, sum)`.
 pub fn weighted_pick<T: Copy>(entries: &[(T, i64)], floor: Fixed, rng: &mut GameRng) -> Option<T> {
+    weighted_draw(entries, floor, true, rng)
+}
+
+/// [`weighted_pick`] with the list's "squared" flag clear: each entry
+/// counts with its weight as it is.
+pub fn plain_pick<T: Copy>(entries: &[(T, i64)], floor: Fixed, rng: &mut GameRng) -> Option<T> {
+    weighted_draw(entries, floor, false, rng)
+}
+
+/// The original's weighted list made by `0x420090` with 0 or 1: each
+/// entry counts with its weight as it is, and only entries of at least
+/// `share` of the largest weight (rounded up) take part.
+pub fn top_pick<T: Copy>(entries: &[(T, i64)], share: Fixed, rng: &mut GameRng) -> Option<T> {
+    let max = entries.iter().map(|&(_, w)| w).max()?;
+    if max <= 0 {
+        return None;
+    }
+    let threshold = ceil(Fixed::from_int(max) * share);
+    let sum: i64 = entries
+        .iter()
+        .map(|&(_, w)| w)
+        .filter(|&w| w >= threshold)
+        .sum();
+    let roll = rng.range_i64(0, sum);
+    let mut acc = 0;
+    for &(t, w) in entries.iter().rev() {
+        if w < threshold || w <= 0 {
+            continue;
+        }
+        acc += w;
+        if roll < acc {
+            return Some(t);
+        }
+    }
+    None
+}
+
+fn weighted_draw<T: Copy>(
+    entries: &[(T, i64)],
+    floor: Fixed,
+    squared: bool,
+    rng: &mut GameRng,
+) -> Option<T> {
     if entries.is_empty() {
         return None;
     }
-    let sq = |w: i64| if w < 1 { 0 } else { w * w };
+    let sq = |w: i64| match w {
+        ..=0 => 0,
+        w if squared => w * w,
+        w => w,
+    };
     let total: i64 = entries.iter().map(|&(_, w)| sq(w)).sum();
     if total == 0 {
         // The entry with the largest weight (`0x4209c0`): none is above 0.

@@ -1632,7 +1632,13 @@ fn real_colonies_order_their_own_defence() {
             let e = s.empire(me).unwrap();
             let rules = s.races.as_deref().unwrap();
             let max_hull = e.tech.max_hull(&rules.research);
-            for c in moo3_sim::local_defence::local_defence(&s, me, max_hull, &mut rng) {
+            for c in moo3_sim::local_defence::local_defence(
+                &s,
+                me,
+                max_hull,
+                &mut Default::default(),
+                &mut rng,
+            ) {
                 match c {
                     Command::BuildShips { design, .. } => {
                         kinds.push(e.designs[usize::from(design)].kind);

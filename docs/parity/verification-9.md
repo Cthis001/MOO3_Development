@@ -159,8 +159,33 @@ of 1,449 queued ships fit that limit. Before and after:
 | `MatConMd` built | 0, now 3 / 2 | 22, now 65 / 66 |
 | Maintenance | 1.26, now 1.22 | 1.30, now 1.12 |
 
-Still off: ships queued (1.25 to 1.5 times), planetary shields (2 / 16),
-ground units in the pool (half), missile bases early on.
+**Which ships, since ported (9.4).** What one turn adds to the computers'
+military queues, from each save of turns 30 to 59 and 70 to 99:
+
+| Item | 30 to 59 | 70 to 99 |
+|---|---|---|
+| Colony ships (mission 8) | 214, now 32 / 43 | 361, now 108 / 96 |
+| Transports (7) | 70, now 22 / 19 | 206, now 49 / 43 |
+| Mission 1 warships | 1, now 42 / 50 | 59, now 93 / 126 |
+| Mission 3 warships | 43, now 22 / 24 | 134, now 21 / 18 |
+| All items | 820, now 607 / 625 | 1,995, now 1,310 / 1,357 |
+
+The causes: the category draw is not squared; items go to the colonies
+cheapest first; colonies in the poorer half take only what their queue's
+money pays for; ships and troops already queued, free transports and
+queued ones count; system ships and orbitals do not. After 70+30: ships
+705 / 766, by mission 0.74 to 1.00, ships queued 153 / 155, the troop pool
+458 / 469 (it was half).
+
+**The other draws.** The original's weighted lists count squares only when
+their byte `+0x28` is set; several set it and clear it at once. All 49
+functions that draw were read: the port squared by mistake in the ship
+categories, garrisons, attack targets, the New Orions' strike, system
+defence ships, spies (talents, skills, missions, blame) and where migrants
+go (which also keeps only entries of a fifth of the largest).
+
+Still off: planetary shields (4 / 16), `MoblCent` (7 / 15), task forces
+(9.4).
 
 ## 9.4 Settling, scouting and defence
 
@@ -169,6 +194,8 @@ task forces 116/68, 206/81, 226/89; idle ones 70/18, 82/21, 104/25; on attack
 duty 11/3, 51/8, 54/17. Fix 9.63 first and measure again: ships that never
 arrive explain part of it. After the fix (30+30, colony task forces not counted
 again): task forces 89/68, idle 39/18, attack duty 9/3, maintenance 1.25 times.
+After the ship orders above (70+30): settling 23/25, all task forces 180/90 with
+nearly as many ships in them (235/250), so the port's are half as large.
 
 ## 9.10 Reports
 

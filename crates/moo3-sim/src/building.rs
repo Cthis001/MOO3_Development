@@ -278,7 +278,8 @@ pub fn next_item(
     rng: &mut GameRng,
 ) -> Option<Item> {
     let mut entries = weights(b, c, level);
-    while let Some(cat) = crate::ground::weighted_pick(&entries, floor(), rng) {
+    // This list has its "squared" flag cleared, unlike the missions'.
+    while let Some(cat) = crate::ground::plain_pick(&entries, floor(), rng) {
         entries.retain(|&(x, _)| x != cat);
         let design = match cat {
             Category::Colony => pick_design(designs, mission::COLONY, max_hull, rng),

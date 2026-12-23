@@ -627,6 +627,12 @@ fn region_pull<'a>(
     score
 }
 
+/// Both draws keep the entries of at least a fifth of the largest weight,
+/// each with its weight as it is (`0x6b7610`, a list of `0x420090(1)`).
+fn share() -> Fixed {
+    Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO)
+}
+
 /// `0x6b8390`: the region of a planet that migrants of `who` move to,
 /// drawn by [`region_pull`] among those that pull at all; never the one
 /// they leave (`from`, when it is on this planet).
@@ -647,7 +653,7 @@ fn pick_region(
             (w > 0).then_some((j, w))
         })
         .collect();
-    crate::ground::weighted_pick(&list, Fixed::ZERO, rng)
+    crate::ground::top_pick(&list, share(), rng)
 }
 
 /// The part of [`planet_pull`] that stays the same while people move:
@@ -988,8 +994,7 @@ struct Lot {
 /// A lot of more than one unit that may leave its planet goes in
 /// about-unit pieces (the lot over itself rounded). Each piece draws a
 /// planet among those within reach by [`planet_pull`] (the list is made
-/// once for the lot, with each weight squared as the original's draws
-/// count them) and then a region on it ([`pick_region`]; a planet with
+/// once for the lot; [`share`]) and then a region on it ([`pick_region`]; a planet with
 /// no region for them leaves the list). A lot that may not leave draws a
 /// region of its own planet. The piece moves only up to the planet's
 /// [`arrival_cap`], and the rest of it stays: the lot is still counted
@@ -1041,7 +1046,7 @@ fn place(
             while found.is_none() && !list.is_empty() {
                 let draws: Vec<(usize, i64)> =
                     list.iter().enumerate().map(|(k, e)| (k, e.1)).collect();
-                let Some(k) = crate::ground::weighted_pick(&draws, Fixed::ZERO, rng) else {
+                let Some(k) = crate::ground::top_pick(&draws, share(), rng) else {
                     break;
                 };
                 let (s, p) = list[k].0;

@@ -780,7 +780,7 @@ impl Plan<'_> {
             }
             entries.push((i, w.round()));
         }
-        let pick = crate::ground::weighted_pick(&entries, floor, rng)?;
+        let pick = crate::ground::plain_pick(&entries, floor, rng)?;
         let other = EmpireId(pick);
         let weight = entries.iter().find(|e| e.0 == pick).map_or(0, |e| e.1);
         let at_war = state
@@ -794,7 +794,7 @@ impl Plan<'_> {
             }
             if b.map_or(true, |b| b > 4) {
                 // Second thoughts: going ahead against 2000 for holding off.
-                let go = crate::ground::weighted_pick(&[(true, weight), (false, 2000)], floor, rng);
+                let go = crate::ground::plain_pick(&[(true, weight), (false, 2000)], floor, rng);
                 if go != Some(true) {
                     return None;
                 }
@@ -807,7 +807,7 @@ impl Plan<'_> {
             .filter(|&&s| usable(s))
             .map(|&s| (s, weight))
             .collect();
-        let star = crate::ground::weighted_pick(&stars, floor, rng)?;
+        let star = crate::ground::plain_pick(&stars, floor, rng)?;
         Some((star, other))
     }
 }
@@ -1791,7 +1791,7 @@ fn garrison_margin() -> Fixed {
 /// others) to the threat list, 25% (`45u/100` less the first) to the
 /// second, 20% (`20u/100`) to the third, the rest staying in reserve.
 ///
-/// **The draw.** One squared weighted list (floor 0.2 of the average)
+/// **The draw.** One plain weighted list (floor 0.2 of the average)
 /// across all three lists. The threat list's planets go in first with
 /// weight `3v/50 + 1` (`v` the planet's value); while the list has
 /// entries and the threat share is above 0, one is drawn and taken out:
@@ -1965,7 +1965,7 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
             if lottery.is_empty() || share <= 0 {
                 break;
             }
-            let Some(key) = crate::ground::weighted_pick(&lottery, floor, rng) else {
+            let Some(key) = crate::ground::plain_pick(&lottery, floor, rng) else {
                 break;
             };
             if let Some(pos) = lottery.iter().position(|(k, _)| *k == key) {
@@ -2673,7 +2673,7 @@ pub fn smackdown(
             .map(|&(m, _)| (m, ratios[usize::from(m)]))
             .collect();
         while have < goal && !entries.is_empty() && formed < MAX_FORMED {
-            let Some(m) = crate::ground::weighted_pick(&entries, floor, rng) else {
+            let Some(m) = crate::ground::plain_pick(&entries, floor, rng) else {
                 break;
             };
             if pool.is_empty() {

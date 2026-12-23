@@ -91,9 +91,9 @@ each budget item out of the treasury (`0x6200c0` reads item `n` at empire
 A new spy (`0x6cd6d0`): experience `[0, 11)`, cloak `[1, 11)`, dagger
 `[1, 11)`, luck `[21, 31)` plus its training time, loyalty from
 `SpyDefaults`. Cloak, then dagger, may move by one (the weighted list with
-10, 70 and 20 balls for down, none and up, squared, with the 0.2
-threshold, which leaves "down" out). Then the skills (`0x6cd290`): a draw
-of 0, 1 or 2 from the same 10, 70, 20 (so 1 or 2), then that many skills
+10, 70 and 20 balls for down, none and up, its "squared" byte cleared,
+with the 0.2 threshold, which all three pass). Then the skills (`0x6cd290`): a draw
+of 0, 1 or 2 from the same 10, 70, 20, then that many skills
 from balls per skill (`ByMission`, plus the circle's `ByCircle` row,
 merged by skill), each drawn skill taken out. Last a name not used by
 another spy of the office (a roll, then the next free name).
@@ -402,7 +402,7 @@ the last row of the press table.
    spy's modifier (slot 4) and the owner's press mod when there is a
    target. Outcomes 0 to 4 are certainties 0 to 4, 6 is 5 (blame shifted),
    5 and anything past the table mean no attribution. Then slot 61: a
-   lottery (weights squared, the `"0.2"` threshold) over the certainty's
+   lottery (weights as they are, the `"0.2"` threshold) over the certainty's
    three columns. Rightly accused stores the owner but falls through to
    the exit that blames nobody; a known enemy is a second lottery over
    every other empire (living or not) the target has no record with, at

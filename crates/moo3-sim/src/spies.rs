@@ -1226,7 +1226,7 @@ impl Dice<'_> {
     /// Slots 56 and 61 (`0x68a5b0`, `0x68d020`): whom the target blames.
     /// The scandal roll (with the owner's press) gives a certainty; a
     /// lottery over its row picks rightly accused, a known enemy or none
-    /// (weights squared, the 0.2 threshold). A known enemy is drawn the
+    /// (weights as they are, the 0.2 threshold). A known enemy is drawn the
     /// same way from the empires the target has no record with (2 balls
     /// each: the original counts minus the two relation bands, -1 each
     /// without a record). Rightly accused falls through to the "none"
@@ -1264,7 +1264,7 @@ impl Dice<'_> {
             .filter(|e| e.id != target && !self.host.met(target, e.id))
             .map(|e| (e.id, 2))
             .collect();
-        crate::ground::weighted_pick(
+        crate::ground::plain_pick(
             &strangers,
             Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO),
             self.rng,
@@ -1575,10 +1575,11 @@ pub fn enqueue(rules: &SpyRules, mods: &Modifiers, office: &mut Office, circle: 
 }
 
 /// `0x6cd290`'s lottery (and `0x6cd180`, `0x6cd450`): the generic
-/// weighted list, entries merged by key (`0x4201c0` mode 0), squared,
-/// with the `"0.2"` threshold.
+/// weighted list, entries merged by key (`0x4201c0` mode 0), each with
+/// its weight as it is (they all clear the "squared" flag), with the
+/// `"0.2"` threshold.
 fn lottery(rng: &mut GameRng, balls: &[(usize, i64)]) -> Option<usize> {
-    crate::ground::weighted_pick(balls, Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO), rng)
+    crate::ground::plain_pick(balls, Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO), rng)
 }
 
 /// Adds `w` balls for `key`, merging with an entry already there

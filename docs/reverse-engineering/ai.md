@@ -487,8 +487,11 @@ counts the reserve: the empire's free ships (its `+0x29c` list), by the
 design's ship mission (`+0x48`), ready (`0x1f8`: `+0x498`, `+0x4c8`) or
 not yet (`0x1fc`: `+0x4a8`, `+0x4f0`); and its pool of ground units by
 type (`0x1c8`, `0x1cc`). Each sector then counts its deployed ships
-(slot `0x204`: `+0x484`, `+0x540`). Each pick adds to a third set
-(`0x200`: `+0x4b8`, `+0x518`; troops `0x1d0`: `+0x3d0`, `+0x458`).
+(slot `0x204`: `+0x484`, `+0x540`), and the starships and ground units
+already in its planets' military queues into a third set (`0x200`:
+`+0x4b8`, `+0x518`; troops `0x1d0`: `+0x3d0`, `+0x458`), to which each
+pick then adds. Only starships are in those lists; system ships and
+orbitals belong to their systems and planets.
 
 **How many.** Every colony with fewer than three items in that queue
 (for a person only those with slot `0x3c4`, the viceroy switch, set and
@@ -511,8 +514,9 @@ transport weights leave them out. In autosaves 6 to 10 their capital's
 ship queue fills with warships (missions 0, 4 and 5, hulls 8 and 9);
 the port had them order nothing.
 
-**The draw** (`0x62a360`). A squared weighted list (floor 0.2 × the
-average, `"0.2"`, `"0"` at `0x92254d`) gets four categories; the drawn
+**The draw** (`0x62a360`). A plain weighted list (its "squared" byte,
+`+0x28`, is set and then cleared again; floor 0.2 × the average, `"0.2"`,
+`"0"` at `0x92254d`) gets four categories; the drawn
 one is removed (`0x420760(1)`) and the draw repeats when it yields
 nothing. `u(r)` is `MilitaryAI.txt` `UrgencyToFillReserves` for the
 first of 10%, 20%, ..., 100%, 120%, 150% that `100r` is under, else the
@@ -520,9 +524,9 @@ last (`0x686660`); `B` is `BuildItemBalance`.
 
 | Key | What | Weight |
 |---|---|---|
-| 5 | Ground units (`0x62ce00`) | `u(troops / 40n) × 100 × B` (grunts), `n` one more than the empires whose relation (`0x5be080`) is 2 or 3 |
+| 5 | Ground units (`0x62ce00`) | `u(troops / 40n) × 100 × B` (grunts), `n` one more than the empires its border policy (`0x5be080`) is 2 or 3 towards |
 | 0 | Colony ships (`0x62ca00`, not the New Orions) | `(11 − colony ships ready, not ready, picked, deployed) × 100 × B`, at least 0 |
-| 1 | Transports (`0x62cc60`, not the New Orions) | `r` = troop room (empire slot `0x78`: the systems' and the task forces') over `max(4 × troops / 5, 1)`; `u(r)` when `r < 1`, else 0; less 1 when above 1; `× 100 × B` |
+| 1 | Transports (`0x62cc60`, not the New Orions) | `r` = troop room (empire slot `0x78`: the task forces', `0x6c31b0`, the free ships', `0x673e20`, and that of the ships in its planets' queues, `0x6a93a0`) over `max(4 × troops / 5, 1)`; `u(r)` when `r < 1`, else 0; less 1 when above 1; `× 100 × B` |
 | 2 | Warships (`0x62cad0`) | `w = ceil(deployed × ReserveSize(level) / 100)`; `u(reserve and picks / w)` (9999 when `w` is 0), at least `level + 2`; `× 100 × B × 2` |
 
 `level` is the empire's war footing (`+0x14c`, set by setting order 0;
@@ -533,7 +537,7 @@ forces").
 * **Colony ships** take a starship design of mission 8 (`0x62b400(8,
   2)`), **transports** mission 7.
 * **Warships** (`0x62bb80`): each mission 0 to 6 gets `ceil((want − has)
-  × 10 + 2)` when above 0, `has` being its share of the reserve and the
+  × 10 + 2)` when above 0 (a list with squared weights), `has` being its share of the reserve and the
   picks, `want` its `ShipRatios` share among the missions the empire has
   a starship design for (empire slot `0x55c`; a seventh each when none
   has a ratio). One is drawn (removed if no design comes of it); mission
@@ -550,12 +554,17 @@ the last, the first of that mission, hull kind and size; else the largest
 smaller one; else the smallest larger one.
 
 **Placing them.** The colonies are put in order of industry (planet slot
-`0x2d4`, most first). Each, while it has a free place (at most three
-tries), takes the first item it can build (`0x629e90`: in its buildable
-list, so a design whose hull fits the planet's `_BldHull` plus 4). The
-first half of the colonies take any item; the others only an item whose
-cost over the planet's build points (`0x310`) is under 11. A ship too large for the planet is taken all the same while the empire's
-largest hull is above the planet's limit: the planet orders a shipyard
+`0x2d4`, most first), and the items in order of cost, the cheapest first
+and equal ones as picked (a tree by cost, `0x63b4d0`). Each colony, while
+it has a free place (at most three tries), takes the first item it can
+build (`0x629e90`: in its buildable list, so a design whose hull fits the
+planet's `_BldHull` plus 4). The first half of the colonies take any item;
+the others only an item whose cost over the points their military queue
+gets (slots `0x2fc` and `0x310`, from the money planned for category 1) is
+under 11. That money is bounded by what the queue still needs, so a poorer
+colony with an empty queue takes nothing. The dear items, colony ships
+above all, are therefore often left over. A ship too large for the planet
+is taken all the same while the empire's largest hull is above the planet's limit: the planet orders a shipyard
 module in its place (slot 206, below) and the ship is given up. Items
 nobody takes are dropped.
 
@@ -575,12 +584,14 @@ colony ship (hull 5, size 6) can be built.
 design picks and the placing are ported, and since plan 9.3 (2026-12-23)
 each colony's own hull limit with the shipyard modules. In the original's
 saves of turns 30 to 100, 1,417 of the 1,449 ships queued fit their
-planet's limit. Differences: every free ship counts as ready; the deployed
-ships are those in task forces; the troop room is the task forces' only;
-the relation test reads stance neutral or war; a colony's build points
-are its industry; troops go to the military queue with the ships (since
-pass 98, as in the original); the turn-1 colony ships and local
-defence are left out; the draws use the AI stream. Missions without a
+planet's limit. Since plan 9.4 (2026-12-23) the counts, the plain draw,
+the order by cost and the poorer colonies' points are the original's too:
+one turn from each of the saves of turns 30 to 59 and 70 to 99 adds 607
+and 1,310 items to the queues against 625 and 1,357 (before: 820 and
+1,995), and each step sees the queues with the earlier steps' orders in
+them, so none passes three items (in the original's saves none does).
+Differences: every free ship counts as ready, which only the per-list
+split shows; the draws use the AI stream. Missions without a
 hull range (colony ships, 8) take the last design of the mission, as the
 original's size −1 does.
 
@@ -683,7 +694,7 @@ else `other` (70, 1.0, 95). `P = min(round(multiplier × s) + base, cap)`.
      No design ("c" = 99 as its size) queues nothing.
 2. When `s` is above 10 (`0x9055d0`), a roll under `min((s - 10) × 5,
    95)` stops here with nothing queued.
-3. A **system ship**: `0x62b850` counts the system's ships by mission
+3. A **system ship**: `0x62b850` (a plain weighted list) counts the system's ships by mission
    (`+0x48` of each design, missions 0 to 9). With `c` = missions 0, 1, 3
    and 4 and `t = c +` missions 5 and 6 `+ 1`, the lottery holds missions
    0, 1, 3 and 4 at `1000 - 1000 × count / t`, 5 the same when `c` is above
@@ -1045,8 +1056,8 @@ has a planet and that this empire has explored.
     shares with another empire (`Empire::shared_stars`; see "The star
     sets" in [`diplomacy.md`](diplomacy.md)), and star slot 50
     (`0x6d6e50`) adds to `+0x38c`, whose rule is not written up.
-* **The draw.** One empire is drawn from the squared weighted list with
-  a `0.2` floor. Unless the two are at war:
+* **The draw.** One empire is drawn from a plain weighted list (the
+  "squared" byte is cleared) with a `0.2` floor. Unless the two are at war:
   * a casus belli band above 10 gives up;
   * a band above 4, or no record, makes a second draw between going ahead
     (the empire's weight) and holding off (2000).
@@ -1350,8 +1361,8 @@ deployed) / (1 + r)` units, truncated; the shortfall `u` gives the threat
 list `75u/100` less the others, the second list `45u/100` less the
 third's, the third `20u/100`. The last quarter stays in the pool.
 
-**The draw.** One squared weighted list (floor 0.2 x the average, as
-the ship orders'). The threat list's entries go in with weight `3v/50 +
+**The draw.** One plain weighted list (floor 0.2 x the average, as the
+ship orders': the "squared" byte is cleared). The threat list's entries go in with weight `3v/50 +
 1` (`v` the planet's value, unsigned) and are drawn while the list has
 entries and the threat share is above 0:
 
@@ -2367,7 +2378,7 @@ marked:
    strike is short of its aim and fewer than 10 task forces are formed
    (`DAT_009055d0`): the missions the New Orions have designs for (slot
    `0x3f0` with style 2; mission 0 also for ship mission 2) are drawn by
-   `TaskForceRatios` (`0x686880`) from the squared list with a 0.2
+   `TaskForceRatios` (`0x686880`) from a plain list with a 0.2
    floor. The builder takes the reserve (`0x5a11c0`; when it cannot, the
    size ends) and forms the mission at the size (`0x5a2100`); a mission
    it cannot form is dropped. A task force whose ships' design `+0x80`

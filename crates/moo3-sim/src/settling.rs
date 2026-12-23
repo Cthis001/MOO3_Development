@@ -432,28 +432,7 @@ pub(crate) fn target_value(base: Fixed, class: i64, terraform: i64, f: Fixed) ->
 /// largest weight (rounded up) take part. Entries go in at the front, so
 /// the draw walks them last to first. One roll of `rng`.
 pub(crate) fn draw<T: Copy>(entries: &[(T, i64)], rng: &mut GameRng) -> Option<T> {
-    let max = entries.iter().map(|&(_, w)| w).max()?;
-    if max <= 0 {
-        return None;
-    }
-    let threshold = crate::projects::ceil(Fixed::from_int(max) * dec("0.5"));
-    let sum: i64 = entries
-        .iter()
-        .map(|&(_, w)| w)
-        .filter(|&w| w >= threshold)
-        .sum();
-    let roll = rng.range_i64(0, sum);
-    let mut acc = 0;
-    for &(t, w) in entries.iter().rev() {
-        if w < threshold || w <= 0 {
-            continue;
-        }
-        acc += w;
-        if roll < acc {
-            return Some(t);
-        }
-    }
-    None
+    crate::ground::top_pick(entries, dec("0.5"), rng)
 }
 
 /// The cheapest ways out of `sources` (`0x6d3520`): each star reached, with

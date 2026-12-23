@@ -503,7 +503,9 @@ fn senate(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
 /// three items asks for the difference; that many items are drawn
 /// ([`crate::building::next_item`]); then the colonies take them, the
 /// half with the most industry first and any item, the rest only items
-/// they can build in under 11 turns of their industry. A colony takes
+/// they can build in under 11 turns of what their military queue gets
+/// ([`crate::spending::military_points`]; one with nothing queued gets
+/// nothing, so takes nothing). A colony takes
 /// the first item it can build (one whose hull is too large for it goes,
 /// for a shipyard module in its place), at most one for each free place in its queue.
 fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
@@ -530,10 +532,20 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
     // colony's own limit is less until it has the shipyard modules.
     let known = e.tech.known_ids(&rules.research);
     let max_hull = e.tech.max_hull(&rules.research);
-    out.extend(first_colony_ships(state, empire, max_hull));
+    // Each step sees the queues with the orders of the one before in them.
+    let mut ordered = crate::local_defence::Ordered::default();
+    let first = first_colony_ships(state, empire, max_hull);
+    for c in &first {
+        ordered.add(state, empire, c);
+    }
+    out.extend(first);
     // Each colony's local defence comes first (`0x629fd0`).
     out.extend(crate::local_defence::local_defence(
-        state, empire, max_hull, rng,
+        state,
+        empire,
+        max_hull,
+        &mut ordered,
+        rng,
     ));
     let designs = &e.designs;
     // The New Orions order warships and ground units like anyone else
@@ -549,8 +561,12 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
         .iter()
         .filter(|s| s.owner == empire && !s.gone)
     {
+        // Only starships are among the empire's free ships and its task
+        // forces' (`0x679470`, `0x6c2aa0`); system ships and orbitals
+        // belong to their systems and planets.
         let Some(m) = designs
             .get(usize::from(s.design))
+            .filter(|d| d.kind == crate::fleet::HullKind::Star)
             .map(|d| d.mission as usize)
         else {
             continue;
@@ -568,46 +584,80 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
             *n += 1;
         }
     }
+    // What its planets' military queues held before these orders counts as
+    // picked (sector slot `0x138`, `0x6c2aa0`): the starships, by entry,
+    // and the ground units.
+    let planets = state.galaxy.systems.iter().flatten();
+    let queues = planets
+        .flat_map(|s| &s.planets)
+        .filter(|p| p.owner == Some(empire));
+    for i in queues.flat_map(|p| &p.ship_queue) {
+        let kind = usize::from(i.design);
+        if i.building.is_some() {
+            continue;
+        }
+        if i.troop {
+            if let Some(n) = c.troops.get_mut(kind) {
+                *n += 1;
+            }
+        } else if let Some(d) = designs.get(kind) {
+            // Their room for troops counts too (planet slot `0x78`,
+            // `0x6a93a0`).
+            c.transport_capacity += d.troop_capacity;
+            if let (crate::fleet::HullKind::Star, Some(n)) =
+                (d.kind, c.queued.get_mut(d.mission as usize))
+            {
+                *n += 1;
+            }
+        }
+    }
+    // One more than the empires it wages total or holy war on by its border
+    // policy (`0x5be080` reads 2 or 3).
     c.fronts = 1 + state
         .empires
         .iter()
         .filter(|o| o.id != empire)
-        .filter(|o| {
-            state.diplomacy.relation(empire, o.id).is_some_and(|r| {
-                matches!(
-                    r.stance,
-                    crate::diplomacy::Stance::Neutral | crate::diplomacy::Stance::War
-                )
-            })
-        })
+        .filter_map(|o| state.diplomacy.relation(empire, o.id)?.side(empire))
+        .filter(|s| (2..4).contains(&s.border_policy))
         .count() as i64;
-    c.transport_capacity = state
+    c.transport_capacity += state
         .fleets
         .task_forces
         .iter()
         .enumerate()
         .filter(|(_, t)| t.owner == empire && t.active())
         .map(|(i, _)| state.fleets.troop_capacity(i, designs))
-        .sum();
+        .sum::<i64>();
+    // And its free ships' room (empire slot `0x78`, `0x673e20`).
+    c.transport_capacity += state
+        .fleets
+        .ships
+        .iter()
+        .filter(|s| s.owner == empire && !s.gone && s.task_force.is_none())
+        .filter_map(|s| designs.get(usize::from(s.design)))
+        .map(|d| d.troop_capacity)
+        .sum::<i64>();
     let knows = |u: usize| crate::ground::knows_unit(&rules.research, &e.tech, u);
     let mix = crate::ground::troop_mix(&rules.ground.troop_ratios, knows);
     // The colonies, and the places free in their ship queues.
-    let mut colonies: Vec<(usize, &crate::system::Planet)> = Vec::new();
+    let mut colonies: Vec<(usize, crate::system::Planet)> = Vec::new();
     for (star, system) in state.galaxy.systems.iter().enumerate() {
         let Some(system) = system else {
             continue;
         };
         for p in &system.planets {
-            if p.owner == Some(empire)
-                && p.outpost.is_none()
-                && p.ship_queue.len() < 3
-                && !(person && (p.viceroy_off || p.repeat))
-            {
-                colonies.push((star, p));
+            if p.owner == Some(empire) && p.outpost.is_none() {
+                colonies.push((star, ordered.applied(star, p)));
             }
         }
     }
-    let picks: usize = colonies.iter().map(|(_, p)| 3 - p.ship_queue.len()).sum();
+    let room = |p: &crate::system::Planet| {
+        if person && (p.viceroy_off || p.repeat) {
+            return 0;
+        }
+        3usize.saturating_sub(p.ship_queue.len())
+    };
+    let picks: usize = colonies.iter().map(|(_, p)| room(p)).sum();
     let mut items = Vec::new();
     for _ in 0..picks {
         // The level is the war footing (empire `+0x14c`).
@@ -630,20 +680,32 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
                 .map(|i| i.cost)
         }
     };
+    // The picks are kept by cost, the cheapest first and ties as picked
+    // (`0x63b4d0`), so the richest colonies take the cheap items and dear
+    // ones, colony ships above all, are often left over and dropped.
+    items.sort_by_key(|&i| cost(i).unwrap_or(0));
     // Most industry first (planet slot `0x2d4`); the sort keeps star order
     // on ties.
     colonies.sort_by_key(|(_, p)| std::cmp::Reverse(p.economy.industry.trunc()));
     let half = colonies.len().saturating_sub(1) / 2;
-    for (i, (star, p)) in colonies.iter().enumerate() {
-        let room = crate::planet_buildings::max_hull(&rules.research, p);
-        // The module it would build toward a larger ship.
-        let module =
-            crate::local_defence::shipyard_module(state, empire, &known, max_hull, *star, p.orbit);
-        let rate = p.economy.industry.trunc();
-        for _ in p.ship_queue.len()..3 {
+    for (i, (star, p)) in colonies.iter_mut().enumerate() {
+        let places = room(p);
+        if places == 0 {
+            continue;
+        }
+        let largest = crate::planet_buildings::max_hull(&rules.research, p);
+        let rate = if i > half {
+            crate::spending::military_points(state, p)
+        } else {
+            0
+        };
+        for _ in 0..places {
             if items.is_empty() {
                 break;
             }
+            // The module it would build toward a larger ship.
+            let module =
+                crate::local_defence::shipyard_module(state, empire, &known, max_hull, *star, p);
             let fits = |&it: &Item| {
                 if i > half {
                     let Some(c) = cost(it) else { return false };
@@ -655,7 +717,7 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
                     Item::Ship(d) => {
                         designs
                             .get(usize::from(d))
-                            .is_some_and(|d| !d.deleted && !d.obsolete && d.hull_size <= room)
+                            .is_some_and(|d| !d.deleted && !d.obsolete && d.hull_size <= largest)
                             || module.is_some()
                     }
                     Item::Troop(_) => true,
@@ -664,26 +726,31 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
             let Some(k) = items.iter().position(fits) else {
                 continue;
             };
-            let star = StarId(*star as u32);
+            let at = StarId(*star as u32);
             let item = items.remove(k);
             if let Item::Ship(d) = item {
                 let size = designs.get(usize::from(d)).map(|d| d.hull_size);
-                if size.map_or(true, |s| s > room) {
+                if size.map_or(true, |s| s > largest) {
                     // The ship is given up for a module.
-                    let order = module.clone().flatten();
-                    out.extend(order.filter(|c| !out.contains(c)));
+                    if let Some(c) = module.flatten() {
+                        if let Command::BuildBuilding { tech, .. } = &c {
+                            let item = state.building_item(empire, at, p.orbit, *tech);
+                            p.ship_queue.extend(item.ok().map(|(i, _)| i));
+                        }
+                        out.push(c);
+                    }
                     continue;
                 }
             }
             out.push(match item {
                 Item::Ship(design) => Command::BuildShips {
-                    star,
+                    star: at,
                     orbit: p.orbit,
                     design,
                     count: 1,
                 },
                 Item::Troop(u) => Command::RecruitTroops {
-                    star,
+                    star: at,
                     orbit: p.orbit,
                     kind: u as u8,
                     count: 1,
@@ -736,12 +803,10 @@ pub fn first_colony_ships(state: &GameState, empire: EmpireId, max_hull: i64) ->
         if size > crate::planet_buildings::max_hull(&rules.research, p) && p.ship_queue.len() < 2 {
             let known = e.tech.known_ids(&rules.research);
             let star = home.0 as usize;
-            return crate::local_defence::shipyard_module(
-                state, empire, &known, max_hull, star, orbit,
-            )
-            .flatten()
-            .into_iter()
-            .collect();
+            return crate::local_defence::shipyard_module(state, empire, &known, max_hull, star, p)
+                .flatten()
+                .into_iter()
+                .collect();
         }
     }
     (p.ship_queue.len()..2)
