@@ -1190,6 +1190,12 @@ fn place(
             } else {
                 format!("#{texts}")
             };
+            // One of several words in a rect: `name#n`.
+            if texts > 1 {
+                if let Some(&c) = view.colours.get(&format!("{name}{suffix}")) {
+                    style.colour = Some(c);
+                }
+            }
             // A rect named like others is told apart by its place.
             let placed = format!("{name}@{},{}{suffix}", pos[0], pos[1]);
             // Unnamed rects can also go by their parent: `parent/@x,y`,

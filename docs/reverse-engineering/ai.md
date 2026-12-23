@@ -800,7 +800,9 @@ record starts both sides at 1 (`0x5b5500`).
    stance is noted (order 31) and the policy starts from the stance's
    `DefaultBorderPolicy` (`0x686850`: 1, 0, 1, 2 for enforced peace,
    treaty, no treaty, war).
-3. A person's empire just takes that policy. A computer empire draws
+3. A person's empire just takes that policy, and may change it on the
+   Victory screen (Rules of Engagement, `0x4616d0`) until the stance next
+   changes. A computer empire draws
    from a squared list (`"0.2"` of the average, the AI stream) of keep,
    raise and lower (`BorderPolicyModificationPref`, 8, 7, 3, `0x6868a0`):
    raising only up to the default and lowering only from it (-5000

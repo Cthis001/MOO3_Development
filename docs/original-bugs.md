@@ -129,6 +129,8 @@ finds another one.
 | 115 | **Some kinds of message are put with another's words.** `LeadIns` and `OfferPhrases` have no row for some kinds (easing or ending an embargo, ending sanctions, tribute and the end of theirs), and the generator then uses the row of the message before it. | `0x5cb680` | Ported as is, from row 0 each turn | [diplomacy.md](reverse-engineering/diplomacy.md), "The ambassador's words" |
 | 116 | **Most of what was written for the ambassadors is never said.** Rows for a race, a leader or a religion are passed over, `Choice2` to `Choice4` are not read, every ambassador has the same nature, and the reply greetings are looked for under a name their tables do not have. | `0x5caa30`, `0x5ccc90`, `0x68f590` | Ported as is | as above |
 | 117 | **Gaps in the ambassadors' sentences.** A `%word%` the generator does not know (`%value%`) is left out without a trace, and two full stops or commas can meet. | `0x5cb450` | Ported as is | as above |
+| 118 | **An ally or enemy can be left out of the Victory screen.** Strongest Allies and Worst Enemies look up the empire of each power rank 1 to 6 and take only the first with that rank, so of two empires tied the second is never listed. | `0x45d2c0` | Ported as is | [ui-layouts.md](reverse-engineering/ui-layouts.md), "The Victory screen's figures" |
+| 119 | **Looking at an empire sends an order.** Picking an empire to analyse marks its Rules of Engagement as changed, so the policy it already has is sent again. It changes nothing in the game. | `0x4616d0` | Not ported: the port sends the order only for a new pick | as above |
 
 ## Fixed rather than kept
 

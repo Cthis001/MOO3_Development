@@ -1,55 +1,51 @@
-# Handoff: the diplomacy messages (row 8.4, 9.58), 2026-12-23
+# Handoff: the Victory screen (row 8.6), 2026-12-23
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the SHIP
-TASK FORCE screen) is `git show 17d3fdc:handoff.md`: its "Left" and "For the
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
+diplomacy messages) is `git show 765adaf:handoff.md`: its "Left" and "For the
 next QA" still stand, as do the older ones it names.
 
 ## What this thread did
 
-Branch `claude/project-thread-xv55zo`. Plan:
-[`docs/plans/8.4-diplomacy-messages.md`](docs/plans/8.4-diplomacy-messages.md);
-write-ups: `docs/reverse-engineering/diplomacy.md` ("The ambassador's words",
-"A trade offer from an empire at war", "Where a proposal goes"), `sitreps.md`
-and `ui-layouts.md` ("Foreign office: diplomacy").
+Plan: [`docs/plans/8.6-victory-screen.md`](docs/plans/8.6-victory-screen.md);
+write-up: `docs/reverse-engineering/ui-layouts.md`, "The Victory screen's
+figures" and "Victory screen's HISTORY list".
 
-* The ambassador's words in View Incoming Messages, from the nine `Diplo*`
-  sheets (`moo3-data` `diplo_words.rs`, client `ambassador.rs`).
-* "You have pending Diplomacy messages." shows without its link's markup, for
-  a proposal read too, and a click on it opens the DIPLOMACY tab.
-* The in-box has nobody picked when the tab opens and after each turn, and
-  shows the player's own proposals that came back answered.
-* **A game rule changed:** a proposal read is a new message like any other. It
-  costs the reader's reactions, applies the kind's modifiers and starts the
-  reader's own wait again. An answer about trade no longer marks the reader.
-  Traced, and seen in the original's saves.
-* `Hud::foreign_office_open` was never true when the office was opened by its
-  tab (it compared the frame with the screen in it), so the emphasis list did
-  not close on a click elsewhere and the ambassador's theme did not play. It
-  is fixed; listen for the theme.
-* A text that is only a space (`SPACE`) keeps it when the strings are read.
-* Three faults of the original recorded, bugs 115 to 117.
-
-No code change was needed for the order of the in-box's boxes, the colour of
-war, or trade offers at war: the port already did as the original. Tests hold
-all three.
+* OVERVIEW opens on the first empire of its list, the New Orions once met.
+  Its figures, the unrest mean, the ship counts, the allies and enemies and
+  the relation lines follow the original's rules. The empire and Rules of
+  Engagement boxes are drop-downs that open a list.
+* A person can set the Rules of Engagement (`Command::SetBorderPolicy`). The
+  sim already kept, hashed, imported and read the policy (computer players'
+  ground units, battle retreats and missions, war losses, spies); no reader
+  is missing.
+* HISTORY lists the power graph's empires in order of appearance, those lost
+  since too, and shows race names.
+* STATUS counts the New Orions, shows the last Senate share, the score and
+  the place, and one line an expedition. The X's tell only the player's part.
+* DEPLOY uses the computer players' builder. A second DEPLOY in one turn no
+  longer picks the ships of the first.
+* The Senate keeps the last count's shares (`Senate::shares`, read from a
+  save). They are not hashed, since no rule reads them; no golden hash moved.
+* Bugs 118 and 119 recorded.
 
 ## Left
 
-* The words use the original's tables and dice, but not its rolls, so the two
-  games can word one message differently. Compare the sentences' build, not
-  the wording.
-* In the original only the word "Diplomacy" takes the SitRep's click; in the
-  port the whole report does, and the word is not marked. Links to planets and
-  other screens are not followed yet.
+* The original's picture of HISTORY has no line for Kinokovi, though it is
+  ticked. No rule found leaves it out; the port draws it.
+* Whether the original's ship counts include task forces in flight is not
+  settled. The port counts them.
+* The Senate's and the X's headings go grey when that victory is off: not
+  ported. "Graph Empire History By" still steps on a click instead of opening
+  a list, and the graph's scroll bars do not work. Forced labour always shows
+  Allowed (not in the sim).
 * `tests/original.rs`: nine tests fail with the install as it is, on main too.
   They expect the turn-1 game's autosaves, and `AutoSaveHistory` now holds a
   KLACKON game at turns 196 to 200.
 
 ## For the next QA
 
-On the original's turn-2 save, end the turn and open the foreign office: which
-empire's box holds a message can differ, since it depends on the random rolls.
-Look at the header (blank), the two buttons (greyed) and the words of each
-message.
+Open HISTORY in the original on the KLACKON save, untick and tick Kinokovi,
+and see whether its line comes. Then compare OVERVIEW for an empire in debt
+and one with several enemies.
