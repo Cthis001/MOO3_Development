@@ -111,9 +111,9 @@ impl Report {
 /// `TheirPlanetDefenseless`, and `OurPlanetDefenseless` to its owner. With no winner both give `SBNoFight`
 /// when the missions called it off and `SBDraw` when time ran out. Value 1 is the star
 /// or the planet, value 2 the casualties in percent, rounded and
-/// kept to 0 to 100. The original weighs each ship lost by its value
-/// (ship `+0x80`) against the side's total; the port counts ships.
-/// Every empire of a side is told, with its own casualties.
+/// kept to 0 to 100: the hull points of the empire's own ships lost over
+/// those it had. Every empire of a side is told, but of a planet that
+/// nothing defended only its owner is, not the owner's allies.
 pub fn battle(b: &crate::battle::BattleRecord, assault: Option<Assault>) -> Vec<Report> {
     let open = assault.and_then(|a| a.defenceless);
     let place = match assault {
@@ -126,7 +126,7 @@ pub fn battle(b: &crate::battle::BattleRecord, assault: Option<Assault>) -> Vec<
     (0..2)
         .flat_map(|i| b.shares(i).into_iter().map(move |own| (i, own)))
         .filter(|(_, own)| own.ships > 0 || own.planets > 0)
-        .map(|(i, own)| {
+        .filter_map(|(i, own)| {
             let kind = match b.winner {
                 Some(w) => match (assault.map(|a| a.defender == i), w == b.empires[i]) {
                     (Some(false), true) if open.is_some() => kind::THEIR_PLANET_DEFENSELESS,
@@ -134,6 +134,7 @@ pub fn battle(b: &crate::battle::BattleRecord, assault: Option<Assault>) -> Vec<
                     (Some(false), false) => kind::SB_ATTACK_LOST,
                     (Some(true), true) => kind::SB_DEFEND_WON,
                     (Some(true), false) if open == Some(own.empire) => kind::OUR_PLANET_DEFENSELESS,
+                    (Some(true), false) if open.is_some() => return None,
                     (Some(true), false) => kind::SB_DEFEND_LOST,
                     (None, true) => kind::SB_SYSTEM_WON,
                     (None, false) => kind::SB_SYSTEM_LOST,
@@ -141,15 +142,12 @@ pub fn battle(b: &crate::battle::BattleRecord, assault: Option<Assault>) -> Vec<
                 None if b.called_off => kind::SB_NO_FIGHT,
                 None => kind::SB_DRAW,
             };
-            let (ships, lost) = (u64::from(own.ships), u64::from(own.lost));
-            let percent = if ships == 0 {
-                0
-            } else {
-                ((lost * 200 + ships) / (2 * ships)).min(100) as i64
-            };
-            Report::new(own.empire, kind)
-                .value1(place.clone())
-                .value2(Value::Number(percent))
+            let hurt = b.casualties.iter().find(|c| c.0 == own.empire);
+            Some(
+                Report::new(own.empire, kind)
+                    .value1(place.clone())
+                    .value2(Value::Number(hurt.map_or(0, |c| c.1))),
+            )
         })
         .collect()
 }
@@ -480,6 +478,7 @@ mod tests {
             winner: Some(b),
             called_off: false,
             allies: Default::default(),
+            casualties: vec![(a, 40)],
             film: None,
         };
         let mut at = Assault {
@@ -494,6 +493,9 @@ mod tests {
                 orbit: 4,
             };
             assert!(out.iter().all(|x| x.value1.as_ref() == Some(&planet)));
+            let hurt: Vec<_> = out.iter().map(|x| x.value2.clone()).collect();
+            assert_eq!(hurt[0], Some(Value::Number(40)));
+            assert!(hurt[1..].iter().all(|h| *h == Some(Value::Number(0))));
             out.into_iter().map(|x| x.kind).collect()
         };
         assert_eq!(kinds(&r, at), [kind::SB_ATTACK_LOST, kind::SB_DEFEND_WON]);
@@ -506,6 +508,20 @@ mod tests {
         );
         r.winner = None;
         assert_eq!(kinds(&r, at), [kind::SB_DRAW, kind::SB_DRAW]);
+        // An ally of the owner is told of a defence lost, but not that
+        // nothing defended the planet.
+        let ally = crate::battle::Ally {
+            empire: EmpireId(3),
+            ships: 0,
+            planets: 1,
+            lost: 0,
+        };
+        r.winner = Some(a);
+        r.planets[1] = 2;
+        r.allies[1].push(ally);
+        assert_eq!(kinds(&r, at).len(), 2);
+        at.defenceless = None;
+        assert_eq!(kinds(&r, at).len(), 3);
     }
 
     #[test]
@@ -544,13 +560,13 @@ mod tests {
             winner: Some(a),
             called_off: false,
             allies: Default::default(),
+            casualties: vec![(a, 33), (b, 100)],
             film: None,
         };
         let out = battle(&r, None);
         assert_eq!(out.len(), 2);
         assert_eq!(out[0].kind, kind::SB_SYSTEM_WON);
         assert_eq!(out[0].value1, Some(Value::Star(StarId(7))));
-        // One of three is 33 percent; all four, 100.
         assert_eq!(out[0].value2, Some(Value::Number(33)));
         assert_eq!(
             (out[1].empire, out[1].kind.as_str()),
@@ -560,6 +576,7 @@ mod tests {
         r.winner = None;
         r.called_off = true;
         r.lost = [0, 0];
+        r.casualties.clear();
         r.ships = [2, 0];
         r.planets = [0, 1];
         let out = battle(&r, None);
@@ -573,6 +590,7 @@ mod tests {
         r.winner = Some(b);
         r.ships = [4, 1];
         r.lost = [2, 0];
+        r.casualties = vec![(c, 100)];
         r.allies[0].push(crate::battle::Ally {
             empire: c,
             ships: 2,

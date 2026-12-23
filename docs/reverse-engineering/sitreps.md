@@ -111,8 +111,10 @@ planet's specials) are dropped. They are not part of the state hash.
   missions called it off). The
   port takes the planet from the turn report's schedule (`Came::Fought` or
   `Came::Won` with a planet, `GameState::assault`); a planet nothing
-  defended gives the two `Defenseless` reports. It counts ships for the
-  casualties (`reports::battle`).
+  defended gives the two `Defenseless` reports, the second to its owner
+  only: the owner's allies hear nothing. The value of a ship is its
+  design's hull points; the casualties are the empire's own
+  (`BattleRecord::casualties`).
 * **Antaran expeditions** (`0x464160`): each turn's outcome but nothing
   (`AntaranExp1` to `AntaranExp9`).
 * **Contact** (`0x5bd720`): a new record gives `FirstContact`, contact

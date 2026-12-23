@@ -7831,6 +7831,7 @@ mod tests {
                 winner: Some(a),
                 called_off: false,
                 allies: Default::default(),
+                casualties: Vec::new(),
                 film: None,
             },
             BattleRecord {
@@ -7844,6 +7845,7 @@ mod tests {
                 winner: None,
                 called_off: false,
                 allies: Default::default(),
+                casualties: Vec::new(),
                 film: None,
             },
         ];

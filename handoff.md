@@ -69,7 +69,7 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
 
 What is left of 9.4 (its plan row lists it), then the open Direct rows of
 section 9: discovery for
-9.37, 9.48 to 9.50, 9.54 and 9.56. 4.12 needs another two-PC LAN run.
+9.37, 9.49, 9.50 and 9.54. 4.12 needs another two-PC LAN run.
 
 ## How to measure again
 

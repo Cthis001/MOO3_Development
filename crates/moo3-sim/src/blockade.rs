@@ -143,6 +143,7 @@ mod tests {
             winner,
             called_off,
             allies: Default::default(),
+            casualties: Vec::new(),
             film: None,
         }
     }

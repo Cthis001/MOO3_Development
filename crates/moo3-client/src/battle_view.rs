@@ -1525,6 +1525,7 @@ mod tests {
             winner: Some(EmpireId(1)),
             called_off: false,
             allies: Default::default(),
+            casualties: Vec::new(),
             film: Some(film),
         };
         match View::new(&state, &record, None) {

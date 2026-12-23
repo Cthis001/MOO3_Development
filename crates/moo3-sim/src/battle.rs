@@ -1915,6 +1915,7 @@ fn unfought(
                 })
                 .collect()
         }),
+        casualties: Vec::new(),
         film: None,
     }
 }
@@ -2153,9 +2154,8 @@ pub fn planet_shield(
 /// their task forces; a planet keeps nothing of the battle. A task force
 /// that got away is turned back ([`turn_back`]).
 ///
-/// No battle is played by hand here, so the computer decides the retreat
-/// of both sides (the original does so for every side no player
-/// commands, `0x46b050`), a person's task forces included. A side at its
+/// The computer decides the retreat of every side no person controls
+/// (`0x46b050`), a person's task forces included. A side at its
 /// own capital never retreats.
 pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Vec<BattleRecord> {
     fight_scheduled_battles(state, conflicts).0
@@ -2360,6 +2360,7 @@ pub fn fight_scheduled_battles(
                 };
                 c.allies[i].iter().map(ally).collect()
             }),
+            casualties: Vec::new(),
             film: None,
         };
         let sided: Vec<usize> = ships.iter().map(|s| usize::from(s.side)).collect();
@@ -2444,9 +2445,11 @@ pub fn fight_scheduled_battles(
         let mut hit = Vec::new();
         let mut away = Vec::new();
         let mut lost: std::collections::BTreeMap<(usize, EmpireId), Fixed> = Default::default();
+        let mut had: std::collections::BTreeMap<EmpireId, Fixed> = Default::default();
         for ((ship, &i), hull) in report.ships.iter().zip(&ids).zip(&hulls) {
             let side = usize::from(ship.side);
             let owner = state.fleets.ships[i].owner;
+            *had.entry(owner).or_insert(Fixed::ZERO) += *hull;
             if ship.alive() {
                 if ship.retreated {
                     record.retreated[side] += 1;
@@ -2484,6 +2487,9 @@ pub fn fight_scheduled_battles(
         // rounded, at least 1, against every empire of the other side.
         for ((side, victim), hull) in lost {
             if hull > Fixed::ZERO {
+                let all = had[&victim].raw().max(1);
+                let percent = (200 * hull.raw() + all) / (2 * all);
+                record.casualties.push((victim, percent.clamp(0, 100)));
                 let n = hull.div_int(100).round().max(1) as i32;
                 for &by in &owners[1 - side] {
                     state.diplomacy.record_loss(victim, by, |l| l.troops += n);
@@ -2630,6 +2636,9 @@ pub struct BattleRecord {
     /// The empires that joined each side. The counts above are the whole
     /// side's, theirs included.
     pub allies: [Vec<Ally>; 2],
+    /// What each empire with losses lost, in percent of its ships' hull
+    /// points (`0x468970`; design `+0x80`), 0 to 100.
+    pub casualties: Vec<(EmpireId, i64)>,
     /// How it went, when a person's empire was in it.
     pub film: Option<Film>,
 }
@@ -3254,6 +3263,13 @@ mod tests {
         assert_eq!((records[1].winner, records[1].lost), (Some(e(2)), [0, 0]));
         let r = &records[0];
         assert_eq!((r.ships, r.lost, r.winner), ([2, 1], [2, 0], Some(e(2))));
+        assert!(records[1].casualties.is_empty());
+        assert!(
+            r.casualties.iter().all(|c| c.1 == 100),
+            "{:?}",
+            r.casualties
+        );
+        assert!(!r.casualties.is_empty());
         assert_eq!(r.hull, [160, 1000]);
         let ally = Ally {
             empire: e(3),
