@@ -494,10 +494,43 @@ fn text_lines(
     style: &TextStyle,
     paint: &mut dyn Painter,
 ) -> Vec<Image> {
+    let lines = broken_lines(size, words, style, paint);
+    lines.into_iter().map(|(image, _)| image).collect()
+}
+
+/// What stands at both ends of a link's name in a text ([`linked`]), and
+/// the blank inside one, where no line breaks. Neither is drawn.
+const LINK_END: char = '\u{2060}';
+const LINK_BLANK: char = '\u{a0}';
+
+/// A link's name (`<H>#<Kind>id#Name<H>`), marked so that a text with it
+/// is drawn as the original's text renderer (`0x72c0f0`) does: never
+/// broken over two lines, and underlined.
+pub fn linked(name: &str) -> String {
+    let name = name.replace(' ', &LINK_BLANK.to_string());
+    format!("{LINK_END}{name}{LINK_END}")
+}
+
+/// A line of a text drawn, without its links' marks.
+fn draw_line(line: &str, style: &TextStyle, paint: &mut dyn Painter) -> Option<Image> {
+    if !line.contains([LINK_END, LINK_BLANK]) {
+        return paint.text(line, style);
+    }
+    let line = line.replace(LINK_END, "").replace(LINK_BLANK, " ");
+    paint.text(&line, style)
+}
+
+/// [`text_lines`], each with its words.
+fn broken_lines(
+    size: [f32; 2],
+    words: &str,
+    style: &TextStyle,
+    paint: &mut dyn Painter,
+) -> Vec<(Image, String)> {
     // "/p" breaks a line.
     let k = paint.scale();
     let room = (size[0] - style.inset) * k;
-    let mut lines: Vec<Image> = Vec::new();
+    let mut lines: Vec<(Image, String)> = Vec::new();
     let joined;
     let words = if style.one_line {
         joined = words.replace("/p", " ");
@@ -506,7 +539,7 @@ fn text_lines(
         words
     };
     for l in words.split("/p").map(str::trim) {
-        let Some(whole) = paint.text(l, style) else {
+        let Some(whole) = draw_line(l, style, paint) else {
             continue;
         };
         let two_lines = size[1] * k >= 2.0 * whole.height as f32;
@@ -515,7 +548,7 @@ fn text_lines(
             || whole.width as f32 <= room
             || !l.contains(' ')
         {
-            lines.push(whole);
+            lines.push((whole, l.to_owned()));
             continue;
         }
         // Break between words: the longest run of words that fits.
@@ -526,17 +559,15 @@ fn text_lines(
             } else {
                 format!("{line} {word}")
             };
-            let fits = paint
-                .text(&longer, style)
-                .is_some_and(|i| i.width as f32 <= room);
+            let fits = draw_line(&longer, style, paint).is_some_and(|i| i.width as f32 <= room);
             if fits || line.is_empty() {
                 line = longer;
             } else {
-                lines.extend(paint.text(&line, style));
+                lines.extend(draw_line(&line, style, paint).map(|i| (i, line)));
                 line = word.to_owned();
             }
         }
-        lines.extend(paint.text(&line, style));
+        lines.extend(draw_line(&line, style, paint).map(|i| (i, line)));
     }
     lines
 }
@@ -550,21 +581,26 @@ pub(crate) fn place_text(
     out: &mut Vec<Placed>,
 ) {
     let k = paint.scale();
-    let mut lines = text_lines(size, words, style, paint);
+    let mut lines = broken_lines(size, words, style, paint);
+    let mut drawn = style.clone();
     if style.wrap && !style.breaks {
         // Wrapped words that run past the rect's bottom are drawn smaller
         // first (the port's fonts are wider than the original's), down to
         // two thirds of their size; what still does not fit is cut.
         let mut smaller = style.clone();
-        let tall = |lines: &[Image]| lines.iter().map(|i| i.height as f32 / k).sum::<f32>();
+        let tall = |lines: &[(Image, String)]| {
+            let high = lines.iter().map(|(i, _)| i.height as f32 / k);
+            high.sum::<f32>()
+        };
         while tall(&lines) > size[1] && smaller.size > style.size * 0.7 {
             smaller.size *= 0.9;
-            lines = text_lines(size, words, &smaller, paint);
+            lines = broken_lines(size, words, &smaller, paint);
         }
+        drawn = smaller;
         let mut room = size[1];
         let keep = lines
             .iter()
-            .take_while(|i| {
+            .take_while(|(i, _)| {
                 room -= i.height as f32 / k;
                 room >= 0.0
             })
@@ -577,7 +613,7 @@ pub(crate) fn place_text(
         let mut top = 0.0;
         let keep = lines
             .iter()
-            .take_while(|i| {
+            .take_while(|(i, _)| {
                 let inside = top < size[1];
                 top += i.height as f32 / k;
                 inside
@@ -586,7 +622,94 @@ pub(crate) fn place_text(
             .max(1);
         lines.truncate(keep);
     }
-    draw_lines(at, size, lines, style, paint, out);
+    let (images, words): (Vec<Image>, Vec<String>) = lines.into_iter().unzip();
+    let from = out.len();
+    draw_lines(at, size, images, style, paint, out);
+    if words.iter().any(|w| w.contains(LINK_END)) {
+        let places: Vec<_> = out[from..].iter().map(|p| (p.at, p.size[1])).collect();
+        underline(&words, &places, &drawn, paint, out);
+    }
+}
+
+/// The blank rows between a link's capitals and its underline, as in
+/// cthis's screenshot of the original's SitRep (`0x703020` puts a line one
+/// high along the foot of the link's rect, 3 lower).
+const UNDERLINE_GAP: f32 = 2.0;
+
+/// The name of a link's rect (`tHyperlinkHandler`).
+const LINK_RECT: &str = "HYPRLINK";
+
+/// Underlines the links of a text's drawn `lines` (each at its place, as
+/// high as said), in the words' colour, or in black under the pointer
+/// (`0x702ef0`); and keeps where they are ([`links_shown`]).
+fn underline(
+    lines: &[String],
+    places: &[([f32; 2], f32)],
+    style: &TextStyle,
+    paint: &mut dyn Painter,
+    out: &mut Vec<Placed>,
+) {
+    let k = paint.scale();
+    // The foot of the capitals.
+    let foot = paint.text("H", style).map_or(0.0, |i| {
+        let row = 4 * i.width.max(1) as usize;
+        let inked = |r: &[u8]| r.chunks_exact(4).any(|p| p[3] > 127);
+        let last = i.rgba.chunks_exact(row).rposition(inked);
+        last.map_or(i.height, |y| y as u32 + 1) as f32 / k
+    });
+    let mut wide = |words: &str| {
+        let image = draw_line(words, style, paint).filter(|_| !words.is_empty());
+        image.map_or(0.0, |i| i.width as f32 / k)
+    };
+    for (line, &(at, high)) in lines.iter().zip(places) {
+        // The pieces between the marks: every other one is a link.
+        let mut before = String::new();
+        for (i, piece) in line.split(LINK_END).enumerate() {
+            if i % 2 == 1 {
+                let at = [at[0] + wide(&before), at[1]];
+                let size = [wide(piece), high];
+                let lit = is_lit(LINK_RECT, at);
+                let [r, g, b] = if lit {
+                    [0, 0, 0]
+                } else {
+                    style.colour.unwrap_or([235, 235, 220])
+                };
+                let mut image = Image::new(1, 1);
+                image.rgba.copy_from_slice(&[r, g, b, 255]);
+                out.push(Placed {
+                    image,
+                    at: [at[0], (at[1] + foot + UNDERLINE_GAP).round()],
+                    size: [size[0], 1.0],
+                });
+                let area = Area {
+                    name: LINK_RECT.to_owned(),
+                    at,
+                    size,
+                    opens: None,
+                    clickable: true,
+                    label: piece.replace(LINK_BLANK, " "),
+                    press: "",
+                    rollover: None,
+                    local: at,
+                    lights: true,
+                };
+                LINKS.with(|l| l.borrow_mut().push(area.clone()));
+                shown([area]);
+            }
+            before.push_str(piece);
+        }
+    }
+}
+
+thread_local! {
+    /// The links drawn since they were last asked for.
+    static LINKS: std::cell::RefCell<Vec<Area>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The links of the texts laid out since this was last asked, in their
+/// order: where each is.
+pub fn links_shown() -> Vec<Area> {
+    LINKS.with(std::cell::RefCell::take)
 }
 
 /// Lines of text laid out in a rect as `style` asks.
@@ -2523,6 +2646,69 @@ mod tests {
         let mut c = Colours(Vec::new());
         lay_out(&l, [0.0; 2], &view, &mut c);
         assert_eq!(c.0, [Some(TYPED_TEXT)]);
+    }
+
+    /// A link's name is underlined where it stands, in the words' colour
+    /// and black under the pointer, never broken over two lines, and its
+    /// marks are not drawn.
+    #[test]
+    fn a_link_is_underlined_whole_on_its_line() {
+        struct Ink;
+        impl Painter for Ink {
+            fn picture(&mut self, _: &str) -> Option<Image> {
+                None
+            }
+            fn text(&mut self, line: &str, _: &TextStyle) -> Option<Image> {
+                assert!(line.is_ascii(), "{line:?}");
+                // 5 wide a letter, 10 high, with ink down to row 7.
+                let mut i = Image::new(line.len() as u32 * 5, 10);
+                let row = i.width as usize * 4;
+                i.rgba[..row * 8].fill(255);
+                Some(i)
+            }
+        }
+        let hook = text_hook(20, 2, "x", 0xa4, 3);
+        let mut style = TextStyle::of(&hook).unwrap();
+        (style.wrap, style.inset, style.drop) = (true, 0.0, 0.0);
+        let words = format!("We took {} now.", linked("Tond III"));
+        links_shown();
+        let mut out = Vec::new();
+        // Room for 13 letters: the name goes to the next line whole.
+        place_text(
+            [10.0, 20.0],
+            [65.0, 40.0],
+            &words,
+            &style,
+            &mut Ink,
+            &mut out,
+        );
+        let sizes: Vec<_> = out.iter().map(|p| p.size).collect();
+        assert_eq!(sizes, [[35.0, 10.0], [65.0, 10.0], [40.0, 1.0]]);
+        let line = out[1].at;
+        assert_eq!(out[2].at, [line[0], line[1] + 10.0]);
+        assert_eq!(
+            out[2].image.rgba[..3],
+            style.colour.unwrap_or([235, 235, 220])
+        );
+        let links = links_shown();
+        assert_eq!(links.len(), 1);
+        assert_eq!((links[0].at, links[0].size), (line, [40.0, 10.0]));
+        assert_eq!(links[0].label, "Tond III");
+        assert!(links_shown().is_empty());
+        // Under the pointer.
+        set_lit(Some(&links[0]));
+        let mut out = Vec::new();
+        place_text(
+            [10.0, 20.0],
+            [65.0, 40.0],
+            &words,
+            &style,
+            &mut Ink,
+            &mut out,
+        );
+        assert_eq!(out[2].image.rgba, [0, 0, 0, 255]);
+        set_lit(None);
+        links_shown();
     }
 
     #[test]

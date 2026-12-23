@@ -522,6 +522,23 @@ impl PlanetScreen {
         }
     }
 
+    /// The screen as a SitRep link to a planet opens it (`0x90fb78`, read
+    /// at `0x572405`): on PLANETARY INFRASTRUCTURE, on a build queue, or
+    /// with no panel open.
+    pub fn open_at(shows: crate::sitrep::Shows) -> PlanetScreen {
+        use crate::sitrep::Shows;
+        let mut screen = PlanetScreen::open(false);
+        match shows {
+            Shows::Planet => {}
+            Shows::Infrastructure => screen.panel = Some(Panel::Structures),
+            Shows::Queue(k) => {
+                screen.panel = Some(Panel::Economics);
+                screen.queue = Some(k);
+            }
+        }
+        screen
+    }
+
     /// Forgets what was picked, for another planet; the open panel stays.
     fn moved(&mut self) {
         *self = PlanetScreen {

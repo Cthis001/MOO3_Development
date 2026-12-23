@@ -453,6 +453,14 @@ pub fn spy_row(state: &GameState, player: Option<EmpireId>, row: usize) -> Optio
     own_spies(state, me).get(row).map(|(slot, _)| *slot)
 }
 
+/// The slot of the player's spy called by row `name` of `OperativeNames`,
+/// as a SitRep link to one gives it (`0x5876b0`).
+pub fn spy_named(state: &GameState, player: Option<EmpireId>, name: i64) -> Option<u16> {
+    let me = shown_empire(state, player)?;
+    let mut spies = own_spies(state, me).into_iter();
+    spies.find(|(_, s)| s.name == name).map(|(slot, _)| slot)
+}
+
 /// The spy LIST OF SPIES has picked: the one clicked, else the first (the
 /// list opens with its first line picked, `0x445b70`).
 pub fn picked_spy(state: &GameState, player: Option<EmpireId>, picks: &Picks) -> Option<u16> {
