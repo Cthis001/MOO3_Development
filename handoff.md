@@ -2,9 +2,9 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
-diplomacy messages) is `git show 765adaf:handoff.md`: its "Left" and "For the
-next QA" still stand, as do the older ones it names.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (SHIP
+TASK FORCE finished, the star panel) is `git show 6dbbf4b:handoff.md`: its
+"Left" and "For the next QA" still stand, as do the older ones it names.
 
 ## What this thread did
 
@@ -28,7 +28,7 @@ figures" and "Victory screen's HISTORY list".
   longer picks the ships of the first.
 * The Senate keeps the last count's shares (`Senate::shares`, read from a
   save). They are not hashed, since no rule reads them; no golden hash moved.
-* Bugs 118 and 119 recorded.
+* Bugs 120 and 121 recorded.
 
 ## Left
 

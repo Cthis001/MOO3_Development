@@ -84,6 +84,8 @@ struct Args {
     /// Clicks to make before the screenshot: window point, right button,
     /// and whether it is a double click.
     clicks: Vec<([f32; 2], bool, bool)>,
+    /// Which of the clicks (from 1) drag what they press, and where to.
+    drags: Vec<(usize, [f32; 2])>,
     /// Where the pointer rests for `--screenshot`.
     hover: Option<[f32; 2]>,
     /// How big the picture `--screenshot` takes is.
@@ -113,7 +115,8 @@ struct Args {
     battle: Option<Staging>,
     /// `--battle-star`: where to stage it.
     battle_star: Option<u32>,
-    /// `--battle-time`: how far into a battle a screenshot is, in seconds.
+    /// `--battle-time`: how far into a battle a screenshot is, in seconds,
+    /// or how long the ships on its screens have been turning.
     battle_time: f32,
 }
 
@@ -129,6 +132,7 @@ fn parse_args() -> Result<Args, String> {
         layout: None,
         open: None,
         clicks: Vec::new(),
+        drags: Vec::new(),
         hover: None,
         size: [1280.0, 800.0],
         host: None,
@@ -226,6 +230,15 @@ fn parse_args() -> Result<Args, String> {
                 let right = v.ends_with(",right");
                 let double = v.ends_with(",double");
                 args.clicks.push((at, right, double));
+            }
+            "--drag" => {
+                let v = value("--drag")?;
+                let at: Vec<f32> = v.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+                let [x, y, to_x, to_y] = at[..] else {
+                    return Err(format!("--drag takes X,Y,X,Y, not {v}"));
+                };
+                args.clicks.push(([x, y], false, false));
+                args.drags.push((args.clicks.len(), [to_x, to_y]));
             }
             "--size" => {
                 let v = value("--size")?;
@@ -6061,102 +6074,15 @@ impl Hud {
         if let Some(done) = self.system_click(q, right, state, player, queued) {
             return done;
         }
-        // A planet's line on the selected star's panel: settle it.
-        if let (Some(star), None, None, Some(me)) =
-            (self.selected, &self.open, &self.system_view, player)
-        {
-            // No panel, nothing on it to click (`0x56edc0`).
-            let panel = main_screen::panel_opens(state, star.0 as usize, player)
-                .then(|| {
-                    self.all
-                        .get(&main_screen::SYSTEM_PANEL.to_ascii_lowercase())
-                })
-                .flatten();
-            if let Some(panel) = panel {
-                let origin = self
-                    .panel_at
-                    .get()
-                    .unwrap_or_else(|| system_panel_origin(panel));
-                let parts = moo3_client::screen::areas(panel, origin, &View::default());
-                let deploy = moo3_client::screen::hit(&parts, q)
-                    .is_some_and(|a| a.name == main_screen::DEPLOY);
-                if deploy {
-                    self.open_task_force(state, me, queued, star.0 as usize, None);
-                    return (true, None);
-                }
-                let transport = moo3_client::screen::hit(&parts, q)
-                    .is_some_and(|a| a.name == main_screen::GROUND_TRANSPORT);
-                if transport {
-                    use moo3_client::formation_window::Goes;
-                    self.form_force(state, me, queued, star.0 as usize, Goes::Transport);
-                    return (true, None);
-                }
-                let list = parts
-                    .iter()
-                    .find(|a| a.name == main_screen::SYSTEM_LIST && a.contains(q));
-                if let Some(list) = list {
-                    let content =
-                        main_screen::system_content(state, star.0 as usize, player, queued);
-                    let row = content
-                        .tables
-                        .first()
-                        .and_then(|t| t.row_at(list.at[1], q[1]));
-                    // A right click sets or cancels a migration target, or
-                    // bombards an enemy's planet.
-                    use moo3_client::ground_window::{battle, ordered, Window};
-                    let at = star.0 as usize;
-                    let orbit = row.and_then(|r| {
-                        let system = state.galaxy.systems.get(at)?.as_ref()?;
-                        system.planets.get(r).map(|p| p.orbit)
-                    });
-                    // A planet of ours fought over opens the ground battle
-                    // window, until its orders are given; then a right
-                    // click still does.
-                    let ours = orbit.filter(|&o| battle(state, at, o, me, queued) == Some(false));
-                    if let Some(orbit) = ours {
-                        let given = queued.iter().any(|c| ordered(c) == Some((star, orbit)));
-                        if right || !given {
-                            self.ground = Window::open(state, at, orbit, me, queued);
-                            return (true, None);
-                        }
-                    }
-                    if right {
-                        let order = row.and_then(|r| {
-                            let star = star.0 as usize;
-                            main_screen::migration_order(state, star, r, me, queued).or_else(|| {
-                                main_screen::attack_order(state, star, r, me, queued, true)
-                            })
-                        });
-                        return (true, order);
-                    }
-                    let order = row.and_then(|r| {
-                        let star = star.0 as usize;
-                        main_screen::settle_order(state, star, r, me, queued).or_else(|| {
-                            main_screen::attack_order(state, star, r, me, queued, false)
-                        })
-                    });
-                    // Troops sent down, or there already, take orders.
-                    if order.is_none() || matches!(order, Some(Command::LandTroops { .. })) {
-                        let mut all = queued.to_vec();
-                        all.extend(order.clone());
-                        self.ground = orbit
-                            .filter(|&o| battle(state, at, o, me, &all) == Some(true))
-                            .and_then(|o| Window::open(state, at, o, me, &all));
-                    }
-                    // Our own planet opens its build list.
-                    let own =
-                        row.and_then(|r| main_screen::own_planet_at(state, star.0 as usize, r, me));
-                    if let Some(orbit) = own {
-                        self.open = Some(main_screen::BUILD_QUEUE.to_owned());
-                        self.build_at = Some((star.0 as usize, orbit));
-                        self.build_pick = None;
-                        self.build_entry = None;
-                    }
-                    return (true, order);
-                }
+        let areas = moo3_client::screen::areas(&layout, [0.0, 0.0], &view);
+        // The selected star's panel, which the bars at the top and the
+        // bottom cover.
+        let (top, foot) = main_screen::MAP_ROWS;
+        if (top..foot).contains(&q[1]) && moo3_client::screen::hit(&areas, q).is_none() {
+            if let Some(done) = self.star_panel_click(q, state, player, queued) {
+                return done;
             }
         }
-        let areas = moo3_client::screen::areas(&layout, [0.0, 0.0], &view);
         let used = match moo3_client::screen::hit(&areas, q) {
             Some(area) => {
                 if let Some(target) = &area.opens {
@@ -6452,6 +6378,95 @@ impl Hud {
         }
     }
 
+    /// A click on the selected star's panel (`SectorLevel_SystemInfo`),
+    /// where one shows: its buttons, unless they are grey.
+    fn star_panel_click(
+        &mut self,
+        q: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<(bool, Option<Command>)> {
+        use moo3_client::formation_window::Goes;
+        let (Some(star), None, None, Some(me)) =
+            (self.selected, &self.open, &self.system_view, player)
+        else {
+            return None;
+        };
+        let star = star.0 as usize;
+        // No panel, nothing on it to click (`0x56edc0`).
+        if !main_screen::panel_opens(state, star, player) {
+            return None;
+        }
+        let key = main_screen::SYSTEM_PANEL.to_ascii_lowercase();
+        let panel = self.all.get(&key)?;
+        let origin = self
+            .panel_at
+            .get()
+            .unwrap_or_else(|| system_panel_origin(panel));
+        let parts = moo3_client::screen::areas(panel, origin, &View::default());
+        let on = |name: &str| parts.iter().any(|a| a.name == name && a.contains(q));
+        let (deploy, transport) = (on(main_screen::DEPLOY), on(main_screen::GROUND_TRANSPORT));
+        if (deploy || transport) && main_screen::gathers(state, star, me) {
+            moo3_client::screen::hit(&parts, q);
+            if deploy {
+                self.open_task_force(state, me, queued, star, None);
+            } else {
+                self.form_force(state, me, queued, star, Goes::Transport);
+            }
+            return Some((true, None));
+        }
+        // The rest of the panel only keeps the click from the map.
+        main_screen::PANEL_BOXES
+            .iter()
+            .any(|b| on(b))
+            .then_some((true, None))
+    }
+
+    /// What a click on planet `orbit` of the star system screen orders: a
+    /// right click makes the player's planet a migration target or bombards
+    /// an enemy's; a second left click settles a free one, or lands troops.
+    /// A planet fought over opens the ground battle window. The original
+    /// asks for the attacks on its space combat screen.
+    fn planet_orders(
+        &mut self,
+        (star, orbit): (usize, u8),
+        right: bool,
+        state: &GameState,
+        me: EmpireId,
+        queued: &[Command],
+    ) -> Option<Command> {
+        use moo3_client::ground_window::{battle, ordered, Window};
+        // A planet of ours fought over opens the window, until its orders
+        // are given; then a right click still does.
+        if battle(state, star, orbit, me, queued) == Some(false) {
+            let at = (moo3_core::StarId(star as u32), orbit);
+            let given = queued.iter().any(|c| ordered(c) == Some(at));
+            if right || !given {
+                self.ground = Window::open(state, star, orbit, me, queued);
+                return None;
+            }
+        }
+        let system = state.galaxy.systems.get(star)?.as_ref()?;
+        let row = system.planets.iter().position(|p| p.orbit == orbit)?;
+        let attack = |right| main_screen::attack_order(state, star, row, me, queued, right);
+        if right {
+            return main_screen::migration_order(state, star, row, me, queued)
+                .or_else(|| attack(true));
+        }
+        let order =
+            main_screen::settle_order(state, star, row, me, queued).or_else(|| attack(false));
+        // Troops sent down, or there already, take orders.
+        if order.is_none() || matches!(order, Some(Command::LandTroops { .. })) {
+            let mut all = queued.to_vec();
+            all.extend(order.clone());
+            if battle(state, star, orbit, me, &all) == Some(true) {
+                self.ground = Window::open(state, star, orbit, me, &all);
+            }
+        }
+        order
+    }
+
     /// Opens the SHIP TASK FORCE screen for the player, for an army to
     /// carry or none.
     fn open_task_force(
@@ -6499,7 +6514,6 @@ impl Hud {
         };
         let held = Held {
             shift: self.keys.shift_key(),
-            ctrl: self.keys.control_key(),
         };
         let answer = match act {
             TaskForceAct::Click(q, right) => {
@@ -6507,9 +6521,17 @@ impl Hud {
                 window.click(game, &parts, q, self.double, right, held)
             }
             TaskForceAct::Key(key) => window.key(game, key.as_ref(), held),
+            TaskForceAct::Drop(q) => {
+                let parts = moo3_client::screen::areas(l, AT, &View::default());
+                window.drop_at(game, &parts, q);
+                Answer::Stay
+            }
         };
         if let Some(last) = window.remembered() {
             self.task_force_last = last;
+        }
+        if let (true, Some(assets)) = (window.posed(), &mut self.assets) {
+            assets.model_time = 0.0;
         }
         if answer == Answer::Stay {
             return None;
@@ -6534,6 +6556,32 @@ impl Hud {
             }
             Answer::Stay | Answer::Close => None,
         }
+    }
+
+    /// The pointer at `p` (in the window) with the left button held: on the
+    /// SHIP TASK FORCE screen it drags a ship of the rings.
+    fn ship_drag(&mut self, p: [f32; 2]) -> bool {
+        let (scale, at) = self.fit;
+        let q = [0, 1].map(|i| (p[i] - at[i]) / scale);
+        let window = self.task_force.as_mut();
+        window.is_some_and(|w| w.drag_to(q))
+    }
+
+    /// The left button let go at `p`: a ship dragged there drops.
+    fn ship_drop(
+        &mut self,
+        p: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> bool {
+        if !self.ship_drag(p) {
+            return false;
+        }
+        let (scale, at) = self.fit;
+        let q = [0, 1].map(|i| (p[i] - at[i]) / scale);
+        self.task_force_act(TaskForceAct::Drop(q), state, player, queued);
+        true
     }
 
     /// The SHIP TASK FORCE screen, in layout coordinates.
@@ -6582,10 +6630,16 @@ impl Hud {
         pieces: Vec<moo3_client::formation_window::Piece>,
         painter: &mut InstallPainter,
     ) -> Vec<Placed> {
-        let mut out = vec![dark_backing(
-            [0.0, 0.0],
-            [main_screen::WIDTH, main_screen::HEIGHT],
-        )];
+        // The game's screen shows through, dimmed but for the bars at the
+        // top and the bottom.
+        let (top, foot) = main_screen::DIMMED;
+        let mut dim = Image::new(1, 1);
+        dim.rgba = vec![0, 0, 0, main_screen::DIM];
+        let mut out = vec![Placed {
+            image: dim,
+            at: [0.0, top],
+            size: [main_screen::WIDTH, foot - top],
+        }];
         out.extend(content_pictures(l, at, content, painter));
         for piece in pieces {
             let Some(l) = self.layout_named(piece.layout) else {
@@ -7561,7 +7615,7 @@ impl Hud {
         if let Some((star, spot)) = marker {
             let (lo, hi) = (at, [at[0] + size[0], at[1] + size[1]]);
             out.extend(
-                self.selection_at(state, star, painter)
+                self.selection_at(state, star, player, painter)
                     .into_iter()
                     .filter_map(|mut p| {
                         p.at = [p.at[0] + spot[0], p.at[1] + spot[1]];
@@ -7980,6 +8034,7 @@ impl Hud {
         &self,
         state: &GameState,
         player: Option<EmpireId>,
+        queued: &[Command],
         painter: &mut InstallPainter<'_>,
     ) -> Vec<Placed> {
         use moo3_client::screen::Painter;
@@ -8085,7 +8140,10 @@ impl Hud {
             if let Some(style) = &style {
                 let mut st = style.clone();
                 st.colour = Some(colour(s.owner).map(|c| c.max(110)));
-                if let Some(img) = painter.text(&s.name, &st) {
+                let word = player
+                    .and_then(|me| main_screen::planet_word(state, v.star, s.orbit, me, queued));
+                let name = word.map(|w| format!("{} ({w})", s.name));
+                if let Some(img) = painter.text(name.as_ref().unwrap_or(&s.name), &st) {
                     let size = [img.width as f32 / k, img.height as f32 / k];
                     out.push(Placed {
                         image: img,
@@ -8329,7 +8387,15 @@ impl Hud {
                 });
                 // A second click on the player's own picked planet opens its
                 // information screen (`0x491bc0`).
-                if v.planet == Some(orbit) && own && !right {
+                // (The port's orders for a planet are clicks here too. The
+                // second press of a double click gives none: it would send
+                // colonists or troops down unasked.)
+                let again = v.planet == Some(orbit);
+                if let Some(me) = player.filter(|_| right || (again && !self.double)) {
+                    let at = (v.star, orbit);
+                    order = self.planet_orders(at, right, state, me, queued);
+                }
+                if again && own && !right && self.ground.is_none() {
                     self.open_planet((v.star, orbit), false);
                 }
                 v.planet = Some(orbit);
@@ -8350,7 +8416,6 @@ impl Hud {
         &self,
         state: &GameState,
         player: Option<EmpireId>,
-        queued: &[Command],
         camera: &Camera,
         painter: &mut InstallPainter<'_>,
     ) -> Vec<Placed> {
@@ -8385,13 +8450,26 @@ impl Hud {
             }
             None => system_panel_origin(layout),
         };
+        // On whole pixels, as the original's.
+        let origin = origin.map(f32::round);
         self.panel_at.set(Some(origin));
-        let content = main_screen::system_content(state, star.0 as usize, player, queued);
+        let content = main_screen::system_content(state, star.0 as usize, player);
         let mut out = content_pictures(layout, origin, &content, painter);
+        let civs = main_screen::system_civs(state, star.0 as usize);
+        // The ring round the star, in its holders' colours.
+        let parts = moo3_client::screen::areas(layout, origin, &View::default());
+        let ring = parts.iter().find(|a| a.name == main_screen::RING);
+        let picture = moo3_client::screen::Painter::picture(painter, main_screen::RING_PICTURE);
+        if let (Some(at), Some(mut image)) = (ring.map(|a| a.at), picture) {
+            let system = state.galaxy.systems.get(star.0 as usize);
+            let planets = system
+                .and_then(|s| s.as_ref())
+                .map_or(0, |s| s.planets.len());
+            main_screen::domination_ring(&mut image, planets, &civs);
+            out.push(Placed::at(image, at));
+        }
         // The empires there, each a line of the template.
-        let list = moo3_client::screen::areas(layout, origin, &View::default())
-            .into_iter()
-            .find(|a| a.name == main_screen::SYSTEM_LIST);
+        let list = parts.iter().find(|a| a.name == main_screen::SYSTEM_LIST);
         let template = self
             .all
             .get(&main_screen::CIV_TEMPLATE.to_ascii_lowercase());
@@ -8401,12 +8479,8 @@ impl Hud {
                 .next()
                 .and_then(|r| r.position())
                 .unwrap_or([0.0, 0.0]);
-            let civs = main_screen::system_civs(state, star.0 as usize, player);
             for (i, civ) in civs.iter().enumerate() {
-                let at = [
-                    list.at[0] + 1.0,
-                    list.at[1] + 1.0 + main_screen::CIV_LINE * i as f32,
-                ];
+                let at = [list.at[0], list.at[1] + main_screen::CIV_LINE * i as f32];
                 if at[1] + 32.0 > list.at[1] + list.size[1] {
                     break;
                 }
@@ -8419,6 +8493,10 @@ impl Hud {
                 );
                 view.texts
                     .insert("SysFrTmp#3".into(), format!("Ships: {}", civ.ships));
+                for words in ["SysFrTmp#2", "SysFrTmp#3"] {
+                    let down = [0.0, main_screen::FOOT_DOWN];
+                    view.nudge.insert(words.into(), down);
+                }
                 out.extend(lay_out(template, o, &view, painter));
                 // The flag in its player colour (`_g` tinted, as the
                 // `CivIcon` picture is).
@@ -8619,6 +8697,7 @@ impl Hud {
     fn selection(
         &self,
         state: &GameState,
+        player: Option<EmpireId>,
         camera: &Camera,
         painter: &mut InstallPainter<'_>,
     ) -> Vec<Placed> {
@@ -8630,7 +8709,7 @@ impl Hud {
         };
         let px = camera.to_screen(at);
         let scale = painter.scale;
-        let mut out = self.selection_at(state, star, painter);
+        let mut out = self.selection_at(state, star, player, painter);
         transform(&mut out, scale, px);
         out
     }
@@ -8641,6 +8720,7 @@ impl Hud {
         &self,
         state: &GameState,
         star: moo3_core::StarId,
+        player: Option<EmpireId>,
         painter: &mut InstallPainter<'_>,
     ) -> Vec<Placed> {
         let Some(layout) = self.all.get(&main_screen::SELECTION.to_ascii_lowercase()) else {
@@ -8649,12 +8729,7 @@ impl Hud {
         let mut view = View::default();
         view.texts.insert(
             "SystNmeR".into(),
-            state
-                .galaxy
-                .names
-                .get(star.0 as usize)
-                .cloned()
-                .unwrap_or_default(),
+            main_screen::marker_words(state, star.0 as usize, player),
         );
         let c = main_screen::SELECTION_CENTRE;
         lay_out(layout, [-c[0], -c[1]], &view, painter)
@@ -8704,12 +8779,15 @@ impl Hud {
             };
             let mut out = Vec::new();
             if self.main {
-                out = self.system_backdrop(state, player, &mut painter);
+                out = self.system_backdrop(state, player, queued, &mut painter);
+            }
+            if self.main {
+                // Under the bars at the top and the bottom.
+                out.extend(self.system_panel(state, player, camera, &mut painter));
             }
             out.extend(lay_out(&layout, [0.0, 0.0], &view, &mut painter));
             if self.main {
                 out.extend(self.system_pictures(state, player, queued, &mut painter));
-                out.extend(self.system_panel(state, player, queued, camera, &mut painter));
                 out.extend(self.fleet_panel_pictures(state, player, queued, &mut painter));
                 out.extend(self.open_screen(state, player, queued, &mut painter));
                 out.extend(self.ground_pictures(state, player, queued, &mut painter));
@@ -8725,7 +8803,7 @@ impl Hud {
                 // (`SectorLevel_SystemInfo`); the small marker
                 // (`GalaxyLevel_SystemInfo`) only shows without it.
                 if self.panel_at.get().is_none() {
-                    marker.extend(self.selection(state, camera, &mut painter));
+                    marker.extend(self.selection(state, player, camera, &mut painter));
                 }
                 marker.append(&mut out);
                 out = marker;
@@ -10588,6 +10666,8 @@ impl ApplicationHandler for App {
                     if self.hud.front_drag(now) {
                         self.refresh();
                     }
+                } else if self.front_held && self.hud.ship_drag(now) {
+                    self.refresh();
                 } else {
                     self.roll_over(now);
                 }
@@ -10636,6 +10716,14 @@ impl ApplicationHandler for App {
                         self.session.queued(),
                     )
                 } else {
+                    let left = button == MouseButton::Left;
+                    let (state, queued) = (&self.session.state, self.session.queued());
+                    let player = self.session.player;
+                    let dropped = left && self.hud.ship_drop(self.cursor, state, player, queued);
+                    if dropped {
+                        self.refresh();
+                        return;
+                    }
                     (false, None)
                 };
                 for order in order.into_iter().chain(self.hud.ground_orders.drain(..)) {
@@ -11087,6 +11175,8 @@ fn chat_people(state: &GameState, player: Option<EmpireId>) -> (String, Vec<(u8,
 enum TaskForceAct {
     Click([f32; 2], bool),
     Key(Option<moo3_client::setup::Key>),
+    /// The left button let go.
+    Drop([f32; 2]),
 }
 
 fn is_escape(event: &winit::event::KeyEvent) -> bool {
@@ -11294,7 +11384,7 @@ fn main() -> ExitCode {
         let mut scene = Scene::build_for(&session.state, player);
         let mut camera = Camera::new(args.size);
         open_view(&mut camera, &scene, &session.state, player);
-        for &(at, right, double) in &args.clicks {
+        for (i, &(at, right, double)) in args.clicks.iter().enumerate() {
             // As the window has it (`App::refresh`): a turn an earlier
             // click ended can be fought again with orders.
             hud.lead = session.can_replay() && net.is_none();
@@ -11316,7 +11406,11 @@ fn main() -> ExitCode {
             hud.double = double;
             let (used, order) = hud.click(at, right, &session.state, player, session.queued());
             for order in order.into_iter().chain(hud.ground_orders.drain(..)) {
+                eprintln!("order: {order:?}");
                 session.queue(order);
+            }
+            if let Some((_, to)) = args.drags.iter().find(|d| d.0 == i + 1) {
+                hud.ship_drop(*to, &session.state, player, session.queued());
             }
             let missions = std::mem::take(&mut hud.mission_out);
             if !missions.is_empty() {
@@ -11418,6 +11512,9 @@ fn main() -> ExitCode {
                     }
                     Err(e) => eprintln!("error: the new game: {e}"),
                 }
+            }
+            if let Some(a) = &mut hud.assets {
+                a.model_time = args.battle_time;
             }
             // Saving works here too (loading needs the window).
             for act in std::mem::take(&mut hud.save_acts) {
@@ -11921,6 +12018,75 @@ mod tests {
         let shape = moo3_client::masters_box::shape(&n, 400.0);
         hud.notes_shape.set(Some(shape));
         hud.panel_click([shape.at[0] + 300.0, shape.at[1] + shape.height - 20.0]);
+    }
+
+    #[test]
+    fn clicks_on_the_system_screens_planets_give_orders() {
+        use moo3_client::system_screen as sys;
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let originals = moo3_client::saves::list_originals(&install.root().join("SaveGameFiles"));
+        let Some(first) = originals.first() else {
+            eprintln!("skipped: no .gam files in the install");
+            return;
+        };
+        let (mut state, me, _) = load_game(&first.path.to_string_lossy(), None).unwrap();
+        let me = me.unwrap();
+        let (mut hud, _) = notes_game();
+        // A planet nobody owns, with a colony task force of ours at it.
+        let free = |p: &moo3_sim::system::Planet| p.owner.is_none() && !p.body.regions.is_empty();
+        let mut systems = state.galaxy.systems.iter();
+        let at = systems
+            .position(|s| s.as_ref().is_some_and(|s| s.planets.iter().any(free)))
+            .unwrap();
+        let star = moo3_core::StarId(at as u32);
+        let system = state.galaxy.systems[at].as_mut().unwrap();
+        let planet = system.planets.iter_mut().find(|p| free(p)).unwrap();
+        let orbit = planet.orbit;
+        planet.migration_targets = 0;
+        planet.body.regions[0].holder = Some(me);
+        state.fog.explored[at] |= 1 << me.0;
+        state.fleets.task_forces.retain(|t| t.star != star);
+        let mut force = state.fleets.task_forces[0].clone();
+        let id = moo3_core::TaskForceId(60_000);
+        (force.id, force.owner, force.star) = (id, me, star);
+        force.mission = moo3_sim::fleet::COLONY_TASK_FORCE;
+        (force.travel, force.colonize) = (None, None);
+        state.fleets.task_forces.push(force);
+
+        let spots = sys::orbit_spots(&state, at, Some(me));
+        let spot = spots.iter().find(|s| s.orbit == orbit).unwrap().centre;
+        hud.open_system(&state, star, Some(me));
+        hud.system_view.as_mut().unwrap().planet = None;
+        let mut click = |right, double, queued: &[Command]| {
+            hud.double = double;
+            let (used, order) = hud
+                .system_click(spot, right, &state, Some(me), queued)
+                .unwrap();
+            assert!(used);
+            assert_eq!(hud.system_view.as_ref().unwrap().planet, Some(orbit));
+            order
+        };
+        // The first click only picks it, and so does a double click.
+        assert_eq!(click(false, false, &[]), None);
+        assert_eq!(click(false, true, &[]), None);
+        // A second click settles it.
+        let settle = Command::Colonize {
+            task_force: id,
+            star,
+            orbit,
+        };
+        assert_eq!(click(false, false, &[]), Some(settle));
+        // A right click marks it for migration, and the name says so.
+        let mark = |on| Command::SetMigrationTarget { star, orbit, on };
+        assert_eq!(click(true, false, &[]), Some(mark(true)));
+        assert_eq!(click(true, false, &[mark(true)]), Some(mark(false)));
+        let word = |queued: &[Command]| main_screen::planet_word(&state, at, orbit, me, queued);
+        assert_eq!(word(&[]), None);
+        assert_eq!(word(&[mark(true)]), Some("Migration"));
+        assert_eq!(word(&[mark(true), mark(false)]), None);
     }
 
     #[test]
