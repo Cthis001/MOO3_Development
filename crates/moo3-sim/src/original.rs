@@ -670,7 +670,7 @@ fn message(
         u8::try_from(b.field_04).unwrap_or(3),
         false,
     );
-    out.status = u8::try_from(b.field_0c[1]).unwrap_or(crate::diplomacy::status::PENDING);
+    out.status = u8::try_from(b.field_0c[1]).unwrap_or(crate::diplomacy::status::NEW);
     out.reply_emphasis = u8::try_from(b.field_0c[2]).unwrap_or(7);
     if b.modifiers.iter().any(|l| !l.is_empty()) {
         out.mods = b

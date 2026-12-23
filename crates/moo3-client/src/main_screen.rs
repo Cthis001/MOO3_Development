@@ -1592,10 +1592,7 @@ pub const SCREENS: &[(&str, &str)] = &[
     ("MainUI_FinancePanel_Frame", "BudgetScreen"),
     ("MainUI_EmpirePanel_Frame", "Empire_screen"),
     ("MainUI_LeadersPanel_Frame", crate::personnel::SCREEN),
-    (
-        "MainUI_ForeignOfficePanel_Frame",
-        "ForeignOffice_screen_Matrix",
-    ),
+    (FOREIGN_OFFICE_FRAME, "ForeignOffice_screen_Matrix"),
     (PLANETS_FRAME, "Planets_Screen"),
     ("MainUI_ShipDesignPanel_Frame", "ShipDesignScreen"),
     ("MainUI_VictoryPanel_Frame", "Victory_screen"),
@@ -2100,6 +2097,8 @@ pub struct Names {
     pub reports: std::collections::BTreeMap<String, crate::sitrep::Kind>,
     /// The game's strings, for the names reports give by string id.
     pub strings: moo3_data::Strings,
+    /// What the ambassadors' words are made of (`Diplo*.txt`).
+    pub diplo: moo3_data::rules::diplo_words::DiploWords,
 }
 
 impl Names {
@@ -2790,6 +2789,8 @@ pub fn funding_order(
 /// original's `SMRTAPTR` targets; [`crate::diplomacy_screen`] draws what
 /// the first holds), and where the tab's panel goes and the matrix it
 /// replaces.
+/// The frame the FOREIGN OFFICE tab opens, and the screen in it.
+pub const FOREIGN_OFFICE_FRAME: &str = "MainUI_ForeignOfficePanel_Frame";
 pub const FOREIGN_OFFICE: &str = "ForeignOffice_screen_Matrix";
 pub const DIPLOMACY_TAB: &str = "FO_Diplomacy_panel";
 pub const MATRIX_TAB: &str = "FO_Foreign_Matrix_panel";

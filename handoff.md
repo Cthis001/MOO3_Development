@@ -5,8 +5,9 @@ replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
 lost-assault and new-spy SitRep lines) is `git show d31be87:handoff.md`.
 
-Main's own threads since PR 488 are merged into this branch (up to PR 493). What
-they left still stands: `git show 17d3fdc:handoff.md` (SHIP TASK FORCE screen),
+Main's own threads since PR 488 are merged into this branch (up to PR 494). What
+they left still stands: `git show 765adaf:handoff.md` (diplomacy messages),
+`git show 17d3fdc:handoff.md` (SHIP TASK FORCE screen),
 `git show 47c2699:handoff.md` (Antaran portrait), `git show dcc64b0:handoff.md`
 (staged invasion) and the "Not done" list in `git show 5a93319:handoff.md`. The
 merge made this branch's network protocol 16 and its `KeepPosts` order 106.

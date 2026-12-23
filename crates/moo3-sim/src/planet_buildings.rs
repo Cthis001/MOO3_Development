@@ -405,7 +405,7 @@ pub fn finish(
 /// whose area or region is taken gets another place (`0x64ba60`). A
 /// building for an area stays while an area of its kind is queued before
 /// it, though never one at the head of the queue, which the original does
-/// not look at (`docs/original-bugs.md`, row 116).
+/// not look at (`docs/original-bugs.md`, row 119).
 pub(crate) fn keep_placed(
     rules: &ResearchRules,
     planet: &Planet,

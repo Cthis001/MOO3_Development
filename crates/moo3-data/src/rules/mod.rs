@@ -18,6 +18,7 @@ pub mod ai_tables;
 pub mod antarans;
 pub mod combat;
 pub mod dea;
+pub mod diplo_words;
 pub mod diplomacy;
 pub mod effects;
 pub mod events;

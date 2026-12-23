@@ -347,11 +347,10 @@ pub mod status {
     pub const ACCEPTED: u8 = 4;
     /// A pronouncement once read.
     pub const DONE: u8 = 6;
-    /// A proposal not answered yet (the port's value; anything above 6
-    /// counts as no answer when replies are settled).
-    pub const PENDING: u8 = 7;
-    /// A pronouncement on its way.
-    pub const PRONOUNCED: u8 = 8;
+    /// Every message until it is answered (or, a pronouncement or a gift,
+    /// read): `0x5b5920` makes them so. Anything above 6 counts as no
+    /// answer when replies are settled.
+    pub const NEW: u8 = 8;
 }
 
 /// A message from one empire to another (`tDiplomaticMessage` and its
@@ -404,11 +403,7 @@ impl Message {
             to,
             emphasis,
             justified,
-            status: if is_pronouncement(kind) || kind == GIFT {
-                status::PRONOUNCED
-            } else {
-                status::PENDING
-            },
+            status: status::NEW,
             reply_emphasis: 7,
             mods: Vec::new(),
             size: 0,
@@ -1823,8 +1818,9 @@ fn trade_turn(
 /// ongoing). Slot 1: while it is pronounced, its `OfferMods` apply to the
 /// sender (`DiploPts` to the relation, the rest to the sender's view); a
 /// declaration of war marks the sender (cause or none) and starts the
-/// war. A pronouncement costs each of the receiver's core reactions 10.
-/// Slot 2: while pronounced, its `ReceiveMods` apply to the receiver's
+/// war. A new message costs each of the receiver's core reactions 10 and
+/// starts its wait for such a proposal of its own again.
+/// Slot 2: while new, its `ReceiveMods` apply to the receiver's
 /// view (straight to the view, so `DiploPts` there does nothing), and it
 /// is done; an answer instead marks the receiver by its emphasis (`0x100`
 /// for 0, `0x200` for 5, `0x400` for 6). Then it waits in the read list.
@@ -1847,10 +1843,10 @@ fn read_messages(
         }
         // Only one sent before lists were rolled as messages are made.
         m.roll_lists(rules, rng);
-        let pronounced = m.status == status::PRONOUNCED;
+        let new = m.status == status::NEW;
         // The receiver is told of the breaks and wars pronounced, and of
         // the answers to its proposals.
-        let told = if pronounced {
+        let told = if new {
             match m.kind {
                 END_TRADE_AGREEMENTS => Some(kind::BROKEN_TRADE_AGREEMENT),
                 END_TREATIES => Some(kind::BROKEN_TREATY),
@@ -1867,21 +1863,30 @@ fn read_messages(
         };
         if let Some(k) = told {
             reports.push(Report::new(me.id, k).value2(Value::Empire(sender.id)));
-        } else if pronounced {
-            // Any other pronouncement makes the side's turn return 1, for
-            // `PendingMessages`.
+        } else if new {
+            // Any other new message, a proposal too, makes the side's turn
+            // return 1, for `PendingMessages`.
             pending = true;
         }
         outrage.extend(take_effect(r, i, &m, (me, sender), rules, rng));
-        if pronounced {
+        if new {
             for v in &mut r.sides[i].reactions {
                 *v -= 10;
             }
+            // The empire waits before it proposes such a thing itself.
+            if let Some(group) = proposal_group(m.kind) {
+                r.sides[i].proposal_turns[group] = 0;
+            }
         }
         receive(r, i, &m, me);
-        if pronounced {
-            m.status = status::DONE;
-        } else {
+        if new {
+            // A proposal stays new until it is answered.
+            if !can_counter(m.kind) {
+                m.status = status::DONE;
+            }
+        } else if !m.list(1).is_empty() {
+            // `0x5b7ae0` marks once for each of the kind's `ReceiveMods`,
+            // so an answer about trade, which has none, leaves no mark.
             let flag = match m.reply_emphasis {
                 0 => 0x100,
                 5 => 0x200,
@@ -1924,7 +1929,7 @@ fn take_effect(
     rng: &mut GameRng,
 ) -> Option<Outrage> {
     let mut outrage = None;
-    if m.status == status::PRONOUNCED {
+    if m.status == status::NEW {
         for x in m.list(0) {
             if x.tag == Tag::new("DiploPts") {
                 diplomacy_points(r, x.value, &sender.mods, &me.mods);
@@ -2006,7 +2011,7 @@ fn take_effect(
 
 /// Slot 2: what a pronouncement does to its receiver's side.
 fn receive(r: &mut Relation, i: usize, m: &Message, me: &Party) {
-    if m.status == status::PRONOUNCED {
+    if m.status == status::NEW {
         for x in m.list(1) {
             side_modifier(&mut r.sides[i], &me.mods, x);
         }
@@ -2361,14 +2366,20 @@ fn count_proposals(s: &mut Side) {
     for v in &mut s.proposal_turns {
         *v = v.saturating_add(1);
     }
-    let group = match s.last_sent {
-        16..=20 => 0,
-        21..=24 => 1,
-        25..=30 => 2,
-        31..=33 => 3,
-        _ => return,
-    };
-    s.proposal_turns[group] = 0;
+    if let Some(group) = proposal_group(s.last_sent) {
+        s.proposal_turns[group] = 0;
+    }
+}
+
+/// Which of [`Side::proposal_turns`] a kind of message is spaced by.
+fn proposal_group(kind: u8) -> Option<usize> {
+    match kind {
+        16..=20 => Some(0),
+        21..=24 => Some(1),
+        25..=30 => Some(2),
+        31..=33 => Some(3),
+        _ => None,
+    }
 }
 
 /// One side's turn (`0x5b3a20`), the parts that are ported: in contact,
@@ -3268,8 +3279,10 @@ mod tests {
             &mut Vec::new(),
             &mut Vec::new(),
         );
-        // Read, not pronounced: no reactions lost, waiting for an answer.
-        assert_eq!(d.relations[0].sides[1].reactions[0], 0);
+        // Read: its `ReceiveMods` count, and the ten every new message
+        // costs is climbed back the same turn. It waits for an answer.
+        assert_eq!(d.relations[0].sides[1].reactions[0], -30);
+        assert_eq!(d.relations[0].sides[1].reactions[1], 0);
         assert_eq!(d.relations[0].sides[1].read.len(), 1);
         assert!(d.reply(b.id, a.id, 1, status::ACCEPTED, 2).is_err());
         assert!(d.reply(a.id, b.id, 0, status::ACCEPTED, 2).is_err());
@@ -3311,7 +3324,9 @@ mod tests {
 
     #[test]
     fn unanswered_proposals_are_dropped_and_stalled_ones_come_back() {
-        let r = rules();
+        let mut r = rules();
+        r.messages[usize::from(CEASE_FIRE)].receive =
+            moo3_data::rules::diplomacy::modifiers("CRPeaceT+=-30");
         let (a, b) = (party(0, 0, 0), party(1, 0, 0));
         let parties = [a.clone(), b.clone()];
         let mut d = Diplomacy::default();
@@ -4100,5 +4115,84 @@ mod tests {
         let last = d.reports.last().unwrap();
         assert_eq!(last.kind, crate::reports::kind::PENDING_MESSAGES);
         assert!(last.value1.is_none() && last.value2.is_none());
+    }
+
+    #[test]
+    fn a_proposal_read_is_news_as_a_pronouncement_is() {
+        let mut r = rules();
+        r.gravitation = [0; 10];
+        let (a, b) = (party(0, 0, 0), party(1, 0, 0));
+        let parties = [a.clone(), b.clone()];
+        let read = |kinds: &[u8]| {
+            let mut d = Diplomacy::default();
+            establish(&mut d, &r, &a, &b, 1);
+            d.relation_mut(a.id, b.id).unwrap().sides[0].proposal_turns = [5; 4];
+            for &k in kinds {
+                d.send(Message::new(k, b.id, a.id, 3, false)).unwrap();
+            }
+            let mut rng = GameRng::new(4);
+            diplomacy_turn(&mut d, &r, &parties, &PlanetCounts::default(), &mut rng);
+            d
+        };
+        let d = read(&[ECONOMIC_TRADE]);
+        let kinds: Vec<_> = d.reports.iter().map(|x| (x.empire, &*x.kind)).collect();
+        assert_eq!(kinds, [(a.id, crate::reports::kind::PENDING_MESSAGES)]);
+        let side = &d.relations[0].sides[0];
+        // The wait before the reader proposes the same kind starts again.
+        assert_eq!(side.proposal_turns, [6, 6, 0, 6]);
+        // Ten off each core reaction, which the turn then gives back.
+        assert_eq!(side.reactions, [0; 6]);
+        // It waits for an answer; a pronouncement is done.
+        assert_eq!(side.read[0].status, status::NEW);
+        let d = read(&[ATTABOY, NON_AGGRESSION_PACT]);
+        let side = &d.relations[0].sides[0];
+        assert_eq!(side.read[0].status, status::DONE);
+        assert_eq!(side.proposal_turns, [6, 0, 6, 6]);
+        assert_eq!(side.reactions, [-10; 6], "twenty off, ten back");
+    }
+
+    /// `0x5b7ae0` marks the reader in its loop over the `ReceiveMods`.
+    #[test]
+    fn an_answer_about_trade_leaves_no_mark() {
+        let mut r = rules();
+        r.messages[usize::from(NON_AGGRESSION_PACT)].receive =
+            moo3_data::rules::diplomacy::modifiers("CRTreaty+=-30");
+        let (a, b) = (party(0, 0, 0), party(1, 0, 0));
+        for (kind, mark) in [(NON_AGGRESSION_PACT, DEMANDED), (ECONOMIC_TRADE, 0)] {
+            let mut d = Diplomacy::default();
+            establish(&mut d, &r, &a, &b, 1);
+            let mut m = Message::new(kind, a.id, b.id, 3, false);
+            (m.status, m.reply_emphasis) = (status::REFUSED, 6);
+            d.relations[0].sides[0].inbox.push(m);
+            let parties = [a.clone(), b.clone()];
+            let mut rng = GameRng::new(4);
+            diplomacy_turn(&mut d, &r, &parties, &PlanetCounts::default(), &mut rng);
+            assert_eq!(d.relations[0].sides[0].flags & DEMANDED, mark);
+        }
+    }
+
+    /// The original neither drops nor refuses it (`0x5b3a20`): an offer
+    /// made in peace is read beside the war declared the same turn.
+    #[test]
+    fn a_trade_offer_is_still_read_when_war_comes_with_it() {
+        let mut r = rules();
+        r.gravitation = [0; 10];
+        let (a, b) = (party(0, 0, 0), party(1, 0, 0));
+        let parties = [a.clone(), b.clone()];
+        let mut d = Diplomacy::default();
+        establish(&mut d, &r, &a, &b, 1);
+        d.send(Message::new(IMPROVE_ECONOMIC_TRADE, b.id, a.id, 0, false))
+            .unwrap();
+        d.send(Message::new(DECLARE_WAR, a.id, b.id, 3, false))
+            .unwrap();
+        let mut rng = GameRng::new(4);
+        diplomacy_turn(&mut d, &r, &parties, &PlanetCounts::default(), &mut rng);
+        assert_eq!(d.relations[0].stance, Stance::War);
+        let read = &d.relations[0].sides[0].read;
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].kind, IMPROVE_ECONOMIC_TRADE);
+        // Unanswered, it is gone with the next orders.
+        settle_replies(&mut d, &r, &parties, &mut rng);
+        assert!(d.relations[0].sides[0].read.is_empty());
     }
 }

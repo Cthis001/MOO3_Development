@@ -9,6 +9,7 @@
 //! [`moo3_sim::Command`]s, as a remote machine would: nothing measured
 //! from frames or floats ever goes back into the simulation.
 
+pub mod ambassador;
 pub mod assets;
 pub mod battle_canvas;
 pub mod battle_panel;
