@@ -47,6 +47,15 @@ pub struct FieldRule {
     pub base: Fixed,
 }
 
+impl FieldRule {
+    /// Whether empires have the field: none has the Antaran one in any of
+    /// the original's saves, so averages and sums over an empire's fields
+    /// leave it out.
+    pub fn held(&self) -> bool {
+        self.id.trim() != "Antar"
+    }
+}
+
 /// Schools and fields in the order the original keeps them: its maps are
 /// keyed by the id right-aligned in 8 bytes and compare the last four bytes
 /// first (`0x45bf70`).

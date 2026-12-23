@@ -141,8 +141,10 @@ Empire slot 44 calls it before its other work.
   relation that is not enforced peace. Then a sum: the casus belli band
   and the relation band (meant to add -3 to 3 each, but the original
   compares the band numbers, 0 to 16, with relation values such as 170,
-  so both always add 0), the side's `+0x30` (0 → -1, 1 to 3 → +1 to +3;
-  not identified, ported as 0), the rankings (not ported), and the edge
+  so both always add 0), its border policy towards them (the side's `+0x30`:
+  0 → -1, 1 to 3 → +1 to +3), a third of the difference in power at the
+  last snapshot (added when it is placed level or better, taken off when
+  it is behind), and the edge
   (a negative edge over 5, a positive one over 10, rounded). The sum over
   4, toward zero, clamped.
 * **Luck** (`0x6cd0e0`) for each spy: inserted becomes in the field; a

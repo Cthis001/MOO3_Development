@@ -565,29 +565,50 @@ pub fn planet_effects(events: &Events, at: (StarId, u8)) -> Vec<Entry> {
     out
 }
 
-/// What counts toward an empire's power that the port tracks.
+/// What counts toward an empire's power.
 #[derive(Debug, Clone, Default)]
 pub struct Holdings {
-    /// Its people on its planets (all of its own race and species).
-    pub population: Fixed,
+    /// The people on its planets whose race number is its own, whatever
+    /// their species.
+    pub race: Fixed,
+    /// Those of them of its own species.
+    pub species: Fixed,
+    /// The rest of the people on its planets.
+    pub others: Fixed,
+    /// The highest levels known (`+0x11`) of the fields of the schools
+    /// [`POWER_SCHOOLS`], added up.
+    pub levels: i64,
     pub treasury: i64,
-    /// Ground units in its pool, by type.
+    /// The hull numbers of its ships whose mission is under
+    /// [`POWER_MISSIONS`], added up.
+    pub hulls: i64,
+    /// Its ground units by type, in its pool and in its forces.
     pub units: [i64; crate::ground::unit::COUNT],
+    /// Its planets' `PlanShld` and bases, added up.
+    pub shields: i64,
+    pub bases: i64,
 }
 
-/// `tEmpire` slot 255: an empire's power. People of its own race count
-/// `RacePopMult` and, of its species too, `SpeciesPopMult` more (others
-/// `NonRacePopMult`; the port has none); the treasury over
-/// `TreasuryDiv`; its ground units through the `UnitValues` chain (which
-/// multiplies each running sum by the next type's value instead of each
-/// count by its own). Not ported: the three schools' levels needed, ship
-/// sizes, planet shields and bases.
+/// The schools whose field levels count toward the power (`0x67bf30`).
+pub const POWER_SCHOOLS: [&str; 3] = ["PS", "EN", "MC"];
+
+/// Ship missions below this count toward the power (`0x678e90`).
+pub const POWER_MISSIONS: u32 = 7;
+
+/// `tEmpire` slot 255 (`0x67bf30`): an empire's power. People with its own
+/// race number count `RacePopMult` and, of its species too,
+/// `SpeciesPopMult` more (others `NonRacePopMult`); then the field levels, the treasury over `TreasuryDiv`,
+/// the hull numbers, its ground units through the `UnitValues` chain
+/// (which multiplies each running sum by the next type's value instead of
+/// each count by its own), and its planets' shields and bases.
 pub fn power(rules: &PowerRules, h: &Holdings) -> Fixed {
-    let [race, species, _, div] = rules.mods;
-    let mut total = h.population * race + h.population * species;
+    let [race, species, others, div] = rules.mods;
+    let mut total = h.race * race + h.species * species + h.others * others;
+    total += Fixed::from_int(h.levels);
     total += Fixed::from_int(h.treasury)
         .checked_div(div)
         .unwrap_or(Fixed::ZERO);
+    total += Fixed::from_int(h.hulls);
     let u = &rules.units;
     let n = &h.units;
     let mut chain = Fixed::from_int(n[0]) * u[1];
@@ -595,7 +616,7 @@ pub fn power(rules: &PowerRules, h: &Holdings) -> Fixed {
         chain = (chain + Fixed::from_int(n[k])) * u[k + 1];
     }
     chain = (chain + Fixed::from_int(n[6] + n[7] + n[10])) * u[6];
-    total + chain
+    total + chain + Fixed::from_int(h.shields) * u[7] + Fixed::from_int(h.bases) * u[8]
 }
 
 /// `0x6ba140`: each slot's place, one more than the slots with strictly
@@ -890,7 +911,8 @@ mod tests {
             units: [1, 1, 2, 1, 1, 1, 3, 1, 1].map(Fixed::from_int),
         };
         let mut h = Holdings {
-            population: Fixed::from_int(10),
+            species: Fixed::from_int(10),
+            race: Fixed::from_int(10),
             treasury: 250,
             ..Default::default()
         };
@@ -898,13 +920,22 @@ mod tests {
             power(&rules, &h),
             Fixed::from_int(60) + Fixed::from_ratio(5, 2).unwrap()
         );
-        h.population = Fixed::ZERO;
+        h.species = Fixed::ZERO;
+        h.race = Fixed::ZERO;
         h.treasury = 0;
         // ((((1 x 1 + 1) x 2 + 0) x 1 + 0) x 1 + 0) x 1 + 1) x 3 = 15
         h.units[0] = 1;
         h.units[1] = 1;
         h.units[10] = 1;
         assert_eq!(power(&rules, &h), Fixed::from_int(15));
+        // Field levels, hulls and bases count 1 each here, others' people
+        // once and shields by their own value.
+        h.levels = 2;
+        h.hulls = 3;
+        h.others = Fixed::from_int(4);
+        h.shields = 1;
+        h.bases = 5;
+        assert_eq!(power(&rules, &h), Fixed::from_int(30));
         let mut p = [Fixed::ZERO; SLOTS];
         p[0] = Fixed::from_int(5);
         p[1] = Fixed::from_int(9);

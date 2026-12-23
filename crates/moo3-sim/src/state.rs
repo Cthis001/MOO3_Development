@@ -1411,7 +1411,12 @@ impl GameState {
             // 44 calls office slot 11): edges, risks and spies' luck.
             Self::spies_start_turn(
                 rules,
-                (&self.empires, &self.diplomacy, &mut self.spies),
+                (
+                    &self.empires,
+                    &self.diplomacy,
+                    &mut self.spies,
+                    &self.events,
+                ),
                 self.seed,
                 self.turn,
                 &mut self.reports,
@@ -1978,40 +1983,164 @@ impl GameState {
         out
     }
 
+    /// What each empire has that counts toward its power (`0x67bf30`).
+    pub fn power_holdings(&self, rules: &RaceRules) -> Vec<Option<crate::events::Holdings>> {
+        use crate::events::{Holdings, POWER_MISSIONS, POWER_SCHOOLS};
+        let research = &rules.research;
+        let mut out: Vec<Holdings> = self
+            .empires
+            .iter()
+            .map(|e| Holdings {
+                treasury: e.treasury,
+                levels: research
+                    .fields
+                    .iter()
+                    .zip(&e.tech.fields)
+                    .filter(|(rule, _)| {
+                        rule.held()
+                            && rule
+                                .school
+                                .and_then(|s| research.schools.get(s))
+                                .is_some_and(|s| POWER_SCHOOLS.contains(&s.id.as_str()))
+                    })
+                    .map(|(_, f)| i64::from(f.highest))
+                    .sum(),
+                ..Default::default()
+            })
+            .collect();
+        // Its ground units, in its pool or in forces on planets and in
+        // task forces.
+        let mut unit = |e: EmpireId, t: &crate::ground::Trooper| {
+            let h = out.get_mut(e.0 as usize);
+            if let Some(n) = h.and_then(|h| h.units.get_mut(t.rows.kind)) {
+                *n += 1;
+            }
+        };
+        for e in &self.empires {
+            for t in e.troop_pool.iter().flatten() {
+                unit(e.id, t);
+            }
+        }
+        let planets = || {
+            self.galaxy
+                .systems
+                .iter()
+                .flatten()
+                .flat_map(|s| &s.planets)
+        };
+        let landed = planets().flat_map(|p| &p.troops);
+        let aboard = self.fleets.task_forces.iter().flat_map(|t| &t.troops);
+        for f in landed.chain(aboard) {
+            for t in &f.units {
+                unit(f.empire, t);
+            }
+        }
+        // System ships are kept with their system, which is not asked.
+        for s in self.fleets.ships.iter().filter(|s| !s.gone) {
+            let design = self
+                .empire(s.owner)
+                .and_then(|e| e.designs.get(usize::from(s.design)))
+                .filter(|d| d.kind == crate::fleet::HullKind::Star)
+                .filter(|d| d.mission < POWER_MISSIONS);
+            if let (Some(d), Some(h)) = (design, out.get_mut(s.owner.0 as usize)) {
+                h.hulls += d.hull_size;
+            }
+        }
+        let people: Vec<_> = self
+            .empires
+            .iter()
+            .map(|e| {
+                rules
+                    .race_for(e.id, e.race)
+                    .map(|i| crate::migration::people_of(&i))
+            })
+            .collect();
+        for (i, e) in self.empires.iter().enumerate() {
+            let own = people[i];
+            // Its planets in the order it came to have them.
+            let mut order = e.holdings.clone();
+            crate::sharing::hold(&mut order, e.id, &self.galaxy.systems);
+            let held: Vec<_> = order
+                .iter()
+                .filter_map(|(s, orbits)| {
+                    let system = self.galaxy.systems.get(*s as usize)?.as_ref()?;
+                    Some((moo3_core::StarId(*s), system, orbits))
+                })
+                .flat_map(|(star, system, orbits)| {
+                    orbits
+                        .iter()
+                        .filter_map(move |o| system.planets.iter().find(|p| p.orbit == *o))
+                        .map(move |p| (star, p))
+                })
+                .collect();
+            // The original reads the capital's people as (species, race)
+            // into the pair it compares as (race, species), and a race
+            // number is an empire's own (0 for natives), so an empire with
+            // a capital finds its own people strange. Only a Human one
+            // (species 0) takes someone for its race: the natives.
+            let seat = held
+                .iter()
+                .any(|(star, p)| Some(p.orbit) == e.capital && Some(*star) == e.home);
+            let h = &mut out[i];
+            for (k, (_, p)) in held.iter().enumerate() {
+                // The list of people is not emptied between planets, and is
+                // added up again after each: a planet's count once for it
+                // and once for every planet after it.
+                let times = Fixed::from_int((held.len() - k) as i64);
+                // A region with any unrest counts none of its people.
+                for r in p.body.regions.iter().filter(|r| r.unrest_state == 0) {
+                    let n = r.population * times;
+                    let who = r.people.or(own);
+                    if seat {
+                        let native = who.is_some_and(crate::specials::native);
+                        if native && own.is_some_and(|w| w.species == 0) {
+                            h.race += n;
+                        } else {
+                            h.others += n;
+                        }
+                    } else if who == own {
+                        h.race += n;
+                        h.species += n;
+                    } else {
+                        h.others += n;
+                    }
+                }
+            }
+        }
+        for p in planets() {
+            let Some(h) = p.owner.and_then(|o| out.get_mut(o.0 as usize)) else {
+                continue;
+            };
+            // Planet slot 373 (`0x6a3790`): the buildings with a tag, each
+            // counted once whatever its value, on the planet and in the
+            // regions and areas (an owned planet's are all its owner's).
+            let count =
+                |tag: &str| {
+                    let t = crate::modifiers::Tag::new(tag);
+                    p.buildings
+                        .iter()
+                        .chain(p.body.regions.iter().flat_map(|r| {
+                            r.buildings.iter().chain(r.area_buildings.iter().flatten())
+                        }))
+                        .filter(|&&b| {
+                            crate::planet_buildings::values(research, b)
+                                .iter()
+                                .any(|v| v.tag == t)
+                        })
+                        .count() as i64
+                };
+            h.shields += count("PlanShld");
+            h.bases += count("MisBase") + count("FireBase") + count("FightBas");
+        }
+        out.into_iter().map(Some).collect()
+    }
+
     /// `0x6b9750`: every empire's power and place.
     fn snapshot_power(&mut self) {
         let Some(rules) = self.races.clone() else {
             return;
         };
-        let mut holdings: Vec<Option<crate::events::Holdings>> = self
-            .empires
-            .iter()
-            .map(|e| {
-                let mut h = crate::events::Holdings {
-                    treasury: e.treasury,
-                    ..Default::default()
-                };
-                for t in e.troop_pool.iter().flatten() {
-                    if let Some(n) = h.units.get_mut(t.rows.kind) {
-                        *n += 1;
-                    }
-                }
-                Some(h)
-            })
-            .collect();
-        for p in self
-            .galaxy
-            .systems
-            .iter()
-            .flatten()
-            .flat_map(|s| &s.planets)
-        {
-            if let Some(Some(h)) = p.owner.and_then(|o| holdings.get_mut(o.0 as usize)) {
-                for r in &p.body.regions {
-                    h.population += r.population;
-                }
-            }
-        }
+        let holdings = self.power_holdings(&rules);
         crate::events::snapshot(&mut self.events, &rules.power, &holdings);
     }
 
@@ -2046,10 +2175,19 @@ impl GameState {
             if let Some(avg) = regions[i].checked_div(turn.planets[i]) {
                 turn.regions[i] = avg.min(255) as u8;
             }
-            let levels = &e.tech.fields;
-            if !levels.is_empty() {
+            let levels: Vec<_> = match &self.races {
+                Some(r) => {
+                    let rules = r.research.fields.iter();
+                    let held = rules.zip(&e.tech.fields).filter(|(rule, _)| rule.held());
+                    held.map(|(_, f)| f).collect()
+                }
+                None => e.tech.fields.iter().collect(),
+            };
+            // The average leaves the lowest field out.
+            if let Some(low) = levels.iter().map(|f| u32::from(f.level)).min() {
                 let sum: u32 = levels.iter().map(|f| u32::from(f.level)).sum();
-                turn.tech[i] = (sum / levels.len() as u32).min(255) as u8;
+                let avg = (sum - low).checked_div(levels.len() as u32 - 1);
+                turn.tech[i] = avg.unwrap_or(0).min(255) as u8;
             }
             let mut met = 1u32 << i;
             for j in (0..self.empires.len().min(SLOTS)).filter(|&j| j != i) {
@@ -3357,12 +3495,13 @@ impl GameState {
             &[Empire],
             &crate::diplomacy::Diplomacy,
             &mut crate::spies::Spies,
+            &crate::events::Events,
         ),
         seed: u64,
         turn: u32,
         reports: &mut Vec<crate::reports::Report>,
     ) {
-        let (all, diplomacy, spies) = state;
+        let (all, diplomacy, spies, events) = state;
         let empires = spy_empires(rules, all);
         let world = crate::spies::World {
             rules: &rules.spies,
@@ -3372,16 +3511,21 @@ impl GameState {
         let mut rng = GameRng::stream(seed, &[u64::from(turn) + 1, streams::SPIES, 2]);
         for e in empires.iter().filter(|e| e.alive) {
             // An empire is risky to spy on only once they have met and
-            // are not under enforced peace (`0x5bdfb0`); the relation and
+            // are not under enforced peace (`0x5bdfb0`). The relation and
             // casus belli bands never count (the original compares band
-            // numbers with relation values), and neither do the treaty
-            // term and the rankings, not ported.
+            // numbers with relation values); this empire's border policy
+            // towards it does, and so do the powers.
             let alive = |id: EmpireId| empires.iter().any(|o| o.id == id && o.alive);
             let risk = |id: EmpireId| {
-                diplomacy
+                let r = diplomacy
                     .relation(e.id, id)
-                    .filter(|r| r.stance != crate::diplomacy::Stance::EnforcedPeace && alive(id))
-                    .map(|_| 0)
+                    .filter(|r| r.stance != crate::diplomacy::Stance::EnforcedPeace && alive(id))?;
+                let policy = r.side(e.id).map_or(0, |s| match s.border_policy {
+                    0 => -1,
+                    p @ 1..=3 => i64::from(p),
+                    _ => 0,
+                });
+                Some(policy + crate::spies::power_risk(events, e.id, id))
             };
             let office = spies.office_mut(e.id);
             crate::spies::start_turn(&world, office, e.id, &risk, reports, &mut rng);
@@ -5905,7 +6049,10 @@ impl crate::antarans::Host for ExpeditionHost<'_> {
         if let Some(e) = self.state.empire(ex.empire) {
             for (f, rule) in e.tech.fields.iter().zip(&research.fields) {
                 let school = rule.school.and_then(|s| research.schools.get(s));
-                if school.is_some_and(|s| schools.contains(&s.id.trim())) && f.highest != 0 {
+                if rule.held()
+                    && school.is_some_and(|s| schools.contains(&s.id.trim()))
+                    && f.highest != 0
+                {
                     sum += i64::from(f.highest);
                     n += 1;
                 }

@@ -22,8 +22,8 @@
 //! the leaders' spy skills, and the AI's use of spies (`crate::ai`). The
 //! original has no moles, and its disinformation points are worked out
 //! only by the screens (`docs/reverse-engineering/spies.md`, pass 139).
-//! Still left (plan 9.11): the other effects on the ground unit pool
-//! (`0x67bba0` to `0x67be80`) and spy risk's relation and ranking terms.
+//! No table uses the other effects on the ground unit pool (`0x67bba0`,
+//! `0x67bd70`, `0x67be80`), so they are not ported.
 
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):
@@ -1759,6 +1759,29 @@ pub fn cancel(office: &mut Office, index: usize) -> Option<i64> {
     })
 }
 
+/// What the powers add to the risk of `me` spying on `other` (`0x689810`):
+/// a third of the difference in the last snapshot, for when `me` is
+/// placed level or better and against when it is behind. The first turn
+/// has no snapshot yet and adds nothing.
+pub fn power_risk(events: &crate::events::Events, me: EmpireId, other: EmpireId) -> i64 {
+    let (a, b) = (me.0 as usize, other.0 as usize);
+    let at = |i: usize| Some((*events.power.get(i)?, *events.ranks.get(i)?));
+    let (Some(mine), Some(theirs)) = (at(a), at(b)) else {
+        return 0;
+    };
+    let gap = if mine.0 > theirs.0 {
+        mine.0 - theirs.0
+    } else {
+        theirs.0 - mine.0
+    };
+    let gap = gap.div_int(3).round();
+    if mine.1 <= theirs.1 {
+        gap
+    } else {
+        -gap
+    }
+}
+
 /// Office slot 11 (`0x68c8b0`), at the start of the empire's turn: the
 /// office's edge over every other, how risky each is, and each spy's luck.
 /// A spy who runs out of it leaves (slot 9), told on `reports`.
@@ -2835,6 +2858,18 @@ mod tests {
         e[0].internal_security = leader(9);
         e[1].government_offices = leader(9);
         assert_eq!(cover_up_total(&r, Some(&e[0]), &e[1], 1), 38);
+    }
+
+    #[test]
+    fn the_powers_make_the_weaker_riskier() {
+        let mut events = crate::events::Events::default();
+        events.power[1] = Fixed::from_int(100);
+        events.power[2] = Fixed::from_int(70);
+        events.ranks = crate::events::rank(&events.power);
+        let risk = |a, b| power_risk(&events, EmpireId(a), EmpireId(b));
+        assert_eq!((risk(1, 2), risk(2, 1)), (10, -10));
+        // Level powers share a place and add nothing.
+        assert_eq!(risk(3, 4), 0);
     }
 
     #[test]

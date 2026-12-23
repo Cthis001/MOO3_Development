@@ -18,8 +18,8 @@ rule. **BLOCKED** = cannot be tested until a stated feature exists.
 | 9.6 | Peoples and migration | Gap | Over one turn, 88% of regions hold the same people as the save |
 | 9.7 | Economy details | Partly checked | Only the building counts: 99.3% of planets the same after a turn |
 | 9.10 | Reports never posted | Partly covered | Most of the row was done by PR 487; what is left is listed below |
-| 9.11 | Spy risk | Gap | Every risk above 0 in the saves is 0 in the port (944 of 944) |
-| 9.35 | Power ranking | Gap | Place right 179 of 655 times after one turn |
+| 9.11 | Spy risk | Covered since | Risk right for 5,544 of 5,571 pairs; it was 4,627, and 0 of the 944 above 0 |
+| 9.35 | Power ranking | Covered since | From a save the power is exact for 738 of 744 empires; after one turn the place is right 548 of 655 times (it was 179) |
 | 9.36 | Ships and task forces | Partly checked | Old designs pile up: 1.2 to 1.6 times the original's |
 | 9.38 | Unread spreadsheets | Partly checked | 10 of the 14 file names are not in `moo3.exe` |
 
@@ -172,6 +172,14 @@ empire ranked level or below, else 0. In 939 of the 944 my place was level or
 better. The risk sets a placed spy's upkeep and his chances. The term needs
 the right power, so 9.35 goes with it.
 
+**Since ported**, with the border policy term. After one turn 5,544 of 5,571
+risks are right. The other 27 are pairs whose places changed because the
+port's own power was a little off.
+
+The effects on the ground unit pool are no gap: `SpyMissions` uses only
+`EvGrRDly` of them, ported in pass 140 (`0x67bce0`). No table names the
+classes behind `0x67bba0`, `0x67bd70` and `0x67be80`.
+
 ## 9.35 Power ranking
 
 After one turn, 655 empires: place right 179 times, power within 10% 118 times.
@@ -180,6 +188,12 @@ missing terms are in
 [`random-events.md`](../reverse-engineering/random-events.md) "Power". New: the
 field level kept beside it (`+0x128`) is 1 or 2 too low in 607 of 655, 44 are
 right.
+
+**Since ported.** Worked out from the saves themselves, the power is exact for
+738 of 744 empires, and the place and field level for all 744. After one turn
+the place is right 548 of 655 times, the power within 1% 363 times and within
+10% 600 times, and the field level 637 times. What is left comes from the
+turn's own differences (people, planets, money), not from the formula.
 
 ## 9.6 and 9.7 One turn, planet by planet
 
