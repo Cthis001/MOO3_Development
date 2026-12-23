@@ -2107,10 +2107,8 @@ the one picked on OVERVIEW. "Graph Empire History By" (`GraphByB`) lists
 `HISTR`: Planets, Technology Level, Population Count, Score.
 
 The flat blue line near the bottom of the KLACKON save's graph is the New
-Orions' three planets. The original draws it too (at y = 465 in the captured
-picture). That picture has no line for Kinokovi, ticked in the list and met
-since turn 1; nothing traced in `0x45f4c0` or the line's drawing (`0x71a880`)
-leaves it out, so the port draws it. The cause is open.
+Orions' three planets. The original draws it too (at y = 465). The teal line
+that ends highest is Kinokovi's, 72 planets at turn 200, in both games.
 
 ### The HISTORY graph (QA v14)
 

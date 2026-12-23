@@ -32,8 +32,6 @@ figures" and "Victory screen's HISTORY list".
 
 ## Left
 
-* The original's picture of HISTORY has no line for Kinokovi, though it is
-  ticked. No rule found leaves it out; the port draws it.
 * Whether the original's ship counts include task forces in flight is not
   settled. The port counts them.
 * The Senate's and the X's headings go grey when that victory is off: not
@@ -46,6 +44,5 @@ figures" and "Victory screen's HISTORY list".
 
 ## For the next QA
 
-Open HISTORY in the original on the KLACKON save, untick and tick Kinokovi,
-and see whether its line comes. Then compare OVERVIEW for an empire in debt
-and one with several enemies.
+Compare OVERVIEW in both games for an empire in debt and one with several
+enemies.
