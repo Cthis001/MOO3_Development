@@ -86,6 +86,8 @@ pub struct Movie {
     pictures: Receiver<Vec<u8>>,
     sound: Option<Receiver<Vec<i16>>>,
     children: Vec<Child>,
+    /// The first picture, taken by `ready` before the clock starts.
+    first: Option<Vec<u8>>,
     /// Frames taken so far.
     shown: u32,
     done: bool,
@@ -161,6 +163,7 @@ impl Movie {
             pictures,
             sound,
             children,
+            first: None,
             shown: 0,
             done: false,
         })
@@ -188,13 +191,30 @@ impl Movie {
         self.sound.is_some()
     }
 
+    /// Whether the first picture is here (or none will come). The clock
+    /// waits for it: a slow start of FFmpeg must not eat a short movie.
+    pub fn ready(&mut self) -> bool {
+        if self.first.is_none() && self.shown == 0 && !self.done {
+            match self.pictures.try_recv() {
+                Ok(rgba) => self.first = Some(rgba),
+                Err(TryRecvError::Empty) => return false,
+                Err(TryRecvError::Disconnected) => self.done = true,
+            }
+        }
+        true
+    }
+
     /// The picture to show `seconds` after the start, if a new one is
     /// due: frames that are late are dropped.
     pub fn picture(&mut self, seconds: f64) -> Option<crate::Image> {
         let due = frame_at(seconds, self.header.fps()).min(self.header.frames.saturating_sub(1));
         let mut latest = None;
         while self.shown <= due && !self.done {
-            match self.pictures.try_recv() {
+            let next = match self.first.take() {
+                Some(p) => Ok(p),
+                None => self.pictures.try_recv(),
+            };
+            match next {
                 Ok(rgba) => {
                     self.shown += 1;
                     latest = Some(rgba);
@@ -275,6 +295,11 @@ mod tests {
         let file = install.unwrap().movies_dir().join("first_x_.bik");
         let mut m = Movie::open(&ffmpeg, &file).unwrap();
         let end = m.header.seconds() + 1.0;
+        let opened = std::time::Instant::now();
+        while !m.ready() {
+            assert!(opened.elapsed().as_secs() < 60, "no picture");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         let start = std::time::Instant::now();
         let mut pictures = 0;
         while !m.finished() && start.elapsed().as_secs() < 60 {

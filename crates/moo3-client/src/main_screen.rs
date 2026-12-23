@@ -1127,12 +1127,11 @@ pub const CIV_LINE: f32 = 34.0;
 
 /// The empires the viewer sees at `star`, the most planets first: those
 /// holding a planet the viewer knows of there, those with people on one
-/// nobody owns (an outpost each, `0x56edc0`), and those with ships there
-/// while the viewer can see them.
+/// nobody owns (an outpost each, `0x56edc0`), and those with ships there,
+/// seen or not: the original counts them all (`0x56fb15`).
 pub fn system_civs(state: &GameState, star: usize, viewer: Option<EmpireId>) -> Vec<CivLine> {
     let star_id = moo3_core::StarId(star as u32);
     let explored = viewer.is_none_or(|v| state.fog.is_explored(v, star_id));
-    let sees_ships = viewer.is_none_or(|v| crate::scene::in_sight(state, v, star_id));
     let mut out: Vec<CivLine> = Vec::new();
     let line = |out: &mut Vec<CivLine>, e: EmpireId| -> Option<usize> {
         if let Some(i) = out.iter().position(|l| l.owner == e) {
@@ -1168,26 +1167,21 @@ pub fn system_civs(state: &GameState, star: usize, viewer: Option<EmpireId>) -> 
             }
         }
     }
-    if sees_ships {
-        for s in state
-            .fleets
-            .ships
-            .iter()
-            .filter(|s| !s.gone && s.star == star_id)
-        {
-            let moving = s.task_force.is_some_and(|t| {
-                state
-                    .fleets
-                    .task_forces
-                    .iter()
-                    .any(|f| f.id == t && f.travel.is_some())
-            });
-            if moving {
-                continue;
-            }
-            if let Some(i) = line(&mut out, s.owner) {
-                out[i].ships += 1;
-            }
+    for s in state
+        .fleets
+        .ships
+        .iter()
+        .filter(|s| !s.gone && s.star == star_id)
+    {
+        let moving = s.task_force.is_some_and(|t| {
+            let mut forces = state.fleets.task_forces.iter();
+            forces.any(|f| f.id == t && f.travel.is_some())
+        });
+        if moving {
+            continue;
+        }
+        if let Some(i) = line(&mut out, s.owner) {
+            out[i].ships += 1;
         }
     }
     out.sort_by_key(|l| std::cmp::Reverse(l.colonies + l.outposts));

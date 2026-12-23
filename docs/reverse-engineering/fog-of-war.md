@@ -27,7 +27,9 @@ already above 1. Otherwise it sets the level to 2 and:
    out from the lanes each turn, see [`ai.md`](ai.md) "Scouting");
 4. star slot 40 (`0x6d5d80`): walks the lanes out to a depth of 10
    through stars the empire knows, updating another pair of lane flags
-   (lane `+0x10` and `+0x14`, used by route finding; not ported).
+   (lane `+0x10` and `+0x14`: the enclosed lanes behind the border and
+   threatened stars, see [`ai.md`](ai.md), "The two star lists"; ported in
+   `local_defence.rs`).
 
 No code found sets a star's level to 0 or 1; 2 is the only level written.
 
@@ -36,10 +38,14 @@ No code found sets a star's level to 0 or 1; 2 is the only level written.
 - A planet that changes hands (around `0x69d8b8`) has its new owner
   explore the system and see the planet at level 3 (planet slot 169).
   The starting homeworld goes through the same path.
+- A region that changes hands has its new holder explore the system
+  (`0x6bcb82`), as does an empire's first object at a star (`0x6d786c`). So
+  an outpost explores its star, though its planet stays unowned.
 - At the end of the turn, after the treasury, `0x403a10` runs every
   star's turn (slot 62, `0x6d4bf0`). Each task force in the system
-  (star `+0x13c` list) explores it for its owner, unless a flag at
-  flotilla `+0x2c` is set (the order 64 flag, not mapped).
+  (star `+0x13c` list) explores it for its owner, unless flotilla `+0x2c`
+  is set: it got away from a battle and has not moved since
+  (`TaskForce::blocked`).
 
 ## Lanes
 
@@ -49,12 +55,12 @@ A lane (vtable `0x92f77c`) keeps four bit sets of 32 empires:
 |---|---|---|
 | `+0x08` | slots 4 / 5 | known: one end explored |
 | `+0x0c` | slots 6 / 7 | both ends explored |
-| `+0x10` | slots 8 / 9, cleared by 10 | route flag (star slot 40) |
-| `+0x14` | slots 11 / 12 | route flag |
+| `+0x10` | slots 8 / 9, cleared by 10 | enclosed (star slot 40) |
+| `+0x14` | slots 11 / 12 | enclosed, with no other empire met |
 
-The port keeps the first two for star lanes and off-road links. Whether
-wormholes are in a star's lane list is not checked; the port leaves them
-out.
+The port keeps the first two for star lanes and off-road links. Wormholes
+are in a star's lane list too (`ai.md`, "The two star lists"); the port
+works out what is known of one from its two ends, which comes to the same.
 
 ## Planets
 
@@ -140,24 +146,49 @@ and a strength:
    the planet's range (not divided). With the shipped numbers that never
    happens.
 
-Nothing calls it. (The scan that tells a computer empire's military which
-task forces it knows has a range of its own, 140 along the lanes:
-`ai.md`, "Defending colonies", "What an empire sees".) The one call through `+0x4b8` in the whole program
+Nothing calls it. The one call through `+0x4b8` in the whole program
 (`0x673a30`, in empire slot 77) is on an empire, where the slot is the
 debt figure (`0x67b290`); the planet's slot sits at `0x92ac2c` and no
 code reads that entry. The two table getters (`0x686950`, `0x686830`)
 are called only from the planet's sensor. So the shipped game never uses
-this sensor range, and the port leaves
-it out: the client shows other empires' task forces only where the
-viewer has a planet or a task force of its own (`scene::in_sight`).
+this sensor range.
+
+## Task forces on the map
+
+What decides which task forces an empire sees is another scan, `0x4a38f0`,
+140 along the lanes and better with `OffSensr` ([`ai.md`](ai.md), "What an
+empire sees"). It runs for all 32 empires as a turn ends, computers and
+people alike, and sets their bits in each task force's `+0x1c`. The galaxy
+map draws a task force when the player's bit is set (`0x5667b0` asks
+`0x49e4f0`), so the port's map goes by `moo3_sim::sight` too
+(`scene::seen_task_forces`).
+
+The star panel does not ask: it counts every task force at the star, whoever
+sees it (`0x56fb15`). The port does the same (`main_screen::system_civs`;
+original bug 117).
+
+## Who reads all this (plan 9.37)
+
+Every call to the star's level (slot 51) and to the planet's view (slot 353)
+was read. The rules look at them only here:
+
+| Where | What it asks |
+|---|---|
+| `0x6a81e0`, a planet's worth | a surface view or better, else 0 (`ai.rs`) |
+| `0x6ad900`, the region a colony lands in | the views' density, for a lander that has explored the star anyway |
+| `0x6d33f0`, `0x6d5f20`, star slots 38 to 50 | whether routes and walks may go on through a star |
+| `0x65a0b0`, `0x6736f0` | scouts' targets, and whether a new empire may settle yet |
+| `0x6b85b0` | migration between stars |
+| `0x403f80` | what an intelligence agreement shares |
+
+All are ported. No order checks what its empire knows, and the rest of the
+computer's planning reads the whole state, as the port does. So "the AI sees
+only what its empire knows" holds just as far as this table, and the port is
+the same. Since only the two planet functions read a view, nothing reads the
+moon views, or view slots 20 to 23: they need no port.
 
 ## Still open
 
-- The moon and region views (`tMoonScanData`, `tRegionScanLvl3Data`,
-  `tRegionScanPerfectData`), and planet `+0x34`, `+0x38` and colony
-  `+0x0c` (view slots 21 to 23).
-- Using the views: the AI and orders still read the whole state.
-- What the galaxy screen shows of other empires' task forces, given that
-  sensor range is never read (task force stealth, `tFlotilla` `+0x2c`).
-- What espionage adds (the intelligence offices read planet slot 168 and
-  353).
+- Nothing known. The intelligence offices' calls through `+0x2a0` and
+  `+0x584` (planet slots 168 and 353) are on an empire and an office, not a
+  planet, so espionage adds nothing here.

@@ -932,7 +932,12 @@ turn.
   keep the masks (task force `+0x1c`). Against 72 of them, of 744 task
   forces on a lane to one of an empire's stars the port has 730 right: all
   466 the original sees, and 14 it does not. All 258 at such a star are
-  right.
+  right. An outpost with no planet of the empire's makes a system too, whose
+  range is 0 (`0x6dc3d0` starts there and only planets raise it): it sees the
+  task forces at its own star. Over all stars and empires of the 71 saves of
+  the long game the port now has 894 of the 910 sightings and about 20 the
+  original does not (plan 9.37). The player's map goes by the same masks
+  ([`fog-of-war.md`](fog-of-war.md), "Task forces on the map").
 * **Its own task forces.** These are placed at their destination
   (`0x49de00`), at the turn they get there (`0x49cc80`). One whose duty
   (order 73, `+0x20`) is to defend a threatened system counts as that

@@ -12568,6 +12568,63 @@ fn a_breakaway_empire_takes_a_dead_ones_slot() {
     s.advance_turn();
 }
 
+/// Whoever holds a region has explored its star, an outpost's too
+/// (`0x6bcb82`), and is told; an outpost sees the task forces at its own
+/// star and none further off (`0x6dc3d0`).
+#[test]
+fn an_outpost_explores_and_watches_its_star() {
+    use moo3_core::{EmpireId, StarId};
+    use moo3_sim::{Controller, EmpireSetup, GameState};
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("O{i}"),
+            controller: Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &fleet_config(), &setups);
+    let me = EmpireId(1);
+    let star = (0..s.galaxy.systems.len())
+        .find(|&i| {
+            let free = s.galaxy.systems[i]
+                .as_ref()
+                .is_some_and(|x| x.planets.first().is_some_and(|p| p.owner.is_none()));
+            free && !s.fog.is_explored(me, StarId(i as u32))
+        })
+        .unwrap();
+    let id = StarId(star as u32);
+    let region = |s: &mut GameState, holder| {
+        let system = s.galaxy.systems[star].as_mut().unwrap();
+        let r = &mut system.planets[0].body.regions[0];
+        r.holder = holder;
+        r.population = moo3_core::Fixed::from_int(1);
+    };
+    let mut theirs = s.fleets.task_forces[0].clone();
+    (theirs.owner, theirs.star, theirs.travel) = (EmpireId(2), id, None);
+    let mut near = theirs.clone();
+    near.star = s
+        .galaxy
+        .lanes
+        .iter()
+        .find_map(|l| match id {
+            x if x == l.from => Some(l.to),
+            x if x == l.to => Some(l.from),
+            _ => None,
+        })
+        .unwrap();
+    assert!(!moo3_sim::sight::of_empire(&s, me).sees(&theirs, false));
+    region(&mut s, Some(me));
+    let sight = moo3_sim::sight::of_empire(&s, me);
+    assert!(sight.sees(&theirs, false) && sight.sees(&theirs, true));
+    assert!(!sight.sees(&near, false));
+    assert_eq!(s.fog.claim_owned(&mut s.galaxy), [(me, id)]);
+    assert!(s.fog.is_explored(me, id));
+    assert!(s.fog.claim_owned(&mut s.galaxy).is_empty(), "only once");
+}
+
 /// The SHIP TASK FORCE screen's order makes the task force the player put
 /// together; one that breaks a rule, names a ship that is not free or
 /// forms where no planet gathers the fleets changes nothing (8.7).

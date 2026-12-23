@@ -222,8 +222,12 @@ impl Fog {
     }
 
     /// Owners see their planets in full and have explored their systems
-    /// (what a planet does when it changes hands, around `0x69d8b8`).
-    pub fn claim_owned(&mut self, galaxy: &mut Galaxy) {
+    /// (what a planet does when it changes hands, around `0x69d8b8`), and
+    /// so has whoever holds a region, an outpost's too, which leaves its
+    /// planet unowned (`0x6bcb82`, where a region changes hands; the
+    /// star's list of who is there does the same, `0x6d786c`). Returns the
+    /// owners and the systems new to them.
+    pub fn claim_owned(&mut self, galaxy: &mut Galaxy) -> Vec<(EmpireId, StarId)> {
         let mut claims = Vec::new();
         for (i, system) in galaxy.systems.iter_mut().enumerate() {
             let Some(system) = system else { continue };
@@ -236,11 +240,13 @@ impl Fog {
                         }
                     }
                 }
+                for holder in p.body.regions.iter().filter_map(|r| r.holder) {
+                    claims.push((holder, StarId(i as u32)));
+                }
             }
         }
-        for (owner, star) in claims {
-            self.explore(galaxy, owner, star);
-        }
+        claims.retain(|&(owner, star)| self.explore(galaxy, owner, star));
+        claims
     }
 
     /// The end-of-turn star pass (star slot 62, `0x6d4bf0`, run for every
@@ -255,7 +261,8 @@ impl Fog {
         let present: Vec<(EmpireId, StarId)> = fleets
             .task_forces
             .iter()
-            .filter(|t| t.active() && t.travel.is_none())
+            // Not one just out of a lost battle (`+0x2c`, `0x6d4d0c`).
+            .filter(|t| t.active() && t.travel.is_none() && !t.blocked)
             .map(|t| (t.owner, t.star))
             .collect();
         let mut new = Vec::new();

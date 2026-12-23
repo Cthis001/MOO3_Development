@@ -23,7 +23,8 @@ pub struct Sight {
     /// For each star the range left there, if the scan gets that far.
     left: Vec<Option<Fixed>>,
     /// The stars where it has a system or a task force: it sees everything
-    /// there, cloaked or not (`0x4a3030`).
+    /// there, cloaked or not (`0x4a3030`). An outpost alone is a system
+    /// too, but its range is 0: only planets have one (`0x6dc3d0`).
     at: BTreeSet<StarId>,
     /// The lanes it can see along, by their two ends.
     lanes: BTreeSet<(StarId, StarId)>,
@@ -107,7 +108,9 @@ pub fn of_empire(state: &GameState, me: EmpireId) -> Sight {
             .filter(|p| p.owner == Some(me))
             .map(|p| base + crate::homeworld::planet_tag(state, me, p, Tag::new("OffSensr")))
             .max();
-        if let Some(range) = best {
+        let mut bodies = system.iter().flat_map(|s| &s.planets);
+        let outpost = bodies.any(|p| p.body.regions.iter().any(|r| r.holder == Some(me)));
+        if let Some(range) = best.or(outpost.then_some(Fixed::ZERO)) {
             systems.push((StarId(i as u32), range));
         }
     }

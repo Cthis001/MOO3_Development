@@ -71,6 +71,11 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
 * 9.22: the original's keys and its hot key list (`?`); Enter and Space no
   longer end the turn, Shift+Enter does. 9.21: the pop-up help boxes.
 * 9.49: an outpost leaves its planet unowned; only its region is the empire's.
+* 9.37: the map shows the foreign fleets the empire's scan reaches
+  (`scene::seen_task_forces`, `moo3_sim::sight`), and outposts explore and watch
+  their star. The original's AI and orders look at fog in few places, all ported.
+* Movies: the clock waits for FFmpeg's first picture, so a slow start no longer
+  eats a short movie.
 * 9.7: single buildings can be pulled down and queued improvements taken back from
   the planet screen; queues drop what has no place; terraforming suits the most
   numerous people; planets keep their first leader; each orbital belongs to its
@@ -79,7 +84,7 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
 ## What is next
 
 What is left of 9.4 (its plan row lists it), then the open Direct rows of
-section 9: 9.37 and 9.54. 4.12 needs another two-PC LAN run.
+section 9: 9.54, then the Verify rows 9.39 to 9.42. 4.12 needs another two-PC LAN run.
 
 ## How to measure again
 
@@ -89,7 +94,8 @@ paths point at this thread's worktree, so change `Cargo.toml` if it is gone).
 now loads exploration itself), `offroad START TURNS` counts legs, `turn` and
 `sit` compare single turns, `mig1` people by kind of planet, `mig4` which empty
 planets get settled, `ori` one homeworld region by region, `tf15 STAR` its fleets, `blkturn FROM TO` blockades. `born START TURNS` counts
-new task forces, `war START TURNS` planets lost and taken, `strike TURN...` the New
+new task forces, `war START TURNS` planets lost and taken, `mask SAVE...` which task forces each
+empire sees against the save's own marks, `strike TURN...` the New
 Orions' punishments, `def FROM TO` lists them turn by turn beside the original's. The save tests want
 `MOO3_COMPARE_DIR=C:\Users\c_thi\MOO3_RE\savegames_backup`.
 

@@ -1866,12 +1866,12 @@ impl GameState {
             }
         }
         // A new owner sees its planet in full and explores the system.
-        self.fog.claim_owned(&mut self.galaxy);
-        let explored = self
-            .fog
-            .explore_with_task_forces(&mut self.galaxy, &self.fleets);
-        // A system a task force explores tells its owner
-        // (`ExpEntireSystem`).
+        let mut explored = self.fog.claim_owned(&mut self.galaxy);
+        explored.extend(
+            self.fog
+                .explore_with_task_forces(&mut self.galaxy, &self.fleets),
+        );
+        // A newly explored system tells its empire (`ExpEntireSystem`).
         for (owner, star) in explored {
             self.reports.push(
                 crate::reports::Report::new(owner, crate::reports::kind::EXP_ENTIRE_SYSTEM)

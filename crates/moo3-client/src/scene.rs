@@ -302,15 +302,7 @@ impl Scene {
                 });
             }
         }
-        let sees = |t: &moo3_sim::fleet::TaskForce| {
-            viewer.is_none_or(|v| t.owner == v || in_sight(state, v, t.star))
-        };
-        for tf in state
-            .fleets
-            .task_forces
-            .iter()
-            .filter(|t| !t.disbanded && sees(t))
-        {
+        for tf in seen_task_forces(state, viewer) {
             let Some(at) = point(state, tf.star) else {
                 continue;
             };
@@ -407,23 +399,22 @@ pub fn star_at(
     best.map(|(_, id)| id)
 }
 
-/// Whether `viewer` has eyes at a star now: a task force of its own there
-/// or a planet it owns. (The original has sensor ranges but never reads
-/// them, see "Sensor range" in `fog-of-war.md`, so this is the narrowest
-/// fair reading.)
-pub fn in_sight(state: &GameState, viewer: EmpireId, star: moo3_core::StarId) -> bool {
-    let fleet = state
-        .fleets
-        .task_forces
-        .iter()
-        .any(|t| t.owner == viewer && t.active() && t.star == star && t.travel.is_none());
-    let colony = state
-        .galaxy
-        .systems
-        .get(star.0 as usize)
-        .and_then(|s| s.as_ref())
-        .is_some_and(|s| s.planets.iter().any(|p| p.owner == Some(viewer)));
-    fleet || colony
+/// The task forces the map shows `viewer`: its own, and those its scan
+/// reached as the turn ended (`0x5667b0` asks for the empire's bit in the
+/// task force's `+0x1c`, `0x49e4f0`; see [`moo3_sim::sight`]). All of them
+/// with no viewer.
+pub fn seen_task_forces(
+    state: &GameState,
+    viewer: Option<EmpireId>,
+) -> Vec<&moo3_sim::fleet::TaskForce> {
+    use moo3_sim::sight;
+    let scan = viewer.map(|v| (v, sight::of_empire(state, v)));
+    let sees = |t: &moo3_sim::fleet::TaskForce| {
+        scan.as_ref()
+            .is_none_or(|(v, s)| t.owner == *v || s.sees(t, sight::cloaked(state, t)))
+    };
+    let forces = state.fleets.task_forces.iter();
+    forces.filter(|t| !t.disbanded && sees(t)).collect()
 }
 
 /// The contested-system grey, `(15, 15, 15)` of 31 (`0x769330`).

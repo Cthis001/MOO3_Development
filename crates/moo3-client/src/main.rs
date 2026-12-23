@@ -797,11 +797,7 @@ fn fleet_spots(
     use moo3_client::scene;
     let mut out = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
-    for tf in state.fleets.task_forces.iter().filter(|t| !t.disbanded) {
-        let sees = player.is_none_or(|v| tf.owner == v || scene::in_sight(state, v, tf.star));
-        if !sees {
-            continue;
-        }
+    for tf in scene::seen_task_forces(state, player) {
         let Some(at) = scene::star_point(state, tf.star) else {
             continue;
         };
@@ -9616,8 +9612,8 @@ impl App {
         }
     }
 
-    /// Move the movie on: its sound starts with its clock (waiting up to
-    /// two seconds for the sound to decode), and pictures follow the clock.
+    /// Move the movie on: its sound starts with its clock (waiting for
+    /// the first picture, and up to two seconds for the sound to decode), and pictures follow the clock.
     fn poll_movie(&mut self, event_loop: &ActiveEventLoop) {
         let Some((movie, opened, started)) = &mut self.movie else {
             return;
@@ -9626,9 +9622,11 @@ impl App {
         let start = match *started {
             Some(t) => t,
             None => {
-                let sound = movie.sound();
-                let late = now.duration_since(*opened).as_secs() >= 2;
-                if sound.is_none() && movie.sound_pending() && !late {
+                let waited = now.duration_since(*opened).as_secs();
+                // The picture first: the sound is given only once.
+                let dark = !movie.ready() && waited < 10;
+                let sound = if dark { None } else { movie.sound() };
+                if dark || (sound.is_none() && movie.sound_pending() && waited < 2) {
                     event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
                         now + std::time::Duration::from_millis(10),
                     ));
