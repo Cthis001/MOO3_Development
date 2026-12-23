@@ -1,46 +1,46 @@
-# Handoff: the SHIP TASK FORCE screen (row 8.7), 2026-12-23
+# Handoff: SHIP TASK FORCE finished, the star panel (rows 8.7, 8.3), 2026-12-23
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
-Antaran portrait and name) is `git show 47c2699:handoff.md`: its "Left" still
-stands. So do "For the next QA" in `git show dcc64b0:handoff.md` (staged
-invasion), "What is next", "Leads" and "For the next QA" in
-`git show 7327b75:handoff.md` (section 9 discovery), and the "Not done" list
-in `git show 5a93319:handoff.md` (bombardment phase).
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the first
+part of the SHIP TASK FORCE screen) is `git show 17d3fdc:handoff.md`; the
+older ones it names still stand for what they leave open.
 
 ## What this thread did
 
-Branch `claude/project-thread-0t6cmb`. Plan:
-[`docs/plans/8.7-task-force-assembly.md`](docs/plans/8.7-task-force-assembly.md);
-write-up: `docs/reverse-engineering/ui-layouts.md`, "SHIP TASK FORCE
-(ASSEMBLY)".
+Branch `claude/project-thread-fr4s2z`. Plan:
+[`docs/plans/8.7-task-force-finish.md`](docs/plans/8.7-task-force-finish.md);
+write-ups: `docs/reverse-engineering/ui-layouts.md`, "SHIP TASK FORCE
+(ASSEMBLY)" and "The selected star's panel".
 
-* `task_force_window.rs`: the original's ASSEMBLY screen, opened by DEPLOY
-  TASK FORCE, GO TO TASK FORCE CREATION and the Ground Forces screen's ACCEPT
-  for a transport.
-* `Command::FormChosenTaskForce`: one order with the size, mission, name,
-  ships ring by ring and the army, checked as a whole in the sim. Network
-  protocol 15, save version 13. No golden hash changed.
-* The five dropdowns of the Ground Forces screen open as lists
-  (`dropdown.rs`, shared with the planet screen).
-* Four faults of the original recorded, bugs 111 to 114.
+* SHIP TASK FORCE: every item of the plan. `Fleets::places` (the length of an
+  empire's list) is new state, in the state hash. No golden hash changed, and
+  neither did the save version (13) or the protocol (15).
+* The star panel shows what the original's does, for every star.
+* **The orders its planet lines gave moved** (settle, land troops, bombard,
+  migration, open a ground battle): a right click, or a second left click, on
+  the planet on the star system screen.
+* `--drag X,Y,X,Y` drags before a screenshot, and `--battle-time` also turns
+  the ship models.
 
-**Why DEPLOY did nothing for QA:** it queued an order at once and showed
-nothing until the turn ended; at a star without a Mobilization Center (or the
-capital) it gave no order at all. Both look the same on the screen.
+## Checks
+
+fmt and clippy are clean. All tests pass with `MOO3_INSTALL_DIR` set but nine
+of `moo3-sim/tests/original.rs`, which fail the same way without this change.
+Row 9.55 says those tests read `MOO3_COMPARE_DIR`; they fail with it set to
+`MOO3_RE\longrun` too.
 
 ## Left
 
-* Dragging ships between the rings (the client has no dragging there).
-* Assumed, not traced: Ctrl and Shift in the ship list, and the number in the
-  suggested name (the count of active task forces; the original's list may
-  have empty places).
-* A transport formed here waits at its star. The old CREATE GROUND TRANSPORT
-  gave it a duty to defend the star; the original's order gives none.
+* Ships of one speed: the original's order depends on every sort since it was
+  started, so it can only be matched for a known start (bug 116).
+* Checked in the program only, not on the original's screen: dragging, the
+  dropdowns' sounds, the list's thumb, the model's turning, the grey buttons'
+  rule, the order of empires on the panel.
+* Other full screens keep their plain backing where the original dims the
+  game.
 
 ## For the next QA
 
-On the turn-200 KLACKON save, at Voross: compare the ship list's order and
-the suggested number with the original's, and try Ctrl and Shift clicks in the
-original's list.
+In the original on the turn-200 save: drag a ship between two rings (what is
+drawn meanwhile), and the panel at a star with four or more empires.
