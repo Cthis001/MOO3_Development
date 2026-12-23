@@ -4259,6 +4259,7 @@ impl GameState {
                 | Command::SetDuty { .. }
                 | Command::FormTaskForceFor { .. }
                 | Command::FormTransport { .. }
+                | Command::FormChosenTaskForce { .. }
                 | Command::Redesign { .. }
                 | Command::ForgetRefits
                 | Command::DropOldBuilds
@@ -5687,6 +5688,61 @@ impl GameState {
                         star.0
                     ))
                 })
+            }
+            (
+                Issuer::Empire(id),
+                Command::FormChosenTaskForce {
+                    star,
+                    mission,
+                    size,
+                    name,
+                    rings,
+                    army,
+                },
+            ) => {
+                self.gathers(id, *star)?;
+                let rules = self
+                    .fleet_rules
+                    .clone()
+                    .ok_or_else(|| Rejection::Invalid("no fleet rules loaded".into()))?;
+                let empire = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
+                let designs = empire.designs.clone();
+                // The units must all be there before any ship moves.
+                if let Some(army) = army {
+                    if army.units.is_empty() {
+                        return Err(Rejection::Invalid("an army with no units".into()));
+                    }
+                    crate::ground::take_from_pool(&mut empire.troop_pool.clone(), &army.units)
+                        .map_err(Rejection::Invalid)?;
+                }
+                let new = crate::fleet::form_chosen(
+                    &rules.task_forces,
+                    &mut self.fleets,
+                    id,
+                    &designs,
+                    *star,
+                    *mission,
+                    *size,
+                    force_name(name),
+                    rings,
+                    army.as_ref().map(|a| a.units.len() as i64),
+                )
+                .map_err(Rejection::Invalid)?;
+                if let Some(army) = army {
+                    let empire = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                    let units = crate::ground::take_from_pool(&mut empire.troop_pool, &army.units)
+                        .map_err(Rejection::Invalid)?;
+                    let tf = &mut self.fleets.task_forces[new.0 as usize];
+                    tf.troops.push(crate::ground::GroundForce {
+                        empire: id,
+                        units,
+                        breaking: false,
+                        kind: army.level,
+                        fought: false,
+                        name: force_name(&army.name),
+                    });
+                }
+                Ok(())
             }
             (Issuer::Empire(id), Command::Redesign { mission }) => {
                 let (Some(fleet), Some(races)) = (self.fleet_rules.clone(), self.races.clone())

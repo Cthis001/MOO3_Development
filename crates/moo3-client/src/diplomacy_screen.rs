@@ -416,18 +416,7 @@ impl Game<'_> {
     }
 
     fn race(&self, id: EmpireId) -> String {
-        let info = self
-            .state
-            .empire(id)
-            .and_then(|e| self.state.races.as_ref()?.race_for(id, e.race));
-        info.map(|i| {
-            // The string lists `RACE1` on: a species' races.
-            let list = self.names.strings.list(&format!("RACE{}", i.race.species));
-            let place = usize::try_from(i.race.race).ok();
-            let own = list.zip(place).and_then(|(l, p)| l.get(p));
-            own.map_or_else(|| i.race.name.clone(), |w| w.trim().to_owned())
-        })
-        .unwrap_or_default()
+        crate::system_screen::empire_race(self.state, self.names, id).unwrap_or_default()
     }
 
     /// A kind of message's name.

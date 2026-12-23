@@ -2232,6 +2232,29 @@ pub fn fleets_after(
                     units.len() as i64,
                 );
             }
+            Command::FormChosenTaskForce {
+                star,
+                mission,
+                size,
+                name,
+                rings,
+                army,
+            } => {
+                let troops = army.as_ref().map(|a| a.units.len() as i64);
+                // An order the turn would refuse takes no ships here.
+                let _ = crate::fleet::form_chosen(
+                    tf,
+                    &mut fleets,
+                    me,
+                    designs,
+                    *star,
+                    *mission,
+                    *size,
+                    name.clone(),
+                    rings,
+                    troops,
+                );
+            }
             Command::FormColonyTaskForce { ship, star, .. } => {
                 let star = star.or(state.empire(me).and_then(|e| e.home));
                 let star = star.unwrap_or(StarId(0));

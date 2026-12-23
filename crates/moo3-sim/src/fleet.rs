@@ -192,6 +192,22 @@ impl Design {
             .is_some_and(|d| tag_sum(d, b"Cloaking").is_some_and(|v| v > Fixed::ONE))
     }
 
+    /// Whether the SHIP TASK FORCE screen's Stealth box keeps it in the
+    /// list: a `DefTgtRg` total above 1 (`0x5a3c40`; 1 when no part has
+    /// the tag).
+    pub fn stealthy(&self) -> bool {
+        self.data
+            .as_deref()
+            .is_some_and(|d| tag_sum(d, b"DefTgtRg").is_some_and(|v| v > Fixed::ONE))
+    }
+
+    /// Its speed in a system (design `+0x88`, the fourth cached total),
+    /// cut to a whole number.
+    pub fn system_speed(&self) -> i64 {
+        let total = |d: &moo3_data::ShipDesign| Fixed::from_raw(d.totals[3].0).trunc();
+        self.data.as_deref().map_or(0, total)
+    }
+
     /// `weapons` is the `WeaponsTable`, for the shots and fire delay the
     /// design does not store.
     pub fn from_data(d: &moo3_data::ShipDesign, weapons: &[WeaponRow]) -> Self {
@@ -1447,6 +1463,133 @@ pub fn form_task_force(
     ))
 }
 
+/// A rule a task force put together by hand must keep (`0x5a2d70`), in
+/// the order the original lists them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RingRule {
+    /// The ships in the core must have room for this many ground units.
+    Capacity(i64),
+    /// How many ships it has, at least and at most.
+    Ships { min: u8, max: u8 },
+    /// At least this many ships that fit the mission, in the core and
+    /// picket rings (`0x5a34e0`).
+    Mission(u8),
+    /// At least this many ships in the escort ring; only for missions the
+    /// escort rules apply to.
+    Escorts(u8),
+    /// At least this many ships in the picket ring.
+    Pickets(u8),
+}
+
+/// The rules a task force of `mission` and `size` must keep, and whether
+/// one with these `rings` does (`0x5a2d70`). `troops` is how many ground
+/// units go aboard a transport. Empty when there is no such size or
+/// mission.
+pub fn ring_rules(
+    rules: &TaskForceRules,
+    designs: &[Design],
+    ships: &[Ship],
+    mission: u8,
+    size: u8,
+    rings: &Rings,
+    troops: Option<i64>,
+) -> Vec<(RingRule, bool)> {
+    let (Some(sizes), Some(row)) = (
+        rules.sizes.get(usize::from(size)),
+        rules.missions.get(usize::from(mission)),
+    ) else {
+        return Vec::new();
+    };
+    let design = |s: &ShipId| {
+        let ship = ships.get(s.0 as usize)?;
+        designs.get(usize::from(ship.design))
+    };
+    let mut out = Vec::new();
+    if let Some(troops) = troops {
+        let core = rings.core.iter().filter_map(design);
+        let room: i64 = core.map(|d| d.troop_capacity).sum();
+        out.push((RingRule::Capacity(troops), room >= troops));
+    }
+    let (min, max) = (sizes.min, sizes.max);
+    let within = (usize::from(min)..=usize::from(max)).contains(&rings.len());
+    out.push((RingRule::Ships { min, max }, within));
+    let fit = rings.core.iter().chain(&rings.pickets).filter_map(design);
+    let fit = fit.filter(|d| row.ships.get(d.mission as usize) == Some(&1));
+    let enough = fit.count() >= usize::from(sizes.mission);
+    out.push((RingRule::Mission(sizes.mission), enough));
+    if row.escort_rules && sizes.escorts != 0 {
+        let enough = rings.escorts.len() >= usize::from(sizes.escorts);
+        out.push((RingRule::Escorts(sizes.escorts), enough));
+    }
+    if sizes.pickets != 0 {
+        let enough = rings.pickets.len() >= usize::from(sizes.pickets);
+        out.push((RingRule::Pickets(sizes.pickets), enough));
+    }
+    out
+}
+
+/// Form the task force a player put together at `star`: these ships in
+/// these rings (`0x5a27d0`: order 46, then order 55 for each ship). With
+/// `troops` it is a transport for that many ground units; the caller puts
+/// them aboard. Refused, changing nothing, unless every ship is `owner`'s
+/// and free, is named once, and may be in its ring (`0x5a1a90`), and the
+/// task force keeps every one of [`ring_rules`].
+#[allow(clippy::too_many_arguments)]
+pub fn form_chosen(
+    rules: &TaskForceRules,
+    fleets: &mut Fleets,
+    owner: EmpireId,
+    designs: &[Design],
+    star: StarId,
+    mission: u8,
+    size: u8,
+    name: String,
+    rings: &Rings,
+    troops: Option<i64>,
+) -> Result<TaskForceId, String> {
+    // A transport is only for an army, and an army only goes aboard one.
+    if (mission == TRANSPORT_TASK_FORCE) != troops.is_some() {
+        return Err("only a transport carries an army, and it needs one".into());
+    }
+    let mut free = free_ships(fleets, owner, designs);
+    let mut bld = Builder {
+        rules,
+        designs,
+        ships: &fleets.ships,
+        rings: Rings::default(),
+    };
+    for (role, ring) in [
+        (Role::Core, &rings.core),
+        (Role::Escort, &rings.escorts),
+        (Role::Picket, &rings.pickets),
+    ] {
+        for &ship in ring {
+            // Taken off the list, so a ship named twice is refused.
+            let Some(i) = free.iter().position(|&f| f == ship) else {
+                return Err(format!("ship {} is not free", ship.0));
+            };
+            free.remove(i);
+            if !bld.add(ship, role) {
+                return Err(format!("ship {} cannot be in that ring", ship.0));
+            }
+        }
+    }
+    let kept = ring_rules(rules, designs, &fleets.ships, mission, size, rings, troops);
+    if kept.is_empty() {
+        return Err(format!(
+            "no task force of mission {mission} and size {size}"
+        ));
+    }
+    if let Some((rule, _)) = kept.iter().find(|r| !r.1) {
+        return Err(format!("the task force breaks a rule: {rule:?}"));
+    }
+    let rings = bld.rings;
+    let name = Some(name);
+    Ok(push_task_force(
+        fleets, owner, star, mission, size, 0, name, rings,
+    ))
+}
+
 /// Make a colony task force (mission 6, the smallest size) of `owner`
 /// from one free colony ship at `star` (the military AI's `0x6274c0`:
 /// `0x5a2100(0, 6, 0)` with the ship it took). `None` if the ship is not
@@ -1487,6 +1630,9 @@ pub fn form_colony_task_force(
         rings,
     ))
 }
+
+/// The `TaskForceRules.txt` mission of transport task forces.
+pub const TRANSPORT_TASK_FORCE: u8 = 5;
 
 /// The `TaskForceRules.txt` mission of colony task forces.
 pub const COLONY_TASK_FORCE: u8 = 6;
@@ -1766,6 +1912,147 @@ mod tests {
         assert!(build_transport(&r, &d, &s, &mut ids(5), 9).is_none());
         // No transports, no task force.
         assert!(build_transport(&r, &d, &ships(&[0, 1]), &mut ids(2), 1).is_none());
+    }
+
+    /// The rings of a task force put together by hand.
+    fn rings(core: &[u32], escorts: &[u32], pickets: &[u32]) -> Rings {
+        let ids = |ring: &[u32]| ring.iter().copied().map(ShipId).collect();
+        Rings {
+            core: ids(core),
+            escorts: ids(escorts),
+            pickets: ids(pickets),
+        }
+    }
+
+    #[test]
+    fn a_chosen_task_force_shows_the_rules_it_breaks() {
+        let (r, d) = (rules(), designs());
+        // Fighters 0 to 2, a lookout, a settler.
+        let s = ships(&[0, 0, 0, 1, 2]);
+        let kept =
+            |mission, size, rings: &Rings| ring_rules(&r, &d, &s, mission, size, rings, None);
+        let none = rings(&[], &[], &[]);
+        assert_eq!(
+            kept(0, 0, &none),
+            [
+                (RingRule::Ships { min: 1, max: 1 }, false),
+                (RingRule::Mission(1), false)
+            ]
+        );
+        // The larger size wants an escort and a picket too.
+        assert_eq!(
+            kept(0, 1, &rings(&[0, 1], &[], &[3])),
+            [
+                (RingRule::Ships { min: 3, max: 7 }, true),
+                (RingRule::Mission(1), true),
+                (RingRule::Escorts(1), false),
+                (RingRule::Pickets(1), true),
+            ]
+        );
+        // Escorts do not count as mission ships, and no escort is asked
+        // for when the mission's escort rules do not apply.
+        assert!(!kept(0, 1, &rings(&[], &[0, 1, 2], &[3]))[1].1);
+        assert_eq!(kept(1, 1, &none).len(), 3);
+        assert!(kept(9, 0, &none).is_empty() && kept(0, 9, &none).is_empty());
+    }
+
+    #[test]
+    fn a_chosen_task_force_is_formed_as_asked_or_not_at_all() {
+        let (r, d) = (rules(), designs());
+        let mut fleets = Fleets {
+            // Fighters 0 to 2, a lookout, a settler, a system guard, then
+            // a waiting fighter, another empire's, and one in a force.
+            ships: ships(&[0, 0, 0, 1, 2, 3, 0, 0, 0]),
+            ..Fleets::default()
+        };
+        fleets.ships[6].regroup = 2;
+        fleets.ships[7].owner = EmpireId(1);
+        fleets.ships[8].task_force = Some(TaskForceId(0));
+        let before = fleets.clone();
+        let form = |f: &mut Fleets, mission, size, rings: &Rings, troops| {
+            let (me, star) = (EmpireId(0), StarId(4));
+            form_chosen(
+                &r,
+                f,
+                me,
+                &d,
+                star,
+                mission,
+                size,
+                "Wolf".into(),
+                rings,
+                troops,
+            )
+        };
+        for (why, mission, size, bad) in [
+            ("a rule broken", 0, 0, rings(&[0, 1], &[], &[])),
+            ("a ship twice", 0, 1, rings(&[0, 1], &[0], &[3])),
+            ("the wrong ring", 0, 1, rings(&[0, 3], &[1], &[2])),
+            ("a system ship", 0, 0, rings(&[5], &[], &[])),
+            ("a ship still regrouping", 0, 0, rings(&[6], &[], &[])),
+            ("another empire's ship", 0, 0, rings(&[7], &[], &[])),
+            ("a ship in a task force", 0, 0, rings(&[8], &[], &[])),
+            ("no such ship", 0, 0, rings(&[99], &[], &[])),
+            ("no such mission", 9, 0, rings(&[0], &[], &[])),
+            ("no such size", 0, 9, rings(&[0], &[], &[])),
+        ] {
+            assert!(
+                form(&mut fleets, mission, size, &bad, None).is_err(),
+                "{why}"
+            );
+            assert_eq!(fleets, before, "{why}");
+        }
+        // An army needs a transport.
+        let one = rings(&[0], &[], &[]);
+        assert!(form(&mut fleets, 0, 0, &one, Some(1)).is_err());
+        let picked = rings(&[2, 0], &[1], &[3]);
+        let id = form(&mut fleets, 0, 1, &picked, None).unwrap();
+        let tf = &fleets.task_forces[id.0 as usize];
+        assert_eq!((&tf.name[..], tf.mission, tf.size), ("Wolf", 0, 1));
+        assert_eq!((tf.star, tf.stealth, &tf.rings), (StarId(4), 0, &picked));
+        for s in &fleets.ships[..4] {
+            assert_eq!((s.task_force, s.star), (Some(id), StarId(4)));
+        }
+        assert_eq!(free_ships(&fleets, EmpireId(0), &d), [ShipId(4)]);
+    }
+
+    #[test]
+    fn a_chosen_transport_has_room_for_its_army() {
+        let mut r = rules();
+        // Missions 3 to 5: only the last is used, for transports.
+        for _ in 3..7 {
+            r.ships.push(mission_row("", 0, 0, 0));
+        }
+        r.ships.push(mission_row("Transport", 1, 0, 0));
+        r.missions.resize(6, r.missions[1].clone());
+        r.missions[5].ships = vec![0, 0, 0, 0, 0, 0, 0, 1];
+        let mut d = designs();
+        d[0].mission = TRANSPORT_SHIP;
+        d[0].troop_capacity = 4;
+        let mut fleets = Fleets {
+            ships: ships(&[0]),
+            ..Fleets::default()
+        };
+        let one = rings(&[0], &[], &[]);
+        let mut form = |troops| {
+            let (me, star) = (EmpireId(0), StarId(0));
+            form_chosen(
+                &r,
+                &mut fleets,
+                me,
+                &d,
+                star,
+                5,
+                0,
+                String::new(),
+                &one,
+                troops,
+            )
+        };
+        assert!(form(Some(5)).is_err());
+        // The mission cannot be picked without an army.
+        assert!(form(None).is_err());
+        assert!(form(Some(4)).is_ok());
     }
 
     fn task_force(core: Vec<ShipId>, escorts: Vec<ShipId>) -> TaskForce {

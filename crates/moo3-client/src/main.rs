@@ -1,6 +1,6 @@
 //! The game's window.
 //!
-//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--battle space|invade [--battle-star N]] (with --load or --galaxy) [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE [--size WxH] [--battle-time SECONDS]]`
+//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--battle space|invade|undefended [--battle-star N]] (with --load or --galaxy) [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE [--size WxH] [--battle-time SECONDS]]`
 //!
 //! Shows the galaxy map of a new game: stars, star lanes, the empires'
 //! systems (a ring in their colour) and task forces. Drag to pan, scroll
@@ -41,7 +41,10 @@
 //! fights there ([`moo3_sim::staging`]). `--battle invade` also puts
 //! ground troops aboard the first task force, with an escort of the
 //! player's best warships big enough to win the space battle at the
-//! defender's home planet; the bombardment phase follows it (row 8.2). A staged game is not the
+//! defender's home planet; the bombardment phase follows it if it is won
+//! (row 8.2). `--battle undefended` is an invasion with the defender's
+//! ships and bases taken away, so that an assault there is always won and
+//! the bombardment phase opens. A staged game is not the
 //! game its save would replay, so it cannot be saved; it cannot be
 //! played over the network either.
 
@@ -57,6 +60,7 @@ use moo3_client::{battle_panel, choose_race, main_screen, personnel};
 use moo3_client::{Assets, Camera, Image, Placed, Scene, Session};
 use moo3_core::EmpireId;
 use moo3_data::rules::galaxy::GalaxyMenu;
+use moo3_sim::staging::Staging;
 use moo3_sim::{Command, Controller, EmpireSetup, GalaxyConfig, GameState, TurnReport};
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
@@ -65,7 +69,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 const USAGE: &str =
-    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE [--size WxH] [--battle-time SECONDS]] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE [--slot N]] [--menu] [--battle space|invade [--battle-star N]] (--battle with --load SAVE or --galaxy KEY)";
+    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE [--size WxH] [--battle-time SECONDS]] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE [--slot N]] [--menu] [--battle space|invade|undefended [--battle-star N]] (--battle with --load SAVE or --galaxy KEY)";
 
 struct Args {
     seed: u64,
@@ -108,9 +112,8 @@ struct Args {
     /// Whether `--seed` was given (a game made from the menu is otherwise
     /// seeded from the clock).
     seed_given: bool,
-    /// `--battle`: stage a space battle (`Some(false)`) or an invasion
-    /// (`Some(true)`) for QA.
-    battle: Option<bool>,
+    /// `--battle`: what to stage.
+    battle: Option<Staging>,
     /// `--battle-star`: where to stage it.
     battle_star: Option<u32>,
     /// `--battle-time`: how far into a battle a screenshot is, in seconds.
@@ -197,9 +200,14 @@ fn parse_args() -> Result<Args, String> {
             "--menu" => args.menu = true,
             "--battle" => {
                 args.battle = Some(match value("--battle")?.as_str() {
-                    "space" => false,
-                    "invade" => true,
-                    v => return Err(format!("--battle takes space or invade, not {v}")),
+                    "space" => Staging::Space,
+                    "invade" => Staging::Invade,
+                    "undefended" => Staging::Undefended,
+                    v => {
+                        return Err(format!(
+                            "--battle takes space, invade or undefended, not {v}"
+                        ))
+                    }
                 })
             }
             "--battle-star" => {
@@ -1048,6 +1056,10 @@ struct Hud {
     ground_orders: Vec<Command>,
     /// The ground force screen, while it is up.
     formation: Option<moo3_client::formation_window::Window>,
+    /// The SHIP TASK FORCE screen, while it is up, and the size and mission
+    /// last picked on it, which it opens on again.
+    task_force: Option<moo3_client::task_force_window::Window>,
+    task_force_last: (usize, usize),
     /// The GAME MENU's list is down.
     menu: bool,
     /// The Galactic Encyclopedia, while it is open, and its words (read
@@ -2080,6 +2092,8 @@ impl Hud {
             ground: None,
             ground_orders: Vec::new(),
             formation: None,
+            task_force: None,
+            task_force_last: (0, 0),
             menu: false,
             encyclopedia: None,
             book: None,
@@ -3238,6 +3252,7 @@ impl Hud {
         }
         self.ground = None;
         self.formation = None;
+        self.task_force = None;
         self.turn_movie = session.player.and_then(|me| report.movie(me));
         self.ground_reports = session
             .player
@@ -4805,6 +4820,7 @@ impl Hud {
             battle: self.battle.is_some(),
             ground: self.ground.is_some(),
             army: self.formation.is_some(),
+            task_force: self.task_force.is_some(),
             scheduler: self.scheduling,
             bombardment: self.orbital.up,
             orbital_attack: self.orbital.open.is_some(),
@@ -5091,6 +5107,10 @@ impl Hud {
         }
         if self.formation.is_some() {
             return (true, self.formation_click(q, right, state, player, queued));
+        }
+        if self.task_force.is_some() {
+            let act = TaskForceAct::Click(q, right);
+            return (true, self.task_force_act(act, state, player, queued));
         }
         if self.encyclopedia.is_some() {
             self.encyclopedia_click(q);
@@ -6028,8 +6048,8 @@ impl Hud {
                 let deploy = moo3_client::screen::hit(&parts, q)
                     .is_some_and(|a| a.name == main_screen::DEPLOY);
                 if deploy {
-                    let order = main_screen::deploy_order(state, star.0 as usize, me, queued);
-                    return (true, order);
+                    self.open_task_force(state, me, queued, star.0 as usize, None);
+                    return (true, None);
                 }
                 let transport = moo3_client::screen::hit(&parts, q)
                     .is_some_and(|a| a.name == main_screen::GROUND_TRANSPORT);
@@ -6179,6 +6199,7 @@ impl Hud {
             || self.in_phase()
             || self.ground.is_some()
             || self.formation.is_some()
+            || self.task_force.is_some()
             || self.confirm_exit
             || self.confirm_new
             || self.saves.is_some()
@@ -6483,13 +6504,178 @@ impl Hud {
             strings: &self.names.strings,
         };
         let moves = right || self.double;
-        let order = match window.click(game, &parts, q, moves, right) {
-            Answer::Stay => return None,
-            Answer::Close => None,
-            Answer::Order(order) => Some(order),
-        };
+        let star = window.star;
+        let answer = window.click(game, &parts, q, moves);
+        if answer == Answer::Stay {
+            return None;
+        }
         self.formation = None;
-        order
+        match answer {
+            Answer::Order(order) => Some(order),
+            Answer::Board(army) => {
+                self.open_task_force(state, viewer, queued, star, Some(army));
+                None
+            }
+            Answer::Stay | Answer::Close => None,
+        }
+    }
+
+    /// Opens the SHIP TASK FORCE screen for the player, for an army to
+    /// carry or none.
+    fn open_task_force(
+        &mut self,
+        state: &GameState,
+        viewer: EmpireId,
+        queued: &[Command],
+        star: usize,
+        army: Option<moo3_sim::command::Army>,
+    ) {
+        use moo3_client::{formation_window::Game, task_force_window::Window};
+        let game = Game {
+            state,
+            viewer,
+            queued,
+            strings: &self.names.strings,
+        };
+        self.task_force = Some(Window::open(game, star, army, self.task_force_last));
+    }
+
+    /// A click on the SHIP TASK FORCE screen, or a key while its name is
+    /// typed: ACCEPT gives its order.
+    fn task_force_act(
+        &mut self,
+        act: TaskForceAct,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<Command> {
+        use moo3_client::formation_window::{Game, Goes};
+        use moo3_client::task_force_window::{Answer, Held, AT, LAYOUT};
+        let (Some(window), Some(viewer), Some(l)) = (
+            self.task_force.as_mut(),
+            player,
+            self.all.get(&LAYOUT.to_ascii_lowercase()),
+        ) else {
+            self.task_force = None;
+            return None;
+        };
+        let game = Game {
+            state,
+            viewer,
+            queued,
+            strings: &self.names.strings,
+        };
+        let held = Held {
+            shift: self.keys.shift_key(),
+            ctrl: self.keys.control_key(),
+        };
+        let answer = match act {
+            TaskForceAct::Click(q, right) => {
+                let parts = moo3_client::screen::areas(l, AT, &View::default());
+                window.click(game, &parts, q, self.double, right, held)
+            }
+            TaskForceAct::Key(key) => window.key(game, key.as_ref(), held),
+        };
+        if let Some(last) = window.remembered() {
+            self.task_force_last = last;
+        }
+        if answer == Answer::Stay {
+            return None;
+        }
+        let window = self.task_force.take()?;
+        match answer {
+            Answer::Order(order) => Some(order),
+            Answer::Again(order) => {
+                // The next one starts without the ships this one takes.
+                let mut queued = queued.to_vec();
+                queued.push(order.clone());
+                if window.for_army() {
+                    self.form_force(state, viewer, &queued, window.star, Goes::Transport);
+                } else {
+                    let game = Game {
+                        queued: &queued,
+                        ..game
+                    };
+                    self.task_force = Some(window.again(game));
+                }
+                Some(order)
+            }
+            Answer::Stay | Answer::Close => None,
+        }
+    }
+
+    /// The SHIP TASK FORCE screen, in layout coordinates.
+    fn task_force_pictures(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+        painter: &mut InstallPainter,
+    ) -> Vec<Placed> {
+        use moo3_client::formation_window::Game;
+        use moo3_client::task_force_window::{AT, LAYOUT};
+        let (Some(window), Some(viewer), Some(l)) = (
+            &self.task_force,
+            player,
+            self.all.get(&LAYOUT.to_ascii_lowercase()),
+        ) else {
+            return Vec::new();
+        };
+        let game = Game {
+            state,
+            viewer,
+            queued,
+            strings: &self.names.strings,
+        };
+        let parts = moo3_client::screen::areas(l, AT, &View::default());
+        let pieces = window.pieces(game, &parts);
+        let mut out = self.window_pictures(l, AT, &window.content(game), pieces, painter);
+        if let Some(menu) = window.menu(game, &parts) {
+            out.extend(menu.pictures(painter));
+        }
+        if let Some(error) = &window.error {
+            let ok = self.names.strings.get("CMNOK").unwrap_or("OK").trim();
+            out.extend(moo3_client::question::message(error, ok, painter));
+        }
+        out
+    }
+
+    /// A screen that covers the others: its layout at `at`, and the pieces
+    /// that go on it.
+    fn window_pictures(
+        &self,
+        l: &moo3_data::layout::Layout,
+        at: [f32; 2],
+        content: &main_screen::ScreenContent,
+        pieces: Vec<moo3_client::formation_window::Piece>,
+        painter: &mut InstallPainter,
+    ) -> Vec<Placed> {
+        let mut out = vec![dark_backing(
+            [0.0, 0.0],
+            [main_screen::WIDTH, main_screen::HEIGHT],
+        )];
+        out.extend(content_pictures(l, at, content, painter));
+        for piece in pieces {
+            let Some(l) = self.layout_named(piece.layout) else {
+                continue;
+            };
+            if let Some(size) = piece.lit {
+                let lit = moo3_client::screen::Painter::picture(
+                    painter,
+                    moo3_client::formation_window::LIT,
+                );
+                out.extend(lit.map(|image| Placed {
+                    image,
+                    at: piece.at,
+                    size,
+                }));
+            }
+            let root = l.roots().next().and_then(|r| r.position());
+            let root = root.unwrap_or_default();
+            let at = [piece.at[0] - root[0], piece.at[1] - root[1]];
+            out.extend(lay_out(l, at, &piece.view, painter));
+        }
+        out
     }
 
     /// The ground force screen, in layout coordinates.
@@ -6514,34 +6700,23 @@ impl Hud {
             queued,
             strings: &self.names.strings,
         };
-        let content = window.content(game);
-        let mut out = vec![dark_backing(
-            [0.0, 0.0],
-            [main_screen::WIDTH, main_screen::HEIGHT],
-        )];
-        out.extend(content_pictures(l, AT, &content, painter));
         let parts = moo3_client::screen::areas(l, AT, &View::default());
-        for piece in window.pieces(game, &parts) {
-            let Some(l) = self.layout_named(piece.layout) else {
-                continue;
-            };
-            if let Some(size) = piece.lit {
-                let lit = moo3_client::screen::Painter::picture(
-                    painter,
-                    moo3_client::formation_window::LIT,
-                );
-                out.extend(lit.map(|image| Placed {
-                    image,
-                    at: piece.at,
-                    size,
-                }));
-            }
-            let root = l.roots().next().and_then(|r| r.position());
-            let root = root.unwrap_or_default();
-            let at = [piece.at[0] - root[0], piece.at[1] - root[1]];
-            out.extend(lay_out(l, at, &piece.view, painter));
+        let pieces = window.pieces(game, &parts);
+        let mut out = self.window_pictures(l, AT, &window.content(game), pieces, painter);
+        if let Some(menu) = window.menu(game, &parts) {
+            out.extend(menu.pictures(painter));
         }
         out
+    }
+
+    /// The mouse wheel over the SHIP TASK FORCE screen, `by` lines on.
+    fn task_force_wheel(&mut self, q: [f32; 2], by: isize) {
+        use moo3_client::task_force_window::{AT, LAYOUT};
+        let l = self.all.get(&LAYOUT.to_ascii_lowercase());
+        if let (Some(window), Some(l)) = (self.task_force.as_mut(), l) {
+            let parts = moo3_client::screen::areas(l, AT, &View::default());
+            window.wheel(&parts, q, by);
+        }
     }
 
     /// The mouse wheel over the ground force screen, `by` lines on.
@@ -8187,11 +8362,9 @@ impl Hud {
                 }
                 done = true;
             } else if on(&panel, sys::TO_CREATION) {
-                // To the shipyards' FLEETS tab (`0x44d9b0`), where the
-                // port forms task forces.
-                if present {
-                    self.open = Some(main_screen::SHIPYARDS_FRAME.to_owned());
-                    self.ship_fleets = true;
+                // `0x44d9b0`.
+                if let (true, Some(me)) = (present, player) {
+                    self.open_task_force(state, me, queued, v.star, None);
                 }
                 done = true;
             } else if on(&panel, sys::GROUND_TRANSPORT) {
@@ -8706,6 +8879,7 @@ impl Hud {
                 out.extend(self.open_screen(state, player, queued, &mut painter));
                 out.extend(self.ground_pictures(state, player, queued, &mut painter));
                 out.extend(self.formation_pictures(state, player, queued, &mut painter));
+                out.extend(self.task_force_pictures(state, player, queued, &mut painter));
                 out.extend(self.menus(&layout, state, player, &mut painter));
             }
             transform(&mut out, scale, at);
@@ -9698,6 +9872,7 @@ impl App {
         hud.battle = None;
         hud.ground = None;
         hud.formation = None;
+        hud.task_force = None;
         hud.sitrep.clear();
         self.scene = Scene::build_for(&self.session.state, self.session.player);
         self.open_view();
@@ -10079,6 +10254,7 @@ impl App {
                             hud.battle = None;
                             hud.ground = None;
                             hud.formation = None;
+                            hud.task_force = None;
                             hud.saved_sitrep(
                                 self.session.record.as_ref(),
                                 &self.session.state,
@@ -11032,6 +11208,13 @@ impl ApplicationHandler for App {
                     self.refresh();
                     return;
                 }
+                if self.hud.task_force.is_some() {
+                    let (scale, at) = self.hud.fit;
+                    let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
+                    self.hud.task_force_wheel(q, (-steps).round() as isize);
+                    self.refresh();
+                    return;
+                }
                 if self.hud.formation.is_some() {
                     let (scale, at) = self.hud.fit;
                     let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
@@ -11207,6 +11390,28 @@ impl ApplicationHandler for App {
                 }
                 self.refresh();
             }
+            // And the new task force's.
+            WindowEvent::KeyboardInput { event, .. }
+                if self.hud.task_force.as_ref().is_some_and(|f| f.typing())
+                    && !self.session.playing()
+                    && event.state == ElementState::Pressed =>
+            {
+                let key = typed(&event);
+                if key.is_none() && !is_escape(&event) {
+                    // Shift, Num Lock and the like: not Escape.
+                    return;
+                }
+                let order = self.hud.task_force_act(
+                    TaskForceAct::Key(key),
+                    &self.session.state,
+                    self.session.player,
+                    self.session.queued(),
+                );
+                if let Some(order) = order {
+                    self.session.queue(order);
+                }
+                self.refresh();
+            }
             // The planet screen's RENAME box takes the keys while it is
             // open.
             WindowEvent::KeyboardInput { event, .. }
@@ -11257,7 +11462,10 @@ impl ApplicationHandler for App {
                             || std::mem::take(&mut self.hud.orbital.asking)
                             || self.hud.in_phase()
                             || self.hud.ground.take().is_some()
+                            || self.hud.formation.as_mut().is_some_and(|f| f.escape())
                             || self.hud.formation.take().is_some()
+                            || self.hud.task_force.as_mut().is_some_and(|f| f.escape())
+                            || self.hud.task_force.take().is_some()
                             || std::mem::take(&mut self.hud.confirm_new)
                             || std::mem::take(&mut self.hud.hot_list)
                             || std::mem::take(&mut self.hud.menu)
@@ -11333,6 +11541,13 @@ fn hot_key(event: &winit::event::KeyEvent, shift: bool) -> Option<moo3_client::h
         _ => return None,
     };
     named(key, shift)
+}
+
+/// What the player does on the SHIP TASK FORCE screen: a click at a point,
+/// with the right button or not, or a key (`None` for Escape).
+enum TaskForceAct {
+    Click([f32; 2], bool),
+    Key(Option<moo3_client::setup::Key>),
 }
 
 fn is_escape(event: &winit::event::KeyEvent) -> bool {
@@ -11443,22 +11658,22 @@ fn main() -> ExitCode {
     };
     // `--battle`: stage a battle before any `--turns`.
     let staged = match args.battle {
-        Some(invade) => {
+        Some(staging) => {
             // The player's empire, else the first (slot 0 is the New Orions).
             let attacker =
                 player.or_else(|| state.empires.iter().skip(1).find(|e| e.alive).map(|e| e.id));
             let star = args.battle_star.map(moo3_core::StarId);
             let staged = attacker
                 .ok_or_else(|| "no empire to attack with".to_owned())
-                .and_then(|a| moo3_sim::staging::stage_battle(&mut state, a, star, invade));
+                .and_then(|a| moo3_sim::staging::stage_battle(&mut state, a, star, staging));
             match staged {
                 Ok(b) => {
                     eprintln!(
                         "staged {} at star {} ({}) against empire {}, task forces {:?}{}",
-                        if invade {
-                            "an invasion"
-                        } else {
-                            "a space battle"
+                        match staging {
+                            Staging::Space => "a space battle",
+                            Staging::Invade => "an invasion",
+                            Staging::Undefended => "an undefended invasion",
                         },
                         b.star.0,
                         state

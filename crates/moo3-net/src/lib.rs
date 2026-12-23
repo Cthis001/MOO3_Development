@@ -46,9 +46,10 @@ pub use turn::{
 /// 9 the battle messages (plan 4.8); 10 the battle mission order; 11 the
 /// combats per turn to the settings; 12 the order that says how a person
 /// takes part in a battle; 13 the order that names a planet; 14 the
-/// bombardment phase's order; 15 commits passed on as they come, the news of
-/// who left or came back, and the last turn's orders to a new host.
-pub const PROTOCOL: u16 = 15;
+/// bombardment phase's order; 15 the order for a task force put together
+/// by hand; 16 commits passed on as they come, the news of who left or came
+/// back, and the last turn's orders to a new host.
+pub const PROTOCOL: u16 = 16;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

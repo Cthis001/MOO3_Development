@@ -70,6 +70,7 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
         .iter()
         .flat_map(|c| match c {
             Command::FormTransport { units, .. } => units.clone(),
+            Command::FormChosenTaskForce { army: Some(a), .. } => a.units.clone(),
             _ => Vec::new(),
         })
         .collect();

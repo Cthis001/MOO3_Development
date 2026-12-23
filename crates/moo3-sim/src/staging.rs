@@ -29,6 +29,31 @@ pub const ESCORT_MARGIN: i64 = 3;
 /// The most ships an escort is given.
 pub const MOST_ESCORTS: usize = 200;
 
+/// Ships added to an undefended invasion's escort: enough to win and to
+/// bombard, few enough to leave something of the planet for the later
+/// steps of the bombardment phase.
+pub const UNDEFENDED_ESCORTS: usize = 10;
+
+/// What [`stage_battle`] is to set up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Staging {
+    /// A space battle.
+    Space,
+    /// A space battle with troops along and an escort that outweighs the
+    /// defender's ships. A big home fleet can still hold out.
+    Invade,
+    /// An invasion nothing stands in the way of ([`clear_the_way`]): an
+    /// assault there is won, and the bombardment phase follows.
+    Undefended,
+}
+
+impl Staging {
+    /// Whether it brings troops.
+    pub fn invades(self) -> bool {
+        self != Staging::Space
+    }
+}
+
 /// What [`stage_battle`] set up.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Staged {
@@ -36,13 +61,13 @@ pub struct Staged {
     pub star: StarId,
     /// The empire owning a planet there.
     pub defender: EmpireId,
-    /// The attacker's task forces moved there; with `invade`, the first
+    /// The attacker's task forces moved there; in an invasion, the first
     /// carries the troops.
     pub task_forces: Vec<moo3_core::TaskForceId>,
-    /// With `invade`, the orbit of the defender's planet to land on (its
+    /// In an invasion, the orbit of the defender's planet to land on (its
     /// capital at its home star, else its first planet there).
     pub orbit: Option<u8>,
-    /// With `invade`, the ships added to the escort (see [`escort`]).
+    /// In an invasion, the ships added to the escort (see [`escort`]).
     pub escorts: usize,
 }
 
@@ -50,11 +75,12 @@ pub struct Staged {
 /// (or, with none given, the home star of the nearest other living
 /// empire), has the attacker explore it, makes the attacker and that
 /// star's owner enemies (contact, war, both sides on total war border
-/// policy), and with `invade` puts
+/// policy), and for an invasion (`staging`) puts
 /// [`TROOPS`] ground units aboard the first task force so that a Land
 /// Troops order on the defender's planet starts a ground battle, and
 /// adds an escort big enough to win the space battle there
-/// ([`ESCORT_MARGIN`], [`escort`]).
+/// ([`ESCORT_MARGIN`], [`escort`]). An undefended one has the defences
+/// taken away instead ([`clear_the_way`]).
 ///
 /// Task forces whose ships all have a warp drive are taken: first those
 /// with an armed ship, then those with no colony or outpost ship (and no
@@ -63,7 +89,7 @@ pub fn stage_battle(
     state: &mut GameState,
     attacker: EmpireId,
     star: Option<StarId>,
-    invade: bool,
+    staging: Staging,
 ) -> Result<Staged, String> {
     if !state.empire(attacker).is_some_and(|e| e.alive) {
         return Err(format!("no living empire {}", attacker.0));
@@ -132,12 +158,25 @@ pub fn stage_battle(
             }
         }
     }
-    let escorts = if invade {
-        escort(state, attacker, &chosen, star, defender)
-    } else {
-        0
+    if staging == Staging::Undefended {
+        clear_the_way(state, attacker, star, defender);
+    }
+    let escorts = match staging {
+        Staging::Space => 0,
+        Staging::Invade => {
+            let enemy = hull_at(state, defender, star);
+            let short = enemy * ESCORT_MARGIN - hull_at(state, attacker, star);
+            // With no ships to beat, none are needed.
+            let short = if enemy > 0 { short.max(0) } else { 0 };
+            escort(state, attacker, &chosen, star, |hull| {
+                usize::try_from((short + hull - 1) / hull)
+                    .unwrap_or(0)
+                    .min(MOST_ESCORTS)
+            })
+        }
+        Staging::Undefended => escort(state, attacker, &chosen, star, |_| UNDEFENDED_ESCORTS),
     };
-    if invade {
+    if staging.invades() {
         state.fleets.task_forces[chosen[0].0 as usize].troops = vec![GroundForce {
             empire: attacker,
             units: vec![Trooper::default(); TROOPS],
@@ -155,9 +194,60 @@ pub fn stage_battle(
         star,
         defender,
         task_forces: chosen,
-        orbit: if invade { orbit } else { None },
+        orbit: orbit.filter(|_| staging.invades()),
         escorts,
     })
+}
+
+/// Takes away all that could keep `attacker` from winning at `star`: every
+/// ship of the `defender`, wherever it is, so that none comes to help;
+/// every other empire's ships there or on their way there (a battle lost
+/// or drawn with a third empire closes the bombardment phase too); and, on
+/// the planets there that are not the attacker's, the ships being built and
+/// the shield, missile, beam and space bases. People, other buildings and
+/// garrisons stay.
+fn clear_the_way(state: &mut GameState, attacker: EmpireId, star: StarId, defender: EmpireId) {
+    let fleets = &mut state.fleets;
+    for tf in fleets.task_forces.iter_mut().filter(|t| !t.disbanded) {
+        let comes = tf.star == star
+            || tf.travel.as_ref().is_some_and(|l| l.to == star)
+            || tf.route.contains(&star);
+        if tf.owner == defender || (tf.owner != attacker && comes) {
+            let rings = std::mem::take(&mut tf.rings);
+            for id in rings
+                .core
+                .iter()
+                .chain(&rings.escorts)
+                .chain(&rings.pickets)
+            {
+                if let Some(ship) = fleets.ships.get_mut(id.0 as usize) {
+                    ship.gone = true;
+                    ship.task_force = None;
+                }
+            }
+            tf.troops.clear();
+            tf.disbanded = true;
+        }
+    }
+    for ship in &mut fleets.ships {
+        let alone = ship.task_force.is_none();
+        if ship.owner == defender || (ship.owner != attacker && alone && ship.star == star) {
+            ship.gone = true;
+        }
+    }
+    let system = state.galaxy.systems.get_mut(star.0 as usize);
+    for p in system
+        .and_then(Option::as_mut)
+        .into_iter()
+        .flat_map(|s| &mut s.planets)
+        .filter(|p| p.owner != Some(attacker))
+    {
+        p.ship_queue.clear();
+        crate::planet_combat::lose_bases(&mut p.buildings);
+        for r in &mut p.body.regions {
+            crate::planet_combat::lose_bases(&mut r.buildings);
+        }
+    }
 }
 
 /// The hull points of `owner`'s ships at `star`, in task forces or not.
@@ -174,24 +264,18 @@ fn hull_at(state: &GameState, owner: EmpireId, star: StarId) -> i64 {
 
 /// For an invasion: adds ships of the attacker's strongest warship design
 /// (the most weapons, then the most hull points, then the first) at
-/// `star`, until its ships there carry [`ESCORT_MARGIN`] times the hull
-/// points of the defender's ships there (at most [`MOST_ESCORTS`]), in
-/// new task forces of the last staged one's mission and size: as many as
+/// `star`, as many as `count` says for that design's hull points, in new
+/// task forces of the last staged one's mission and size: as many as
 /// still fight in a battle ([`crate::battle::MOST_TASK_FORCES`] less the
 /// staged ones). The troops' own task force is left as it is: a landing
-/// disbands it before the space battle. Returns how many ships were added;
-/// none when the defender has no ships there.
+/// disbands it. Returns how many ships were added.
 fn escort(
     state: &mut GameState,
     attacker: EmpireId,
     chosen: &[moo3_core::TaskForceId],
     star: StarId,
-    defender: EmpireId,
+    count: impl Fn(i64) -> usize,
 ) -> usize {
-    let enemy = hull_at(state, defender, star);
-    if enemy <= 0 {
-        return 0;
-    }
     let Some(empire) = state.empire(attacker) else {
         return 0;
     };
@@ -220,11 +304,7 @@ fn escort(
         let t = &state.fleets.task_forces[tf.0 as usize];
         (t.mission, t.size)
     };
-    let ours = hull_at(state, attacker, star);
-    let short = (enemy * ESCORT_MARGIN - ours).max(0);
-    let count = usize::try_from((short + hull - 1) / hull)
-        .unwrap_or(0)
-        .min(MOST_ESCORTS);
+    let count = count(hull);
     // In as many task forces as a side brings to a battle besides the
     // staged ones (the troops' too, which a landing disbands), so that
     // they go after several enemies at once: one task force of 130 ships

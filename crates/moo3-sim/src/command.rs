@@ -60,6 +60,16 @@ impl fmt::Display for Issuer {
     }
 }
 
+/// A ground force that goes aboard the transports formed for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Army {
+    /// Its units, by their places in the empire's troop pool.
+    pub units: Vec<u32>,
+    /// What it is formed as (see [`Command::LoadTroops`]).
+    pub level: u8,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     /// Hand an empire to a person or to the AI. System only.
@@ -385,6 +395,22 @@ pub enum Command {
         route: Vec<StarId>,
         /// What the player calls the force; empty from the computer.
         name: String,
+    },
+    /// Form the task force the player put together on the SHIP TASK FORCE
+    /// screen (`0x5a27d0`: order 46, then order 55 for each ship, then its
+    /// army): these ships in these rings, of `mission` and `size` (rows of
+    /// `TaskForceRules.txt`), at `star`, a system the issuer gathers its
+    /// fleets at. Refused as a whole when a ship is not free or may not be
+    /// in its ring, when a rule is broken, or when the army is not all in
+    /// the pool ([`crate::fleet::form_chosen`]).
+    FormChosenTaskForce {
+        star: StarId,
+        mission: u8,
+        size: u8,
+        name: String,
+        rings: crate::fleet::Rings,
+        /// The ground force that goes aboard a transport (mission 5).
+        army: Option<Army>,
     },
     /// Redesign the issuer's ships for a row of `MissionShipRules` (order
     /// 53, `0x6380d0` in mode 2): its old designs of that mission are
@@ -739,6 +765,7 @@ impl Command {
                 ..
             } => 43,
             Self::FormColonyTaskForce { .. } => 102,
+            Self::FormChosenTaskForce { .. } => 103,
             Self::SetWarFooting { .. } => 44,
             Self::BuildBuilding { .. } => 45,
             Self::SetSpendingShare { .. } => 46,
@@ -795,7 +822,7 @@ impl Command {
             Self::TakePart { .. } => 97,
             Self::SetPlanetName { .. } => 98,
             Self::OrbitalAttack { .. } => 99,
-            Self::KeepPosts { .. } => 103,
+            Self::KeepPosts { .. } => 106,
         }
     }
 }
@@ -1256,6 +1283,29 @@ impl CommandBuffer {
                         put_string(&mut w, name);
                     }
                 }
+                Command::FormChosenTaskForce {
+                    star,
+                    mission,
+                    size,
+                    name,
+                    rings,
+                    army,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*mission);
+                    w.push(*size);
+                    put_string(&mut w, name);
+                    for ring in [&rings.core, &rings.escorts, &rings.pickets] {
+                        let ships: Vec<u32> = ring.iter().map(|s| s.0).collect();
+                        put_units(&mut w, &ships);
+                    }
+                    w.push(u8::from(army.is_some()));
+                    if let Some(army) = army {
+                        put_units(&mut w, &army.units);
+                        w.push(army.level);
+                        put_string(&mut w, &army.name);
+                    }
+                }
                 Command::RecruitSpy { circle } => w.push(*circle),
                 Command::CancelRecruit { index } => w.push(*index),
                 Command::InsertSpy { spy, target } => {
@@ -1595,7 +1645,7 @@ impl CommandBuffer {
                     },
                     on: r.u8()? != 0,
                 },
-                103 => {
+                106 => {
                     // Checked first, so a bad count allocates nothing.
                     let n = r.u32()? as usize;
                     if n > r.remaining() / 31 {
@@ -1976,6 +2026,37 @@ impl CommandBuffer {
                         against,
                         route,
                         name: r.name(tag == 101)?,
+                    }
+                }
+                103 => {
+                    let star = StarId(r.u32()?);
+                    let mission = r.u8()?;
+                    let size = r.u8()?;
+                    let name = r.string()?;
+                    let mut ring = || -> Result<Vec<ShipId>, DecodeError> {
+                        Ok(r.units()?.into_iter().map(ShipId).collect())
+                    };
+                    let rings = crate::fleet::Rings {
+                        core: ring()?,
+                        escorts: ring()?,
+                        pickets: ring()?,
+                    };
+                    let army = if r.u8()? != 0 {
+                        Some(Army {
+                            units: r.units()?,
+                            level: r.u8()?,
+                            name: r.string()?,
+                        })
+                    } else {
+                        None
+                    };
+                    Command::FormChosenTaskForce {
+                        star,
+                        mission,
+                        size,
+                        name,
+                        rings,
+                        army,
                     }
                 }
                 32 => Command::BuildArea {
@@ -2469,6 +2550,33 @@ mod tests {
             against: None,
             route: vec![StarId(8)],
             name: "Übung".into(),
+        })
+        .push(Command::FormChosenTaskForce {
+            star: StarId(6),
+            mission: 2,
+            size: 1,
+            name: "15  Long Squad".into(),
+            rings: crate::fleet::Rings {
+                core: vec![ShipId(9), ShipId(4)],
+                escorts: Vec::new(),
+                pickets: vec![ShipId(700)],
+            },
+            army: None,
+        })
+        .push(Command::FormChosenTaskForce {
+            star: StarId(6),
+            mission: 5,
+            size: 0,
+            name: String::new(),
+            rings: crate::fleet::Rings {
+                core: vec![ShipId(9)],
+                ..Default::default()
+            },
+            army: Some(Army {
+                units: vec![4, 1, 9],
+                level: 2,
+                name: "Übung".into(),
+            }),
         })
         .push(Command::Redesign { mission: 4 })
         .push(Command::ForgetRefits)

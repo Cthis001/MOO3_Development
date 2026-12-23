@@ -45,12 +45,17 @@ const UNIT_ICONS: [&str; 11] = [
     "CommandCenter",
     "Magazine",
 ];
-pub(super) const FAMILIES: [&str; 8] = ["Hum", "Eth", "Geo", "Cyb", "Ich", "Har", "Ins", "Sau"];
+pub(crate) const FAMILIES: [&str; 8] = ["Hum", "Eth", "Geo", "Cyb", "Ich", "Har", "Ins", "Sau"];
 
 /// The species group of an empire's race; the first for one with none.
 pub(super) fn family(g: &Game, owner: EmpireId) -> usize {
-    let races = g.state.races.as_deref();
-    let e = g.state.empire(owner);
+    family_of(g.state, owner)
+}
+
+/// [`family`] from the game alone.
+pub(crate) fn family_of(state: &moo3_sim::GameState, owner: EmpireId) -> usize {
+    let races = state.races.as_deref();
+    let e = state.empire(owner);
     let race = races.zip(e).and_then(|(r, e)| r.race_for(e.id, e.race));
     let group = race.and_then(|i| i.race.ui_species);
     let group = group.and_then(|s| usize::try_from(s).ok());
@@ -69,6 +74,15 @@ pub(super) fn ship_icon(family: usize, design: &moo3_sim::fleet::Design) -> Stri
         return format!("GuiIco{family}ShpTran");
     }
     format!("GuiIco{family}Shp0{}", hull_place(design) / 2 + 1)
+}
+
+/// The small picture of an empire's design.
+pub(crate) fn ship_picture(
+    state: &moo3_sim::GameState,
+    owner: EmpireId,
+    design: &moo3_sim::fleet::Design,
+) -> String {
+    ship_icon(family_of(state, owner), design)
 }
 
 /// The hull's place in the ship size box, as the models go by it.
