@@ -211,6 +211,37 @@ pub struct Planet {
     /// 102): what it finishes is ordered again at its end. A person's
     /// military orders nothing for the planet.
     pub repeat: bool,
+    /// What its owner called it (planet `+0xa8`, order 99); empty for the
+    /// star's name and the planet's number.
+    pub name: String,
+    /// What moved its people last turn. Shown, never read by the turn,
+    /// so not hashed.
+    pub moves: PeopleMoves,
+    /// What raised unrest there last turn, each cause's points over all
+    /// its regions, the most first (planet slot 176, `0x6997f0`). Shown
+    /// only, not hashed.
+    pub unrest_causes: Vec<(String, Fixed)>,
+}
+
+/// The longest name RENAME takes (its text box's limit).
+pub const MAX_PLANET_NAME: usize = 20;
+
+/// How a planet's people changed last turn (colony `+0x1d8` to `+0x1f0`,
+/// the DEMOGRAPHIC INFO panel's POPULATION CHANGES). The original also
+/// has a figure for the starved (`+0x1f0`), but nothing sets it: hunger
+/// makes the growth negative.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PeopleMoves {
+    pub growth: Fixed,
+    /// From and to other planets.
+    pub arrived: Fixed,
+    pub left: Fixed,
+}
+
+impl PeopleMoves {
+    pub fn net(&self) -> Fixed {
+        self.growth + self.arrived - self.left
+    }
 }
 
 impl Planet {
@@ -551,6 +582,9 @@ impl StarSystem {
             let moons = moons(sheet, rng, &body, t_eq, age_row);
             system.planets.push(Planet {
                 migration_targets: 0,
+                name: String::new(),
+                moves: Default::default(),
+                unrest_causes: Vec::new(),
                 zones: Vec::new(),
                 standing: Default::default(),
                 orbit,
@@ -721,6 +755,10 @@ impl StableHash for Planet {
         if self.repeat {
             h.u8(0x74);
         }
+        if !self.name.is_empty() {
+            h.u8(0x75);
+            h.str(&self.name);
+        }
     }
 }
 
@@ -881,6 +919,9 @@ impl Planet {
         });
         let mut planet = Planet {
             migration_targets: 0,
+            name: String::new(),
+            moves: Default::default(),
+            unrest_causes: Vec::new(),
             zones: Vec::new(),
             standing: Default::default(),
             orbit,

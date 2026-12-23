@@ -285,6 +285,9 @@ pub struct View {
     /// Scroll bars, by the same names, with nothing to scroll: they show
     /// no thumb and their arrows are greyed.
     pub still: Vec<String>,
+    /// Scrolling texts, by the name their box's `SCRRHOOK` gives them,
+    /// whose bar shows only while there is more than fits.
+    pub bare: Vec<String>,
     /// Rects (by name) whose tiles stored at opacity 0 stay unseen: the
     /// game shows them at run time (the technology matrix's lit and
     /// ghosted boxes, `TechApp%d`, `GhostedR`).
@@ -384,18 +387,34 @@ pub(crate) fn frame(strip: &Image, i: u32) -> Image {
 /// (solid orange where each frame starts, solid near-black between), which
 /// the original does not draw; else 0. Every button strip in the install
 /// has one. The orange is not always the same: `but_action03_1pb` (REFRESH
-/// SERVERS, the host's CREATE GAME) has 247,148,29 where most have
-/// 255,102,51 or 255,102,0.
+/// SERVERS, the host's CREATE GAME) has 247,148,29 and the planet
+/// screen's side buttons 255,153,102 where most have 255,102,51 or
+/// 255,102,0.
 fn guide(strip: &Image) -> u32 {
     let w = strip.width as usize;
     let guide = w > 1 && strip.rgba.chunks_exact(4).step_by(w).all(is_guide);
     u32::from(guide)
 }
 
+/// How tall a button picture's frames are: a quarter of it, or a fifth
+/// where its guide line marks the first so (`but_acdn-lg2_2pb`, which has
+/// a second pressed frame at its foot).
+fn frame_height(strip: &Image) -> u32 {
+    let fifth = strip.height / 5;
+    let w = strip.width as usize;
+    let first = strip.rgba.chunks_exact(4).step_by(w.max(1));
+    let marked = first.take_while(|p| p[0] >= 240 && is_guide(p)).count();
+    if guide(strip) == 1 && strip.height.is_multiple_of(5) && marked == fifth as usize {
+        fifth
+    } else {
+        strip.height / 4
+    }
+}
+
 /// Whether a pixel is of a guide line: opaque, and near-black or orange.
 fn is_guide(p: &[u8]) -> bool {
     let dark = p[..3].iter().all(|&c| c < 40);
-    let orange = p[0] >= 240 && p[1] < p[0] && p[2] <= 51;
+    let orange = p[0] >= 240 && p[1] < p[0] && p[2] <= 102;
     p[3] == 255 && (dark || orange)
 }
 
@@ -805,8 +824,11 @@ fn place(
             let Some(strip) = paint.picture(file) else {
                 continue;
             };
-            let h = strip.height / 4;
-            let x = guide(&strip);
+            let h = frame_height(&strip);
+            // A panel heading as a plain button (the planet screen's
+            // `ActivBtn`): cut and stretched as `LSACRBTN` is below.
+            let heading = file.starts_with("but_vacdn");
+            let x = guide(&strip).max(u32::from(heading && strip.width % 2 == 1));
             let mut image = strip.crop(x, frame * h, strip.width.saturating_sub(x), h);
             if mirror {
                 image = image.mirrored();
@@ -839,10 +861,9 @@ fn place(
             // stretches its middle, as the original's DEVELOPMENT PLANS
             // tab (cthis's screenshot): stretched whole, its end cut the
             // words off.
-            if class == "SMRTAPTR"
-                && (matches!(file, "but_lefttab" | "but_righttab") || file.starts_with("but_acdn"))
-                && (image.width as f32) < size[0]
-            {
+            let side_tab = class == "SMRTAPTR"
+                && (matches!(file, "but_lefttab" | "but_righttab") || file.starts_with("but_acdn"));
+            if (heading || side_tab) && (image.width as f32) < size[0] {
                 out.extend(Placed::nine_slice(&image, at, size));
             } else {
                 out.push(Placed { image, at, size });
@@ -850,8 +871,10 @@ fn place(
         } else if let (true, Some(&on)) = (class == "SMVALBTN", check(view, parent, &name, pos)) {
             // A check box: its picture stacks off, on and their greyed
             // frames, four as a rule; the research locks (`but_lock`, 18
-            // high) stack six, as tall as their rect.
-            let Some(strip) = picture_name(hook).and_then(|n| paint.picture(n)) else {
+            // high) stack six, as tall as their rect. One the layout gives
+            // no picture has the view's.
+            let set = view.pictures.get(&name).map(String::as_str);
+            let Some(strip) = picture_name(hook).or(set).and_then(|n| paint.picture(n)) else {
                 continue;
             };
             let tall = size[1].round() as u32;
@@ -1026,8 +1049,7 @@ fn place(
             let Some(strip) = picture_name(hook).and_then(|n| paint.picture(n)) else {
                 continue;
             };
-            let h = strip.height / 4;
-            out.push(Placed::at(strip.crop(0, 0, strip.width, h), at));
+            out.push(Placed::at(frame(&strip, 0), at));
         } else if (class == "SMSTTILE" || class == "TRISTILE")
             && ((view.unlit.contains(&name)
                 && hook.values.last().and_then(Value::as_f32) == Some(0.0))
@@ -1097,6 +1119,11 @@ fn place(
             } else if size[0] <= 0.0 || size[1] <= 0.0 || ICONS.contains(&class) {
                 out.push(Placed::at(image, at));
             } else if class == "SMSTTILE" || class == "TRISTILE" {
+                // A panel's black heading keeps its height: only its picture's
+                // foot is drawn on, so a lower rect cuts its empty top.
+                let over = (image.height as f32 - size[1]).max(0.0);
+                let over = if name == "Tab" { over } else { 0.0 };
+                let (at, size) = ([at[0], at[1] - over], [size[0], size[1] + over]);
                 let mut parts = Placed::nine_slice(&image, at, size);
                 if let Some(a) = tile_opacity(class, hook) {
                     parts.iter_mut().for_each(|p| p.fade(a));
@@ -1291,6 +1318,17 @@ fn thumb_in(layout: &Layout, rect: &Node) -> Option<String> {
         .find_map(|c| hook_tag(layout, c, "SCRLTHMB").or_else(|| thumb_in(layout, c)))
 }
 
+/// The name of the scroll bar thumb in the box `name`, by which
+/// [`View::thumbs`] and [`View::still`] place it, for a list whose rows
+/// are laid out elsewhere.
+pub fn bar_name(layout: &Layout, name: &str) -> Option<String> {
+    let mut rects = layout
+        .nodes
+        .iter()
+        .filter(|n| n.kind == moo3_data::layout::Kind::Rect);
+    thumb_in(layout, rects.find(|n| n.name.text() == name)?)
+}
+
 /// How far a scrolling list is scrolled, as last drawn.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Scrolled {
@@ -1449,6 +1487,17 @@ fn scroll_box(
             [scrolled.first as f32 / n, scrolled.shown as f32 / n]
         };
         v.thumbs.entry(thumb).or_insert(t);
+        if scrolled.last == 0 && view.bare.contains(&name) {
+            // The bar's parts are the box's children but the list.
+            let parts = layout
+                .children(rect)
+                .into_iter()
+                .filter(|c| c.name.text().is_empty());
+            v.hide.extend(parts.map(|c| {
+                let p = c.position().unwrap_or_default();
+                format!("@{},{}", p[0], p[1])
+            }));
+        }
     }
     SCROLLED.with(|s| s.borrow_mut().insert(name, scrolled));
     Some(v)
@@ -1831,7 +1880,7 @@ pub fn take_pressed() -> Option<&'static str> {
 
 /// Hooks that make a rect react to clicks.
 const CLICKABLE: &[&str] = &[
-    "SMRTAPTR", "CALBKATO", "CALBKI32", "SMVALBTN", "TMADJBTN", "SPCBKI32", "DDMENUTX",
+    "SMRTAPTR", "CALBKATO", "CALBKI32", "SMVALBTN", "TMADJBTN", "SPCBKI32", "DDMENUTX", "LSACRBTN",
 ];
 
 fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mut Vec<Area>) {

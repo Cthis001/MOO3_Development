@@ -1359,6 +1359,9 @@ pub(crate) mod tests {
         };
         Planet {
             migration_targets: 0,
+            name: String::new(),
+            moves: Default::default(),
+            unrest_causes: Vec::new(),
             zones: Vec::new(),
             standing: Default::default(),
             orbit: 1,

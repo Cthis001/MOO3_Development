@@ -443,7 +443,21 @@ pub fn build_money(
     needs: [i64; 3],
     pollution: &crate::pollution::Pollution,
 ) -> [i64; 3] {
+    build_money_over(prices, level, industry, money, needs, pollution).0
+}
+
+/// [`build_money`], and what is left over of each queue's share once it
+/// has all the points it needs.
+fn build_money_over(
+    prices: &[Vec<Fixed>],
+    level: usize,
+    industry: i64,
+    money: [i64; 3],
+    needs: [i64; 3],
+    pollution: &crate::pollution::Pollution,
+) -> ([i64; 3], [i64; 3]) {
     let mut assigned = [0i64; 3];
+    let mut over = [0i64; 3];
     let mut money = money.map(|v| v.max(0));
     let mut needs = needs.map(|v| v.max(0));
     let mut total: i64 = money.iter().sum();
@@ -452,7 +466,9 @@ pub fn build_money(
     for tier in 0..TIERS {
         for q in 0..3 {
             if needs[q] == 0 {
-                total -= std::mem::take(&mut money[q]);
+                let left = std::mem::take(&mut money[q]);
+                total -= left;
+                over[q] = over[q].max(left);
             }
         }
         let mut points: i64 = needs.iter().sum();
@@ -517,7 +533,85 @@ pub fn build_money(
         }
         total -= cost.round();
     }
-    assigned
+    (assigned, over)
+}
+
+/// What a planet's funding would do at some shares, as its screen's
+/// sliders show it (`0x577470`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Funding {
+    /// Each category's share of the budget, in AU.
+    pub money: [i64; CATEGORIES],
+    /// Categories with nothing (more) to spend theirs on (slot 202,
+    /// `0x69a050`).
+    pub idle: [bool; CATEGORIES],
+    /// Build points for the military, planetary and improvement queues
+    /// (slot 196, `0x69b930`).
+    pub points: [i64; 3],
+    /// How far past its industry the planet builds, and past its test
+    /// tubes it researches: 0 within them, 1 up to twice, to 5
+    /// (`0x577160`).
+    pub strain: [usize; 2],
+}
+
+/// A planet's [`Funding`] at `shares`.
+pub fn funding(
+    state: &crate::state::GameState,
+    planet: &crate::system::Planet,
+    shares: &[u16; CATEGORIES],
+) -> Funding {
+    let mut out = Funding::default();
+    let (Some(rules), Some(owner)) = (state.races.as_deref(), planet.owner) else {
+        return out;
+    };
+    let mods = state.empire_modifiers(owner);
+    let level =
+        |tag: &str| usize::try_from(mods.add(crate::modifiers::Tag::new(tag)).round()).unwrap_or(0);
+    let (b, l) = (&planet.budget, &planet.economy);
+    let mut pollution = b.pollution;
+    pollution.refresh(l, &rules.base_values, &mods);
+    let budget = to_split(b, l.gross_product);
+    // The screen writes a share of a budget there is, tubes or no tubes.
+    out.money = split(budget, shares, 1);
+    let queues = [
+        &planet.ship_queue,
+        &planet.planet_queue,
+        &planet.improvement_queue,
+    ];
+    let needs = queues.map(|q| crate::shipyard::points_left(q));
+    let prices = &rules.dea.overdrive_production;
+    let industry = l.industry.trunc();
+    let parts = [MILITARY, PLANETARY, IMPROVEMENTS].map(|k| out.money[k]);
+    let (money, over) = build_money_over(
+        prices,
+        level("OverProd"),
+        industry,
+        parts,
+        needs,
+        &pollution,
+    );
+    let bought = buy_in_tiers(prices, level("OverProd"), industry, money.iter().sum()).0;
+    out.points = share_points(Fixed::from_int(bought), money, NO_LIMIT);
+    for (q, k) in [MILITARY, PLANETARY, IMPROVEMENTS].into_iter().enumerate() {
+        // An AU over is the rounding's.
+        out.idle[k] = needs[q] == 0 || over[q] > 1;
+    }
+    let finish = state
+        .empire(owner)
+        .and_then(|e| rules.race_for(e.id, e.race))
+        .map(|info| crate::homeworld::terraform_of(rules, &info, &mods, planet))
+        .map_or(0, |t| crate::projects::ceil(t.to_finish(&planet.body)));
+    out.idle[TERRAFORMING] = finish < 1 || finish < out.money[TERRAFORMING];
+    let tubes = l.research.trunc();
+    out.idle[RESEARCH] = tubes == 0;
+    if budget < 1 {
+        out.idle = [true; CATEGORIES];
+    }
+    let prices = &rules.dea.overdrive_research;
+    let (found, _) = buy_in_tiers(prices, level("OverRsch"), tubes, out.money[RESEARCH]);
+    let strain = |of: i64, made: i64| (0..5).find(|i| made <= (i + 1) * of).unwrap_or(5) as usize;
+    out.strain = [strain(industry, bought), strain(tubes, found)];
+    out
 }
 
 /// What a planet's queues would spend at its own shares, or at `shares`

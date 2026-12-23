@@ -844,16 +844,8 @@ three buttons. The rating words are string lists in
 `wsEnumsPlanetary.txt`: `MINER` (six words for ratings 0 to 4, so how
 they line up is a guess), `BIODV`, `PlGrv`, `UNRST`, `PLFRT`.
 
-The port fills the statistics (size as regions, ratings from those lists
-by index, population in millions) and production from last turn's
-ledger (mineral need is what food and industry wanted). Back... returns
-to the planets screen, and the arrows step through the empire's planets.
-The ECONOMICS panel (`PlntEcon`) shows the planet's revenue (`RevnuRct`)
-and in INCOME SOURCES tables of the areas built, by kind with a count
-(`DEAsBltR`), and the areas in the improvement queue (`DEAsPrgR`), named
-from string list `DEATP`; the original fills these from a `DEACnTmp`
-template per kind, hidden here. The other folding panels, mask and
-RENAME are hidden.
+The port's screen is `moo3_client::planet_screen` (plan 9.24); what it shows
+and why is under "The planet screen as a whole (9.24)" below.
 
 What fills each field (planets screen, part B, 2026-12-21; `0x572b30`
 for the statistics and production, `0x576ac0` for the revenue; the
@@ -894,11 +886,6 @@ planet's vtable is `0x92a774`):
 - Planet Econ AI (`BuildAIR`, a check box, `PLTBLDAI`) shows the
   planet's viceroy and a click switches it (order 72, `SetViceroy`).
 
-Not done: the planet picture's ring and the system's planets in a row
-above it, RENAME, the ENVIRONMENT panel (`PlntEnvr`: TYPE, the
-habitability rings and the planet's mark), DEMOGRAPHIC INFO, and the
-`DEACnTmp` icon rows (the port lists the areas by name).
-
 PLANETARY INFRASTRUCTURE (`PStrBtnR`, an `SMRTAPTR` to
 `Planetary_structures_panel`) lays that panel in `PStrcDst`. It has
 REGIONS AND STRUCTURES (`PlntBldg`, a `StrucTmp` template per region:
@@ -934,20 +921,78 @@ drop-down `0x583270`):
   place (order 62 action 1 with kind 0, which also takes a queued area
   out of the queue).
 
-The port draws the list as lines of text (no terrain picture or icons;
-the race word is the race's own, so HUMAN), picks a line with a click,
-scrolls it with its bar, and gives the orders above. The list and the
-details show this turn's orders at once (a planned place, "to pull
-down", "to become ..."), as the original adds its request line. The
-details give a region's people, ecosystem and unrest, an area's region
-and mark, or a place's state; with no line picked, the drop-down
-item's cost and how many are queued. Buildings stay in the drop-down
-after the seven kinds (a port addition: ADD TO REGION puts one at the
-end of its queue, `BuildBuilding`). Not done: the terrain pictures,
-fertility icons and area outputs, the region's habitability and growth
-lines in the details, ADD TO REGION greyed when the region is full
-(it gives nothing then), and buildings' REMOVE (orders `0x19` to `0x1b`
-are not in the sim).
+### The planet screen as a whole (9.24)
+
+Traced and set beside cthis's 13 screenshots of the original's screen
+(2026-12-22). The layout goes 22 px down, under the top bar. One larger
+panel is open at a time; opening one closes the other, and its foot stays
+where the small panel's was.
+
+- **Under the boxes** (`0x493c50`): the lower right quarter of the star in
+  the corner; the system's planets in a row by orbit, each as wide as its
+  size says, with a target on the one shown; a click on another of the
+  player's own goes to it. Round the planet's picture is `ring_00` to
+  `ring_20`, a twentieth for each 50 points of the planet's value.
+- **Statistics** (`0x572b30`): Planet Size is the size, then its moons
+  ("6 / 3"), not regions over size. Population is people over the planet's
+  limit, each region by its own people's limit (slot 174, `0x695b60`).
+  Back..., previous and next show only when the planets list opened the
+  screen.
+- **RENAME** (`0x572600`): `Planet_RenameObject` takes the button's place. A
+  name with no letter is refused, and its first letter is made a capital.
+- **ENVIRONMENT** (`0x57e290`, `0x57e790`): the ground, the rings of a
+  species group round its ideal climate, a cross for the climate the planet
+  began with and one for what it has, the frame, a dot for each moon. Across
+  is the temperature index (10 to 100), up the atmosphere (10 to 120). TYPE
+  is the climate's `PLTYP`.
+- **PLANET CLASSIFICATIONS** (`0x5846d0`): each drop-down offers what the
+  game makes of the planet, then the player's own five (DEVELOPMENT PLANS).
+- **DEMOGRAPHIC INFO**: the current population's bars, then POPULATION
+  CHANGES (growth, arrivals, starvation, departures and the sum, last
+  turn's) or UNREST (the points over the regions and the first four causes).
+  Starvation always reads 0 (`original-bugs.md`).
+- **MILITARY INFO** (`0x57c750`): the bases, shield and defences, GROUND
+  (`0x579cb0`) and SPACE (`0x57b860`) as trees, and the picked force or ship
+  (`0x57a6f0`; pictures `0x4b5b30`, `0x4dfe60`).
+- **PLANETARY INFRASTRUCTURE** (`0x583430`, `0x5815e0`, `0x5802b0`,
+  `0x57f570`): a block for the planet and one for each region, with its
+  terrain, fertility leaf, specials, people, buildings and areas. An area's
+  picture goes by its kind (`0x90fb7c`). The picked line's name, count and
+  words are at the right; the button reads ADD TO REGION or CHANGE TYPE.
+
+The larger ECONOMICS panel (`0x576ac0`, `0x577470`):
+
+- **Slider colours** (`0x577160`): the bar fills green, yellow, orange, dark
+  orange, red, then dark red, one step each time the value passes another
+  whole base. For the three building shares the value is the points bought
+  (slots 181 `0x699570`, 190, 365 `0x6a12a0`) and the base the industry; for
+  research it is the research points and the test tubes (slot 182, 367
+  `0x6a1490`).
+- **Signs**: `ico_nomorespending` when the money has nowhere to go: an empty
+  queue, terraforming that needs less than its money, research without test
+  tubes, or a budget under 1 AU. `ico_Fund_exclam` when more than 1 AU is
+  left once the queue's whole need is met (slot 202 `0x69a050`, slot 363
+  `0x69a410`, third output).
+- **Turns left** (slot 198 `0x69b570`, `0x665430`, `0x6651a0`): the larger of
+  the minimum turns less those had and what is left over the points a turn,
+  rounded up. Improvements are counted one after another (`0x69b7e0`).
+- **ITEMIZED BUILD LIST** (`0x574de0`, `0x575f20`): buildings as plain
+  lines; ground units and ships as branches of 1, 5 and 10 (`" x %d"`).
+  BUILD ITEM works while the queue holds fewer than three (`0x5750e0`).
+- A picture name's `-i` turns its colours round: the lock `but_lock-i` is
+  white on the black heading.
+- The side buttons' picture `but_acdn-lg2_2pb` has five frames of 32, not
+  four; the guide column's first mark gives the frame's height.
+
+Where the port differs: a queue's entries move with a click on one and then
+on another where the original drags (`0x575b40`); a slider is set by a click
+on its bar or arrows, not a drag; the build list's buildings go in the order
+of the technologies (the original's order is not traced); ground forces have
+no names, so a size and number show; a task force shows Full Strength or
+Cadre only, as the port does not keep the strength it was formed at
+(`0x49ad30`); orbital stations show their icon instead of the turning model;
+scrapping a system ship and removing a building are greyed, as the sim has
+no such orders; a disband can not be called back.
 
 ## Technology screen
 
@@ -980,7 +1025,8 @@ three entries (`BldItem0` to `BldItem2`, drag-and-drop in the original,
 with a lock at `LckMltQR`), SELECTED ITEM DETAILS the picked item's
 picture, cost (`BldQCstR`) and description, AVAILABLE ITEMS a tree
 (`BItmsTre`) of what can be built, and BUILD ITEM (`BQItmRct`) adds the
-picked item. How the original fills its tree is not traced.
+picked item. How the original
+fills its tree is under "The planet screen as a whole (9.24)" above.
 
 What the controls do (traced 2026-12-21, panel setup at `0x5766a0`):
 
@@ -2552,16 +2598,16 @@ layout) follows the worst region's state as the top bar's does.
 ### Screenshot audit E part 2 (planet screen)
 
 - `PlntImgR` (208 square) is filled at run time with the planet: the port
-  draws its climate's map on a lit ball (the planets list's globe) about
-  four fifths of the box, turning with the model clock.
+  draws its climate's map on a lit ball (the planets list's globe) inside
+  the value ring, turning with the model clock.
 - `LSACRBTN` is a panel's heading bar: `but_vacdnup_1pb`, four frames of 24
   high and a guide column; the port draws the first frame smart-stretched,
   so the ^^ mark keeps its size at the right.
 - `PStrBtnR`'s `but_acdn-lg2_2pb-m` is smart-stretched like the side tabs.
 - PLANET CLASSIFICATIONS shows the planet's two classes (`standing.classes`,
   names from `PLCLS`) in `PlClsD1R` and `PlClsD2R`.
-- Planet Size reads regions over size, Population people over the most the
-  planet holds for them, both as the original writes them.
+- Planet Size reads size over moons (corrected in 9.24), Population people
+  over the most the planet holds for them.
 
 ## Shipyards: the design tabs and FLEETS, traced again (8.7)
 

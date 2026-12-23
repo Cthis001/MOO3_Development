@@ -466,6 +466,9 @@ mod tests {
     fn planet(owner: Option<EmpireId>) -> Planet {
         Planet {
             migration_targets: 0,
+            name: String::new(),
+            moves: Default::default(),
+            unrest_causes: Vec::new(),
             zones: Vec::new(),
             standing: Default::default(),
             orbit: 1,

@@ -1082,6 +1082,17 @@ impl GameState {
         u16::try_from(self.turn.saturating_add(2)).unwrap_or(u16::MAX)
     }
 
+    /// What the turn would class an owned planet as now, whatever class of
+    /// its own the player gave it (planet slot `0x49c`).
+    pub fn planet_class(&self, star: usize, orbit: u8) -> Option<[u8; 2]> {
+        let system = self.galaxy.systems.get(star)?.as_ref()?;
+        let at = system.planets.iter().position(|p| p.orbit == orbit)?;
+        self.planet_classes(self.races.as_deref()?)
+            .into_iter()
+            .find(|&(s, i, _)| (s, i) == (star, at))
+            .map(|(_, _, c)| c)
+    }
+
     /// Every owned colony's classes this turn (the planet turn's
     /// `0x6a65b0`, after its value), from what the turn's economy left,
     /// as `(star, planet index, classes)`.
@@ -1727,7 +1738,30 @@ impl GameState {
             .collect();
         let growth = crate::homeworld::grow(&rules, &self.galaxy.systems, &owners, fresh);
         crate::homeworld::apply_growth(&mut self.galaxy.systems, &growth);
+        // What the planet screen shows of it.
+        let planets = self.galaxy.systems.iter_mut().flatten();
+        for (planet, deltas) in planets.flat_map(|s| &mut s.planets).zip(&growth) {
+            planet.moves = crate::system::PeopleMoves {
+                growth: deltas.iter().fold(Fixed::ZERO, |a, &d| a + d),
+                ..Default::default()
+            };
+        }
         growth
+    }
+
+    /// The most people an owned planet holds, each region by its own
+    /// people's limit (the first figure of planet slot 174, `0x695b60`).
+    /// It is crowded past three quarters of it and overcrowded past 85%.
+    pub fn planet_limit(&self, planet: &crate::system::Planet) -> Fixed {
+        let (Some(rules), Some(e)) = (
+            self.races.as_deref(),
+            planet.owner.and_then(|o| self.empire(o)),
+        ) else {
+            return Fixed::ZERO;
+        };
+        rules.race_for(e.id, e.race).map_or(Fixed::ZERO, |info| {
+            crate::migration::crowding(rules, planet, (&info, &e.effects()), false).limit
+        })
     }
 
     /// Whether `empire` may make the planet at `orbit` of `star` a
@@ -2850,6 +2884,35 @@ impl GameState {
     }
 
     /// Each empire's update after the orders: the intelligence budget.
+    /// The build item a `BuildShips` of `id`'s `design` adds.
+    pub fn ship_item(
+        &self,
+        id: EmpireId,
+        design: u16,
+        count: u8,
+    ) -> Result<crate::shipyard::BuildItem, Rejection> {
+        let empire = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
+        let d = empire
+            .designs
+            .get(usize::from(design))
+            .filter(|d| !d.deleted)
+            .ok_or_else(|| Rejection::Invalid(format!("no design {design}")))?;
+        let mods = self
+            .races
+            .as_ref()
+            .and_then(|r| r.race_for(empire.id, empire.race))
+            .map(|i| i.modifiers(&empire.effects()))
+            .unwrap_or_default();
+        let tag = crate::modifiers::Tag::new("mBuildAU");
+        Ok(crate::shipyard::BuildItem::new(
+            design,
+            count,
+            d.cost,
+            mods.add(tag),
+            mods.mul(tag),
+        ))
+    }
+
     /// The build item and queue a `BuildBuilding` of `tech` on `id`'s
     /// planet at `orbit` of `star` would add, or why it is refused: the
     /// empire must know it and the planet have a place for it (order 61,
@@ -3707,6 +3770,7 @@ impl GameState {
                 | Command::EndSmackdown { .. }
                 | Command::AimSmackdown { .. }
                 | Command::SetPlanetClass { .. }
+                | Command::SetPlanetName { .. }
                 | Command::SetDevelopmentPlan { .. }
                 | Command::SetBorderPolicy { .. }
                 | Command::SetWarFooting { .. }
@@ -4343,6 +4407,29 @@ impl GameState {
                     return Err(Rejection::NotAllowed);
                 }
                 planet.standing.classes[usize::from(*which)] = *class;
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetPlanetName { star, orbit, name }) => {
+                // Order 99, sent by RENAME (`0x572600`); its box takes 20
+                // letters and an empty name is refused.
+                let name = name.trim();
+                let chars = name.chars().count();
+                if chars == 0
+                    || chars > crate::system::MAX_PLANET_NAME
+                    || name.chars().any(char::is_control)
+                {
+                    return Err(Rejection::Invalid(format!(
+                        "planet names are 1 to {} printable characters",
+                        crate::system::MAX_PLANET_NAME
+                    )));
+                }
+                let planet = self.planet_mut(*star, *orbit).ok_or_else(|| {
+                    Rejection::Invalid(format!("no planet at orbit {orbit} of star {}", star.0))
+                })?;
+                if planet.owner != Some(id) {
+                    return Err(Rejection::NotAllowed);
+                }
+                planet.name = name.to_owned();
                 Ok(())
             }
             (Issuer::Empire(id), Command::SetDevelopmentPlan { class, slot, plan }) => {
@@ -5147,26 +5234,7 @@ impl GameState {
                         "cannot build {count} ships at once"
                     )));
                 }
-                let empire = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
-                let d = empire
-                    .designs
-                    .get(usize::from(*design))
-                    .filter(|d| !d.deleted)
-                    .ok_or_else(|| Rejection::Invalid(format!("no design {design}")))?;
-                let mods = self
-                    .races
-                    .as_ref()
-                    .and_then(|r| r.race_for(empire.id, empire.race))
-                    .map(|i| i.modifiers(&empire.effects()))
-                    .unwrap_or_default();
-                let tag = crate::modifiers::Tag::new("mBuildAU");
-                let item = crate::shipyard::BuildItem::new(
-                    *design,
-                    *count,
-                    d.cost,
-                    mods.add(tag),
-                    mods.mul(tag),
-                );
+                let item = self.ship_item(id, *design, *count)?;
                 let planet = self
                     .galaxy
                     .systems

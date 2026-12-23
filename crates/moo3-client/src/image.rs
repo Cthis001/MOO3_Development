@@ -120,6 +120,19 @@ impl Image {
         }
     }
 
+    /// The picture with its colours turned round, black for white. Its
+    /// first column stays: in a button's strip it is the guide line.
+    pub fn inverted(&self) -> Image {
+        let mut out = self.clone();
+        let w = self.width.max(1) as usize;
+        for (i, p) in out.rgba.chunks_exact_mut(4).enumerate() {
+            if i % w != 0 {
+                p[..3].iter_mut().for_each(|c| *c = 255 - *c);
+            }
+        }
+        out
+    }
+
     pub fn mirrored(&self) -> Image {
         let mut out = self.clone();
         let w = self.width as usize;
@@ -238,6 +251,37 @@ impl Placed {
         let size = [image.width as f32, image.height as f32];
         Placed { image, at, size }
     }
+}
+
+/// A picture cut to the box `lo`..`hi`; `None` when
+/// none of it is inside.
+pub fn clipped(p: Placed, lo: [f32; 2], hi: [f32; 2]) -> Option<Placed> {
+    let (x0, y0) = (p.at[0].max(lo[0]), p.at[1].max(lo[1]));
+    let (x1, y1) = (
+        (p.at[0] + p.size[0]).min(hi[0]),
+        (p.at[1] + p.size[1]).min(hi[1]),
+    );
+    if x1 <= x0 || y1 <= y0 || p.size[0] <= 0.0 || p.size[1] <= 0.0 {
+        return None;
+    }
+    if x0 == p.at[0] && y0 == p.at[1] && x1 == p.at[0] + p.size[0] && y1 == p.at[1] + p.size[1] {
+        return Some(p);
+    }
+    let kx = p.image.width as f32 / p.size[0];
+    let ky = p.image.height as f32 / p.size[1];
+    let cx = ((x0 - p.at[0]) * kx).floor() as u32;
+    let cy = ((y0 - p.at[1]) * ky).floor() as u32;
+    let cw = (((x1 - x0) * kx).ceil() as u32).clamp(1, p.image.width.saturating_sub(cx).max(1));
+    let ch = (((y1 - y0) * ky).ceil() as u32).clamp(1, p.image.height.saturating_sub(cy).max(1));
+    Some(Placed {
+        image: p.image.crop(cx, cy, cw, ch),
+        at: [x0, y0],
+        // A stretched row or column has no part to cut at.
+        size: [
+            if kx < 1.0 { x1 - x0 } else { cw as f32 / kx },
+            if ky < 1.0 { y1 - y0 } else { ch as f32 / ky },
+        ],
+    })
 }
 
 #[cfg(test)]

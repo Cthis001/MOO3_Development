@@ -27,8 +27,9 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// the combats per turn; older saves have START NEW GAME's default.
 /// Version 10 added the order that says how a person takes part in a battle
 /// (`Command::TakePart`), which older builds cannot read; older saves have
-/// none, and their battles play as they did.
-pub(crate) const VERSION: u16 = 10;
+/// none, and their battles play as they did. Version 11 added the order
+/// that names a planet (`Command::SetPlanetName`).
+pub(crate) const VERSION: u16 = 11;
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]
