@@ -310,7 +310,8 @@ pub struct View {
     pub nudge: std::collections::BTreeMap<String, [f32; 2]>,
     /// Colours the game tints a rect's white pictures with at run time
     /// (`tBitmapInfoDisplay` and tile colour, `+0x4c`): by the rect's
-    /// name, `name#n` (the n-th rect of that name) or `name/picture`.
+    /// name, `name@x,y`, `name#n` (the n-th rect of that name) or
+    /// `name/picture`.
     pub tints: std::collections::BTreeMap<String, [u8; 3]>,
     /// The panel open from a tab (`SMRTAPTR`'s target): its tab is drawn
     /// pressed.
@@ -681,6 +682,10 @@ fn tint_of(
     if let Some(c) = view.tints.get(name) {
         return Some(*c);
     }
+    let [x, y] = rect.position().unwrap_or_default();
+    if let Some(c) = view.tints.get(&format!("{name}@{x},{y}")) {
+        return Some(*c);
+    }
     let n = layout
         .nodes
         .iter()
@@ -776,8 +781,9 @@ fn place(
         let class = hook.class.text();
         let class = class.as_str();
         if class == "SMRBHOOK" {
-            // A radio group: its picture holds four frames, off and on
-            // first; each button gets one at its corner.
+            // A radio group: its picture holds four frames, off, on and
+            // their greyed ones (the view's button 3, by the group);
+            // each button gets one at its corner.
             let Some(strip) = picture_name(hook).and_then(|n| paint.picture(n)) else {
                 continue;
             };
@@ -787,12 +793,17 @@ fn place(
                 .get(&format!("{name}@{},{}", pos[0], pos[1]))
                 .or_else(|| view.radio.get(&name))
                 .copied();
+            let grey = view
+                .buttons
+                .get(&format!("{name}@{},{}", pos[0], pos[1]))
+                .or_else(|| view.buttons.get(&name))
+                == Some(&3);
             for (i, b) in radio_buttons(layout, rect).into_iter().enumerate() {
                 // A hidden button shows no frame either.
                 if hidden(layout, b, &b.name.text(), view) {
                     continue;
                 }
-                let frame = u32::from(chosen == Some(i));
+                let frame = u32::from(chosen == Some(i)) + if grey { 2 } else { 0 };
                 let p = b.position().unwrap_or_default();
                 let x = guide(&strip);
                 out.push(Placed::at(
@@ -1099,6 +1110,8 @@ fn place(
                 view.pictures
                     .get(&format!("{bare}/{name}"))
                     .or_else(|| view.pictures.get(&name))
+                    // Or by its place, like the ballot's two portraits.
+                    .or_else(|| view.pictures.get(&format!("{name}@{},{}", pos[0], pos[1])))
             })
             .flatten();
             let Some(image) = set

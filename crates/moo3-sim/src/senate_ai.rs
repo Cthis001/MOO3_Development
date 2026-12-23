@@ -109,7 +109,11 @@ impl View<'_> {
 /// not count in the average either.
 pub(crate) fn draw<T: Copy>(entries: &[(T, i64)], rng: &mut GameRng) -> Option<T> {
     let weighed: Vec<(T, i64)> = entries.iter().copied().filter(|e| e.1 != 0).collect();
-    crate::ground::weighted_pick(&weighed, Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO), rng)
+    crate::ground::weighted_pick(
+        &weighed,
+        Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO),
+        rng,
+    )
 }
 
 /// The bill `empire` seconds this turn, if any (`0x622210`). Every bill

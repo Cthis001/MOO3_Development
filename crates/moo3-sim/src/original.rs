@@ -612,11 +612,7 @@ pub fn senate_bills(
 /// The ballots cast in an election under way (`+0x48`, by slot: a
 /// candidate's slot, -1 none). Between elections the same list holds each
 /// candidate's share of the last one in percent, which is left out.
-pub fn senate_ballots(
-    saved: &small::Senate,
-    slots: &[u8],
-    senate: &mut crate::senate::Senate,
-) {
+pub fn senate_ballots(saved: &small::Senate, slots: &[u8], senate: &mut crate::senate::Senate) {
     if saved.field_40 == 0 {
         return;
     }

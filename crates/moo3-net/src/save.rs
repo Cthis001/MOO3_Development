@@ -37,7 +37,9 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// designs an original save marks obsolete, so an older save of a game
 /// begun from an original one with such marks stops at its first turn as
 /// "another build or other rules". Version 15 added the order to ignore a
-/// law of the senate (`Command::IgnoreLaw`).
+/// law of the senate (`Command::IgnoreLaw`). That build also counts the
+/// laws' years and who ignores them in the state's hash, so older saves
+/// stop at their first turn the same way.
 pub(crate) const VERSION: u16 = 15;
 
 /// A game as its start and its orders.
