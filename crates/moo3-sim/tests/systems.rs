@@ -2187,6 +2187,80 @@ fn settlers_at_home() -> (
     (s, me, home, orbit, tf)
 }
 
+/// On its way a task force stops where another empire has ships, but not
+/// for its planets, nor for the ships of an empire it has a treaty with.
+#[test]
+fn only_ships_without_a_treaty_stop_a_task_force() {
+    use moo3_core::{Fixed, ShipId};
+    use moo3_sim::diplomacy::{Diplomacy, Message, Stance, DEFENSIVE_ALLIANCE};
+    use moo3_sim::fleet::{HullKind, Ship};
+    use moo3_sim::travel::{move_fleets, TravelCosts};
+    let (mut s, me, home, _, tf) = settlers_at_home();
+    let other = s.empires.iter().find(|e| e.id != me).unwrap().id;
+    let next = |at: moo3_core::StarId, not: moo3_core::StarId| {
+        s.galaxy.lanes.iter().find_map(|l| match (l.from, l.to) {
+            (a, b) if a == at && b != not => Some(b),
+            (a, b) if b == at && a != not => Some(a),
+            _ => None,
+        })
+    };
+    let lanes = |at| {
+        let mid = next(home, at)?;
+        Some((mid, next(mid, home)?))
+    };
+    let (mid, far) = (0..s.galaxy.systems.len() as u32)
+        .find_map(|k| lanes(moo3_core::StarId(k)))
+        .unwrap();
+    // Nobody else is about, and the task force gets there in a turn.
+    for t in &mut s.fleets.task_forces {
+        t.disbanded = t.id != tf;
+    }
+    for x in &mut s.fleets.ships {
+        x.gone |= x.owner != me;
+    }
+    for e in &mut s.empires {
+        for d in &mut e.designs {
+            d.warp_speed = Fixed::from_int(30_000);
+        }
+    }
+    s.fleets.task_forces[tf.0 as usize].route = vec![mid, far];
+    let after = |s: &moo3_sim::GameState, diplomacy: &Diplomacy| {
+        let mut fleets = s.fleets.clone();
+        let designs: Vec<_> = s.empires.iter().map(|e| e.designs.as_slice()).collect();
+        let costs = TravelCosts::default();
+        move_fleets(&mut fleets, &designs, &costs, &s.galaxy, diplomacy);
+        fleets.task_forces[tf.0 as usize].star
+    };
+    if let Some(system) = s.galaxy.systems[mid.0 as usize].as_mut() {
+        for p in &mut system.planets {
+            p.owner = Some(other);
+        }
+    }
+    assert_eq!(after(&s, &s.diplomacy), far, "planets do not stop it");
+
+    let theirs = s.empires.iter().find(|e| e.id == other).unwrap();
+    let local = theirs
+        .designs
+        .iter()
+        .position(|d| d.kind == HullKind::System);
+    s.fleets.ships.push(Ship {
+        id: ShipId(s.fleets.ships.len() as u32),
+        owner: other,
+        design: local.unwrap() as u16,
+        star: mid,
+        task_force: None,
+        gone: false,
+        regroup: 0,
+        settle: None,
+    });
+    assert_eq!(after(&s, &s.diplomacy), mid, "system ships do");
+    let mut friends = s.diplomacy.clone();
+    let r = friends.relation_mut(me, other).unwrap();
+    r.stance = Stance::Treaty;
+    r.treaty = Some(Message::new(DEFENSIVE_ALLIANCE, me, other, 3, false));
+    assert_eq!(after(&s, &friends), far, "but not under a treaty");
+}
+
 /// The fixture's species-only row: a people no empire plays.
 const NATIVES: moo3_sim::system::People = moo3_sim::system::People {
     species: 1,

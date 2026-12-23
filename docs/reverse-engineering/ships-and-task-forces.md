@@ -184,12 +184,12 @@ to 30 parsecs takes 3 or 4 turns.
 2. On a lane (`tWarpLanePosition` slot 2, `0x402620`): it goes its speed
    further. Short of the end, its place is interpolated along the lane.
 3. Reaching the star (`0x4020a0`), it stops there if another empire has a
-   task force or a planet in the system (unless `0x5be1d0`, a diplomatic
-   test not yet traced, says that empire does not count). Otherwise what
-   is left of its move carries it on along the route the same turn.
+   task force or a system ship there (system slots 83 and 87), unless a
+   treaty is in force between the two (`0x5be1d0`). Planets do not stop it.
+   Otherwise what is left of its move carries it on along the route the same
+   turn.
 
-The port treats every other empire as stopping a task force, and moves
-task forces in id order.
+The port does the same (plan 9.36), and moves task forces in id order.
 
 ## Colonizing
 
@@ -466,6 +466,6 @@ it.
   that lands or later; the port sets the owner at once, so a second
   colony ship in the same task force fails.
 - The run-time flag at `0x97a10c` (0 in a new game).
-- What `0x5be1d0` tests, and what the order 64 flag at `tFlotilla`
+- What the order 64 flag at `tFlotilla`
   `+0x2c` blocks.
 - Colonizing, combat on arrival, and the shipyards that build new ships.

@@ -4096,7 +4096,13 @@ impl GameState {
             .unwrap_or_default();
         let designs: Vec<&[crate::fleet::Design]> =
             self.empires.iter().map(|e| e.designs.as_slice()).collect();
-        crate::travel::move_fleets(&mut self.fleets, &designs, &costs, &self.galaxy);
+        crate::travel::move_fleets(
+            &mut self.fleets,
+            &designs,
+            &costs,
+            &self.galaxy,
+            &self.diplomacy,
+        );
     }
 
     /// Check and apply one command.

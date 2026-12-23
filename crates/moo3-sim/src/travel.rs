@@ -8,10 +8,13 @@
 // - 0x67c6c0: Empire slot 204: the first star of a lane route the empire knows.
 // - 0x67c770: Empire slot 203: a lane route for the empire.
 
-use moo3_core::{Fixed, StableHash, StarId, StateHasher};
+use std::collections::BTreeMap;
+
+use moo3_core::{EmpireId, Fixed, StableHash, StarId, StateHasher};
 use moo3_data::rules::star_lane::WarpSpeedMultipliers;
 
-use crate::fleet::{Design, Fleets, Ship, TaskForce};
+use crate::diplomacy::Diplomacy;
+use crate::fleet::{Design, Fleets, HullKind, Ship, TaskForce};
 use crate::galaxy::Galaxy;
 
 /// `StarLane.txt` `WarpSpeedMultipliers`, read as the original reads them
@@ -183,12 +186,31 @@ pub fn advance(
 /// with its task force. A task force that got away from a battle may be
 /// given orders again once it has been through here (`0x49c8b0` clears
 /// `+0x2c` every time).
+///
+/// At a star on its way it stops only for another empire's task force or
+/// system ship there, and not under a treaty with that empire (`0x4020a0`,
+/// `0x5be1d0`). Planets do not stop it.
 pub fn move_fleets(
     fleets: &mut Fleets,
     designs: &[&[Design]],
     costs: &TravelCosts,
     galaxy: &Galaxy,
+    diplomacy: &Diplomacy,
 ) {
+    // Whose system ships and how many of whose task forces are at each star.
+    let mut there: BTreeMap<StarId, BTreeMap<EmpireId, u32>> = BTreeMap::new();
+    for s in fleets.ships.iter().filter(|s| !s.gone) {
+        let design = designs.get(s.owner.0 as usize);
+        let design = design.and_then(|d| d.get(usize::from(s.design)));
+        if design.is_some_and(|d| d.kind == HullKind::System) {
+            *there.entry(s.star).or_default().entry(s.owner).or_default() += 1;
+        }
+    }
+    for t in &fleets.task_forces {
+        if t.active() && t.travel.is_none() {
+            *there.entry(t.star).or_default().entry(t.owner).or_default() += 1;
+        }
+    }
     for i in 0..fleets.task_forces.len() {
         if !fleets.task_forces[i].active() {
             continue;
@@ -198,28 +220,24 @@ pub fn move_fleets(
             continue;
         };
         let speed = speed(designs, &fleets.ships, &fleets.task_forces[i]);
-        let (before, rest) = fleets.task_forces.split_at_mut(i);
-        let Some((tf, after)) = rest.split_first_mut() else {
-            break;
-        };
-        let others = before.iter().chain(after.iter());
-        let fleets_at: Vec<StarId> = others
-            .filter(|o| o.owner != owner && o.travel.is_none() && o.active())
-            .map(|o| o.star)
-            .collect();
+        let tf = &mut fleets.task_forces[i];
+        let from = tf.travel.is_none().then_some(tf.star);
         let stops_at = |star: StarId| {
-            fleets_at.contains(&star)
-                || galaxy
-                    .systems
-                    .get(star.0 as usize)
-                    .and_then(|s| s.as_ref())
-                    .is_some_and(|s| {
-                        s.planets
-                            .iter()
-                            .any(|p| p.owner.is_some_and(|o| o != owner))
-                    })
+            there.get(&star).is_some_and(|all| {
+                all.iter()
+                    .any(|(&e, &n)| n > 0 && !diplomacy.in_treaty(owner, e))
+            })
         };
         advance(tf, speed, costs, galaxy, stops_at);
+        let to = tf.travel.is_none().then_some(tf.star);
+        if from != to {
+            if let Some(n) = from.and_then(|s| there.get_mut(&s)?.get_mut(&owner)) {
+                *n -= 1;
+            }
+            if let Some(star) = to {
+                *there.entry(star).or_default().entry(owner).or_default() += 1;
+            }
+        }
         tf.blocked = false;
         let star = tf.star;
         for s in tf
