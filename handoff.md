@@ -18,8 +18,9 @@ write-ups: `docs/reverse-engineering/ui-layouts.md`, "SHIP TASK FORCE
   neither did the save version (13) or the protocol (15).
 * The star panel shows what the original's does, for every star.
 * **The orders its planet lines gave moved** (settle, land troops, bombard,
-  migration, open a ground battle): a right click, or a second left click, on
-  the planet on the star system screen.
+  migration, open a ground battle) to the planets of the star system screen: a
+  right click marks for migration or bombards, a second left click (not a
+  double click) settles or lands troops.
 * `--drag X,Y,X,Y` drags before a screenshot, and `--battle-time` also turns
   the ship models.
 

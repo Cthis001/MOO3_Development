@@ -1085,8 +1085,11 @@ one with a Mobilization Center; `main_screen::gathers`).
 
 The panel lists no planets in the original, so the port's orders for a
 planet are clicks on it on the star system screen (`Hud::planet_orders`):
-a right click, or a second left click on the planet already picked. The
-word for what is ordered goes after the planet's name there.
+a right click sets or cancels migration, or bombards; a second left click on
+the planet already picked settles it or lands troops. A double click gives no
+order, so nothing goes down by accident; on the player's own planet it opens
+the information screen as before. The word for what is ordered, `Settling`,
+`Migration` or an attack's, goes after the planet's name there.
 
 A click on a planet of an empire the player is at war with attacks it
 (pass 189), through the player's task forces waiting at the star. In the

@@ -1035,7 +1035,8 @@ pub fn marker_words(state: &GameState, star: usize, viewer: Option<EmpireId>) ->
 }
 
 /// The word the star system screen adds to a planet's name for the
-/// viewer's orders there, or for a battle on it.
+/// viewer's orders there, for a battle on it, or for its being the
+/// viewer's migration target.
 pub fn planet_word(
     state: &GameState,
     star: usize,
@@ -1047,6 +1048,11 @@ pub fn planet_word(
     attack_shown(star, orbit, queued)
         .or_else(|| battle().then_some("Battle"))
         .or_else(|| settling(state, star, orbit, viewer, queued).then_some("Settling"))
+        .or_else(|| {
+            let system = state.galaxy.systems.get(star)?.as_ref()?;
+            let planet = system.planets.iter().find(|p| p.orbit == orbit)?;
+            migration_target(planet, star, viewer, queued).then_some("Migration")
+        })
 }
 
 /// The temperatures of the spectral classes' ten subclasses (`0x8febe0`).

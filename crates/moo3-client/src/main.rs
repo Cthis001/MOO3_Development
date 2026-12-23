@@ -8194,9 +8194,11 @@ impl Hud {
                 });
                 // A second click on the player's own picked planet opens its
                 // information screen (`0x491bc0`).
-                // (The port's orders for a planet are clicks here too.)
+                // (The port's orders for a planet are clicks here too. The
+                // second press of a double click gives none: it would send
+                // colonists or troops down unasked.)
                 let again = v.planet == Some(orbit);
-                if let Some(me) = player.filter(|_| right || again) {
+                if let Some(me) = player.filter(|_| right || (again && !self.double)) {
                     let at = (v.star, orbit);
                     order = self.planet_orders(at, right, state, me, queued);
                 }
@@ -11211,6 +11213,7 @@ fn main() -> ExitCode {
             hud.double = double;
             let (used, order) = hud.click(at, right, &session.state, player, session.queued());
             for order in order.into_iter().chain(hud.ground_orders.drain(..)) {
+                eprintln!("order: {order:?}");
                 session.queue(order);
             }
             if let Some((_, to)) = args.drags.iter().find(|d| d.0 == i + 1) {
@@ -11813,6 +11816,75 @@ mod tests {
         let shape = moo3_client::masters_box::shape(&n, 400.0);
         hud.notes_shape.set(Some(shape));
         hud.panel_click([shape.at[0] + 300.0, shape.at[1] + shape.height - 20.0]);
+    }
+
+    #[test]
+    fn clicks_on_the_system_screens_planets_give_orders() {
+        use moo3_client::system_screen as sys;
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let originals = moo3_client::saves::list_originals(&install.root().join("SaveGameFiles"));
+        let Some(first) = originals.first() else {
+            eprintln!("skipped: no .gam files in the install");
+            return;
+        };
+        let (mut state, me, _) = load_game(&first.path.to_string_lossy(), None).unwrap();
+        let me = me.unwrap();
+        let (mut hud, _) = notes_game();
+        // A planet nobody owns, with a colony task force of ours at it.
+        let free = |p: &moo3_sim::system::Planet| p.owner.is_none() && !p.body.regions.is_empty();
+        let mut systems = state.galaxy.systems.iter();
+        let at = systems
+            .position(|s| s.as_ref().is_some_and(|s| s.planets.iter().any(free)))
+            .unwrap();
+        let star = moo3_core::StarId(at as u32);
+        let system = state.galaxy.systems[at].as_mut().unwrap();
+        let planet = system.planets.iter_mut().find(|p| free(p)).unwrap();
+        let orbit = planet.orbit;
+        planet.migration_targets = 0;
+        planet.body.regions[0].holder = Some(me);
+        state.fog.explored[at] |= 1 << me.0;
+        state.fleets.task_forces.retain(|t| t.star != star);
+        let mut force = state.fleets.task_forces[0].clone();
+        let id = moo3_core::TaskForceId(60_000);
+        (force.id, force.owner, force.star) = (id, me, star);
+        force.mission = moo3_sim::fleet::COLONY_TASK_FORCE;
+        (force.travel, force.colonize) = (None, None);
+        state.fleets.task_forces.push(force);
+
+        let spots = sys::orbit_spots(&state, at, Some(me));
+        let spot = spots.iter().find(|s| s.orbit == orbit).unwrap().centre;
+        hud.open_system(&state, star, Some(me));
+        hud.system_view.as_mut().unwrap().planet = None;
+        let mut click = |right, double, queued: &[Command]| {
+            hud.double = double;
+            let (used, order) = hud
+                .system_click(spot, right, &state, Some(me), queued)
+                .unwrap();
+            assert!(used);
+            assert_eq!(hud.system_view.as_ref().unwrap().planet, Some(orbit));
+            order
+        };
+        // The first click only picks it, and so does a double click.
+        assert_eq!(click(false, false, &[]), None);
+        assert_eq!(click(false, true, &[]), None);
+        // A second click settles it.
+        let settle = Command::Colonize {
+            task_force: id,
+            star,
+            orbit,
+        };
+        assert_eq!(click(false, false, &[]), Some(settle));
+        // A right click marks it for migration, and the name says so.
+        let mark = |on| Command::SetMigrationTarget { star, orbit, on };
+        assert_eq!(click(true, false, &[]), Some(mark(true)));
+        assert_eq!(click(true, false, &[mark(true)]), Some(mark(false)));
+        let word = |queued: &[Command]| main_screen::planet_word(&state, at, orbit, me, queued);
+        assert_eq!(word(&[]), None);
+        assert_eq!(word(&[mark(true)]), Some("Migration"));
+        assert_eq!(word(&[mark(true), mark(false)]), None);
     }
 
     #[test]
