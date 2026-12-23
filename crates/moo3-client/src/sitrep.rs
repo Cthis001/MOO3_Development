@@ -387,6 +387,11 @@ pub fn changes(
         if r.empire != player {
             continue;
         }
+        // A kind with no row in the report table is never shown, as in the
+        // original: a senate proposal passed, for one.
+        if !names.reports.is_empty() && !names.reports.contains_key(&r.kind) {
+            continue;
+        }
         // What was built on a planet, its unrest or a battle for it does
         // not say that it changed hands.
         let aside = r.kind == kind::CONSTRUCTION_COMPLETE

@@ -309,7 +309,8 @@ pub struct StartRow {
 ///
 /// System ships and orbitals outside task forces cost nothing: the New
 /// Orions' 64 system ships are not in the sum their saves show, so the
-/// original keeps them off the empire's reserve list (`+0x29c`). What its
+/// original keeps them off the empire's reserve list (`+0x29c`). Nor do
+/// ships away on an Antaran expedition ([`Fleets::away`]). What its
 /// ground units cost (slot 335, `+0x2c0`) is [`crate::ground::upkeep`].
 pub fn maintenance(
     rates: &[Fixed; 10],
@@ -319,7 +320,8 @@ pub fn maintenance(
 ) -> i64 {
     use moo3_data::rules::fleet::upkeep;
     let mut sum = Fixed::ZERO;
-    for s in fleets.ships.iter().filter(|s| s.owner == empire && !s.gone) {
+    let on_map = |s: &&Ship| s.owner == empire && !s.gone && !fleets.away(s);
+    for s in fleets.ships.iter().filter(on_map) {
         let Some(d) = designs.get(usize::from(s.design)) else {
             continue;
         };
@@ -936,6 +938,15 @@ impl Fleets {
             tf.fresh = false;
         }
         self.listed_twice.clear();
+    }
+
+    /// It is off the map on an Antaran expedition. The original takes such
+    /// a task force off its empire's list (order 86), so its ships are in
+    /// none of the empire's sums: they cost no upkeep, for one.
+    pub fn away(&self, ship: &Ship) -> bool {
+        ship.task_force
+            .and_then(|t| self.task_forces.get(t.0 as usize))
+            .is_some_and(|t| t.expedition)
     }
 
     /// The task forces in the order their militaries' lists hold them,
@@ -1666,6 +1677,14 @@ mod tests {
         rates[3] = Fixed::parse_decimal("0.005").unwrap();
         // 0.99 + 4.99 + nothing for the idle guard + 2.49, in 16.16.
         assert_eq!(maintenance(&rates, &designs, &fleets, EmpireId(0)), 8);
+        // Away on an expedition, a ship costs nothing.
+        let mut away = fleets.clone();
+        away.task_forces = vec![TaskForce {
+            expedition: true,
+            ..task_force(Vec::new(), Vec::new())
+        }];
+        assert!(away.away(&away.ships[1]) && !away.away(&away.ships[0]));
+        assert_eq!(maintenance(&rates, &designs, &away, EmpireId(0)), 0);
         // Ten idle fighters: 9.9, the rate as 65/65536.
         let fleets = Fleets {
             ships: super::tests::ships(&[0; 10]),

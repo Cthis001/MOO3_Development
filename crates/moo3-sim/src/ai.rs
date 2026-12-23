@@ -559,7 +559,7 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
         .fleets
         .ships
         .iter()
-        .filter(|s| s.owner == empire && !s.gone)
+        .filter(|s| s.owner == empire && !s.gone && !state.fleets.away(s))
     {
         // Only starships are among the empire's free ships and its task
         // forces' (`0x679470`, `0x6c2aa0`); system ships and orbitals

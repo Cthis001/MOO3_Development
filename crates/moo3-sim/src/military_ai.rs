@@ -1068,7 +1068,7 @@ pub fn deploy(
     let mut deployed = Fixed::ZERO;
     for s in ships
         .iter()
-        .filter(|s| s.owner == me && !s.gone && warship(s))
+        .filter(|s| s.owner == me && !s.gone && warship(s) && !state.fleets.away(s))
     {
         if s.task_force.is_some() {
             deployed += hull(s);

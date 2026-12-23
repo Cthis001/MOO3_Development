@@ -8789,9 +8789,11 @@ fn real_games_raise_reports_the_report_table_knows() {
     assert!(all
         .iter()
         .any(|r| r.kind == moo3_sim::reports::kind::SPECIAL_DISCOVERED));
+    // A senate proposal's (`OSP...SRP`) has no row, so it is never shown.
+    let proposal = |k: &str| k.starts_with("OSP") && k.ends_with("SRP");
     for r in &all {
         assert!(
-            moo3_data::rules::sitrep::find(&types, &r.kind).is_some(),
+            moo3_data::rules::sitrep::find(&types, &r.kind).is_some() || proposal(&r.kind),
             "{}",
             r.kind
         );

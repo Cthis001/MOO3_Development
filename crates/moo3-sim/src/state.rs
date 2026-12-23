@@ -2045,14 +2045,16 @@ impl GameState {
                 .flat_map(|s| &s.planets)
         };
         let landed = planets().flat_map(|p| &p.troops);
-        let aboard = self.fleets.task_forces.iter().flat_map(|t| &t.troops);
+        let forces = self.fleets.task_forces.iter().filter(|t| !t.expedition);
+        let aboard = forces.flat_map(|t| &t.troops);
         for f in landed.chain(aboard) {
             for t in &f.units {
                 unit(f.empire, t);
             }
         }
         // System ships are kept with their system, which is not asked.
-        for s in self.fleets.ships.iter().filter(|s| !s.gone) {
+        let on_map = |s: &&crate::fleet::Ship| !s.gone && !self.fleets.away(s);
+        for s in self.fleets.ships.iter().filter(on_map) {
             let design = self
                 .empire(s.owner)
                 .and_then(|e| e.designs.get(usize::from(s.design)))
