@@ -351,6 +351,8 @@ impl GameState {
         fleets.combat_timer = config.combat_timer;
         for (empire, &slot) in e.empires.iter_mut().zip(&e.slots) {
             empire.tech = crate::original::research(&tech, slot, &races.research);
+            let player = players.iter().find(|p| p.slot == slot);
+            empire.tech.refits = player.map(crate::original::refits).unwrap_or_default();
         }
         let hired = crate::original::leaders(
             &players,
@@ -758,6 +760,27 @@ impl GameState {
                 let info = config.races.as_ref().and_then(|r| r.race_for(e.id, e.race));
                 let species = info.map(|i| i.race.species);
                 let race = info.map(|i| i.race.race);
+                // A computer designs its ships from what it knows before it
+                // gets its first ones: in every save of turn 1 its own
+                // designs come first and none is marked (plan 9.36).
+                let designer = (e.controller == Controller::Ai)
+                    .then_some(rules.design.as_deref())
+                    .flatten();
+                if let (Some(design), Some(races)) = (designer, &config.races) {
+                    let missions = crate::designer::refit_missions(&e.tech.refits);
+                    e.tech.refits.clear();
+                    for mission in missions {
+                        crate::designer::redesign(
+                            design,
+                            &rules.task_forces.ships,
+                            &races.research,
+                            &rules.weapons,
+                            e,
+                            mission,
+                            &Default::default(),
+                        );
+                    }
+                }
                 crate::fleet::give_starting_ships(rules, &mut fleets, e, species, race);
             }
             for e in empires.iter().filter(|e| e.controller != Controller::Ai) {
@@ -1855,9 +1878,28 @@ impl GameState {
         self.record_power();
     }
 
-    /// Order 34: the empire's AI has sent a colony ship to a planet of its
-    /// list ([`crate::Empire::settling`]). A person's own orders do not
-    /// touch the list.
+    /// The designs `id`'s ships and military queues use (`0x678ff0`,
+    /// `0x6a95d0`).
+    fn designs_in_use(&self, id: EmpireId) -> std::collections::BTreeSet<u16> {
+        let ships = self.fleets.ships.iter();
+        let ships = ships.filter(|s| s.owner == id && !s.gone).map(|s| s.design);
+        let planets = self
+            .galaxy
+            .systems
+            .iter()
+            .flatten()
+            .flat_map(|s| &s.planets);
+        let queued = planets
+            .filter(|p| p.owner == Some(id))
+            .flat_map(|p| &p.ship_queue)
+            .filter(|q| !q.troop && q.building.is_none() && q.region.is_none())
+            .map(|q| q.design);
+        ships.chain(queued).collect()
+    }
+
+    /// Order 34: the empire's AI has sent a system colony ship to a planet
+    /// of its list ([`crate::Empire::settling`]). A person's own orders do
+    /// not touch the list.
     fn ask_settling(&mut self, id: EmpireId, star: moo3_core::StarId, orbit: u8) {
         let advised = self.advising;
         if let Some(e) = self.empire_mut(id) {
@@ -4179,6 +4221,7 @@ impl GameState {
                 | Command::FormTransport { .. }
                 | Command::Redesign { .. }
                 | Command::ForgetRefits
+                | Command::DropOldBuilds
                 | Command::KeepPosts { .. }
                 | Command::BreakUpForce { .. }
                 | Command::DisbandTaskForce { .. }
@@ -5593,6 +5636,7 @@ impl GameState {
                 if usize::from(*mission) >= rows.len() {
                     return Err(Rejection::Invalid(format!("no mission {mission}")));
                 }
+                let in_use = self.designs_in_use(id);
                 let empire = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
                 crate::designer::redesign(
                     design,
@@ -5601,6 +5645,7 @@ impl GameState {
                     &fleet.weapons,
                     empire,
                     *mission,
+                    &in_use,
                 );
                 Ok(())
             }
@@ -5624,6 +5669,22 @@ impl GameState {
             (Issuer::Empire(id), Command::ForgetRefits) => {
                 let empire = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
                 empire.tech.refits.clear();
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::DropOldBuilds) => {
+                let empire = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
+                let old: Vec<bool> = empire.designs.iter().map(|d| d.obsolete).collect();
+                let planets = self.galaxy.systems.iter_mut().flatten();
+                let planets = planets.flat_map(|s| &mut s.planets);
+                for p in planets.filter(|p| p.owner == Some(id)) {
+                    let mut place = 0;
+                    p.ship_queue.retain(|item| {
+                        place += 1;
+                        let ship = !item.troop && item.building.is_none() && item.region.is_none();
+                        let old = old.get(usize::from(item.design)) == Some(&true);
+                        !(place <= 3 && ship && old && item.progress == 0)
+                    });
+                }
                 Ok(())
             }
             (Issuer::Empire(id), Command::DeleteDesign { design }) => {
@@ -5703,7 +5764,6 @@ impl GameState {
                     return Ok(());
                 }
                 tf.colonize = Some((*star, *orbit));
-                self.ask_settling(id, *star, *orbit);
                 Ok(())
             }
             (
@@ -5856,13 +5916,6 @@ impl GameState {
                 let tf = &mut self.fleets.task_forces[new.0 as usize];
                 tf.colonize = *target;
                 tf.route = route.clone();
-                let pods = self.fleets.ships.get(ship.0 as usize).map_or(0, |s| {
-                    let design = designs.get(usize::from(s.design));
-                    design.map_or(0, |d| d.colony_pods)
-                });
-                if let (true, Some((star, orbit))) = (pods > 0, *target) {
-                    self.ask_settling(id, star, orbit);
-                }
                 // Sent by the person's ministry, not by the person.
                 if let (true, Some((star, orbit))) = (self.advising, *target) {
                     use crate::reports::{kind, Report, Value};

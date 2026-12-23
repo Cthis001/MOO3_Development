@@ -393,6 +393,10 @@ pub enum Command {
     /// Forget the kinds of ship part learned since the last redesign
     /// (order 33, `0x6383a0`).
     ForgetRefits,
+    /// Take the issuer's outdated ships out of its military queues
+    /// (`0x6a9510`, which sends an order 61 for each): of the first three
+    /// items of each queue, those nothing was put into yet.
+    DropOldBuilds,
     /// The military AI's garrison lists as its turn leaves them (no order
     /// in the original, which writes its own lists): the entries it added,
     /// each with its list, then the troops sent, as the list, the entry and
@@ -713,6 +717,7 @@ impl Command {
             Self::FormTransport { .. } => 38,
             Self::Redesign { .. } => 39,
             Self::ForgetRefits => 40,
+            Self::DropOldBuilds => 104,
             Self::BreakUpForce { .. } => 41,
             Self::DisbandTaskForce { .. } => 42,
             Self::FormColonyTaskForce {
@@ -1113,7 +1118,7 @@ impl CommandBuffer {
                     w.push(*category);
                     w.extend(share.to_le_bytes());
                 }
-                Command::ForgetRefits => {}
+                Command::ForgetRefits | Command::DropOldBuilds => {}
                 Command::KeepPosts { new, sent } => {
                     w.extend((new.len() as u32).to_le_bytes());
                     for (list, p) in new {
@@ -1549,6 +1554,7 @@ impl CommandBuffer {
                 31 => Command::SplitResearch { points: r.u32()? },
                 39 => Command::Redesign { mission: r.u8()? },
                 40 => Command::ForgetRefits,
+                104 => Command::DropOldBuilds,
                 103 => {
                     // Checked first, so a bad count allocates nothing.
                     let n = r.u32()? as usize;
@@ -2426,6 +2432,7 @@ mod tests {
         })
         .push(Command::Redesign { mission: 4 })
         .push(Command::ForgetRefits)
+        .push(Command::DropOldBuilds)
         .push(Command::KeepPosts {
             new: vec![(
                 2,

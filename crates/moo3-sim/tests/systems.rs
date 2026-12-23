@@ -1362,7 +1362,10 @@ fn real_capitals_order_colony_ships_on_the_first_turn() {
         .ship_queue
         .len();
     let colony = |s: &GameState| {
-        let e = s.empire(me).unwrap();
+        // The ships ordered are of the turn's own new designs.
+        let mut after = s.clone();
+        after.advance_turn();
+        let e = after.empire(me).unwrap();
         moo3_sim::ai::orders(s, me)
             .into_iter()
             .filter(|c| match c {
@@ -1992,13 +1995,13 @@ fn a_colony_ship_settles_a_free_planet() {
     assert_eq!(s.advance(&[b]).rejected.len(), 1);
 }
 
-/// A computer sends one colony ship to a planet and no other until the
-/// planet has had an owner, even when the colony never takes hold. A
-/// person's own order leaves its list alone.
+/// A computer sends one system colony ship to a planet and no other until
+/// the planet has had an owner, even when the colony never takes hold. A
+/// task force's planet is free again once it has landed.
 #[test]
-fn a_planet_once_settled_is_not_tried_again() {
-    use moo3_core::Fixed;
-    use moo3_sim::{Command, CommandBuffer, Controller, Issuer};
+fn a_planet_once_settled_from_its_system_is_not_tried_again() {
+    use moo3_core::{Fixed, ShipId};
+    use moo3_sim::fleet::{HullKind, Ship};
     let (mut s, me, home, orbit, tf) = settlers_at_home();
     let at = s.empires.iter().position(|e| e.id == me).unwrap();
     // Too few people come to claim a planet, and it may settle by now.
@@ -2007,17 +2010,28 @@ fn a_planet_once_settled_is_not_tried_again() {
         .colonists
         .colony = [half; 8];
     s.turn = 20;
-    let mut person = s.clone();
-    person.empires[at].controller = Controller::Human;
-    let mut b = CommandBuffer::new(Issuer::Empire(me), person.turn);
-    b.push(Command::Colonize {
-        task_force: tf,
+    s.empires[at].controller = moo3_sim::Controller::Ai;
+
+    let mut force = s.clone();
+    force.fleets.task_forces[tf.0 as usize].colonize = Some((home, orbit));
+    force.advance(&[]);
+    assert!(force.empires[at].settling.is_empty());
+
+    let designs = &mut s.empires[at].designs;
+    let mut local = designs.iter().find(|d| d.colony_pods > 0).unwrap().clone();
+    local.kind = HullKind::System;
+    let design = designs.len() as u16;
+    designs.push(local);
+    s.fleets.ships.push(Ship {
+        id: ShipId(s.fleets.ships.len() as u32),
+        owner: me,
+        design,
         star: home,
-        orbit,
+        task_force: None,
+        gone: false,
+        regroup: 0,
+        settle: None,
     });
-    person.advance(&[b]);
-    assert!(person.empires[at].settling.is_empty());
-    s.empires[at].controller = Controller::Ai;
     // A planet is worth settling with a colony of its own a lane away.
     let near = s.galaxy.lanes.iter().find_map(|l| {
         let ends = [(l.from, l.to), (l.to, l.from)];
@@ -2033,15 +2047,15 @@ fn a_planet_once_settled_is_not_tried_again() {
     s.advance(&[]);
     // It landed, and nobody owns the planet: it stays on the list.
     let sent = s.empires[at].settling.clone();
-    assert!(!sent.is_empty());
+    assert_eq!(sent.len(), 1);
     s.advance(&[]);
-    assert!(sent.iter().all(|t| s.empires[at].settling.contains(t)));
+    assert_eq!(s.empires[at].settling, sent);
     // Once anyone owns it, it leaves the list.
     let (star, orbit) = sent[0];
     planet_at(&mut s, star, orbit).owner = Some(me);
     planet_at(&mut s, star, orbit).body.regions[0].population = Fixed::from_int(2);
     s.advance(&[]);
-    assert!(!s.empires[at].settling.contains(&(star, orbit)));
+    assert!(s.empires[at].settling.is_empty());
 }
 
 /// A system colony ship settles a free planet of its own system at the
@@ -6147,8 +6161,8 @@ fn real_design_fighters_come_from_their_parts() {
     assert!(checked >= 3, "{checked}");
 }
 
-/// Computer empires redesign their ships on turn 0 from what they know,
-/// and the new designs pass the designer's checks.
+/// Computer empires design their ships from what they know as a game is
+/// set up, before they get their first ones, and again on turn 16.
 #[test]
 fn real_computer_empires_redesign_their_ships() {
     use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
@@ -6176,24 +6190,71 @@ fn real_computer_empires_redesign_their_ships() {
         })
         .collect();
     let mut s = GameState::with_empires(5, &config, &setups);
-    let before = s.empires[1].designs.len();
-    assert!(!s.empires[1].tech.refits.is_empty());
+    let e = &s.empires[1];
+    assert!(e.tech.refits.is_empty());
+    assert!(e.designs.iter().all(|d| !d.obsolete && !d.deleted));
+    // Its own come first, by mission, then those of its first ships.
+    let missions: Vec<u32> = e.designs.iter().map(|d| d.mission).collect();
+    let own = missions.windows(2).position(|w| w[0] > w[1]).unwrap() + 1;
+    for m in [0, 1, 3, 4, 5, 6, 8, 9] {
+        assert!(missions[..own].contains(&m), "no design for mission {m}");
+    }
+    assert!(s
+        .fleets
+        .ships
+        .iter()
+        .all(|x| x.owner != e.id || usize::from(x.design) >= own));
+    let before = missions.len();
+    for _ in 0..15 {
+        s.advance(&[]);
+        assert_eq!(s.empires[1].designs.len(), before);
+    }
+    // Something was learned for every mission.
+    s.empires[1].tech.refits = (0..6).collect();
     s.advance(&[]);
     let e = &s.empires[1];
     assert!(e.tech.refits.is_empty());
-    let new = &e.designs[before..];
-    for m in [0, 1, 3, 4, 5, 6, 8, 9] {
-        assert!(
-            new.iter().any(|d| d.mission == m),
-            "no new design for mission {m}: {:?}",
-            new.iter().map(|d| &d.name).collect::<Vec<_>>()
-        );
-    }
+    assert!(e.designs.len() > before);
     // The AI no longer picks the old designs of the redesigned missions.
     assert!(e.designs[..before]
         .iter()
-        .filter(|d| d.mission <= 9 && d.mission != 2 && d.mission != 7)
+        .filter(|d| d.mission != 2 && d.mission != 7)
         .all(|d| d.obsolete));
+    // Those nothing uses are gone, those of ships still there stay.
+    let used = |i: usize| {
+        let mut ships = s.fleets.ships.iter();
+        ships.any(|x| x.owner == e.id && !x.gone && usize::from(x.design) == i)
+    };
+    let old = || e.designs[..before].iter().enumerate();
+    assert!(old().any(|(_, d)| d.obsolete && d.deleted));
+    assert!(old().any(|(_, d)| d.obsolete && !d.deleted));
+    assert!(old().all(|(i, d)| !(d.deleted && used(i))));
+}
+
+/// Outdated ships nothing was put into leave the first three places of
+/// their planet's queue.
+#[test]
+fn outdated_ships_leave_the_queues() {
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let (mut s, me, home, _, _) = settlers_at_home();
+    let at = s.empires.iter().position(|e| e.id == me).unwrap();
+    s.empires[at].controller = moo3_sim::Controller::Human;
+    let cap = s.empires[at].capital.unwrap();
+    let item = s.ship_item(me, 0, 1).unwrap();
+    let other = s.ship_item(me, 1, 1).unwrap();
+    s.empires[at].designs[0].obsolete = true;
+    // Begun, not begun, another design, and not begun in place four.
+    let mut begun = item.clone();
+    begun.progress = 1;
+    planet_at(&mut s, home, cap).ship_queue = vec![begun, item.clone(), other, item];
+    let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+    b.push(Command::DropOldBuilds);
+    let r = s.advance(&[b]);
+    assert!(r.rejected.is_empty());
+    let queue = &planet_at(&mut s, home, cap).ship_queue;
+    let left: Vec<_> = queue.iter().map(|q| q.design).collect();
+    assert!(left.ends_with(&[1, 0]), "{left:?}");
+    assert!(left.len() < 4);
 }
 
 /// Every homeworld has a value: its people, its land and its defences.

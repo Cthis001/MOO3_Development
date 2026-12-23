@@ -10,7 +10,14 @@ of a design is in [`ship-designs.md`](ship-designs.md). Ported so far in
 Every 16 turns a computer empire runs `0x6378a0`: when the game's turn
 counter is a multiple of 16 and the slot is not a person's, after the
 border policies (`0x6378f0`). It calls `0x637da0` and then the empire's
-slot `0x110` (`0x6b59c0`, not traced).
+slot `0x110` (`0x6b59c0`). The turn is counted from 1, so the port's test is
+`(turn + 1) % 16 == 0`.
+
+Slot `0x110` (plan 9.36) clears out what the redesign replaced. `0x6a9510`
+takes ships of outdated designs that nobody has worked on out of the first
+three places of each military queue (`Command::DropOldBuilds`). Then every
+design still in use is marked (`0x678ff0`: ships `0x6a95d0`, queues `0x6c3250`
+and `0x6dc380`), and `0x6790d0` deletes the outdated ones without a mark.
 
 Ported in pass 83: `ai.rs` `redesign`, `designer::redesign`, and the
 orders `Redesign` (tag 39) and `ForgetRefits` (tag 40).
@@ -21,8 +28,9 @@ list of the empire's AI military (`0x62d040`) through `0x6382f0`, when
 the empire has one. The port keeps it on `Research::refits`, as the
 group of missions each class marks (the same class or group twice
 changes nothing), for every empire. Technologies known at game start go
-through the same code, so the port redesigns on turn 0; whether the
-original's AI military exists by then is not checked.
+through the same code, and the original redesigns once at game setup: a
+computer empire's own 45 designs come before its 8 starting ones in the turn 1
+save. The port does the same before it gives out the starting ships.
 
 `0x637da0` walks the technologies the empire learned since the last
 time (AI empire `+0x274` count, `+0x278` items, 8-byte class tags). Each

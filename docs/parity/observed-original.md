@@ -268,3 +268,22 @@ its screenshot set against the capture is in
 words, place and colour). Left: the twinkling stars, the sound, and how
 long it stays (the original's lasts until the others' battles are
 fought; the port's 0.8 seconds).
+
+## Hot keys and help text (9.21, 9.22, 2026-12-23)
+
+Watched on the turn 200 Klackon save at 800x600.
+
+* `?` opens the hot key list (`MainUI_Hotkeys`) over the galaxy map, which is
+  dimmed behind it. CLOSE is at the bottom right. It is not in GAME MENU.
+* The function keys do not do what that list says from F6 on. F2 Technology,
+  F3 Finance, F4 Empire and F5 Personnel are right; F6 opens the FOREIGN
+  OFFICE, F7 Planets, F8 Shipyards and F9 Victory. The list says F6 Planets,
+  F7 Shipyards, F8 Victory.
+* Going back to a department opens the tab it was last on.
+* The keys do nothing while a MASTER'S NOTES box is up.
+* Help text shows only when HELP POP-UP SPEED (`helpTextDelay`) is not Off,
+  and 0, which this install had, is Off. The next steps are Normal and Fast.
+* The box is dark blue with a light blue edge and a drop shadow, about 160
+  pixels wide, as high as its text. One corner is cut by a light triangle, the
+  one nearest the control: it opens below and beside the tabs at the top, and
+  above the department buttons at the bottom.

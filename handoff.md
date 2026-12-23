@@ -36,7 +36,10 @@ Branch `claude/project-thread-lky2vw`, PR 488.
 
 * 9.6: region buildings raise how many people a region holds and its ecosystem,
   abandoned planets' people can starve, migrants avoid struck planets. 9.65: a
-  computer sends one colony ship to a planet, not one after another.
+  computer sends one system colony ship to a planet, not one after another.
+* 9.36: computers redesign on the original's turns and drop the old designs
+  nothing uses. 9.21 and 9.22: the original's help text and hot keys were
+  watched ([`observed-original.md`](docs/parity/observed-original.md)).
 
 ## What is next
 
@@ -58,8 +61,8 @@ Orions' punishments, `def FROM TO` lists them turn by turn beside the original's
 
 ## Leads
 
-* Played on for 35 turns from turn 65, the port loses 9 of 67 new colonies
-  where the original loses 3 (9.65; measured before the mark on settled planets).
+* Played on for 35 turns from turn 65, the port loses 7 planets where the
+  original loses 3 (9.69).
   Its computers still form more colony task forces (`life 65 35`: 68 to 23).
 * The strike of turn 46 is weaker than the original's (its force is drawn).
 * `AgeGalaxy` (about 160 ms late in a game) is now the slowest late phase;

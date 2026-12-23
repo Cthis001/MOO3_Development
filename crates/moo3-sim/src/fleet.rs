@@ -81,7 +81,8 @@ pub struct Design {
     /// Deleted by its empire (order 52): it can no longer be built.
     pub deleted: bool,
     /// Replaced by a computer empire's new designs (order 53; design
-    /// `+0xba`): it can still be built, but the AI no longer picks it.
+    /// `+0xba`) while a ship or a queue used it: it can still be built, but
+    /// the AI no longer picks it.
     pub obsolete: bool,
     /// What its ships fight with. Derived from the design data, so not
     /// part of the state hash.

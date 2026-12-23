@@ -36,7 +36,21 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     mark_held(state, empire, &mut out);
     planets(state, empire, true, &mut rng, &mut out);
     border_policies(state, empire, &mut rng, &mut out);
+    // The original carries these out at once, so the rest of the turn's
+    // orders know the new designs and the places left in the queues: in
+    // the saves no colony is left with an old ship it has not begun, and
+    // none is ordered (plan 9.36).
+    let mut redesigned = None;
+    let from = out.len();
     redesign(state, empire, &mut out);
+    if out.len() > from {
+        let mut next = state.clone();
+        for c in &out[from..] {
+            let _ = next.apply(crate::Issuer::Empire(empire), c);
+        }
+        redesigned = Some(next);
+    }
+    let state = redesigned.as_ref().unwrap_or(state);
     out.extend(crate::military_ai::oppression(state, empire));
     out.extend(crate::military_ai::war_footing(state, empire));
     // The finance adviser follows (`0x61e6d0`).
@@ -155,22 +169,28 @@ pub fn may_settle(state: &GameState, empire: EmpireId) -> bool {
 
 /// New ship designs (`0x6378a0`, after the border policies): every 16th
 /// turn, order 53 for each mission the kinds of ship part learned since
-/// the last time mark (`0x637da0`), then order 33 to forget them.
+/// the last time mark (`0x637da0`), then order 33 to forget them. Then
+/// every colony's queue is cleared of outdated ships (`0x6a9510`).
+/// The first redesign of a game is made as it is set up.
 fn redesign(state: &GameState, empire: EmpireId, out: &mut Vec<Command>) {
     let designer = state.fleet_rules.as_ref().and_then(|f| f.design.as_ref());
-    if state.turn % 16 != 0 || designer.is_none() {
+    // The turn as the original counts it, from 1.
+    if (state.turn + 1) % 16 != 0 || designer.is_none() {
         return;
     }
     let Some(e) = state.empire(empire) else {
         return;
     };
-    if e.tech.refits.is_empty() {
-        return;
+    if !e.tech.refits.is_empty() {
+        for mission in crate::designer::refit_missions(&e.tech.refits) {
+            out.push(Command::Redesign { mission });
+        }
+        out.push(Command::ForgetRefits);
     }
-    for mission in crate::designer::refit_missions(&e.tech.refits) {
-        out.push(Command::Redesign { mission });
+    let fresh = !e.tech.refits.is_empty();
+    if fresh || e.designs.iter().any(|d| d.obsolete && !d.deleted) {
+        out.push(Command::DropOldBuilds);
     }
-    out.push(Command::ForgetRefits);
 }
 
 /// The military's border policies (`0x6378a0` → `0x6378f0`, after the
@@ -1037,7 +1057,7 @@ fn scout(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
 /// order, draws an unowned planet the empire has scanned, weighted by its
 /// worth to the empire's race, and is routed there to settle it. A planet
 /// drawn this turn, or already some task force's target, is not drawn
-/// again, nor is one it ever sent a ship to that nobody has owned since
+/// again, nor is one it sent a system colony ship to that nobody has owned since
 /// ([`crate::Empire::settling`]). Then each free colony ship becomes a new task force, sent the
 /// same way.
 fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {

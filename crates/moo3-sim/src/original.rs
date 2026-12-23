@@ -35,6 +35,21 @@ pub fn tag(v: u64) -> Tag {
     Tag(b)
 }
 
+/// The kinds of ship part an empire learned since its AI last redesigned
+/// its ships (military `+0x274`, class tags), as the groups the port keeps.
+pub fn refits(p: &Player) -> Vec<u8> {
+    let ai = p.empire.unit.ai.as_ref();
+    let military = ai.and_then(|a| a.military.as_ref());
+    let mut out: Vec<u8> = Vec::new();
+    for t in military.into_iter().flat_map(|m| &m.tags) {
+        let class = tag(*t);
+        let class = std::str::from_utf8(&class.0).map(str::trim);
+        let group = class.ok().and_then(crate::designer::refit_group);
+        out.extend(group.filter(|g| !out.contains(g)));
+    }
+    out
+}
+
 /// An empire's waiting ground units (`+0x2b4`), each in the slot the save
 /// gives it: type, level and experience (`+0x24` to `+0x28`), turns to
 /// wait (`+0x2a`), wounds (`+0x2c`), species (`+0x34`) and its race's
@@ -1088,7 +1103,8 @@ pub fn empires(
         // The punishment counter (`+0x294`): without it the New Orions
         // of a loaded game wait five turns before they can punish.
         m.smackdowns = i64::from(e.smackdowns);
-        // Planets its AI has already sent a colony ship to.
+        // Planets its AI has already sent a colony ship to. Those of a
+        // task force on its way are dropped in [`fleets`].
         let ai = p.empire.unit.ai.as_ref();
         let asked = ai.and_then(|a| a.military.as_ref());
         let asked = asked.into_iter().flat_map(|m| &m.targets.items);
@@ -1495,7 +1511,10 @@ pub fn fleets(
             let shp = d.ship_design()?;
             if let Ok(at) = u16::try_from(empire.designs.len()) {
                 index.insert(*i, at);
-                empire.designs.push(Design::from_data(&shp, weapons));
+                let mut design = Design::from_data(&shp, weapons);
+                // Marked when a redesign replaced it (`+0xba`).
+                design.obsolete = d.field_f[2] != 0;
+                empire.designs.push(design);
             }
         }
         let home = empire.home.unwrap_or(StarId(0));
@@ -1566,6 +1585,7 @@ pub fn fleets(
                     escorts,
                     pickets,
                 };
+                empire.settling.retain(|&p| Some(p) != t.colonize);
                 fleets.task_forces.push(t);
             }
         }
@@ -1793,7 +1813,7 @@ pub fn names(saved: &str, id: &str) -> bool {
 ///
 /// What the known technologies give is worked out again in the save's
 /// project order. The list of ship part kinds learned since the AI last
-/// redesigned starts empty.
+/// redesigned is the military AI's ([`refits`]).
 pub fn research(
     tech: &moo3_data::gam::technology::Technology,
     slot: u8,

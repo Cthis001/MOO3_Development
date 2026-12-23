@@ -20,7 +20,7 @@ rule. **BLOCKED** = cannot be tested until a stated feature exists.
 | 9.10 | Reports never posted | Partly covered | Most of the row was done by PR 487; what is left is listed below |
 | 9.11 | Spy risk | Covered since | Risk right for 5,544 of 5,571 pairs; it was 4,627, and 0 of the 944 above 0 |
 | 9.35 | Power ranking | Covered since | From a save the power is exact for 738 of 744 empires; after one turn the place is right 548 of 655 times (it was 179) |
-| 9.36 | Ships and task forces | Partly checked | Old designs pile up: 1.2 to 1.6 times the original's |
+| 9.36 | Ships and task forces | Partly checked | Old designs piled up; fixed, now within 1.5% of the original's a turn on. The row's other parts are open |
 | 9.38 | Unread spreadsheets | Partly checked | 10 of the 14 file names are not in `moo3.exe` |
 
 Not looked at yet: every other open row of section 9, and all of its Screen and
@@ -312,12 +312,19 @@ migration but row 9.65's planet choice, and is fixed too (124 planet-turns now).
 In 71 saves each computer's list (`tColonyRequest`, military `+0x1d0`) holds
 exactly the planets the port calls open: 49,059 entries, none missing on either
 side. Of them 1,226 are marked taken (state 2); on 449 of those no ship is on
-the way any more, and the original never sends another. The port did.
+the way any more. Those are planets a system colony ship was sent to, and no
+other ship follows. A task force frees its planet when it lands (`0x49aef0`),
+and another may be sent (14 times in these saves).
 
 ## 9.36 Designs
 
 Computer empires' designs: 802/494, 906/655, 1,073/789 (30+30, 60+30, 70+30).
 The original drops unused ones after a redesign.
+
+Ported. Played one turn on from a save, the computers' designs are now, port
+and original: 473/474 (turn 33), 544/549 (49), 646/655 (65), 779/784 (81),
+913/920 (97). Before the redesign clears a queue, a few more ships of outdated
+designs wait in the port's queues (5/3, 15/14, 23/23, 16/14, 37/34).
 
 ## 9.38 Spreadsheets no code reads
 

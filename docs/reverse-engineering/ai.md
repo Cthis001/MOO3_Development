@@ -236,13 +236,15 @@ unowned planet is raised (planet slot 167, `0x698050`, and from planet
 slot 45); planet slot 169 (`0x698280`, a new owner's full view) drops the
 planet from every empire's list (`0x624e90`).
 
-**A request is taken for good (plan 9.65).** Only the military's own two
-senders (`0x6272e0`, `0x6274c0`) give order 34, always with state 2, and
-nothing sets it back to 0. So when the ship is lost, or its colony dies out
-before the planet is claimed, the planet is never tried again unless somebody
-comes to own it and loses it, which makes a new request. The port keeps those
-planets in `Empire::settling`, reads them from a loaded save, and drops one
-when it has an owner.
+**How long a request stays taken (plan 9.65).** The military's two senders
+(`0x6272e0` for system ships, `0x6274c0` for task forces) give order 34 with
+state 2. A task force's landing (`0x49aef0`) sets the state back to 0 as it
+starts, so the planet is open again even when the colony does not hold. A
+system ship's landing never does: its planet stays taken until it has had an
+owner. The saves agree: taken planets with no ship on the way are all in
+systems where the empire lives. The port keeps only the system ships' planets
+in `Empire::settling`, reads them from a loaded save, and drops one when it
+has an owner.
 
 **When it may settle (pass 161).** `0x626900` and the sector admirals
 ask the empire first (slot 345, `0x626970`: the byte at `+0x2f8`). The
