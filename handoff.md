@@ -8,7 +8,7 @@ next QA" still stand, and so do the older ones it names.
 
 ## What this thread did
 
-Branch `claude/project-thread-5n3c9n`. Plan:
+Branch `claude/project-thread-mchlty`. Plan:
 [`docs/plans/8.5-senate-cast-your-vote.md`](docs/plans/8.5-senate-cast-your-vote.md);
 write-up: `docs/reverse-engineering/ui-layouts.md`, "Foreign office: Orion
 Senate".
