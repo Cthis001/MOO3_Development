@@ -586,6 +586,18 @@ pub enum Command {
     /// Make the military queue of the issuer's planet repeat what it
     /// finishes, or stop it (order 102, case `0x66`, the queue's `+0x18`).
     SetRepeat { star: StarId, orbit: u8, on: bool },
+    /// Mark a building `id` of the issuer's planet to be pulled down, or
+    /// take the mark off one: in the area in `slot` of `region` (order 25),
+    /// among the region's own (order 26, `slot` 0xff) or the planet's
+    /// (order 27, `region` 0xff too). See [`crate::demolition`].
+    MarkBuilding {
+        star: StarId,
+        orbit: u8,
+        region: u8,
+        slot: u8,
+        id: crate::modifiers::Tag,
+        on: bool,
+    },
     /// Mark the area in `slot` (0 and 1 general, 2 the spaceport) of
     /// region `region` of the issuer's planet to be pulled down, or take
     /// the mark off (order 2, case 2; see [`crate::demolition`]).
@@ -718,6 +730,7 @@ impl Command {
             Self::Redesign { .. } => 39,
             Self::ForgetRefits => 40,
             Self::DropOldBuilds => 104,
+            Self::MarkBuilding { .. } => 105,
             Self::BreakUpForce { .. } => 41,
             Self::DisbandTaskForce { .. } => 42,
             Self::FormColonyTaskForce {
@@ -1024,6 +1037,19 @@ impl CommandBuffer {
                 } => {
                     w.extend(star.0.to_le_bytes());
                     w.extend([*orbit, *region, *slot, u8::from(*on)]);
+                }
+                Command::MarkBuilding {
+                    star,
+                    orbit,
+                    region,
+                    slot,
+                    id,
+                    on,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.extend([*orbit, *region, *slot]);
+                    w.extend(id.0);
+                    w.push(u8::from(*on));
                 }
                 Command::ReplaceArea {
                     star,
@@ -1555,6 +1581,20 @@ impl CommandBuffer {
                 39 => Command::Redesign { mission: r.u8()? },
                 40 => Command::ForgetRefits,
                 104 => Command::DropOldBuilds,
+                105 => Command::MarkBuilding {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    region: r.u8()?,
+                    slot: r.u8()?,
+                    id: {
+                        let mut t = [0u8; 8];
+                        for b in &mut t {
+                            *b = r.u8()?;
+                        }
+                        crate::modifiers::Tag(t)
+                    },
+                    on: r.u8()? != 0,
+                },
                 103 => {
                     // Checked first, so a bad count allocates nothing.
                     let n = r.u32()? as usize;
@@ -2649,6 +2689,14 @@ mod tests {
             orbit: 1,
             region: 2,
             slot: 1,
+            on: true,
+        })
+        .push(Command::MarkBuilding {
+            star: StarId(82),
+            orbit: 1,
+            region: 2,
+            slot: 0xff,
+            id: crate::modifiers::Tag::new("SoilEnrc"),
             on: true,
         })
         .push(Command::ReplaceArea {

@@ -123,6 +123,7 @@ finds another one.
 | 109 | **An empire's power counts its people many times over, and as strangers.** The list of people is not emptied between planets but is added up after each, so the first planet's people count once for every planet the empire has. The empire's species and race are also read from its capital the wrong way round, so its own people get the multiplier for other races (1 instead of 6), and only a Human empire's natives get the one for its own race. Power decides the places, and with them good and bad events and spy risk. | Power `0x67bf30`; the capital's people `0x6958a0` | Ported as is (`GameState::power_holdings`) | [random-events.md](reverse-engineering/random-events.md), "Power" |
 | 110 | **A development plan's wish for an economy area is thrown away.** The planet governor adds the plans' goals first and then sets the eight areas' own goals (`DEAFarm` to `DEASPort`) to 0 before it scores them, so a plan's `DEAMine += 30` does nothing; its other goals (`MineCap`, `MineEff`) count. | `0x643c80`, then `0x644c70` | Ported as is (`governor::score_from`) | [planet-governor.md](reverse-engineering/planet-governor.md), "Scoring" |
 | 111 | **The hot key list names the wrong keys.** It says F6 Planets, F7 Shipyards and F8 Victory, but F6 opens the foreign office, F7 the planets, F8 the shipyards and F9 victory. It says `<` and `>` go to the first and last planet, but they do what `,` and `.` do: previous and next. | Key table `0x41b6d8` to `0x41b99c`; the list is `MainUI_Hotkeys` | The keys and the list are both the original's (`moo3_client::hotkeys`) | [observed-original.md](parity/observed-original.md), "Hot keys and help text" |
+| 112 | **A queued building can lose its place to an area queued first.** An area building with no area to go into stays in the queue while an area of its kind is queued before it, but the check stops short of the item at the head of the queue. So with the area next to be built, the building behind it is taken out. | `0x64ba60`, case 1 | Kept (`planet_buildings::keep_placed`) | [economy-turn.md](reverse-engineering/economy-turn.md), "Ordering a building" |
 
 ## Fixed rather than kept
 
@@ -136,6 +137,9 @@ These original faults are corrected:
   without checking there is one, so naming an empty slot writes through a null pointer. The
   port refuses the order ([economy-turn.md](reverse-engineering/economy-turn.md), "Pulling
   areas down").
+* REMOVE THIS ITEM (`0x57f2e0`) does nothing for a building in a planet's first region or in a
+  region's first economy area: the order looks for it in the wrong place. The port marks it (same
+  section).
 * Losing the host ends the original's network game for everyone
   ([multiplayer-protocol.md](design/multiplayer-protocol.md)). The port picks the next host and
   plays on (4.7). The compare thread found this missing from the list (2026-12-17).

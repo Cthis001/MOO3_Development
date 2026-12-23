@@ -411,8 +411,8 @@ struct Ctx<'a> {
     jumps: Vec<Option<u32>>,
     home: Option<usize>,
     systems: i64,
-    /// The empire's orbital ships at each star.
-    orbitals: Vec<i64>,
+    /// The empire's orbital ships at each planet.
+    orbitals: crate::fleet::Stations,
     /// Its system ships at each star by mission (missions 0 to 9).
     system_ships: Vec<[i64; 10]>,
 }
@@ -605,7 +605,8 @@ impl Ctx<'_> {
                 return Some(Some(build(star, p, tech)));
             }
             let room = 3 * p.moons.len() as i64 + 3;
-            if self.orbitals.get(star).copied().unwrap_or(0) < room {
+            let at = StarId(star as u32);
+            if self.orbitals.at(self.me, at, p.orbit) < room {
                 let mut missions = vec![(0, 1), (1, 1), (3, 1), (4, 1)];
                 let m = match draw(&mut missions, rng) {
                     Some(0) => 2,
@@ -734,7 +735,7 @@ pub fn local_defence(
     if colonies.is_empty() {
         return out;
     }
-    let mut orbitals = vec![0i64; n];
+    let mut orbitals = crate::fleet::Stations::default();
     let mut system_ships = vec![[0i64; 10]; n];
     for s in state
         .fleets
@@ -749,7 +750,7 @@ pub fn local_defence(
             continue;
         };
         match d.kind {
-            HullKind::Orbital => orbitals[at] += 1,
+            HullKind::Orbital => orbitals.add(s, 1),
             HullKind::System => {
                 if let Some(c) = system_ships[at].get_mut(d.mission as usize) {
                     *c += 1;

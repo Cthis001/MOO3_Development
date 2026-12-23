@@ -882,7 +882,8 @@ region's people), `recruits`, `Trooper::train` and `train_force`
 units in from saves, and `original::ground_forces`, which brings in
 the forces in saves (below). The unit a
 building project can make (`0x651f90`, `GrndInfo`) and the labour robot
-(`0x651c10`) are left out too.
+(`0x651c10`) never come up in the shipped game (economy-turn.md, "Ordering a
+building").
 
 ## Ordering a bombardment (pass 43)
 

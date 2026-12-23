@@ -1016,14 +1016,14 @@ pub fn planet_forces_content(
     for (rect, n) in ["MslBaseR", "BemBaseR", "FgtBaseR"].into_iter().zip(bases) {
         t.insert(format!("{rect}#2"), n.to_string());
     }
-    // Orbitals: the holder's ships with orbital hulls at the star.
+    // Orbitals: the holder's ships with orbital hulls at the planet.
     let orbitals = p.owner.map_or(0, |o| {
         let designs = state.empire(o).map(|e| &e.designs);
         state
             .fleets
             .ships
             .iter()
-            .filter(|s| !s.gone && s.owner == o && s.star == star_id(view.star))
+            .filter(|s| !s.gone && s.owner == o && s.guards(star_id(view.star), p.orbit))
             .filter(|s| {
                 designs
                     .and_then(|d| d.get(usize::from(s.design)))

@@ -37,8 +37,7 @@ pub const MAX_LEVEL: u8 = 7;
 pub struct Terraform<'a> {
     pub cost: &'a TerraformCost,
     pub tables: &'a PopulationTables,
-    /// The planet's race (the original takes the race with the most
-    /// people there, planet slot `0x2a8`).
+    /// The species with the most people there (planet slot `0x2a8`).
     pub species: &'a SpeciesHabitability,
     /// `TFormRin` adds, rounded, 0 to 7 (empire slot `0x358`, `0x676460`).
     pub level: u8,

@@ -35,7 +35,8 @@ Mine 0, Bio 1, Com 2, Manu 3, Mick 4, Econ 5, Gov 6, Hapy 7, Sci 8.
 
 `tRoboticFLU` (`0x928180`, constructor `0x682c90`) comes only from
 `FLUBot` items, through AI planet slot `0x54` (`0x651c10`). The one
-shipped `FLUBot` item, ComBots, becomes a ground unit instead, and the
+shipped `FLUBot` item, ComBots, would become a ground unit instead, but no
+queue ever offers it (economy-turn.md, "Ordering a building"), and the
 other "Bots" items are area buildings. So robots never exist in a shipped
 game and are not ported (their survival `0x682d90`, upkeep and lottery
 are noted above only).

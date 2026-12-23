@@ -603,13 +603,40 @@ fn real_race_choices_reach_every_race() {
             own.race.name
         );
     }
-    // Empires of the later races get homeworlds and play turns.
     let config = moo3_sim::GalaxyConfig {
         star_count: 60,
         systems: Some(std::sync::Arc::new(g.stars.clone())),
         races: Some(races.clone()),
         ..moo3_sim::GalaxyConfig::default()
     };
+    // The homeworld picks set its minerals and biodiversity (`_PMine` and
+    // `_BioD`): the third options are poor and similar, 1 and 1.
+    for (seed, option, value) in [(4, 2, 1), (5, 2, 1), (4, 1, 2), (5, 1, 2)] {
+        let mut picks = races.default_picks(0).unwrap();
+        for (t, pick) in races.picks.tables.iter().zip(&mut picks) {
+            if ["RacePlanetMineral", "RacePlanetBiodiversity"].contains(&t.table.as_str()) {
+                *pick = option;
+            }
+        }
+        let me = moo3_sim::EmpireSetup {
+            name: "Poor".into(),
+            controller: moo3_sim::Controller::Ai,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: Some(picks),
+        };
+        let s = moo3_sim::GameState::with_empires(seed, &config, &[me]);
+        let home = s.empires[1].home.unwrap();
+        let system = s.galaxy.systems[home.0 as usize].as_ref().unwrap();
+        let p = system
+            .planets
+            .iter()
+            .find(|p| p.owner == Some(moo3_core::EmpireId(1)));
+        let body = &p.unwrap().body;
+        assert_eq!((body.minerals, body.biodiversity), (value, value));
+    }
+    // Empires of the later races get homeworlds and play turns.
     let setups: Vec<_> = [choice(0, 2), choice(3, 1), choice(6, 1), choice(4, 1)]
         .iter()
         .map(|&race| moo3_sim::EmpireSetup {
@@ -2036,6 +2063,7 @@ fn a_planet_once_settled_from_its_system_is_not_tried_again() {
         gone: false,
         regroup: 0,
         settle: None,
+        orbit: None,
     });
     // A planet is worth settling with a colony of its own a lane away.
     let near = s.galaxy.lanes.iter().find_map(|l| {
@@ -2087,6 +2115,7 @@ fn a_system_colony_ship_settles_its_own_system() {
         gone: false,
         regroup: 0,
         settle: None,
+        orbit: None,
     });
     let order = |s: &mut moo3_sim::GameState, ship, orbit| {
         let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
@@ -2129,6 +2158,7 @@ fn a_system_colony_ship_settles_its_own_system() {
         gone: false,
         regroup: 0,
         settle: None,
+        orbit: None,
     });
     order(&mut held, ship, Some(orbit));
     assert_eq!(planet_at(&mut held, home, orbit).owner, None);
@@ -2321,6 +2351,7 @@ fn only_ships_without_a_treaty_stop_a_task_force() {
         gone: false,
         regroup: 0,
         settle: None,
+        orbit: None,
     });
     assert_eq!(after(&s, &s.diplomacy), mid, "system ships do");
     let mut friends = s.diplomacy.clone();
@@ -3642,6 +3673,14 @@ fn real_viceroy_switch() {
         assert_eq!(p.tax_rate, rate);
         assert!(p.ship_queue.is_empty(), "{:?}", p.ship_queue);
     }
+    // Its first leader stays in his job whatever the government becomes,
+    // and goes only when the planet has another owner.
+    let first = planet(&s).leader.unwrap();
+    assert_eq!(first.0, me);
+    let mut harsh = s.clone();
+    harsh.empires[1].oppression = if first.1 == 4 { 0 } else { 10 };
+    harsh.advance_turn();
+    assert_eq!(planet(&harsh).leader, Some(first));
     let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
     b.push(Command::SetViceroy {
         star: home,
@@ -4349,6 +4388,7 @@ fn ships_that_meet_fight() {
             gone: false,
             regroup: 0,
             settle: None,
+            orbit: None,
         });
     }
     // The two have met, so the losses count against the winner.
@@ -4505,6 +4545,7 @@ fn real_battles_file_research_requests() {
             gone: false,
             regroup: 0,
             settle: None,
+            orbit: None,
         });
     }
     // The two have met, so the losses count against the winner.
@@ -5615,6 +5656,7 @@ fn real_computer_empires_defend_their_systems() {
             gone: false,
             regroup: 0,
             settle: None,
+            orbit: None,
         });
     }
     // Some of them already form a task force there, with no duty.
@@ -7292,6 +7334,7 @@ fn real_beaten_planets_lose_their_bases() {
         gone: false,
         regroup: 0,
         settle: None,
+        orbit: None,
     });
     let buildings = |s: &GameState| {
         s.galaxy.systems[h].as_ref().unwrap().planets[capital]
@@ -9689,6 +9732,7 @@ fn real_systems_count_their_own_defences() {
             gone: false,
             regroup: 0,
             settle: None,
+            orbit: None,
         });
         guard += hull;
         assert_eq!(system_guard(&s, me, h), guard);
@@ -9750,6 +9794,7 @@ fn real_systems_count_their_own_defences() {
                 gone: false,
                 regroup: 0,
                 settle: None,
+                orbit: None,
             });
         }
     }
@@ -9876,6 +9921,7 @@ fn fleets_gather_at_mobilization_centers() {
             gone,
             regroup: 0,
             settle: None,
+            orbit: None,
         });
     };
     // Two system warships at home count; a lost one, a colony ship, a
@@ -10006,6 +10052,7 @@ fn real_transports_follow_the_attack() {
                 gone: false,
                 regroup: 0,
                 settle: None,
+                orbit: None,
             });
         }
         moo3_sim::fleet::form_task_force(
@@ -10446,6 +10493,7 @@ fn a_task_force_that_gets_away_turns_back() {
             gone: false,
             regroup: 0,
             settle: None,
+            orbit: None,
         });
         s.fleets.task_forces.push(TaskForce {
             id,
@@ -11992,6 +12040,7 @@ fn reinforce_home(s: &mut moo3_sim::GameState, owner: moo3_core::EmpireId, n: us
             gone: false,
             regroup: 0,
             settle: None,
+            orbit: None,
         });
         if let Some(tf) = tf {
             s.fleets.task_forces[tf.0 as usize].rings.escorts.push(id);

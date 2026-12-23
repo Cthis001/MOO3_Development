@@ -546,6 +546,7 @@ impl GameState {
                             empire: EmpireId(i as u32 + 1),
                             race: c.race,
                             series: c.series,
+                            homeworld: c.homeworld,
                         });
                     }
                 }
@@ -1202,7 +1203,10 @@ impl GameState {
                 }
                 match p.owner {
                     Some(_) => p.standing.taken(now, was.is_some()),
-                    None => p.standing.lost(),
+                    None => {
+                        p.standing.lost();
+                        p.leader = None;
+                    }
                 }
             }
         }
@@ -1627,7 +1631,11 @@ impl GameState {
             let mut built = Vec::new();
             let mut repeats = Vec::new();
             for (e, i) in self.empires.iter_mut().zip(income) {
-                built.extend(i.built.into_iter().map(|(star, item)| (e.id, star, item)));
+                built.extend(
+                    i.built
+                        .into_iter()
+                        .map(|(s, orbit, item)| (e.id, s, orbit, item)),
+                );
                 repeats.extend(i.repeats.into_iter().map(|c| (e.id, c)));
                 for (star, orbit, item, military) in i.finished {
                     let planet = crate::reports::Value::Planet { star, orbit };
@@ -1746,14 +1754,16 @@ impl GameState {
             }
             // Finished ship queue items become ships at their star, or in
             // the reserve.
-            for (owner, star, item) in built {
+            for (owner, star, orbit, item) in built {
                 let kind = self.design(owner, item.design).map(|d| d.kind);
                 let home = self.empire(owner).and_then(|e| e.home);
                 let star = match home {
                     Some(home) if kind == Some(crate::fleet::HullKind::Star) => home,
                     _ => star,
                 };
-                crate::fleet::launch(&mut self.fleets, owner, star, &item);
+                let orbital = kind == Some(crate::fleet::HullKind::Orbital);
+                let orbit = orbital.then_some(orbit);
+                crate::fleet::launch(&mut self.fleets, owner, (star, orbit), &item);
             }
             // A repeating queue orders what it finished again, as its
             // owner (order 61, posted for the next orders): a design
@@ -3378,6 +3388,16 @@ impl GameState {
                     star.0
                 ))
             })?;
+        // A system seat goes on no planet of the capital's system but the
+        // capital itself (planet slot `0x44c`, `0x6a34d0`).
+        if tech == crate::planet_buildings::SYSTEM_SEAT
+            && empire.home == Some(star)
+            && empire.capital.is_some_and(|c| c != orbit)
+        {
+            return Err(Rejection::Invalid(
+                "the capital governs its own system".into(),
+            ));
+        }
         for &b in &planet.buildings {
             mods.0
                 .extend_from_slice(crate::planet_buildings::values(&rules.research, b));
@@ -4216,6 +4236,7 @@ impl GameState {
                 | Command::SetPlanetTax { .. }
                 | Command::SetRepeat { .. }
                 | Command::MarkArea { .. }
+                | Command::MarkBuilding { .. }
                 | Command::ReplaceArea { .. }
                 | Command::AskMoney { .. }
                 | Command::MarkSmackdown { .. }
@@ -5485,6 +5506,30 @@ impl GameState {
                 if !crate::demolition::mark(planet, *region, *slot, *on) {
                     return Err(Rejection::Invalid(format!(
                         "no area in slot {slot} of region {region}"
+                    )));
+                }
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::MarkBuilding {
+                    star,
+                    orbit,
+                    region,
+                    slot,
+                    id: building,
+                    on,
+                },
+            ) => {
+                let planet = self.own_planet_mut(id, *star, *orbit)?;
+                let at = crate::demolition::Condemned {
+                    region: *region,
+                    slot: *slot,
+                    id: *building,
+                };
+                if !crate::demolition::mark_building(planet, at, *on) {
+                    return Err(Rejection::Invalid(format!(
+                        "no building {building} there to mark or let stand"
                     )));
                 }
                 Ok(())

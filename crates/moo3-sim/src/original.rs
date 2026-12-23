@@ -17,6 +17,7 @@ use moo3_data::gam::Header;
 
 use crate::antarans::Expedition;
 use crate::combat::WeaponRow;
+use crate::demolition::{Condemned, NOWHERE};
 use crate::economy::{AreaKind, Areas, Ledger};
 use crate::empire::{Controller, Empire, BUDGET_ITEMS, COLOURS, FLAGS};
 use crate::fleet::{Design, Fleets, Rings, Ship, TaskForce};
@@ -207,6 +208,27 @@ fn region(r: &gam::Region) -> Region {
     }
 }
 
+/// The buildings marked to be pulled down (`+0x1e`), wherever they stand.
+fn condemned(p: &gam::Planet, c: &gam::Colony) -> Vec<Condemned> {
+    let mut out = Vec::new();
+    let mut add = |region: u8, slot: u8, units: &[gam::Unit]| {
+        for u in units.iter().filter(|u| u.field_1c[2] != 0) {
+            let id = tag(u.tag);
+            out.push(Condemned { region, slot, id });
+        }
+    };
+    add(NOWHERE, NOWHERE, &c.units);
+    for (i, r) in (0u8..).zip(&p.regions) {
+        add(i, NOWHERE, &r.units);
+        for (slot, a) in (0u8..).zip(&r.activities) {
+            if let Some(a) = a {
+                add(i, slot, &a.units);
+            }
+        }
+    }
+    out
+}
+
 /// A special (`0x6c8b70`): its class, `tSpecialImp`'s fields (the
 /// name and description ids, `+0x18`, then `Guard`, `Durable` and
 /// `Outreach` at `+0x1c` to `+0x24`, the effects at `+0x28` and the
@@ -368,6 +390,8 @@ fn planet(p: &gam::Planet) -> Planet {
         specials: p.specials.iter().filter_map(special).collect(),
         // Set once the empires are known ([`empires`]).
         migration_targets: 0,
+        condemned: Vec::new(),
+        leader: None,
         name: String::new(),
         moves: Default::default(),
         unrest_causes: Vec::new(),
@@ -1214,6 +1238,10 @@ pub fn empires(
                         // their way (`+0x40`, 0 between turns).
                         planet.budget.granted = i64::from(unit.field_30[3] as i32);
                         planet.budget.granting = i64::from(unit.field_30[4] as i32);
+                        // The leader in its job.
+                        if let Some(small::Leader::Fb(l)) = &unit.leader {
+                            planet.leader = Some((id, l.field_04));
+                        }
                     }
                 }
             }
@@ -1380,6 +1408,7 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
     planet.budget.pollution.mess = i64::from(c.field_c4[0] as i32);
     planet.budget.pollution.unpaid = i64::from(c.field_c4[1] as i32);
     planet.buildings = c.units.iter().map(|u| tag(u.tag)).collect();
+    planet.condemned = condemned(p, c);
     planet.moves = crate::system::PeopleMoves {
         growth: fixed(c.field_1d8[0]),
         arrived: fixed(c.field_1d8[1]),
@@ -1484,8 +1513,7 @@ fn last_ledger(planet: &mut Planet, c: &gam::Colony) {
 /// not yet placed. They are held in four places:
 ///
 /// * a system's ships (system ships), at the system's star;
-/// * a planet's orbitals, in the galaxy section (the port keeps only
-///   their star);
+/// * a planet's orbitals, in the galaxy section;
 /// * the empire's free star ships (empire `+0x2a0`), waiting for a task
 ///   force: the save does not say where, so they are put at the capital;
 /// * task forces (`tFlotilla`, `0x5fd730`, in each sector), whose job
@@ -1545,6 +1573,7 @@ pub fn fleets(
                 // The turns it still waits in the reserve (`+8`).
                 regroup: slot.field_08[0],
                 settle: None,
+                orbit: None,
             });
             Some(ship)
         };
@@ -1556,9 +1585,14 @@ pub fn fleets(
             }
         }
         for (star, s) in galaxy.stars.iter().enumerate() {
-            for (_, slot) in s.planets.iter().flat_map(|p| &p.used_slots) {
-                if slot.field_04 == p.slot {
-                    add(&mut fleets, slot, StarId(star as u32), None);
+            for planet in &s.planets {
+                for (_, slot) in &planet.used_slots {
+                    if slot.field_04 != p.slot {
+                        continue;
+                    }
+                    if let Some(id) = add(&mut fleets, slot, StarId(star as u32), None) {
+                        fleets.ships[id.0 as usize].orbit = Some(planet.body.field_0c[1]);
+                    }
                 }
             }
         }
@@ -1698,6 +1732,7 @@ pub fn guardian(players: &[Player], g: &gam::Galaxy, galaxy: &mut Galaxy, fleets
             gone: false,
             regroup: 0,
             settle: None,
+            orbit: None,
         });
     };
     for (_, star, system) in p.empire.sectors.iter().flat_map(|(_, s)| &s.systems) {

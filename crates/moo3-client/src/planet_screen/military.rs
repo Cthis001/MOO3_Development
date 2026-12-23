@@ -160,7 +160,7 @@ impl PlanetScreen {
             .filter(|s| Some(s.owner) == owner)
             .filter(|s| {
                 let kind = design_of(g, s.id).map(|d| d.kind);
-                (kind == Some(HullKind::Orbital)) == orbital
+                (kind == Some(HullKind::Orbital)) == orbital && (!orbital || s.guards(at, g.orbit))
             })
             .map(|s| s.id)
             .collect()

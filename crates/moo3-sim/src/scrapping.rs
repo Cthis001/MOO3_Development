@@ -377,6 +377,7 @@ mod tests {
         let hull = |ship, orbital| Hull {
             ship,
             orbital,
+            orbit: None,
             upkeep: Fixed::from_int(20),
         };
         let hulls = [hull(4, false), hull(7, true), hull(9, true)];

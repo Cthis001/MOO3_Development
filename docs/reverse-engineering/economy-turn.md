@@ -494,13 +494,17 @@ set counts a marked area as room; slot 36 (`0x6c1410`) with 0 leaves it
 out of the count of a kind.
 
 **The step** (`0x6a4580`, from slot 45 after the money available is
-worked out and before slot 322 scraps). With every region the owner's:
-among the things marked to go, the one with the fewest jobs goes. These
-are buildings marked by orders `0x19` to `0x1b` (building `+0x1e`,
-slot 10) in the system's list, the colony's (`+0xb4`), each region's,
-or an area's, and marked areas themselves (area slot 32: the kind's jobs
-and its buildings'). Only regions below Revolt count, and only fewer than
-1000000 jobs; the first wins a tie. Otherwise only the owner's regions
+worked out and before slot 322 scraps). It goes a place at a time: all
+that is marked in one of the system's list, the colony's (`+0xb4`), a
+region's own (region slot 39) or one area goes together. With every
+region the owner's, the place with the fewest jobs goes: the marked
+buildings' `Employee` (`0x6a4410`; building `+0x1e`, slot 10), or for a
+marked area the kind's jobs and all its buildings' (area slot 32). Only
+regions below Revolt count, and only fewer than 1000000 jobs; the first
+wins a tie. A region's own buildings are picked without lowering the bar
+(the fewest is written to a copy), so a later place can still win with
+more jobs. Otherwise the colony's and the system's marked buildings go
+first if they cost anything (`0x6a44d0`); then only the owner's regions
 below Revolt count, and the thing worth the most goes: its buildings'
 `Cost`, plus for a marked area its kind's `BaseCost` (slot 42,
 `0x667d40`), times the scrap rate.
@@ -515,12 +519,27 @@ the built place zoned for it (planet slot 213, `0x6adde0` with 2). A
 kind in `+0x30` is zoned in a free place for the same region (slot 212,
 `0x6adc50`: order 62 action 0, sent without an issuer, so asked for).
 
+**Marking buildings.** The planet screen's REMOVE THIS ITEM (`0x57ffe0`)
+works by the picked line's kind (`+0x50`, table `0x911a84`): 0 a building
+(`0x57f2e0`, orders `0x19` to `0x1b`), 1 an area (`0x57f430`, order 2),
+2 a region's heading (nothing), 3 a zoned place, 4 an item of the
+improvement queue (its `+0x28` flag turned over). Any building can be
+marked. The orders carry the building's tag, the flag, the region and the
+slot, and `0x6a6260` turns the flag of the first building of that tag
+that does not have it yet. `0x57f2e0` sends order 27 for region 0 and
+order 26 for slot 0, though both count from 0, so in the original a
+building in the first region is looked for on the planet and one in a
+region's first area among the region's own: nothing happens. The port
+sends the right order.
+
 **In the port:** `Region::marked` (`+0xd` with `+0x30`),
+`Planet::condemned` (`+0x1e`, imported), `Command::MarkBuilding` (tag 105,
+orders 25 to 27),
 `demolition::{mark, replace, turn}`, `Command::MarkArea` (tag 87, order
 2) and `Command::ReplaceArea` (tag 88, order 103). The step runs before
 scrapping, and what it pays joins the balance after the budget is
-split. Differences: the port has no orders to mark buildings, so only
-areas go; the new place is zoned at once where the original sends order
+split. Differences: the system's own buildings cannot be marked (no order
+does it in the original either); the new place is zoned at once where the original sends order
 62 for the next orders; an area's `ScrapVal` multipliers are the
 planet's times its region's state's. Every area removed now frees its
 built place (`planet_buildings::remove_area`, also used by scrapping
@@ -618,8 +637,10 @@ than 10 less than its upkeep, slot `0x508` (`0x6aa1a0`) scraps things to
 make up for it (below).
 
 **Ported** as `upkeep::planet_upkeep` and `fleet::garrison_upkeep`, with
-the import of the saved counts and of planets' orbitals. The port does not
-keep which planet an orbital is at, so the main planet pays for them.
+the import of the saved counts and of planets' orbitals. Each orbital keeps
+its planet (`fleet::Ship::orbit`, from the queue that built it or the save), which
+pays for it, is guarded by it against an attack from orbit and counts it when the
+computer orders more (plan 9.7).
 Not ported: robots, and system buildings apart
 from the planet's. Against the autosaves the port's counts match exactly on
 27 of the 44 planet turns that have any. The rest differ where the port
@@ -814,9 +835,9 @@ the galaxy, so nothing is spent or scrapped then. The port does both
 steps in `homeworld::produce` and skips scrapping while a game is made:
 planets have no money yet, and would lose most of what they start with.
 
-**Ported** as `scrapping::scrap`. Differences: the leader's ability is
-worked out from the empire as it is now, where the original keeps the
-leader it made first; the main planet's orbitals are all of the system's.
+**Ported** as `scrapping::scrap`. The leader is kept as the original keeps him
+(`Planet::leader`, plan 9.7): made on the planet's first turn, read from saves, and
+gone when its owner loses it (`0x693690`).
 No planet turn compared with the autosaves is short enough to scrap, and 200
 turns with five computer empires reported none either, so this is checked
 by tests and the decompiled code only.
@@ -1023,7 +1044,9 @@ join at the end, those gained in one turn in map order). Long game: gross
 
 **Ported** in `crates/moo3-sim/src/sharing.rs`, between
 `economy::planet_ledger` and `economy::planet_industry`, for every empire. Blockades keep a system out of the second step ("Blockades" above)
-and the territory's second list (`+0x58`). Growth's food share now reads
+(the territory's second list, `+0x58`, holds other administrators to share after the
+systems, but only its constructor `0x65d360` and destructor touch it: it is always
+empty, plan 9.7). Growth's food share now reads
 the shortage.
 
 ## Buildings (pass 91)
@@ -1142,13 +1165,28 @@ again and tries once more; 2, unless the region has one already
 the planet through planet slot `0x394`; 4, AI planet slot `0x54`; 5 is a
 ground unit (`GrndInfo` count).
 
+**Checked in the queue** (`0x64ba60`, plan 9.7). Before the planet spends, its AI
+looks over the improvement queue, and with the viceroy on over the planetary one,
+and takes out what has no place any more. An area building whose area is gone or has
+one already, or a region building in the same case, asks `0x6515f0` for another place;
+an area building with none stays while an area of its kind is queued before it, though
+the item at the head of the queue is never looked at (`docs/original-bugs.md`, row
+112). A planet's building goes when its allowance is used up.
+
+**`FLUBot` and `GCResrv`** (plan 9.7). `GCResrv` is on the ground units, which are
+queued as units, not as buildings. The one `FLUBot` item is ComBots, a `PlanSecu`
+one, so it belongs in the military queue; but what a queue is offered (`0x666020`)
+asks the empire which bots it may build (slot `0x430`) only for the planetary queue
+and drops the rest. So ComBots are never offered, and the unit `0x651c10` would make of
+them (type 4 of species 20) never exists. The port offers none either.
+
 **Ported** (`planet_buildings::BuildingRule`, `place_code`, `cost`,
 `finish`; new order `BuildBuilding`, wire tag 45: star, orbit, the
 technology's id and the queue place). The empire must know the
 technology. A building item is a `BuildItem` with `building` set; it
-shares the queue with economy areas. Not ported: the `SystSeat` check
-(planet slot `0x44c`), the `FLUBot`/`GCResrv` items, destroying
-buildings, the working flag, the AI's building choices (region
+shares the queue with economy areas. The `SystSeat` check (planet slot
+`0x44c`: in the capital's system only the capital takes one) and the look over the
+queue are in since plan 9.7. Not ported: the working flag, the AI's building choices (region
 buildings' effects since pass 97; destroying buildings since pass 95; the
 AI's choices since pass 93).
 
@@ -1185,8 +1223,10 @@ AI's choices since pass 93).
   answered in
   [`government-unrest-research.md`](government-unrest-research.md).
 - Planet spending is ported: the three build queues are paid (military, planetary, improvements), and category 4 pays for terraforming ([`terraforming.md`](terraforming.md), pass 100).
-- The tag scopes passed to the modifier lookup (`0x667cb0`): planet,
-  empire and race sources, and which areas pass "include inactive".
+- The tag scopes passed to the modifier lookup (`0x667cb0`) are settled (plan 9.7):
+  the area's own buildings, then the region's list, then on to the planet's. "Include
+  inactive" (its last argument) takes buildings that are not working, and since no
+  building ever stops working unless it is destroyed, it changes nothing.
 
 ## Debt interest (pass 103)
 

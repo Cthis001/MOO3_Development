@@ -1842,8 +1842,7 @@ fn plan(
 /// When the computer's mission for a side (side 0 first) is to assault a
 /// planet, the planet's owner gets one more for the planet and one for
 /// each of its orbital ships (planet slots `0x27c` and `0x280`), which
-/// count nowhere else. The port does not know which planet an orbital ship
-/// is at, so it takes all of the owner's at the star.
+/// count nowhere else.
 fn strengths(
     state: &crate::GameState,
     star: StarId,
@@ -1876,10 +1875,17 @@ fn strengths(
         })
     });
     let at = held.and_then(|(i, o)| Some((i, owners[i].iter().position(|&e| e == o)?, o)));
+    let system = state.galaxy.systems.get(star.0 as usize);
+    let system = system.and_then(|s| s.as_ref());
+    let orbit = target.and_then(|t| system?.planets.get(t)).map(|p| p.orbit);
     if let Some((side, n, owner)) = at {
+        let there = |s: &crate::fleet::Ship| match orbit {
+            Some(o) => s.guards(star, o),
+            None => s.star == star,
+        };
         out[side][n] += 1 + ships
             .iter()
-            .filter(|s| !s.gone && s.star == star && s.owner == owner && orbital(s))
+            .filter(|s| !s.gone && there(s) && s.owner == owner && orbital(s))
             .count();
     }
     out
@@ -3065,6 +3071,7 @@ mod tests {
                 gone: false,
                 regroup: 0,
                 settle: None,
+                orbit: None,
             });
         };
         add(2, 5, None);
@@ -3221,6 +3228,7 @@ mod tests {
                     gone: false,
                     regroup: 0,
                     settle: None,
+                    orbit: None,
                 });
             }
         }
@@ -3356,6 +3364,7 @@ mod tests {
                 gone: false,
                 regroup: 0,
                 settle: None,
+                orbit: None,
             });
         }
         let mut sides: [crate::diplomacy::Side; 2] = Default::default();
@@ -3437,6 +3446,7 @@ mod tests {
                 gone: false,
                 regroup: 0,
                 settle: None,
+                orbit: None,
             });
         }
         let star = StarId(5);
@@ -3538,6 +3548,7 @@ mod tests {
                 gone: false,
                 regroup: 0,
                 settle: None,
+                orbit: None,
             });
         };
         // Twelve task forces of one ship, and one ship in reserve.

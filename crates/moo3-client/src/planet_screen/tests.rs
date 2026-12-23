@@ -198,6 +198,24 @@ fn the_infrastructure_panel_zones_changes_and_removes_areas() {
         d.press(ms::REMOVE_STRUCTURE),
         Done::Order(Command::MarkArea { on: false, .. })
     ));
+    // A building is marked, and let stand, the same way.
+    d.orders.clear();
+    d.row(|a| matches!(a, Act::Structure(structures::Line::Building(..))));
+    assert!(grey(&d, ms::ADD_TO_REGION) && !grey(&d, ms::REMOVE_STRUCTURE));
+    for wanted in [true, false, true] {
+        let done = d.press(ms::REMOVE_STRUCTURE);
+        assert!(matches!(done, Done::Order(Command::MarkBuilding { on, .. }) if on == wanted));
+    }
+    let count = |s: &GameState| {
+        let p = ms::planet_at(s, at.0, at.1).unwrap();
+        let regions = p.body.regions.iter();
+        let there = regions.map(|r| {
+            let areas = r.area_buildings.iter().map(Vec::len).sum::<usize>();
+            r.buildings.len() + areas
+        });
+        p.buildings.len() + there.sum::<usize>()
+    };
+    assert_eq!(count(&play(&state, d.orders.clone())), count(&state) - 1);
     // A region with room takes an area, which shows at once and can be
     // taken back.
     d.orders.clear();

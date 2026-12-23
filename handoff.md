@@ -65,6 +65,10 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
 * 9.22: the original's keys and its hot key list (`?`); Enter and Space no
   longer end the turn, Shift+Enter does. 9.21: the pop-up help boxes.
 * 9.49: an outpost leaves its planet unowned; only its region is the empire's.
+* 9.7: single buildings can be pulled down and queued improvements taken back from
+  the planet screen; queues drop what has no place; terraforming suits the most
+  numerous people; planets keep their first leader; each orbital belongs to its
+  planet (`fleet::Ship::orbit`); CUSTOMIZE's mineral and biodiversity picks work.
 
 ## What is next
 

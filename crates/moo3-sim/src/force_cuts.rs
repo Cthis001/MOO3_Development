@@ -380,6 +380,7 @@ mod tests {
             gone: false,
             regroup: 0,
             settle: None,
+            orbit: None,
         }
     }
 

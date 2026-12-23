@@ -246,6 +246,7 @@ fn escort(
             gone: false,
             regroup: 0,
             settle: None,
+            orbit: None,
         });
         group.push(id);
         if group.len() == per || added == count {

@@ -346,6 +346,8 @@ pub struct Hull {
     /// Its index in [`Fleets::ships`].
     pub ship: usize,
     pub orbital: bool,
+    /// An orbital's planet ([`Ship::orbit`]).
+    pub orbit: Option<u8>,
     /// What it costs a turn, before it is rounded.
     pub upkeep: Fixed,
 }
@@ -357,8 +359,7 @@ pub type Garrisons = std::collections::BTreeMap<(u32, EmpireId), Vec<Hull>>;
 /// star: half their price times the rate for ships in service
 /// (`0x4626b0`). The planets pay it, not the empire
 /// (`0x6a9780`): a planet for its orbitals and an empire's main planet in
-/// a system for the system ships. The port does not keep which planet an
-/// orbital is at, so the main planet pays for all of them.
+/// a system for the system ships.
 pub fn garrison_upkeep(
     rates: &[Fixed; 10],
     empires: &[crate::empire::Empire],
@@ -377,6 +378,7 @@ pub fn garrison_upkeep(
         out.entry((s.star.0, s.owner)).or_default().push(Hull {
             ship,
             orbital: d.kind == HullKind::Orbital,
+            orbit: s.orbit,
             upkeep: (d.cost * rates[upkeep::SHIPS_IN_SERVICE]).div_int(2),
         });
     }
@@ -487,6 +489,35 @@ pub struct Ship {
     /// own system of the planet it is to settle at the end of the turn
     /// (system `+0x12c`, a map by ship; order `0x41`).
     pub settle: Option<u8>,
+    /// For an orbital, the orbit of the planet it was built at and stays
+    /// at (planet `+0x15c`'s list). `None` for every other hull, and for an
+    /// orbital whose planet is not known, which counts at all of its
+    /// owner's there.
+    pub orbit: Option<u8>,
+}
+
+impl Ship {
+    /// Whether an orbital is at the planet in `orbit` of `star`.
+    pub fn guards(&self, star: StarId, orbit: u8) -> bool {
+        self.star == star && self.orbit.map_or(true, |o| o == orbit)
+    }
+}
+
+/// A figure added up over the orbitals at each planet.
+#[derive(Debug, Clone, Default)]
+pub struct Stations(std::collections::BTreeMap<(EmpireId, StarId, Option<u8>), i64>);
+
+impl Stations {
+    pub fn add(&mut self, ship: &Ship, n: i64) {
+        let key = (ship.owner, ship.star, ship.orbit);
+        *self.0.entry(key).or_insert(0) += n;
+    }
+
+    /// `owner`'s at the planet in `orbit` of `star`.
+    pub fn at(&self, owner: EmpireId, star: StarId, orbit: u8) -> i64 {
+        let of = |o| self.0.get(&(owner, star, o)).copied().unwrap_or(0);
+        of(Some(orbit)) + of(None)
+    }
 }
 
 /// The turns a ship waits after its task force disbands (`0x462490`):
@@ -533,6 +564,10 @@ impl StableHash for Ship {
         }
         if let Some(orbit) = self.settle {
             h.u8(0x53);
+            h.u8(orbit);
+        }
+        if let Some(orbit) = self.orbit {
+            h.u8(0x54);
             h.u8(orbit);
         }
     }
@@ -1268,19 +1303,20 @@ pub fn give_starting_ships(
                 gone: false,
                 regroup: 0,
                 settle: None,
+                orbit: empire.capital.filter(|_| design.kind == HullKind::Orbital),
             });
         }
     }
 }
 
 /// The ships a finished queue item makes (`0x666e70`): `count` ships of
-/// the design at `star`. System and orbital ships stay where they were
+/// the design at `star`, an orbital at the planet in `orbit`. System and orbital ships stay where they were
 /// built; star ships join the empire's reserve, which is at no star
 /// (`+0x29c`, `0x673140`), and the port's caller gives its home star.
 pub fn launch(
     fleets: &mut Fleets,
     owner: EmpireId,
-    star: StarId,
+    (star, orbit): (StarId, Option<u8>),
     item: &crate::shipyard::BuildItem,
 ) {
     for _ in 0..item.count.max(1) {
@@ -1293,6 +1329,7 @@ pub fn launch(
             gone: false,
             regroup: 0,
             settle: None,
+            orbit,
         });
     }
 }
@@ -1655,6 +1692,7 @@ mod tests {
                 gone: false,
                 regroup: 0,
                 settle: None,
+                orbit: None,
             })
             .collect()
     }

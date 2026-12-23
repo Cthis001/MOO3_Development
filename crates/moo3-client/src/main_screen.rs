@@ -3248,6 +3248,12 @@ pub enum StructureLine {
     Area { region: u8, slot: u8 },
     /// A place zoned for an area not built yet (`Planet_DEARequest_Template`).
     Request { place: u8 },
+    /// A building, by its region and area slot
+    /// ([`moo3_sim::demolition::NOWHERE`] for none), and whether it is
+    /// marked to be pulled down.
+    Building(moo3_sim::demolition::Condemned, bool),
+    /// An item of the improvement queue.
+    Improvement(u8),
 }
 
 /// The offer after (or before) `i` of `n`, going round.
@@ -3337,6 +3343,17 @@ pub(crate) fn own_planet(
             } if here(s, o) => {
                 moo3_sim::demolition::mark(&mut p, region, slot, on);
             }
+            Command::MarkBuilding {
+                star: ref s,
+                orbit: ref o,
+                region,
+                slot,
+                id,
+                on,
+            } if here(s, o) => {
+                let at = moo3_sim::demolition::Condemned { region, slot, id };
+                moo3_sim::demolition::mark_building(&mut p, at, on);
+            }
             Command::ReplaceArea {
                 star: ref s,
                 orbit: ref o,
@@ -3345,6 +3362,37 @@ pub(crate) fn own_planet(
                 kind,
             } if here(s, o) => {
                 moo3_sim::demolition::replace(&mut p, region, slot, kind);
+            }
+            // The improvement queue, whose items the panel lists.
+            Command::BuildBuilding {
+                star: s,
+                orbit: o,
+                tech,
+                ..
+            } if here(&s, &o) => {
+                let made = state.building_item(me, s, o, tech).ok();
+                if let Some((item, moo3_sim::planet_buildings::Queue::Improvements)) = made {
+                    p.improvement_queue.push(item);
+                }
+            }
+            Command::MoveBuild {
+                star: ref s,
+                orbit: ref o,
+                queue: 2,
+                from,
+                to,
+            } if here(s, o) => {
+                let (from, to) = (usize::from(from), usize::from(to));
+                moo3_sim::shipyard::move_item(&mut p.improvement_queue, from, to);
+            }
+            Command::RemoveBuild {
+                star: ref s,
+                orbit: ref o,
+                queue: 2,
+                at,
+            } if here(s, o) && usize::from(at) < p.improvement_queue.len() => {
+                let item = p.improvement_queue.remove(usize::from(at));
+                moo3_sim::zoning::unqueue(&mut p, &item);
             }
             _ => {}
         }
@@ -3412,13 +3460,15 @@ pub fn structure_order(
                 kind,
             })
         }
+        StructureLine::Building(..) | StructureLine::Improvement(_) => None,
     }
 }
 
 /// The order REMOVE THIS ITEM gives: a built area marked to be pulled
-/// down, or the mark taken off (order 2); a zoned place cleared (order
-/// 62, action 1 with no kind, which takes a queued area out of the
-/// queue too).
+/// down, or the mark taken off (order 2); a building likewise (orders 25
+/// to 27); a zoned place cleared (order 62, action 1 with no kind, which
+/// takes a queued area out of the queue too); an item of the improvement
+/// queue taken out (order 61).
 pub fn remove_order(
     state: &GameState,
     (star, orbit): (usize, u8),
@@ -3447,7 +3497,24 @@ pub fn remove_order(
             value: 0,
             region: moo3_sim::zoning::get(p, usize::from(place)).region,
         }),
-        _ => None,
+        StructureLine::Building(b, marked) => Some(Command::MarkBuilding {
+            star: at,
+            orbit,
+            region: b.region,
+            slot: b.slot,
+            id: b.id,
+            on: !marked,
+        }),
+        StructureLine::Improvement(k) => {
+            let there = usize::from(k) < p.improvement_queue.len();
+            there.then_some(Command::RemoveBuild {
+                star: at,
+                orbit,
+                queue: 2,
+                at: k,
+            })
+        }
+        StructureLine::Region(_) => None,
     }
 }
 
@@ -6656,6 +6723,8 @@ pub(crate) mod tests {
         };
         moo3_sim::system::Planet {
             migration_targets: 0,
+            condemned: Vec::new(),
+            leader: None,
             name: String::new(),
             moves: Default::default(),
             unrest_causes: Vec::new(),

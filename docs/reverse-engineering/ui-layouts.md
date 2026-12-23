@@ -984,9 +984,10 @@ drop-down `0x583270`):
   pulled down with the new kind zoned in its place. With nothing picked
   the button is off; the drop-down's callback also turns it off when the
   region has no room.
-- REMOVE THIS ITEM switches on the picked line's kind (a jump table of
-  five the decompiler does not recover); the port marks a built area to
-  be pulled down or takes the mark off (order 2) and clears a zoned
+- REMOVE THIS ITEM switches on the picked line's kind (economy-turn.md,
+  "Marking buildings"); the port marks a built area (order 2) or a
+  building (orders 25 to 27) to be pulled down, its name in red, or takes
+  the mark off, takes a queued improvement out, and clears a zoned
   place (order 62 action 1 with kind 0, which also takes a queued area
   out of the queue).
 
@@ -1060,8 +1061,8 @@ of the technologies (the original's order is not traced); ground forces have
 no names, so a size and number show; a task force shows Full Strength or
 Cadre only, as the port does not keep the strength it was formed at
 (`0x49ad30`); orbital stations show their icon instead of the turning model;
-scrapping a system ship and removing a building are greyed, as the sim has
-no such orders; a disband can not be called back.
+scrapping a system ship is greyed, as the sim has
+no such order; a disband can not be called back.
 
 ## Technology screen
 
@@ -1611,7 +1612,7 @@ does. BACK TO CHOOSE RACE is `0x426a20`.
 The picks' modifiers replace the race's default ones. Some are not
 plain modifiers: `_GSeries` sets the government series, `_Senate` the
 Orion Senate start (0 either, 1 not a member, 2 a member), `_PMine` and
-`_PBioD` the homeworld's minerals and biodiversity.
+`_BioD` the homeworld's minerals and biodiversity.
 
 The port reads these as `moo3_data::rules::race::picks`. An empire setup
 may carry picks (one number per pick table: the option, or the special
@@ -1620,8 +1621,9 @@ race's points and makes the race over with the options' modifiers, its
 creativity from `RaceCreativity`, the series from `_GSeries` and the
 start from `_Senate`. A new game keeps such races in its race rules, one
 per empire (`RaceRules::race_for`); picks the race may not have are
-ignored. `_PMine` and `_PBioD` are not used (the port does not read the
-races' own either). The game start message and saves (version 5) carry
+ignored. `_PMine` and `_BioD` set the homeworld's minerals and biodiversity
+in place of its template's (plan 9.7; a race nobody customised has neither,
+`0x6cb3a0`). The game start message and saves (version 5) carry
 the picks.
 
 The screen is `moo3_client::race_picks`: `Book` holds the picks with

@@ -474,6 +474,8 @@ mod tests {
     fn planet(regions: Vec<Region>) -> Planet {
         Planet {
             migration_targets: 0,
+            condemned: Vec::new(),
+            leader: None,
             name: String::new(),
             moves: Default::default(),
             unrest_causes: Vec::new(),

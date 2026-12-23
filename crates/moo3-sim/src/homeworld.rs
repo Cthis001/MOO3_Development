@@ -291,6 +291,7 @@ impl RaceRules {
         out.creativity.clear();
         let mut series = None;
         let mut senate = 0;
+        let mut homeworld = [None; 2];
         for (t, &pick) in self.picks.tables.iter().zip(picks) {
             for (i, option) in t.options.iter().enumerate() {
                 let taken = if t.checkbox {
@@ -309,6 +310,8 @@ impl RaceRules {
                     match m.tag.as_str() {
                         "_GSeries" => series = u8::try_from(v).ok(),
                         "_Senate" => senate = v,
+                        "_PMine" => homeworld[0] = u8::try_from(v).ok(),
+                        "_BioD" => homeworld[1] = u8::try_from(v).ok(),
                         _ => {}
                     }
                 }
@@ -326,6 +329,7 @@ impl RaceRules {
                 2 => crate::start::StartPreference::Inner,
                 _ => crate::start::StartPreference::Either,
             },
+            homeworld,
         })
     }
 
@@ -357,6 +361,9 @@ pub struct CustomRace {
     pub race: Race,
     /// The government series picked (`_GSeries`).
     pub series: Option<u8>,
+    /// The homeworld's minerals and biodiversity picked
+    /// ([`CustomPicks::homeworld`]).
+    pub homeworld: [Option<u8>; 2],
 }
 
 /// What a race's picks make of it ([`RaceRules::customised`]).
@@ -367,6 +374,10 @@ pub struct CustomPicks {
     /// Where the empire starts, by its Orion Senate pick (`_Senate`: 0
     /// either, 1 not a member, 2 a member).
     pub start: crate::start::StartPreference,
+    /// Its homeworld's minerals and biodiversity (`_PMine` and `_BioD`,
+    /// race record `+6` and `+7`), which take the place of the template's
+    /// (`0x4106b0`).
+    pub homeworld: [Option<u8>; 2],
 }
 
 /// Why a race's picks were refused.
@@ -733,10 +744,18 @@ pub(crate) fn place_homeworlds(
             seed,
             &[0, crate::state::streams::GALAXY, 3, u64::from(id.0)],
         );
-        let template = &templates[rng.range_i64(0, templates.len() as i64) as usize];
+        let mut template = templates[rng.range_i64(0, templates.len() as i64) as usize].clone();
+        let custom = rules.custom.iter().find(|c| c.empire == id);
+        let [minerals, biodiversity] = custom.map_or([None; 2], |c| c.homeworld);
+        if let Some(m) = minerals.filter(|&m| m < 6) {
+            template.minerals = i64::from(m);
+        }
+        if let Some(b) = biodiversity.filter(|&b| b < 5) {
+            template.biodiversity = i64::from(b);
+        }
         let orbit = orbit.unwrap_or_else(|| homeworld_orbit(rules, &info, system));
         let mut planet = Planet::homeworld(
-            template,
+            &template,
             HomeworldSpecies {
                 habitability: info.habitability,
                 gravity: info.gravity,
@@ -1986,9 +2005,9 @@ pub(crate) struct EmpireIncome {
     /// and `+0x118`), for the empire's additional research.
     pub research_tiers: [i64; crate::spending::TIERS],
     pub research_capacity: Fixed,
-    /// Ship queue items finished this turn, with the star they were built
-    /// at.
-    pub built: Vec<(moo3_core::StarId, crate::shipyard::BuildItem)>,
+    /// Ship queue items finished this turn, with the star and the orbit of
+    /// the planet they were built at.
+    pub built: Vec<(moo3_core::StarId, u8, crate::shipyard::BuildItem)>,
     /// Every queue item finished this turn, for its report: the planet's
     /// star and orbit, the item, and whether the military queue made it.
     pub finished: Vec<(moo3_core::StarId, u8, crate::shipyard::BuildItem, bool)>,
@@ -2015,8 +2034,8 @@ pub(crate) struct EmpireIncome {
 
 /// The ability of the leader in a planet's job (kinds `0x7`, `0x15` and
 /// `0x17`, all of class 6): the planet's AI, which a person's planets
-/// have too, fills it with a plain leader on its first turn (`0x6524b0`).
-/// The port works it out from the empire as it is now and keeps none.
+/// have too, fills it with a plain leader on its first turn (`0x6524b0`)
+/// and he stays ([`Planet::leader`]), whatever the government becomes.
 fn planet_leader(
     rules: &RaceRules,
     info: &crate::homeworld::RaceInfo<'_>,
@@ -2117,33 +2136,69 @@ pub(crate) struct TurnFacts<'a> {
     pub built_guard: &'a dyn Fn(moo3_core::EmpireId, &crate::shipyard::BuildItem) -> i64,
 }
 
-/// How the planet's terraforming stands with `mods`.
+/// How the planet's terraforming stands with `mods`, the owner's, for the
+/// people with the most there (planet slot `0x2a8`).
 pub(crate) fn terraform_of<'a>(
     rules: &'a RaceRules,
     info: &RaceInfo<'a>,
     mods: &Modifiers,
     planet: &Planet,
 ) -> crate::terraform::Terraform<'a> {
+    let own = crate::migration::people_of(info);
+    let most = crate::migration::main_people(&planet.body.regions, Some(own));
+    let theirs = most.filter(|&p| p != own).and_then(|p| rules.people(p));
     crate::terraform::Terraform::new(
         &rules.population.terraform,
         &rules.population,
-        info.habitability,
+        theirs.map_or(info.habitability, |i| i.habitability),
         mods,
         planet.body.regions.len(),
     )
 }
 
-/// The system ships a planet pays for: all of its owner's at the star
-/// when it is the main planet there.
-fn hulls_of<'a>(
-    garrisons: &'a crate::fleet::Garrisons,
+/// Takes the buildings with no place any more out of the planetary and
+/// improvement queues and finds others theirs again (`0x64ba60`, run by the
+/// planet's AI over the improvement queue, and with the viceroy on over the
+/// planetary one). The areas are checked as the queue reaches them
+/// ([`crate::zoning::recheck`]).
+fn check_queues(rules: &RaceRules, info: &RaceInfo<'_>, mods: &Modifiers, planet: &mut Planet) {
+    for planetary in [false, true] {
+        if planetary && planet.viceroy_off {
+            continue;
+        }
+        let items = match planetary {
+            true => std::mem::take(&mut planet.planet_queue),
+            false => std::mem::take(&mut planet.improvement_queue),
+        };
+        let kept = crate::planet_buildings::keep_placed(
+            &rules.research,
+            planet,
+            &rules.placement,
+            &|| area_sites(rules, info, mods, planet).regions,
+            items,
+        );
+        match planetary {
+            true => planet.planet_queue = kept,
+            false => planet.improvement_queue = kept,
+        }
+    }
+}
+
+/// The hulls a planet pays for: its orbitals, and all of its owner's
+/// system ships at the star when it is the main planet there.
+fn hulls_of(
+    garrisons: &crate::fleet::Garrisons,
     (star, owner): (usize, moo3_core::EmpireId),
     planet: &Planet,
-) -> &'a [crate::fleet::Hull] {
-    garrisons
-        .get(&(star as u32, owner))
-        .filter(|_| planet.budget.collects_for == Some(owner))
-        .map_or(&[][..], |h| &h[..])
+) -> Vec<crate::fleet::Hull> {
+    let main = planet.budget.collects_for == Some(owner);
+    let here = garrisons.get(&(star as u32, owner)).into_iter().flatten();
+    here.filter(|h| match h.orbit.filter(|_| h.orbital) {
+        Some(orbit) => orbit == planet.orbit,
+        None => main,
+    })
+    .copied()
+    .collect()
 }
 
 /// Work out what a planet pays to clean up its pollution and to keep up
@@ -2286,6 +2341,13 @@ fn spend_budgets(
         let level = |tag: &str| {
             usize::try_from(mods.add(crate::modifiers::Tag::new(tag)).round()).unwrap_or(0)
         };
+        let leader = match planet.leader {
+            Some((e, ability)) if e == empire.id => ability,
+            _ => planet_leader(rules, &info, empire),
+        };
+        planet.leader = Some((empire.id, leader));
+        // The governor's look over the queues (`0x64ba60`).
+        check_queues(rules, &info, &mods, planet);
         let terraform = terraform_of(rules, &info, &mods, planet);
         let clearing = refresh_upkeep(rules, &info, &mods, turn, (star, empire.id), planet);
         let hulls = hulls_of(turn.garrisons, (star, empire.id), planet);
@@ -2320,12 +2382,12 @@ fn spend_budgets(
                 rate: building_rate * mods.mul(crate::upkeep::MAINTENANCE),
                 base_cost: &rules.dea.base_cost,
                 research: &rules.research,
-                leader: i64::from(planet_leader(rules, &info, empire)),
+                leader: i64::from(leader),
             },
             planet,
             &planet.budget.upkeep.clone(),
             money,
-            hulls,
+            &hulls,
             rng,
         );
         income[slot].scrapped_ships.extend(gone.ships);
@@ -2409,7 +2471,7 @@ fn spend_budgets(
             } else {
                 income[slot]
                     .built
-                    .push((moo3_core::StarId(star as u32), item));
+                    .push((moo3_core::StarId(star as u32), planet.orbit, item));
             }
         }
         let defences = done.len();
@@ -2468,7 +2530,7 @@ pub(crate) fn produce(
     // Ships just finished guard their systems against piracy already.
     let mut piracy = turn.piracy.to_vec();
     for (e, got) in empires.iter().zip(&income) {
-        for (star, item) in &got.built {
+        for (star, _, item) in &got.built {
             let guard = (turn.built_guard)(e.id, item);
             if let Some(entry) = piracy
                 .iter_mut()
@@ -2764,6 +2826,82 @@ pub(crate) fn produce(
 #[cfg(test)]
 mod tests {
 
+    /// Each planet pays for its own orbitals, the main one for the system
+    /// ships and for an orbital at no known planet.
+    #[test]
+    fn each_planet_pays_for_its_own_orbitals() {
+        let me = moo3_core::EmpireId(1);
+        let hull = |ship, orbital, orbit| crate::fleet::Hull {
+            ship,
+            orbital,
+            orbit,
+            upkeep: Fixed::ONE,
+        };
+        let hulls = vec![
+            hull(0, true, Some(1)),
+            hull(1, true, Some(3)),
+            hull(2, false, None),
+            hull(3, true, None),
+        ];
+        let garrisons = crate::fleet::Garrisons::from([((5, me), hulls)]);
+        let mut p = crate::planet_buildings::tests::planet(Vec::new());
+        let ships = |p: &Planet, star| -> Vec<usize> {
+            let paid = hulls_of(&garrisons, (star, me), p);
+            paid.iter().map(|h| h.ship).collect()
+        };
+        assert_eq!(ships(&p, 5), [0]);
+        p.budget.collects_for = Some(me);
+        assert_eq!(ships(&p, 5), [0, 2, 3]);
+        p.orbit = 3;
+        assert_eq!(ships(&p, 5), [1, 2, 3]);
+        assert!(ships(&p, 6).is_empty());
+    }
+
+    /// A planet is terraformed for the most numerous people on it, not for
+    /// its owner's (planet slot `0x2a8`).
+    #[test]
+    fn terraforming_suits_the_most_numerous_people() {
+        let Some(install) = moo3_data::Install::from_env() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+        let rules = RaceRules::new(&g, 2);
+        let own = rules.race(0).unwrap();
+        let other = (1..16)
+            .filter_map(|i| rules.race(i))
+            .find(|r| r.race.species != own.race.species)
+            .unwrap();
+        let rings = crate::terraform::tags::RINGS;
+        let known = rules.research.applications.iter();
+        let effects: Vec<_> = known
+            .flat_map(|a| a.effects.iter().filter(|e| e.tag == rings).copied())
+            .collect();
+        let mods = own.modifiers(&effects);
+        let region = crate::planet_buildings::tests::region;
+        let regions = (0..4).map(|_| region([None; 3], 3)).collect();
+        let mut p = crate::planet_buildings::tests::planet(regions);
+        p.body.temperature_index = 90;
+        let made_for = |i: &RaceInfo<'_>, p: &Planet| {
+            crate::terraform::Terraform::new(
+                &rules.population.terraform,
+                &rules.population,
+                i.habitability,
+                &mods,
+                4,
+            )
+            .to_finish(&p.body)
+        };
+        let now = |p: &Planet| terraform_of(&rules, &own, &mods, p).to_finish(&p.body);
+        assert_ne!(made_for(&own, &p), made_for(&other, &p));
+        assert_eq!(now(&p), made_for(&own, &p));
+        let theirs = crate::migration::people_of(&other);
+        for r in &mut p.body.regions[..3] {
+            r.people = Some(theirs);
+        }
+        assert_eq!(now(&p), made_for(&other, &p));
+    }
+
     #[test]
     fn to_int_up_is_the_originals_rounding() {
         let f = |n: i64, d: i64| Fixed::from_ratio(n, d).unwrap();
@@ -2849,6 +2987,8 @@ mod tests {
         let [a, b] = areas;
         Planet {
             migration_targets: 0,
+            condemned: Vec::new(),
+            leader: None,
             name: String::new(),
             moves: Default::default(),
             unrest_causes: Vec::new(),

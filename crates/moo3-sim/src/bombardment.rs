@@ -331,7 +331,7 @@ impl Place<'_> {
             let design = || state.design(s.owner, s.design);
             s.owner == owner
                 && !s.gone
-                && s.star == self.star
+                && s.guards(self.star, self.orbit)
                 && design().is_some_and(|d| d.kind == HullKind::Orbital)
         });
         // Bases the battle left standing keep the computer off, too (planet

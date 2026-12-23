@@ -203,6 +203,13 @@ pub struct Planet {
     /// The empires that made the planet a migration target (planet
     /// `+0x160`), one bit per empire slot. See [`crate::migration`].
     pub migration_targets: u32,
+    /// Its buildings marked to be pulled down (building `+0x1e`, orders 25
+    /// to 27). See [`crate::demolition`].
+    pub condemned: Vec<crate::demolition::Condemned>,
+    /// The ability of the leader in its job (planet `+0x20`), and the
+    /// empire whose leader he is. Made on the planet's first turn and kept
+    /// until its owner loses it.
+    pub leader: Option<(EmpireId, u8)>,
     /// Its classifications and when its owner took it (colony `+0x10`,
     /// `+0x14`, `+0x78`, `+0x7a`, `+0x7b`). See [`crate::classes`].
     pub standing: crate::classes::Standing,
@@ -622,6 +629,8 @@ impl StarSystem {
             let moons = moons(sheet, rng, &body, t_eq, age_row);
             system.planets.push(Planet {
                 migration_targets: 0,
+                condemned: Vec::new(),
+                leader: None,
                 name: String::new(),
                 moves: Default::default(),
                 unrest_causes: Vec::new(),
@@ -809,6 +818,17 @@ impl StableHash for Planet {
             h.u8(0x75);
             h.str(&self.name);
         }
+        for c in &self.condemned {
+            h.u8(0x76);
+            h.u8(c.region);
+            h.u8(c.slot);
+            h.bytes(&c.id.0);
+        }
+        if let Some((e, ability)) = self.leader {
+            h.u8(0x77);
+            h.value(&e);
+            h.u8(ability);
+        }
     }
 }
 
@@ -976,6 +996,8 @@ impl Planet {
         });
         let mut planet = Planet {
             migration_targets: 0,
+            condemned: Vec::new(),
+            leader: None,
             name: String::new(),
             moves: Default::default(),
             unrest_causes: Vec::new(),

@@ -397,7 +397,10 @@ their own class). Nebulae stay with the place, as the original draws them (the s
 matters; see "What a nebula does"). When no system scores above 0, the port
 builds the homeworld in the starting star's own system as before (the
 largest population limit among planets of homeworld size); what the
-original does then is not traced. The fixtures' games and the golden
+original does then (plan 9.7): `0x405260` goes on with the next empire and answers
+0, which its caller (`0x404780`) does not look at, and at its end deletes every
+player with no capital. So the empire is not in the game. The port keeps giving it a
+home, since a person must not lose their seat to a poor galaxy. The fixtures' games and the golden
 hashes do not change, since their tests build no homeworlds; every new
 galaxy with the install's rules does.
 

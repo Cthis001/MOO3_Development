@@ -1586,7 +1586,7 @@ pub(crate) fn smackdown_arrival(
             let bases = state.fleets.ships.iter().any(|s| {
                 s.owner == owner
                     && !s.gone
-                    && s.star == star
+                    && s.guards(star, planet.orbit)
                     && state
                         .empire(owner)
                         .and_then(|e| e.designs.get(usize::from(s.design)))
@@ -1798,7 +1798,7 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
     }
     // The hull sizes of the empire's orbital ships at each star, added up
     // in one pass over the ships.
-    let mut orbital_hulls = std::collections::BTreeMap::<usize, i64>::new();
+    let mut orbital_hulls = crate::fleet::Stations::default();
     for s in state
         .fleets
         .ships
@@ -1810,10 +1810,9 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
             .get(usize::from(s.design))
             .filter(|d| d.kind == HullKind::Orbital)
         {
-            *orbital_hulls.entry(s.star.0 as usize).or_insert(0) += d.hull_size;
+            orbital_hulls.add(s, d.hull_size);
         }
     }
-    let ships_here = |star: usize| -> i64 { orbital_hulls.get(&star).copied().unwrap_or(0) };
     for (star, p) in planets {
         let mut mods = info.modifiers(&effects);
         mods.0.extend(p.event_effects.iter().copied());
@@ -1825,7 +1824,8 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
             .map(|f| f.units.len() as i64)
             .sum();
         let troops = 3 * units;
-        let shield = mods.add(tag("PltScAbi")).trunc() + ships_here(star) / 4;
+        let shield = mods.add(tag("PltScAbi")).trunc()
+            + orbital_hulls.at(me, StarId(star as u32), p.orbit) / 4;
         let defence = Fixed::from_int(troops + troops.min(shield));
         let value = u64::from(values.value(star, p).total());
         let threat =

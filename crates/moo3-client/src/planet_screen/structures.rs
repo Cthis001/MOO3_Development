@@ -5,6 +5,7 @@
 use super::military::tech_name;
 use super::*;
 use moo3_core::Fixed;
+use moo3_sim::demolition::{Condemned, NOWHERE};
 use moo3_sim::economy::{AreaKind, AreaMakes};
 use moo3_sim::modifiers::Tag;
 use moo3_sim::shipyard::BuildItem;
@@ -173,9 +174,8 @@ impl PlanetScreen {
             Some(Line::Region(r)) => (add, room(&p, r) > 0, false),
             Some(Line::Area(_, slot)) => (replace, slot < 2, slot < 2),
             Some(Line::Request(..)) => (change, true, true),
-            // The original takes a building down; the port has no order
-            // for it yet.
-            Some(_) => (replace, false, false),
+            Some(Line::Building(..) | Line::Improvement(_)) => (replace, false, true),
+            Some(Line::Special(..)) => (replace, false, false),
         };
         l.text("EUINRect@57,315", g.word(key, or));
         let adds = key == "PLADDTOR";
@@ -190,6 +190,7 @@ impl PlanetScreen {
                 let r = p.body.regions.get(usize::from(r));
                 r.is_some_and(|r| r.marked[usize::from(s)].is_some())
             }
+            Some(Line::Building(tag, r, k)) => marked(&p, tag, r, k).1,
             _ => false,
         };
         let (key, or) = if marked {
@@ -241,6 +242,19 @@ impl PlanetScreen {
             r.act = line.map(Act::Structure);
             r
         };
+        // A building, its name red when it is to be pulled down, by itself
+        // or with its area (`0x580ea0`).
+        let building = |b: Tag, region: Option<u8>, k: u8, goes: bool| {
+            let line = Some(Line::Building(b, region, k));
+            let (mut r, name) = match k {
+                0..100 => (large(tech_name(g, b), "", line), "DEANameR"),
+                _ => (small(tech_name(g, b), line), "BldgNmeR"),
+            };
+            if goes || marked(p, b, region, k).1 {
+                r.view.colours.insert(name.into(), MARKED);
+            }
+            r
+        };
         // How far along a queued item is, and the turns it still takes.
         let progress = |r: &mut Row<'a>, k: usize, bar: [f32; 2]| {
             let Some(i) = p.improvement_queue.get(k) else {
@@ -274,8 +288,7 @@ impl PlanetScreen {
             rows.push(large(special(s), "Icon_PlanSpec", Some(line)));
         }
         for (k, &b) in p.buildings.iter().enumerate() {
-            let line = Line::Building(b, None, k as u8);
-            rows.push(large(tech_name(g, b), "", Some(line)));
+            rows.push(building(b, None, k as u8, false));
         }
         let queue = p.improvement_queue.iter().enumerate();
         let works: Vec<(usize, &BuildItem)> = queue.filter(|(_, i)| i.region.is_none()).collect();
@@ -323,8 +336,7 @@ impl PlanetScreen {
                 rows.push(r);
             }
             for (k, &b) in region.buildings.iter().enumerate() {
-                let line = Line::Building(b, Some(n), k as u8);
-                rows.push(large(tech_name(g, b), "", Some(line)));
+                rows.push(building(b, Some(n), k as u8, false));
             }
             for (slot, area) in region.areas.0.iter().enumerate() {
                 let Some(area) = area else { continue };
@@ -355,8 +367,9 @@ impl PlanetScreen {
                 rows.push(r);
                 for (k, &b) in region.area_buildings[slot].iter().enumerate() {
                     // Told apart from the region's own by its place.
-                    let line = Line::Building(b, Some(n), (100 + 30 * slot + k) as u8);
-                    rows.push(small(tech_name(g, b), Some(line)));
+                    let place = (100 + 30 * slot + k) as u8;
+                    let goes = region.marked[slot].is_some();
+                    rows.push(building(b, Some(n), place, goes));
                 }
                 let held = region.labourers[slot].len();
                 if held > 0 {
@@ -492,12 +505,18 @@ impl PlanetScreen {
     }
 
     pub(super) fn structures_button(&mut self, g: &Game, name: &str, _right: bool) -> Option<Done> {
+        let here = || ms::own_planet(g.state, g.player, g.star, g.orbit, g.queued);
         let line = self.line.and_then(|l| {
             Some(match l {
                 Line::Region(r) => ms::StructureLine::Region(r),
                 Line::Area(region, slot) => ms::StructureLine::Area { region, slot },
                 Line::Request(place, _) => ms::StructureLine::Request { place },
-                _ => return None,
+                Line::Building(tag, r, k) => {
+                    let (at, on) = marked(&here()?, tag, r, k);
+                    ms::StructureLine::Building(at, on)
+                }
+                Line::Improvement(k) => ms::StructureLine::Improvement(k),
+                Line::Special(..) => return None,
             })
         });
         Some(match name {
@@ -506,8 +525,7 @@ impl PlanetScreen {
                 Done::Stay
             }
             ms::ADD_TO_REGION => {
-                let p = ms::own_planet(g.state, g.player, g.star, g.orbit, g.queued);
-                if let (Some(p), Some(Line::Region(r))) = (p, self.line) {
+                if let (Some(p), Some(Line::Region(r))) = (here(), self.line) {
                     if room(&p, r) == 0 {
                         return Some(Done::Stay);
                     }
@@ -517,8 +535,9 @@ impl PlanetScreen {
             }
             ms::REMOVE_STRUCTURE => {
                 let order = line.and_then(|l| ms::remove_order(g.state, g.at(), l, g.queued));
-                // A zoned place is gone once cleared.
-                if matches!(self.line, Some(Line::Request(..))) {
+                // A zoned place is gone once cleared, a queued item once
+                // taken out.
+                if matches!(self.line, Some(Line::Request(..) | Line::Improvement(_))) {
                     self.line = self.line.and_then(Line::region).map(Line::Region);
                 }
                 order.into()
@@ -526,6 +545,27 @@ impl PlanetScreen {
             _ => return None,
         })
     }
+}
+
+/// Where the building of a line stands, and whether it is marked to be
+/// pulled down: of several alike in one place the first ones are.
+fn marked(p: &Planet, id: Tag, region: Option<u8>, k: u8) -> (Condemned, bool) {
+    let (slot, k) = match k.checked_sub(100) {
+        Some(k) => (k / 30, k % 30),
+        None => (NOWHERE, k),
+    };
+    let r = region.and_then(|r| p.body.regions.get(usize::from(r)));
+    let list = match r {
+        None => Some(&p.buildings),
+        Some(r) if slot == NOWHERE => Some(&r.buildings),
+        Some(r) => r.area_buildings.get(usize::from(slot)),
+    };
+    let region = region.unwrap_or(NOWHERE);
+    let at = Condemned { region, slot, id };
+    let before = list.into_iter().flatten().take(usize::from(k));
+    let before = before.filter(|b| **b == id).count();
+    let marks = p.condemned.iter().filter(|c| **c == at).count();
+    (at, before < marks)
 }
 
 fn density(r: &Region) -> usize {
