@@ -195,6 +195,8 @@ pub enum Command {
         orbit: u8,
         units: Vec<u32>,
         level: u8,
+        /// What the player calls the force; empty from the computer.
+        name: String,
     },
     /// Add `count` ships (1 to 10) of one of the issuer's designs to the
     /// end of the ship queue of its planet at `orbit` of `star` (order 61,
@@ -381,6 +383,8 @@ pub enum Command {
         target: StarId,
         against: Option<EmpireId>,
         route: Vec<StarId>,
+        /// What the player calls the force; empty from the computer.
+        name: String,
     },
     /// Redesign the issuer's ships for a row of `MissionShipRules` (order
     /// 53, `0x6380d0` in mode 2): its old designs of that mission are
@@ -1162,6 +1166,7 @@ impl CommandBuffer {
                     target,
                     against,
                     route,
+                    name,
                 } => {
                     w.extend(star.0.to_le_bytes());
                     put_units(&mut w, units);
@@ -1173,6 +1178,7 @@ impl CommandBuffer {
                     for s in route {
                         w.extend(s.0.to_le_bytes());
                     }
+                    put_string(&mut w, name);
                 }
                 Command::RecruitSpy { circle } => w.push(*circle),
                 Command::CancelRecruit { index } => w.push(*index),
@@ -1360,11 +1366,13 @@ impl CommandBuffer {
                     orbit,
                     units,
                     level,
+                    name,
                 } => {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
                     put_units(&mut w, units);
                     w.push(*level);
+                    put_string(&mut w, name);
                 }
             }
         }
@@ -1805,6 +1813,7 @@ impl CommandBuffer {
                         target,
                         against,
                         route,
+                        name: r.string()?,
                     }
                 }
                 32 => Command::BuildArea {
@@ -1852,6 +1861,7 @@ impl CommandBuffer {
                     orbit: r.u8()?,
                     units: r.units()?,
                     level: r.u8()?,
+                    name: r.string()?,
                 },
                 12 => Command::LandTroops {
                     task_force: TaskForceId(r.u32()?),
@@ -2195,6 +2205,7 @@ mod tests {
             orbit: 2,
             units: vec![],
             level: 2,
+            name: "57 Mobile Division".into(),
         })
         .push(Command::SendMessage {
             to: EmpireId(2),
@@ -2286,6 +2297,7 @@ mod tests {
             target: StarId(8),
             against: None,
             route: vec![StarId(8)],
+            name: "Übung".into(),
         })
         .push(Command::Redesign { mission: 4 })
         .push(Command::ForgetRefits)
@@ -2541,9 +2553,9 @@ mod tests {
         assert!(CommandBuffer::decode(&extra).is_err());
         let mut bad_tag = CommandBuffer::new(Issuer::System, 0).encode();
         bad_tag[6] = 1; // count = 1
-        bad_tag.extend([99, 0]);
+        bad_tag.extend([100, 0]);
         let e = CommandBuffer::decode(&bad_tag).unwrap_err();
-        assert!(e.message.contains("unknown command tag 99"), "{e}");
+        assert!(e.message.contains("unknown command tag 100"), "{e}");
         // A huge count must not allocate.
         let mut huge = CommandBuffer::new(Issuer::System, 0).encode();
         huge[6..10].copy_from_slice(&u32::MAX.to_le_bytes());

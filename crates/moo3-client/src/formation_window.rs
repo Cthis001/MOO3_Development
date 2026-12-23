@@ -7,8 +7,10 @@
 //! must keep are [`ground::formation_rules`], and AUTO-BUILD is
 //! [`ground::fill_formation`], which the computer's empires use too.
 
-use crate::main_screen::{next_offer, queued_units, transport_order, ScreenContent, Table};
-use crate::screen::Area;
+use crate::main_screen::{next_offer, queued_units, transport_order, ScreenContent};
+use crate::planet_screen::unit_icon;
+use crate::screen::{self, Area, View};
+use crate::setup::{Key, TextField};
 use moo3_core::{EmpireId, StarId};
 use moo3_data::rules::ground::{stat, GroundRules};
 use moo3_data::Strings;
@@ -31,9 +33,48 @@ pub const OPEN_AT: [f32; 2] = [100.0, 70.0];
 const ORDERS: &str = "dsnOrds";
 const RESERVES: &str = "ReservsR";
 const RULES: [&str; 5] = ["TFRules0", "TFRules1", "TFRules2", "TFRules3", "TFRules4"];
+
+/// A list of units (`0x4b39f0`): the box it scrolls in, where its lines
+/// start in it and how high they may reach, how far across its scroll bar
+/// is, and the bar's thumb.
+struct List {
+    rect: &'static str,
+    at: [f32; 2],
+    high: f32,
+    bar: f32,
+    thumb: &'static str,
+    /// The most units it lists of one quality.
+    most: usize,
+}
+
 /// The lists of the force's units and of the units waiting.
-const FORCE: &str = "FormsRct";
-const WAITING: &str = "shpAvail";
+const FORCE: usize = 0;
+const WAITING: usize = 1;
+const LISTS: [List; 2] = [
+    List {
+        rect: "FormsRct",
+        at: [0.0, 0.0],
+        high: 215.0,
+        bar: 226.0,
+        thumb: "SH000000",
+        most: usize::MAX,
+    },
+    List {
+        rect: "shpAvail",
+        at: [2.0, 2.0],
+        high: 276.0,
+        bar: 203.0,
+        thumb: "SclrHook",
+        most: 19,
+    },
+];
+/// A quality's heading and a unit's line: their layouts and heights.
+const HEADING: (&str, f32) = ("availGrt", 49.0);
+const UNIT: (&str, f32) = ("textUnit", 16.0);
+
+/// The box the force's name is typed in.
+const NAME: &str = "tskFName";
+const NAME_WORDS: &str = "editBox";
 
 const ACCEPT: &str = "CnfrmRct";
 const CANCEL: &str = "CncelRct";
@@ -42,9 +83,6 @@ const ADD: &str = "AddShipR";
 const REMOVE: &str = "ClrSUnit";
 const CLEAR: &str = "ClrAUnit";
 
-/// Not drawn: the force's name, which the port does not keep, and the
-/// unit's picture.
-const HIDDEN: [&str; 3] = ["tskFName", "EUINRect@16,150", "IconPicR"];
 const TITLES: [&str; 3] = ["CbtValsR", "PrfValsR", "@10,207"];
 
 /// How far figures move right, clear of their labels: the count of units,
@@ -100,24 +138,57 @@ enum Shown {
     Delayed,
 }
 
-/// Units the lists show as one line: alike in all a player can tell.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct Like {
-    kind: usize,
-    species: usize,
-    level: usize,
-    regroup: u8,
+/// A line of a list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Line {
+    /// The heading of a quality (`UnitLevels` row).
+    Quality(usize),
+    /// A unit, by its place in the empire's pool.
+    Unit(u32),
 }
 
-impl Like {
-    fn of(t: &Trooper) -> Like {
-        Like {
-            kind: t.rows.kind,
-            species: t.rows.species,
-            level: t.rows.level,
-            regroup: t.regroup,
+impl Line {
+    fn layout(self) -> (&'static str, f32) {
+        match self {
+            Line::Quality(_) => HEADING,
+            Line::Unit(_) => UNIT,
         }
     }
+}
+
+/// How much of a list its box shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Span {
+    first: usize,
+    shown: usize,
+    last: usize,
+}
+
+/// The lines shown of a list wanted from its line `want`, whole ones only.
+fn span(lines: &[Line], high: f32, want: usize) -> Span {
+    let fit = |all: &mut dyn Iterator<Item = &Line>| {
+        let mut room = high;
+        all.take_while(|l| {
+            room -= l.layout().1;
+            room >= 0.0
+        })
+        .count()
+    };
+    let last = lines.len() - fit(&mut lines.iter().rev());
+    let first = want.min(last);
+    Span {
+        first,
+        shown: fit(&mut lines[first..].iter()),
+        last,
+    }
+}
+
+/// A line laid out: its layout, where that goes on the screen, and what
+/// it shows.
+pub struct Piece {
+    pub layout: &'static str,
+    pub at: [f32; 2],
+    pub view: View,
 }
 
 /// What a click on the screen does to it.
@@ -139,8 +210,13 @@ pub struct Window {
     units: Vec<u32>,
     shown: Shown,
     species: Option<usize>,
-    /// The line last clicked.
-    picked: Option<Like>,
+    /// The unit last clicked, by its place in the pool.
+    picked: Option<u32>,
+    /// The force's name, and whether the keys go to it.
+    name: TextField,
+    typing: bool,
+    /// The first line each list shows.
+    first: [usize; 2],
 }
 
 /// What the screen reads of the game.
@@ -149,6 +225,7 @@ pub struct Game<'a> {
     pub state: &'a GameState,
     pub viewer: EmpireId,
     pub queued: &'a [Command],
+    pub strings: &'a Strings,
 }
 
 impl<'a> Game<'a> {
@@ -159,6 +236,10 @@ impl<'a> Game<'a> {
 
     fn rules(&self) -> Option<&'a GroundRules> {
         self.state.races.as_deref().map(|r| &r.ground)
+    }
+
+    fn word(&self, key: &str, plain: &str) -> String {
+        self.strings.get(key).unwrap_or(plain).trim().to_owned()
     }
 
     fn unit(&self, i: u32) -> Option<&'a Trooper> {
@@ -186,7 +267,11 @@ impl Window {
             shown: Shown::All,
             species: None,
             picked: None,
+            name: TextField::new(ground::MAX_FORCE_NAME),
+            typing: false,
+            first: [0; 2],
         };
+        w.rename(game);
         w.fill(game);
         w
     }
@@ -216,38 +301,93 @@ impl Window {
             .collect()
     }
 
-    /// Units as the lists show them: a line for those alike, with the
-    /// best of each type first.
-    fn lines(game: Game<'_>, units: &[u32]) -> Vec<(Like, Vec<u32>)> {
-        let mut out: Vec<(Like, Vec<u32>)> = Vec::new();
-        for &i in units {
-            let Some(like) = game.unit(i).map(Like::of) else {
-                continue;
-            };
-            match out.iter_mut().find(|(l, _)| *l == like) {
-                Some((_, all)) => all.push(i),
-                None => out.push((like, vec![i])),
+    /// The name the force starts with, and gets again with another type or
+    /// size, whatever was typed (`0x590ef0`): one more than the forces the
+    /// empire has now, so two can share a number, then its type and size.
+    fn rename(&mut self, game: Game<'_>) {
+        let number = ground::forces_of(game.state, game.viewer) + 1;
+        let [kind, size, _] = self.asked(game);
+        let name = format!("{number} {kind} {size}");
+        self.name = TextField::with(&name, ground::MAX_FORCE_NAME);
+    }
+
+    /// The words of the type, size and quality asked for.
+    fn asked(&self, game: Game<'_>) -> [String; 3] {
+        let row = |table: &str, row: usize| {
+            let rules = game.rules();
+            rules.map_or(String::new(), |r| row_name(r, game.strings, table, row))
+        };
+        let sizes = [
+            ("GCSzDvsn", "Division"),
+            ("GCSzCorp", "Corps"),
+            ("GCSzArmy", "Army"),
+        ];
+        let f = self.formation;
+        [
+            row("UnitTypes", f.kind),
+            sizes
+                .get(f.level)
+                .map_or(String::new(), |s| game.word(s.0, s.1)),
+            row("UnitLevels", f.quality),
+        ]
+    }
+
+    /// Whether the force's name is being typed.
+    pub fn typing(&self) -> bool {
+        self.typing
+    }
+
+    /// A key while it is; Enter or Escape (`None`) ends it.
+    pub fn key(&mut self, key: Option<&Key>) {
+        self.typing = key.is_some_and(|k| self.name.key(k));
+    }
+
+    /// A list's lines: under each quality that has units, those units in
+    /// the pool's order.
+    fn lines(&self, game: Game<'_>, list: usize) -> Vec<Line> {
+        let mut units = if list == FORCE {
+            self.units.clone()
+        } else {
+            self.waiting(game)
+        };
+        units.sort_unstable();
+        let level = |i: &u32| game.unit(*i).map(|t| t.rows.level);
+        let mut out = Vec::new();
+        let levels = units.iter().filter_map(level).max().map_or(0, |l| l + 1);
+        for quality in 0..levels {
+            let of = units.iter().filter(|i| level(i) == Some(quality));
+            let of: Vec<Line> = of.take(LISTS[list].most).map(|&i| Line::Unit(i)).collect();
+            if !of.is_empty() {
+                out.push(Line::Quality(quality));
+                out.extend(of);
             }
         }
-        out.sort_by_key(|(l, _)| (l.kind, std::cmp::Reverse(l.level), *l));
         out
     }
 
-    /// Adds one waiting unit like `like`.
-    fn add(&mut self, game: Game<'_>, like: Like) {
-        let found = self.waiting(game).into_iter().find(|&i| {
-            let t = game.unit(i);
-            t.is_some_and(|t| t.regroup == 0 && Like::of(t) == like)
-        });
-        self.units.extend(found);
+    /// Adds a waiting unit to the force, or takes one out of it.
+    fn add(&mut self, game: Game<'_>, unit: u32) {
+        let ready = game.unit(unit).is_some_and(|t| t.regroup == 0);
+        if ready && self.waiting(game).contains(&unit) {
+            self.units.push(unit);
+        }
     }
 
-    /// Takes one unit like `like` out of the force.
-    fn remove(&mut self, game: Game<'_>, like: Like) {
-        let is = |i: &u32| game.unit(*i).is_some_and(|t| Like::of(t) == like);
-        if let Some(at) = self.units.iter().position(is) {
-            self.units.remove(at);
+    fn remove(&mut self, unit: u32) {
+        self.units.retain(|&i| i != unit);
+    }
+
+    /// The mouse wheel at `p`: its list, `by` lines on.
+    pub fn wheel(&mut self, game: Game<'_>, areas: &[Area], p: [f32; 2], by: isize) {
+        let on = |l: &List| areas.iter().any(|a| a.name == l.rect && a.contains(p));
+        if let Some(i) = LISTS.iter().position(on) {
+            self.scroll(game, i, by);
         }
+    }
+
+    fn scroll(&mut self, game: Game<'_>, list: usize, by: isize) {
+        let s = span(&self.lines(game, list), LISTS[list].high, self.first[list]);
+        self.first[list] = s.first.saturating_add_signed(by).min(s.last);
     }
 
     fn step(&mut self, game: Game<'_>, menu: Menu, back: bool) {
@@ -280,11 +420,14 @@ impl Window {
                 self.species = next.checked_sub(1).and_then(|i| all.get(i).copied());
             }
         }
+        if matches!(menu, Menu::Kind | Menu::Level) {
+            self.rename(game);
+        }
     }
 
     /// The order ACCEPT gives, once the force keeps every rule.
     fn order(&self, game: Game<'_>) -> Option<Command> {
-        let rules = self.rules(game, &Strings::default());
+        let rules = self.rules(game);
         if self.units.is_empty() || !rules.iter().all(|r| r.1) {
             return None;
         }
@@ -295,6 +438,7 @@ impl Window {
                 orbit,
                 units: self.units.clone(),
                 level,
+                name: self.name.text.clone(),
             }),
             Goes::Transport => self.transport(game, level),
         }
@@ -308,11 +452,13 @@ impl Window {
             game.queued,
             &self.units,
             level,
+            &self.name.text,
         )
     }
 
     /// The rules in the game's words, and whether the force keeps each.
-    fn rules(&self, game: Game<'_>, strings: &Strings) -> Vec<(String, bool)> {
+    fn rules(&self, game: Game<'_>) -> Vec<(String, bool)> {
+        let strings = game.strings;
         let Some(rules) = game.rules() else {
             return Vec::new();
         };
@@ -337,7 +483,7 @@ impl Window {
             ("ARMMAXSP", "a maximum of %size% support units"),
         ];
         let checked = ground::formation_rules(rules, game.pool(), &self.units, f);
-        let mut out: Vec<(String, bool)> = words
+        words
             .iter()
             .zip(checked)
             .map(|((key, plain), r)| {
@@ -347,41 +493,50 @@ impl Window {
                     .replace("%qual%", &quality);
                 (w, r.kept)
             })
-            .collect();
-        if self.goes == Goes::Transport {
-            // The original asks this on the task force screen that follows.
-            let plain = "Must have enough troop pods to carry the army";
-            let carried = !self.units.is_empty() && self.transport(game, 0).is_some();
-            out.push((word("TFRule18", plain), carried));
-        }
-        out
+            .collect()
     }
 
-    /// A click at `p` on the screen's `areas`.
-    pub fn click(&mut self, game: Game<'_>, areas: &[Area], p: [f32; 2], right: bool) -> Answer {
+    /// A click at `p` on the screen's `areas`. `moves` for a double click,
+    /// or a right one: on a unit it moves it at once.
+    pub fn click(
+        &mut self,
+        game: Game<'_>,
+        areas: &[Area],
+        p: [f32; 2],
+        moves: bool,
+        right: bool,
+    ) -> Answer {
         let at = |name: &str| areas.iter().find(|a| a.name == name);
-        for (rect, in_force) in [(FORCE, true), (WAITING, false)] {
-            let Some(area) = at(rect).filter(|a| a.contains(p)) else {
+        self.typing = false;
+        for (i, list) in LISTS.iter().enumerate() {
+            let Some(area) = at(list.rect).filter(|a| a.contains(p)) else {
                 continue;
             };
-            let units = if in_force {
-                self.units.clone()
-            } else {
-                self.waiting(game)
-            };
-            let lines = Self::lines(game, &units);
-            let table = self.list(game, rect, &lines, &Strings::default());
-            let row = table.row_at(area.at[1], p[1]).filter(|&r| r < fits(area));
-            if let Some((like, _)) = row.and_then(|r| lines.get(r)) {
-                self.picked = Some(*like);
-                // A right click moves the unit at once, as the original's
-                // double click does.
-                match (right, in_force) {
-                    (true, true) => self.remove(game, *like),
-                    (true, false) => self.add(game, *like),
-                    _ => {}
-                }
+            let lines = self.lines(game, i);
+            let shown = span(&lines, list.high, self.first[i]);
+            if p[0] >= area.at[0] + list.bar {
+                let y = p[1] - area.at[1];
+                let by = screen::bar_step(y, area.size[1], shown.first, lines.len(), shown.shown);
+                self.scroll(game, i, by);
+                return Answer::Stay;
             }
+            let mut y = area.at[1] + list.at[1];
+            for line in &lines[shown.first..shown.first + shown.shown] {
+                let high = line.layout().1;
+                if let (Line::Unit(unit), true) = (*line, (y..y + high).contains(&p[1])) {
+                    self.picked = Some(unit);
+                    match (moves, i) {
+                        (true, FORCE) => self.remove(unit),
+                        (true, _) => self.add(game, unit),
+                        _ => {}
+                    }
+                }
+                y += high;
+            }
+            return Answer::Stay;
+        }
+        if at(NAME).is_some_and(|a| a.contains(p)) {
+            self.typing = true;
             return Answer::Stay;
         }
         let Some(hit) = crate::screen::hit(areas, p) else {
@@ -401,13 +556,13 @@ impl Window {
             AUTO_BUILD => self.fill(game),
             CLEAR => self.units.clear(),
             ADD => {
-                if let Some(like) = self.picked {
-                    self.add(game, like);
+                if let Some(unit) = self.picked {
+                    self.add(game, unit);
                 }
             }
             REMOVE => {
-                if let Some(like) = self.picked {
-                    self.remove(game, like);
+                if let Some(unit) = self.picked {
+                    self.remove(unit);
                 }
             }
             _ => {}
@@ -415,37 +570,66 @@ impl Window {
         Answer::Stay
     }
 
-    fn list(
-        &self,
-        game: Game<'_>,
-        rect: &'static str,
-        lines: &[(Like, Vec<u32>)],
-        strings: &Strings,
-    ) -> Table {
-        let mut t = Table::new(rect, &[0, 120, 630], &[]);
+    /// A unit's line (`0x4b39f0`): its type and species, or only its species
+    /// among waiting units of one type, and the turns a delayed one waits.
+    fn unit_words(&self, game: Game<'_>, list: usize, unit: &Trooper) -> String {
         let Some(rules) = game.rules() else {
-            return t;
+            return String::new();
         };
-        for (like, all) in lines {
-            // The type and species as the original writes them
-            // (`0x4b39f0`), and the turns a delayed unit still waits.
-            let kind = row_name(rules, strings, "UnitTypes", like.kind);
-            let species = row_name(rules, strings, "SpeciesModifier", like.species);
-            let mark = if self.picked == Some(*like) { "> " } else { "" };
-            let mut name = format!("{mark}{kind} ({species})");
-            if like.regroup > 0 {
-                name.push_str(&format!(" ({})", like.regroup));
-            }
-            let level = row_name(rules, strings, "UnitLevels", like.level);
-            t.rows.push(vec![format!("{} x", all.len()), name, level]);
+        let named = |table, row| row_name(rules, game.strings, table, row);
+        let kind = named("UnitTypes", unit.rows.kind);
+        let species = named("SpeciesModifier", unit.rows.species);
+        let mut words = match self.shown {
+            Shown::Kind(_) if list == WAITING => species,
+            _ => format!("{kind} ({species})"),
+        };
+        if unit.regroup > 0 {
+            words.push_str(&format!(" ({})", unit.regroup));
         }
-        t
+        words
     }
 
-    /// What the screen shows.
-    pub fn content(&self, game: Game<'_>, strings: &Strings) -> ScreenContent {
+    /// The lines the two lists show, laid out on the screen's `areas`.
+    pub fn pieces(&self, game: Game<'_>, areas: &[Area]) -> Vec<Piece> {
+        let mut out = Vec::new();
+        for (i, list) in LISTS.iter().enumerate() {
+            let Some(area) = areas.iter().find(|a| a.name == list.rect) else {
+                continue;
+            };
+            let lines = self.lines(game, i);
+            let shown = span(&lines, list.high, self.first[i]);
+            let mut at = [area.at[0] + list.at[0], area.at[1] + list.at[1]];
+            for line in &lines[shown.first..shown.first + shown.shown] {
+                let mut view = View::default();
+                match *line {
+                    Line::Quality(q) => {
+                        let rules = game.rules();
+                        let named = |r| row_name(r, game.strings, "UnitLevels", q);
+                        let words = rules.map_or(String::new(), named);
+                        view.texts.insert("wtBorder/@32,7".into(), words);
+                        let badge = format!("MilExp0{}", q.min(5) + 1);
+                        view.pictures.insert("unitIcon".into(), badge);
+                    }
+                    Line::Unit(u) => {
+                        let words = game.unit(u).map(|t| self.unit_words(game, i, t));
+                        view.texts
+                            .insert("unitName".into(), words.unwrap_or_default());
+                        let lit = f32::from(u8::from(self.picked == Some(u)));
+                        view.fades.insert(UNIT.0.into(), lit);
+                    }
+                }
+                let (layout, high) = line.layout();
+                out.push(Piece { layout, at, view });
+                at[1] += high;
+            }
+        }
+        out
+    }
+
+    /// What the screen shows, but for the lines of its lists.
+    pub fn content(&self, game: Game<'_>) -> ScreenContent {
+        let strings = game.strings;
         let mut c = ScreenContent::default();
-        c.view.hide = HIDDEN.map(String::from).to_vec();
         c.view.top = TITLES.map(String::from).to_vec();
         for (rect, by) in MOVED {
             c.view.shift.insert(rect.into(), [by, 0.0]);
@@ -453,17 +637,12 @@ impl Window {
         let Some(rules) = game.rules() else {
             return c;
         };
-        let word = |key: &str, plain: &str| strings.get(key).unwrap_or(plain).trim().to_owned();
-        let f = self.formation;
-        let sizes = [
-            ("GCSzDvsn", "Division"),
-            ("GCSzCorp", "Corps"),
-            ("GCSzArmy", "Army"),
-        ];
+        let word = |key: &str, plain: &str| game.word(key, plain);
+        let [kind, size, quality] = self.asked(game);
         let chosen = [
-            row_name(rules, strings, "UnitTypes", f.kind),
-            sizes.get(f.level).map_or(String::new(), |s| word(s.0, s.1)),
-            row_name(rules, strings, "UnitLevels", f.quality),
+            kind,
+            size,
+            quality,
             match self.shown {
                 Shown::All => word("TFALLRSV", "All Reserves"),
                 Shown::Kind(k) => row_name(rules, strings, "UnitTypes", k),
@@ -477,14 +656,13 @@ impl Window {
         for ((_, panel, rect, [x, y]), words) in MENUS.iter().zip(chosen) {
             t.insert(format!("{panel}/{rect}@{x},{y}"), words);
         }
-        let kept = self.rules(game, strings);
+        let kept = self.rules(game);
         // Each rule after its number (`TFRULEFM`, "Rule 1: "), as the
         // original's (cthis's screenshot).
-        let numbered = kept.len() > 1;
         c.view.clip.extend(RULES.map(String::from));
         for (i, rect) in RULES.iter().enumerate() {
             let (mut words, kept) = kept.get(i).cloned().unwrap_or_default();
-            if numbered && !words.is_empty() {
+            if !words.is_empty() {
                 let label = strings
                     .get("TFRULEFM")
                     .unwrap_or("Rule %ruleNum%: ")
@@ -497,23 +675,31 @@ impl Window {
             }
         }
         t.insert("NumUnitR/@83,1".into(), self.units.len().to_string());
-        self.figures(game, strings, t);
-        let force = Self::lines(game, &self.units);
-        let waiting = Self::lines(game, &self.waiting(game));
-        c.tables = vec![
-            self.list(game, FORCE, &force, strings),
-            self.list(game, WAITING, &waiting, strings),
-        ];
+        t.insert(NAME_WORDS.into(), self.name.shown(self.typing));
+        // The picked unit's picture, over its type.
+        let picked = self.picked.and_then(|i| game.unit(i));
+        unit_figures(game.state, game.viewer, picked, strings, t);
+        let kind = |u: &Trooper| row_name(rules, strings, "UnitTypes", u.rows.kind);
+        t.insert("IconPicR/@0,83".into(), picked.map_or(String::new(), kind));
+        if let Some(u) = picked {
+            let icon = unit_icon(u.rows.species, u.rows.kind);
+            c.view.pictures.insert("IconPicR/EUINRect".into(), icon);
+        }
+        for (i, list) in LISTS.iter().enumerate() {
+            let lines = self.lines(game, i);
+            let shown = span(&lines, list.high, self.first[i]);
+            if shown.last == 0 {
+                c.view.still.push(list.thumb.into());
+            } else {
+                let n = lines.len() as f32;
+                let thumb = [shown.first as f32 / n, shown.shown as f32 / n];
+                c.view.thumbs.insert(list.thumb.into(), thumb);
+            }
+        }
+        if self.order(game).is_none() {
+            c.view.buttons.insert(ACCEPT.into(), 3);
+        }
         c
-    }
-
-    /// The picked unit's figures (`0x4b4d30`).
-    fn figures(&self, game: Game<'_>, strings: &Strings, texts: &mut BTreeMap<String, String>) {
-        let picked = self.picked.and_then(|like| {
-            let mut all = game.pool().iter().flatten();
-            all.find(|t| Like::of(t) == like)
-        });
-        unit_figures(game.state, game.viewer, picked, strings, texts);
     }
 }
 
@@ -572,12 +758,6 @@ pub(crate) fn unit_figures(
     }
 }
 
-/// How many lines of a list its rect has room for.
-fn fits(area: &Area) -> usize {
-    use crate::main_screen::{LINE, TOP};
-    ((area.size[1] - TOP) / LINE).floor() as usize
-}
-
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -612,8 +792,9 @@ mod tests {
         let mut all = vec![
             area(ORDERS, [0.0, 0.0], [200.0, 100.0], false),
             area(RESERVES, [300.0, 0.0], [200.0, 100.0], false),
-            area(FORCE, [0.0, 200.0], [240.0, 200.0], false),
-            area(WAITING, [300.0, 200.0], [240.0, 200.0], false),
+            area(LISTS[FORCE].rect, [0.0, 200.0], [241.0, 215.0], false),
+            area(LISTS[WAITING].rect, [300.0, 200.0], [219.0, 280.0], false),
+            area(NAME, [0.0, 150.0], [124.0, 20.0], false),
         ];
         let buttons = [ACCEPT, CANCEL, AUTO_BUILD, ADD, REMOVE, CLEAR];
         for (i, b) in buttons.iter().enumerate() {
@@ -651,35 +832,51 @@ mod tests {
             regroup: 3,
             ..soldier(unit::INFANTRY, 0)
         }));
+        let strings = Strings::default();
         let game = Game {
             state: &state,
             viewer: me,
             queued: &[],
+            strings: &strings,
         };
         let all = areas();
-        let strings = Strings::default();
         let mut w = Window::open(game, star, Goes::Planet(2));
         // It opens on a division, filled.
         assert!(!w.units.is_empty() && w.units.len() < corps);
-        let press = |w: &mut Window, p, right| w.click(game, &all, p, right);
-        // A corps needs more: the minimum is broken until it is built.
+        assert!(w.name.text.ends_with(" Division"), "{}", w.name.text);
+        let press = |w: &mut Window, p, right| w.click(game, &all, p, right, right);
+        // The name takes the keys once it is clicked.
+        press(&mut w, middle(NAME), false);
+        w.key(Some(&Key::Text("s".into())));
+        assert!(w.typing() && w.name.text.ends_with("Divisions"));
+        // A corps needs more: the minimum is broken until it is built, and
+        // the name starts again.
         press(&mut w, [67.0, 61.0], false);
         assert_eq!(w.formation.level, 1);
-        let c = w.content(game, &strings);
+        assert!(!w.typing() && w.name.text.ends_with(" Corps"));
+        let c = w.content(game);
         assert!(c.view.red.contains(&"TFRules0".to_owned()));
+        assert_eq!(c.view.buttons.get(ACCEPT), Some(&3));
         assert_eq!(press(&mut w, middle(ACCEPT), false), Answer::Stay);
         press(&mut w, middle(AUTO_BUILD), false);
         // All the infantry; the armor joins only while there is room.
         assert_eq!(w.units.len(), corps);
-        let c = w.content(game, &strings);
+        let c = w.content(game);
         assert!(!c.view.red.contains(&"TFRules0".to_owned()));
-        assert_eq!(c.tables[0].rows.len(), 1);
-        assert_eq!(c.tables[0].rows[0][0], format!("{corps} x"));
+        // A heading, then a line a unit.
+        let lines = w.lines(game, FORCE);
+        assert_eq!(lines[..2], [Line::Quality(0), Line::Unit(0)]);
+        assert_eq!(lines.len(), corps + 1);
+        let pieces = w.pieces(game, &all);
+        assert_eq!((pieces[0].at, pieces[1].at), ([0.0, 200.0], [0.0, 249.0]));
         // Out goes one infantry, in goes the armor.
-        press(&mut w, [10.0, 210.0], true);
-        press(&mut w, [310.0, 228.0], false);
-        assert!(w.picked.is_some_and(|p| p.kind == unit::ARMOR));
-        let c = w.content(game, &strings);
+        press(&mut w, [10.0, 255.0], true);
+        assert_eq!(w.units.len(), corps - 1);
+        // (The recruits' heading and unit come before the trained one's.)
+        press(&mut w, [310.0, 202.0 + 49.0 + 16.0 + 49.0 + 5.0], false);
+        assert_eq!(w.picked, Some(corps as u32));
+        let c = w.content(game);
+        assert_eq!(c.view.pictures["IconPicR/EUINRect"], "HumTnk");
         assert!(!c.view.texts["@2,86/@32,0"].is_empty());
         assert!(!c.view.texts["@1,17/@51,0"].is_empty());
         press(&mut w, middle(ADD), false);
@@ -693,6 +890,7 @@ mod tests {
             orbit: 2,
             units: w.units.clone(),
             level: 1,
+            name: w.name.text.clone(),
         };
         assert_eq!(order, expected);
         // The units ordered away are not offered again, and the delay box
@@ -707,11 +905,13 @@ mod tests {
         assert_eq!((w.units.len(), w.waiting(game).len()), (1, 0));
         w.step(game, Menu::ShownKind, true);
         assert_eq!(w.shown, Shown::Delayed);
-        let c = w.content(game, &strings);
-        assert!(c.tables[1].rows[0][1].ends_with("(3)"));
-        assert_eq!(w.click(game, &all, [310.0, 210.0], true), Answer::Stay);
+        let pieces = w.pieces(game, &all);
+        assert!(pieces.last().unwrap().view.texts["unitName"].ends_with("(3)"));
+        let unit = [310.0, 256.0];
+        assert_eq!(w.click(game, &all, unit, true, true), Answer::Stay);
         assert_eq!(w.units.len(), 1);
-        assert_eq!(w.click(game, &all, middle(CANCEL), false), Answer::Close);
+        let cancel = middle(CANCEL);
+        assert_eq!(w.click(game, &all, cancel, false, false), Answer::Close);
     }
 
     #[test]
@@ -723,18 +923,34 @@ mod tests {
         let me = EmpireId(1);
         let star = state.empire(me).unwrap().home.unwrap().0 as usize;
         state.empires[1].troop_pool = vec![Some(soldier(unit::INFANTRY, 0)); 4];
+        let strings = Strings::default();
         let game = Game {
             state: &state,
             viewer: me,
             queued: &[],
+            strings: &strings,
         };
-        // No ships are free at the start.
+        // No ships are free at the start: every rule shown is kept, but the
+        // force cannot be accepted.
         let mut w = Window::open(game, star, Goes::Transport);
         assert!(!w.units.is_empty());
-        let rules = w.rules(game, &Strings::default());
-        let kept: Vec<bool> = rules.iter().map(|r| r.1).collect();
-        assert_eq!(kept, [true, true, true, true, false]);
-        let accept = w.click(game, &areas(), middle(ACCEPT), false);
+        let kept: Vec<bool> = w.rules(game).iter().map(|r| r.1).collect();
+        assert_eq!(kept, [true; 4]);
+        let accept = w.click(game, &areas(), middle(ACCEPT), false, false);
         assert_eq!(accept, Answer::Stay);
+    }
+
+    #[test]
+    fn a_list_shows_whole_lines_and_scrolls_to_its_end() {
+        let mut lines = vec![Line::Quality(0)];
+        lines.extend((0..9).map(Line::Unit));
+        // 49 for the heading and four of 16 fill 113 of 120.
+        let all = |want| {
+            let s = span(&lines, 120.0, want);
+            (s.first, s.shown, s.last)
+        };
+        assert_eq!(all(0), (0, 5, 3));
+        assert_eq!(all(9), (3, 7, 3));
+        assert_eq!(span(&lines[..2], 120.0, 4).last, 0);
     }
 }

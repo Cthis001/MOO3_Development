@@ -39,10 +39,9 @@
 //! warship task forces to the nearest other empire's home star (or to
 //! star `--battle-star N`), and the two go to war, so the next turn
 //! fights there ([`moo3_sim::staging`]). `--battle invade` also puts
-//! ground troops aboard the first task force and, for the player, orders
-//! them down on the defender's home planet (row 8.2; the system screen
-//! shows it as Invade), with an escort of the player's best warships
-//! big enough to win the space battle there. A staged game is not the
+//! ground troops aboard the first task force, with an escort of the
+//! player's best warships big enough to win the space battle at the
+//! defender's home planet; the bombardment phase follows it (row 8.2). A staged game is not the
 //! game its save would replay, so it cannot be saved; it cannot be
 //! played over the network either.
 
@@ -909,6 +908,9 @@ struct Hud {
     /// once the battles the player chose to see are done (`0x484c60`,
     /// `0x484d20`).
     resolving: Option<std::time::Instant>,
+    /// The panel's words then: `SCHWAIT0`, or `SCHWAIT1` after the
+    /// bombardment phase.
+    resolving_what: (&'static str, &'static str),
     /// The main menu or CHOOSE PLAYER RACE, while up, and what a click on
     /// them asked for.
     front: Option<Front>,
@@ -956,7 +958,9 @@ struct Hud {
     scheduling: bool,
     phase: moo3_client::scheduler::Phase,
     watch_only: bool,
-    mission_out: Option<Command>,
+    mission_out: Vec<Command>,
+    /// The bombardment phase, which follows once the scheduler is done.
+    orbital: moo3_client::orbital::Orbital,
     mission_names: [String; 5],
     schedule_words: [String; 7],
     /// The battle being watched, over everything else, and which picture
@@ -1924,6 +1928,7 @@ impl Hud {
             waiting: false,
             playing: false,
             resolving: None,
+            resolving_what: main_screen::RESOLVING_SPACE,
             front: None,
             front_act: None,
             race_list,
@@ -1952,7 +1957,8 @@ impl Hud {
             scheduling: false,
             phase: Default::default(),
             watch_only: false,
-            mission_out: None,
+            mission_out: Vec::new(),
+            orbital: Default::default(),
             schedule_words: moo3_client::scheduler::WORDS.map(|(tag, plain)| {
                 let word = strings.as_ref().and_then(|s| s.get(tag));
                 word.unwrap_or(plain).to_owned()
@@ -2316,9 +2322,7 @@ impl Hud {
         let (Some(screen), Some(entry)) = (layout(sch::LAYOUT), layout(sch::ENTRY)) else {
             return out;
         };
-        let time = self
-            .schedule_clock
-            .map(|(began, clock)| clock.shown(began.elapsed().as_secs()));
+        let time = self.clock_shown();
         let phase = &self.phase;
         let shown = sch::Screen {
             combats: phase.combats,
@@ -2348,20 +2352,7 @@ impl Hud {
             };
             let origin = sch::row_origin(place);
             out.extend(content_pictures(entry, origin, &content, painter));
-            let areas = moo3_client::screen::areas(entry, origin, &View::default());
-            for n in names {
-                let within = areas.iter().find(|a| a.name == n.within);
-                let (Some(area), Some(l)) = (within, layout(n.layout)) else {
-                    continue;
-                };
-                let root = l.roots().next().and_then(|r| r.position());
-                let root = root.unwrap_or_default();
-                let at = [
-                    area.at[0] - root[0],
-                    area.at[1] - root[1] + sch::NAME_HIGH * n.at as f32,
-                ];
-                out.extend(lay_out(l, at, &n.view, painter));
-            }
+            out.extend(self.name_pictures(entry, origin, names, painter));
             if let Some(l) = layout(sch::OUTLINE).filter(|_| i == phase.picked) {
                 out.extend(lay_out(
                     l,
@@ -2372,13 +2363,7 @@ impl Hud {
             }
         }
         if phase.asking {
-            let word = |tag: &str, plain: &str| {
-                let word = self.names.strings.get(tag).unwrap_or(plain);
-                word.trim().to_owned()
-            };
-            let (yes, no) = (word("CMNYES", "YES"), word("CMNNO", "NO"));
-            let words = self.schedule_words[5].trim();
-            out.extend(moo3_client::question::pictures(words, [&yes, &no], painter));
+            out.extend(self.cede_question(painter));
         }
         out
     }
@@ -2433,7 +2418,7 @@ impl Hud {
             Click::Mission(i, b) => {
                 let row = &self.schedule[i];
                 if let Some(&m) = row.missions.get(b).filter(|&&m| m != row.mission()) {
-                    self.mission_out = Some(Command::BattleMission {
+                    self.mission_out.push(Command::BattleMission {
                         star: row.battle.star,
                         against: row.against,
                         mission: m,
@@ -2499,7 +2484,7 @@ impl Hud {
         if self.battle.is_none() {
             self.close_battle();
         } else {
-            self.mission_out = Some(part);
+            self.mission_out.push(part);
         }
     }
 
@@ -2510,7 +2495,11 @@ impl Hud {
         let open = self.open.clone();
         let (scheduling, phase) = (self.scheduling, self.phase.clone());
         let resolving = self.resolving;
+        let orbital = std::mem::take(&mut self.orbital);
         self.turn_done(before, session, report);
+        if let Some(me) = session.player {
+            self.orbital = moo3_client::orbital::Orbital::new(&report.attacks, me, &orbital);
+        }
         self.open = open;
         self.scheduling = scheduling;
         self.phase = phase;
@@ -2543,7 +2532,229 @@ impl Hud {
         self.schedule.clear();
         self.combat.clear();
         self.phase = Default::default();
+        self.resolve(main_screen::RESOLVING_SPACE);
+        // The planets the player's assaults won come next.
+        self.orbital.up = !self.orbital.rows.is_empty();
+    }
+
+    /// Shows the scheduler's `waiting` panel for a moment.
+    fn resolve(&mut self, what: (&'static str, &'static str)) {
         self.resolving = Some(std::time::Instant::now() + RESOLVING_SHOWN);
+        self.resolving_what = what;
+    }
+
+    /// The scheduler is up, in its space or its bombardment phase.
+    fn in_phase(&self) -> bool {
+        self.scheduling || self.orbital.up
+    }
+
+    /// CEDE ALL in the bombardment phase (`0x486980`), or its time running
+    /// out: the computer attacks, and the phase is over.
+    fn cede_planets(&mut self) {
+        self.mission_out.extend(self.orbital.cede_all());
+        self.end_bombardment();
+    }
+
+    fn end_bombardment(&mut self) {
+        self.orbital = Default::default();
+        self.resolve(main_screen::RESOLVING_BOMBARDMENTS);
+    }
+
+    /// A click in the bombardment phase, on its page or on ORBITAL ATTACK.
+    fn orbital_click(&mut self, q: [f32; 2]) {
+        use moo3_client::orbital::{self, Click, Press};
+        // The panel between the phases is up.
+        if self.resolving.is_some() {
+            return;
+        }
+        if let Some(a) = self.orbital.target() {
+            let Some(layout) = self.layout_named(orbital::SCREEN) else {
+                return self.orbital.close();
+            };
+            let areas = moo3_client::screen::areas(layout, [0.0, 0.0], &View::default());
+            if let Some(by) = orbital::report_bar(&areas, q) {
+                return self.orbital.scroll_report(by);
+            }
+            match orbital::press(a, &areas, q) {
+                Some(Press::Order(order)) => {
+                    self.orbital.back = 0;
+                    self.mission_out.push(order);
+                }
+                Some(Press::Done) => self.orbital.close(),
+                None => {}
+            }
+            return;
+        }
+        if self.orbital.asking {
+            if let Some(yes) = moo3_client::question::answer(q) {
+                self.orbital.asking = false;
+                if yes {
+                    self.cede_planets();
+                }
+            }
+            return;
+        }
+        match self.orbital.click(q) {
+            Some(Click::Control(i, control)) => self.orbital.rows[i].control = control,
+            Some(Click::Commit(i)) => self.mission_out.extend(self.orbital.commit(i)),
+            Some(Click::Scroll(down)) => self.orbital.scroll(if down { 1 } else { -1 }),
+            Some(Click::NextPhase) if self.orbital.all_done() => self.end_bombardment(),
+            Some(Click::NextPhase) => self.orbital.asking = true,
+            Some(Click::CedeAll) => self.cede_planets(),
+            None => {}
+        }
+    }
+
+    /// The bombardment phase's page, over the whole window.
+    fn orbital_pictures(&self, state: &GameState, painter: &mut InstallPainter) -> Vec<Placed> {
+        use moo3_client::{orbital, scheduler as sch};
+        let layout = |name: &str| self.all.get(&name.to_ascii_lowercase());
+        let mut out = vec![self.blackout()];
+        if let Some(a) = self.orbital.target() {
+            if let Some(l) = layout(orbital::SCREEN) {
+                out.extend(self.attack_pictures(l, state, a, painter));
+            }
+            return out;
+        }
+        let (Some(screen), Some(entry)) = (layout(sch::LAYOUT), layout(orbital::ENTRY)) else {
+            return out;
+        };
+        let strings = &self.names.strings;
+        let o = &self.orbital;
+        let time = self.clock_shown();
+        let content = orbital::page_content(o, time, &self.schedule_words, strings);
+        out.extend(content_pictures(screen, [0.0, 0.0], &content, painter));
+        for (place, row) in o.rows.iter().skip(o.first).take(sch::SHOWN).enumerate() {
+            let (content, names) = orbital::row_content(state, row, strings);
+            let origin = orbital::row_origin(place);
+            out.extend(content_pictures(entry, origin, &content, painter));
+            out.extend(self.name_pictures(entry, origin, names, painter));
+            let areas = moo3_client::screen::areas(entry, origin, &View::default());
+            let area = areas.iter().find(|a| a.name == orbital::PICTURE);
+            out.extend(area.and_then(|area| {
+                self.attacked_globe(state, &row.attack, area.at, area.size, painter)
+            }));
+        }
+        if o.asking {
+            out.extend(self.cede_question(painter));
+        }
+        out
+    }
+
+    /// ORBITAL ATTACK: its words, its planet and its three bars.
+    fn attack_pictures(
+        &self,
+        layout: &moo3_data::layout::Layout,
+        state: &GameState,
+        a: &moo3_sim::bombardment::Attack,
+        painter: &mut InstallPainter,
+    ) -> Vec<Placed> {
+        use moo3_client::orbital;
+        use moo3_client::screen::Painter;
+        let content = orbital::screen_content(state, a, self.orbital.back, &self.names);
+        let mut out = content_pictures(layout, [0.0, 0.0], &content, painter);
+        let areas = moo3_client::screen::areas(layout, [0.0, 0.0], &View::default());
+        let find = |name: &str| areas.iter().find(|a| a.name == name);
+        for (bar, share) in orbital::BARS.into_iter().zip(orbital::shares(a, a.now())) {
+            if let Some(area) = find(bar).filter(|_| share > 0.0) {
+                let mut image = Image::new(1, 1);
+                image.rgba = orbital::BAR_COLOUR.to_vec();
+                out.push(Placed {
+                    image,
+                    at: area.at,
+                    size: [(area.size[0] * share.min(1.0) as f32).round(), area.size[1]],
+                });
+                out.extend(painter.picture(orbital::BAR_FRAME).map(|image| Placed {
+                    image,
+                    at: area.at,
+                    size: area.size,
+                }));
+            }
+        }
+        let area = find(orbital::GLOBE);
+        out.extend(
+            area.and_then(|area| self.attacked_globe(state, a, area.at, area.size, painter)),
+        );
+        out
+    }
+
+    /// The planet under attack, filling a square of the screen.
+    fn attacked_globe(
+        &self,
+        state: &GameState,
+        a: &moo3_sim::bombardment::Attack,
+        at: [f32; 2],
+        size: [f32; 2],
+        painter: &mut InstallPainter,
+    ) -> Option<Placed> {
+        let system = state.galaxy.systems.get(a.star.0 as usize)?.as_ref()?;
+        let planet = system.planets.iter().find(|p| p.orbit == a.orbit)?;
+        if planet.body.destroyed {
+            return None;
+        }
+        let map = self.planet_map(planet, painter);
+        let px = (size[0] * painter.scale).round().max(3.0) as u32;
+        Some(Placed {
+            image: ball(px, map.as_ref()),
+            at,
+            size,
+        })
+    }
+
+    /// The picture a planet's climate wraps round it.
+    fn planet_map(
+        &self,
+        p: &moo3_sim::system::Planet,
+        painter: &mut InstallPainter,
+    ) -> Option<Image> {
+        let [t, a] = moo3_sim::population::climate(&p.body);
+        let pictures = self.planet_pictures.as_ref()?;
+        let name = pictures.pick(t.round(), a.round(), usize::from(p.variant))?;
+        painter.assets.picture_named(name)
+    }
+
+    /// The scheduler's time left, in seconds, when it has a limit.
+    fn clock_shown(&self) -> Option<u64> {
+        let (began, clock) = self.schedule_clock?;
+        Some(clock.shown(began.elapsed().as_secs()))
+    }
+
+    /// The empires' names in a scheduler's row laid out at `origin`.
+    fn name_pictures(
+        &self,
+        entry: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        names: Vec<moo3_client::scheduler::Name>,
+        painter: &mut InstallPainter,
+    ) -> Vec<Placed> {
+        let mut out = Vec::new();
+        let areas = moo3_client::screen::areas(entry, origin, &View::default());
+        for n in names {
+            let within = areas.iter().find(|a| a.name == n.within);
+            let l = self.all.get(&n.layout.to_ascii_lowercase());
+            let (Some(area), Some(l)) = (within, l) else {
+                continue;
+            };
+            let root = l.roots().next().and_then(|r| r.position());
+            let root = root.unwrap_or_default();
+            let at = [
+                area.at[0] - root[0],
+                area.at[1] - root[1] + moo3_client::scheduler::NAME_HIGH * n.at as f32,
+            ];
+            out.extend(lay_out(l, at, &n.view, painter));
+        }
+        out
+    }
+
+    /// NEXT PHASE's question about what is still open (`CEDEALL`).
+    fn cede_question(&self, painter: &mut InstallPainter) -> Vec<Placed> {
+        let word = |tag: &str, plain: &str| {
+            let word = self.names.strings.get(tag).unwrap_or(plain);
+            word.trim().to_owned()
+        };
+        let (yes, no) = (word("CMNYES", "YES"), word("CMNNO", "NO"));
+        let words = self.schedule_words[5].trim();
+        moo3_client::question::pictures(words, [&yes, &no], painter)
     }
 
     /// The scheduler is up: with no combats left it cedes the rest itself
@@ -2940,6 +3151,10 @@ impl Hud {
             combats: settings.map_or(moo3_net::Settings::COMBATS, |s| s.combats),
             ..Default::default()
         };
+        self.orbital = session
+            .player
+            .map(|me| moo3_client::orbital::Orbital::new(&report.attacks, me, &Default::default()))
+            .unwrap_or_default();
         self.scheduling = false;
         if session.can_replay() && !self.schedule.is_empty() {
             self.schedule_up();
@@ -4097,15 +4312,10 @@ impl Hud {
             Done::Back => self.open = Some(main_screen::PLANETS_FRAME.to_owned()),
             Done::To(star, orbit) => self.info_at = Some((star, orbit)),
             Done::Form => {
-                use moo3_client::formation_window::{Game, Goes, Window};
+                use moo3_client::formation_window::Goes;
                 let me = main_screen::shown_empire(state, player);
                 if let (Some((star, orbit)), Some(viewer)) = (self.info_at, me) {
-                    let game = Game {
-                        state,
-                        viewer,
-                        queued,
-                    };
-                    self.formation = Some(Window::open(game, star, Goes::Planet(orbit)));
+                    self.form_force(state, viewer, queued, star, Goes::Planet(orbit));
                 }
             }
         }
@@ -4482,6 +4692,8 @@ impl Hud {
             ground: self.ground.is_some(),
             army: self.formation.is_some(),
             scheduler: self.scheduling,
+            bombardment: self.orbital.up,
+            orbital_attack: self.orbital.open.is_some(),
         })
     }
 
@@ -4704,6 +4916,10 @@ impl Hud {
         }
         if self.scheduling {
             self.schedule_click(q, state);
+            return (true, None);
+        }
+        if self.orbital.up {
+            self.orbital_click(q);
             return (true, None);
         }
         // The exit question takes every click while it is up.
@@ -5243,13 +5459,8 @@ impl Hud {
             ) {
                 let form = self.formation_button(origin).is_some_and(|a| a.contains(q));
                 if let (true, Some(me)) = (form, player) {
-                    use moo3_client::formation_window::{Game, Goes, Window};
-                    let game = Game {
-                        state,
-                        viewer: me,
-                        queued,
-                    };
-                    self.formation = Some(Window::open(game, star, Goes::Planet(orbit)));
+                    use moo3_client::formation_window::Goes;
+                    self.form_force(state, me, queued, star, Goes::Planet(orbit));
                     return (true, None);
                 }
                 let hit = moo3_client::screen::hit(&tables, q).map(|a| a.name.clone());
@@ -5683,14 +5894,8 @@ impl Hud {
                 let transport = moo3_client::screen::hit(&parts, q)
                     .is_some_and(|a| a.name == main_screen::GROUND_TRANSPORT);
                 if transport {
-                    use moo3_client::formation_window::{Game, Goes, Window};
-                    let game = Game {
-                        state,
-                        viewer: me,
-                        queued,
-                    };
-                    let window = Window::open(game, star.0 as usize, Goes::Transport);
-                    self.formation = Some(window);
+                    use moo3_client::formation_window::Goes;
+                    self.form_force(state, me, queued, star.0 as usize, Goes::Transport);
                     return (true, None);
                 }
                 let list = parts
@@ -5989,6 +6194,25 @@ impl Hud {
         areas.into_iter().find(|a| a.name == fw::OPEN)
     }
 
+    /// Opens the ground force screen for the player.
+    fn form_force(
+        &mut self,
+        state: &GameState,
+        viewer: EmpireId,
+        queued: &[Command],
+        star: usize,
+        goes: moo3_client::formation_window::Goes,
+    ) {
+        use moo3_client::formation_window::{Game, Window};
+        let game = Game {
+            state,
+            viewer,
+            queued,
+            strings: &self.names.strings,
+        };
+        self.formation = Some(Window::open(game, star, goes));
+    }
+
     /// A click on the ground force screen: ACCEPT gives its order.
     fn formation_click(
         &mut self,
@@ -6012,8 +6236,10 @@ impl Hud {
             state,
             viewer,
             queued,
+            strings: &self.names.strings,
         };
-        let order = match window.click(game, &parts, q, right) {
+        let moves = right || self.double;
+        let order = match window.click(game, &parts, q, moves, right) {
             Answer::Stay => return None,
             Answer::Close => None,
             Answer::Order(order) => Some(order),
@@ -6042,14 +6268,48 @@ impl Hud {
             state,
             viewer,
             queued,
+            strings: &self.names.strings,
         };
-        let content = window.content(game, &self.names.strings);
+        let content = window.content(game);
         let mut out = vec![dark_backing(
             [0.0, 0.0],
             [main_screen::WIDTH, main_screen::HEIGHT],
         )];
         out.extend(content_pictures(l, AT, &content, painter));
+        let parts = moo3_client::screen::areas(l, AT, &View::default());
+        for piece in window.pieces(game, &parts) {
+            let Some(l) = self.layout_named(piece.layout) else {
+                continue;
+            };
+            let root = l.roots().next().and_then(|r| r.position());
+            let root = root.unwrap_or_default();
+            let at = [piece.at[0] - root[0], piece.at[1] - root[1]];
+            out.extend(lay_out(l, at, &piece.view, painter));
+        }
         out
+    }
+
+    /// The mouse wheel over the ground force screen, `by` lines on.
+    fn formation_wheel(
+        &mut self,
+        q: [f32; 2],
+        by: isize,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) {
+        use moo3_client::formation_window::{Game, AT, LAYOUT};
+        let l = self.all.get(&LAYOUT.to_ascii_lowercase());
+        if let (Some(window), Some(viewer), Some(l)) = (self.formation.as_mut(), player, l) {
+            let parts = moo3_client::screen::areas(l, AT, &View::default());
+            let game = Game {
+                state,
+                viewer,
+                queued,
+                strings: &self.names.strings,
+            };
+            window.wheel(game, &parts, q, by);
+        }
     }
 
     /// The ground battle window, in layout coordinates.
@@ -6130,6 +6390,9 @@ impl Hud {
         if self.scheduling {
             return self.schedule_pictures(state, painter);
         }
+        if self.orbital.up && self.resolving.is_none() && !self.waiting {
+            return self.orbital_pictures(state, painter);
+        }
         out.extend(self.encyclopedia_pieces(painter));
         if self.menu {
             let view = View::default();
@@ -6151,11 +6414,8 @@ impl Hud {
         if self.resolving.is_some() && !self.waiting {
             if let Some(screen) = self.all.get(&main_screen::WAITING.to_ascii_lowercase()) {
                 let mut view = View::default();
-                let text = self
-                    .names
-                    .strings
-                    .get(main_screen::RESOLVING_SPACE)
-                    .unwrap_or("Resolving Remaining Space Combats");
+                let (key, plain) = self.resolving_what;
+                let text = self.names.strings.get(key).unwrap_or(plain);
                 view.texts
                     .insert(main_screen::WAITING_TEXT.into(), text.trim().to_owned());
                 out.extend(lay_out(screen, [0.0, 0.0], &view, painter));
@@ -6167,11 +6427,8 @@ impl Hud {
                 let text = if self.playing {
                     // The original's turn shows the scheduler's panel while
                     // the battles are fought (`SCHWAIT0`).
-                    self.names
-                        .strings
-                        .get(main_screen::RESOLVING_SPACE)
-                        .unwrap_or("Resolving Remaining Space Combats")
-                        .trim()
+                    let (key, plain) = main_screen::RESOLVING_SPACE;
+                    self.names.strings.get(key).unwrap_or(plain).trim()
                 } else {
                     "Waiting for the other players/pto end their turn"
                 };
@@ -6976,12 +7233,7 @@ impl Hud {
         let map = painter.assets.picture_named(name);
         let mut c = moo3_client::battle_canvas::Canvas::new([50, 50]);
         c.globe([25.0, 25.0], 24.0, map.as_ref(), 0.0);
-        // Black outside the ball shows through.
-        for p in c.image.rgba.chunks_exact_mut(4) {
-            if p[..3] == [0, 0, 0] {
-                p[3] = 0;
-            }
-        }
+        see_past(&mut c.image);
         self.planet_globes.borrow_mut().insert(key, c.image.clone());
         Some(c.image)
     }
@@ -7013,30 +7265,14 @@ impl Hud {
                 });
             }
         }
-        let globe = |p: &moo3_sim::system::Planet, painter: &mut InstallPainter<'_>| {
-            let [t, a] = moo3_sim::population::climate(&p.body);
-            let pictures = self.planet_pictures.as_ref()?;
-            let name = pictures.pick(t.round(), a.round(), usize::from(p.variant))?;
-            painter.assets.picture_named(name)
-        };
-        let round = |c: &mut Image| {
-            for q in c.rgba.chunks_exact_mut(4) {
-                if q[..3] == [0, 0, 0] {
-                    q[3] = 0;
-                }
-            }
-        };
         let k = painter.scale;
         for s in ps::row_spots(g) {
             let Some(p) = system.planets.iter().find(|p| p.orbit == s.orbit) else {
                 continue;
             };
-            let map = globe(p, painter);
+            let map = self.planet_map(p, painter);
             let px = (s.size * k).round().max(3.0) as u32;
-            let half = px as f32 / 2.0;
-            let mut c = moo3_client::battle_canvas::Canvas::new([px, px]);
-            c.globe([half, half], half, map.as_ref(), 0.0);
-            round(&mut c.image);
+            let image = ball(px, map.as_ref());
             let middle = s.at.map(|v| v + s.size / 2.0);
             if s.own {
                 if let Some(mark) = painter.picture("pic_planetpossess") {
@@ -7052,7 +7288,7 @@ impl Hud {
                 }
             }
             out.push(Placed {
-                image: c.image,
+                image,
                 at: s.at,
                 size: [s.size; 2],
             });
@@ -7088,14 +7324,14 @@ impl Hud {
             let at = [area.at[0] + 1.0, area.at[1]];
             out.push(Placed::at(ring, at));
         }
-        let map = globe(p, painter);
+        let map = self.planet_map(p, painter);
         let px = (area.size[0].min(area.size[1]) * 0.87 * k).round().max(8.0) as u32;
         let half = px as f32 / 2.0;
         let turned = painter.assets.model_time / 60.0;
         painter.assets.turning = true;
         let mut c = moo3_client::battle_canvas::Canvas::new([px, px]);
         c.globe([half, half], half - 1.0, map.as_ref(), turned);
-        round(&mut c.image);
+        see_past(&mut c.image);
         let size = px as f32 / k;
         out.push(Placed {
             image: c.image,
@@ -7659,13 +7895,8 @@ impl Hud {
                 done = true;
             } else if on(&panel, sys::GROUND_TRANSPORT) {
                 if let (true, Some(me)) = (present, player) {
-                    use moo3_client::formation_window::{Game, Goes, Window};
-                    let game = Game {
-                        state,
-                        viewer: me,
-                        queued,
-                    };
-                    self.formation = Some(Window::open(game, v.star, Goes::Transport));
+                    use moo3_client::formation_window::Goes;
+                    self.form_force(state, me, queued, v.star, Goes::Transport);
                 }
                 done = true;
             }
@@ -8377,7 +8608,7 @@ impl App {
         const STEP: std::time::Duration = std::time::Duration::from_millis(100);
         // The ground phase comes after the space one (`0x9d8d94+0xac`'s
         // phase byte), so its battles wait for the scheduler.
-        let free = self.hud.ground.is_none() && self.hud.battle.is_none() && !self.hud.scheduling;
+        let free = self.hud.ground.is_none() && self.hud.battle.is_none() && !self.hud.in_phase();
         let me = self.session.player;
         if let (true, Some(me), false) = (free, me, self.session.auto_running()) {
             if !self.hud.ground_reports.is_empty() {
@@ -8629,14 +8860,18 @@ impl App {
     /// A mission chosen in the scheduler: the turn played again with it,
     /// here or, over the network, on every machine (the host lets it
     /// through only for a battle no other person is in).
-    fn send_mission(&mut self, mission: Command) {
+    fn send_missions(&mut self) {
+        let missions = std::mem::take(&mut self.hud.mission_out);
+        if missions.is_empty() {
+            return;
+        }
         if let (Some(net), Some(fight)) = (&self.net, &self.fight) {
             if !fight.done {
-                net.battle(vec![mission]);
+                net.battle(missions);
             }
             return;
         }
-        if let Some((before, report)) = self.session.replay_turn(vec![mission]) {
+        if let Some((before, report)) = self.session.replay_turn(missions) {
             self.show_turn(&before, &report);
         }
     }
@@ -8679,13 +8914,13 @@ impl App {
                     });
                 }
                 // Someone in none of the battles waits for the others.
-                let done = self.hud.battle.is_none() && !self.hud.scheduling;
+                let done = self.hud.battle.is_none() && !self.hud.in_phase();
                 self.hud.waiting = done;
                 self.fight = Some(Fight { before, done });
             }
             self.refresh();
         }
-        let closed = self.hud.battle.is_none() && !self.hud.scheduling;
+        let closed = self.hud.battle.is_none() && !self.hud.in_phase();
         if let (Some(net), Some(fight)) = (&self.net, &mut self.fight) {
             if !fight.done && closed {
                 net.battle_done();
@@ -9465,7 +9700,7 @@ impl App {
         // With no battle of the player's to schedule, the scheduler only
         // says the others' battles are resolving.
         if !self.hud.scheduling && self.hud.battle.is_none() {
-            self.hud.resolving = Some(std::time::Instant::now() + RESOLVING_SHOWN);
+            self.hud.resolve(main_screen::RESOLVING_SPACE);
         }
         self.ending_movie(&before);
         self.refresh();
@@ -9514,6 +9749,7 @@ impl App {
                     .collect();
                 main_screen::battle_mood(&fought, me).unwrap_or(Mood::Buildup)
             }
+            None if self.hud.orbital.up => Mood::Buildup,
             None => Mood::Navigation,
         };
         // The other empire's own race, for its messages.
@@ -9625,7 +9861,9 @@ impl App {
     /// ceded and committed.
     fn tick_schedule_clock(&mut self, event_loop: &ActiveEventLoop) {
         use std::time::{Duration, Instant};
-        if !self.hud.scheduling {
+        let orbital = &self.hud.orbital;
+        let planets = orbital.up && orbital.open.is_none() && self.hud.resolving.is_none();
+        if !self.hud.scheduling && !planets {
             self.hud.schedule_clock = None;
             return;
         }
@@ -9638,7 +9876,12 @@ impl App {
         let elapsed = now.duration_since(began);
         if clock.up(elapsed.as_secs()) {
             self.hud.schedule_clock = None;
-            self.hud.cede_all();
+            if planets {
+                self.hud.cede_planets();
+                self.send_missions();
+            } else {
+                self.hud.cede_all();
+            }
             self.refresh();
             return;
         }
@@ -10013,9 +10256,7 @@ impl ApplicationHandler for App {
                 for order in order.into_iter().chain(self.hud.ground_orders.drain(..)) {
                     self.session.queue(order);
                 }
-                if let Some(mission) = self.hud.mission_out.take() {
-                    self.send_mission(mission);
-                }
+                self.send_missions();
                 self.send_chat();
                 // The press sound of the control that took the click (a
                 // button's, a panel tab's, ...), and what else it set off.
@@ -10149,6 +10390,24 @@ impl ApplicationHandler for App {
                 };
                 if self.hud.scheduling {
                     self.hud.scroll_schedule((-steps).round() as i64);
+                    self.refresh();
+                    return;
+                }
+                if self.hud.orbital.up {
+                    self.hud.orbital.wheel((-steps).round() as isize);
+                    self.refresh();
+                    return;
+                }
+                if self.hud.formation.is_some() {
+                    let (scale, at) = self.hud.fit;
+                    let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
+                    self.hud.formation_wheel(
+                        q,
+                        (-steps).round() as isize,
+                        &self.session.state,
+                        self.session.player,
+                        self.session.queued(),
+                    );
                     self.refresh();
                     return;
                 }
@@ -10286,6 +10545,22 @@ impl ApplicationHandler for App {
                 self.send_chat();
                 self.refresh();
             }
+            // So does the ground force's name while it is typed.
+            WindowEvent::KeyboardInput { event, .. }
+                if self.hud.formation.as_ref().is_some_and(|f| f.typing())
+                    && !self.session.playing()
+                    && event.state == ElementState::Pressed =>
+            {
+                let key = typed(&event);
+                if key.is_none() && !is_escape(&event) {
+                    // Shift, Num Lock and the like: not Escape.
+                    return;
+                }
+                if let Some(window) = &mut self.hud.formation {
+                    window.key(key.as_ref());
+                }
+                self.refresh();
+            }
             // The planet screen's RENAME box takes the keys while it is
             // open.
             WindowEvent::KeyboardInput { event, .. }
@@ -10319,7 +10594,7 @@ impl ApplicationHandler for App {
                     Key::Named(NamedKey::Enter | NamedKey::Space) => {
                         if self.hud.ground.is_none()
                             && self.hud.formation.is_none()
-                            && !self.hud.scheduling
+                            && !self.hud.in_phase()
                         {
                             self.end_turn();
                         }
@@ -10335,7 +10610,8 @@ impl ApplicationHandler for App {
                     }
                     Key::Named(NamedKey::Escape) => {
                         if std::mem::take(&mut self.hud.phase.asking)
-                            || self.hud.scheduling
+                            || std::mem::take(&mut self.hud.orbital.asking)
+                            || self.hud.in_phase()
                             || self.hud.ground.take().is_some()
                             || self.hud.formation.take().is_some()
                             || std::mem::take(&mut self.hud.confirm_new)
@@ -10560,17 +10836,6 @@ fn main() -> ExitCode {
     hud.saved_sitrep(record.as_ref(), &session.state, session.player);
     session.record = record;
     session.staged = staged.is_some();
-    // A staged invasion has the player's landing ordered already (it shows
-    // as Invade on the system screen, where it can be taken back).
-    if let Some(b) = staged.filter(|_| player.is_some()) {
-        if let Some(orbit) = b.orbit {
-            session.queue(Command::LandTroops {
-                task_force: b.task_forces[0],
-                star: b.star,
-                orbit,
-            });
-        }
-    }
     let mut net = net;
     for _ in 0..args.turns {
         match &mut net {
@@ -10628,8 +10893,9 @@ fn main() -> ExitCode {
             for order in order.into_iter().chain(hud.ground_orders.drain(..)) {
                 session.queue(order);
             }
-            if let Some(mission) = hud.mission_out.take() {
-                if let Some((before, report)) = session.replay_turn(vec![mission]) {
+            let missions = std::mem::take(&mut hud.mission_out);
+            if !missions.is_empty() {
+                if let Some((before, report)) = session.replay_turn(missions) {
                     hud.turn_again(&before, &session, &report);
                 }
             }
@@ -10776,7 +11042,7 @@ fn main() -> ExitCode {
         // As the window does once no battle is on screen: the player's
         // first ground battle of the turn opens its window, here after the
         // combat scheduler is done (its report at the start).
-        if let (None, None, false, Some(me)) = (&hud.ground, &hud.battle, hud.scheduling, player) {
+        if let (None, None, false, Some(me)) = (&hud.ground, &hud.battle, hud.in_phase(), player) {
             if !hud.ground_reports.is_empty() && !session.auto_running() {
                 let record = hud.ground_reports.remove(0);
                 let none = moo3_data::Strings::default();
@@ -11083,6 +11349,24 @@ fn race_extras(
         }
     }
     out
+}
+
+/// A planet filling a picture `px` across, its climate's `map` round it.
+fn ball(px: u32, map: Option<&Image>) -> Image {
+    let half = px as f32 / 2.0;
+    let mut c = moo3_client::battle_canvas::Canvas::new([px, px]);
+    c.globe([half, half], half, map, 0.0);
+    see_past(&mut c.image);
+    c.image
+}
+
+/// The black outside a planet's ball shows what is behind.
+fn see_past(image: &mut Image) {
+    for p in image.rgba.chunks_exact_mut(4) {
+        if p[..3] == [0, 0, 0] {
+            p[3] = 0;
+        }
+    }
 }
 
 fn dark_backing(at: [f32; 2], size: [f32; 2]) -> Placed {

@@ -1834,6 +1834,7 @@ mod tests {
                         breaking: false,
                         kind: 0,
                         fought: false,
+                        name: String::new(),
                     },
                     GroundForce {
                         empire: EmpireId(0),
@@ -1841,6 +1842,7 @@ mod tests {
                         breaking: false,
                         kind: 0,
                         fought: false,
+                        name: String::new(),
                     },
                 ],
             }],

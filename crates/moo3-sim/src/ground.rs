@@ -1128,6 +1128,29 @@ pub struct GroundForce {
     pub kind: u8,
     /// It fought on the ground this turn (`+0x44`, set by `0x59ddd0`).
     pub fought: bool,
+    /// What the player called it on the ground force screen; the computer's
+    /// have none here.
+    pub name: String,
+}
+
+/// The longest name the ground force screen gives a force.
+pub const MAX_FORCE_NAME: usize = 17;
+
+/// The ground forces an empire has now, on planets and aboard its task
+/// forces (empire slot `0x3e0`, `0x676da0`).
+pub fn forces_of(state: &crate::GameState, empire: moo3_core::EmpireId) -> usize {
+    let planets = state
+        .galaxy
+        .systems
+        .iter()
+        .flatten()
+        .flat_map(|s| &s.planets);
+    let landed = planets.flat_map(|p| &p.troops);
+    let aboard = state.fleets.task_forces.iter().filter(|t| t.active());
+    landed
+        .chain(aboard.flat_map(|t| &t.troops))
+        .filter(|f| f.empire == empire)
+        .count()
 }
 
 /// A turn's end for a force (`0x59db60`, in its sector's turn, slot 44):
@@ -1154,6 +1177,10 @@ impl moo3_core::StableHash for GroundForce {
         }
         if self.fought {
             h.u8(0x4c);
+        }
+        if !self.name.is_empty() {
+            h.u8(0x4e);
+            h.str(&self.name);
         }
     }
 }
@@ -1411,10 +1438,7 @@ pub fn hit_planet(
     // with the other empire and the planet.
     if let Some(owner) = planet.owner.filter(|_| told) {
         use crate::reports::{kind, Report, Value};
-        let at = Value::Planet {
-            star: star,
-            orbit: orbit,
-        };
+        let at = Value::Planet { star, orbit };
         let kinds = if destroy {
             [kind::THEY_DESTROYED, kind::WE_DESTROYED]
         } else {
@@ -3520,6 +3544,7 @@ mod tests {
             breaking: false,
             kind: 0,
             fought: false,
+            name: String::new(),
         };
         disband_force(&mut pool, force);
         assert_eq!(pool.len(), 5);
@@ -3566,6 +3591,7 @@ mod tests {
             breaking: false,
             kind: 0,
             fought: true,
+            name: String::new(),
         };
         train_force(&mut force);
         train_force(&mut force);
@@ -3673,6 +3699,7 @@ mod tests {
             breaking,
             kind: 0,
             fought: false,
+            name: String::new(),
         };
         let mut troops = vec![force(1, 2, false), force(1, 3, true), force(2, 1, true)];
         let mut mine = vec![None, Some(Trooper::default())];
@@ -3883,6 +3910,7 @@ mod upkeep_tests {
                 })
                 .collect(),
             breaking: false,
+            name: String::new(),
             kind,
             fought: false,
         }

@@ -57,7 +57,7 @@ pub(super) fn family(g: &Game, owner: EmpireId) -> usize {
     group.filter(|s| *s < 8).unwrap_or(0)
 }
 
-pub(super) fn unit_icon(species: usize, kind: usize) -> String {
+pub(crate) fn unit_icon(species: usize, kind: usize) -> String {
     let family = FAMILIES.get(species).unwrap_or(&FAMILIES[0]);
     format!("{family}{}", UNIT_ICONS.get(kind).unwrap_or(&UNIT_ICONS[0]))
 }
@@ -234,11 +234,15 @@ impl PlanetScreen {
     ) {
         let pick = ForcePick::Ground(i);
         let mut r = Row::new(force, 9.0, 29.0);
-        // The port keeps no names for ground forces: its size and number.
+        // One the computer formed has no name here: its size and number.
         let size = ms::force_size(g.names, f.kind);
         let units = || f.units.iter().map(|u| u.rows);
         let level = most(units().map(|u| u.level));
-        r.text("ArmyFTmp", format!("{size} {}", i + 1));
+        let name = match f.name.as_str() {
+            "" => format!("{size} {}", i + 1),
+            name => name.to_owned(),
+        };
+        r.text("ArmyFTmp", name);
         r.text("ArmyFTmp#2", size);
         r.text(
             "ArmyFTmp#3",

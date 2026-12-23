@@ -519,6 +519,7 @@ impl Plan<'_> {
                 target: StarId(star as u32),
                 against: None,
                 route: path.clone(),
+                name: String::new(),
             });
         }
     }
@@ -1995,6 +1996,7 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
                 orbit: post.orbit,
                 units,
                 level: u8::try_from(level).unwrap_or(u8::MAX),
+                name: String::new(),
             });
             match list {
                 2 => high -= m,

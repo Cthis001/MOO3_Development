@@ -1479,6 +1479,7 @@ fn real_ground_units_cost_upkeep() {
             breaking: false,
             kind,
             fought: false,
+            name: String::new(),
         });
         let cost = s.ground_upkeep(me) - before - reserve;
         let planet = s.galaxy.systems[star.0 as usize]
@@ -1517,6 +1518,7 @@ fn real_ground_units_cost_upkeep() {
         breaking: false,
         kind: 2,
         fought: false,
+        name: String::new(),
     });
     assert_eq!(s.ground_upkeep(me), before + reserve);
     let planet = s.galaxy.systems[star.0 as usize]
@@ -2255,6 +2257,7 @@ fn invasion_setup(
         breaking: false,
         kind: 0,
         fought: false,
+        name: String::new(),
     }];
     (s, mine[0], mine[1], target, orbit)
 }
@@ -2537,12 +2540,14 @@ fn troops_board_and_garrison() {
         orbit,
         units: vec![2],
         level: 0,
+        name: "1 Infantry Division".into(),
     })
     .push(Command::GarrisonTroops {
         star: home,
         orbit: home_orbit,
         units: vec![2, 3],
         level: 1,
+        name: "1 Infantry Division".into(),
     });
     let report = s.advance(&[b]);
     let bad: Vec<_> = report.rejected.iter().map(|r| r.command).collect();
@@ -9511,6 +9516,7 @@ fn real_transports_follow_the_attack() {
             breaking: false,
             kind: 0,
             fought: false,
+            name: String::new(),
         }]
     };
     s.fleets.task_forces[carrier.0 as usize].troops = aboard();
@@ -11015,6 +11021,7 @@ fn a_planet_is_destroyed() {
                 breaking: false,
                 kind: 0,
                 fought: false,
+                name: String::new(),
             }];
         }
     }

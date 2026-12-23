@@ -3934,6 +3934,7 @@ impl GameState {
                     target,
                     against,
                     route,
+                    name,
                 },
             ) => {
                 let stars = self.galaxy.stars.len();
@@ -3977,6 +3978,7 @@ impl GameState {
                     breaking: false,
                     kind: *level,
                     fought: false,
+                    name: force_name(name),
                 });
                 tf.duty = Some(crate::fleet::Duty {
                     kind: *kind,
@@ -5428,6 +5430,7 @@ impl GameState {
                         breaking: false,
                         kind: *level,
                         fought: false,
+                        name: String::new(),
                     });
                 Ok(())
             }
@@ -5556,6 +5559,7 @@ impl GameState {
                     orbit,
                     units,
                     level,
+                    name,
                 },
             ) => {
                 // Order 49 for a force on one of the issuer's planets, then
@@ -5589,6 +5593,7 @@ impl GameState {
                     breaking: false,
                     kind: *level,
                     fought: false,
+                    name: force_name(name),
                 };
                 crate::ground::place_force(planet, *star, force, &mut self.ground);
                 Ok(())
@@ -6589,6 +6594,11 @@ mod spy_tests {
             .unwrap();
         assert!(known(&s, attacker, app) && known(&s, defender, app));
     }
+}
+
+/// A ground force's name as the screen's box holds it.
+fn force_name(typed: &str) -> String {
+    typed.chars().take(crate::ground::MAX_FORCE_NAME).collect()
 }
 
 #[cfg(test)]
