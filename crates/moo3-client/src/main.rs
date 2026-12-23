@@ -1,6 +1,6 @@
 //! The game's window.
 //!
-//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--battle space|invade|undefended [--battle-star N]] (with --load or --galaxy) [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE [--size WxH] [--battle-time SECONDS]]`
+//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--battle space|invade|undefended [--battle-star N]] (with --load or --galaxy) [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE [--size WxH] [--borders] [--battle-time SECONDS]]`
 //!
 //! Shows the galaxy map of a new game: stars, star lanes, the empires'
 //! systems (a ring in their colour) and task forces. Drag to pan, scroll
@@ -69,7 +69,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 const USAGE: &str =
-    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE [--size WxH] [--battle-time SECONDS]] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE [--slot N]] [--menu] [--battle space|invade|undefended [--battle-star N]] (--battle with --load SAVE or --galaxy KEY)";
+    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE [--size WxH] [--borders] [--battle-time SECONDS]] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE [--slot N]] [--menu] [--battle space|invade|undefended [--battle-star N]] (--battle with --load SAVE or --galaxy KEY)";
 
 struct Args {
     seed: u64,
@@ -88,6 +88,8 @@ struct Args {
     drags: Vec<(usize, [f32; 2])>,
     /// Where the pointer rests for `--screenshot`.
     hover: Option<[f32; 2]>,
+    /// Show the empires' borders in the screenshot (the map's `b` key).
+    borders: bool,
     /// How big the picture `--screenshot` takes is.
     size: [f32; 2],
     /// Host a network game on this port (or `address:port`), for this
@@ -137,6 +139,7 @@ fn parse_args() -> Result<Args, String> {
         clicks: Vec::new(),
         drags: Vec::new(),
         hover: None,
+        borders: false,
         size: [1280.0, 800.0],
         host: None,
         players: 2,
@@ -202,6 +205,7 @@ fn parse_args() -> Result<Args, String> {
                 )
             }
             "--menu" => args.menu = true,
+            "--borders" => args.borders = true,
             "--battle" => {
                 args.battle = Some(match value("--battle")?.as_str() {
                     "space" => Staging::Space,
@@ -944,6 +948,8 @@ struct Hud {
     /// The race picks confirmed on RACE PICKS, for that race choice.
     race_picks: Option<(u8, Vec<u32>)>,
     layout: Option<moo3_data::layout::Layout>,
+    /// Whether the map shows the empires' borders.
+    borders: bool,
     /// Whether `layout` is the main screen, filled with the game's numbers.
     main: bool,
     /// Every layout in the install, by lower-case name, for the screens
@@ -1822,7 +1828,7 @@ fn open_view(camera: &mut Camera, scene: &Scene, state: &GameState, player: Opti
         .and_then(|e| e.home)
         .and_then(|star| moo3_client::scene::star_point(state, star));
     match (home, scene.bounds) {
-        (Some(home), _) => camera.open_on(home, main_screen::fit(camera.viewport).0),
+        (Some(home), _) => camera.open_on(home),
         (None, Some((lo, hi))) => camera.fit(lo, hi),
         (None, None) => {}
     }
@@ -2050,6 +2056,7 @@ impl Hud {
             nav_icons: Default::default(),
             planet_globes: Default::default(),
             flag,
+            borders: false,
             main: layout
                 .as_ref()
                 .is_some_and(|l| l.name == main_screen::LAYOUT),
@@ -6756,10 +6763,7 @@ impl Hud {
         }
         let key = main_screen::SYSTEM_PANEL.to_ascii_lowercase();
         let panel = self.all.get(&key)?;
-        let origin = self
-            .panel_at
-            .get()
-            .unwrap_or_else(|| system_panel_origin(panel));
+        let origin = self.panel_at.get()?;
         let parts = moo3_client::screen::areas(panel, origin, &View::default());
         let on = |name: &str| parts.iter().any(|a| a.name == name && a.contains(q));
         let (deploy, transport) = (on(main_screen::DEPLOY), on(main_screen::GROUND_TRANSPORT));
@@ -7422,7 +7426,17 @@ impl Hud {
             });
         }
         out.extend(lay_out(frame(name)?, origin, &view, painter));
+        out.extend(self.strut(name, painter));
         Some(out)
+    }
+
+    /// The strut that joins a department's frame to its tab.
+    fn strut(&self, frame: &str, painter: &mut InstallPainter<'_>) -> Vec<Placed> {
+        let origin = main_screen::FRAME_ORIGIN;
+        moo3_client::slide::strut(frame)
+            .and_then(|name| self.all.get(&name.to_ascii_lowercase()))
+            .map(|l| lay_out(l, origin, &View::default(), painter))
+            .unwrap_or_default()
     }
 
     fn open_screen(
@@ -7460,6 +7474,7 @@ impl Hud {
                 &View::default(),
                 painter,
             ));
+            out.extend(self.strut(frame, painter));
         }
         let Some((screen, origin, content)) = self.open_content(state, player, queued) else {
             return out;
@@ -8922,8 +8937,9 @@ impl Hud {
         let (Some(star), None, None) = (self.selected, &self.open, &self.system_view) else {
             return Vec::new();
         };
-        // A star the player may not see into shows only the small marker.
-        if !main_screen::panel_opens(state, star.0 as usize, player) {
+        // A star the player may not see into shows only the small marker,
+        // as does any on a map this far out.
+        if !camera.near() || !main_screen::panel_opens(state, star.0 as usize, player) {
             return Vec::new();
         }
         let Some(layout) = self
@@ -9090,6 +9106,14 @@ impl Hud {
                     size,
                 });
             }
+            if !camera.near() {
+                continue;
+            }
+            if self.borders {
+                let tall = under.last().map_or(0.0, |p| p.size[1]);
+                let top = [px[0], px[1] - tall / 2.0];
+                out.extend(self.star_mark(state, star.id, player, top, painter));
+            }
             let label = scene::star_label(state, star.id, player);
             let (Some(c), Some(style)) = (label, style.as_ref()) else {
                 continue;
@@ -9136,6 +9160,60 @@ impl Hud {
                 .filter_map(|p| moo3_client::image::clipped(p, lo, hi))
                 .collect()
         })
+    }
+
+    /// The mark over a star while the borders show ([`scene::star_mark`]),
+    /// its foot at `foot`: the holder's flag in its colour, 28 up in its
+    /// frame's window if it has one (`0x5688c0`).
+    fn star_mark(
+        &self,
+        state: &GameState,
+        star: moo3_core::StarId,
+        player: Option<EmpireId>,
+        foot: [f32; 2],
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        use moo3_client::scene::{self, Side};
+        use moo3_client::system_screen::tinted;
+        let Some(mark) = scene::star_mark(state, star, player) else {
+            return Vec::new();
+        };
+        let scale = painter.scale;
+        let bytes = |c: [f32; 4]| [c[0], c[1], c[2]].map(|v| (v * 255.0).round() as u8);
+        let mut out = Vec::new();
+        let mut stand = |image: Image, up: f32| {
+            let size = [image.width as f32 * scale, image.height as f32 * scale];
+            out.push(Placed {
+                at: [
+                    (foot[0] - size[0] / 2.0).round(),
+                    (foot[1] - size[1] - up * scale).round(),
+                ],
+                size,
+                image,
+            });
+        };
+        let mut up = 0.0;
+        if let Some((name, grey)) = mark.frame {
+            if let Some(p) = moo3_client::screen::Painter::picture(painter, name) {
+                up = 28.0;
+                stand(if grey { tinted(p, [123; 3]) } else { p }, 0.0);
+            }
+        }
+        let flag = match mark.side {
+            Side::Nobody => None,
+            Side::Contested => {
+                moo3_client::screen::Painter::picture(painter, "ico_contestedsystem")
+            }
+            Side::Empire(e) => state.empire(e).and_then(|x| {
+                let name = format!("pflag{:02}_g", x.flag);
+                let p = moo3_client::screen::Painter::picture(painter, &name)?;
+                Some(tinted(p, bytes(scene::empire_color(state, e))))
+            }),
+        };
+        if let Some(p) = flag {
+            stand(p, up);
+        }
+        out
     }
 
     /// The task forces the player sees, each as its owner's species'
@@ -9553,6 +9631,10 @@ impl App {
             self.scene = Scene::default();
         } else if self.hud.battle.is_none() {
             self.scene = Scene::build_for(&self.session.state, self.session.player);
+            if self.hud.borders {
+                self.scene
+                    .show_borders(&self.session.state, self.session.player);
+            }
             if !self.show_nebulae {
                 self.scene.nebulae.clear();
                 self.scene.dust.clear();
@@ -11549,6 +11631,7 @@ impl App {
                 let by = if out { 1.0 / 1.15 } else { 1.15 };
                 self.camera.zoom_at([w / 2.0, h / 2.0], by);
             }
+            HotKey::Borders => self.hud.borders = !self.hud.borders,
             HotKey::Scroll([x, y]) => {
                 let by = 24.0 * main_screen::fit(self.camera.viewport).0;
                 self.camera.pan(-by * f32::from(x), -by * f32::from(y));
@@ -11716,7 +11799,8 @@ impl ApplicationHandler for App {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
-                self.camera.viewport = [size.width.max(1) as f32, size.height.max(1) as f32];
+                self.camera
+                    .resize([size.width.max(1) as f32, size.height.max(1) as f32]);
                 if let Some(r) = &mut self.renderer {
                     r.resize(size.width, size.height);
                 }
@@ -12547,7 +12631,16 @@ fn main() -> ExitCode {
     if let Some(path) = &args.screenshot {
         // START GAME can make another game here.
         let mut player = player;
-        let mut scene = Scene::build_for(&session.state, player);
+        let borders = args.borders;
+        hud.borders = borders;
+        let draw_scene = |state: &GameState, player| {
+            let mut scene = Scene::build_for(state, player);
+            if borders {
+                scene.show_borders(state, player);
+            }
+            scene
+        };
+        let mut scene = draw_scene(&session.state, player);
         let mut camera = Camera::new(args.size);
         open_view(&mut camera, &scene, &session.state, player);
         for (i, &(at, right, double)) in args.clicks.iter().enumerate() {
@@ -12673,7 +12766,7 @@ fn main() -> ExitCode {
                         hud.new_game_notes(Some(&record));
                         session.record = Some(record);
                         player = me;
-                        scene = Scene::build_for(&session.state, player);
+                        scene = draw_scene(&session.state, player);
                         open_view(&mut camera, &scene, &session.state, player);
                     }
                     Err(e) => eprintln!("error: the new game: {e}"),

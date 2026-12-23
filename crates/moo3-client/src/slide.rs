@@ -109,6 +109,12 @@ pub fn slides(frame: &str) -> bool {
     frame.starts_with("MainUI_") && frame.ends_with("Panel_Frame")
 }
 
+/// The layout of the strut that joins `frame` to its tab.
+pub fn strut(frame: &str) -> Option<String> {
+    let panel = frame.strip_suffix("_Frame").filter(|_| slides(frame))?;
+    Some(format!("{panel}_Strut"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,6 +127,12 @@ mod tests {
     fn place(s: &Slides) -> Option<([f32; 2], [f32; 2])> {
         s.place(|_| 50.0, [796.0, 533.0], FULL)
             .map(|(_, at, size)| (at, size))
+    }
+
+    #[test]
+    fn a_department_has_a_strut() {
+        assert_eq!(strut(TECH).as_deref(), Some("MainUI_TechPanel_Strut"));
+        assert_eq!(strut("Sitrep_screen"), None);
     }
 
     #[test]

@@ -35,6 +35,8 @@ pub enum HotKey {
     Map,
     /// The map zooms in or out (`8`, `9`).
     Zoom { out: bool },
+    /// The empires' borders on the map, on or off (`0x2e`).
+    Borders,
     /// The map scrolls, by steps right and down (`4` to `7`).
     Scroll([i8; 2]),
 }
@@ -82,6 +84,7 @@ pub fn character(c: char) -> Option<HotKey> {
         ',' | '<' => HotKey::Planet { back: true },
         'c' | 'C' => HotKey::Colony,
         'g' | 'G' => HotKey::Map,
+        'b' => HotKey::Borders,
         '=' => HotKey::Zoom { out: false },
         '-' => HotKey::Zoom { out: true },
         _ => return None,
@@ -127,6 +130,7 @@ mod tests {
         assert_eq!(named(Named::Enter, true), Some(HotKey::EndTurn));
         assert_eq!(character('>'), character('.'));
         assert_eq!(character('S'), Some(HotKey::System { back: true }));
+        assert_eq!(character('b'), Some(HotKey::Borders));
         assert_eq!(character('q'), None);
     }
 

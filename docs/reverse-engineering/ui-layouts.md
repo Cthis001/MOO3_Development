@@ -686,6 +686,48 @@ table's `Init_Zoom` is 1.00 for every galaxy; how those give 6.0 is not
 traced. Zhardan's and Dabih's names show on the original's turn-1 map
 (other empires' home systems); see the next section.
 
+### How close the map gets, and the empires' borders (9.27, 9.22)
+
+`0x567c00` keeps the zoom between 1 and 6 pixels a parsec of the 800 by
+600 screen, so a game opens as close as the map goes. Star names, the
+selected star's panel and what the borders draw over the stars show only
+above 2.5 (`0x90f268`, `+0xe8`). Ported in `camera.rs`; the port used to
+zoom from 0.05 to 200. The map has no menu on the right button: that
+button drags it.
+
+The `b` key (command `0x2e` of the key table) turns the borders on and off
+(`+0xd7`) and builds the map again (`0x566fd0`, mode 1):
+
+* A lane explored at both ends has the colour of the empire that owns the
+  most planets at each end, if that is the same one (star slot 30,
+  `0x6d7960`: none when two own as many), else grey (15, 15, 15). A lane
+  explored at one end stays white and wormholes green. Lanes in these
+  colours do not shimmer.
+* Over a star the map names, its foot at the top of the star's picture, is
+  the flag (`pflagNN_g`, 20 square) of the empire whose colour the name
+  has, in that colour, or `ico_contestedsystem` where the name is grey.
+  Nothing over a star nobody holds.
+* The flag stands in a frame (32 by 54, the flag 28 up) if an empire has its
+  capital there (`ico_TFframe_seat`), a planet has a Mobilization Center
+  (planet slot 27; `_base`), or both (`_baseseat`). It is tinted grey when
+  the player owns none of those centres.
+
+Ported as `scene::star_mark` and `Scene::show_borders`; `--borders` turns
+them on for a screenshot. Not shown by the original, so not ported:
+
+* `pic_harrowblue`, a chevron in the owner's colour at a ship picture's
+  corner: its switch (`0x97a090`) is never set.
+* The fleet floatie (`FleetFloatieDetails`, `0x44afd0`): a developer's box of
+  raw numbers (`Orders`, `Target Civ`, `Ring Sizes`), whose close button
+  (`fltBDClo`) its layout does not have.
+* The map's other switches (`0x2f` to `0x32`, `0x4c` to `0x4e`): the key table
+  has no keys for them.
+
+A department's strut (`MainUI_<name>Panel_Strut`, 22 by 30 at y 525) joins its
+frame to its tab in the bottom bar. The port left it out; it now draws it
+with the frame (`slide::strut`). The bottom bar's tabs are three quarters
+opaque, so a star shows faintly through them.
+
 ### Which stars the map names (QA v14)
 
 `0x565380` builds one `0x70`-byte entry a star for the map
@@ -2927,7 +2969,8 @@ the small marker, as an unexplored neutron star in the
 turn-100 save does (plan 8.3). The port shows the panel, with its ring on
 the star, when `main_screen::panel_opens` (that flag, `scene::star_label`)
 holds, and the small marker otherwise; with no panel its buttons take no
-clicks. The zoom band (`+0xe8`) is not ported.
+clicks. On a map zoomed far out it is the small marker always (see "How
+close the map gets" below).
 
 The small marker has one text (`SystNmeR`): the star's name if that flag is
 set, or if it is a black hole or a neutron star (slot 22 is 1), else its
