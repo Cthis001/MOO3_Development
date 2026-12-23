@@ -752,8 +752,15 @@ gift is never marked answered, so it always counts as waiting.
 * `MsgStffR` is the ambassador (`pic_dip_<race>00`), or the trade pane
   (`TrdeItmR`) over it for Gift, Demand, Exchange Items and a counter-offer.
 * The kinds' names are the strings `DP...` that `ForeignRelations`' second
-  column names (its own headings say `Exhange Items`); races' are the lists
-  `RACE1` on.
+  column names (its own headings say `Exhange Items`).
+* A race's name comes from `0x6cae40` (species, race), which reads the race
+  table that `0x6c9c00` loads. That sets the name at `0x6ca3ff`: for species
+  0 to 7 an item of the string list `RACE0` to `RACE7`, for the others the
+  string `RACE_`, the species in two digits and the race in one. The New
+  Orions are species 19 race 0: `RACE_190`, "Antaran". The in-box's header
+  (`0x435000`) and the exchange's strip (`0x4319d0`, `FODAMRCE`) read it, and
+  so do HISTORY (`0x4603d0`), SURVEY's dominant people (`0x48ea50`) and the
+  regions' people (`0x5815e0`).
 
 **Rules of use.** One new exchange an empire a turn. What has been sent, new
 or answer, opens again locked. Picking another kind clears the items chosen;
