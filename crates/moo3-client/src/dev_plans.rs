@@ -103,7 +103,7 @@ fn class_name(strings: Option<&Strings>, class: u8) -> String {
         .unwrap_or_else(|| format!("Class {class}"))
 }
 
-fn plan_name(state: &GameState, strings: Option<&Strings>, tag: Tag) -> String {
+pub(crate) fn plan_name(state: &GameState, strings: Option<&Strings>, tag: Tag) -> String {
     let rule = state.races.as_ref().and_then(|r| {
         r.development_plans
             .plans

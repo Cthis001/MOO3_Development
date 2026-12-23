@@ -281,7 +281,7 @@ impl Plans {
         }
     }
 
-    fn of(&self, class: u8) -> Option<&[Option<Tag>; 3]> {
+    pub fn of(&self, class: u8) -> Option<&[Option<Tag>; 3]> {
         self.0.iter().find(|(c, _)| *c == class).map(|(_, s)| s)
     }
 

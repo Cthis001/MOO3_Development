@@ -14,6 +14,7 @@ use moo3_data::rules::ground::{stat, GroundRules};
 use moo3_data::Strings;
 use moo3_sim::ground::{self, Formation, Trooper};
 use moo3_sim::{Command, GameState};
+use std::collections::BTreeMap;
 
 pub const LAYOUT: &str = "armyBase";
 /// Where its top-left corner goes.
@@ -166,7 +167,7 @@ impl<'a> Game<'a> {
 }
 
 /// The name of a row of one of the ground tables, in the game's words.
-fn row_name(rules: &GroundRules, strings: &Strings, table: &str, row: usize) -> String {
+pub(crate) fn row_name(rules: &GroundRules, strings: &Strings, table: &str, row: usize) -> String {
     let row = rules.table(table).and_then(|t| t.rows.get(row));
     row.map(|r| strings.get(r.tag.trim()).unwrap_or(&r.name).trim())
         .unwrap_or_default()
@@ -496,7 +497,7 @@ impl Window {
             }
         }
         t.insert("NumUnitR/@83,1".into(), self.units.len().to_string());
-        self.figures(game, rules, strings, t);
+        self.figures(game, strings, t);
         let force = Self::lines(game, &self.units);
         let waiting = Self::lines(game, &self.waiting(game));
         c.tables = vec![
@@ -507,57 +508,67 @@ impl Window {
     }
 
     /// The picked unit's figures (`0x4b4d30`).
-    fn figures(
-        &self,
-        game: Game<'_>,
-        rules: &GroundRules,
-        strings: &Strings,
-        texts: &mut std::collections::BTreeMap<String, String>,
-    ) {
+    fn figures(&self, game: Game<'_>, strings: &Strings, texts: &mut BTreeMap<String, String>) {
         let picked = self.picked.and_then(|like| {
             let mut all = game.pool().iter().flatten();
             all.find(|t| Like::of(t) == like)
         });
-        let figures = [
-            ("@2,17/@52,0", stat::INITIATIVE),
-            ("@2,31/@52,0", stat::ATTACKS),
-            ("@2,44/@52,0", stat::EVADE),
-            ("@2,58/@88,0", stat::ATTACK_STRENGTH),
-            ("@2,72/@43,0", stat::ARMOR),
-            ("@2,86/@32,0", stat::HITS),
-        ];
-        let gear = ground::gear_of(&ground::equipment(game.state), game.viewer);
-        let value = |s| picked.map(|t| ground::base_stat(rules, &t.rows, gear.as_ref(), s));
-        for (rect, s) in figures {
-            let words = value(s).map_or(String::new(), |v| v.to_string());
-            texts.insert(rect.into(), words);
-        }
-        // What its species fights best on, by the table its type uses.
-        let row = picked.zip(value(stat::RACE_TABLE)).and_then(|(t, table)| {
-            let table = rules.race_modifiers.get(usize::try_from(table).ok()?)?;
-            table.get(t.rows.species)
-        });
-        let [gravity, terrain, field] = crate::ground_window::favourites(row);
-        let liked = [
-            ("@1,16/@46,0", gravity),
-            ("@1,30/@75,0", field),
-            ("@1,44/@46,0", terrain),
-        ];
-        for (rect, words) in liked {
-            texts.insert(rect.into(), words.into());
-        }
-        // Its empire's equipment, the same for every unit.
-        let gear = gear.unwrap_or_default();
-        let carried = [
-            ("@1,17/@51,0", "Weapons", gear.weapon),
-            ("@1,31/@41,0", "Combat Shields", gear.shield),
-            ("@1,45/@67,0", "Armor Level", gear.armor_level),
-            ("@1,59/@86,0", "Armor Material", gear.armor_material),
-        ];
-        for (rect, table, row) in carried {
-            let words = picked.map(|_| row_name(rules, strings, table, row));
-            texts.insert(rect.into(), words.unwrap_or_default());
-        }
+        unit_figures(game.state, game.viewer, picked, strings, texts);
+    }
+}
+
+/// A ground unit's Combat Values, Preferences and Equipment, which this
+/// window and the planet screen's MILITARY INFO lay out alike; blank with
+/// no unit.
+pub(crate) fn unit_figures(
+    state: &GameState,
+    owner: EmpireId,
+    unit: Option<&Trooper>,
+    strings: &Strings,
+    texts: &mut BTreeMap<String, String>,
+) {
+    let Some(rules) = state.races.as_deref().map(|r| &r.ground) else {
+        return;
+    };
+    let figures = [
+        ("@2,17/@52,0", stat::INITIATIVE),
+        ("@2,31/@52,0", stat::ATTACKS),
+        ("@2,44/@52,0", stat::EVADE),
+        ("@2,58/@88,0", stat::ATTACK_STRENGTH),
+        ("@2,72/@43,0", stat::ARMOR),
+        ("@2,86/@32,0", stat::HITS),
+    ];
+    let gear = ground::gear_of(&ground::equipment(state), owner);
+    let value = |s| unit.map(|t| ground::base_stat(rules, &t.rows, gear.as_ref(), s));
+    for (rect, s) in figures {
+        let words = value(s).map_or(String::new(), |v| v.to_string());
+        texts.insert(rect.into(), words);
+    }
+    // What its species fights best on, by the table its type uses.
+    let row = unit.zip(value(stat::RACE_TABLE)).and_then(|(t, table)| {
+        let table = rules.race_modifiers.get(usize::try_from(table).ok()?)?;
+        table.get(t.rows.species)
+    });
+    let [gravity, terrain, field] = crate::ground_window::favourites(row);
+    let liked = [
+        ("@1,16/@46,0", gravity),
+        ("@1,30/@75,0", field),
+        ("@1,44/@46,0", terrain),
+    ];
+    for (rect, words) in liked {
+        texts.insert(rect.into(), words.into());
+    }
+    // Its empire's equipment, the same for every unit.
+    let gear = gear.unwrap_or_default();
+    let carried = [
+        ("@1,17/@51,0", "Weapons", gear.weapon),
+        ("@1,31/@41,0", "Combat Shields", gear.shield),
+        ("@1,45/@67,0", "Armor Level", gear.armor_level),
+        ("@1,59/@86,0", "Armor Material", gear.armor_material),
+    ];
+    for (rect, table, row) in carried {
+        let words = unit.map(|_| row_name(rules, strings, table, row));
+        texts.insert(rect.into(), words.unwrap_or_default());
     }
 }
 

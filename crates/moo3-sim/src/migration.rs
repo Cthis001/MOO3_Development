@@ -44,7 +44,7 @@ impl<'a> Cx<'a> {
 }
 
 /// An empire's own people.
-pub(crate) fn people_of(info: &RaceInfo<'_>) -> People {
+pub fn people_of(info: &RaceInfo<'_>) -> People {
     People {
         species: u8::try_from(info.race.species).unwrap_or(u8::MAX),
         race: u8::try_from(info.race.race).unwrap_or(u8::MAX),

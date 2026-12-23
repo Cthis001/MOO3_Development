@@ -10418,7 +10418,10 @@ fn a_planet_keeps_last_turns_growth_and_unrest_causes() {
     s.advance(&[]);
     let people = |s: &mut moo3_sim::GameState| -> Fixed {
         let p = planet_at(s, at, cap);
-        p.body.regions.iter().fold(Fixed::ZERO, |n, r| n + r.population)
+        p.body
+            .regions
+            .iter()
+            .fold(Fixed::ZERO, |n, r| n + r.population)
     };
     let before = people(&mut s);
     s.advance(&[]);

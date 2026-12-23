@@ -770,6 +770,87 @@ pub fn moon_bonus(
     out
 }
 
+/// A region's bare mining and farming efficiency (`0x66df10` and
+/// `0x66af20`), as the planet screen gives them; `race` is as for
+/// [`moon_bonus`].
+pub fn region_rates(
+    cx: &Context<'_>,
+    planet: &Planet,
+    region: &Region,
+    race: &[Entry],
+) -> (Fixed, Fixed) {
+    let m = cx.mods;
+    let mut fm = m.clone();
+    fm.0.extend_from_slice(race);
+    let g = body_gravity(cx, planet.body.gravity);
+    let rate = |base: Fixed, m: &Modifiers, tag: Tag| {
+        ((base + m.add(tag)).max(Fixed::ZERO) * m.mul(tag) * g).max(Fixed::ZERO)
+    };
+    let mine = cx.dea.mine_efficiency[level_of(cx, planet.body.minerals, region.terrain)];
+    let farm = farm_base(cx, fertility(cx, region), region.terrain);
+    (
+        rate(Fixed::from_int(mine), m, tags::MINE_EFF),
+        rate(farm, &fm, tags::FARM_EFF),
+    )
+}
+
+/// What one economy area makes and uses, for the planet screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct AreaMakes {
+    /// Food, minerals, industry, test tubes or AU, by the area's kind.
+    pub made: Fixed,
+    /// Food and minerals industry takes.
+    pub food: Fixed,
+    pub minerals: Fixed,
+    /// A government area's gain in tax collection, as a share.
+    pub collection: Fixed,
+    /// The unrest it takes off, a whole number: government, military and
+    /// recreation areas, averaged over the planet's areas of the kind
+    /// (`0x583430`).
+    pub calm: i64,
+}
+
+/// What the area in `slot` of region `index` makes with last turn's
+/// figures. Calming, tax collection and trade are not set here.
+pub(crate) fn area_makes(
+    cx: &Context<'_>,
+    planet: &Planet,
+    (index, region): (usize, &Region),
+    slot: usize,
+    staffing: Fixed,
+) -> AreaMakes {
+    let Some(kind) = region.areas.0.get(slot).copied().flatten() else {
+        return AreaMakes::default();
+    };
+    let n = labourers(region, slot);
+    cx.in_area(region, index, slot, |cx| {
+        if kind == AreaKind::Industry {
+            let a = industry_area(cx, staffing, n, planet);
+            let l = &planet.economy;
+            // Every area gets the same share of what industry asked for.
+            let share = |used: Fixed, wanted: Fixed| {
+                let s = used.checked_div(wanted).unwrap_or(Fixed::ZERO);
+                s.clamp(Fixed::ZERO, Fixed::ONE)
+            };
+            let minerals = share(l.minerals_used, l.industry_minerals_wanted);
+            let food = share(l.bio_used, l.industry_bio_wanted);
+            let made = a.efficiency * a.capacity * minerals + a.efficiency * a.cap_bio * food;
+            return AreaMakes {
+                made: made.max(Fixed::ZERO),
+                food: a.bio_wanted() * food,
+                minerals: a.minerals_wanted() * minerals,
+                ..AreaMakes::default()
+            };
+        }
+        let mut l = Ledger::default();
+        area_output(cx, kind, staffing, n, planet, region, &mut l);
+        AreaMakes {
+            made: l.bio + l.minerals + l.research,
+            ..AreaMakes::default()
+        }
+    })
+}
+
 /// `0x66ac50`: farms work only within `4 + BioHRing` climate classes of
 /// ideal (region slot `0xd4`, `0x6c04e0`, asks the same).
 pub fn farms_reach(cx: &Context<'_>) -> bool {

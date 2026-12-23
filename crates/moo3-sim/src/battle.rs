@@ -2051,6 +2051,20 @@ fn arsenal(state: &crate::GameState, empire: EmpireId) -> crate::planet_combat::
     crate::planet_combat::Arsenal::of_empire(design, &races.research, &e.tech, &fleet.weapons)
 }
 
+/// The shield `planet` would fight behind: how much it stops of what gets
+/// through, and its strength; `None` without its generator.
+pub fn planet_shield(
+    state: &crate::GameState,
+    planet: &crate::system::Planet,
+) -> Option<[Fixed; 2]> {
+    let races = state.races.as_ref()?;
+    let parts = arsenal(state, planet.owner?);
+    let generator = crate::modifiers::Tag::new("PlnShd01");
+    let built = planet.buildings.contains(&generator).then_some(generator)?;
+    let ship = crate::planet_combat::combatant(0, &parts, &races.research, &[built]);
+    ship.defenses.shield.map(|s| [s.block, s.strength])
+}
+
 /// Space combat: each conflict, in order, fought out with
 /// [`resolve_with_retreats`] between the two empires' ships at the star
 /// and their planets there ([`crate::planet_combat`], after the ships).

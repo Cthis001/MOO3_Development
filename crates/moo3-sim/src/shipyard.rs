@@ -133,6 +133,17 @@ pub fn points_left(queue: &[BuildItem]) -> i64 {
     queue.iter().map(|i| i.cost - i.progress).sum()
 }
 
+/// The turns the item at `place` of a queue still takes at `points` a
+/// turn (`0x665430`, `0x6651a0`): what it needs over the points, rounded
+/// up, or the turns it must still wait if that is more; `None` with no
+/// points.
+pub fn turns_left(queue: &[BuildItem], place: usize, points: i64) -> Option<i64> {
+    let i = queue.get(place).filter(|_| points > 0)?;
+    let need = (i.cost - i.progress).max(0);
+    let by_points = need / points + i64::from(need % points != 0);
+    Some(by_points.max(i.min_turns - i.turns))
+}
+
 /// Put `points` into a queue, front first (`0x665470`), and return the
 /// items that finished. Each item reached gets a turn; it takes what it
 /// still needs, less a point for each turn it must still wait, and
@@ -312,5 +323,22 @@ mod tests {
         assert!(progress(&mut q, 100).is_empty());
         assert_eq!(q[0].progress, 9);
         assert_eq!(progress(&mut q, 100).len(), 1);
+    }
+
+    #[test]
+    fn an_item_takes_its_points_or_its_turns() {
+        let mut i = BuildItem::new(0, 1, Fixed::from_int(100), Fixed::ZERO, Fixed::ONE);
+        i.progress = 10;
+        i.min_turns = 1;
+        let q = [i];
+        assert_eq!(turns_left(&q, 0, 0), None);
+        assert_eq!(turns_left(&q, 1, 30), None);
+        assert_eq!(turns_left(&q, 0, 30), Some(3));
+        assert_eq!(turns_left(&q, 0, 31), Some(3));
+        assert_eq!(turns_left(&q, 0, 500), Some(1));
+        let mut slow = q[0].clone();
+        slow.min_turns = 8;
+        slow.turns = 2;
+        assert_eq!(turns_left(&[slow], 0, 500), Some(6));
     }
 }

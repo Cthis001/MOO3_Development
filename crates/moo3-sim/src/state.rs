@@ -1082,6 +1082,17 @@ impl GameState {
         u16::try_from(self.turn.saturating_add(2)).unwrap_or(u16::MAX)
     }
 
+    /// What the turn would class an owned planet as now, whatever class of
+    /// its own the player gave it (planet slot `0x49c`).
+    pub fn planet_class(&self, star: usize, orbit: u8) -> Option<[u8; 2]> {
+        let system = self.galaxy.systems.get(star)?.as_ref()?;
+        let at = system.planets.iter().position(|p| p.orbit == orbit)?;
+        self.planet_classes(self.races.as_deref()?)
+            .into_iter()
+            .find(|&(s, i, _)| (s, i) == (star, at))
+            .map(|(_, _, c)| c)
+    }
+
     /// Every owned colony's classes this turn (the planet turn's
     /// `0x6a65b0`, after its value), from what the turn's economy left,
     /// as `(star, planet index, classes)`.
@@ -2873,6 +2884,35 @@ impl GameState {
     }
 
     /// Each empire's update after the orders: the intelligence budget.
+    /// The build item a `BuildShips` of `id`'s `design` adds.
+    pub fn ship_item(
+        &self,
+        id: EmpireId,
+        design: u16,
+        count: u8,
+    ) -> Result<crate::shipyard::BuildItem, Rejection> {
+        let empire = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
+        let d = empire
+            .designs
+            .get(usize::from(design))
+            .filter(|d| !d.deleted)
+            .ok_or_else(|| Rejection::Invalid(format!("no design {design}")))?;
+        let mods = self
+            .races
+            .as_ref()
+            .and_then(|r| r.race_for(empire.id, empire.race))
+            .map(|i| i.modifiers(&empire.effects()))
+            .unwrap_or_default();
+        let tag = crate::modifiers::Tag::new("mBuildAU");
+        Ok(crate::shipyard::BuildItem::new(
+            design,
+            count,
+            d.cost,
+            mods.add(tag),
+            mods.mul(tag),
+        ))
+    }
+
     /// The build item and queue a `BuildBuilding` of `tech` on `id`'s
     /// planet at `orbit` of `star` would add, or why it is refused: the
     /// empire must know it and the planet have a place for it (order 61,
@@ -5194,26 +5234,7 @@ impl GameState {
                         "cannot build {count} ships at once"
                     )));
                 }
-                let empire = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
-                let d = empire
-                    .designs
-                    .get(usize::from(*design))
-                    .filter(|d| !d.deleted)
-                    .ok_or_else(|| Rejection::Invalid(format!("no design {design}")))?;
-                let mods = self
-                    .races
-                    .as_ref()
-                    .and_then(|r| r.race_for(empire.id, empire.race))
-                    .map(|i| i.modifiers(&empire.effects()))
-                    .unwrap_or_default();
-                let tag = crate::modifiers::Tag::new("mBuildAU");
-                let item = crate::shipyard::BuildItem::new(
-                    *design,
-                    *count,
-                    d.cost,
-                    mods.add(tag),
-                    mods.mul(tag),
-                );
+                let item = self.ship_item(id, *design, *count)?;
                 let planet = self
                     .galaxy
                     .systems
