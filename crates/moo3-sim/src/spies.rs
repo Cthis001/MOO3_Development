@@ -295,6 +295,36 @@ pub trait Host {
 }
 
 impl Spies {
+    /// Nothing is left of `e`: its office, the spies in it or on their way
+    /// to it, and the missions still acting for or against it.
+    pub fn forget(&mut self, e: EmpireId) {
+        let i = e.0 as usize;
+        if let Some(o) = self.offices.get_mut(i) {
+            *o = Office::default();
+        }
+        for o in &mut self.offices {
+            for s in &mut o.spies {
+                if s.as_ref().is_some_and(|s| s.target == Some(e)) {
+                    *s = None;
+                }
+                if let Some(s) = s {
+                    s.result_target = s.result_target.filter(|&t| t != e);
+                    if s.order_target == Some(e) {
+                        (s.order, s.order_target) = (order::NONE, None);
+                    }
+                }
+            }
+            for a in [&mut o.advantage, &mut o.risk, &mut o.caught] {
+                if let Some(a) = a.get_mut(i) {
+                    *a = 0;
+                }
+            }
+        }
+        for l in &mut self.lasting {
+            *l = l.filter(|l| l.owner != e && l.target != e);
+        }
+    }
+
     pub fn office(&self, e: EmpireId) -> Option<&Office> {
         self.offices.get(e.0 as usize)
     }

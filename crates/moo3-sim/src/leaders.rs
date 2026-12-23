@@ -104,6 +104,15 @@ impl StableHash for Entourage {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Hired(pub Vec<u32>);
 
+impl Hired {
+    /// `empire` has hired nobody.
+    pub fn forget(&mut self, empire: EmpireId) {
+        for v in &mut self.0 {
+            *v &= !(1u32 << empire.0);
+        }
+    }
+}
+
 impl StableHash for Hired {
     fn stable_hash(&self, h: &mut StateHasher) {
         h.u64(self.0.len() as u64);

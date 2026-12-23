@@ -128,6 +128,18 @@ fn bit(empire: EmpireId) -> Option<u32> {
 }
 
 impl Fog {
+    /// Nothing is explored by `empire` any more.
+    pub fn forget(&mut self, empire: EmpireId) {
+        let Some(b) = bit(empire) else {
+            return;
+        };
+        let lanes = self.lanes.iter_mut().chain(&mut self.offroad).flatten();
+        for v in self.explored.iter_mut().chain(lanes) {
+            *v &= !b;
+        }
+        self.found.retain(|f| f.0 != empire);
+    }
+
     /// Nothing explored yet.
     pub fn new(galaxy: &Galaxy) -> Self {
         Self {

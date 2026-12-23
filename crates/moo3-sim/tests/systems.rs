@@ -12289,3 +12289,91 @@ fn troops_land_in_the_bombardment_phase() {
     assert_eq!(r.attacks[0].now().troops, 0, "a quarter of one is one");
     assert_eq!(r.ground.len(), 1);
 }
+
+/// With all 32 slots used, a breakaway empire takes the lowest a dead
+/// empire left (`0x4adbf0`), and nothing of the dead one is left but its
+/// history. A person's slot, and one that still owns a planet, stay.
+#[test]
+fn a_breakaway_empire_takes_a_dead_ones_slot() {
+    use moo3_core::{EmpireId, StarId};
+    use moo3_sim::victory::{reason, Death};
+    use moo3_sim::{Controller, EmpireSetup, GameState};
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: moo3_sim::StartPreference::Inner,
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut s = GameState::with_empires(6, &fleet_config(), &setups);
+    s.advance_turn();
+    let parent = s.empires[1].id;
+    let owned = |s: &GameState, id: EmpireId| -> Vec<_> {
+        let systems = s.galaxy.systems.iter().enumerate();
+        systems
+            .filter_map(|(i, sys)| Some((StarId(i as u32), sys.as_ref()?)))
+            .flat_map(|(i, sys)| sys.planets.iter().map(move |p| (i, p)))
+            .filter(|(_, p)| p.owner == Some(id))
+            .map(|(i, p)| (i, p.orbit))
+            .collect()
+    };
+    let (star, orbit) = owned(&s, parent)[0];
+    let die = |s: &mut GameState, id: EmpireId| {
+        s.empires[id.0 as usize].alive = false;
+        s.victory.deaths.push(Death {
+            empire: id,
+            reason: reason::NO_PLANETS,
+            turn: s.turn,
+        });
+    };
+    while s.empires.len() < 32 {
+        let mut e = s.empires[2].clone();
+        e.id = EmpireId(s.empires.len() as u32);
+        e.name = format!("Dead {}", e.id.0);
+        s.empires.push(e);
+    }
+    assert_eq!(s.found_empire(parent, star, orbit), None, "nobody is dead");
+    for id in [2, 5, 7, 9] {
+        die(&mut s, EmpireId(id));
+    }
+    // Empire 2 resigned and still owns its planets; 5 was a person's.
+    assert!(!owned(&s, EmpireId(2)).is_empty());
+    s.empires[5].controller = Controller::Human;
+    let gone = EmpireId(7);
+    let snapshots = s.events.history.len();
+    s.antarans.claimed[1] = true;
+    s.antarans.holders[1] = vec![EmpireId(3), gone];
+    s.senate.seats[7] = moo3_sim::senate::seat::MEMBER;
+    s.senate.president = Some(gone);
+    s.fog.explored[0] |= 1 << 7;
+    s.empires[3].fight = Some(gone);
+    assert_eq!(s.found_empire(parent, star, orbit), Some(gone));
+    let e = &s.empires[7];
+    assert!(e.alive && e.id == gone && e.name != "Dead 7");
+    assert_eq!((e.home, e.capital), (Some(star), Some(orbit)));
+    let past = &s.events.fallen[0];
+    assert_eq!((past.name.as_str(), past.empire), ("Dead 7", gone));
+    assert_eq!((past.from, past.until), (0, snapshots));
+    assert_eq!(past.death.unwrap().reason, reason::NO_PLANETS);
+    assert_eq!(s.events.since(gone), snapshots);
+    assert!(s.victory.deaths.iter().all(|d| d.empire != gone));
+    assert!(!s.antarans.holders[1].contains(&gone));
+    assert!(!s.senate.sits(gone) && s.senate.president.is_none());
+    assert_eq!(s.empires[3].fight, None);
+    assert!(s
+        .diplomacy
+        .relations
+        .iter()
+        .all(|r| r.other(gone).is_none()));
+    // It dies too, and the slot goes to a third.
+    die(&mut s, gone);
+    assert_eq!(s.found_empire(parent, star, orbit), Some(gone));
+    assert_eq!(s.events.fallen.len(), 2);
+    assert_eq!(s.found_empire(parent, star, orbit), Some(EmpireId(9)));
+    assert_eq!(s.found_empire(parent, star, orbit), None);
+    // The game goes on.
+    s.advance_turn();
+}

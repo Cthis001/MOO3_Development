@@ -99,6 +99,28 @@ pub struct Events {
     /// HISTORY graph (`tPowerGraph`, `POWERGSV`). Only shown, never read
     /// by the turn, so not hashed.
     pub history: Vec<PowerTurn>,
+    /// The dead empires whose slots breakaway empires took
+    /// ([`crate::GameState::found_empire`]), oldest first. Only shown, as
+    /// the history, so not hashed.
+    pub fallen: Vec<Fallen>,
+}
+
+/// A dead empire whose slot another took. The original forgets it; here
+/// the history screens still show it. Its part of
+/// [`Events::history`] is its slot's, in the snapshots from `from` up to
+/// `until`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fallen {
+    /// The slot it had.
+    pub empire: EmpireId,
+    pub name: String,
+    pub race: u8,
+    pub flag: u8,
+    pub colour: u8,
+    /// When and why it died.
+    pub death: Option<crate::victory::Death>,
+    pub from: usize,
+    pub until: usize,
 }
 
 /// One snapshot of the power graph (`tPowerGraphEntry`), by empire id.
@@ -143,11 +165,18 @@ impl Default for Events {
             power: [Fixed::ZERO; SLOTS],
             ranks: [1; SLOTS],
             history: Vec::new(),
+            fallen: Vec::new(),
         }
     }
 }
 
 impl Events {
+    /// The first snapshot that is of the empire now in slot `id`.
+    pub fn since(&self, id: EmpireId) -> usize {
+        let before = self.fallen.iter().rev().find(|f| f.empire == id);
+        before.map_or(0, |f| f.until)
+    }
+
     /// Take over a save's power graph. Its newest entry is the snapshot in
     /// force (`0x6b9cf0`), so the power and places come from it.
     pub fn keep_history(&mut self, history: Vec<PowerTurn>) {

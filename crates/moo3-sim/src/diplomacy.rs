@@ -532,6 +532,28 @@ fn key(a: EmpireId, b: EmpireId) -> (EmpireId, EmpireId) {
 }
 
 impl Diplomacy {
+    /// Nothing is left of `id` (`0x5c0670`): its relations, and every
+    /// message about it. Its successor in the slot has met nobody.
+    pub fn forget(&mut self, id: EmpireId) {
+        let i = id.0 as usize;
+        self.relations.retain(|r| r.other(id).is_none());
+        let about = |m: &Message| m.against == Some(id);
+        for r in &mut self.relations {
+            r.pronouncements.retain(|m| !about(m));
+            r.trade.retain(|m| !about(m));
+        }
+        if let Some(s) = self.seen.get_mut(i) {
+            *s = 0;
+        }
+        for s in &mut self.seen {
+            *s &= !(1u32 << id.0);
+        }
+        if let Some(c) = self.counters.get_mut(i) {
+            *c = [0; 3];
+        }
+        self.sharing.retain(|&(a, b)| a != id && b != id);
+    }
+
     /// Every relation's trade multiplier goes back to 1, before the orders
     /// (`0x5bebf0`, step 4 of the turn). Planets trade before the
     /// relations' turns, so sanctions, embargoes and open borders never

@@ -5136,7 +5136,51 @@ pub struct HistoryView {
     pub turn: Option<u32>,
     pub scale: f32,
     pub grid: bool,
-    pub hidden: Vec<EmpireId>,
+    pub hidden: Vec<Shown>,
+    /// A dead empire picked in place of the analysed one.
+    pub fallen: Option<usize>,
+    /// The first row of the list shown.
+    pub first: usize,
+}
+
+/// An empire on the HISTORY tab: one of the game's, or a dead one whose
+/// slot another took ([`moo3_sim::events::Events::fallen`]), by its place
+/// there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shown {
+    Empire(EmpireId),
+    Fallen(usize),
+}
+
+impl Shown {
+    /// Its slot, and which snapshots are its own.
+    fn span(self, state: &GameState) -> Option<(EmpireId, std::ops::Range<usize>)> {
+        match self {
+            Self::Empire(e) => Some((e, state.events.since(e)..usize::MAX)),
+            Self::Fallen(i) => {
+                let f = state.events.fallen.get(i)?;
+                Some((f.empire, f.from..f.until))
+            }
+        }
+    }
+
+    /// Its name, race, flag and colour.
+    fn looks(self, state: &GameState) -> Option<(&str, u8, u8, [u8; 3])> {
+        let rgb =
+            |c: [f32; 4]| [c[0], c[1], c[2]].map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8);
+        match self {
+            Self::Empire(id) => {
+                let e = state.empire(id)?;
+                let c = crate::scene::empire_color(state, id);
+                Some((&e.name, e.race, e.flag, rgb(c)))
+            }
+            Self::Fallen(i) => {
+                let f = state.events.fallen.get(i)?;
+                let c = crate::scene::colour_of(Some(f.colour), f.empire);
+                Some((&f.name, f.race, f.flag, rgb(c)))
+            }
+        }
+    }
 }
 
 impl Default for HistoryView {
@@ -5147,11 +5191,25 @@ impl Default for HistoryView {
             scale: 1.0,
             grid: true,
             hidden: Vec::new(),
+            fallen: None,
+            first: 0,
         }
     }
 }
 
 impl HistoryView {
+    /// Whom the data box is about: the analysed empire, or the dead one
+    /// picked.
+    pub fn about(&self, analysed: EmpireId) -> Shown {
+        self.fallen.map_or(Shown::Empire(analysed), Shown::Fallen)
+    }
+
+    /// The list `by` rows on.
+    pub fn scroll(&mut self, rows: usize, by: i64) {
+        let most = rows.saturating_sub(HISTORY_ROWS) as i64;
+        self.first = (self.first as i64 + by).clamp(0, most) as usize;
+    }
+
     /// The turn the data box shows, 1 to this one.
     pub fn shown_turn(&self, state: &GameState) -> u32 {
         let now = state.turn + 1;
@@ -5215,7 +5273,7 @@ fn graphed(turn: &moo3_sim::events::PowerTurn, id: usize, by: usize) -> f32 {
 pub fn victory_history(
     state: &GameState,
     viewer: EmpireId,
-    them: EmpireId,
+    them: Shown,
     h: &HistoryView,
 ) -> ScreenContent {
     let mut c = ScreenContent::default();
@@ -5228,25 +5286,26 @@ pub fn victory_history(
     t.insert(GRAPH_BY.into(), HISTORY_BY[h.by.min(3)].into());
     t.insert("YAxsMulR".into(), format!("{:2.2}", h.scale));
     c.view.checks.insert(SHOW_GRID.into(), h.grid);
-    let Some(e) = state.empire(them) else {
+    let (Some((_, race, ..)), Some((them, own))) = (them.looks(state), them.span(state)) else {
         return c;
     };
     let race = state
         .races
         .as_ref()
-        .and_then(|r| r.race(e.race))
+        .and_then(|r| r.race(race))
         .map_or_else(|| "-".into(), |r| r.race.name.clone());
     t.insert("EmpRaceR#2".into(), race);
     // The figures are the snapshot after the turn's place (`0x6b9d90`,
     // turn + 1), whether they were met that of the turn itself (`0x6b9e50`).
     let id = them.0 as usize;
     let history = &state.events.history;
+    let turn = turn as usize;
     let met = history
-        .get(turn as usize - 1)
-        .is_some_and(|s| met_by(s, viewer, them));
+        .get(turn - 1)
+        .is_some_and(|s| own.contains(&(turn - 1)) && met_by(s, viewer, them));
     let snap = history
-        .get(turn as usize)
-        .filter(|_| met && id < moo3_sim::events::SLOTS);
+        .get(turn)
+        .filter(|_| met && own.contains(&turn) && id < moo3_sim::events::SLOTS);
     let rows = [
         "PlntCntR#2",
         "AvgTechR#2",
@@ -5314,18 +5373,19 @@ pub fn history_graph(
     };
     let mut top = 0.0f32;
     let mut points: Vec<([u8; 3], Vec<[f32; 2]>)> = Vec::new();
-    for them in history_empires(state, viewer) {
+    for who in history_empires(state, viewer) {
+        let (Some((them, own)), Some((.., colour))) = (who.span(state), who.looks(state)) else {
+            continue;
+        };
         let id = them.0 as usize;
-        if h.hidden.contains(&them) || id >= moo3_sim::events::SLOTS {
+        if h.hidden.contains(&who) || id >= moo3_sim::events::SLOTS {
             continue;
         }
-        let c = crate::scene::empire_color(state, them);
-        let colour = [c[0], c[1], c[2]].map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8);
         let mut line = Vec::new();
         for (k, s) in state.events.history.iter().enumerate() {
             // The k-th snapshot is turn k + 1; the newest is not drawn.
             let turn = k as u32 + 1;
-            if turn > now || !met_by(s, viewer, them) {
+            if turn > now || !own.contains(&k) || !met_by(s, viewer, them) {
                 continue;
             }
             let y = (graphed(s, id, by) * unit).round();
@@ -5373,28 +5433,33 @@ pub const HISTORY_ROW: &str = "EmprsTmp";
 pub const HISTORY_ROW_STEP: f32 = 25.0;
 pub const HISTORY_ROWS: usize = 6;
 
-/// The HISTORY tab's empires: the viewer first, then those it has met.
-pub fn history_empires(state: &GameState, viewer: EmpireId) -> Vec<EmpireId> {
-    let mut out = vec![viewer];
-    out.extend(crate::diplomacy_screen::diplomacy_empires(state, viewer));
+/// The HISTORY tab's empires: the viewer first, then those it has met,
+/// then those it had met that died and whose slots others took.
+pub fn history_empires(state: &GameState, viewer: EmpireId) -> Vec<Shown> {
+    let mut out = vec![Shown::Empire(viewer)];
+    let met = crate::diplomacy_screen::diplomacy_empires(state, viewer);
+    out.extend(met.into_iter().map(Shown::Empire));
+    let events = &state.events;
+    out.extend((0..events.fallen.len()).map(Shown::Fallen).filter(|who| {
+        who.span(state).is_some_and(|(them, own)| {
+            let own = events.history.iter().take(own.end).skip(own.start);
+            own.into_iter().any(|s| met_by(s, viewer, them))
+        })
+    }));
     out
 }
 
 /// A row of the HISTORY tab's list.
-pub fn history_row(state: &GameState, id: EmpireId, picked: bool) -> View {
+pub fn history_row(state: &GameState, who: Shown, picked: bool) -> View {
     let mut v = View::default();
-    let Some(e) = state.empire(id) else {
+    let Some((name, _, flag, colour)) = who.looks(state) else {
         return v;
     };
-    v.texts.insert(HISTORY_ROW.into(), e.name.clone());
+    v.texts.insert(HISTORY_ROW.into(), name.to_owned());
     v.checks.insert("IncEmprR".into(), true);
     v.pictures
-        .insert("EmprFlgR".into(), format!("pflag{:02}_g", e.flag));
-    let c = crate::scene::empire_color(state, id);
-    v.tints.insert(
-        "EmprFlgR".into(),
-        [c[0], c[1], c[2]].map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8),
-    );
+        .insert("EmprFlgR".into(), format!("pflag{flag:02}_g"));
+    v.tints.insert("EmprFlgR".into(), colour);
     if !picked {
         v.tints
             .insert(format!("{HISTORY_ROW}/c4white_semi"), [0, 0, 0]);
@@ -8225,7 +8290,7 @@ mod tests {
         assert!(!c.view.hide.iter().any(|h| h == "OutbondR"));
         // HISTORY: this turn's figures, from the power graph's snapshots.
         let view = HistoryView::default();
-        let h = victory_history(&state, me, me, &view);
+        let h = victory_history(&state, me, Shown::Empire(me), &view);
         let planets = h.view.texts["PlntCntR#2"].split(' ').next().unwrap();
         assert!(planets.parse::<u32>().unwrap() > 0, "{:?}", h.view.texts);
         assert!(h.view.hide.iter().any(|x| x == "PowerGrf"));
@@ -8253,16 +8318,56 @@ mod tests {
         // Its list: the viewer first, then the empires it has met, each
         // with its flag; only the analysed one is lit.
         let list = history_empires(&state, me);
-        assert_eq!(list[0], me);
-        assert_eq!(
-            &list[1..],
-            crate::diplomacy_screen::diplomacy_empires(&state, me).as_slice()
-        );
-        let row = history_row(&state, me, false);
+        assert_eq!(list[0], Shown::Empire(me));
+        let met = crate::diplomacy_screen::diplomacy_empires(&state, me);
+        let met: Vec<_> = met.into_iter().map(Shown::Empire).collect();
+        assert_eq!(list[1..], met);
+        let row = history_row(&state, Shown::Empire(me), false);
         assert_eq!(row.texts[HISTORY_ROW], state.empire(me).unwrap().name);
         assert!(row.pictures["EmprFlgR"].starts_with("pflag"));
         assert!(row.unlit.contains(&HISTORY_ROW.to_string()));
-        assert!(history_row(&state, me, true).unlit.is_empty());
+        assert!(history_row(&state, Shown::Empire(me), true)
+            .unlit
+            .is_empty());
+        // A dead empire whose slot another took keeps its part of the
+        // history, when the viewer had met it; the other's starts after.
+        let slot = EmpireId(2);
+        let one = state.events.history[0].clone();
+        state.events.history = vec![one; 4];
+        state.turn = 3;
+        for s in &mut state.events.history {
+            s.met[1] = 0b110;
+            s.planets[2] = 7;
+        }
+        state.events.fallen = vec![moo3_sim::events::Fallen {
+            empire: slot,
+            name: "Gone".into(),
+            race: 0,
+            flag: 3,
+            colour: 4,
+            death: None,
+            from: 0,
+            until: 2,
+        }];
+        let gone = Shown::Fallen(0);
+        assert_eq!(*history_empires(&state, me).last().unwrap(), gone);
+        assert_eq!(history_row(&state, gone, false).texts[HISTORY_ROW], "Gone");
+        let at = |who, turn| {
+            let h = HistoryView {
+                turn: Some(turn),
+                ..Default::default()
+            };
+            victory_history(&state, me, who, &h).view.texts["PlntCntR#2"].clone()
+        };
+        assert!(at(gone, 1).starts_with("7 "));
+        assert_eq!(at(gone, 3), "N/A");
+        assert_eq!(at(Shown::Empire(slot), 1), "N/A");
+        assert!(at(Shown::Empire(slot), 3).starts_with("7 "));
+        let mut h = HistoryView::default();
+        h.scroll(HISTORY_ROWS + 2, 5);
+        assert_eq!(h.first, 2);
+        h.scroll(HISTORY_ROWS + 2, -5);
+        assert_eq!(h.first, 0);
     }
 
     #[test]

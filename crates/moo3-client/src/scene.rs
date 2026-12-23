@@ -224,6 +224,12 @@ pub fn player_colour(i: u8) -> Option<[f32; 4]> {
 /// An empire's colour: its player colour from the palette, or without
 /// the install's palette one of a few stand-ins by slot.
 pub fn empire_color(state: &GameState, e: EmpireId) -> [f32; 4] {
+    colour_of(state.empire(e).map(|em| em.colour), e)
+}
+
+/// A colour of the game's palette, or without one the port's own for the
+/// slot.
+pub fn colour_of(colour: Option<u8>, e: EmpireId) -> [f32; 4] {
     const COLORS: [[f32; 4]; 9] = [
         [0.85, 0.85, 0.85, 1.0],
         [0.9, 0.25, 0.2, 1.0],
@@ -237,7 +243,7 @@ pub fn empire_color(state: &GameState, e: EmpireId) -> [f32; 4] {
     ];
     let pick = PALETTE
         .get()
-        .and_then(|p| state.empire(e).and_then(|em| p.get(usize::from(em.colour))));
+        .and_then(|p| colour.and_then(|c| p.get(usize::from(c))));
     pick.copied().unwrap_or(COLORS[e.0 as usize % COLORS.len()])
 }
 

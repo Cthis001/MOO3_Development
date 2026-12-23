@@ -65,5 +65,6 @@ port makes in `GameState::deaths`. Still different:
 
 * The reason recorded for that death: the port records `NO_PLANETS`
   (`victory::reason`), not the capital's reason from `+0x88`.
-* Clearing the dead empire's research and deleting it: the port keeps it,
+* Clearing the dead empire's research and deleting it at once: the port
+  does so when its slot is taken again (breakaway.md); until then it keeps it,
   marked not alive.

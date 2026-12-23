@@ -3824,7 +3824,7 @@ impl Hud {
             let them = self
                 .analysed
                 .unwrap_or_else(|| main_screen::analysed_empire(state, me));
-            main_screen::victory_history(state, me, them, &self.history)
+            main_screen::victory_history(state, me, self.history.about(them), &self.history)
         } else {
             main_screen::victory_status(state, player, self.expedition_pick)
         };
@@ -4361,9 +4361,11 @@ impl Hud {
         let them = self
             .analysed
             .unwrap_or_else(|| main_screen::analysed_empire(state, me));
+        let them = self.history.about(them);
         let empires = main_screen::history_empires(state, me);
         for (i, e) in empires
             .into_iter()
+            .skip(self.history.first)
             .take(main_screen::HISTORY_ROWS)
             .enumerate()
         {
@@ -5295,8 +5297,8 @@ impl Hud {
                             && q[1] >= list.at[1]
                             && q[1] < list.at[1] + list.size[1];
                         if inside {
-                            let row =
-                                ((q[1] - list.at[1]) / main_screen::HISTORY_ROW_STEP) as usize;
+                            let row = self.history.first
+                                + ((q[1] - list.at[1]) / main_screen::HISTORY_ROW_STEP) as usize;
                             if let Some(&e) = main_screen::history_empires(state, me).get(row) {
                                 // Its tick box takes it off the graph or
                                 // back on (`IncEmprB`); the rest of the
@@ -5310,7 +5312,15 @@ impl Hud {
                                         None => hidden.push(e),
                                     }
                                 } else {
-                                    self.analysed = Some(e);
+                                    match e {
+                                        main_screen::Shown::Empire(e) => {
+                                            self.analysed = Some(e);
+                                            self.history.fallen = None;
+                                        }
+                                        main_screen::Shown::Fallen(i) => {
+                                            self.history.fallen = Some(i);
+                                        }
+                                    }
                                 }
                             }
                             return (true, None);
@@ -5865,6 +5875,7 @@ impl Hud {
                         .analysed
                         .unwrap_or_else(|| main_screen::analysed_empire(state, me));
                     self.analysed = Some(main_screen::next_analysed(state, me, now, right));
+                    self.history.fallen = None;
                     return (true, None);
                 }
             }
@@ -11036,6 +11047,18 @@ impl ApplicationHandler for App {
                     let now = self.hud.sitrep_scroll as i64;
                     let most = self.hud.shown_sitrep().len().saturating_sub(1) as i64;
                     self.hud.sitrep_scroll = (now + by).clamp(0, most.max(0)) as usize;
+                    self.refresh();
+                    return;
+                }
+                // The HISTORY tab's list of empires.
+                if self.hud.open.as_deref() == Some(main_screen::VICTORY_SCREEN)
+                    && self.hud.victory_tab == 1
+                {
+                    let state = &self.session.state;
+                    if let Some(me) = main_screen::shown_empire(state, self.session.player) {
+                        let rows = main_screen::history_empires(state, me).len();
+                        self.hud.history.scroll(rows, (-steps).round() as i64);
+                    }
                     self.refresh();
                     return;
                 }
