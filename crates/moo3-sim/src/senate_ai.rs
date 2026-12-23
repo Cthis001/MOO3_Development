@@ -104,9 +104,12 @@ impl View<'_> {
 }
 
 /// The weighted list the foreign office draws from (`0x4201c0` mode 0,
-/// thresholds `"0.2"` of the average and `"0"` of the largest).
+/// thresholds `"0.2"` of the average and `"0"` of the largest). Adding an
+/// entry of weight 0 does nothing (`0x4201c0` returns at once), so it does
+/// not count in the average either.
 pub(crate) fn draw<T: Copy>(entries: &[(T, i64)], rng: &mut GameRng) -> Option<T> {
-    crate::ground::weighted_pick(entries, Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO), rng)
+    let weighed: Vec<(T, i64)> = entries.iter().copied().filter(|e| e.1 != 0).collect();
+    crate::ground::weighted_pick(&weighed, Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO), rng)
 }
 
 /// The bill `empire` seconds this turn, if any (`0x622210`). Every bill
@@ -471,11 +474,14 @@ pub fn about(
 }
 
 /// `0x622180`: one proposal drawn from the candidates (the foreign
-/// office's list: squared, `"0.2"` of the average).
+/// office's list: squared, `"0.2"` of the average). When none has a weight
+/// above 0 the draw (`0x420760`) answers 0, which here is the place of the
+/// first candidate, so that one is proposed. This is how an isolation,
+/// whose `Punishment Lottery` weight is 0, comes before the senate.
 pub fn pick(candidates: &[Candidate], rng: &mut GameRng) -> Option<(u8, EmpireId)> {
     let entries: Vec<((u8, EmpireId), i64)> =
         candidates.iter().map(|&(k, t, w)| ((k, t), w)).collect();
-    draw(&entries, rng)
+    draw(&entries, rng).or_else(|| entries.first().map(|e| e.0))
 }
 
 #[cfg(test)]
@@ -838,5 +844,54 @@ mod tests {
         assert_eq!(out.len(), 1);
         assert_eq!((out[0].0, out[0].1), (kind::MEMBERSHIP, EmpireId(3)));
         assert!((1..=20).contains(&out[0].2));
+    }
+
+    /// `0x4201c0` drops a weight of 0, and `0x420760` answers entry 0 when
+    /// nothing in the list can be drawn, so `0x622180` proposes the first
+    /// candidate: how isolation, which the lottery gives 0, is proposed.
+    #[test]
+    fn with_no_weight_the_first_candidate_is_proposed() {
+        let mut rng = GameRng::new(1);
+        let isolation = (kind::ISOLATION, EmpireId(6), 0);
+        for _ in 0..20 {
+            assert_eq!(
+                pick(&[isolation], &mut rng),
+                Some((kind::ISOLATION, EmpireId(6)))
+            );
+            assert_eq!(
+                pick(&[isolation, (kind::ISOLATION, EmpireId(3), 0)], &mut rng),
+                Some((kind::ISOLATION, EmpireId(6)))
+            );
+            // Beside anything with a weight it is never drawn.
+            assert_eq!(
+                pick(&[isolation, (kind::TOTAL_WAR, EmpireId(2), 1)], &mut rng),
+                Some((kind::TOTAL_WAR, EmpireId(2)))
+            );
+        }
+        assert_eq!(pick(&[], &mut rng), None);
+    }
+
+    /// Entries of weight 0 are not in the original's list, so they do not
+    /// lower the average the 0.2 threshold is taken from: against a 20,
+    /// an 8 (64 of an average 232, bar 47) can be drawn but a 6 (36 of
+    /// 218, bar 44) cannot, however many zeroes stand beside it.
+    #[test]
+    fn weightless_candidates_do_not_lower_the_bar() {
+        let z = (kind::ISOLATION, EmpireId(9), 0);
+        let of = |w: i64| {
+            let mut rng = GameRng::new(7);
+            let list = [
+                (kind::COMMENDATION, EmpireId(1), 20),
+                (kind::MEMBERSHIP, EmpireId(2), w),
+                z,
+                z,
+                z,
+            ];
+            (0..2000)
+                .filter(|_| pick(&list, &mut rng) == Some((kind::MEMBERSHIP, EmpireId(2))))
+                .count()
+        };
+        assert!(of(8) > 0);
+        assert_eq!(of(6), 0);
     }
 }
