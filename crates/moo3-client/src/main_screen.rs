@@ -5651,6 +5651,8 @@ pub fn planets_list(
 ) -> (View, Table, Vec<(usize, u8)>) {
     let mut rows = known_planet_rows(state, empire);
     rows.retain(|r| planet_passes(state, empire, r, filters));
+    // A stable sort, so ties keep the list's own order: the system's name,
+    // then the orbit.
     rows.sort_by(|a, b| {
         compare_planets(a, b, sort[0]).then_with(|| compare_planets(a, b, sort[1]))
     });
@@ -5809,10 +5811,11 @@ pub fn known_planet_rows(state: &GameState, empire: EmpireId) -> Vec<PlanetRow> 
             });
         }
     }
-    // One list in system order, each system's planets by orbit, the
-    // empire's own among the rest (`0x4ce690`): the original's turn-1
-    // list starts with the home system's first planet, not the homeworld.
-    out.sort_by_key(|r| (r.star, r.orbit));
+    // One list by the system's name, A to Z, then by the planet's place in
+    // its system, the empire's own among the rest: the original's sort by
+    // None (`0x4cd940`, whose last rule for every sort is this one).
+    let system = |r: &PlanetRow| state.galaxy.names.get(r.star);
+    out.sort_by_cached_key(|r| (system(r), r.star, r.orbit));
     out
 }
 
@@ -6000,20 +6003,17 @@ const YELLOW: [u8; 3] = [255, 255, 0];
 const RED: [u8; 3] = [255, 0, 0];
 const CYAN: [u8; 3] = [0, 255, 255];
 
-/// A number with commas between thousands.
-fn grouped(n: i64) -> String {
-    let digits = n.unsigned_abs().to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    if n < 0 {
-        out.insert(0, '-');
-    }
-    out
+/// A species family's name (`0x6caeb0`): the list `SPECS` for the eight one
+/// may play, a string for each of the others (`SPECS013`: Elder
+/// Civilization).
+fn species_name(names: &Names, species: i64) -> String {
+    let list = names.strings.list("SPECS");
+    usize::try_from(species)
+        .ok()
+        .and_then(|i| list?.get(i))
+        .map(String::as_str)
+        .or_else(|| names.strings.get(&format!("SPECS{species:03X}")))
+        .map_or_else(|| format!("Species {species}"), |w| w.trim().to_owned())
 }
 
 /// The line for the planet at `orbit` of `star`, as `me` sees it, with
@@ -6084,26 +6084,28 @@ pub fn planet_line(
             .insert(format!("{pop}/@11,5"), word("PLSRUNCO", "Uncontrolled"));
         v.texts.insert(format!("{pop}/@11,19"), String::new());
     }
-    // The species line and the dominant people's share are not ported
-    // (the race's display names are not traced); they stay empty.
-    v.texts.insert(format!("{pop}/@3,37"), String::new());
-    if status <= 1 && people > 0.0 {
-        let theirs: f64 = b
-            .regions
-            .iter()
-            .filter(|r| r.people.is_none())
-            .map(|r| r.population.to_f64())
-            .sum();
-        let pct = (theirs / people * 100.0).round() as i64;
-        v.texts.insert(
-            format!("{pop}/@4,53"),
+    // The people most of it are and their share (`0x4c9530`, `0x4c96b0`),
+    // on planets someone holds.
+    let dominant = (status <= 1)
+        .then(|| crate::system_screen::dominant(state, p))
+        .flatten();
+    let (species, share) = match dominant {
+        Some(((species, race), share)) => (
+            word("PLSRDPTN", "%species% - %race%")
+                .replace("%species%", &species_name(names, species))
+                .replace(
+                    "%race%",
+                    &crate::system_screen::race_name(names, species, race)
+                        .unwrap_or_else(|| format!("{species}_{race}")),
+                ),
             word("PLSRDPPC", "%value%%% of population")
-                .replace("%value%", &pct.to_string())
+                .replace("%value%", &((share * 100.0).round() as i64).to_string())
                 .replace("%%", "%"),
-        );
-    } else {
-        v.texts.insert(format!("{pop}/@4,53"), String::new());
-    }
+        ),
+        None => (String::new(), String::new()),
+    };
+    v.texts.insert(format!("{pop}/@3,37"), species);
+    v.texts.insert(format!("{pop}/@4,53"), share);
     // The middle column (`0x4c9e70`).
     let m = &mut line.middle_view;
     if status == 0 {
@@ -6111,8 +6113,11 @@ pub fn planet_line(
         let e = &p.economy;
         let n = |f: moo3_core::Fixed| (f.to_f64().round() as i64).to_string();
         let item = "plstRItm";
-        m.texts
-            .insert(format!("{item}/@44,51"), format!("AU {}", grouped(e.au)));
+        // The icon beside it, then the figure (`0x5641b0`).
+        m.texts.insert(
+            format!("{item}/@44,51"),
+            word("BUDGXXAU", "%value% AU").replace("%value%", &e.au.to_string()),
+        );
         let need_food = e.bio_food_needed;
         let need_minerals = e.mineral_food_needed + e.industry_minerals_wanted;
         let colour = |made: moo3_core::Fixed, need: moo3_core::Fixed| {
@@ -6246,7 +6251,11 @@ pub fn planet_line(
                 0 => word("PLSRBQPE", "- Planetary Queue Empty"),
                 n => item(format!("{n} planetary")),
             };
-            d.texts.insert("@7,50#2".into(), String::new());
+            // The largest hull its yards can build (`0x4ca950`).
+            d.texts.insert(
+                "@7,50#2".into(),
+                crate::system_screen::shipyard_word(state, p, names),
+            );
             vec![military, planetary]
         }
         1 => {
@@ -6525,6 +6534,13 @@ mod tests {
         assert_eq!(rows[1].name, "Star 1 III");
         state.galaxy.names = vec!["Alpha".into(), "Beta".into()];
         assert_eq!(planet_rows(&state, me)[1].name, "Beta III");
+        // Unsorted, the list still goes by the systems' names.
+        let mut two = state.clone();
+        two.galaxy.names = vec!["Beta".into(), "Zeta".into(), "Alpha".into()];
+        let again = two.galaxy.systems[1].clone();
+        two.galaxy.systems.push(again);
+        let (_, _, spots) = planets_list(&two, me, [0, 0], 1 << 3);
+        assert_eq!(spots, [(2, 2), (2, 5), (1, 2), (1, 5)]);
         // By unrest the worst comes first, by name A to Z; each line
         // keeps its star.
         let (view, t, stars) = planets_list(&state, me, [6, 1], 1 << 3);
@@ -8005,20 +8021,59 @@ mod tests {
     }
 
     #[test]
-    fn the_planets_list_runs_in_system_and_orbit_order() {
+    fn the_planets_list_runs_by_system_name_and_orbit() {
         let Some(state) = crate::orders::tests::real_game() else {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
             return;
         };
         let me = EmpireId(1);
         let rows = known_planet_rows(&state, me);
-        let spots: Vec<_> = rows.iter().map(|r| (r.star, r.orbit)).collect();
-        let mut sorted = spots.clone();
-        sorted.sort();
-        assert_eq!(spots, sorted);
+        let spots: Vec<_> = rows
+            .iter()
+            .map(|r| (state.galaxy.names[r.star].clone(), r.orbit))
+            .collect();
+        assert!(spots.is_sorted());
         // The homeworld is among its system's planets, not put first.
         let home = state.empire(me).and_then(|e| e.home).unwrap().0 as usize;
         assert!(rows.iter().any(|r| r.own && r.star == home));
+    }
+
+    #[test]
+    fn a_planet_line_names_its_people_yards_and_money() {
+        let Some(state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let mut strings = moo3_data::Strings::default();
+        strings.insert(moo3_data::StringTable::parse_str(
+            "t.txt",
+            "\\!SPECS\r\n\\-Kind0\r\n\\-Kind1\r\n\r\n\\*SPECS013 Elder\r\n",
+        ));
+        let names = Names {
+            strings,
+            ..Names::default()
+        };
+        assert_eq!(species_name(&names, 1), "Kind1");
+        assert_eq!(species_name(&names, 19), "Elder");
+        let me = EmpireId(1);
+        let own = known_planet_rows(&state, me)
+            .into_iter()
+            .find(|r| r.own)
+            .unwrap();
+        let line = planet_line(&state, me, &names, (own.star, own.orbit), 0).unwrap();
+        let p = planet_at(&state, own.star, own.orbit).unwrap();
+        let au = &line.middle_view.texts["plstRItm/@44,51"];
+        assert_eq!(*au, format!("{} AU", p.economy.au));
+        let people = &line.view.texts["plstRPop/@3,37"];
+        assert!(people.contains(" - "), "{people}");
+        assert_eq!(line.view.texts["plstRPop/@4,53"], "100% of population");
+        let hull = moo3_sim::planet_buildings::max_hull(&state.races.as_ref().unwrap().research, p);
+        let yards = &line.details_view.texts["@7,50#2"];
+        assert_eq!(
+            *yards,
+            hull.to_string(),
+            "the class's words come from the strings"
+        );
     }
 
     #[test]
