@@ -147,7 +147,21 @@ fn the_map_comes_from_the_save() {
         }
         let header = save.header(&file).unwrap();
         let mut map = m.clone();
+        // Whom the New Orions mean to punish: nobody in any of the saves,
+        // so mark the last player.
+        let mut marked = players.clone();
+        let last = header.players.last().unwrap().empire.clone();
+        let slot = players.iter().find(|p| p.empire.name == last).unwrap().slot;
+        let orions = marked.iter_mut().find(|p| p.slot == 0).unwrap();
+        let ai = orions.empire.unit.ai.as_mut().unwrap();
+        let military = ai.military.as_mut().unwrap();
+        assert_eq!(military.smackdown, 0, "{file}");
+        military.smackdown = slot;
+        let e = moo3_sim::original::empires(&header, &marked, &g, &races, &mut m.clone());
+        assert_eq!(e.empires[0].smackdown, e.of_slot(slot), "{file}");
+        assert!(e.empires[0].smackdown.is_some(), "{file}");
         let mut e = moo3_sim::original::empires(&header, &players, &g, &races, &mut map);
+        assert_eq!(e.empires[0].smackdown, None, "{file}");
         // The New Orions, then every player.
         assert_eq!(e.empires.len(), header.players.len() + 1, "{file}");
         assert_eq!(e.slots[0], 0);

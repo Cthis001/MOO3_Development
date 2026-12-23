@@ -149,7 +149,9 @@ pub struct AiMilitary {
     pub marks: [Vec<Mark>; 2],
     pub field_b: [u32; 32],
     pub tags: Vec<u64>,
-    pub field_c: u8,
+    /// `+0x27c`: the slot of the empire the New Orions mean to punish, 0
+    /// for none (and for every other empire).
+    pub smackdown: u8,
 }
 
 fn ai_military(r: &mut Reader) -> Result<AiMilitary> {
@@ -179,7 +181,7 @@ fn ai_military(r: &mut Reader) -> Result<AiMilitary> {
         marks,
         field_b: r.array(|r| r.u32())?,
         tags: r.list32(|r| r.u64())?,
-        field_c: r.u8()?,
+        smackdown: r.u8()?,
     })
 }
 

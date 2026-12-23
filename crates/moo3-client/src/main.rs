@@ -65,7 +65,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 const USAGE: &str =
-    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE [--size WxH] [--battle-time SECONDS]] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE] [--menu] [--battle space|invade [--battle-star N]] (--battle with --load SAVE or --galaxy KEY)";
+    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE [--size WxH] [--battle-time SECONDS]] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE [--slot N]] [--menu] [--battle space|invade [--battle-star N]] (--battle with --load SAVE or --galaxy KEY)";
 
 struct Args {
     seed: u64,
@@ -99,6 +99,9 @@ struct Args {
     multiplayer: bool,
     /// A saved game to open, by name or path.
     load: Option<String>,
+    /// `--slot`: which person's empire to play from one of the original's
+    /// LAN saves, 1 for the first.
+    slot: Option<u32>,
     /// Open on the main menu: with `--menu`, or when nothing says what
     /// to play.
     menu: bool,
@@ -136,6 +139,7 @@ fn parse_args() -> Result<Args, String> {
         no_movies: false,
         multiplayer: false,
         load: None,
+        slot: None,
         menu: false,
         seed_given: false,
         battle: None,
@@ -183,6 +187,13 @@ fn parse_args() -> Result<Args, String> {
             "--no-movies" => args.no_movies = true,
             "--multiplayer" => args.multiplayer = true,
             "--load" => args.load = Some(value("--load")?),
+            "--slot" => {
+                args.slot = Some(
+                    value("--slot")?
+                        .parse()
+                        .map_err(|e| format!("--slot: {e}"))?,
+                )
+            }
             "--menu" => args.menu = true,
             "--battle" => {
                 args.battle = Some(match value("--battle")?.as_str() {
@@ -338,11 +349,14 @@ fn combat_minutes(seconds: i32) -> Option<u32> {
 /// A game from one of the original's saves (`.gam`, plan 7.5), with its
 /// record: the save's bytes are the start, so a save of it plays the
 /// turns again from there. The rules are a galaxy shape's (any: the
-/// map comes from the save) at the usual difficulty. The player plays
-/// the empire a person played.
+/// map comes from the save) at the save's difficulty. The player plays
+/// the empire a person played: the first, or the one in `slot` of a LAN
+/// save. The save's turn timer is left out, as loading a game outside a
+/// network game does (`0x4bdbd1`).
 fn import_game(
     path: &std::path::Path,
     install: Option<&str>,
+    slot: Option<u32>,
 ) -> Result<(GameState, Option<EmpireId>, moo3_net::SaveGame), String> {
     let data = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut settings = moo3_net::Settings::new("A", None, DIFFICULTY);
@@ -381,8 +395,12 @@ fn import_game(
     let player = state
         .empires
         .iter()
-        .find(|e| e.controller == Controller::Human)
+        .filter(|e| e.controller == Controller::Human)
+        .find(|e| slot.is_none_or(|s| e.id.0 == s))
         .map(|e| e.id);
+    if let (Some(s), None) = (slot, player) {
+        return Err(format!("{}: no person plays slot {s}", path.display()));
+    }
     if let Some(p) = player {
         start.people.push((0, p.0 as u8, String::new()));
     }
@@ -402,6 +420,7 @@ fn import_game(
 fn load_game(
     wanted: &str,
     install: Option<&str>,
+    slot: Option<u32>,
 ) -> Result<(GameState, Option<EmpireId>, moo3_net::SaveGame), String> {
     use moo3_client::saves;
     let path = std::path::Path::new(wanted);
@@ -414,7 +433,7 @@ fn load_game(
         .extension()
         .is_some_and(|x| x.eq_ignore_ascii_case("gam"))
     {
-        return import_game(&path, install);
+        return import_game(&path, install, slot);
     }
     let mut save = saves::read(&path)?;
     // A single-player game loads without its turn timer, as the
@@ -9861,7 +9880,7 @@ impl App {
                 },
                 Act::Load(path) => {
                     let wanted = path.to_string_lossy().into_owned();
-                    match load_game(&wanted, self.host.install.as_deref()) {
+                    match load_game(&wanted, self.host.install.as_deref(), None) {
                         Ok((state, player, record)) => {
                             self.session = Session::new(state, player);
                             self.played();
@@ -11137,7 +11156,7 @@ fn main() -> ExitCode {
     let networked = !args.multiplayer && (args.host.is_some() || args.join.is_some());
     let record;
     let (mut state, player, net) = if let Some(wanted) = &args.load {
-        match load_game(wanted, args.install.as_deref()) {
+        match load_game(wanted, args.install.as_deref(), args.slot) {
             Ok((state, player, save)) => {
                 record = Some(save);
                 (state, player, None)
@@ -11837,7 +11856,7 @@ mod tests {
             return;
         };
         let wanted = first.path.to_string_lossy().into_owned();
-        let (mut state, player, mut record) = load_game(&wanted, None).unwrap();
+        let (mut state, player, mut record) = load_game(&wanted, None, None).unwrap();
         assert_eq!(state.turn, first.turns);
         let me = player.unwrap();
         assert_eq!(state.empires[me.0 as usize].controller, Controller::Human);
@@ -11857,7 +11876,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("moo3-import-{}", std::process::id()));
         let path = moo3_client::saves::path_for(&dir, "imported");
         moo3_client::saves::write(&path, &record).unwrap();
-        let (again, _, back) = load_game(&path.to_string_lossy(), None).unwrap();
+        let (again, _, back) = load_game(&path.to_string_lossy(), None, None).unwrap();
         assert_eq!(again.state_hash(), state.state_hash());
         assert_eq!(back.original, record.original);
         // A game imported before the timer was read has five minutes in its
@@ -11869,7 +11888,7 @@ mod tests {
         let r = state.advance(&[]);
         old.record(&[], r.hash.full);
         moo3_client::saves::write(&path, &old).unwrap();
-        let (again, _, _) = load_game(&path.to_string_lossy(), None).unwrap();
+        let (again, _, _) = load_game(&path.to_string_lossy(), None, None).unwrap();
         assert_eq!(again.fleets.combat_timer, Some(5));
         assert_eq!(again.state_hash(), state.state_hash());
         let _ = std::fs::remove_dir_all(&dir);
@@ -11939,7 +11958,7 @@ mod tests {
             eprintln!("skipped: no .gam files in the install");
             return;
         };
-        let (state, me, _) = load_game(&first.path.to_string_lossy(), None).unwrap();
+        let (state, me, _) = load_game(&first.path.to_string_lossy(), None, None).unwrap();
         let (mut hud, _) = notes_game();
         let star = state
             .galaxy

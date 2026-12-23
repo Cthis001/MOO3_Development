@@ -1173,6 +1173,16 @@ pub fn empires(
         out.empires.push(m);
         out.slots.push(p.slot);
     }
+    // Whom the New Orions mean to punish (their military's `+0x27c`).
+    let marked = players
+        .iter()
+        .find(|p| p.slot == 0)
+        .and_then(|p| p.empire.unit.ai.as_ref()?.military.as_ref())
+        .filter(|m| m.smackdown != 0)
+        .and_then(|m| out.of_slot(m.smackdown));
+    if let Some(orions) = out.empires.first_mut() {
+        orions.smackdown = marked;
+    }
     // The planets each empire's systems hold.
     for (p, id) in players
         .iter()
