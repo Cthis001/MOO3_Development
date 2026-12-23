@@ -1,31 +1,32 @@
-# Handoff: a staged invasion that is always won (row 8.2, G1), 2026-12-23
+# Handoff: the Antaran portrait and name (row 8.8), 2026-12-23
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before
-(section 9 discovery, PR 488) is `git show 7327b75:handoff.md`: **its "What
-is next", "Leads" and "For the next QA" still stand.** The bombardment
-phase's is `git show 5a93319:handoff.md`, with its "Not done" list.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (a staged
+invasion that is always won, PR 491) is `git show dcc64b0:handoff.md`: its
+"For the next QA" still stands. So do "What is next", "Leads" and "For the
+next QA" in `git show 7327b75:handoff.md` (section 9 discovery, PR 488), and
+the "Not done" list in `git show 5a93319:handoff.md` (bombardment phase).
 
 ## What this thread did
 
-Branch `claude/project-thread-vcegnu`. Plan:
-[`docs/plans/8.2-undefended-invasion.md`](docs/plans/8.2-undefended-invasion.md).
+Branch `claude/project-thread-8tm2kv`. Plan:
+[`docs/plans/8.8-antaran-portrait.md`](docs/plans/8.8-antaran-portrait.md).
 
-* `moo3-client --battle undefended`: an invasion with the defender's ships
-  (everywhere), other empires' ships at or bound for the star, the ships
-  being built there and the planets' shield, missile, beam and space bases
-  taken away. People, other buildings and garrison stay. The escort is ten
-  ships, so one bombardment leaves something for the next.
-* `stage_battle` takes a `Staging` (`Space`, `Invade`, `Undefended`).
-  `--battle space` and `invade` do what they did. No game rule changed; a
-  staged game still cannot be saved or networked.
+* The New Orions (species 19) have the race picture code `ant`
+  (`main_screen::race_code`): the in-box, the FOREIGN MATRIX and the
+  ambassador in an exchange.
+* Race names come from the string the original reads (`0x6cae40`):
+  the lists `RACE0` to `RACE7`, and for other species `RACE_190` and the
+  like ("Antaran"). `system_screen::race_name` and `empire_race` do it, for
+  the Foreign Office, SURVEY and the planet screen.
 
-## For the next QA
+No game rule changed.
 
-    moo3-client --load KLACKON_Turn_0200.gam --battle undefended --turns 1
+## Left
 
-In the scheduler pick Assault Planet for the staged star (the program prints
-its name), then CEDE CONTROL AND COMMIT ALL. The BOMBARDMENT PHASE follows:
-AI Control, or Control Combat for ORBITAL ATTACK. Only an assault opens it:
-a blockade won does not, as in the original.
+* The Victory screen's HISTORY reads the same name in the original
+  (`0x4603d0`); the port shows the rules' row name there.
+* SURVEY and the planet screen changed source but were not screenshotted:
+  SURVEY should now say "Human" where it said "HUMAN".
+* The ambassadors' talking clips are row 9.19, their words row 9.58.
