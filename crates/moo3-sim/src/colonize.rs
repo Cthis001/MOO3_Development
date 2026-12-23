@@ -172,23 +172,31 @@ fn guards<'a>(
     empires: &'a [EmpireView<'_>],
     star: moo3_core::StarId,
 ) -> impl Iterator<Item = EmpireId> + 'a {
+    let forces = fleets
+        .task_forces
+        .iter()
+        .filter(move |t| t.active() && t.travel.is_none() && t.star == star)
+        .map(|t| t.owner);
+    forces.chain(system_guards(fleets, empires, star))
+}
+
+/// The empires with system ships at a star.
+fn system_guards<'a>(
+    fleets: &'a Fleets,
+    empires: &'a [EmpireView<'_>],
+    star: moo3_core::StarId,
+) -> impl Iterator<Item = EmpireId> + 'a {
     let system = |s: &crate::fleet::Ship| {
         empires
             .get(s.owner.0 as usize)
             .and_then(|e| e.designs.get(usize::from(s.design)))
             .is_some_and(|d| d.kind == crate::fleet::HullKind::System)
     };
-    let forces = fleets
-        .task_forces
-        .iter()
-        .filter(move |t| t.active() && t.travel.is_none() && t.star == star)
-        .map(|t| t.owner);
-    let ships = fleets
+    fleets
         .ships
         .iter()
         .filter(move |s| !s.gone && s.star == star && system(s))
-        .map(|s| s.owner);
-    forces.chain(ships)
+        .map(|s| s.owner)
 }
 
 /// The kind of treaty in force between two empires (`0x5b2f00`).
@@ -456,6 +464,26 @@ pub(crate) fn contested(
         .any(|o| o != empire && treaty(diplomacy, empire, o) != Some(FULL_ALLIANCE))
 }
 
+/// The other empires that keep `empire`'s computer from choosing a planet
+/// of a system to settle (`0x6248f0`): those with a planet there (system
+/// slot 75) and system ships of their own there, unless they are full
+/// allies. Task forces do not count.
+pub(crate) fn closed(
+    fleets: &Fleets,
+    system: &StarSystem,
+    empires: &[EmpireView<'_>],
+    diplomacy: &Diplomacy,
+    (star, empire): (moo3_core::StarId, EmpireId),
+) -> bool {
+    let foreign = |o: EmpireId| {
+        o != empire
+            && system.planets.iter().any(|p| p.owner == Some(o))
+            && treaty(diplomacy, empire, o) != Some(FULL_ALLIANCE)
+    };
+    system.planets.iter().any(|p| p.owner.is_some_and(foreign))
+        && system_guards(fleets, empires, star).any(foreign)
+}
+
 /// Land every system ship sent to settle a planet of its own system
 /// (`0x6dc090`, in each system's economy step), by star and then id. While
 /// the system is [`contested`] they wait. Otherwise each tries once: one
@@ -710,7 +738,8 @@ mod tests {
             trade_mult: Fixed::ONE,
         }];
         // For each treaty: kept from a free system, from theirs, from a
-        // shared one, and their system ships' own settling.
+        // shared one, and their system ships' own settling. A computer
+        // chooses no planet of a system of theirs without a full alliance.
         for (kind, want) in [
             (None, [true; 4]),
             (Some(NON_AGGRESSION_PACT), [true; 4]),
@@ -728,6 +757,16 @@ mod tests {
                 contested(&fleets, &empires, &s.diplomacy, me, star),
             ];
             assert_eq!(got, want, "{kind:?}");
+            let shut = |systems: &[Option<StarSystem>]| {
+                let system = systems[star.0 as usize].as_ref().unwrap();
+                closed(&fleets, system, &empires, &s.diplomacy, (star, me))
+            };
+            let theirs_shut = kind != Some(FULL_ALLIANCE);
+            assert_eq!(
+                [shut(&free), shut(&theirs), shut(&both)],
+                [false, theirs_shut, theirs_shut],
+                "{kind:?}"
+            );
         }
         // My own ships never keep me away.
         fleets.ships = vec![ship(me)];

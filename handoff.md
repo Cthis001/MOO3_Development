@@ -41,6 +41,9 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
 * 9.36: computers redesign on the original's turns and drop the old designs
   nothing uses; fleets on their way stop only for ships, not planets, and not
   under a treaty; settlers left without pods stay as a garrison.
+* 9.65: computers send no colony ship into a system another empire holds with
+  system ships, unless they are full allies; as many go out as in the original.
+* 9.70: late turns take less than half the time, with the same results.
 * 9.22: the original's keys and its hot key list (`?`); Enter and Space no
   longer end the turn, Shift+Enter does. 9.21: the pop-up help boxes.
 
@@ -64,9 +67,9 @@ Orions' punishments, `def FROM TO` lists them turn by turn beside the original's
 
 ## Leads
 
-* Played on for 35 turns from turn 65, the port loses 7 planets where the
-  original loses 3 (9.69).
-  Its computers still form more colony task forces (`life 65 35`: 68 to 23).
+* Played on for 35 turns from turn 65, the port loses 6 planets where the
+  original loses 3; the other three only just survive there (9.69). `life`
+  undercounts the original's task forces, whose names repeat: use `hold`.
 * The strike of turn 46 is weaker than the original's (its force is drawn).
 * `AgeGalaxy` (about 160 ms late in a game) is now the slowest late phase;
   battles were made much faster with the same results.

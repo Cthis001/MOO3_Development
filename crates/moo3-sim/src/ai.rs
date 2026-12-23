@@ -1148,11 +1148,25 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
         diplomacy: &state.diplomacy,
         home: e.home,
     };
-    // Every candidate, by star then orbit, with its worth.
+    let views: Vec<_> = state
+        .empires
+        .iter()
+        .map(|e| crate::colonize::EmpireView {
+            race: e.race,
+            designs: &e.designs,
+        })
+        .collect();
+    // Every candidate, by star then orbit, with its worth. A system with
+    // another empire's colony and system ships has none, unless they are
+    // full allies.
     let mut reports: Vec<Option<Fixed>> = vec![None; state.galaxy.systems.len()];
     let mut candidates = Vec::new();
     for (star, system) in state.galaxy.systems.iter().enumerate() {
         let Some(system) = system else { continue };
+        let at = (StarId(star as u32), empire);
+        if crate::colonize::closed(&state.fleets, system, &views, &state.diplomacy, at) {
+            continue;
+        }
         for p in &system.planets {
             if p.owner.is_some()
                 || p.body.regions.is_empty()
@@ -1184,20 +1198,8 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
         }
     }
     // They go first: each, from the last, draws one of the open planets of
-    // its own system (`0x6248f0` for one star), unless another empire's
-    // ships are there.
-    let views: Vec<_> = state
-        .empires
-        .iter()
-        .map(|e| crate::colonize::EmpireView {
-            race: e.race,
-            designs: &e.designs,
-        })
-        .collect();
+    // its own system (`0x6248f0` for one star).
     for (star, ships) in local {
-        if crate::colonize::contested(&state.fleets, &views, &state.diplomacy, empire, star) {
-            continue;
-        }
         for &ship in ships.iter().rev() {
             let here: Vec<_> = candidates
                 .iter()

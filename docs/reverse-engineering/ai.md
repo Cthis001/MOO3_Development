@@ -300,8 +300,9 @@ colony pods, `0x462300`):
 **The draw** (`0x6248f0`). Over the AI's list, last to first: a free
 request whose planet exists and is not owned (a planet "owned" by `0x20`,
 a guardian, only when slot `0x274` says it is gone), that is not on the
-player's list, in a system where no other empire, unless allied
-(`0x5be280` test `0x17`), has a colony with ships, with a route from the
+player's list, in a system where no other empire, unless a full ally
+(`0x5be280` test `0x17`), has both a planet (system slot 75) and system
+ships (slots `0x15c`, `0x14c`), with a route from the
 tree, goes into a weighted list with its worth to the ship's colonists
 (`0x63c3c0`: planet slot `0x264`). The list is the plain kind
 (`0x420090(0)`: weights as they are, and only entries of at least half the
@@ -418,8 +419,10 @@ settles another planet there.
   open request, each of the empire's system colony ships there, from the
   last, that is not sent yet draws one of that star's requests (`0x6248f0`
   with the star). The worths are those of "Settling new planets", and the
-  same star is passed over while another empire has system ships there,
-  unless a treaty covers it (`0x5be280`, test `0x17`). A request that is
+  same star is passed over while another empire has a planet and system
+  ships there, unless it is a full ally (`0x5be280`, test `0x17`): that is
+  the draw's own test, so it holds for task forces too
+  (`colonize::closed`, row 9.65). A request that is
   drawn is taken. With none left the star is done.
 - **The order** is `0x41` (system slots 126 and 128): the ship's slot, its
   planet, and whether to set or clear it. The system keeps them in a map at
