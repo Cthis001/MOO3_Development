@@ -41,6 +41,13 @@ pub enum Value {
     Number(i64),
     /// A spy, by its row in `OperativeNames` (`0x5876b0`: its name).
     Spy(i64),
+    /// Something named by the game itself, such as a ship design as it was
+    /// called when it was built.
+    Text(String),
+    /// A region's area, by its kind's code (`DEANM`: "Industry DEA").
+    Area(u16),
+    /// `count` ground units of a type ([`crate::ground::unit`]).
+    Units { kind: u16, count: u32 },
 }
 
 /// One report for one empire.
@@ -96,23 +103,42 @@ impl Report {
 }
 
 /// What a space battle tells each side (`tCombatResultsForPlayer`
-/// slot 11, `0x468970`). The port's battles are fought over a whole
-/// system, so they give the system reports: `SBSystemWon` for the side
-/// left alone with ships, `SBSystemLost` for the other, and with no
-/// winner `SBDraw` when a ship was lost and `SBNoFight` when none was.
-/// Value 1 is the star, value 2 the casualties in percent, rounded and
+/// slot 11, `0x468970`). A battle over a system gives the system reports:
+/// `SBSystemWon` for the side left alone with ships and `SBSystemLost` for
+/// the other. A battle for a planet (`assault`)
+/// tells the attackers `SBAttackWon` or `SBAttackLost` and the planet's
+/// side `SBDefendWon` or `SBDefendLost`; one that nothing defended gives
+/// `TheirPlanetDefenseless`, and `OurPlanetDefenseless` to its owner. With no winner both give `SBDraw`
+/// when a ship was lost and `SBNoFight` when none was. Value 1 is the star
+/// or the planet, value 2 the casualties in percent, rounded and
 /// kept to 0 to 100. The original weighs each ship lost by its value
 /// (ship `+0x80`) against the side's total; the port counts ships.
 /// Every empire of a side is told, with its own casualties.
-pub fn battle(b: &crate::battle::BattleRecord) -> Vec<Report> {
+pub fn battle(b: &crate::battle::BattleRecord, assault: Option<Assault>) -> Vec<Report> {
     let fought = b.lost.iter().any(|n| *n > 0);
+    let open = assault.and_then(|a| a.defenceless);
+    let place = match assault {
+        Some(a) => Value::Planet {
+            star: b.star,
+            orbit: a.orbit,
+        },
+        None => Value::Star(b.star),
+    };
     (0..2)
         .flat_map(|i| b.shares(i).into_iter().map(move |own| (i, own)))
         .filter(|(_, own)| own.ships > 0 || own.planets > 0)
         .map(|(i, own)| {
             let kind = match b.winner {
-                Some(w) if w == b.empires[i] => kind::SB_SYSTEM_WON,
-                Some(_) => kind::SB_SYSTEM_LOST,
+                Some(w) => match (assault.map(|a| a.defender == i), w == b.empires[i]) {
+                    (Some(false), true) if open.is_some() => kind::THEIR_PLANET_DEFENSELESS,
+                    (Some(false), true) => kind::SB_ATTACK_WON,
+                    (Some(false), false) => kind::SB_ATTACK_LOST,
+                    (Some(true), true) => kind::SB_DEFEND_WON,
+                    (Some(true), false) if open == Some(own.empire) => kind::OUR_PLANET_DEFENSELESS,
+                    (Some(true), false) => kind::SB_DEFEND_LOST,
+                    (None, true) => kind::SB_SYSTEM_WON,
+                    (None, false) => kind::SB_SYSTEM_LOST,
+                },
                 None if fought => kind::SB_DRAW,
                 None => kind::SB_NO_FIGHT,
             };
@@ -123,10 +149,115 @@ pub fn battle(b: &crate::battle::BattleRecord) -> Vec<Report> {
                 ((lost * 200 + ships) / (2 * ships)).min(100) as i64
             };
             Report::new(own.empire, kind)
-                .value1(Value::Star(b.star))
+                .value1(place.clone())
                 .value2(Value::Number(percent))
         })
         .collect()
+}
+
+/// The planet a battle was fought for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Assault {
+    pub orbit: u8,
+    /// The side (0 or 1) that holds it.
+    pub defender: usize,
+    /// Its owner, if nothing defended it and it fell without a fight.
+    pub defenceless: Option<EmpireId>,
+}
+
+/// What a step of a spy's life tells its owner and, for the first ten, the
+/// empire it works in (`0x68dbf0`, by its number less one).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpyNews {
+    Built,
+    DeadNoLuck,
+    DeadImprisonedKilled,
+    DeadSuicideCaptured,
+    DeadKilledCaptured,
+    DeadSuicideEscaping,
+    DeadKilledEscaping,
+    DeadKilledSqueeze,
+    PrisonEscapeCapture,
+    PrisonSqueeze,
+    EscapesPrison,
+    EscapesCapture,
+    SqueezeLetGo,
+    InsertFailedEvades,
+    MissionFailedEvades,
+    ExtractFailedEvades,
+    MissionFailed,
+    InsertFailed,
+    ExtractFailed,
+    InsertSuccess,
+    ExtractSuccess,
+}
+
+impl SpyNews {
+    /// Its `ReportType` row.
+    pub fn kind(self) -> String {
+        format!("Spy{self:?}")
+    }
+
+    /// Whether the empire the spy works in hears of it too, under the
+    /// row's name with an `E` (`0x68dae0`).
+    pub fn both(self) -> bool {
+        (Self::DeadImprisonedKilled as u8..=Self::EscapesCapture as u8).contains(&(self as u8))
+    }
+}
+
+/// The reports of `news` about a spy of `owner` in `target`: the owner's
+/// with the spy as value 1 and the target as value 2 (`0x68da20`), the
+/// target's with the owner as value 1 (`0x68dae0`). A spy at home in its
+/// own empire tells nothing (`0x68dbf0`).
+pub fn spy(news: SpyNews, owner: EmpireId, target: Option<EmpireId>, name: i64) -> Vec<Report> {
+    if target == Some(owner) {
+        return Vec::new();
+    }
+    let mut own = Report::new(owner, news.kind()).value1(Value::Spy(name));
+    own.value2 = target.map(Value::Empire);
+    let mut out = vec![own];
+    if let Some(t) = target.filter(|_| news.both()) {
+        out.push(Report::new(t, format!("{}E", news.kind())).value1(Value::Empire(owner)));
+    }
+    out
+}
+
+/// A finished queue item (`0x665470`, `0x665980`): the planet, and what
+/// was built, with how many when it is more than one (`0x665270`, `" x
+/// %d"`; ships and ground units only). Ships, ground units and whatever
+/// the military queue made are `MiltConstructionComplete`, the rest
+/// `ConstructionComplete`.
+pub fn built(
+    owner: EmpireId,
+    planet: Value,
+    item: &crate::shipyard::BuildItem,
+    military: bool,
+    designs: &[crate::fleet::Design],
+) -> Report {
+    let ship = item.building.is_none() && !item.troop && military;
+    let what = match item.building {
+        Some((id, _)) => Value::Tech(id.to_string()),
+        None if item.troop => Value::Units {
+            kind: item.design,
+            count: u32::from(item.count),
+        },
+        None if ship => {
+            let name = designs
+                .get(usize::from(item.design))
+                .map_or("", |d| d.name.as_str());
+            Value::Text(match item.count {
+                0 | 1 => name.to_owned(),
+                n => format!("{name} x {n}"),
+            })
+        }
+        None => Value::Area(item.design),
+    };
+    let kind = if military || item.troop {
+        kind::MILT_CONSTRUCTION_COMPLETE
+    } else {
+        kind::CONSTRUCTION_COMPLETE
+    };
+    Report::new(owner, kind).value1(planet).value2(what)
 }
 
 /// Each owned planet's unrest, told to its owner every turn (planet
@@ -163,11 +294,6 @@ pub mod kind {
     /// Natives found in a splinter colony (`0x6c57e0`): value 1 their
     /// species, value 2 the planet.
     pub const SPLINTER_COLONY: &str = "SPLINCOL";
-    /// A spy in prison dies when its owner and its jailer lose contact
-    /// (`0x68dc60` reason 2): the owner's report, value 1 the spy and
-    /// value 2 the jailer; the jailer's, value 1 the owner.
-    pub const SPY_DEAD_IMPRISONED_KILLED: &str = "SpyDeadImprisonedKilled";
-    pub const SPY_DEAD_IMPRISONED_KILLED_E: &str = "SpyDeadImprisonedKilledE";
     /// A planet lost for want of people (`0x69c8b0`): value 1 the planet.
     pub const LOST_PLANET_POP_DOWN: &str = "LostPlanetPopDown";
     /// A planet the empire's people settled became its colony
@@ -215,6 +341,17 @@ pub mod kind {
     /// A research field's level done (`0x55cf00`): value 1 the field,
     /// value 2 the level.
     pub const TECH_LEVEL: &str = "TechTheoreticalComplete";
+    /// A technology comes in sight, or can be researched (`0x55d3c0`):
+    /// value 1 the technology, as in every report on a project.
+    pub const TECH_VISIBLE: &str = "TechProjectVisible";
+    pub const TECH_AVAILABLE: &str = "TechProjectAvailable";
+    /// A project done (`0x55ec90`), the second when its overrun gave the
+    /// first field a bonus.
+    pub const TECH_COMPLETE: &str = "TechProjectComplete";
+    pub const TECH_POSITIVE_OVERRUN: &str = "TechPositiveOverrun";
+    /// A project overran and was held up (`0x55e740`): value 2 the turns
+    /// it still needs.
+    pub const TECH_OVERRUN: &str = "TechOverrun";
     /// A technology's project at 90% of its cost or more and not done
     /// (`0x55e740`), each turn it stays there.
     pub const TECH_PROTOTYPE: &str = "TechPrototype";
@@ -249,8 +386,17 @@ pub mod kind {
     /// Battles ([`battle`]).
     pub const SB_SYSTEM_WON: &str = "SBSystemWon";
     pub const SB_SYSTEM_LOST: &str = "SBSystemLost";
+    pub const SB_ATTACK_WON: &str = "SBAttackWon";
+    pub const SB_ATTACK_LOST: &str = "SBAttackLost";
+    pub const SB_DEFEND_WON: &str = "SBDefendWon";
+    pub const SB_DEFEND_LOST: &str = "SBDefendLost";
+    pub const THEIR_PLANET_DEFENSELESS: &str = "TheirPlanetDefenseless";
+    pub const OUR_PLANET_DEFENSELESS: &str = "OurPlanetDefenseless";
     pub const SB_DRAW: &str = "SBDraw";
     pub const SB_NO_FIGHT: &str = "SBNoFight";
+    /// A queue item finished ([`super::built`]).
+    pub const CONSTRUCTION_COMPLETE: &str = "ConstructionComplete";
+    pub const MILT_CONSTRUCTION_COMPLETE: &str = "MiltConstructionComplete";
     /// A colony ship landed (`0x4627c0`): value 1 the planet.
     pub const COLONY_SHIP_LANDED: &str = "ColonyShipLanded";
     /// A colony task force found its planet held (`0x49aef0`): value 1
@@ -299,6 +445,69 @@ mod tests {
     }
 
     #[test]
+    fn a_battle_for_a_planet_names_it_and_who_attacked() {
+        let (a, b) = (EmpireId(1), EmpireId(2));
+        let mut r = BattleRecord {
+            star: StarId(7),
+            empires: [a, b],
+            ships: [3, 0],
+            planets: [0, 1],
+            hull: [30, 0],
+            lost: [3, 0],
+            retreated: [0, 0],
+            winner: Some(b),
+            allies: Default::default(),
+            film: None,
+        };
+        let mut at = Assault {
+            orbit: 4,
+            defender: 1,
+            defenceless: None,
+        };
+        let kinds = |r: &BattleRecord, at| -> Vec<String> {
+            let out = battle(r, Some(at));
+            let planet = Value::Planet {
+                star: StarId(7),
+                orbit: 4,
+            };
+            assert!(out.iter().all(|x| x.value1.as_ref() == Some(&planet)));
+            out.into_iter().map(|x| x.kind).collect()
+        };
+        assert_eq!(kinds(&r, at), [kind::SB_ATTACK_LOST, kind::SB_DEFEND_WON]);
+        r.winner = Some(a);
+        assert_eq!(kinds(&r, at), [kind::SB_ATTACK_WON, kind::SB_DEFEND_LOST]);
+        at.defenceless = Some(b);
+        assert_eq!(
+            kinds(&r, at),
+            [kind::THEIR_PLANET_DEFENSELESS, kind::OUR_PLANET_DEFENSELESS]
+        );
+        r.winner = None;
+        assert_eq!(kinds(&r, at), [kind::SB_DRAW, kind::SB_DRAW]);
+    }
+
+    #[test]
+    fn spies_tell_their_owner_and_sometimes_their_target() {
+        let (a, b) = (EmpireId(1), EmpireId(2));
+        let out = spy(SpyNews::EscapesCapture, a, Some(b), 5);
+        assert_eq!(out.len(), 2);
+        assert_eq!(
+            (out[0].empire, out[0].kind.as_str()),
+            (a, "SpyEscapesCapture")
+        );
+        assert_eq!(out[0].value1, Some(Value::Spy(5)));
+        assert_eq!(out[0].value2, Some(Value::Empire(b)));
+        assert_eq!(
+            (out[1].empire, out[1].kind.as_str()),
+            (b, "SpyEscapesCaptureE")
+        );
+        assert_eq!(out[1].value1, Some(Value::Empire(a)));
+        assert_eq!(spy(SpyNews::SqueezeLetGo, a, Some(b), 5).len(), 1);
+        assert_eq!(spy(SpyNews::DeadNoLuck, a, Some(b), 5).len(), 1);
+        assert_eq!(spy(SpyNews::Built, a, None, 5).len(), 1);
+        assert!(spy(SpyNews::DeadNoLuck, a, Some(a), 5).is_empty());
+    }
+
+    #[test]
     fn battles_tell_both_sides_with_their_losses() {
         let (a, b) = (EmpireId(1), EmpireId(2));
         let mut r = BattleRecord {
@@ -313,7 +522,7 @@ mod tests {
             allies: Default::default(),
             film: None,
         };
-        let out = battle(&r);
+        let out = battle(&r, None);
         assert_eq!(out.len(), 2);
         assert_eq!(out[0].kind, kind::SB_SYSTEM_WON);
         assert_eq!(out[0].value1, Some(Value::Star(StarId(7))));
@@ -328,11 +537,11 @@ mod tests {
         r.lost = [0, 0];
         r.ships = [2, 0];
         r.planets = [0, 1];
-        let out = battle(&r);
+        let out = battle(&r, None);
         assert!(out.iter().all(|x| x.kind == kind::SB_NO_FIGHT));
         assert_eq!(out[1].value2, Some(Value::Number(0)));
         r.lost = [1, 0];
-        assert!(battle(&r).iter().all(|x| x.kind == kind::SB_DRAW));
+        assert!(battle(&r, None).iter().all(|x| x.kind == kind::SB_DRAW));
         // An ally is told its own losses: both of its two ships, and none
         // of the main empire's two.
         let c = EmpireId(3);
@@ -345,7 +554,7 @@ mod tests {
             planets: 0,
             lost: 2,
         });
-        let out = battle(&r);
+        let out = battle(&r, None);
         let told: Vec<_> = out
             .iter()
             .map(|x| (x.empire, x.kind.as_str(), x.value2.clone()))

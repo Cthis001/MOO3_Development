@@ -4246,7 +4246,8 @@ impl Hud {
             .into_iter()
             .find(|a| a.name == main_screen::FOREIGN_PANEL_AT)?
             .at;
-        let mut content = main_screen::senate_content(state, player, self.fo_bill, queued)?;
+        let mut content =
+            main_screen::senate_content(state, player, self.fo_bill, queued, &self.names.strings)?;
         content.view.pictures.insert(
             main_screen::ELECTION_AT.into(),
             format!("pic_senate{:02}", self.senate_picture),
@@ -4298,7 +4299,14 @@ impl Hud {
             // button was.
             if let (Some(l), Some(c)) = (
                 panel(main_screen::PROPOSE_PANEL),
-                main_screen::propose_content(state, player, self.fo_kind, self.fo_target, queued),
+                main_screen::propose_content(
+                    state,
+                    player,
+                    self.fo_kind,
+                    self.fo_target,
+                    queued,
+                    &self.names.strings,
+                ),
             ) {
                 out.push((l, [at[0] + 65.0, at[1] - 41.0], c));
             }

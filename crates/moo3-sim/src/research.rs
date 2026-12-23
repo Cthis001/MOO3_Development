@@ -593,15 +593,15 @@ impl Research {
     pub fn with_tree(rules: &ResearchRules, apps: Vec<App>, rng: &mut GameRng) -> Self {
         let mut r = Self::new(rules);
         r.apps = apps;
-        crate::projects::open(rules, &mut r, rng);
+        crate::projects::open(rules, &mut r, rng, &mut Vec::new());
         r
     }
 
     /// A turn of research (`0x55cf00`): points into the fields, then every
     /// funded project, then new projects. Returns the points no field took
     /// (lost: projects do not use them). Each field that completes a level
-    /// is added to `levels`, with the level completed, and each project
-    /// near its end to `prototypes` ([`crate::projects::turn`]).
+    /// is added to `levels`, with the level completed, and what the
+    /// projects tell to `told` ([`crate::projects::turn`]).
     pub fn turn(
         &mut self,
         rules: &ResearchRules,
@@ -609,10 +609,10 @@ impl Research {
         scores: &crate::projects::Scores,
         rng: &mut GameRng,
         levels: &mut Vec<(usize, u8)>,
-        prototypes: &mut Vec<usize>,
+        told: &mut Vec<(usize, crate::projects::Told)>,
     ) -> i64 {
         let left = self.spend_noting(rules, points, levels);
-        crate::projects::turn(rules, self, scores, rng, prototypes);
+        crate::projects::turn(rules, self, scores, rng, told);
         left
     }
 

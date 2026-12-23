@@ -1943,6 +1943,9 @@ pub(crate) struct EmpireIncome {
     /// Ship queue items finished this turn, with the star they were built
     /// at.
     pub built: Vec<(moo3_core::StarId, crate::shipyard::BuildItem)>,
+    /// Every queue item finished this turn, for its report: the planet's
+    /// star and orbit, the item, and whether the military queue made it.
+    pub finished: Vec<(moo3_core::StarId, u8, crate::shipyard::BuildItem, bool)>,
     /// Ground units finished this turn (`0x667110`), for the empire's
     /// pool.
     pub recruits: Vec<crate::ground::Trooper>,
@@ -2332,7 +2335,10 @@ fn spend_budgets(
         // The three queues take their points (`0x665470`) in the
         // original's order: military, planetary, improvements.
         let mut done = Vec::new();
+        let here = moo3_core::StarId(star as u32);
         for item in crate::shipyard::progress(&mut planet.ship_queue, bought.military_points) {
+            let told = (here, planet.orbit, item.clone(), true);
+            income[slot].finished.push(told);
             if planet.repeat {
                 income[slot]
                     .repeats
@@ -2357,6 +2363,7 @@ fn spend_budgets(
                     .push((moo3_core::StarId(star as u32), item));
             }
         }
+        let defences = done.len();
         done.extend(crate::shipyard::progress(
             &mut planet.planet_queue,
             bought.planetary_points,
@@ -2372,6 +2379,10 @@ fn spend_budgets(
             crate::zoning::unqueue(planet, item);
         }
         done.extend(built);
+        // The military queue's buildings, told above, come first in `done`.
+        let told = done[defences..].iter().cloned();
+        let told = told.map(|item| (here, planet.orbit, item, false));
+        income[slot].finished.extend(told);
         place_areas(rules, &info, &mods, planet, &done);
     }
 }

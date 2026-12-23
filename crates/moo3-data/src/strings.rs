@@ -14,6 +14,9 @@
 //!   government types) and each following `\-text` line is one item.
 //! * `\\ comment` lines and blank lines between entries are ignored.
 //!
+//! Four shipped lines hold a second `\*KEY` (`SPY70`'s holds `SPY71`): it
+//! starts its own string there, as the original shows them.
+//!
 //! Files are UTF-16 little-endian with a byte-order mark, except
 //! `wsCredits.txt`, which is big-endian; the mark decides. Text before the
 //! first entry is a file header and is ignored. A key that appears twice in
@@ -213,7 +216,7 @@ impl Parser {
                     key: key.to_owned(),
                     line: line_no,
                 };
-                self.text.push(value.to_owned());
+                self.push_text(line_no, value);
             } else if let Some(rest) = raw.strip_prefix('|') {
                 self.close();
                 self.quoted(line_no, rest);
@@ -241,13 +244,29 @@ impl Parser {
                 // Comment. Comments sit between entries, so one ends a string.
                 self.close();
             } else if let Open::String { .. } = self.open {
-                self.text.push(raw.to_owned());
+                self.push_text(line_no, raw);
             }
             // Any other line is header text before the first entry or a
             // blank line inside a list: ignored on purpose.
         }
         self.close();
         self.table
+    }
+
+    /// Add a line to the open string. A `\*KEY` inside the line ends the
+    /// string there and starts its own.
+    fn push_text(&mut self, line: usize, mut value: &str) {
+        while let Some((before, rest)) = value.split_once("\\*") {
+            self.text.push(before.trim_end().to_owned());
+            self.close();
+            let (key, after) = split_key(rest);
+            self.open = Open::String {
+                key: key.to_owned(),
+                line,
+            };
+            value = after;
+        }
+        self.text.push(value.to_owned());
     }
 
     /// `!NAME` with the backslash missing (one shipped file has this typo).
@@ -373,6 +392,15 @@ mod tests {
             StringTable::parse("n.txt", &le).unwrap().get("K"),
             Some("v")
         );
+    }
+
+    #[test]
+    fn a_key_inside_a_line_starts_its_own_string() {
+        let t = StringTable::parse_str("ws.txt", "\\*AAA one. \\*BBB two\nmore \\*DDD y\n\\*CCC x");
+        assert_eq!(t.get("AAA"), Some("one."));
+        assert_eq!(t.get("BBB"), Some("two\nmore"));
+        assert_eq!(t.get("DDD"), Some("y"));
+        assert_eq!(t.get("CCC"), Some("x"));
     }
 
     #[test]

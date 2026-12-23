@@ -1140,7 +1140,8 @@ pub fn pay(
                     let app = crate::antarans::tech_id(k);
                     let app = research.applications.iter().position(|a| a.id == app);
                     if let (Some(app), Some(e)) = (app, empires.iter_mut().find(|e| e.id == id)) {
-                        crate::projects::make_available(research, &mut e.tech, app, rng);
+                        let told = crate::projects::make_available(research, &mut e.tech, app, rng);
+                        reports.extend(told.and_then(|t| t.report(research, id, app)));
                     }
                 }
             }

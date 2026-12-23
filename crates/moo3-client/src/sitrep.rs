@@ -9,7 +9,7 @@
 
 use moo3_core::EmpireId;
 use moo3_data::rules::sitrep::{Priority, ReportType};
-use moo3_sim::reports::{Report, Value};
+use moo3_sim::reports::{kind, Report, Value};
 use moo3_sim::{GameState, Issuer, TurnReport};
 
 use crate::main_screen::{planet_name, Names, Table};
@@ -207,10 +207,26 @@ fn value_text(state: &GameState, names: &Names, v: &Value) -> String {
             .as_ref()
             .and_then(|r| r.habitability.iter().find(|h| h.species == *n))
             .map_or_else(|| format!("Species {n}"), |h| h.name.clone()),
-        Value::Bill { id, target } => crate::main_screen::bill_title(state, *id, *target),
+        Value::Bill { id, target } => {
+            crate::main_screen::bill_title(state, &names.strings, *id, *target)
+        }
         Value::Number(n) => n.to_string(),
-        // The port loads how many operative names there are, not the names.
-        Value::Spy(n) => format!("Operative {}", n + 1),
+        Value::Spy(n) => crate::personnel::operative_name(state, Some(&names.strings), *n),
+        Value::Text(name) => name.clone(),
+        Value::Area(code) => crate::main_screen::area_name(names, u8::try_from(*code).unwrap_or(0)),
+        Value::Units { kind, count } => {
+            let tech = moo3_sim::ground::UNIT_TECH.get(usize::from(*kind));
+            let name = tech
+                .copied()
+                .flatten()
+                .map_or_else(|| format!("Unit {kind}"), |id| Names::get(&names.techs, id));
+            // `0x665270`: how many, when more than one.
+            if *count > 1 {
+                format!("{name} x {count}")
+            } else {
+                name
+            }
+        }
     }
 }
 
@@ -371,7 +387,14 @@ pub fn changes(
         if r.empire != player {
             continue;
         }
-        if let Some(Value::Planet { star, orbit }) = &r.value1 {
+        // What was built on a planet, its unrest or a battle for it does
+        // not say that it changed hands.
+        let aside = r.kind == kind::CONSTRUCTION_COMPLETE
+            || r.kind == kind::MILT_CONSTRUCTION_COMPLETE
+            || r.kind.starts_with("Unrest")
+            || r.kind.starts_with("SB")
+            || r.kind.ends_with("PlanetDefenseless");
+        if let (Some(Value::Planet { star, orbit }), false) = (&r.value1, aside) {
             told.insert((star.0 as usize, *orbit));
         }
         let pick = (report.turn as usize).wrapping_add(i);
@@ -530,6 +553,15 @@ mod tests {
             s.planets[0].owner = Some(me);
             s.planets[1].owner = None;
         }
+        // Something finished on a planet does not hide that it was lost.
+        let mut report = report;
+        let lost = Value::Planet {
+            star: moo3_core::StarId(0),
+            orbit: 1,
+        };
+        report
+            .reports
+            .push(Report::new(me, kind::CONSTRUCTION_COMPLETE).value1(lost));
         let items = changes(&before, &after, &report, me, &Names::default());
         let texts: Vec<_> = items.iter().map(|i| i.text.as_str()).collect();
         assert!(texts.contains(&"Alpha I is now ours"), "{texts:?}");
@@ -683,7 +715,6 @@ mod tests {
 
     #[test]
     fn the_sims_reports_read_as_the_originals_texts() {
-        use moo3_sim::reports::kind;
         let Some(Ok(install)) = moo3_data::Install::from_env() else {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
             return;
@@ -726,6 +757,19 @@ mod tests {
             kind::TECH_PROTOTYPE,
             kind::EMPIRE_BANKRUPT,
             kind::EXP_ENTIRE_SYSTEM,
+            kind::TECH_VISIBLE,
+            kind::TECH_AVAILABLE,
+            kind::TECH_COMPLETE,
+            kind::TECH_POSITIVE_OVERRUN,
+            kind::TECH_OVERRUN,
+            kind::CONSTRUCTION_COMPLETE,
+            kind::MILT_CONSTRUCTION_COMPLETE,
+            kind::SB_ATTACK_WON,
+            kind::SB_ATTACK_LOST,
+            kind::SB_DEFEND_WON,
+            kind::SB_DEFEND_LOST,
+            kind::THEIR_PLANET_DEFENSELESS,
+            kind::OUR_PLANET_DEFENSELESS,
         ] {
             let k = names
                 .reports
@@ -733,5 +777,50 @@ mod tests {
                 .unwrap_or_else(|| panic!("{k}: no row"));
             assert!(!k.texts.is_empty());
         }
+        // What a spy's life tells: each row, and the target's.
+        use moo3_sim::reports::SpyNews::*;
+        for news in [
+            Built,
+            DeadNoLuck,
+            DeadImprisonedKilled,
+            DeadSuicideCaptured,
+            DeadKilledCaptured,
+            DeadSuicideEscaping,
+            DeadKilledEscaping,
+            DeadKilledSqueeze,
+            PrisonEscapeCapture,
+            PrisonSqueeze,
+            EscapesPrison,
+            EscapesCapture,
+            SqueezeLetGo,
+            InsertFailedEvades,
+            MissionFailedEvades,
+            ExtractFailedEvades,
+            MissionFailed,
+            InsertFailed,
+            ExtractFailed,
+            InsertSuccess,
+            ExtractSuccess,
+        ] {
+            let told = moo3_sim::reports::spy(news, EmpireId(1), Some(EmpireId(2)), 0);
+            assert_eq!(told.len(), 1 + usize::from(news.both()));
+            for r in told {
+                let k = names.reports.get(&r.kind);
+                assert_eq!(k.map(|k| k.texts.len()), Some(3), "{}", r.kind);
+                for pick in 0..3 {
+                    let text = write(&state, &names, &r, pick).text;
+                    assert!(!text.contains(['%', '\\']), "{text}");
+                }
+            }
+        }
+        // The sabotaged project of the turn QA compared.
+        let r = Report::new(EmpireId(1), "ProjectFacilityT");
+        assert!(write(&state, &names, &r, 0).text.starts_with("One of our"));
+        // Several of a unit, and ones named by the game.
+        let r = Report::new(EmpireId(1), kind::MILT_CONSTRUCTION_COMPLETE)
+            .value1(Value::Star(moo3_core::StarId(0)))
+            .value2(Value::Units { kind: 1, count: 3 });
+        names.techs.insert("SpcMarin".into(), "Marine".into());
+        assert!(write(&state, &names, &r, 0).text.contains("Marine x 3"));
     }
 }

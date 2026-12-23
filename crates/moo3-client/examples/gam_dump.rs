@@ -8,7 +8,7 @@
 //! [--all] [--turn] [--stars] [--header]` (needs the install:
 //! `MOO3_INSTALL_DIR`). `--all` shows the computers' empires too;
 //! `--turn` plays one turn instead and lists the reports the person's
-//! empire gets, the senate's bills and the people's treasuries;
+//! empire gets, by kind and as written, the senate's bills and the people's treasuries;
 //! `--stars` lists every star with its planet count; `--header` prints
 //! the save's header, game numbers and the senate's saved items.
 
@@ -41,13 +41,27 @@ fn main() -> Result<(), String> {
         .iter()
         .find(|e| e.controller == Controller::Human)
         .map(|e| e.id);
+    // The names and texts reports are written with.
+    let set = install.rules().map_err(|e| e.to_string())?;
+    let strings = install.strings("English").map_err(|e| e.to_string())?;
+    let tree = moo3_data::rules::tech::load(&set).map_err(|e| e.to_string())?;
+    let types = moo3_data::rules::sitrep::load(&set).map_err(|e| e.to_string())?;
+    let mut names = main_screen::Names::from_tech(&tree).with_strings(&strings);
+    moo3_client::sitrep::load_names(&mut names, &types, &strings);
     if flag("--turn") {
+        let before = state.clone();
         let turn = state.advance_turn();
         println!("turn {} played", turn.turn + 1);
         for r in turn.reports.iter().filter(|r| Some(r.empire) == person) {
-            println!("report {} {:?} {:?}", r.kind, r.value1, r.subject);
+            println!("report {} {:?} {:?}", r.kind, r.value1, r.value2);
         }
-        print_bills(&state);
+        let items = person.map_or_else(Vec::new, |me| {
+            moo3_client::sitrep::changes(&before, &state, &turn, me, &names)
+        });
+        for i in items {
+            println!("{:?}: {}", i.severity, i.text);
+        }
+        print_bills(&state, &strings);
         for e in state
             .empires
             .iter()
@@ -115,7 +129,7 @@ fn main() -> Result<(), String> {
         s.field_40,
         s.field_54 as i32
     );
-    print_bills(&state);
+    print_bills(&state, &strings);
     // The empires are the save's players in slot order, less the guardian.
     for (i, (e, p)) in state.empires.iter().zip(&players).enumerate() {
         if Some(e.id) != person && !flag("--all") {
@@ -200,12 +214,12 @@ fn main() -> Result<(), String> {
 }
 
 /// The bills before the senate and the laws in force, by name.
-fn print_bills(state: &moo3_sim::GameState) {
+fn print_bills(state: &moo3_sim::GameState, strings: &moo3_data::Strings) {
     for (what, list) in [("bill", &state.senate.bills), ("law", &state.senate.laws)] {
         for b in list {
             println!(
                 "senate {what} {:?} {:?}, proposer {:?}, stage {}",
-                main_screen::bill_title(state, b.id, b.target),
+                main_screen::bill_title(state, strings, b.id, b.target),
                 b.id,
                 b.proposer,
                 b.stage

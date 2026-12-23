@@ -160,6 +160,8 @@ pub struct SpyRules {
     pub panic: [Fixed; 5],
     /// `OperativeNames`: how many names there are.
     pub names: i64,
+    /// The names' string ids, in order.
+    pub name_ids: Vec<String>,
     /// `ActivityOpportunityMods`: Normal, Restricted, Very Restricted
     /// and Nil, which scale a mission's balls.
     pub activity: [Fixed; 4],
@@ -403,6 +405,7 @@ pub fn load(set: &RuleSet) -> Result<SpyRules> {
     }
     if let Some(t) = set.sheet(NAMES).and_then(|s| s.table("OperativeNames")) {
         s.names = i64::try_from(t.rows.len()).unwrap_or(0);
+        s.name_ids = t.rows.iter().map(|r| r.key.clone()).collect();
     }
     if let Some(sheet) = set.sheet(MISSIONS) {
         load_missions(&mut s, sheet);

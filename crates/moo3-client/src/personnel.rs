@@ -117,9 +117,14 @@ pub fn circle_name(strings: Option<&moo3_data::Strings>, circle: u8) -> String {
         .unwrap_or_else(|| format!("Circle {circle}"))
 }
 
-/// A spy's name, as the situation reports give it.
-pub fn spy_name(spy: &Spy) -> String {
-    format!("Operative {}", spy.name + 1)
+/// The name of `OperativeNames` row `n`, as the situation reports give it.
+pub fn operative_name(state: &GameState, strings: Option<&moo3_data::Strings>, n: i64) -> String {
+    let ids = state.races.as_ref().map(|r| &r.spies.name_ids);
+    usize::try_from(n)
+        .ok()
+        .and_then(|i| ids?.get(i))
+        .and_then(|id| strings?.get(id.trim()))
+        .map_or_else(|| format!("Operative {}", n + 1), |s| s.trim().to_owned())
 }
 
 fn empire_name(state: &GameState, id: EmpireId) -> String {
@@ -439,7 +444,7 @@ pub fn spy_list_content(
     for (slot, s) in &spies {
         let mark = if picks.spy == Some(*slot) { "> " } else { "" };
         list.rows.push(vec![
-            format!("{mark}{}", spy_name(s)),
+            format!("{mark}{}", operative_name(state, strings, s.name)),
             circle_name(strings, s.circle),
             activity(state, s, strings),
         ]);
@@ -471,7 +476,7 @@ pub fn spy_list_content(
         _ => word(strings, "LDRSEONC"),
     };
     for (f, text) in fields.into_iter().zip([
-        spy_name(s),
+        operative_name(state, strings, s.name),
         circle_name(strings, s.circle),
         activity(state, s, strings),
         orders,
