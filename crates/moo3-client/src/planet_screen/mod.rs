@@ -656,6 +656,7 @@ impl PlanetScreen {
             // Any click closes an open list; one on an item takes it.
             let shown = self.menu_box(g, &layers);
             let menu = self.menu.take()?;
+            crate::screen::set_pressed(crate::dropdown::CLOSE);
             let picked = shown.and_then(|menu| menu.line_at(q));
             return Some(picked.map_or(Done::Stay, |i| self.choose(g, menu, i)));
         }
