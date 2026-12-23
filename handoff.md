@@ -1,54 +1,46 @@
-# Handoff
+# Handoff: the ORION SENATE tab (row 8.5), 2026-12-23
 
-What the last thread did and what the next one needs. Each thread
+This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md).
-The handoffs before are `git show 6dbbf4b:handoff.md` (SHIP TASK FORCE
-finished, the star panel) and `git show 765adaf:handoff.md` (the diplomacy
-messages): their "Left" and "For the next QA" still stand, and so do the
-older ones they name.
+[`docs/project-plan.md`](docs/project-plan.md). The handoffs
+before are `git show 8a1ec29:handoff.md` (QA round 15 screens) and
+`git show 6dbbf4b:handoff.md` (SHIP TASK FORCE finished, the star panel):
+their "Left" and "For the next QA" still stand, and so do the older ones they
+name.
 
 ## What this thread did
 
-Screen gaps found by QA round 15 (plan row 7.14), on branch
-`claude/project-thread-fnu0op`. Plan:
-[`docs/plans/qa15-screens.md`](docs/plans/qa15-screens.md); write-ups:
-`docs/reverse-engineering/ui-layouts.md`, the sections marked "(QA round 15)".
+Branch `claude/project-thread-mchlty`. Plan:
+[`docs/plans/8.5-senate-cast-your-vote.md`](docs/plans/8.5-senate-cast-your-vote.md);
+write-up: `docs/reverse-engineering/ui-layouts.md`, "Foreign office: Orion
+Senate".
 
-* **Empire > Policies:** the Oppressometer's and Labor's low and high lines,
-  and the government's own description.
-* **Personnel > Espionage:** only empires holding an agent are listed; the
-  first spy is picked, with its picture; the stray blue square (a scroll
-  thumb of no length) is gone from every screen.
-* **Planets > Information:** the original's own order, the people's species,
-  race and share, the money line, Shipyard Capacity.
-* **Shipyards > SHIP DESIGN:** SELECTED ITEM INFORMATION, and the free space
-  on the capacity bar.
-* **Shipyards > FLEETS:** short names, OBSOLETE read from an original save,
-  the picked line light blue, and the six ship buttons. They give the new
-  order `Command::ScrapShips`; the turn scraps marked ships and pays for them
-  as the original does. Both lists scroll. Network protocol 16, save version
-  14. **An older port save of a game begun from an original `.gam` may not
-  load** ("another build or other rules"): the import now reads the obsolete
-  marks, and a save is replayed turn by turn. Load the `.gam` again instead.
+* `senate_screen.rs` (new): the LAWS and BILLS lists with icons, colours by
+  state and wrapped names, and the CAST YOUR VOTE panel. It replaces the
+  stand-ins in `main_screen.rs`.
+* The save import reads each member's votes, the punishments and the
+  president (`GameState::from_original`). A port save of a game begun from
+  an original `.gam` may not load after this, since a save is replayed turn by
+  turn from the import. Load the `.gam` again instead.
+* A law's name comes from its `Title` string, here and in the SitRep.
+* One fault of the original recorded, bug 120.
+
+**Why a click on a bill did nothing for QA:** the panel opened at the place
+the layout parks it, behind the BILLS box. The original slides it over the
+chamber.
+
+**The chamber picture was right:** the original picks one of five at random
+each session; QA's wide view is `pic_senate04`.
 
 ## Left
 
-* The Planets screen's sorts other than its own order were not traced again.
-* With no spy, the original shows 0 for the figures and greys AGENT INSERTION
-  and the retire button; the port leaves them blank and lit.
-* SELECTED ITEM INFORMATION is blank while a list of parts to add is open.
-* Scrap marks in an original save made in mid-turn are not read.
-* A marked ship that a later order puts in a task force still shows as
-  "SCRAP" until the turn, which leaves it alone.
-* `discovery::tests::a_probe_finds_the_host` and the FFmpeg movie test have
-  time limits and can fail on a busy PC.
+* The law panel (a click on a law); traced, addresses in the write-up.
+* The panel's 15-frame slide, and the SitRep's link that opens a bill.
+* A save made during an election loads without its two candidates or the
+  ballots cast.
 
 ## For the next QA
 
-On the turn-200 KLACKON save:
-
-* **Achird I's money** reads 18078 AU in the port; QA saw 10410 AU in the
-  original, three turns later. The words match; the amount was not checked.
-* **Scrap ships in both games:** mark a reserve ship and a system ship, end
-  the turn, and compare the money each pays.
+The original was not run for this. On the turn-200 KLACKON save, compare the
+height of a two-line row, the CAST YOUR VOTE tab's top edge, and the panel
+after a bill is seconded (the vote buttons, and how a cast vote is greyed).

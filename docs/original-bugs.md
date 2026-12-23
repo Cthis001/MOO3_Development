@@ -131,6 +131,7 @@ finds another one.
 | 117 | **Gaps in the ambassadors' sentences.** A `%word%` the generator does not know (`%value%`) is left out without a trace, and two full stops or commas can meet. | `0x5cb450` | Ported as is | as above |
 | 118 | **The star panel tells everything.** It gives every empire's planets and ships at a star that opens one, whatever the player has seen of them. | `0x56edc0` | Kept | [ui-layouts.md](reverse-engineering/ui-layouts.md), "The selected star's panel" |
 | 119 | **The ship list shuffles ships of one speed.** Its sort does not keep the order of equals, and picks its pivots by a counter it never sets back, so the same reserve lists in another order after AUTO-BUILD, CLEAR ALL SHIPS or a computer player's turn. | `0x5a4650`, `0x9592cc` | Kept, with the port's own counter | [ui-layouts.md](reverse-engineering/ui-layouts.md), "SHIP TASK FORCE (ASSEMBLY)" |
+| 120 | **An observer in the senate may press SECOND THIS BILL and CAST VOTE, and nothing comes of it.** The bill panel greys its button for a bill's proposer and for a bill seconded this turn, but never asks whether the player's seat has a vote. The orders are sent and the senate drops them. The name still turns yellow as if seconded. | Panel `0x438f20`, vote buttons `0x438e70`, the button `0x438cf0`; the orders ask for a seat above 0 (`0x5c1750`) | Ported as is | [ui-layouts.md](reverse-engineering/ui-layouts.md), "Foreign office: Orion Senate" |
 
 ## Fixed rather than kept
 

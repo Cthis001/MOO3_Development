@@ -805,14 +805,71 @@ its text and clauses, a vote list (`BlVteRct`: empire, votes, vote
 status), CLOSE (`BillClsR`) and SECOND THIS BILL (`CstVoteR`). PROPOSE
 NEW BILL (`NwBilRct`) opens another panel.
 
-The port lays it in `FODstRct` like the diplomacy tab. Both lists have
-one column, since they are narrow. A click on a bill shows its panel:
-the status says whether it waits for a second or how the vote stands,
-the radio shows the player's vote (queued or cast), and the list shows
-every member's votes and vote. A vote button gives `SenateVote`
-(Postpone gives nothing), SECOND THIS BILL gives `SenateSecond`, and
-CLOSE hides the panel. The law panel, ignoring a law, proposing bills
-and the presidential ballot are not wired.
+The port draws it in `senate_screen.rs`, as traced below (QA row 8.5).
+
+**The lists** (`0x43b610`). A law's row is `LawTempR` (`0x43b370`), a
+bill's `FO_SenateBill`'s `BillTmpR` (`0x437a30`): 151x24, 12 point, the
+name 26 in from the left. A name that wraps makes its row taller; the icon
+(20x20) sits halfway down. There is no header row. After the laws come the
+punishments in force (`0x5c1430`: each empire, each of the seven bits), by
+the title of the proposal that began each; they take no click. The picked
+bill's row shows its white bar (`c4white_semi`, opacity 0 on the others).
+
+| Row | State | Name's colour (5 bits a channel) |
+|---|---|---|
+| Law | in force | black |
+| Law | ignored by the player's empire | red (31, 0, 0) |
+| Punishment | | blue (0, 0, 31) |
+| Bill | waiting for a second | green (0, 15, 0) |
+| Bill | seconded by the player this turn, or being voted on | yellow (15, 15, 0) |
+| Bill | last turn of voting (stage 4) | red (15, 0, 0) |
+| Any | an election is under way | grey (15, 15, 15), and bills take no click |
+
+A bill's icon (`0x4377c0`), the later rules over the earlier:
+`Icon_SenateProposed` at stage 0, or at stage 1 for the player's own;
+`Icon_SenateNew` at stage 1; `Icon_SenateSecond` when the player seconded
+it; `Icon_SenateAbstain`, `Icon_SenateNea` or `Icon_SenateYea` by the
+player's vote; `Icon_SenateClosing` at stage 4. A law has
+`Icon_SenateYea`, or `Icon_SenateIgnore` when ignored.
+
+**The bill panel** (`0x438f20`, from the row's click `0x43a4c0`). The
+layout has it at x 355 of `LawPnlsR`; the tab parks it at that rect's
+right edge. A click slides it in over 15 frames to the parent's width less
+its own, 371 - 333 = 38, over the chamber. It is under the BILLS box, which
+hides its right strut. CLOSE slides it out again and drops the pick.
+
+* Title: the proposal's or law's `Title` string.
+* Stages 0 and 1: the blue box says `FOBLPRP1` ("The %empire% proposed this
+  bill and are awaiting ..."), or `FOBLPRP2` with no proposer, and the vote
+  buttons are hidden. The button is SECOND THIS BILL (`FOVTE2ND`), greyed
+  for the proposer and once pressed.
+* Stage 2 and on: the four vote buttons show, on Postpone Vote until the
+  player has voted. The button is CAST VOTE (`FOVTECST`), greyed on
+  Postpone Vote. A choice sends nothing by itself. A vote once cast locks
+  the buttons.
+* The two text boxes: the row's `Closing` and `Proposal` strings, with the
+  target's name for `%empire%` ("UNKNOWN" without one).
+* The table: `FO_BillStatus_Template` rows, 21 high, one for each seat
+  above 0 in slot order, with its votes and the `VTSTS` word for its vote
+  ("Not specified" until it votes).
+
+The button (`0x438cf0`) sends order `0x26` (second) or `0x27` (vote) and
+then presses CLOSE. The orders act on the senate the screen reads at once,
+so the row's icon and the vote show straight away; the port shows the
+senate with the turn's queued orders carried out (`shown_senate`). The
+stage moves on only with the turn.
+
+**Why a click did nothing before:** the port drew the panel where the
+layout parks it, so it was behind the BILLS box and its buttons could not be
+reached. The members' votes said 0 because the save import left them out;
+it now reads them, the punishments and the president.
+
+Left out: the law panel (`0x438220`, traced: turns left, proposer, dates,
+votes, the "Ignore this law?" pair, order `0x28`), so a law takes no click;
+the slide; the SitRep's link that opens a bill here (`0x456e00`); the
+tooltips. The row's height adds the font's drop, as the port's other
+stacked rows do, and has not been measured on the original's screen. The
+blue CAST YOUR VOTE tab is drawn inside its rect, not measured either.
 
 ## Game menu
 
@@ -1954,7 +2011,9 @@ in the layout. The original fills it at `0x43b7ad` with
 once, when the foreign office is set up (`0x43c425`), to CRT
 `rand() % 5 + 1`, so each session shows one of `pic_senate01` to `05`
 (`Graphics/UI/ForeignOffice`). The port picks one the same way when its
-interface loads.
+interface loads. All five are 329x356, `OSenateR`'s own size, so none is
+cut or scaled; `pic_senate04` is the wide view of the tiers, the other four
+are closer (QA row 8.5).
 
 ## GAME MENU's New Game and Race Picks (QA v8)
 
