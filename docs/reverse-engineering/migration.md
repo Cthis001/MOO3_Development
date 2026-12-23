@@ -268,9 +268,8 @@ pass 166; pass 165 took the first region's people for all).
 the two fill figures, `governor_target` the computer's choice (issued
 from `ai::orders` with the planet governors) and
 `GameState::drop_full_targets` the ownership check's part. In the client
-a right click on a planet of yours in the system panel sets or cancels
-the mark, where the original has its Set Migration button; a marked
-planet's line ends in `<`.
+a right click on a planet of yours on the star system screen, or its SET
+MIGRATION button as in the original, sets or cancels the mark, and the name of a marked planet adds `Migration`.
 
 ## Migration targets
 

@@ -972,7 +972,7 @@ owner and the attacker hear of the first bombardment of the turn only.
 
 * the New Orions' own branch (their punishment, [`ai.md`](ai.md)) also
   runs with their orders each turn, not only after a battle;
-* the port's landing and bombardment from the system panel, ordered before
+* the port's landing and bombardment from the star system screen, ordered before
   the turn, stay;
 * the ground phase's scheduler page (`grdEntry`) is not built: ground
   battles open one after another.
@@ -1021,7 +1021,7 @@ Of the 11,216 planets and moons in the 8 saves at hand, none has the mark.
 Ported as `destroy.rs` (`can_destroy`, `GameState::destroy_planet`), the
 `DestroyPlanet` order, carried out in the bombardment step, and
 `Body::destroyed`, which saved games load. In the client both attacks are
-clicks on the system panel ([`ui-layouts.md`](ui-layouts.md), "System panel
+clicks on the star system screen ([`ui-layouts.md`](ui-layouts.md), "System panel
 buttons").
 
 ## The radio report (pass 207)

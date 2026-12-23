@@ -165,7 +165,7 @@ map draws a task force when the player's bit is set (`0x5667b0` asks
 
 The star panel does not ask: it counts every task force at the star, whoever
 sees it (`0x56fb15`). The port does the same (`main_screen::system_civs`;
-original bug 120).
+original bug 118).
 
 ## Who reads all this (plan 9.37)
 

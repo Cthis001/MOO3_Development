@@ -520,7 +520,7 @@ The port's PRIMARY and SECONDARY boxes step through its own sorts (none,
 planet name A to Z, then population, food, minerals, industry and unrest,
 largest first). A click on a planet's line opens its information
 screen; a right click closes the screen with its star picked on the map,
-so the system panel shows it. VIEW BY, DETAILS, the filters and the
+so the star's panel shows it. VIEW BY, DETAILS, the filters and the
 orders are not wired.
 
 ## SitRep (QA v4)
@@ -889,14 +889,71 @@ its text and clauses, a vote list (`BlVteRct`: empire, votes, vote
 status), CLOSE (`BillClsR`) and SECOND THIS BILL (`CstVoteR`). PROPOSE
 NEW BILL (`NwBilRct`) opens another panel.
 
-The port lays it in `FODstRct` like the diplomacy tab. Both lists have
-one column, since they are narrow. A click on a bill shows its panel:
-the status says whether it waits for a second or how the vote stands,
-the radio shows the player's vote (queued or cast), and the list shows
-every member's votes and vote. A vote button gives `SenateVote`
-(Postpone gives nothing), SECOND THIS BILL gives `SenateSecond`, and
-CLOSE hides the panel. The law panel, ignoring a law, proposing bills
-and the presidential ballot are not wired.
+The port draws it in `senate_screen.rs`, as traced below (QA row 8.5).
+
+**The lists** (`0x43b610`). A law's row is `LawTempR` (`0x43b370`), a
+bill's `FO_SenateBill`'s `BillTmpR` (`0x437a30`): 151x24, 12 point, the
+name 26 in from the left. A name that wraps makes its row taller; the icon
+(20x20) sits halfway down. There is no header row. After the laws come the
+punishments in force (`0x5c1430`: each empire, each of the seven bits), by
+the title of the proposal that began each; they take no click. The picked
+bill's row shows its white bar (`c4white_semi`, opacity 0 on the others).
+
+| Row | State | Name's colour (5 bits a channel) |
+|---|---|---|
+| Law | in force | black |
+| Law | ignored by the player's empire | red (31, 0, 0) |
+| Punishment | | blue (0, 0, 31) |
+| Bill | waiting for a second | green (0, 15, 0) |
+| Bill | seconded by the player this turn, or being voted on | yellow (15, 15, 0) |
+| Bill | last turn of voting (stage 4) | red (15, 0, 0) |
+| Any | an election is under way | grey (15, 15, 15), and bills take no click |
+
+A bill's icon (`0x4377c0`), the later rules over the earlier:
+`Icon_SenateProposed` at stage 0, or at stage 1 for the player's own;
+`Icon_SenateNew` at stage 1; `Icon_SenateSecond` when the player seconded
+it; `Icon_SenateAbstain`, `Icon_SenateNea` or `Icon_SenateYea` by the
+player's vote; `Icon_SenateClosing` at stage 4. A law has
+`Icon_SenateYea`, or `Icon_SenateIgnore` when ignored.
+
+**The bill panel** (`0x438f20`, from the row's click `0x43a4c0`). The
+layout has it at x 355 of `LawPnlsR`; the tab parks it at that rect's
+right edge. A click slides it in over 15 frames to the parent's width less
+its own, 371 - 333 = 38, over the chamber. It is under the BILLS box, which
+hides its right strut. CLOSE slides it out again and drops the pick.
+
+* Title: the proposal's or law's `Title` string.
+* Stages 0 and 1: the blue box says `FOBLPRP1` ("The %empire% proposed this
+  bill and are awaiting ..."), or `FOBLPRP2` with no proposer, and the vote
+  buttons are hidden. The button is SECOND THIS BILL (`FOVTE2ND`), greyed
+  for the proposer and once pressed.
+* Stage 2 and on: the four vote buttons show, on Postpone Vote until the
+  player has voted. The button is CAST VOTE (`FOVTECST`), greyed on
+  Postpone Vote. A choice sends nothing by itself. A vote once cast locks
+  the buttons.
+* The two text boxes: the row's `Closing` and `Proposal` strings, with the
+  target's name for `%empire%` ("UNKNOWN" without one).
+* The table: `FO_BillStatus_Template` rows, 21 high, one for each seat
+  above 0 in slot order, with its votes and the `VTSTS` word for its vote
+  ("Not specified" until it votes).
+
+The button (`0x438cf0`) sends order `0x26` (second) or `0x27` (vote) and
+then presses CLOSE. The orders act on the senate the screen reads at once,
+so the row's icon and the vote show straight away; the port shows the
+senate with the turn's queued orders carried out (`shown_senate`). The
+stage moves on only with the turn.
+
+**Why a click did nothing before:** the port drew the panel where the
+layout parks it, so it was behind the BILLS box and its buttons could not be
+reached. The members' votes said 0 because the save import left them out;
+it now reads them, the punishments and the president.
+
+Left out: the law panel (`0x438220`, traced: turns left, proposer, dates,
+votes, the "Ignore this law?" pair, order `0x28`), so a law takes no click;
+the slide; the SitRep's link that opens a bill here (`0x456e00`); the
+tooltips. The row's height adds the font's drop, as the port's other
+stacked rows do, and has not been measured on the original's screen. The
+blue CAST YOUR VOTE tab is drawn inside its rect, not measured either.
 
 ## Game menu
 
@@ -1183,8 +1240,17 @@ Below the system panel's list (`SInfoRct`) are CREATE GROUND TRANSPORT
 (`DspGFBtn`) and DEPLOY TASK FORCE (`DspTFBtn`). DEPLOY TASK FORCE opens
 the SHIP TASK FORCE screen and CREATE GROUND TRANSPORT the ground force
 screen, whose ACCEPT opens the SHIP TASK FORCE screen for that army (both
-below). The panel
-lists the free ships as "Free ships".
+below). Both are grey, and take no click, unless the viewer has a system at
+the star that gathers their forces (slot 27, `0x6db980`: the capital's, or
+one with a Mobilization Center; `main_screen::gathers`).
+
+The panel lists no planets in the original, so the port's orders for a
+planet are clicks on it on the star system screen (`Hud::planet_orders`):
+a right click sets or cancels migration, or bombards; a second left click on
+the planet already picked settles it or lands troops. A double click gives no
+order, so nothing goes down by accident; on the player's own planet it opens
+the information screen as before. The word for what is ordered, `Settling`,
+`Migration` or an attack's, goes after the planet's name there.
 
 A click on a planet of an empire the player is at war with attacks it
 (pass 189), through the player's task forces waiting at the star. In the
@@ -1192,7 +1258,7 @@ original these orders are on the space combat screen, which is not ported.
 A left click lands the troops of the first task force that carries some. A
 right click has the next armed task force bombard the planet at full
 strength, and once all have orders, the first planet destroyer destroys the
-planet instead. The planet's line then says `Invade`, `Bomb` or `Destroy`.
+planet instead. The planet's name then adds `Invade`, `Bomb` or `Destroy`.
 A task force makes one attack a turn, and a new order replaces the last.
 The lower bombardment levels have no click.
 
@@ -1209,7 +1275,7 @@ turn ends (pass 195, `ground_window.rs`):
   it. Once its orders are given, a left click opens the build list again
   and a right click the window.
 
-The system panel marks a planet with a battle `Battle`.
+The star system screen marks a planet with a battle `Battle`.
 
 | Rect | What it shows | In the port |
 | --- | --- | --- |
@@ -1308,8 +1374,11 @@ Attack) with empty rings. For an army the mission is Transport, the rings
 are filled at once (`0x5a3190`, which also picks the size), and what is
 picked is not remembered.
 
-**The rules (`0x5a2d70`)**, in this order, red while broken. The words are in
-the program, in English only:
+**The rules (`0x5a2d70`)**, in this order. Each rect has two texts: the first
+is "Rule N:", bold and always black, the second the words, thinner, 37 to the
+right, black while the rule is kept and pure red while it is broken. The
+ground force screen's are the same. The words are in the program, in English
+only:
 
 * with an army, "transport capacity needed: N";
 * "minimum ships: N, maximum ships N", from the size;
@@ -1325,7 +1394,11 @@ once every rule is kept. The sim has the same rules (`fleet::ring_rules`).
 **The name (`0x5a37b0`):** a number, `*` for a stealth task force, a space,
 and the short words of the mission and size (`TSKNLONG`, `TSKNADET`):
 "15  Long Det". A new size or mission writes it afresh; AUTO-BUILD does not.
-The number is the length of the empire's list of task forces.
+The number is the length of the first sector's list of task forces (`+0x70`),
+the empty places too. A new task force takes the first empty place, and the
+list grows only without one (`0x6c3710`, `0x6c3640`); it never shrinks. A save
+holds the length (`Fleets::places`): the turn-200 save has 15 places for 11
+task forces.
 
 **The list (`0x4ddbc0`, `0x5a3a90`, `0x5a3c40`)** has the empire's star ships
 in no task force, wherever they were built, the fastest between stars first
@@ -1333,7 +1406,25 @@ and then the fastest in a system. They stand under their hull (`availEnt`,
 49 high), the largest hull first, at most 99 a hull, a line a ship
 (`textShip`, 14 high). A ship still waiting shows only in the Delay Box, with
 its turns; a ship with colony pods adds its race. The Stealth box keeps
-designs whose `DefTgtRg` total is above 1.
+designs whose `DefTgtRg` total is above 1. The scroll bar's thumb goes by the
+lines' heights.
+
+**The order of ships of one speed** comes from the sort, `0x5a4650`: a
+quicksort (selection sort under 21) that does not keep the order of equals.
+It takes its pivot from three places moved by a counter (`0x9592cc`, -4 to 4
+and round again) that is never set back, two steps a split. The builder sorts
+each time it empties the rings: on opening, AUTO-BUILD, CLEAR ALL SHIPS, and
+an army it cannot carry. Computer players' builders use the same counter, so
+the order depends on all that was sorted since the program started. The port
+has the same sort (`quick_sort`) with its own counter, which starts at 2: that
+gives the order cthis saw in the original for the Cruisers and Light Cruisers
+of the turn-200 save. After other sorts the two will differ among ships of
+one speed. In a network game the original uses a sort that keeps the order
+(`0x5a4390`); the port does not tell the two apart.
+
+**Clicks on the list.** A plain click lights one line, and so does one with
+Ctrl held; Shift lights all from the last one clicked. The figures are those
+of the ship last clicked.
 
 **The rings.** Twelve slots each, a design to a slot, the number of ships on
 the picture. ADD (`0x4dd900`) takes up to ten lit ships, each to the first of
@@ -1347,8 +1438,27 @@ ready reserve (the rules in
 [`ships-and-task-forces.md`](ships-and-task-forces.md)).
 
 **The figures:** the design's name, its hull, "(speed between stars) speed in
-a system", its ship mission, and its model. The preview is `pic_` + species
-group + `Circle` for the first four missions and `Delta` for the rest.
+a system", its ship mission, and its model. `0x4df490` sets the model at -20,
+0 and 180 degrees, turning 40 degrees a second about the upright, at each
+click. The preview is `pic_` + species group + `Circle` for the first four
+missions and `Delta` for the rest, at its own size (130x127) in the middle of
+its box.
+
+**Dragging (`0x4dfcb0`).** A ship picture in the rings pressed and moved more
+than 2 pixels (across and down together) is dragged; lines of the list are
+not. Let go on the list it leaves the rings; on a slot of another ring its
+mission may be in, it goes there (`0x5a1ea0`, original bug 114); anywhere else
+it stays. The port draws the picture under the pointer and leaves the slot's
+as it was; what the original draws meanwhile was not looked at.
+
+**Behind the screen** the bars at the top and the bottom stay as they are, and
+the map and the figures between them are dimmed to about 0.22 (measured on
+cthis's picture of the ground force screen, y 21 to 555). The port does so for
+both screens (`Hud::window_pictures`). The other full screens keep their own
+backings.
+
+**A transport formed here has no duty:** `0x49bc30` sets the order kind to
+-1, and nothing on this way sets another. The port's has none either.
 
 **ACCEPT (`0x4dd6f0`, `0x5a27d0`)** forms the task force and closes. With
 Shift held it starts another, after an army with the ground force screen
@@ -1357,14 +1467,8 @@ nothing. The original sends order 46 and then an order 55 a ship; the port
 sends one, `FormChosenTaskForce`, which the sim checks as a whole.
 
 What goes stale on the screen, and other faults kept, are original bugs 111
-to 113.
+to 114.
 
-Not in the port: dragging a ship between the rings or out to the list (use
-the buttons; its two faults are original bug 114), and the dropdowns' own
-sounds. Taken for granted rather than traced: that Ctrl and Shift light more
-lines (ADD takes ten, but the list's flag for it was not found), and that the
-name's number is the empire's active task forces, which differs where the
-original's list has empty places.
 
 ## Bombardment phase and ORBITAL ATTACK
 
@@ -1879,9 +1983,13 @@ line's bottom border is the next one's top. `0x4c9030` builds a line:
 
 `PlanSelBig` highlights the picked line.
 
-Not ported yet: the species and race words of the holder column, the
+The holder column's species and race words, the list's own order, the
+money line and Shipyard Capacity are ported since; see "Planets list's
+order and words (QA round 15)".
+
+Not ported yet: the
 planet classes (Classification shows the first `PLCLS` word), the
-planetary queue's item names, shipyard capacity, the food and minerals
+planetary queue's item names, the food and minerals
 colours' exact rule (the port: green above need, yellow at it, red
 below), and the AU line's colour rule (the port: cyan when the planet
 has AU).
@@ -1994,7 +2102,9 @@ in the layout. The original fills it at `0x43b7ad` with
 once, when the foreign office is set up (`0x43c425`), to CRT
 `rand() % 5 + 1`, so each session shows one of `pic_senate01` to `05`
 (`Graphics/UI/ForeignOffice`). The port picks one the same way when its
-interface loads.
+interface loads. All five are 329x356, `OSenateR`'s own size, so none is
+cut or scaled; `pic_senate04` is the wide view of the tiers, the other four
+are closer (QA row 8.5).
 
 ## GAME MENU's New Game and Race Picks (QA v8)
 
@@ -2133,20 +2243,73 @@ empires' flags. `0x45e1bd` calls `0x6b4400` with 0, which gives
 (`0x6b3a80` of its `+0x1a`). The counts themselves were already filled
 (QA v4's "Theirs 0" does not show on the turn-80 save).
 
+## The Victory screen's figures (row 8.6)
+
+The screen opens in `0x461490`. Checked against the original's screen on the
+KLACKON turn-200 save.
+
+**OVERVIEW** (`0x45d2c0`).
+
+* The analysis list (`0x45df20`) is the empire slots in order, each one the
+  player has a relation record with, or the player. It picks its first line
+  each time the tab opens. The New Orions are slot 0, so the tab opens on
+  them once met, and on the player (slot 1 in a new game) before that. Both
+  earlier observations come from this one rule.
+* Ours and Theirs count live ships in task forces, not the reserve, and not
+  those on Antaran expeditions (91 - 12 = 79 on the save). The original walks
+  the task forces its sectors hold; whether one in flight is among them is
+  not settled, and the port counts it.
+* Interest Rates is the surplus rate, 0.06 for a computer empire, printed as
+  `%0.2f%%`; an empire in debt shows its debt rate, negative, in red.
+* Strongest Allies and Worst Enemies go through power ranks 1 to 6 and take
+  the first slot with each rank only (`original-bugs.md`, 121).
+* Unrest Level is empire slot 98 (`0x679880`) over planet slot 178
+  (`0x699ae0`): the mean unrest of the regions with people, each planet's
+  sum no less than 0.
+* Current Relations is `RELBR` by band, the state `RELST`, Casus Belli our
+  own side's band in `CASBL`; the three read `N/A` for the player's own
+  empire, whose Rules of Engagement box is greyed and empty.
+* Rules of Engagement is our side's border policy: names `BRDRP` 0 to 2,
+  description `BRDRD`. The original sends order 32 when the pick changes or
+  the screen closes (`0x4616d0`); the port sends `SetBorderPolicy` on the pick.
+* Forced labour is not in the sim and always shows Allowed.
+
+**STATUS** (`0x45ea10`).
+
+* Other civilizations: every other living slot, the New Orions too.
+* The Senate share (`0x5c1540`, `0x5c34c0`) is the player's per cent of the
+  last count, truncated. It is kept with the Senate and is 0% for an empire
+  that did not stand.
+* Victory Points is the power score truncated; the position is its place.
+* An Antaran X shows only the player's own part: Not Discovered until it is
+  taken, then the state of the player's own project (`0x55b800`). The port
+  said "Recovered by" because it read the guardians' mark for "nobody"
+  (slot 255) as a finder.
+* The expedition sizes start at Detachment. Deploy uses the computer
+  players' builder (`0x62d0a0`) and order 86.
+* Status of Expeditions has one line a task force, numbered over all phases.
+* Not ported: the Senate's and the X's headings are grey when that victory is
+  off (the colour is not traced).
+
 ## Victory screen's HISTORY list (QA v5)
 
 `Victory_Powergraph_Panel`'s list (`EmprsLst`) stacks a row of
-`EmprsTmp` (171 by 25) for each empire: the viewer and every empire it
-has met. Each row has these parts:
+`EmprsTmp` (171 by 25) for each empire of the power graph's own list
+(`0x6cae40`), in the order they appeared on it, that is the viewer or was
+ever met. An empire met once and lost since stays (Talauius, turns 108 to
+158 on the KLACKON save). Each row has these parts:
 
 * a tick box (`IncEmprB`) that puts the empire on the graph;
 * its flag (`EmprFlgG`, `pflagNN_g` in the empire's colour);
 * its name.
 
-Clicking a row picks the empire whose turn data the panel shows. "Graph
-Empire History By" (`GraphByB`) lists `HISTR`: Planets, Technology Level,
-Population Count, Score. The port keeps no turn-by-turn history yet, so
-the graph stays empty and the box shows Planets.
+Clicking a row picks the empire whose turn data the panel shows, apart from
+the one picked on OVERVIEW. "Graph Empire History By" (`GraphByB`) lists
+`HISTR`: Planets, Technology Level, Population Count, Score.
+
+The flat blue line near the bottom of the KLACKON save's graph is the New
+Orions' three planets. The original draws it too (at y = 465). The teal line
+that ends highest is Kinokovi's, 72 planets at turn 200, in both games.
 
 ### The HISTORY graph (QA v14)
 
@@ -2549,8 +2712,7 @@ the rect's place and takes its clicks first.
 
 * **Victory.** HISTORY and STATUS (`Victory_Powergraph_Panel`,
   `Victory_VictoryConditions_Panel`) go at `VcDstRct`, over the
-  overview (`EmOvrRct`, hidden). STATUS's `SetAntER` is a drop-down in
-  the original (here a click steps on, a right click back) and
+  overview (`EmOvrRct`, hidden). STATUS's `SetAntER` is a drop-down and
   `DployExR` sends the expedition; `ExpStusR`'s rows (`OutbondR`,
   `DstinatR`, `ArcheolR`, `InbondR`) each take their list at
   `TFsListR@100,0`.
@@ -2748,8 +2910,9 @@ set; the screens that set it are the test screens, the planets screen and
 the loading screen). The port plays it whenever a character goes into a
 text box (`setup::take_typed`). `QLSTSLCT` (`quelistselect`) is played
 by about twenty screens' list callbacks when an item is picked; the
-port plays it for a click on any list's row (`Table::row_at`). Left:
-the drop-down choice's rollover.
+port plays it for a click on any list's row (`Table::row_at`). An open
+drop-down list plays `pulldwnroll` as the pointer comes onto a line and
+`pulldwnclose` at the click that closes it (`dropdown.rs`).
 
 ### The selected star's panel (plan 7.14, C part 2)
 
@@ -2760,11 +2923,19 @@ on the star. Which one goes by the map's names being on (`+0xe8`), the
 caller's fourth argument being 0 and the star's map entry flag (`+0x28`),
 the flag that names the star on the map ("Which stars the map names"
 above): an unexplored star no contacted empire holds a planet at gets only
-the small marker, ring and name, as an unexplored neutron star in the
+the small marker, as an unexplored neutron star in the
 turn-100 save does (plan 8.3). The port shows the panel, with its ring on
 the star, when `main_screen::panel_opens` (that flag, `scene::star_label`)
 holds, and the small marker otherwise; with no panel its buttons take no
 clicks. The zoom band (`+0xe8`) is not ported.
+
+The small marker has one text (`SystNmeR`): the star's name if that flag is
+set, or if it is a black hole or a neutron star (slot 22 is 1), else its
+class. So a star the player knows nothing of reads "B2 II (Blue-White Bright
+Giant)" and keeps its name (`main_screen::marker_words`).
+
+The panel is part of the map: the bars at the top and the bottom are drawn
+over it and take the clicks there.
 
 * `StarNmeT` is the name (an unexplored star's is its class instead);
   `StarTypT`, the title's second line, is the class from `0x490220`:
@@ -2772,18 +2943,32 @@ clicks. The zoom band (`+0xe8`) is not ported.
   %luminClassDesc%)", such as "G2 V (Yellow Dwarf)". The colour word goes
   by the spectral letter (O Violet-White, B Blue-White, A White,
   F Yellow-White, G Yellow, K Orange, M Red, `SUNCOL*`), the size word by
-  the luminosity class (`SUNCL_IA` Hypergiant to `SUNCL__V` Dwarf).
+  the luminosity class (`SUNCL_IA` Hypergiant to `SUNCL__V` Dwarf). A save's
+  stars have only the letter; the digit is the place of the star's
+  temperature in the letter's row of ten at `0x8febe0`, 10 if it is in none
+  (Orion, 5300, is G7).
 * `SInfoLst` takes one `SectorLevel_CivForcesInfo_Template` line for each
   empire there: `CivIcon`, the empire's flag picture in its colour (the
   port tints `pflagNN_g`), `CivNameT`, `NumPlntT` (`PLYPLNTS`, "Planets:
-  %numPlanets%, %plntsWOutposts%": colonies, then outposts) and `NumShpsT`
-  (`PLYTFRCS`, "Ships: %numShips%"). The port keeps its own planet and
-  task force lines under them (they carry the migration, settling and
-  ground battle clicks).
+  %numPlanets%, %plntsWOutposts%") and `NumShpsT` (`PLYTFRCS`, "Ships:
+  %numShips%"), 37 apart, and nothing else: no planets, no heading, and a
+  scroll bar only when the lines need it.
+  * The first number is the empire's planets there; the second the planets
+    nobody owns on which it holds a region with people (`0x6ad800`). The port
+    also counts its own outposts there, whose planets it gives an owner.
+  * Ships are the empire's system ships there (`0x6dadb0`) and the ships of
+    its task forces at the star (`0x49ca90`); star ships in the reserve are
+    not counted.
+  * Up to three empires with the most planets come first, then those with
+    only regions, then those with only ships.
+  * Nothing asks what the viewer knows (original bug 118). Orion, Solocka,
+    Hapi, Voross, Quinnipiac, Amoont and Algol-A of the turn-200 save read as
+    the original's.
 * `AnimTarg`'s `ANIMBMP` plays `target_lg_galaxy.ifl` (15 frames) at its
   field 6, 0.05 seconds a frame; the port now plays every `ANIMBMP` so.
-* The domination ring (`DomRingR`, `pic_dominationring` coloured by the
-  three empires with the most planets there) is not ported yet.
+* The domination ring (`DomRingR`, `pic_dominationring`) is white, and each of
+  those three empires colours its part of the star's planets, from the right
+  and clockwise (`main_screen::domination_ring`).
 
 ### SitRep and Game Options (plan 7.14, D)
 
@@ -2849,10 +3034,10 @@ layout) follows the worst region's state as the top bar's does.
 - The LOCATION tab's map shows the whole galaxy in cthis's screenshot of the
   original, so the port fits the galaxy to the box (no closer than 0.65 of
   the main map's opening scale) and shrinks the star pictures with it.
-- The victory overview opens on the player's own empire, which heads the
-  analysis list. Military-Political Economy is the empire's war footing,
-  forced labour shows Allowed (not in the sim), Heavy Foot one decimal;
-  allies are empires in alliance, enemies those at war, else "None"; the
+- The victory overview opens on the first empire of its analysis list ("The
+  Victory screen's figures"): the player's own only until it meets the New
+  Orions. Military-Political Economy is the empire's war footing,
+  forced labour shows Allowed (not in the sim), Heavy Foot one decimal; the
   relation lines read N/A for the empire itself.
 
 ### Screenshot audit G part 2 (Shipyards FLEETS)
@@ -2865,8 +3050,8 @@ layout) follows the worst region's state as the top bar's does.
 - The ships list's Size column names the hull class, `TAHULL{nn}` with nn
   the design's hull size less one (`TAHULL00` Lancer).
 - `FleetList_ButtonsShips` (Scrap Ship, Scrap Design, Scrap Obsolete, Cancel
-  One, Cancel Design, Cancel All) shows for the reserve and a system's ships;
-  greyed in the port until the sim has those orders.
+  One, Cancel Design, Cancel All) shows for the reserve and a system's ships
+  (they work since QA round 15, below).
 
 ### Screenshot audit E part 2 (planet screen)
 
@@ -2936,7 +3121,8 @@ has that list, so in NEW DESIGN it returns at once.
   -, kind 2 greys + at 999 and - at 1. It also fills SELECTED ITEM
   INFORMATION (`0x500b80` writes the part's description template with
   `%Unicode%`, `%SystCost%`, `%Speed%` and the rest, `0x516290` lays it
-  out as `ShipDesign_ItemInfoLine` rows). Not ported yet.
+  out as `ShipDesign_ItemInfoLine` rows). Ported; see "SELECTED ITEM
+  INFORMATION (QA round 15)".
 - **Details** (`0x5006a0`): line 1 the size, class and mission names
   (two spaces apart); line 2 `SDSMCost` and the cost rounded
   (`BUDGXXAU`, "Cost: 470 AU"); line 3 `SDSMSSpd` "System Speed: n Gm/s"
@@ -2975,9 +3161,80 @@ builds the list again. The list marks obsolete designs with `SDSCSLOB`.
   (`0x512a00`), Scrap Design marks every ship of the row (`0x512a20`),
   Scrap Obsolete does that for each obsolete row, Cancel One takes one
   off (`0x512a40`), Cancel Design and Cancel All clear the row's or every
-  row's marks (`0x512a60`). The order that scraps marked reserve ships is
-  given later (not traced here); the port has no order for single ships
-  (8.9's gap on orders 56, 76 and 84), so it shows the buttons greyed.
+  row's marks (`0x512a60`). The turn scraps what is marked; see "FLEETS:
+  short names, rows and scrap marks (QA round 15)".
+
+## Policies' words (QA round 15)
+
+- The low and high lines of the Oppressometer (`0x42af60`) are the strings
+  `EMPL2LOW` and `EMPL2HGH`, of the Labor panel (`0x42b950`) `EMPL5LOW` and
+  `EMPL5HGH`. The layout's own words for them are placeholders: the
+  Oppressometer's are swapped, and one is misspelt.
+- SELECTED ITEM DETAILS describes the government picked in the box
+  (`0x42b490`), not the policy line.
+
+## Espionage tab (QA round 15)
+
+- AGENTS IN THE FIELD (`0x446000`) lists only empires that hold an agent of
+  the viewer's: inserted and fielded spies count, those in prison do not.
+- LIST OF SPIES opens on its first spy (`0x445b70`), whose picture goes by
+  its owner's species and race (`0x447c50`).
+- The blue square in the spy's description was not the original's: it was
+  the port's scroll thumb for text that needs no scrolling. A thumb of no
+  length is no longer drawn on any screen.
+- With no spy, the original shows 0 for the figures and greys AGENT
+  INSERTION and the retire button. The port leaves the figures blank and the
+  buttons lit.
+
+## Planets list's order and words (QA round 15)
+
+- The list's own order, which also settles ties in every sort, is the
+  system's name A to Z, then the orbit (`0x4cd940`). Of the sorts only this
+  one was traced again.
+- A row someone holds names the species and race most of the planet's people
+  are, with that people's share (`0x4c9530`, `0x4c96b0`).
+- Money reads "10410 AU" beside its icon; Shipyard Capacity names the largest
+  hull class.
+
+## SELECTED ITEM INFORMATION (QA round 15)
+
+`0x500b80` writes the picked line of the parts box (`0x511a50`, `0x512210`)
+from the `SDEI` strings: for the armour line its cost, thickness, points and
+threshold; for a part its cost, space and own figures, its modifications
+last. The capacity bar's red part stops short of the top by the space still
+free (`0x516410`), and the figures turn red when the parts do not fit. In the
+port the panel is blank while a list of parts to add is open.
+
+## FLEETS: short names, rows and scrap marks (QA round 15)
+
+- **Names.** The task force list takes its sizes from `FLSVS` (Detach, Squad,
+  Flot, Wave, Pack, Armada) and its missions from `TFMVS` (`0x513210`); the
+  ship list its hull sizes from `SHIVS` (`0x5128d0`, the hull size less one)
+  and its missions from `SHMVS` (`0x512880`, by the design's mission). Both
+  lists also sort by the short mission word.
+- **Rows.** `0x514d50` swaps the grey backing of a `FleetList_ForceItem`
+  (`sdfFIBkT`) for `c4vi_bb_1pb`, blue, or for `c4x_1pb` once the task force
+  is marked to be scrapped or disbanded. The picked row's `FleetList_FleetHL`
+  (`c4white_semi`) lies between that ground and the words, so the picked line
+  is light blue with black words. The ship list's `FleetList_ShipHL` does the
+  same.
+- **Obsolete.** The design's mark is its `+0xba`, in the save the third of
+  the bytes at its end; the port reads it (`original.rs`).
+- **The buttons.** `0x5157d0` only hooks them (`0x5151d0`, `0x515210`,
+  `0x515250`, `0x5152a0`, `0x5152e0`, `0x515320`); nothing greys them.
+  `0x512aa0` marks a row's ships from the first unmarked one and takes marks
+  off from the first marked one, sending an order per ship: 76 for a reserve
+  ship (empire `+0x2ac`), 75 for a system's (system `+0xa4`).
+- **The turn.** Marked reserve ships go at the start of the empire's budget
+  step (`0x6777c0`, through `0x676c40`), each paying its price times the
+  `ScrapVal` of ships in reserve, cut to a whole number; a system's go in
+  its own step (`0x6da450`, through `0x6db850`) at the `ScrapVal` of ships
+  in service, before its planets spend. No mark outlives the turn.
+- **Scrolling.** The bars' thumbs are `sdfFLDSH` (task forces, 11 rows
+  shown) and `sdfSLHok` (ships, 13 rows).
+- **In the port** both orders are `Command::ScrapShips`, one for each press,
+  and the marks are `GameState::scrap_marks`, empty between turns. Marks
+  already set in an original save made in mid-turn are not read.
 
 ## Help text
 

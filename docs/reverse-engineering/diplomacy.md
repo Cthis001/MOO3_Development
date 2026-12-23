@@ -535,14 +535,14 @@ What sets it, from every reference to the field and its accessors:
 
 * the side's constructor (`0x5b5500`) writes 1;
 * `0x5be0b0` writes 0 to 3 and refuses anything else. Its only caller is
-  order 32 (`0x674c30`), and the only builder of order 32 found is
-  `0x637ce0`, called only by the military AI's border policy step
-  (`0x6378f0`).
+  order 32 (`0x674c30`), which has two builders: `0x637ce0`, called only by
+  the military AI's border policy step (`0x6378f0`), and `0x4616d0`, the
+  Victory screen's Rules of Engagement, which offers a person 0 to 2.
 
 So 3 comes from that step alone: at war the default is 2, and a computer
 empire at 2 draws "raise" with weight 7 + 2 - band, which is above 0 while
-its casus belli band is 8 or lower. A person's empire only ever takes the
-stance's default, so its losses are never turned round. A change of
+its casus belli band is 8 or lower. A person's empire takes the
+stance's default or its own pick, never 3, so its losses are never turned round. A change of
 stance starts the policy again from the default, and "lower" (weight
 3 + band - 8) takes it back to 2 when the band is 6 or higher. Losses in
 a holy war lower the band, so they keep it going.

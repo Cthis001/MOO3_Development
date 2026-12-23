@@ -47,6 +47,7 @@ pub const AGENTS: &str = "espSRNIA";
 pub const RECALL: &str = "espRReAg";
 pub const SPIES: &str = "espSRLis";
 pub const RETIRE: &str = "espRReCB";
+pub const AGENT_PICTURE: &str = "espRAIPi/_pic";
 pub const INSERT_LIST: &str = "espSRRmA";
 pub const INSERT: &str = "espRInAg";
 pub const CANCEL: &str = "espRCanc";
@@ -186,6 +187,42 @@ fn own_spies(state: &GameState, me: EmpireId) -> Vec<(u16, &Spy)> {
 /// Spies abroad: inserted, in the field or in prison.
 fn abroad(spy: &Spy) -> bool {
     spy.status != status::BENCH
+}
+
+/// Spies the lists count as infiltrated: inserted this turn or in the
+/// field (`0x448ab0` reads both as 3), so not those in prison.
+fn infiltrated(spy: &Spy) -> bool {
+    matches!(spy.status, status::INSERTED | status::FIELD)
+}
+
+fn agents_in(spies: &[(u16, &Spy)], them: EmpireId) -> usize {
+    spies
+        .iter()
+        .filter(|(_, s)| infiltrated(s) && s.target == Some(them))
+        .count()
+}
+
+/// AGENTS IN THE FIELD: the empires that hold an agent of `me`, in empire
+/// order, with how many (`0x446000` with 0). AGENT INSERTION, the same
+/// function with 1, lists every empire met.
+fn fields(state: &GameState, me: EmpireId) -> Vec<(EmpireId, usize)> {
+    let spies = own_spies(state, me);
+    state
+        .empires
+        .iter()
+        .map(|e| (e.id, agents_in(&spies, e.id)))
+        .filter(|(_, n)| *n > 0)
+        .collect()
+}
+
+/// The picture of an agent of `me`: its owner's species and race number
+/// (`0x447c50`, the third figure always 0; a race number over 3 reads as
+/// 0, `0x6cb1d0`).
+fn agent_picture(state: &GameState, me: EmpireId) -> Option<String> {
+    let e = state.empire(me)?;
+    let r = &state.races.as_ref()?.race_for(me, e.race)?.race;
+    let race = if (0..=3).contains(&r.race) { r.race } else { 0 };
+    Some(format!("pic_spy_{}_{race}_0", r.species))
 }
 
 /// What a spy is doing (`Current Activity`, and the list's status).
@@ -363,11 +400,7 @@ pub fn espionage_content(
         let spies = own_spies(state, me);
         // The count sits at the list's right, under its heading's end.
         let mut agents = Table::new(AGENTS, &[0, 930], &[]);
-        for them in others(state, me) {
-            let n = spies
-                .iter()
-                .filter(|(_, s)| abroad(s) && s.target == Some(them))
-                .count();
+        for (them, n) in fields(state, me) {
             let mark = if picks.field == Some(them) { "> " } else { "" };
             agents.rows.push(vec![
                 format!("{mark}{}", empire_name(state, them)),
@@ -402,7 +435,13 @@ pub fn training_index(
         .map(|(i, _)| *i)
 }
 
-/// The empire on row `row` of AGENTS IN THE FIELD or of AGENT INSERTION.
+/// The empire on row `row` of AGENTS IN THE FIELD.
+pub fn field_row(state: &GameState, player: Option<EmpireId>, row: usize) -> Option<EmpireId> {
+    let me = shown_empire(state, player)?;
+    fields(state, me).get(row).map(|(them, _)| *them)
+}
+
+/// The empire on row `row` of AGENT INSERTION.
 pub fn empire_row(state: &GameState, player: Option<EmpireId>, row: usize) -> Option<EmpireId> {
     let me = shown_empire(state, player)?;
     others(state, me).get(row).copied()
@@ -412,6 +451,16 @@ pub fn empire_row(state: &GameState, player: Option<EmpireId>, row: usize) -> Op
 pub fn spy_row(state: &GameState, player: Option<EmpireId>, row: usize) -> Option<u16> {
     let me = shown_empire(state, player)?;
     own_spies(state, me).get(row).map(|(slot, _)| *slot)
+}
+
+/// The spy LIST OF SPIES has picked: the one clicked, else the first (the
+/// list opens with its first line picked, `0x445b70`).
+pub fn picked_spy(state: &GameState, player: Option<EmpireId>, picks: &Picks) -> Option<u16> {
+    let me = shown_empire(state, player)?;
+    let spies = own_spies(state, me);
+    let slot = |i: &(u16, &Spy)| i.0;
+    let clicked = spies.iter().map(slot).find(|s| picks.spy == Some(*s));
+    clicked.or_else(|| spies.first().map(slot))
 }
 
 /// RECALL AGENTS: every spy of the player's abroad in `them` is told to
@@ -440,9 +489,10 @@ pub fn spy_list_content(
         return c;
     };
     let spies = own_spies(state, me);
+    let picked = picked_spy(state, player, picks);
     let mut list = Table::new(SPIES, &[0, 300, 600], &[]);
     for (slot, s) in &spies {
-        let mark = if picks.spy == Some(*slot) { "> " } else { "" };
+        let mark = if picked == Some(*slot) { "> " } else { "" };
         list.rows.push(vec![
             format!("{mark}{}", operative_name(state, strings, s.name)),
             circle_name(strings, s.circle),
@@ -451,9 +501,7 @@ pub fn spy_list_content(
     }
     c.tables.push(list);
     let v = &mut c.view;
-    let picked = picks
-        .spy
-        .and_then(|p| spies.iter().find(|(slot, _)| *slot == p));
+    let picked = picked.and_then(|p| spies.iter().find(|(slot, _)| *slot == p));
     let fields = [
         "espRRCod", "espRRCir", "espRRAct", "espRROrd", "espRRClo", "espRRLuc", "espRRDag",
         "espRRLoy",
@@ -465,6 +513,9 @@ pub fn spy_list_content(
         v.checks.insert(RETIRE.into(), false);
         return c;
     };
+    if let Some(picture) = agent_picture(state, me) {
+        v.pictures.insert(AGENT_PICTURE.into(), picture);
+    }
     let (ord, target) = spy_order(s, *slot, queued);
     let orders = match ord {
         order::INSERT => word(strings, "LDRSEOIN").replace(
@@ -505,10 +556,7 @@ pub fn insertion_content(
     let spies = own_spies(state, me);
     let mut list = Table::new(INSERT_LIST, &[0, 300], &[]);
     for them in others(state, me) {
-        let n = spies
-            .iter()
-            .filter(|(_, s)| abroad(s) && s.target == Some(them))
-            .count();
+        let n = agents_in(&spies, them);
         let mark = if picks.insert_to == Some(them) {
             "> "
         } else {
@@ -524,9 +572,9 @@ pub fn insertion_content(
 }
 
 /// INSERT AGENT: the picked spy, at home, goes into the picked empire.
-pub fn insert_order(picks: &Picks) -> Option<Command> {
+pub fn insert_order(state: &GameState, player: Option<EmpireId>, picks: &Picks) -> Option<Command> {
     Some(Command::InsertSpy {
-        spy: picks.spy?,
+        spy: picked_spy(state, player, picks)?,
         target: picks.insert_to?,
     })
 }
@@ -540,7 +588,7 @@ pub fn retire_order(
     queued: &[Command],
 ) -> Option<Command> {
     let me = shown_empire(state, player)?;
-    let slot = picks.spy?;
+    let slot = picked_spy(state, player, picks)?;
     let spies = own_spies(state, me);
     let (_, s) = spies.iter().find(|(i, _)| *i == slot)?;
     let (ord, _) = spy_order(s, slot, queued);
@@ -634,21 +682,9 @@ mod tests {
         assert!(line.rows[0][0].ends_with("(new)"));
         assert_eq!(training_index(&state, Some(me), &queued, 0), Some(None));
         assert_eq!(training_index(&state, Some(me), &queued, 1), None);
-        // The agents list names the empires the player has met, the New
-        // Orions aside: none at the start, as in the original.
+        // The agents list names no empire without an agent in it.
         let agents = c.tables.iter().find(|t| t.rect == AGENTS).unwrap();
-        let met = state
-            .empires
-            .iter()
-            .filter(|e| e.id != me && e.id != moo3_sim::empire::NEW_ORIONS)
-            .filter(|e| {
-                state
-                    .diplomacy
-                    .relation(me, e.id)
-                    .is_some_and(|r| r.contact > 0)
-            })
-            .count();
-        assert_eq!(agents.rows.len(), met);
+        assert!(agents.rows.is_empty());
         // With no agents abroad, RECALL AGENTS is greyed.
         assert_eq!(c.view.buttons.get(RECALL), Some(&3));
     }
@@ -676,7 +712,7 @@ mod tests {
         picks.insert_to = empire_row(&state, Some(me), 0);
         assert_eq!(picks.insert_to, Some(them));
         assert_eq!(
-            insert_order(&picks),
+            insert_order(&state, Some(me), &picks),
             Some(Command::InsertSpy {
                 spy: 0,
                 target: them
@@ -690,6 +726,64 @@ mod tests {
         let shown = spy_list_content(&state, Some(me), &picks, &queued, None);
         assert_eq!(shown.view.checks.get(RETIRE), Some(&true));
         assert_eq!(shown.view.texts["espRROrd"], "LDRSEORT");
+    }
+
+    #[test]
+    fn agents_in_the_field_names_only_empires_with_one() {
+        let mut state = game();
+        let (me, met, them) = (
+            state.empires[0].id,
+            state.empires[1].id,
+            state.empires[2].id,
+        );
+        with_spies(&mut state, me, them);
+        meet(&mut state, me, met);
+        meet(&mut state, me, them);
+        let rows = |state: &GameState| {
+            let c = espionage_content(state, Some(me), &Picks::default(), &[], None);
+            c.tables
+                .iter()
+                .find(|t| t.rect == AGENTS)
+                .unwrap()
+                .rows
+                .clone()
+        };
+        let name = state.empires[2].name.clone();
+        assert_eq!(rows(&state), [[name, "1".to_owned()]]);
+        assert_eq!(field_row(&state, Some(me), 0), Some(them));
+        assert_eq!(field_row(&state, Some(me), 1), None);
+        // AGENT INSERTION lists every empire met, with its count.
+        let c = insertion_content(&state, Some(me), &Picks::default());
+        let counts: Vec<_> = c.tables[0].rows.iter().map(|r| r[1].as_str()).collect();
+        assert_eq!(counts, ["0", "1"]);
+        // An agent in prison is not in the field.
+        let office = state.spies.office_mut(me);
+        office.spies[2].as_mut().unwrap().status = status::PRISON;
+        assert!(rows(&state).is_empty());
+    }
+
+    #[test]
+    fn the_spy_list_opens_on_its_first_spy() {
+        let mut state = game();
+        let (me, them) = (state.empires[1].id, state.empires[2].id);
+        let picks = Picks {
+            spy_list: true,
+            ..Picks::default()
+        };
+        assert_eq!(picked_spy(&state, Some(me), &picks), None);
+        with_spies(&mut state, me, them);
+        let c = spy_list_content(&state, Some(me), &picks, &[], None);
+        assert!(c.tables[0].rows[0][0].starts_with("> "));
+        assert!(!c.tables[0].rows[1][0].starts_with("> "));
+        assert!(!c.view.texts["espRRCod"].is_empty());
+        // A pick stays until its spy is gone.
+        let clicked = Picks {
+            spy: Some(2),
+            ..picks.clone()
+        };
+        assert_eq!(picked_spy(&state, Some(me), &clicked), Some(2));
+        state.spies.office_mut(me).spies[2] = None;
+        assert_eq!(picked_spy(&state, Some(me), &clicked), Some(0));
     }
 
     #[test]

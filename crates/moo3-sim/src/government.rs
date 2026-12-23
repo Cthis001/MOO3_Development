@@ -530,6 +530,41 @@ pub fn planet_unrest(regions: &[Region]) -> Fixed {
         .fold(Fixed::ZERO, |a, u| if u > a { u } else { a })
 }
 
+/// An empire's unrest (empire slot 98, `0x679880`, over planet slot 178,
+/// `0x699ae0`): the mean of the unrest of its regions that hold people;
+/// 0 with none.
+pub fn empire_unrest(
+    systems: &[Option<crate::system::StarSystem>],
+    owner: moo3_core::EmpireId,
+) -> Fixed {
+    let planets = systems.iter().flatten().flat_map(|s| &s.planets);
+    mean_unrest(
+        planets
+            .filter(|p| p.owner == Some(owner))
+            .map(|p| p.body.regions.as_slice()),
+    )
+}
+
+/// The mean unrest of the regions with people of some planets, each
+/// planet's sum kept at 0 or more.
+fn mean_unrest<'a>(planets: impl Iterator<Item = &'a [Region]>) -> Fixed {
+    let mut sum = Fixed::ZERO;
+    let mut count = 0i64;
+    for regions in planets {
+        let mut own = Fixed::ZERO;
+        for r in regions.iter().filter(|r| r.population > Fixed::ZERO) {
+            own += r.unrest;
+            count += 1;
+        }
+        sum += own.max(Fixed::ZERO);
+    }
+    if count == 0 {
+        Fixed::ZERO
+    } else {
+        sum.div_int(count)
+    }
+}
+
 /// What a planet raises in taxes at its own rate this turn (`tPlanet`
 /// slot 41, `0x6b4ab0`): its gross product times its own tax rate, times
 /// the collection multipliers, truncated. A planet's tax recipient
@@ -704,6 +739,36 @@ mod tests {
             oppression_unrest(&t, 0, 6, 2, &none),
             Some((Combine::Add, Fixed::from_int(-20)))
         );
+    }
+
+    #[test]
+    fn an_empires_unrest_is_the_mean_of_its_settled_regions() {
+        let region = |people: i64, unrest: i64| Region {
+            holder: None,
+            terrain: 0,
+            ecosystem: 0,
+            population: Fixed::from_int(people),
+            people: None,
+            areas: Default::default(),
+            unrest: Fixed::from_int(unrest),
+            unrest_state: 0,
+            buildings: Vec::new(),
+            area_buildings: Default::default(),
+            labourers: Default::default(),
+            infrastructure: Fixed::ONE,
+            specials: Vec::new(),
+            marked: Default::default(),
+            eco_raised: Default::default(),
+        };
+        // An empty region counts for nothing, however restless.
+        let one = [region(3, 6), region(0, 90), region(1, 3)];
+        let two = [region(2, 3)];
+        let mean = |p: &[&[Region]]| mean_unrest(p.iter().copied());
+        assert_eq!(mean(&[&one, &two]), Fixed::from_int(4));
+        // A planet below 0 counts as 0, with its regions.
+        assert_eq!(mean(&[&two, &[region(1, -9)]]).to_f64(), 1.5);
+        assert_eq!(mean(&[]), Fixed::ZERO);
+        assert_eq!(empire_unrest(&[], moo3_core::EmpireId(1)), Fixed::ZERO);
     }
 
     #[test]

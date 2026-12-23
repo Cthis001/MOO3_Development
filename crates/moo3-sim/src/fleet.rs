@@ -808,6 +808,9 @@ pub struct Fleets {
     /// Task forces on their military's list twice, until the computer
     /// players have given their orders ([`Fleets::relist`]).
     pub listed_twice: Vec<TaskForceId>,
+    /// How many places each empire's list of task forces has, the empty
+    /// ones too ([`Fleets::places_of`]).
+    pub places: std::collections::BTreeMap<EmpireId, u32>,
 }
 
 impl Fleets {
@@ -975,10 +978,32 @@ impl StableHash for Fleets {
         for t in &self.listed_twice {
             h.value(t);
         }
+        for (&e, &places) in &self.places {
+            h.u32(e.0);
+            h.u32(places);
+        }
     }
 }
 
 impl Fleets {
+    /// How many places `owner`'s list of task forces has (its sector's
+    /// `+0x70`). A new task force takes the first empty one, and the list
+    /// grows only when there is none (`0x6c3640`, `0x6c3710`); it never
+    /// shrinks. The original numbers the next task force's name by it
+    /// (`0x5a37b0`).
+    pub fn places_of(&self, owner: EmpireId) -> u32 {
+        self.places.get(&owner).copied().unwrap_or(0)
+    }
+
+    /// Makes `owner`'s list long enough for its task forces, less those on
+    /// an expedition, which are on another.
+    pub(crate) fn make_places(&mut self, owner: EmpireId) {
+        let mine = |t: &&TaskForce| t.owner == owner && t.active() && !t.expedition;
+        let held = self.task_forces.iter().filter(mine).count() as u32;
+        let places = self.places.entry(owner).or_default();
+        *places = held.max(*places);
+    }
+
     /// Put every task force on its military's list, as the original does
     /// when it loads a save (bug 104): it makes each one with the
     /// constructor (`0x6108c0`, `0x49bc30`), which lists it, after it read
@@ -1690,12 +1715,35 @@ pub(crate) fn push_task_force(
         strike_orbit: None,
         troops: Vec::new(),
     });
+    fleets.make_places(owner);
     id
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A new task force takes an empty place in its empire's list, which
+    /// grows only without one and never shrinks.
+    #[test]
+    fn an_empires_list_keeps_its_empty_places() {
+        let mut fleets = Fleets::default();
+        let me = EmpireId(1);
+        assert_eq!(fleets.places_of(me), 0);
+        // As a save has it: three places, all empty.
+        fleets.places.insert(me, 3);
+        let mut made = Vec::new();
+        for n in 0..4 {
+            let rings = Rings::default();
+            let id = push_task_force(&mut fleets, me, StarId(0), 0, 0, 0, None, rings);
+            made.push(id);
+            assert_eq!(fleets.places_of(me), 3.max(n + 1));
+        }
+        fleets.task_forces[made[0].0 as usize].disbanded = true;
+        fleets.make_places(me);
+        assert_eq!(fleets.places_of(me), 4);
+        assert_eq!(fleets.places_of(EmpireId(2)), 0);
+    }
 
     /// Opening an original save lists every task force, those made since
     /// their military's last orders twice.
@@ -2107,6 +2155,7 @@ mod tests {
             combat_timer: None,
             battle_orders: Default::default(),
             listed_twice: Vec::new(),
+            places: Default::default(),
         };
         let mut rng = GameRng::new(5);
         // Six draws over four ships: four go, then the rings are empty.
@@ -2131,6 +2180,7 @@ mod tests {
             combat_timer: None,
             battle_orders: Default::default(),
             listed_twice: Vec::new(),
+            places: Default::default(),
         };
         let mut drawn = None;
         for seed in 0..50 {
@@ -2208,6 +2258,7 @@ mod tests {
             combat_timer: None,
             battle_orders: Default::default(),
             listed_twice: Vec::new(),
+            places: Default::default(),
         };
         assert_eq!(fleets.troop_capacity(0, &d), 9, "the fighter carries none");
         fleets.cap_troops(0, &d);

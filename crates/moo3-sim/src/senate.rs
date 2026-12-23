@@ -211,6 +211,11 @@ pub struct Senate {
     /// [`resolve_bills`]), last one last, for the state to take; not
     /// hashed.
     pub smackdowns: Vec<EmpireId>,
+    /// What each leader took of the last count, in percent (the ballots'
+    /// own array `+0x48`, which the count fills with this once it is
+    /// done): 0 for an empire that did not lead. Not hashed: only the
+    /// Victory screen reads it.
+    pub shares: [i64; SLOTS],
 }
 
 impl Default for Senate {
@@ -222,6 +227,7 @@ impl Default for Senate {
             bills: Vec::new(),
             laws: Vec::new(),
             punished: [0; SLOTS],
+            shares: [0; SLOTS],
             ballots: [None; SLOTS],
             president: None,
             term: TERM,
@@ -259,6 +265,12 @@ impl Senate {
             self.seats[i] = seat::ORION;
         }
         self.president = Some(crate::empire::NEW_ORIONS);
+    }
+
+    /// The percent of the votes `e` took in the last election
+    /// (`0x5c1540`); `None` while one is under way.
+    pub fn last_share(&self, e: EmpireId) -> Option<i64> {
+        (!self.election).then(|| slot(e).map_or(0, |i| self.shares[i]))
     }
 
     /// `0x5c0c40`.
@@ -553,6 +565,7 @@ pub fn senate_turn(
         // president (`FOENWSEN`).
         senate.election = true;
         senate.ballots = [None; SLOTS];
+        senate.shares = [0; SLOTS];
         for e in sitting(senate) {
             senate.reports.push(
                 crate::reports::Report::new(e, crate::reports::kind::SENATE_ELECTION_STARTS)
@@ -1038,6 +1051,17 @@ fn elect(senate: &mut Senate) {
         total += v;
     }
     senate.ballots = [None; SLOTS];
+    // The ballots' places then hold the leaders' shares, in percent, cut
+    // to whole numbers; the second written last.
+    senate.shares = [0; SLOTS];
+    if total != 0 {
+        for (leader, votes) in senate.leaders.into_iter().zip([first, second]) {
+            if let Some(i) = leader.and_then(slot) {
+                let part = Fixed::from_int(votes).div_int(total);
+                senate.shares[i] = (part * Fixed::from_int(100)).trunc();
+            }
+        }
+    }
     if total - first < first {
         senate.president = senate.leaders[0];
     } else if total - second < second && senate.leaders[1].is_some() {
@@ -1357,6 +1381,12 @@ mod tests {
             .all(|t| t.1 == crate::reports::kind::NEW_PRESIDENT
                 && t.2 == Some(crate::reports::Value::Empire(EmpireId(2)))));
         assert_eq!(g.senate.term, TERM);
+        // The count leaves the leaders' shares: 72 of 83 and 11 of 83.
+        assert_eq!(g.senate.last_share(EmpireId(2)), Some(86));
+        assert_eq!(g.senate.last_share(EmpireId(0)), Some(13));
+        assert_eq!(g.senate.last_share(EmpireId(1)), Some(0));
+        g.senate.election = true;
+        assert_eq!(g.senate.last_share(EmpireId(2)), None);
     }
 
     #[test]

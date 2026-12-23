@@ -11,7 +11,7 @@
 //! (`docs/original-bugs.md`).
 
 use crate::dropdown::{Dropdown, Item};
-use crate::formation_window::{Game, Piece, Span};
+use crate::formation_window::{rule_words, Game, Piece, Span};
 use crate::main_screen::ScreenContent;
 use crate::planet_screen::{ship_picture, FAMILIES};
 use crate::screen::{self, Area, View};
@@ -51,13 +51,17 @@ const MOST_ADDED: usize = 10;
 const ICON: &str = "shipIcon";
 const ICON_SIZE: [f32; 2] = [28.0, 28.0];
 
-const RULES: [&str; 5] = ["TFRules0", "TFRules1", "TFRules2", "TFRules3", "TFRules4"];
 const NAME: &str = "tskFName";
 const NAME_WORDS: &str = "editBox";
 const TOTAL: &str = "shpTotal";
 const FORMATION: &str = "FormatnR";
 const STEALTH: &str = "ReservsR/stealth";
 const MODEL: &str = "ShipVoxR";
+/// How the picked ship's model turns, stands and is scaled (`0x4df490`).
+const POSE: ([f32; 3], [f32; 3], f32) = ([0.0, 0.0, 40.0], [-20.0, 0.0, 180.0], 0.5);
+/// How far the pointer goes, across and down together, before a pressed
+/// ship is dragged.
+const DRAG: f32 = 2.0;
 
 const ACCEPT: &str = "CnfrmRct";
 const CANCEL: &str = "CncelRct";
@@ -168,11 +172,19 @@ pub enum Answer {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Held {
     pub shift: bool,
-    pub ctrl: bool,
+}
+
+/// A ship of the rings under a button held down: where it was pressed, and
+/// where the pointer is once it has moved far enough to drag it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Drag {
+    ship: ShipId,
+    from: [f32; 2],
+    at: Option<[f32; 2]>,
 }
 
 /// The screen, open for one star.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Window {
     pub star: usize,
     /// The size and mission picked, rows of `TaskForceRules.txt`.
@@ -217,6 +229,10 @@ pub struct Window {
     /// Why a ship could not be added, in the box over the screen.
     pub error: Option<String>,
     first: usize,
+    drag: Option<Drag>,
+    /// A ship was clicked since [`Window::posed`]: its model starts turning
+    /// from its first pose.
+    pose: bool,
 }
 
 fn word(game: Game<'_>, [key, plain]: [&str; 2]) -> String {
@@ -282,6 +298,8 @@ impl Window {
             menu: None,
             error: None,
             first: 0,
+            drag: None,
+            pose: false,
         };
         let fleets = crate::main_screen::fleets_after(game.state, game.viewer, game.queued);
         if let Some(fleets) = fleets {
@@ -292,13 +310,9 @@ impl Window {
             };
             let waiting = fleets.ships.iter().filter(mine).filter(star_ship);
             w.pool = waiting.map(|s| s.id).collect();
-            // The fastest between stars first, then in a system
-            // (`0x5a3a90`, `0x5a42e0`).
-            let speeds = |id: &ShipId| design(game, *id).map(|d| (d.warp_speed, d.system_speed()));
-            w.pool.sort_by_key(|id| std::cmp::Reverse(speeds(id)));
-            let forces = fleets.task_forces.iter();
-            let forces = forces.filter(|t| t.owner == game.viewer && t.active());
-            w.number = forces.count();
+            sort_pool(game, &mut w.pool);
+            // The length of the empire's list, empty places too.
+            w.number = fleets.places_of(game.viewer) as usize;
         }
         let ready = w.pool.iter().filter(|&&id| waits(game, id) == 0);
         let room = ready.filter_map(|&id| design(game, id));
@@ -358,10 +372,7 @@ impl Window {
         let out = self.slots.iter_mut().flatten().flat_map(std::mem::take);
         let out: Vec<ShipId> = out.collect();
         self.pool.extend(out);
-        // Ships of one speed go by their number, as at first.
-        let speeds = |id: &ShipId| design(game, *id).map(|d| (d.warp_speed, d.system_speed()));
-        self.pool
-            .sort_by_key(|id| (std::cmp::Reverse(speeds(id)), *id));
+        sort_pool(game, &mut self.pool);
     }
 
     /// The rules in words, and whether the task force keeps each
@@ -564,6 +575,75 @@ impl Window {
         }
     }
 
+    /// Moves a ship from one ring to another (`0x5a1ea0`), without working
+    /// the rules out again. Where the new ring has a slot of its design, it
+    /// goes to the slot numbered as the one it leaves, whatever is there
+    /// (`docs/original-bugs.md`, 114); else to the first empty one.
+    fn change_ring(&mut self, game: Game<'_>, id: ShipId, to: usize) {
+        let (Some(rules), Some(d)) = (task_rules(game), design(game, id)) else {
+            return;
+        };
+        if !allowed(rules, d.mission, to) {
+            return;
+        }
+        let place = (0..3).find_map(|k| {
+            let slot = self.slots[k].iter().position(|s| s.contains(&id))?;
+            Some((k, slot))
+        });
+        let Some((from, slot)) = place.filter(|p| p.0 != to) else {
+            return;
+        };
+        let Some(found) = self.slot_for(game, id, to) else {
+            return;
+        };
+        let into = if self.slots[to][found].is_empty() {
+            found
+        } else {
+            slot
+        };
+        self.slots[from][slot].retain(|&s| s != id);
+        self.slots[to][into].push(id);
+    }
+
+    /// The pointer at `p` with the button held: it drags the ship pressed
+    /// in the rings, once it has gone far enough. Whether one is dragged.
+    pub fn drag_to(&mut self, p: [f32; 2]) -> bool {
+        let Some(drag) = &mut self.drag else {
+            return false;
+        };
+        let gone = (p[0] - drag.from[0]).abs() + (p[1] - drag.from[1]).abs();
+        if drag.at.is_some() || gone > DRAG {
+            drag.at = Some(p);
+        }
+        drag.at.is_some()
+    }
+
+    /// The button let go at `p` (`0x4dfcb0`): a ship dragged onto the list
+    /// leaves the rings, one dragged onto a ring's slot goes to that ring,
+    /// and anywhere else it stays. Whether one was dragged.
+    pub fn drop_at(&mut self, game: Game<'_>, areas: &[Area], p: [f32; 2]) -> bool {
+        let Some(Drag {
+            ship, at: Some(_), ..
+        }) = self.drag.take()
+        else {
+            return false;
+        };
+        let list = areas.iter().find(|a| a.name == LIST);
+        let on_list = list.is_some_and(|a| a.contains(p) && p[0] < a.at[0] + LIST_BAR);
+        let ring = Window::slot_at(areas, p).map(|(ring, _)| ring);
+        if on_list {
+            self.remove(game, ship);
+        } else if let Some(ring) = ring {
+            self.change_ring(game, ship, ring);
+        }
+        self.draw_list(game);
+        self.draw_rings();
+        if on_list || ring.is_some() {
+            self.draw_rules(game);
+        }
+        true
+    }
+
     /// ADD SELECTED SHIP TO TASK FORCE (`0x4dd900`).
     fn press_add(&mut self, game: Game<'_>) {
         if !self.add_on {
@@ -719,6 +799,12 @@ impl Window {
         }
     }
 
+    /// Whether a ship was clicked since this was last asked, which starts
+    /// its model's turning again.
+    pub fn posed(&mut self) -> bool {
+        std::mem::take(&mut self.pose)
+    }
+
     /// Whether the name is being typed.
     pub fn typing(&self) -> bool {
         self.typing && self.error.is_none()
@@ -747,6 +833,19 @@ impl Window {
     fn span(&self) -> Span {
         let lines: Vec<f32> = self.drawn.list.iter().map(|l| l.layout().1).collect();
         Span::of(&lines, LIST_HIGH, self.first)
+    }
+
+    /// How high the lines over the first one shown are, those shown, and
+    /// all of them.
+    fn heights(&self) -> [f32; 3] {
+        let s = self.span();
+        let high = |lines: &[Line]| lines.iter().map(|l| l.layout().1).sum();
+        let list = &self.drawn.list;
+        [
+            high(&list[..s.first]),
+            high(&list[s.first..s.first + s.shown]),
+            high(list),
+        ]
     }
 
     fn scroll(&mut self, by: isize) {
@@ -779,14 +878,15 @@ impl Window {
     /// figures show (`0x4df490`).
     fn pick(&mut self, id: ShipId, in_ring: bool) {
         self.picked = Some(id);
+        self.pose = true;
         self.removing = true;
         self.remove_on = in_ring;
         self.add_on = !in_ring;
     }
 
-    /// The list's lit lines after a click on one: it alone, or with Ctrl
-    /// turned on or off, or with Shift all from the last one clicked
-    /// (`0x70e620`, `0x70e7e0`).
+    /// The list's lit lines after a click on one: it alone, with Ctrl held
+    /// too, or with Shift all from the last one clicked (`0x70e620`,
+    /// `0x70e7e0`).
     fn light(&mut self, id: ShipId, held: Held) {
         let ships = self.drawn.list.iter().filter_map(|l| match l {
             Line::Ship(s) => Some(*s),
@@ -799,13 +899,6 @@ impl Window {
                 if !self.lit.contains(&s) {
                     self.lit.push(s);
                 }
-            }
-        } else if held.ctrl {
-            match self.lit.iter().position(|&s| s == id) {
-                Some(i) => {
-                    self.lit.remove(i);
-                }
-                None => self.lit.push(id),
             }
         } else {
             self.lit = vec![id];
@@ -837,24 +930,24 @@ impl Window {
                 let i = l.line_at(p)?;
                 (!l.items[i].greyed).then_some(i)
             });
+            screen::set_pressed(crate::dropdown::CLOSE);
             if let (Some(menu), Some(i)) = (self.menu.take(), line) {
                 self.choose(game, menu, i);
             }
             return Answer::Stay;
         }
         self.typing = false;
+        self.drag = None;
         let at = |name: &str| areas.iter().find(|a| a.name == name);
         if let Some(area) = at(LIST).filter(|a| a.contains(p)) {
             let shown = self.span();
             if p[0] >= area.at[0] + LIST_BAR {
-                let (y, n) = (p[1] - area.at[1], self.drawn.list.len());
-                self.scroll(screen::bar_step(
-                    y,
-                    area.size[1],
-                    shown.first,
-                    n,
-                    shown.shown,
-                ));
+                // The thumb goes by the lines' heights.
+                let [above, seen, all] = self.heights().map(|h| h as usize);
+                let y = p[1] - area.at[1];
+                let by = screen::bar_step(y, area.size[1], above, all, seen);
+                let page = shown.shown.max(1) as isize;
+                self.scroll(if by.abs() > 1 { by.signum() * page } else { by });
                 return Answer::Stay;
             }
             let mut y = area.at[1] + LIST_AT[1];
@@ -884,6 +977,12 @@ impl Window {
                 self.pick(id, true);
                 if double || right {
                     self.press_remove(game);
+                } else {
+                    self.drag = Some(Drag {
+                        ship: id,
+                        from: p,
+                        at: None,
+                    });
                 }
             }
             return Answer::Stay;
@@ -971,6 +1070,20 @@ impl Window {
                 });
             }
         }
+        if let Some(Drag {
+            ship, at: Some(p), ..
+        }) = self.drag
+        {
+            let mut view = View::default();
+            view.pictures.insert(ICON.into(), icon(ship));
+            view.texts.insert(ICON.into(), String::new());
+            out.push(Piece {
+                layout: ICON,
+                at: [p[0] - ICON_SIZE[0] / 2.0, p[1] - ICON_SIZE[1] / 2.0],
+                view,
+                lit: None,
+            });
+        }
         out
     }
 
@@ -990,20 +1103,8 @@ impl Window {
             };
             v.texts.insert(format!("{panel}/{MENU_BOX}@{x},{y}"), words);
         }
-        // (Not `word`, which would trim the space at its end.)
-        let label = game.strings.get("TFRULEFM");
-        let label = label.unwrap_or("Rule %ruleNum%: ");
-        for (i, rect) in RULES.iter().enumerate() {
-            let mut words = String::new();
-            if let Some((rule, kept)) = self.drawn.rules.get(i) {
-                let label = label.replace("%ruleNum%", &(i + 1).to_string());
-                words = format!("{label}{rule}");
-                if !kept {
-                    v.red.push((*rect).into());
-                }
-            }
-            v.texts.insert((*rect).into(), words);
-        }
+        let rules = &self.drawn.rules;
+        rule_words(rules, game.strings, &mut v.texts, &mut v.red);
         v.texts.insert(TOTAL.into(), self.drawn.total.to_string());
         v.texts
             .insert(NAME_WORDS.into(), self.name.shown(self.typing));
@@ -1023,6 +1124,8 @@ impl Window {
         };
         v.pictures
             .insert(FORMATION.into(), format!("pic_{family}{shape}"));
+        // At its own size in the middle of its box.
+        v.placed.push(FORMATION.into());
         if let (Some(army), true) = (&self.army, self.army_shown) {
             let picture = army_picture(game, army).unwrap_or_default();
             v.pictures.insert("armyHold/army".into(), picture);
@@ -1047,13 +1150,14 @@ impl Window {
         if let Some(d) = d {
             v.models
                 .insert(MODEL.into(), ship_model(game.state, game.viewer, d));
+            v.poses.insert(MODEL.into(), POSE);
         }
         let shown = self.span();
         if shown.last == 0 {
             v.still.push(THUMB.into());
         } else {
-            let n = self.drawn.list.len() as f32;
-            let thumb = [shown.first as f32 / n, shown.shown as f32 / n];
+            let [above, _, all] = self.heights();
+            let thumb = [above / all, LIST_HIGH / all];
             v.thumbs.insert(THUMB.into(), thumb);
         }
         for (button, on) in [
@@ -1071,7 +1175,144 @@ impl Window {
 }
 
 /// The name the list's thumb gives.
-const THUMB: &str = "ScrlThmb";
+const THUMB: &str = "SclrHook";
+
+thread_local! {
+    /// The original's sort keeps a counter from one sort to the next
+    /// (`0x9592cc`, -4 to 4) that moves the places it picks its pivots from.
+    /// It starts the game at -4 and every sort of ships moves it on, the
+    /// computer players' too, so the order of ships of one speed cannot be
+    /// told from the game. The port starts where the original stood when
+    /// cthis opened the screen on a loaded turn 200.
+    static PIVOT: std::cell::Cell<isize> = const { std::cell::Cell::new(2) };
+}
+
+/// Puts the pool in the builder's order: the ships as the empire has them,
+/// sorted (`0x5a4650`) with the fastest between stars first, then in a
+/// system (`0x5a42e0`).
+fn sort_pool(game: Game<'_>, pool: &mut [ShipId]) {
+    pool.sort_unstable();
+    let speeds = |id: &ShipId| design(game, *id).map(|d| (d.warp_speed, d.system_speed()));
+    PIVOT.with(|p| {
+        let mut turn = p.get();
+        quick_sort(pool, &|a, b| speeds(a) > speeds(b), &mut turn);
+        p.set(turn);
+    });
+}
+
+/// The original's own sort (`0x5a4650`), which does not keep the order of
+/// equals: ships of one speed come out mixed, and the list shows them so.
+fn quick_sort<T>(mut v: &mut [T], less: &dyn Fn(&T, &T) -> bool, turn: &mut isize) {
+    let step = |turn: &mut isize| {
+        let now = *turn;
+        *turn = if now >= 4 { -4 } else { now + 1 };
+        now
+    };
+    loop {
+        let n = v.len();
+        if n < 21 {
+            for i in 0..n.saturating_sub(1) {
+                let mut least = i;
+                for j in i + 1..n {
+                    if less(&v[j], &v[least]) {
+                        least = j;
+                    }
+                }
+                v.swap(i, least);
+            }
+            return;
+        }
+        // The middle one of three goes to the end, as the pivot.
+        let p = n - 1;
+        let (a, b) = (step(turn), step(turn));
+        let near = |by: isize, at: usize| at.saturating_add_signed(by % 5);
+        let (p1, p2) = (near(a, n / 4), near(b, n * 3 / 4));
+        let (over, under) = (!less(&v[p], &v[p1]), less(&v[p2], &v[p]));
+        match (over, under) {
+            (true, false) => {}
+            (false, true) => v.swap(p1, p2),
+            _ => {
+                if less(&v[p2], &v[p1]) {
+                    v.swap(p1, p2);
+                }
+                v.swap(if over { p2 } else { p1 }, p);
+            }
+        }
+        let mut i = 0;
+        while less(&v[i], &v[p]) {
+            i += 1;
+        }
+        let mut j = p;
+        loop {
+            j -= 1;
+            if i == j || less(&v[j], &v[p]) {
+                break;
+            }
+        }
+        if i < j {
+            v.swap(i, j);
+            i += 1;
+            loop {
+                while less(&v[i], &v[p]) {
+                    i += 1;
+                }
+                loop {
+                    j -= 1;
+                    if less(&v[j], &v[p]) {
+                        break;
+                    }
+                }
+                if j <= i {
+                    break;
+                }
+                v.swap(i, j);
+                i += 1;
+            }
+        }
+        if i == 0 {
+            // None before the pivot: its equals go first and are done.
+            v.swap(0, p);
+            i = 1;
+            let mut q = p;
+            if !less(&v[0], &v[q]) {
+                while i != n && !less(&v[0], &v[i]) {
+                    i += 1;
+                }
+                if i < q {
+                    v.swap(i, q);
+                }
+            }
+            if i < q {
+                loop {
+                    while !less(&v[0], &v[i]) {
+                        i += 1;
+                    }
+                    loop {
+                        q -= 1;
+                        if !less(&v[0], &v[q]) {
+                            break;
+                        }
+                    }
+                    if q <= i {
+                        break;
+                    }
+                    v.swap(i, q);
+                    i += 1;
+                }
+            }
+            v = &mut v[i..];
+        } else {
+            let (low, high) = v.split_at_mut(i);
+            let (short, long) = if low.len() < high.len() {
+                (low, high)
+            } else {
+                (high, low)
+            };
+            quick_sort(short, less, turn);
+            v = long;
+        }
+    }
+}
 
 fn slot_place(ring: [f32; 2], slot: usize) -> [f32; 2] {
     let ([x, y], _, step) = SLOT;
@@ -1294,11 +1535,12 @@ mod tests {
         assert_eq!(c.view.texts["ReservsR/dropDown@7,30"], "All Reserves");
         assert_eq!(c.view.texts[TOTAL], "0");
         assert!(w.name.text.ends_with("  Long Det"), "{}", w.name.text);
-        let min = "Rule 1: minimum ships: 1, maximum ships 1";
-        assert_eq!(c.view.texts["TFRules0"], min);
-        assert_eq!(c.view.texts["TFRules1"], "Rule 2: minimum mission ships: 1");
+        assert_eq!(c.view.texts["TFRules0"], "Rule 1: ");
+        let min = "minimum ships: 1, maximum ships 1";
+        assert_eq!(c.view.texts["TFRules0#2"], min);
+        assert_eq!(c.view.texts["TFRules1#2"], "minimum mission ships: 1");
         assert_eq!(c.view.texts["TFRules2"], "");
-        assert_eq!(c.view.red, ["TFRules0", "TFRules1"]);
+        assert_eq!(c.view.red, ["TFRules0#2", "TFRules1#2"]);
         for b in [ACCEPT, CLEAR, ADD, REMOVE] {
             assert_eq!(c.view.buttons.get(b), Some(&3), "{b}");
         }
@@ -1375,7 +1617,8 @@ mod tests {
             let game = at(&state, &strings, &queued);
             let next = Window::open(game, home, None, (0, 4));
             assert!(!next.pool.contains(&id));
-            assert_eq!(next.number, w.number + 1);
+            // It takes a place the disbanded ones left empty.
+            assert_eq!(next.number, w.number);
             order
         };
         send(&mut state, vec![order]);
@@ -1502,7 +1745,7 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_and_shift_light_more_lines() {
+    fn shift_lights_more_lines() {
         let Some((state, home)) = game() else { return };
         let strings = Strings::default();
         let game = at(&state, &strings, &[]);
@@ -1512,22 +1755,94 @@ mod tests {
             Line::Hull(_) => None,
         });
         let ships: Vec<ShipId> = ships.collect();
-        let (shift, ctrl) = (
-            Held {
-                shift: true,
-                ctrl: false,
-            },
-            Held {
-                shift: false,
-                ctrl: true,
-            },
-        );
+        let shift = Held { shift: true };
         w.light(ships[0], Held::default());
         w.light(ships[2], shift);
         assert_eq!(w.lit, ships[..3]);
-        w.light(ships[1], ctrl);
-        assert_eq!(w.lit, [ships[0], ships[2]]);
+        // Any other click, with Ctrl held too, lights its line alone.
         w.light(ships[1], Held::default());
         assert_eq!(w.lit, [ships[1]]);
+    }
+
+    #[test]
+    fn a_ship_is_dragged_between_the_rings_and_out() {
+        let Some((mut state, home)) = game() else {
+            return;
+        };
+        // Attack ships, which may be in more than one ring.
+        for d in state.empires[1].designs.iter_mut() {
+            d.mission = 1;
+        }
+        let strings = Strings::default();
+        let game = at(&state, &strings, &[]);
+        let mut w = Window::open(game, home, None, (0, 0));
+        let rules = task_rules(game).unwrap();
+        let rings: Vec<usize> = (0..3).filter(|&k| allowed(rules, 1, k)).collect();
+        let [from, to] = rings[..2] else { panic!() };
+        let ships: Vec<ShipId> = w.pool.iter().copied().take(2).collect();
+        let all = areas();
+        let slot = |ring: usize, i: usize| {
+            let a = all.iter().find(|a| a.name == RINGS[ring]).unwrap();
+            let [x, y] = slot_place(a.at, i);
+            [x + 9.0, y + 9.0]
+        };
+        let drag = |w: &mut Window, a: [f32; 2], b: [f32; 2]| {
+            w.click(game, &all, a, false, false, Held::default());
+            assert!(!w.drag_to([a[0] + 1.0, a[1] + 1.0]));
+            assert!(w.drag_to(b));
+            assert!(w.drop_at(game, &all, b));
+        };
+        w.add(game, ships[0]);
+        w.draw_rings();
+        // Off the rings and the list nothing happens.
+        drag(&mut w, slot(from, 0), [400.0, 40.0]);
+        assert_eq!(w.slots[from][0], [ships[0]]);
+        // To the first empty slot, wherever it is let go.
+        drag(&mut w, slot(from, 0), slot(to, 5));
+        assert_eq!(w.slots[to][0], [ships[0]]);
+        // With one of its design there, to the slot of its own number.
+        let other = design(game, ships[1]).unwrap().clone();
+        let same = design(game, ships[0]).unwrap().clone();
+        w.slots[from][3].push(ships[1]);
+        w.pool.retain(|&s| s != ships[1]);
+        w.draw_rings();
+        drag(&mut w, slot(from, 3), slot(to, 0));
+        let into = if other == same { 3 } else { 1 };
+        assert_eq!(w.slots[to][into], [ships[1]]);
+        // Out onto the list.
+        drag(&mut w, slot(to, 0), [560.0, 300.0]);
+        assert!(w.slots[to][0].is_empty() && w.pool.contains(&ships[0]));
+        // A click alone drags nothing.
+        w.click(game, &all, slot(to, into), false, false, Held::default());
+        assert!(!w.drop_at(game, &all, slot(to, into)));
+    }
+
+    #[test]
+    fn the_sort_mixes_equals_as_the_originals_does() {
+        // Keyed by hundreds; the rest tells equals apart.
+        let less = |a: &u32, b: &u32| a / 100 > b / 100;
+        for n in [0u32, 1, 20, 21, 40, 200] {
+            let mut turn = 2;
+            let mut v: Vec<u32> = (0..n).map(|i| (i * 7 % 3) * 100 + i % 100).collect();
+            let mut was = v.clone();
+            quick_sort(&mut v, &less, &mut turn);
+            assert!(v.windows(2).all(|w| w[0] / 100 >= w[1] / 100));
+            assert!((-4..=4).contains(&turn));
+            was.sort_unstable();
+            v.sort_unstable();
+            assert_eq!(v, was);
+        }
+        // Places worked out with the original's steps by hand (a script of
+        // them gives the order cthis saw for the turn 200 save).
+        let mut turn = 2;
+        let mut v: Vec<u32> = (0..60).map(|i| (i * 7 % 3) * 100 + i).collect();
+        quick_sort(&mut v, &less, &mut turn);
+        let order = [
+            259, 256, 202, 253, 250, 205, 247, 244, 208, 241, 238, 211, 235, 232, 214, 229, 226,
+            217, 223, 220, 146, 119, 122, 158, 101, 125, 116, 155, 128, 152, 104, 131, 113, 149,
+            134, 107, 143, 137, 110, 140, 39, 9, 42, 36, 12, 45, 0, 6, 48, 33, 30, 51, 15, 3, 54,
+            27, 24, 57, 18, 21,
+        ];
+        assert_eq!((v, turn), (order.to_vec(), -3));
     }
 }

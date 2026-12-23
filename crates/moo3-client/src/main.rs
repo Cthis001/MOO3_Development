@@ -84,6 +84,8 @@ struct Args {
     /// Clicks to make before the screenshot: window point, right button,
     /// and whether it is a double click.
     clicks: Vec<([f32; 2], bool, bool)>,
+    /// Which of the clicks (from 1) drag what they press, and where to.
+    drags: Vec<(usize, [f32; 2])>,
     /// Where the pointer rests for `--screenshot`.
     hover: Option<[f32; 2]>,
     /// How big the picture `--screenshot` takes is.
@@ -116,7 +118,8 @@ struct Args {
     battle: Option<Staging>,
     /// `--battle-star`: where to stage it.
     battle_star: Option<u32>,
-    /// `--battle-time`: how far into a battle a screenshot is, in seconds.
+    /// `--battle-time`: how far into a battle a screenshot is, in seconds,
+    /// or how long the ships on its screens have been turning.
     battle_time: f32,
 }
 
@@ -132,6 +135,7 @@ fn parse_args() -> Result<Args, String> {
         layout: None,
         open: None,
         clicks: Vec::new(),
+        drags: Vec::new(),
         hover: None,
         size: [1280.0, 800.0],
         host: None,
@@ -237,6 +241,15 @@ fn parse_args() -> Result<Args, String> {
                 let right = v.ends_with(",right");
                 let double = v.ends_with(",double");
                 args.clicks.push((at, right, double));
+            }
+            "--drag" => {
+                let v = value("--drag")?;
+                let at: Vec<f32> = v.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+                let [x, y, to_x, to_y] = at[..] else {
+                    return Err(format!("--drag takes X,Y,X,Y, not {v}"));
+                };
+                args.clicks.push(([x, y], false, false));
+                args.drags.push((args.clicks.len(), [to_x, to_y]));
             }
             "--size" => {
                 let v = value("--size")?;
@@ -1116,6 +1129,9 @@ struct Hud {
     /// DESIGNS has picked.
     design_current: bool,
     current_picks: main_screen::CurrentPicks,
+    /// SELECTED ITEM INFORMATION: the design and line it was scrolled at,
+    /// and the first of its lines shown; another pick starts at the top.
+    item_info_scroll: ((bool, usize, usize), usize),
     /// The planets screen's primary and secondary sorts.
     planet_sort: [usize; 2],
     /// The planets screen's ticked filters, a bit each ([`main_screen::PLANET_FILTERS`]).
@@ -1146,14 +1162,19 @@ struct Hud {
     planet: moo3_client::planet_screen::PlanetScreen,
     /// Whether the shipyards show their FLEETS tab, and what it picked.
     ship_fleets: bool,
-    /// The victory screen's tab: 0 OVERVIEW, 1 HISTORY, 2 STATUS; and
-    /// the task force picked to send on an Antaran expedition.
+    /// The victory screen's tab: 0 OVERVIEW, 1 HISTORY, 2 STATUS.
     victory_tab: usize,
+    /// Its drop-down list that is open.
+    victory_menu: Option<VictoryMenu>,
+    /// The empire picked on its HISTORY tab, apart from the overview's:
+    /// the player's own until one is.
+    history_pick: Option<main_screen::Shown>,
     /// How the Victory screen's HISTORY tab is set.
     history: main_screen::HistoryView,
     /// Shift and Ctrl, which change what some arrows do.
     keys: winit::keyboard::ModifiersState,
-    expedition_pick: Option<moo3_core::TaskForceId>,
+    /// The size of Antaran expedition picked (`FLSZE`).
+    expedition_size: usize,
     fleet_picks: main_screen::FleetPicks,
     /// The foreign office shows its DIPLOMACY tab: this list, about this
     /// empire. The original keeps the tab between openings in a byte of
@@ -1169,12 +1190,12 @@ struct Hud {
     /// diplomatic theme plays until the foreign office closes
     /// (`0x434eb0`, `0x42fb30`).
     fo_theme: Option<EmpireId>,
-    /// The foreign office shows its ORION SENATE tab, with this bill
-    /// picked.
+    /// The foreign office shows its ORION SENATE tab, and what is open and
+    /// scrolled there.
     fo_senate: bool,
+    fo_bills: moo3_client::senate_screen::Tab,
     /// The Personnel screen's tabs and picks.
     personnel: moo3_client::personnel::Picks,
-    fo_bill: Option<usize>,
     /// PROPOSE NEW BILL is open, with the proposal and the empire picked.
     fo_propose: bool,
     fo_kind: Option<u8>,
@@ -2139,6 +2160,7 @@ impl Hud {
             new_design: Default::default(),
             design_current: false,
             current_picks: main_screen::CurrentPicks::default(),
+            item_info_scroll: ((false, 0, 0), 0),
             planet_sort: [0, 0],
             planet_filters: 0,
             planet_scroll: 0,
@@ -2154,9 +2176,11 @@ impl Hud {
             planet: Default::default(),
             ship_fleets: false,
             victory_tab: 0,
+            victory_menu: None,
+            history_pick: None,
             history: Default::default(),
             keys: Default::default(),
-            expedition_pick: None,
+            expedition_size: 0,
             fleet_picks: main_screen::FleetPicks::default(),
             fo_diplomacy: true,
             fo_exchange: Default::default(),
@@ -2164,7 +2188,7 @@ impl Hud {
             fo_theme: None,
             fo_senate: false,
             personnel: moo3_client::personnel::Picks::first(),
-            fo_bill: None,
+            fo_bills: Default::default(),
             fo_propose: false,
             fo_kind: None,
             fo_target: None,
@@ -3307,6 +3331,8 @@ impl Hud {
             }
             None => Vec::new(),
         };
+        // The bills have moved on, so none is picked.
+        self.fo_bills = Default::default();
         // An empire that lost its seat is shown DIPLOMACY in place of the
         // senate (`0x43bb50` sets the remembered tab back to 0).
         let me = main_screen::shown_empire(&session.state, session.player);
@@ -3410,16 +3436,9 @@ impl Hud {
             screen.name == main_screen::EMPIRE_SCREEN,
             Some(self.policy.unwrap_or(0)),
         ) {
-            // Regional zoning describes its chosen setting.
-            let key = if main_screen::POLICIES.get(i).map(|p| p.0) == Some("RZoningR") {
-                main_screen::ZONING_TEXTS
-                    .get(main_screen::ZONING_START)
-                    .copied()
-            } else {
-                main_screen::POLICIES.get(i).map(|p| p.2)
-            };
+            let key = main_screen::policy_details(i, state, player, queued, self.government_pick);
             let words = key
-                .and_then(|k| self.strings.as_ref()?.get(k))
+                .and_then(|k| self.strings.as_ref()?.get(&k))
                 .unwrap_or_default();
             content
                 .view
@@ -3427,7 +3446,8 @@ impl Hud {
                 .insert("PolDescR".into(), words.to_owned());
         }
         if let (true, Some(them)) = (screen.name == main_screen::VICTORY_SCREEN, self.analysed) {
-            if let Some(view) = main_screen::victory_view(state, player, them) {
+            if let Some(view) = main_screen::victory_view(state, player, them, &self.names, queued)
+            {
                 content.view = view;
             }
         }
@@ -3513,6 +3533,7 @@ impl Hud {
                 for (words, colour) in main_screen::DESIGN_TAB_WORDS {
                     view.colours.insert(words.into(), colour);
                 }
+                self.item_info_bar(state, player, &mut view);
                 content.view = view;
                 content.tables = vec![bucket];
             }
@@ -3521,6 +3542,7 @@ impl Hud {
                 main_screen::new_design_view(state, player, &self.names, &self.new_design)
             {
                 view.hide.push(main_screen::DESIGN_TAB_STRIPS[0].into());
+                self.item_info_bar(state, player, &mut view);
                 content.view = view;
                 content.tables = vec![parts];
             }
@@ -3648,7 +3670,7 @@ impl Hud {
         if hit.panel == personnel::INSERTION {
             match hit.name.as_str() {
                 personnel::INSERT => {
-                    let order = personnel::insert_order(p);
+                    let order = personnel::insert_order(state, player, p);
                     p.inserting = false;
                     return Some(order);
                 }
@@ -3669,7 +3691,9 @@ impl Hud {
                 p.spy_list = false;
                 p.inserting = false;
             }
-            (_, Some(personnel::INSERTION)) => p.inserting = p.spy.is_some(),
+            (_, Some(personnel::INSERTION)) => {
+                p.inserting = personnel::picked_spy(state, player, p).is_some();
+            }
             (personnel::RETIRE, _) => {
                 return Some(personnel::retire_order(state, player, p, queued));
             }
@@ -3696,7 +3720,7 @@ impl Hud {
             }
             _ => match hit.row {
                 Some((personnel::TRAINING, r)) => p.training = Some(r),
-                Some((personnel::AGENTS, r)) => p.field = personnel::empire_row(state, player, r),
+                Some((personnel::AGENTS, r)) => p.field = personnel::field_row(state, player, r),
                 Some((personnel::COUNCIL, r)) => p.leader = r,
                 Some((personnel::SPIES, r)) => {
                     p.spy = personnel::spy_row(state, player, r);
@@ -3849,14 +3873,147 @@ impl Hud {
             .at;
         let content = if self.victory_tab == 1 {
             let me = main_screen::shown_empire(state, player)?;
-            let them = self
-                .analysed
-                .unwrap_or_else(|| main_screen::analysed_empire(state, me));
-            main_screen::victory_history(state, me, self.history.about(them), &self.history)
+            let them = self.history_pick.unwrap_or(main_screen::Shown::Empire(me));
+            main_screen::victory_history(state, me, them, &self.names, &self.history)
         } else {
-            main_screen::victory_status(state, player, self.expedition_pick)
+            main_screen::victory_status(state, player, &self.names, self.expedition_size)
         };
         Some((layout, at, content))
+    }
+
+    /// The victory screen as it opens (`0x461490`): the overview's first
+    /// empire, HISTORY's own, the smallest expedition.
+    fn victory_opens(&mut self) {
+        self.analysed = None;
+        self.history_pick = None;
+        self.victory_menu = None;
+        self.expedition_size = 0;
+    }
+
+    /// The victory screen's open drop-down list.
+    fn victory_list(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<moo3_client::dropdown::Dropdown> {
+        use moo3_client::dropdown::{Dropdown, Item};
+        let menu = self.victory_menu?;
+        let me = main_screen::shown_empire(state, player)?;
+        let them = self
+            .analysed
+            .unwrap_or_else(|| main_screen::analysed_empire(state, me));
+        let (screen, origin, _) = self.open_content(state, player, queued)?;
+        if screen.name != main_screen::VICTORY_SCREEN {
+            return None;
+        }
+        let find = |l: &moo3_data::layout::Layout, at, name: &str| {
+            moo3_client::screen::areas(l, at, &View::default())
+                .into_iter()
+                .find(|a| a.name == name)
+        };
+        let (area, lines, picked) = match menu {
+            VictoryMenu::Empire => {
+                let all = main_screen::analysable_empires(state, me);
+                let picked = all.iter().position(|e| *e == them).unwrap_or(0);
+                let name = |e| state.empire(e).map(|e| e.name.clone()).unwrap_or_default();
+                let lines: Vec<String> = all.into_iter().map(name).collect();
+                let area = find(screen, origin, main_screen::ANALYSED_BOX)?;
+                (area, lines, picked)
+            }
+            VictoryMenu::Engagement => {
+                let now = main_screen::engagement(state, me, them, queued)?;
+                let lines = main_screen::engagement_lines(&self.names);
+                let picked = usize::from(now).min(lines.len() - 1);
+                let area = find(screen, origin, main_screen::ENGAGEMENT_BOX)?;
+                (area, lines, picked)
+            }
+            VictoryMenu::Expedition => {
+                let (panel, at, _) = self.victory_panel(screen, origin, state, player)?;
+                let lines = main_screen::expedition_sizes(&self.names);
+                let area = find(panel, at, main_screen::EXPEDITION_BOX)?;
+                (area, lines, self.expedition_size)
+            }
+        };
+        let items: Vec<Item> = lines.into_iter().map(Item::from).collect();
+        Some(Dropdown::open(area.at, area.size, items, picked))
+    }
+
+    /// A click while a drop-down of the victory screen is open: a line is
+    /// picked, anywhere else closes the list. The order it gives, if any.
+    fn victory_pick(
+        &mut self,
+        q: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<Command> {
+        let list = self.victory_list(state, player, queued);
+        let line = list.as_ref().and_then(|l| l.line_at(q));
+        let menu = self.victory_menu.take()?;
+        let line = line?;
+        let me = main_screen::shown_empire(state, player)?;
+        match menu {
+            VictoryMenu::Empire => {
+                let all = main_screen::analysable_empires(state, me);
+                self.analysed = all.get(line).copied();
+                None
+            }
+            VictoryMenu::Engagement => {
+                let empire = self
+                    .analysed
+                    .unwrap_or_else(|| main_screen::analysed_empire(state, me));
+                let now = main_screen::engagement(state, me, empire, queued)?;
+                let policy = u8::try_from(line).ok()?;
+                (policy != now).then_some(Command::SetBorderPolicy { empire, policy })
+            }
+            VictoryMenu::Expedition => {
+                self.expedition_size = line;
+                None
+            }
+        }
+    }
+
+    /// The STATUS tab's lines on the expeditions, each laid out from its
+    /// template in its phase's row.
+    fn expedition_lines(
+        &self,
+        panel: &moo3_data::layout::Layout,
+        at: [f32; 2],
+        view: &View,
+        state: &GameState,
+        player: Option<EmpireId>,
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        let mut out = Vec::new();
+        let (name, rect) = main_screen::EXPEDITION_LINE;
+        let Some(me) = main_screen::shown_empire(state, player) else {
+            return out;
+        };
+        let Some(template) = self.all.get(&name.to_ascii_lowercase()) else {
+            return out;
+        };
+        let Some(node) = template.nodes.iter().find(|n| n.name.text() == rect) else {
+            return out;
+        };
+        let parts = moo3_client::screen::areas(panel, at, view);
+        for (row, lines) in main_screen::expedition_rows(state, &self.names, me) {
+            let Some(row) = parts.iter().find(|a| a.name == row) else {
+                continue;
+            };
+            for (i, words) in lines.into_iter().enumerate() {
+                let to = [
+                    row.at[0] + main_screen::EXPEDITION_WORDS,
+                    row.at[1] + i as f32 * main_screen::EXPEDITION_STEP,
+                ];
+                let mut v = View::default();
+                v.texts.insert(rect.into(), words);
+                out.extend(moo3_client::screen::lay_out_node_at(
+                    template, node, to, &v, painter,
+                ));
+            }
+        }
+        out
     }
 
     /// The FLEETS list: a row of `FleetList_ForceItem` for each line, its
@@ -3892,10 +4049,15 @@ impl Hud {
         let Some((item_layout, item_node)) = root(main_screen::FLEET_ITEM) else {
             return out;
         };
-        let rows = (list.size[1] / main_screen::FLEET_ITEM_STEP).floor() as usize;
+        let rows = main_screen::FLEET_LIST_SHOWN;
         let picks = self.fleet_picks_now(state, player);
         let lines = main_screen::fleet_lines(state, me, picks, &self.names);
-        for (i, line) in lines.into_iter().take(rows).enumerate() {
+        for (i, line) in lines
+            .into_iter()
+            .skip(picks.first[0])
+            .take(rows)
+            .enumerate()
+        {
             let Some((item, var_name, var)) =
                 main_screen::fleet_item(state, me, line, &self.names, queued)
             else {
@@ -3905,6 +4067,23 @@ impl Hud {
                 list.at[0],
                 list.at[1] + i as f32 * main_screen::FLEET_ITEM_STEP,
             ];
+            // The row's ground, paled when it is picked, then its cells.
+            let ground = main_screen::fleet_ground(state, line, queued);
+            if let Some(image) = moo3_client::screen::Painter::picture(painter, ground) {
+                let size = item_node.size().unwrap_or_default();
+                out.extend(Placed::nine_slice(&image, to, size));
+            }
+            if picks.line == Some(line) {
+                if let Some((hl, hn)) = root("FleetList_FleetHL") {
+                    out.extend(moo3_client::screen::lay_out_node_at(
+                        hl,
+                        hn,
+                        to,
+                        &View::default(),
+                        painter,
+                    ));
+                }
+            }
             out.extend(moo3_client::screen::lay_out_node_at(
                 item_layout,
                 item_node,
@@ -3920,19 +4099,8 @@ impl Hud {
                     vl, vn, to, &var, painter,
                 ));
             }
-            if picks.line == Some(line) {
-                if let Some((hl, hn)) = root("FleetList_FleetHL") {
-                    out.extend(moo3_client::screen::lay_out_node_at(
-                        hl,
-                        hn,
-                        to,
-                        &View::default(),
-                        painter,
-                    ));
-                }
-            }
         }
-        out.extend(self.fleet_ship_marks(&areas, picks, state, player, painter));
+        out.extend(self.fleet_ship_items(&areas, picks, state, player, queued, painter));
         if let Some(menu) = self.fleet_picks.menu {
             out.extend(self.fleet_menu_pieces(&areas, menu, painter));
         }
@@ -3952,66 +4120,82 @@ impl Hud {
         }
     }
 
-    /// The ship list's picked row lit (`FleetList_ShipHL`, `c4white_semi`)
-    /// and OBSOLETE in red over the rows of obsolete designs (`SDSRPLIO`,
-    /// `0x514310`), over the name and size as the original's.
-    fn fleet_ship_marks(
+    /// How many rows each FLEETS list has and shows: the task forces', the
+    /// ships'.
+    fn fleet_list_sizes(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        picks: main_screen::FleetPicks,
+    ) -> [(usize, usize); 2] {
+        let lines = main_screen::shown_empire(state, player).map_or(0, |me| {
+            main_screen::fleet_lines(state, me, picks, &self.names).len()
+        });
+        let ships = main_screen::fleet_ship_rows(state, player, picks, &self.names, &[]).len();
+        [
+            (lines, main_screen::FLEET_LIST_SHOWN),
+            (ships, main_screen::SHIP_LIST_SHOWN),
+        ]
+    }
+
+    /// Scroll the FLEETS list under `q` by `by` rows.
+    fn fleets_wheel(
+        &mut self,
+        q: [f32; 2],
+        by: isize,
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) {
+        let list = usize::from(q[0] >= main_screen::FLEET_SHIPS_SIDE);
+        let mut picks = self.fleet_picks_now(state, player);
+        let (total, shown) = self.fleet_list_sizes(state, player, picks)[list];
+        let last = total.saturating_sub(shown);
+        picks.first[list] = picks.first[list].saturating_add_signed(by).min(last);
+        self.fleet_picks = picks;
+    }
+
+    /// The ship list's rows, each from its template (`0x514310`), the
+    /// picked one lit under its words (`FleetList_ShipHL`).
+    fn fleet_ship_items(
         &self,
         areas: &[moo3_client::screen::Area],
         picks: main_screen::FleetPicks,
         state: &GameState,
         player: Option<EmpireId>,
+        queued: &[Command],
         painter: &mut InstallPainter<'_>,
     ) -> Vec<Placed> {
-        use moo3_client::screen::Painter;
         let mut out = Vec::new();
         let Some(area) = areas.iter().find(|a| a.name == main_screen::FLEET_SHIPS) else {
             return out;
         };
-        let marks = main_screen::obsolete_ship_rows(state, player, picks, &self.names);
-        let fits = |row: usize| {
-            let y = area.at[1] + main_screen::TOP + row as f32 * main_screen::LINE;
-            (y + main_screen::LINE <= area.at[1] + area.size[1]).then_some(y)
+        let template = |name: &str| {
+            let l = self.all.get(&name.to_ascii_lowercase())?;
+            Some((l, l.roots().next()?))
         };
-        if let Some(y) = (picks.ship < marks.len())
-            .then(|| fits(picks.ship))
-            .flatten()
-        {
-            out.push(solid(
-                [255, 255, 255, 80],
-                [area.at[0], y - 2.0],
-                [area.size[0], main_screen::LINE],
-            ));
-        }
-        let words = self.names.strings.get("SDSRPLIO").unwrap_or("OBSOLETE");
-        let style = TextStyle {
-            words: String::new(),
-            key: None,
-            size: 11.0,
-            font: 1,
-            align: moo3_client::screen::Align::Left,
-            valign: moo3_client::screen::Align::Centre,
-            wrap: false,
-            breaks: false,
-            one_line: false,
-            inset: 0.0,
-            drop: 0.0,
-            colour: Some([255, 0, 0]),
+        let Some((layout, root)) = template(main_screen::SHIP_ITEM) else {
+            return out;
         };
-        let k = painter.scale();
-        for (row, _) in marks.iter().enumerate().filter(|(_, o)| **o) {
-            let Some(y) = fits(row) else { continue };
-            if let Some(image) = painter.text(words, &style) {
-                let size = [image.width as f32 / k, image.height as f32 / k];
-                out.push(Placed {
-                    image,
-                    at: [
-                        area.at[0] + area.size[0] * 0.12,
-                        y + (main_screen::LINE - size[1]) / 2.0 - 6.0,
-                    ],
-                    size,
-                });
+        let rows = main_screen::fleet_ship_rows(state, player, picks, &self.names, queued);
+        let fit = main_screen::SHIP_LIST_SHOWN;
+        for (i, row) in rows.iter().skip(picks.first[1]).take(fit).enumerate() {
+            let y = area.at[1] + i as f32 * main_screen::SHIP_ITEM_STEP;
+            let at = [area.at[0], y];
+            if i + picks.first[1] == picks.ship {
+                if let Some((l, r)) = template(main_screen::SHIP_ITEM_LIT) {
+                    out.extend(moo3_client::screen::lay_out_node_at(
+                        l,
+                        r,
+                        at,
+                        &View::default(),
+                        painter,
+                    ));
+                }
             }
+            let view = main_screen::ship_row_view(row, &self.names);
+            out.extend(moo3_client::screen::lay_out_node_at(
+                layout, root, at, &view, painter,
+            ));
         }
         out
     }
@@ -4134,7 +4318,19 @@ impl Hud {
             .find(|a| a.name == main_screen::FLEETS_TAB_AT)?
             .at;
         let picks = self.fleet_picks_now(state, player);
-        let content = main_screen::fleets_content(state, player, picks, &self.names);
+        let mut content = main_screen::fleets_content(state, player, picks, &self.names);
+        // Each list's scroll bar: its thumb, or none when all of it shows.
+        let sizes = self.fleet_list_sizes(state, player, picks);
+        for (k, (total, shown)) in sizes.into_iter().enumerate() {
+            let thumb = main_screen::FLEET_THUMBS[k].to_owned();
+            if total <= shown {
+                content.view.still.push(thumb);
+            } else {
+                let n = total as f32;
+                let at = [picks.first[k] as f32 / n, shown as f32 / n];
+                content.view.thumbs.insert(thumb, at);
+            }
+        }
         let buttons = match picks.line {
             Some(main_screen::FleetLine::TaskForce(id)) => {
                 let panel = self
@@ -4160,8 +4356,7 @@ impl Hud {
             // The reserve's and a system's ship buttons (Scrap Ship, Scrap
             // Design, Scrap Obsolete, Cancel One, Cancel Design, Cancel
             // All), as the original shows them (`0x515a70`; none for the
-            // Delay Box); the sim has no orders for single ships yet, so
-            // they are greyed.
+            // Delay Box).
             Some(main_screen::FleetLine::Reserves | main_screen::FleetLine::System(_)) => {
                 let panel = self
                     .all
@@ -4170,11 +4365,9 @@ impl Hud {
                     .into_iter()
                     .find(|a| a.name == main_screen::FLEET_BUTTONS_AT)
                     .map(|a| a.at);
-                panel.zip(spot).map(|(p, s)| {
-                    let mut c = main_screen::ScreenContent::default();
-                    c.view.buttons.insert("EUINRect".into(), 3);
-                    (p, s, c)
-                })
+                panel
+                    .zip(spot)
+                    .map(|(p, s)| (p, s, main_screen::ScreenContent::default()))
             }
             _ => None,
         };
@@ -4185,7 +4378,8 @@ impl Hud {
     /// picks its sort, anywhere else closes it); a drop-down box opens its
     /// list; a line of the task force list picks it; a Show box ticks; the
     /// task force buttons mark the picked one to be disbanded or scrapped
-    /// or take the mark off (orders 79 and 77); CLOSE closes the screen.
+    /// or take the mark off (orders 79 and 77); the ship buttons mark the
+    /// picked row's ships to be scrapped; CLOSE closes the screen.
     /// Returns the new picks, the order, and whether the screen closes,
     /// or nothing when the click is not on it.
     #[allow(clippy::type_complexity)]
@@ -4217,6 +4411,21 @@ impl Hud {
                 }
             }
             return Some((picks, None, false));
+        }
+        if let (
+            Some((panel, spot, c)),
+            Some(main_screen::FleetLine::Reserves | main_screen::FleetLine::System(_)),
+        ) = (&buttons, picks.line)
+        {
+            let pressed = moo3_client::screen::areas(panel, *spot, &c.view)
+                .iter()
+                .filter(|a| a.contains(q))
+                .find_map(|a| main_screen::SHIP_BUTTONS.iter().position(|w| a.label == *w));
+            if let Some(k) = pressed {
+                let rows = main_screen::fleet_ship_rows(state, player, picks, &self.names, queued);
+                let order = main_screen::ship_button_order(&rows, picks.ship, k);
+                return Some((picks, order, false));
+            }
         }
         if let (Some((panel, spot, c)), Some(main_screen::FleetLine::TaskForce(id))) =
             (buttons, picks.line)
@@ -4253,15 +4462,41 @@ impl Hud {
         if parts.iter().any(|a| a.name == "_confirm" && a.contains(q)) {
             return Some((picks, None, true));
         }
+        // The lists' scroll bars.
+        let sizes = self.fleet_list_sizes(state, player, picks);
+        for (k, name) in [main_screen::FLEET_LIST, main_screen::FLEET_SHIPS]
+            .into_iter()
+            .enumerate()
+        {
+            let Some(area) = parts.iter().find(|a| a.name == name) else {
+                continue;
+            };
+            let [right, above, height] = main_screen::FLEET_BARS[k];
+            let (x, y) = (q[0] - area.at[0] - right, q[1] - area.at[1] + above);
+            if (0.0..15.0).contains(&x) && (0.0..height).contains(&y) {
+                let (total, shown) = sizes[k];
+                let by = moo3_client::screen::bar_step(y, height, picks.first[k], total, shown);
+                let last = total.saturating_sub(shown);
+                picks.first[k] = picks.first[k].saturating_add_signed(by).min(last);
+                return Some((picks, None, false));
+            }
+        }
         let list = parts.iter().find(|a| a.name == main_screen::FLEET_LIST);
         if let (Some(list), Some(me)) = (list, main_screen::shown_empire(state, player)) {
             if list.contains(q) {
                 let lines = main_screen::fleet_lines(state, me, picks, &self.names);
-                let row = ((q[1] - list.at[1]) / main_screen::FLEET_ITEM_STEP).floor();
-                if let Some(line) = (row >= 0.0).then(|| lines.get(row as usize)).flatten() {
+                let row = main_screen::list_row(
+                    q[1] - list.at[1],
+                    main_screen::FLEET_ITEM_STEP,
+                    picks.first[0],
+                    main_screen::FLEET_LIST_SHOWN,
+                    lines.len(),
+                );
+                if let Some(line) = row.and_then(|r| lines.get(r)) {
                     moo3_client::screen::set_pressed(moo3_client::screen::LIST_PICK);
                     if picks.line != Some(*line) {
                         picks.ship = 0;
+                        picks.first[1] = 0;
                     }
                     picks.line = Some(*line);
                 }
@@ -4269,15 +4504,18 @@ impl Hud {
         }
         // A row of the ship list picks it.
         let ships = parts.iter().find(|a| a.name == main_screen::FLEET_SHIPS);
-        let table = content
-            .tables
-            .iter()
-            .find(|t| t.rect == main_screen::FLEET_SHIPS);
-        if let (Some(area), Some(t)) = (ships, table) {
-            if area.contains(q) {
-                if let Some(row) = t.row_at(area.at[1], q[1]) {
-                    picks.ship = row;
-                }
+        if let Some(area) = ships.filter(|a| a.contains(q)) {
+            let rows = main_screen::fleet_ship_rows(state, player, picks, &self.names, queued);
+            let row = main_screen::list_row(
+                q[1] - area.at[1],
+                main_screen::SHIP_ITEM_STEP,
+                picks.first[1],
+                main_screen::SHIP_LIST_SHOWN,
+                rows.len(),
+            );
+            if let Some(row) = row {
+                moo3_client::screen::set_pressed(moo3_client::screen::LIST_PICK);
+                picks.ship = row;
             }
         }
         Some((picks, None, false))
@@ -4386,10 +4624,7 @@ impl Hud {
         let (Some(list), Some(node)) = (list, node) else {
             return out;
         };
-        let them = self
-            .analysed
-            .unwrap_or_else(|| main_screen::analysed_empire(state, me));
-        let them = self.history.about(them);
+        let them = self.history_pick.unwrap_or(main_screen::Shown::Empire(me));
         let empires = main_screen::history_empires(state, me);
         for (i, e) in empires
             .into_iter()
@@ -4611,41 +4846,43 @@ impl Hud {
             .is_some_and(|o| o.eq_ignore_ascii_case(main_screen::FOREIGN_OFFICE_FRAME))
     }
 
-    /// The foreign office's ORION SENATE panel, where it goes, and what
-    /// it shows, while that tab is chosen.
-    fn senate_panel(
-        &self,
-        screen: &moo3_data::layout::Layout,
-        origin: [f32; 2],
-        state: &GameState,
-        player: Option<EmpireId>,
-        queued: &[Command],
-    ) -> Option<(
-        &moo3_data::layout::Layout,
-        [f32; 2],
-        main_screen::ScreenContent,
-    )> {
+    /// Where the foreign office's ORION SENATE panel goes, while that tab
+    /// is chosen.
+    fn senate_at(&self, screen: &moo3_data::layout::Layout, origin: [f32; 2]) -> Option<[f32; 2]> {
         if screen.name != main_screen::FOREIGN_OFFICE || !self.fo_senate {
             return None;
         }
-        let layout = self
-            .all
-            .get(&main_screen::SENATE_TAB.to_ascii_lowercase())?;
-        let at = moo3_client::screen::areas(screen, origin, &View::default())
+        moo3_client::screen::areas(screen, origin, &View::default())
             .into_iter()
-            .find(|a| a.name == main_screen::FOREIGN_PANEL_AT)?
-            .at;
-        let mut content =
-            main_screen::senate_content(state, player, self.fo_bill, queued, &self.names.strings)?;
-        content.view.pictures.insert(
-            main_screen::ELECTION_AT.into(),
-            format!("pic_senate{:02}", self.senate_picture),
-        );
-        if self.fo_propose {
-            // The open panel takes the heading button's place.
-            content.view.hide.push("NwBilRct".into());
-        }
-        Some((layout, at, content))
+            .find(|a| a.name == main_screen::FOREIGN_PANEL_AT)
+            .map(|a| a.at)
+    }
+
+    /// The mouse wheel over a list of the ORION SENATE tab at window point
+    /// `p`: whether it scrolled one.
+    fn senate_wheel(
+        &mut self,
+        p: [f32; 2],
+        by: isize,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> bool {
+        let spot = self
+            .open_content(state, player, queued)
+            .and_then(|(screen, origin, _)| self.senate_at(screen, origin));
+        let Some(spot) = spot else {
+            return false;
+        };
+        let (scale, at) = self.fit;
+        let q = [(p[0] - at[0]) / scale, (p[1] - at[1]) / scale];
+        let game = moo3_client::senate_screen::Game {
+            state,
+            strings: &self.names.strings,
+            player,
+            queued,
+        };
+        self.fo_bills.wheel(&game, &self.all, spot, q, by)
     }
 
     /// The panels over the ORION SENATE tab: the presidential ballot
@@ -4664,13 +4901,15 @@ impl Hud {
         main_screen::ScreenContent,
     )> {
         let mut out = Vec::new();
-        let Some((tab, at, content)) = self.senate_panel(screen, origin, state, player, queued)
-        else {
+        let panel = |name: &str| self.all.get(&name.to_ascii_lowercase());
+        let (Some(at), Some(tab)) = (
+            self.senate_at(screen, origin),
+            panel(main_screen::SENATE_TAB),
+        ) else {
             return out;
         };
-        let parts = moo3_client::screen::areas(tab, at, &content.view);
-        let panel = |name: &str| self.all.get(&name.to_ascii_lowercase());
-        if self.fo_bill.is_none() && !self.fo_propose {
+        let parts = moo3_client::screen::areas(tab, at, &View::default());
+        if self.fo_bills.bill.is_none() && !self.fo_propose {
             let box_at = parts
                 .iter()
                 .find(|a| a.name == main_screen::ELECTION_AT)
@@ -4790,7 +5029,14 @@ impl Hud {
             .into_iter()
             .find(|a| a.name == main_screen::POLICY_RECT)?
             .at;
-        let mut view = main_screen::policy_panel(i, state, player, queued, self.government_pick);
+        let mut view = main_screen::policy_panel(
+            i,
+            state,
+            player,
+            queued,
+            self.government_pick,
+            self.strings.as_ref(),
+        );
         // The colonization choices' words, which the layout leaves as
         // placeholders for the game to fill.
         if let (Some("Emp_Policies_Colonization_Panel"), Some(s)) =
@@ -5250,7 +5496,11 @@ impl Hud {
             }
         }
         if let Some((screen, origin, content)) = self.open_content(state, player, queued) {
+            let victory = screen.name == main_screen::VICTORY_SCREEN;
             let tables = moo3_client::screen::areas(screen, origin, &View::default());
+            if victory && self.victory_menu.is_some() {
+                return (true, self.victory_pick(q, state, player, queued));
+            }
             // The screen's own CLOSE button.
             let close = moo3_client::screen::hit(&tables, q)
                 .is_some_and(|a| a.label.eq_ignore_ascii_case("close"));
@@ -5358,7 +5608,9 @@ impl Hud {
             if screen.name == main_screen::VICTORY_SCREEN {
                 if let Some(o) = opens.as_deref() {
                     if o == main_screen::VICTORY_OVERVIEW {
+                        // It opens on the first empire each time.
                         self.victory_tab = 0;
+                        self.analysed = None;
                         return (true, None);
                     }
                     if let Some(k) = main_screen::VICTORY_TABS.iter().position(|t| *t == o) {
@@ -5395,15 +5647,7 @@ impl Hud {
                                         None => hidden.push(e),
                                     }
                                 } else {
-                                    match e {
-                                        main_screen::Shown::Empire(e) => {
-                                            self.analysed = Some(e);
-                                            self.history.fallen = None;
-                                        }
-                                        main_screen::Shown::Fallen(i) => {
-                                            self.history.fallen = Some(i);
-                                        }
-                                    }
+                                    self.history_pick = Some(e);
                                 }
                             }
                             return (true, None);
@@ -5412,23 +5656,14 @@ impl Hud {
                     let name = moo3_client::screen::hit(&parts, q).map(|a| a.name.clone());
                     let me = main_screen::shown_empire(state, player);
                     match (name.as_deref(), me) {
-                        (Some(main_screen::EXPEDITION_BOX), Some(me)) => {
-                            self.expedition_pick = main_screen::next_expedition(
-                                state,
-                                me,
-                                self.expedition_pick,
-                                right,
-                            );
+                        (Some(main_screen::EXPEDITION_BOX), Some(_)) => {
+                            self.victory_menu = Some(VictoryMenu::Expedition);
                             return (true, None);
                         }
                         (Some(main_screen::DEPLOY_EXPEDITION), Some(me)) => {
-                            let order = self
-                                .expedition_pick
-                                .filter(|t| {
-                                    main_screen::expedition_candidates(state, me).contains(t)
-                                })
-                                .map(|t| Command::SendExpedition { task_force: t });
-                            self.expedition_pick = None;
+                            let size = u8::try_from(self.expedition_size).unwrap_or(0);
+                            let order =
+                                moo3_sim::military_ai::expedition_of_size(state, me, size, queued);
                             return (true, order);
                         }
                         (Some("CnfrmBtR"), _) => {
@@ -5586,48 +5821,30 @@ impl Hud {
                 (self.fo_propose, self.fo_kind, self.fo_target) = picks;
                 return (true, order);
             }
-            if let Some((panel, at, senate)) =
-                self.senate_panel(screen, origin, state, player, queued)
-            {
-                let parts = moo3_client::screen::areas(panel, at, &senate.view);
-                let inside = |name: &str| parts.iter().find(|a| a.name == name && a.contains(q));
-                if inside(main_screen::PROPOSE_OPEN).is_some() {
+            if let Some(at) = self.senate_at(screen, origin) {
+                let tab = self.all.get(&main_screen::SENATE_TAB.to_ascii_lowercase());
+                let open = tab.is_some_and(|tab| {
+                    moo3_client::screen::areas(tab, at, &View::default())
+                        .iter()
+                        .any(|a| a.name == main_screen::PROPOSE_OPEN && a.contains(q))
+                });
+                if open {
                     self.fo_propose = true;
-                    self.fo_bill = None;
+                    self.fo_bills.close();
                     return (true, None);
                 }
-                if let Some(list) = inside(main_screen::SENATE_BILLS) {
-                    if let Some(t) = senate.tables.get(1) {
-                        if let Some(row) = t.row_at(list.at[1], q[1]) {
-                            self.fo_bill = Some(row);
-                        }
-                    }
-                    return (true, None);
-                }
-                if let Some(pick) = self.fo_bill {
-                    if inside(main_screen::SENATE_CLOSE).is_some() {
-                        self.fo_bill = None;
-                        return (true, None);
-                    }
-                    if inside(main_screen::SENATE_SECOND).is_some() {
-                        return (true, main_screen::senate_second_order(state, pick));
-                    }
-                    if let Some(group) = inside(main_screen::SENATE_VOTE) {
-                        let button = parts
-                            .iter()
-                            .filter(|a| a.name.starts_with("RBtnR") && a.contains(q))
-                            .filter(|a| {
-                                a.at[0] >= group.at[0]
-                                    && a.at[1] >= group.at[1]
-                                    && a.at[0] < group.at[0] + group.size[0]
-                                    && a.at[1] < group.at[1] + group.size[1]
-                            })
-                            .find_map(|a| a.name["RBtnR".len()..].parse::<usize>().ok());
-                        let order = button
-                            .and_then(|b| b.checked_sub(1))
-                            .and_then(|b| main_screen::senate_vote_order(state, pick, b));
-                        return (true, order);
-                    }
+                let game = moo3_client::senate_screen::Game {
+                    state,
+                    strings: &self.names.strings,
+                    player,
+                    queued,
+                };
+                let mut bills = self.fo_bills.clone();
+                if let Some(order) = bills.click(&game, &self.all, at, q) {
+                    // A bill's panel takes the place of a new one's.
+                    self.fo_propose &= bills.bill.is_none();
+                    self.fo_bills = bills;
+                    return (true, order);
                 }
             }
             if let Some(at) = self.diplomacy_at(screen, origin) {
@@ -5821,6 +6038,24 @@ impl Hud {
                     }
                 }
             }
+            if screen.name == main_screen::SHIPYARDS && !self.ship_fleets {
+                // SELECTED ITEM INFORMATION's scroll bar.
+                let list = tables
+                    .iter()
+                    .find(|a| a.name == main_screen::ITEM_INFO_LIST);
+                let [wide, tall] = main_screen::ITEM_INFO_BOX;
+                let on = list.map(|a| [q[0] - a.at[0], q[1] - a.at[1]]).filter(|p| {
+                    (main_screen::ITEM_INFO_BAR..wide).contains(&p[0])
+                        && (0.0..tall).contains(&p[1])
+                });
+                if let Some(p) = on {
+                    let (lines, first) = self.item_info(state, player);
+                    let shown = main_screen::ITEM_INFO_SHOWN;
+                    let by = moo3_client::screen::bar_step(p[1], tall, first, lines.len(), shown);
+                    self.item_info_step(state, player, by);
+                    return (true, None);
+                }
+            }
             if screen.name == main_screen::SHIPYARDS && !self.ship_fleets && self.design_current {
                 // A line of CURRENT DESIGNS' list picks its design and
                 // its armour line (`0x517c10`).
@@ -5946,16 +6181,18 @@ impl Hud {
                 }
             }
             if screen.name == main_screen::VICTORY_SCREEN {
-                let picked = tables
-                    .iter()
-                    .any(|a| a.name == main_screen::ANALYSED_BOX && a.contains(q));
+                let on = |name| tables.iter().any(|a| a.name == name && a.contains(q));
+                if on(main_screen::ANALYSED_BOX) {
+                    self.victory_menu = Some(VictoryMenu::Empire);
+                    return (true, None);
+                }
                 let me = main_screen::shown_empire(state, player);
-                if let (true, Some(me)) = (picked, me) {
-                    let now = self
-                        .analysed
-                        .unwrap_or_else(|| main_screen::analysed_empire(state, me));
-                    self.analysed = Some(main_screen::next_analysed(state, me, now, right));
-                    self.history.fallen = None;
+                let other = me.is_some_and(|me| {
+                    let first = || main_screen::analysed_empire(state, me);
+                    self.analysed.unwrap_or_else(first) != me
+                });
+                if other && on(main_screen::ENGAGEMENT_BOX) {
+                    self.victory_menu = Some(VictoryMenu::Engagement);
                     return (true, None);
                 }
             }
@@ -6088,102 +6325,15 @@ impl Hud {
         if let Some(done) = self.system_click(q, right, state, player, queued) {
             return done;
         }
-        // A planet's line on the selected star's panel: settle it.
-        if let (Some(star), None, None, Some(me)) =
-            (self.selected, &self.open, &self.system_view, player)
-        {
-            // No panel, nothing on it to click (`0x56edc0`).
-            let panel = main_screen::panel_opens(state, star.0 as usize, player)
-                .then(|| {
-                    self.all
-                        .get(&main_screen::SYSTEM_PANEL.to_ascii_lowercase())
-                })
-                .flatten();
-            if let Some(panel) = panel {
-                let origin = self
-                    .panel_at
-                    .get()
-                    .unwrap_or_else(|| system_panel_origin(panel));
-                let parts = moo3_client::screen::areas(panel, origin, &View::default());
-                let deploy = moo3_client::screen::hit(&parts, q)
-                    .is_some_and(|a| a.name == main_screen::DEPLOY);
-                if deploy {
-                    self.open_task_force(state, me, queued, star.0 as usize, None);
-                    return (true, None);
-                }
-                let transport = moo3_client::screen::hit(&parts, q)
-                    .is_some_and(|a| a.name == main_screen::GROUND_TRANSPORT);
-                if transport {
-                    use moo3_client::formation_window::Goes;
-                    self.form_force(state, me, queued, star.0 as usize, Goes::Transport);
-                    return (true, None);
-                }
-                let list = parts
-                    .iter()
-                    .find(|a| a.name == main_screen::SYSTEM_LIST && a.contains(q));
-                if let Some(list) = list {
-                    let content =
-                        main_screen::system_content(state, star.0 as usize, player, queued);
-                    let row = content
-                        .tables
-                        .first()
-                        .and_then(|t| t.row_at(list.at[1], q[1]));
-                    // A right click sets or cancels a migration target, or
-                    // bombards an enemy's planet.
-                    use moo3_client::ground_window::{battle, ordered, Window};
-                    let at = star.0 as usize;
-                    let orbit = row.and_then(|r| {
-                        let system = state.galaxy.systems.get(at)?.as_ref()?;
-                        system.planets.get(r).map(|p| p.orbit)
-                    });
-                    // A planet of ours fought over opens the ground battle
-                    // window, until its orders are given; then a right
-                    // click still does.
-                    let ours = orbit.filter(|&o| battle(state, at, o, me, queued) == Some(false));
-                    if let Some(orbit) = ours {
-                        let given = queued.iter().any(|c| ordered(c) == Some((star, orbit)));
-                        if right || !given {
-                            self.ground = Window::open(state, at, orbit, me, queued);
-                            return (true, None);
-                        }
-                    }
-                    if right {
-                        let order = row.and_then(|r| {
-                            let star = star.0 as usize;
-                            main_screen::migration_order(state, star, r, me, queued).or_else(|| {
-                                main_screen::attack_order(state, star, r, me, queued, true)
-                            })
-                        });
-                        return (true, order);
-                    }
-                    let order = row.and_then(|r| {
-                        let star = star.0 as usize;
-                        main_screen::settle_order(state, star, r, me, queued).or_else(|| {
-                            main_screen::attack_order(state, star, r, me, queued, false)
-                        })
-                    });
-                    // Troops sent down, or there already, take orders.
-                    if order.is_none() || matches!(order, Some(Command::LandTroops { .. })) {
-                        let mut all = queued.to_vec();
-                        all.extend(order.clone());
-                        self.ground = orbit
-                            .filter(|&o| battle(state, at, o, me, &all) == Some(true))
-                            .and_then(|o| Window::open(state, at, o, me, &all));
-                    }
-                    // Our own planet opens its build list.
-                    let own =
-                        row.and_then(|r| main_screen::own_planet_at(state, star.0 as usize, r, me));
-                    if let Some(orbit) = own {
-                        self.open = Some(main_screen::BUILD_QUEUE.to_owned());
-                        self.build_at = Some((star.0 as usize, orbit));
-                        self.build_pick = None;
-                        self.build_entry = None;
-                    }
-                    return (true, order);
-                }
+        let areas = moo3_client::screen::areas(&layout, [0.0, 0.0], &view);
+        // The selected star's panel, which the bars at the top and the
+        // bottom cover.
+        let (top, foot) = main_screen::MAP_ROWS;
+        if (top..foot).contains(&q[1]) && moo3_client::screen::hit(&areas, q).is_none() {
+            if let Some(done) = self.star_panel_click(q, state, player, queued) {
+                return done;
             }
         }
-        let areas = moo3_client::screen::areas(&layout, [0.0, 0.0], &view);
         let used = match moo3_client::screen::hit(&areas, q) {
             Some(area) => {
                 if let Some(target) = &area.opens {
@@ -6218,6 +6368,7 @@ impl Hud {
     fn press_department(&mut self, target: &str, state: &GameState) {
         let same = self.open.as_deref() == Some(target);
         self.open = (!same).then(|| target.to_owned());
+        self.victory_opens();
         // The tab's panel opens or closes with its sound.
         self.sounds.push(if same {
             moo3_client::screen::PANEL_CLOSES
@@ -6583,6 +6734,95 @@ impl Hud {
         }
     }
 
+    /// A click on the selected star's panel (`SectorLevel_SystemInfo`),
+    /// where one shows: its buttons, unless they are grey.
+    fn star_panel_click(
+        &mut self,
+        q: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<(bool, Option<Command>)> {
+        use moo3_client::formation_window::Goes;
+        let (Some(star), None, None, Some(me)) =
+            (self.selected, &self.open, &self.system_view, player)
+        else {
+            return None;
+        };
+        let star = star.0 as usize;
+        // No panel, nothing on it to click (`0x56edc0`).
+        if !main_screen::panel_opens(state, star, player) {
+            return None;
+        }
+        let key = main_screen::SYSTEM_PANEL.to_ascii_lowercase();
+        let panel = self.all.get(&key)?;
+        let origin = self
+            .panel_at
+            .get()
+            .unwrap_or_else(|| system_panel_origin(panel));
+        let parts = moo3_client::screen::areas(panel, origin, &View::default());
+        let on = |name: &str| parts.iter().any(|a| a.name == name && a.contains(q));
+        let (deploy, transport) = (on(main_screen::DEPLOY), on(main_screen::GROUND_TRANSPORT));
+        if (deploy || transport) && main_screen::gathers(state, star, me) {
+            moo3_client::screen::hit(&parts, q);
+            if deploy {
+                self.open_task_force(state, me, queued, star, None);
+            } else {
+                self.form_force(state, me, queued, star, Goes::Transport);
+            }
+            return Some((true, None));
+        }
+        // The rest of the panel only keeps the click from the map.
+        main_screen::PANEL_BOXES
+            .iter()
+            .any(|b| on(b))
+            .then_some((true, None))
+    }
+
+    /// What a click on planet `orbit` of the star system screen orders: a
+    /// right click makes the player's planet a migration target or bombards
+    /// an enemy's; a second left click settles a free one, or lands troops.
+    /// A planet fought over opens the ground battle window. The original
+    /// asks for the attacks on its space combat screen.
+    fn planet_orders(
+        &mut self,
+        (star, orbit): (usize, u8),
+        right: bool,
+        state: &GameState,
+        me: EmpireId,
+        queued: &[Command],
+    ) -> Option<Command> {
+        use moo3_client::ground_window::{battle, ordered, Window};
+        // A planet of ours fought over opens the window, until its orders
+        // are given; then a right click still does.
+        if battle(state, star, orbit, me, queued) == Some(false) {
+            let at = (moo3_core::StarId(star as u32), orbit);
+            let given = queued.iter().any(|c| ordered(c) == Some(at));
+            if right || !given {
+                self.ground = Window::open(state, star, orbit, me, queued);
+                return None;
+            }
+        }
+        let system = state.galaxy.systems.get(star)?.as_ref()?;
+        let row = system.planets.iter().position(|p| p.orbit == orbit)?;
+        let attack = |right| main_screen::attack_order(state, star, row, me, queued, right);
+        if right {
+            return main_screen::migration_order(state, star, row, me, queued)
+                .or_else(|| attack(true));
+        }
+        let order =
+            main_screen::settle_order(state, star, row, me, queued).or_else(|| attack(false));
+        // Troops sent down, or there already, take orders.
+        if order.is_none() || matches!(order, Some(Command::LandTroops { .. })) {
+            let mut all = queued.to_vec();
+            all.extend(order.clone());
+            if battle(state, star, orbit, me, &all) == Some(true) {
+                self.ground = Window::open(state, star, orbit, me, &all);
+            }
+        }
+        order
+    }
+
     /// Opens the SHIP TASK FORCE screen for the player, for an army to
     /// carry or none.
     fn open_task_force(
@@ -6630,7 +6870,6 @@ impl Hud {
         };
         let held = Held {
             shift: self.keys.shift_key(),
-            ctrl: self.keys.control_key(),
         };
         let answer = match act {
             TaskForceAct::Click(q, right) => {
@@ -6638,9 +6877,17 @@ impl Hud {
                 window.click(game, &parts, q, self.double, right, held)
             }
             TaskForceAct::Key(key) => window.key(game, key.as_ref(), held),
+            TaskForceAct::Drop(q) => {
+                let parts = moo3_client::screen::areas(l, AT, &View::default());
+                window.drop_at(game, &parts, q);
+                Answer::Stay
+            }
         };
         if let Some(last) = window.remembered() {
             self.task_force_last = last;
+        }
+        if let (true, Some(assets)) = (window.posed(), &mut self.assets) {
+            assets.model_time = 0.0;
         }
         if answer == Answer::Stay {
             return None;
@@ -6665,6 +6912,32 @@ impl Hud {
             }
             Answer::Stay | Answer::Close => None,
         }
+    }
+
+    /// The pointer at `p` (in the window) with the left button held: on the
+    /// SHIP TASK FORCE screen it drags a ship of the rings.
+    fn ship_drag(&mut self, p: [f32; 2]) -> bool {
+        let (scale, at) = self.fit;
+        let q = [0, 1].map(|i| (p[i] - at[i]) / scale);
+        let window = self.task_force.as_mut();
+        window.is_some_and(|w| w.drag_to(q))
+    }
+
+    /// The left button let go at `p`: a ship dragged there drops.
+    fn ship_drop(
+        &mut self,
+        p: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> bool {
+        if !self.ship_drag(p) {
+            return false;
+        }
+        let (scale, at) = self.fit;
+        let q = [0, 1].map(|i| (p[i] - at[i]) / scale);
+        self.task_force_act(TaskForceAct::Drop(q), state, player, queued);
+        true
     }
 
     /// The SHIP TASK FORCE screen, in layout coordinates.
@@ -6713,10 +6986,16 @@ impl Hud {
         pieces: Vec<moo3_client::formation_window::Piece>,
         painter: &mut InstallPainter,
     ) -> Vec<Placed> {
-        let mut out = vec![dark_backing(
-            [0.0, 0.0],
-            [main_screen::WIDTH, main_screen::HEIGHT],
-        )];
+        // The game's screen shows through, dimmed but for the bars at the
+        // top and the bottom.
+        let (top, foot) = main_screen::DIMMED;
+        let mut dim = Image::new(1, 1);
+        dim.rgba = vec![0, 0, 0, main_screen::DIM];
+        let mut out = vec![Placed {
+            image: dim,
+            at: [0.0, top],
+            size: [main_screen::WIDTH, foot - top],
+        }];
         out.extend(content_pictures(l, at, content, painter));
         for piece in pieces {
             let Some(l) = self.layout_named(piece.layout) else {
@@ -7199,6 +7478,7 @@ impl Hud {
         }
         if screen.name == main_screen::SHIPYARDS && !self.ship_fleets {
             out.extend(self.bucket_pick(screen, origin, &content, state, player));
+            out.extend(self.item_info_lines(screen, origin, state, player, painter));
         }
         if screen.name == main_screen::PLANETS_SCREEN {
             out.extend(self.planet_lines(screen, origin, state, player, painter));
@@ -7248,7 +7528,13 @@ impl Hud {
             if self.victory_tab == 1 {
                 out.extend(self.history_graph(panel, at, &content.view, state, player, painter));
                 out.extend(self.history_rows(panel, at, &content.view, state, player, painter));
+            } else {
+                let view = &content.view;
+                out.extend(self.expedition_lines(panel, at, view, state, player, painter));
             }
+        }
+        if let Some(list) = self.victory_list(state, player, queued) {
+            out.extend(list.pictures(painter));
         }
         if let Some(((panel, at, content), buttons)) =
             self.fleets_panels(screen, origin, state, player, queued)
@@ -7269,9 +7555,16 @@ impl Hud {
             };
             out.extend(self.fo_exchange.pieces(&game, &self.all, at, painter));
         }
-        if let Some((panel, at, content)) = self.senate_panel(screen, origin, state, player, queued)
-        {
-            out.extend(content_pictures(panel, at, &content, painter));
+        if let Some(at) = self.senate_at(screen, origin) {
+            let game = moo3_client::senate_screen::Game {
+                state,
+                strings: &self.names.strings,
+                player,
+                queued,
+            };
+            let chamber = format!("pic_senate{:02}", self.senate_picture);
+            let how = (chamber, self.fo_propose);
+            out.extend(self.fo_bills.pieces(&game, &self.all, at, how, painter));
         }
         for (panel, at, content) in self.senate_extras(screen, origin, state, player, queued) {
             out.extend(content_pictures(panel, at, &content, painter));
@@ -7440,6 +7733,95 @@ impl Hud {
             .find(|a| a.name == main_screen::DESIGN_TABS_AT)?
             .at;
         Some((tab, at))
+    }
+
+    /// SELECTED ITEM INFORMATION's lines and the first one shown.
+    fn item_info(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) -> (Vec<(String, String)>, usize) {
+        let lines = if self.design_current {
+            main_screen::current_design_info(state, player, &self.names, self.current_picks)
+        } else {
+            main_screen::new_design_info(state, player, &self.names, &self.new_design)
+        };
+        let last = lines.len().saturating_sub(main_screen::ITEM_INFO_SHOWN);
+        let first = if self.item_info_scroll.0 == self.item_info_key() {
+            self.item_info_scroll.1.min(last)
+        } else {
+            0
+        };
+        (lines, first)
+    }
+
+    /// Which line the item information is of.
+    fn item_info_key(&self) -> (bool, usize, usize) {
+        if self.design_current {
+            (true, self.current_picks.design, self.current_picks.part)
+        } else {
+            (false, 0, self.new_design.part_pick.unwrap_or_default())
+        }
+    }
+
+    /// Scroll the item information by `by` lines.
+    fn item_info_step(&mut self, state: &GameState, player: Option<EmpireId>, by: isize) {
+        let (lines, first) = self.item_info(state, player);
+        let last = lines.len().saturating_sub(main_screen::ITEM_INFO_SHOWN);
+        let to = first.saturating_add_signed(by).min(last);
+        self.item_info_scroll = (self.item_info_key(), to);
+    }
+
+    /// The item information's scroll bar: its thumb, or none when all of
+    /// it shows.
+    fn item_info_bar(&self, state: &GameState, player: Option<EmpireId>, view: &mut View) {
+        let (lines, first) = self.item_info(state, player);
+        let shown = main_screen::ITEM_INFO_SHOWN;
+        let thumb = main_screen::ITEM_INFO_THUMB.to_owned();
+        if lines.len() <= shown {
+            view.still.push(thumb);
+        } else {
+            let total = lines.len() as f32;
+            view.thumbs
+                .insert(thumb, [first as f32 / total, shown as f32 / total]);
+        }
+    }
+
+    /// The item information's lines, each from its template.
+    fn item_info_lines(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        let mut out = Vec::new();
+        let line = self
+            .all
+            .get(&main_screen::ITEM_INFO_LINE.to_ascii_lowercase())
+            .and_then(|l| Some((l, l.roots().next()?)));
+        let area = moo3_client::screen::areas(screen, origin, &View::default())
+            .into_iter()
+            .find(|a| a.name == main_screen::ITEM_INFO_LIST);
+        let (Some((layout, root)), Some(area)) = (line, area) else {
+            return out;
+        };
+        let (lines, first) = self.item_info(state, player);
+        let shown = lines.iter().skip(first).take(main_screen::ITEM_INFO_SHOWN);
+        for (i, (title, detail)) in shown.enumerate() {
+            let mut view = View::default();
+            view.texts.insert("SDItInfo".into(), title.clone());
+            view.texts.insert("SDItInfo#2".into(), detail.clone());
+            let at = [
+                area.at[0],
+                area.at[1] + i as f32 * main_screen::ITEM_INFO_STEP,
+            ];
+            out.extend(moo3_client::screen::lay_out_node_at(
+                layout, root, at, &view, painter,
+            ));
+        }
+        out
     }
 
     /// The parts box's picked line, lit with `c4white_semi` as the
@@ -7730,7 +8112,7 @@ impl Hud {
         if let Some((star, spot)) = marker {
             let (lo, hi) = (at, [at[0] + size[0], at[1] + size[1]]);
             out.extend(
-                self.selection_at(state, star, painter)
+                self.selection_at(state, star, player, painter)
                     .into_iter()
                     .filter_map(|mut p| {
                         p.at = [p.at[0] + spot[0], p.at[1] + spot[1]];
@@ -8149,6 +8531,7 @@ impl Hud {
         &self,
         state: &GameState,
         player: Option<EmpireId>,
+        queued: &[Command],
         painter: &mut InstallPainter<'_>,
     ) -> Vec<Placed> {
         use moo3_client::screen::Painter;
@@ -8256,7 +8639,10 @@ impl Hud {
             if let Some(style) = &style {
                 let mut st = style.clone();
                 st.colour = Some(colour(s).map(|c| c.max(110)));
-                if let Some(img) = painter.text(&s.name, &st) {
+                let word = player
+                    .and_then(|me| main_screen::planet_word(state, v.star, s.orbit, me, queued));
+                let name = word.map(|w| format!("{} ({w})", s.name));
+                if let Some(img) = painter.text(name.as_ref().unwrap_or(&s.name), &st) {
                     let size = [img.width as f32 / k, img.height as f32 / k];
                     out.push(Placed {
                         image: img,
@@ -8500,7 +8886,15 @@ impl Hud {
                 });
                 // A second click on the player's own picked planet opens its
                 // information screen (`0x491bc0`).
-                if v.planet == Some(orbit) && own && !right {
+                // (The port's orders for a planet are clicks here too. The
+                // second press of a double click gives none: it would send
+                // colonists or troops down unasked.)
+                let again = v.planet == Some(orbit);
+                if let Some(me) = player.filter(|_| right || (again && !self.double)) {
+                    let at = (v.star, orbit);
+                    order = self.planet_orders(at, right, state, me, queued);
+                }
+                if again && own && !right && self.ground.is_none() {
                     self.open_planet((v.star, orbit), false);
                 }
                 v.planet = Some(orbit);
@@ -8521,7 +8915,6 @@ impl Hud {
         &self,
         state: &GameState,
         player: Option<EmpireId>,
-        queued: &[Command],
         camera: &Camera,
         painter: &mut InstallPainter<'_>,
     ) -> Vec<Placed> {
@@ -8556,13 +8949,26 @@ impl Hud {
             }
             None => system_panel_origin(layout),
         };
+        // On whole pixels, as the original's.
+        let origin = origin.map(f32::round);
         self.panel_at.set(Some(origin));
-        let content = main_screen::system_content(state, star.0 as usize, player, queued);
+        let content = main_screen::system_content(state, star.0 as usize, player);
         let mut out = content_pictures(layout, origin, &content, painter);
+        let civs = main_screen::system_civs(state, star.0 as usize);
+        // The ring round the star, in its holders' colours.
+        let parts = moo3_client::screen::areas(layout, origin, &View::default());
+        let ring = parts.iter().find(|a| a.name == main_screen::RING);
+        let picture = moo3_client::screen::Painter::picture(painter, main_screen::RING_PICTURE);
+        if let (Some(at), Some(mut image)) = (ring.map(|a| a.at), picture) {
+            let system = state.galaxy.systems.get(star.0 as usize);
+            let planets = system
+                .and_then(|s| s.as_ref())
+                .map_or(0, |s| s.planets.len());
+            main_screen::domination_ring(&mut image, planets, &civs);
+            out.push(Placed::at(image, at));
+        }
         // The empires there, each a line of the template.
-        let list = moo3_client::screen::areas(layout, origin, &View::default())
-            .into_iter()
-            .find(|a| a.name == main_screen::SYSTEM_LIST);
+        let list = parts.iter().find(|a| a.name == main_screen::SYSTEM_LIST);
         let template = self
             .all
             .get(&main_screen::CIV_TEMPLATE.to_ascii_lowercase());
@@ -8572,12 +8978,8 @@ impl Hud {
                 .next()
                 .and_then(|r| r.position())
                 .unwrap_or([0.0, 0.0]);
-            let civs = main_screen::system_civs(state, star.0 as usize, player);
             for (i, civ) in civs.iter().enumerate() {
-                let at = [
-                    list.at[0] + 1.0,
-                    list.at[1] + 1.0 + main_screen::CIV_LINE * i as f32,
-                ];
+                let at = [list.at[0], list.at[1] + main_screen::CIV_LINE * i as f32];
                 if at[1] + 32.0 > list.at[1] + list.size[1] {
                     break;
                 }
@@ -8590,6 +8992,10 @@ impl Hud {
                 );
                 view.texts
                     .insert("SysFrTmp#3".into(), format!("Ships: {}", civ.ships));
+                for words in ["SysFrTmp#2", "SysFrTmp#3"] {
+                    let down = [0.0, main_screen::FOOT_DOWN];
+                    view.nudge.insert(words.into(), down);
+                }
                 out.extend(lay_out(template, o, &view, painter));
                 // The flag in its player colour (`_g` tinted, as the
                 // `CivIcon` picture is).
@@ -8804,6 +9210,7 @@ impl Hud {
     fn selection(
         &self,
         state: &GameState,
+        player: Option<EmpireId>,
         camera: &Camera,
         painter: &mut InstallPainter<'_>,
     ) -> Vec<Placed> {
@@ -8815,7 +9222,7 @@ impl Hud {
         };
         let px = camera.to_screen(at);
         let scale = painter.scale;
-        let mut out = self.selection_at(state, star, painter);
+        let mut out = self.selection_at(state, star, player, painter);
         transform(&mut out, scale, px);
         out
     }
@@ -8826,6 +9233,7 @@ impl Hud {
         &self,
         state: &GameState,
         star: moo3_core::StarId,
+        player: Option<EmpireId>,
         painter: &mut InstallPainter<'_>,
     ) -> Vec<Placed> {
         let Some(layout) = self.all.get(&main_screen::SELECTION.to_ascii_lowercase()) else {
@@ -8834,12 +9242,7 @@ impl Hud {
         let mut view = View::default();
         view.texts.insert(
             "SystNmeR".into(),
-            state
-                .galaxy
-                .names
-                .get(star.0 as usize)
-                .cloned()
-                .unwrap_or_default(),
+            main_screen::marker_words(state, star.0 as usize, player),
         );
         let c = main_screen::SELECTION_CENTRE;
         lay_out(layout, [-c[0], -c[1]], &view, painter)
@@ -8949,12 +9352,15 @@ impl Hud {
             };
             let mut out = Vec::new();
             if self.main {
-                out = self.system_backdrop(state, player, &mut painter);
+                out = self.system_backdrop(state, player, queued, &mut painter);
+            }
+            if self.main {
+                // Under the bars at the top and the bottom.
+                out.extend(self.system_panel(state, player, camera, &mut painter));
             }
             out.extend(lay_out(&layout, [0.0, 0.0], &view, &mut painter));
             if self.main {
                 out.extend(self.system_pictures(state, player, queued, &mut painter));
-                out.extend(self.system_panel(state, player, queued, camera, &mut painter));
                 out.extend(self.fleet_panel_pictures(state, player, queued, &mut painter));
                 out.extend(self.open_screen(state, player, queued, &mut painter));
                 out.extend(self.ground_pictures(state, player, queued, &mut painter));
@@ -8971,7 +9377,7 @@ impl Hud {
                 // (`SectorLevel_SystemInfo`); the small marker
                 // (`GalaxyLevel_SystemInfo`) only shows without it.
                 if self.panel_at.get().is_none() {
-                    marker.extend(self.selection(state, camera, &mut painter));
+                    marker.extend(self.selection(state, player, camera, &mut painter));
                 }
                 marker.append(&mut out);
                 out = marker;
@@ -11339,6 +11745,8 @@ impl ApplicationHandler for App {
                     if self.hud.front_drag(now) {
                         self.refresh();
                     }
+                } else if self.front_held && self.hud.ship_drag(now) {
+                    self.refresh();
                 } else {
                     self.roll_over(now);
                 }
@@ -11390,6 +11798,14 @@ impl ApplicationHandler for App {
                         self.session.queued(),
                     )
                 } else {
+                    let left = button == MouseButton::Left;
+                    let (state, queued) = (&self.session.state, self.session.queued());
+                    let player = self.session.player;
+                    let dropped = left && self.hud.ship_drop(self.cursor, state, player, queued);
+                    if dropped {
+                        self.refresh();
+                        return;
+                    }
                     (false, None)
                 };
                 for order in order.into_iter().chain(self.hud.ground_orders.drain(..)) {
@@ -11592,6 +12008,19 @@ impl ApplicationHandler for App {
                     self.refresh();
                     return;
                 }
+                if self.hud.open.as_deref() == Some(main_screen::SHIPYARDS_FRAME) {
+                    let by = (-steps).round() as isize;
+                    let (state, player) = (&self.session.state, self.session.player);
+                    if self.hud.ship_fleets {
+                        let (scale, at) = self.hud.fit;
+                        let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
+                        self.hud.fleets_wheel(q, by, state, player);
+                    } else {
+                        self.hud.item_info_step(state, player, by);
+                    }
+                    self.refresh();
+                    return;
+                }
                 if self.hud.open.as_deref() == Some(main_screen::PLANET_INFO) {
                     let by = (-steps * 3.0).round() as isize;
                     let (state, player) = (&self.session.state, self.session.player);
@@ -11603,6 +12032,18 @@ impl ApplicationHandler for App {
                         self.refresh();
                     }
                     return;
+                }
+                if self.hud.foreign_office_open() && self.hud.fo_senate {
+                    let by = (-steps * 3.0).round() as isize;
+                    let (state, player) = (&self.session.state, self.session.player);
+                    let queued = self.session.queued();
+                    if self
+                        .hud
+                        .senate_wheel(self.cursor, by, state, player, queued)
+                    {
+                        self.refresh();
+                        return;
+                    }
                 }
                 if self.hud.foreign_office_open() && self.hud.fo_diplomacy {
                     let by = (-steps * 3.0).round() as isize;
@@ -11885,6 +12326,8 @@ fn hot_key(event: &winit::event::KeyEvent, shift: bool) -> Option<moo3_client::h
 enum TaskForceAct {
     Click([f32; 2], bool),
     Key(Option<moo3_client::setup::Key>),
+    /// The left button let go.
+    Drop([f32; 2]),
 }
 
 fn is_escape(event: &winit::event::KeyEvent) -> bool {
@@ -12107,7 +12550,7 @@ fn main() -> ExitCode {
         let mut scene = Scene::build_for(&session.state, player);
         let mut camera = Camera::new(args.size);
         open_view(&mut camera, &scene, &session.state, player);
-        for &(at, right, double) in &args.clicks {
+        for (i, &(at, right, double)) in args.clicks.iter().enumerate() {
             // As the window has it (`App::refresh`): a turn an earlier
             // click ended can be fought again with orders.
             hud.lead = session.can_replay() && net.is_none();
@@ -12129,7 +12572,11 @@ fn main() -> ExitCode {
             hud.double = double;
             let (used, order) = hud.click(at, right, &session.state, player, session.queued());
             for order in order.into_iter().chain(hud.ground_orders.drain(..)) {
+                eprintln!("order: {order:?}");
                 session.queue(order);
+            }
+            if let Some((_, to)) = args.drags.iter().find(|d| d.0 == i + 1) {
+                hud.ship_drop(*to, &session.state, player, session.queued());
             }
             let missions = std::mem::take(&mut hud.mission_out);
             if !missions.is_empty() {
@@ -12231,6 +12678,9 @@ fn main() -> ExitCode {
                     }
                     Err(e) => eprintln!("error: the new game: {e}"),
                 }
+            }
+            if let Some(a) = &mut hud.assets {
+                a.model_time = args.battle_time;
             }
             // Saving works here too (loading needs the window).
             for act in std::mem::take(&mut hud.save_acts) {
@@ -12486,6 +12936,15 @@ fn line(
         at: [0, 1].map(|i| middle[i] - size[i] / 2.0),
         size,
     })
+}
+
+/// The victory screen's drop-down lists: the empire analysed, the Rules
+/// of Engagement with it, and the size of an Antaran expedition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum VictoryMenu {
+    Empire,
+    Engagement,
+    Expedition,
 }
 
 /// The HISTORY tab's arrows and boxes: the turn shown, the Y scale, the
@@ -12795,6 +13254,75 @@ mod tests {
         let shape = moo3_client::masters_box::shape(&n, 400.0);
         hud.notes_shape.set(Some(shape));
         hud.panel_click([shape.at[0] + 300.0, shape.at[1] + shape.height - 20.0]);
+    }
+
+    #[test]
+    fn clicks_on_the_system_screens_planets_give_orders() {
+        use moo3_client::system_screen as sys;
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let originals = moo3_client::saves::list_originals(&install.root().join("SaveGameFiles"));
+        let Some(first) = originals.first() else {
+            eprintln!("skipped: no .gam files in the install");
+            return;
+        };
+        let (mut state, me, _) = load_game(&first.path.to_string_lossy(), None, None).unwrap();
+        let me = me.unwrap();
+        let (mut hud, _) = notes_game();
+        // A planet nobody owns, with a colony task force of ours at it.
+        let free = |p: &moo3_sim::system::Planet| p.owner.is_none() && !p.body.regions.is_empty();
+        let mut systems = state.galaxy.systems.iter();
+        let at = systems
+            .position(|s| s.as_ref().is_some_and(|s| s.planets.iter().any(free)))
+            .unwrap();
+        let star = moo3_core::StarId(at as u32);
+        let system = state.galaxy.systems[at].as_mut().unwrap();
+        let planet = system.planets.iter_mut().find(|p| free(p)).unwrap();
+        let orbit = planet.orbit;
+        planet.migration_targets = 0;
+        planet.body.regions[0].holder = Some(me);
+        state.fog.explored[at] |= 1 << me.0;
+        state.fleets.task_forces.retain(|t| t.star != star);
+        let mut force = state.fleets.task_forces[0].clone();
+        let id = moo3_core::TaskForceId(60_000);
+        (force.id, force.owner, force.star) = (id, me, star);
+        force.mission = moo3_sim::fleet::COLONY_TASK_FORCE;
+        (force.travel, force.colonize) = (None, None);
+        state.fleets.task_forces.push(force);
+
+        let spots = sys::orbit_spots(&state, at, Some(me));
+        let spot = spots.iter().find(|s| s.orbit == orbit).unwrap().centre;
+        hud.open_system(&state, star, Some(me));
+        hud.system_view.as_mut().unwrap().planet = None;
+        let mut click = |right, double, queued: &[Command]| {
+            hud.double = double;
+            let (used, order) = hud
+                .system_click(spot, right, &state, Some(me), queued)
+                .unwrap();
+            assert!(used);
+            assert_eq!(hud.system_view.as_ref().unwrap().planet, Some(orbit));
+            order
+        };
+        // The first click only picks it, and so does a double click.
+        assert_eq!(click(false, false, &[]), None);
+        assert_eq!(click(false, true, &[]), None);
+        // A second click settles it.
+        let settle = Command::Colonize {
+            task_force: id,
+            star,
+            orbit,
+        };
+        assert_eq!(click(false, false, &[]), Some(settle));
+        // A right click marks it for migration, and the name says so.
+        let mark = |on| Command::SetMigrationTarget { star, orbit, on };
+        assert_eq!(click(true, false, &[]), Some(mark(true)));
+        assert_eq!(click(true, false, &[mark(true)]), Some(mark(false)));
+        let word = |queued: &[Command]| main_screen::planet_word(&state, at, orbit, me, queued);
+        assert_eq!(word(&[]), None);
+        assert_eq!(word(&[mark(true)]), Some("Migration"));
+        assert_eq!(word(&[mark(true), mark(false)]), None);
     }
 
     #[test]

@@ -316,6 +316,31 @@ pub fn scrap_task_force(
     out
 }
 
+/// Scrap one of an empire's ships in no task force, as its player marked
+/// it (orders 76 and 75): it is gone, and pays back its price times the
+/// scrap value of ships in reserve (`tEmpire` slot 242, `0x676c40`), or of
+/// ships in service for a system ship or orbital (`tSystemImp` slot 91,
+/// `0x6db850`), truncated. Nothing for one already gone or in a task force.
+pub fn scrap_ship(rules: &FleetRules, designs: &[Design], ship: &mut Ship) -> i64 {
+    if ship.gone || ship.task_force.is_some() {
+        return 0;
+    }
+    ship.gone = true;
+    ship.settle = None;
+    let row = if in_reserve(designs, ship) {
+        upkeep::SHIPS_IN_RESERVE
+    } else {
+        upkeep::SHIPS_IN_SERVICE
+    };
+    ship_refund(rules, designs, ship, row)
+}
+
+/// Whether a ship in no task force is on its empire's reserve list, which
+/// holds star ships; the rest belong to their system.
+pub fn in_reserve(designs: &[Design], ship: &Ship) -> bool {
+    !ship_price(designs, ship).1
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -402,6 +427,22 @@ mod tests {
             wounds: 0,
             regroup: 0,
         }
+    }
+
+    #[test]
+    fn a_marked_ship_pays_by_where_it_serves() {
+        let (r, d) = (rules(), designs());
+        // In reserve at a half, a system's own at a quarter.
+        let mut s = ship(0, US, 0);
+        assert_eq!(scrap_ship(&r, &d, &mut s), 320);
+        assert!(s.gone);
+        assert_eq!(scrap_ship(&r, &d, &mut s), 0);
+        assert_eq!(scrap_ship(&r, &d, &mut ship(1, US, 1)), 160);
+        // One since put in a task force stays.
+        let mut s = ship(2, US, 0);
+        s.task_force = Some(TaskForceId(0));
+        assert_eq!(scrap_ship(&r, &d, &mut s), 0);
+        assert!(!s.gone);
     }
 
     /// A task force of `core` and `escorts`, which become its ships.

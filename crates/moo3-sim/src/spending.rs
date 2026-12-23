@@ -161,6 +161,17 @@ pub fn empire_debt_rate(e: &crate::empire::Empire) -> Fixed {
     }
 }
 
+/// The surplus rate an empire shows (`"0.06"` plus, for a person's
+/// empire, the timed game's move): the Victory screen's Interest Rates
+/// while the treasury is not in debt. Nothing is ever paid at it.
+pub fn empire_surplus_rate(e: &crate::empire::Empire) -> Fixed {
+    let rate = Fixed::parse_decimal("0.06").unwrap_or(Fixed::ZERO);
+    match e.controller {
+        crate::empire::Controller::Human => rate + e.rate_adjust[0],
+        crate::empire::Controller::Ai => rate,
+    }
+}
+
 /// The segment of a timed turn's bar a player ended it in (`0x6b4260`):
 /// the seconds used over a tenth of the turn (`minutes x 60 / 10`, whole
 /// seconds), rounded up (`0x6f3bb0`), 1 to 10. A turn of 0 minutes is

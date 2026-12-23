@@ -446,7 +446,7 @@ settles another planet there.
 `colonize::land_system_ships` (after the task forces' landings), and the
 start of `ai::settle`. As for task forces, every other empire's ships count
 as in the way, because the treaty test is not ported. A person sends one
-with a click on a planet in the system panel, once no colony task force is
+with a second click on a planet on the star system screen, once no colony task force is
 idle there. Orders still in the map of an original save are not brought in.
 
 ## Scouting (the sector admirals, pass 65)
@@ -821,7 +821,9 @@ record starts both sides at 1 (`0x5b5500`).
    stance is noted (order 31) and the policy starts from the stance's
    `DefaultBorderPolicy` (`0x686850`: 1, 0, 1, 2 for enforced peace,
    treaty, no treaty, war).
-3. A person's empire just takes that policy. A computer empire draws
+3. A person's empire just takes that policy, and may change it on the
+   Victory screen (Rules of Engagement, `0x4616d0`) until the stance next
+   changes. A computer empire draws
    from a squared list (`"0.2"` of the average, the AI stream) of keep,
    raise and lower (`BorderPolicyModificationPref`, 8, 7, 3, `0x6868a0`):
    raising only up to the default and lowering only from it (-5000
@@ -2264,8 +2266,9 @@ ships pay back half their price and ground units nothing.
   "Ground unit upkeep"). A scrapped ship is marked gone; a task force
   with no ship left is marked disbanded.
 * Slot 78 first scraps the reserve ships the player marked on the
-  fleet screen (the empire's mark array, `+0x2ac`). The port has no
-  such marks yet.
+  fleet screen (the empire's mark array, `+0x2ac`); the port does too
+  (`Command::ScrapShips`, `ui-layouts.md`, "FLEETS: short names, rows and
+  scrap marks").
 * The 400-turn and 200-turn sample games run exactly as before: no
   computer empire in them falls that far into debt.
 

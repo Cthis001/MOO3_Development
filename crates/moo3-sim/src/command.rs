@@ -452,6 +452,13 @@ pub enum Command {
     /// Cancel Scrap Order). Marking it takes order 79's mark off, as the
     /// tab sends order 79 with 0 alongside (`0x5133b0`, `0x513650`).
     ScrapTaskForce { task_force: TaskForceId, on: bool },
+    /// Mark some of the issuer's ships in no task force to be scrapped this
+    /// turn, or take their marks off: the FLEETS tab's Scrap Ship, Scrap
+    /// Design and Scrap Obsolete and their Cancel buttons. The original
+    /// sends an order for each ship: 76 for one in reserve (`tEmpire`
+    /// `+0x2ac`), 75 for a system ship or orbital (`tSystemImp` `+0xa4`),
+    /// each setting a byte by the ship's place in its list.
+    ScrapShips { ships: Vec<ShipId>, on: bool },
     /// Make a colony task force of one of the issuer's free colony ships
     /// (the military AI's colony step, `0x6274c0`) at `star`, a system it
     /// gathers its fleets at (`None` for its home), and with a `target`
@@ -816,6 +823,7 @@ impl Command {
             Self::SetRepeat { .. } => 91,
             Self::KeepTaskForce { .. } => 92,
             Self::ScrapTaskForce { .. } => 93,
+            Self::ScrapShips { .. } => 120,
             Self::ClearDuty { .. } => 94,
             Self::SetDesignObsolete { .. } => 95,
             Self::TributeBudget { .. } => 96,
@@ -1321,6 +1329,11 @@ impl CommandBuffer {
                 | Command::ClearDuty { task_force } => w.extend(task_force.0.to_le_bytes()),
                 Command::ScrapTaskForce { task_force, on } => {
                     w.extend(task_force.0.to_le_bytes());
+                    w.push(u8::from(*on));
+                }
+                Command::ScrapShips { ships, on } => {
+                    let ships: Vec<u32> = ships.iter().map(|s| s.0).collect();
+                    put_units(&mut w, &ships);
                     w.push(u8::from(*on));
                 }
                 Command::FormColonyTaskForce {
@@ -1954,6 +1967,10 @@ impl CommandBuffer {
                 },
                 94 => Command::ClearDuty {
                     task_force: TaskForceId(r.u32()?),
+                },
+                120 => Command::ScrapShips {
+                    ships: r.units()?.into_iter().map(ShipId).collect(),
+                    on: r.u8()? != 0,
                 },
                 93 => Command::ScrapTaskForce {
                     task_force: TaskForceId(r.u32()?),
@@ -2611,6 +2628,10 @@ mod tests {
         })
         .push(Command::ScrapTaskForce {
             task_force: TaskForceId(9),
+            on: true,
+        })
+        .push(Command::ScrapShips {
+            ships: vec![ShipId(70_000), ShipId(3)],
             on: true,
         })
         .push(Command::FormColonyTaskForce {

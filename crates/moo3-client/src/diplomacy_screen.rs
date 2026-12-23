@@ -37,8 +37,7 @@ use crate::ambassador::{self, Dice, People};
 use crate::clips::Viewed;
 use crate::image::{Image, Placed};
 use crate::main_screen::{
-    analysable_empires, planet_name, race_code, relation_colour, relation_level, shown_empire,
-    Names, RACE_CODES,
+    planet_name, race_code, relation_colour, relation_level, shown_empire, Names, RACE_CODES,
 };
 use crate::screen::{self, Area, Painter, TextStyle, View};
 
@@ -342,9 +341,15 @@ const KIND_NAMES: [&str; 34] = [
 
 /// The empires the viewer is in contact with, in empire order.
 pub fn diplomacy_empires(state: &GameState, viewer: EmpireId) -> Vec<EmpireId> {
-    analysable_empires(state, viewer)
-        .into_iter()
-        .filter(|e| *e != viewer)
+    let met = |e: EmpireId| {
+        let relation = state.diplomacy.relation(viewer, e);
+        relation.is_some_and(|r| r.contact > 0)
+    };
+    state
+        .empires
+        .iter()
+        .map(|e| e.id)
+        .filter(|&e| e != viewer && met(e))
         .collect()
 }
 
@@ -560,7 +565,7 @@ impl Game<'_> {
 
 /// The rows of a list that show in `room` from the `first`-th, the last
 /// perhaps in part, and where each starts.
-fn shown(heights: &[f32], first: usize, room: f32) -> Vec<(usize, f32)> {
+pub(crate) fn shown(heights: &[f32], first: usize, room: f32) -> Vec<(usize, f32)> {
     let mut y = 0.0;
     let mut out = Vec::new();
     for (i, h) in heights.iter().enumerate().skip(first) {
@@ -586,7 +591,7 @@ fn spaced<T>(mut lines: Vec<Line<T>>, gap: f32) -> Vec<Line<T>> {
 }
 
 /// Cuts what of a picture is below `bottom`; `None` when nothing is left.
-fn cut(mut p: Placed, bottom: f32) -> Option<Placed> {
+pub(crate) fn cut(mut p: Placed, bottom: f32) -> Option<Placed> {
     let over = p.at[1] + p.size[1] - bottom;
     if over <= 0.0 {
         return Some(p);
@@ -602,7 +607,7 @@ fn cut(mut p: Placed, bottom: f32) -> Option<Placed> {
 }
 
 /// The furthest a list scrolls: its first row when its last just fits.
-fn furthest(heights: &[f32], room: f32) -> usize {
+pub(crate) fn furthest(heights: &[f32], room: f32) -> usize {
     let mut below = 0.0;
     let fit = heights.iter().rev().take_while(|h| {
         below += **h;
@@ -623,7 +628,7 @@ fn template_size(layouts: &Layouts, name: &str, english: [f32; 2]) -> [f32; 2] {
         .unwrap_or(english)
 }
 
-fn named<'a>(areas: &'a [Area], name: &str) -> Option<&'a Area> {
+pub(crate) fn named<'a>(areas: &'a [Area], name: &str) -> Option<&'a Area> {
     areas.iter().find(|a| a.name == name)
 }
 
