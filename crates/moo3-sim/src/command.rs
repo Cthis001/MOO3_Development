@@ -393,6 +393,14 @@ pub enum Command {
     /// Forget the kinds of ship part learned since the last redesign
     /// (order 33, `0x6383a0`).
     ForgetRefits,
+    /// The military AI's garrison lists as its turn leaves them (no order
+    /// in the original, which writes its own lists): the entries it added,
+    /// each with its list, then the troops sent, as the list, the entry and
+    /// what its count rises by. See [`crate::military_ai::garrison`].
+    KeepPosts {
+        new: Vec<(u8, crate::military_ai::Post)>,
+        sent: Vec<(u8, u32, u32)>,
+    },
     /// Mark one of the issuer's forces on the planet at `orbit` of `star`
     /// (by its place in the planet's list of forces) to break up at the
     /// end of the turn, its units going back to the pool (order 78).
@@ -769,6 +777,7 @@ impl Command {
             Self::TakePart { .. } => 97,
             Self::SetPlanetName { .. } => 98,
             Self::OrbitalAttack { .. } => 99,
+            Self::KeepPosts { .. } => 103,
         }
     }
 }
@@ -1105,6 +1114,24 @@ impl CommandBuffer {
                     w.extend(share.to_le_bytes());
                 }
                 Command::ForgetRefits => {}
+                Command::KeepPosts { new, sent } => {
+                    w.extend((new.len() as u32).to_le_bytes());
+                    for (list, p) in new {
+                        w.push(*list);
+                        w.extend(p.star.0.to_le_bytes());
+                        w.push(p.orbit);
+                        w.push(p.level);
+                        w.extend(p.want.raw().to_le_bytes());
+                        w.extend(p.troops.to_le_bytes());
+                        w.extend(p.shield.to_le_bytes());
+                    }
+                    w.extend((sent.len() as u32).to_le_bytes());
+                    for (list, at, more) in sent {
+                        w.push(*list);
+                        w.extend(at.to_le_bytes());
+                        w.extend(more.to_le_bytes());
+                    }
+                }
                 Command::BreakUpForce { star, orbit, force } => {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
@@ -1522,6 +1549,37 @@ impl CommandBuffer {
                 31 => Command::SplitResearch { points: r.u32()? },
                 39 => Command::Redesign { mission: r.u8()? },
                 40 => Command::ForgetRefits,
+                103 => {
+                    // Checked first, so a bad count allocates nothing.
+                    let n = r.u32()? as usize;
+                    if n > r.remaining() / 31 {
+                        return Err(r.err(format!("{n} posts do not fit in the buffer")));
+                    }
+                    let mut new = Vec::with_capacity(n);
+                    for _ in 0..n {
+                        let list = r.u8()?;
+                        new.push((
+                            list,
+                            crate::military_ai::Post {
+                                star: StarId(r.u32()?),
+                                orbit: r.u8()?,
+                                level: r.u8()?,
+                                want: moo3_core::Fixed::from_raw(r.i64()?),
+                                troops: r.i64()?,
+                                shield: r.i64()?,
+                            },
+                        ));
+                    }
+                    let n = r.u32()? as usize;
+                    if n > r.remaining() / 9 {
+                        return Err(r.err(format!("{n} posts do not fit in the buffer")));
+                    }
+                    let mut sent = Vec::with_capacity(n);
+                    for _ in 0..n {
+                        sent.push((r.u8()?, r.u32()?, r.u32()?));
+                    }
+                    Command::KeepPosts { new, sent }
+                }
                 44 => Command::SetWarFooting { level: r.u8()? },
                 47 => Command::SetGovernment {
                     government: r.u8()?,
@@ -2368,6 +2426,20 @@ mod tests {
         })
         .push(Command::Redesign { mission: 4 })
         .push(Command::ForgetRefits)
+        .push(Command::KeepPosts {
+            new: vec![(
+                2,
+                crate::military_ai::Post {
+                    star: StarId(9),
+                    orbit: 3,
+                    level: 1,
+                    want: moo3_core::Fixed::from_int(40),
+                    troops: 6,
+                    shield: 11,
+                },
+            )],
+            sent: vec![(2, 0, 9)],
+        })
         .push(Command::BreakUpForce {
             star: StarId(3),
             orbit: 2,

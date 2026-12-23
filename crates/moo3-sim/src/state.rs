@@ -4042,6 +4042,7 @@ impl GameState {
                 | Command::FormTransport { .. }
                 | Command::Redesign { .. }
                 | Command::ForgetRefits
+                | Command::KeepPosts { .. }
                 | Command::BreakUpForce { .. }
                 | Command::DisbandTaskForce { .. }
                 | Command::KeepTaskForce { .. }
@@ -5464,6 +5465,23 @@ impl GameState {
                     empire,
                     *mission,
                 );
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::KeepPosts { new, sent }) => {
+                let bad = || Rejection::Invalid("no such garrison list entry".into());
+                let empire = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                let mut lists = empire.posts.clone();
+                for (list, post) in new {
+                    let list = lists.get_mut(usize::from(*list)).ok_or_else(bad)?;
+                    list.push(post.clone());
+                }
+                for (list, at, more) in sent {
+                    let list = lists.get_mut(usize::from(*list));
+                    let post = list.and_then(|l| l.get_mut(*at as usize));
+                    let post = post.ok_or_else(bad)?;
+                    post.troops = post.troops.saturating_add(i64::from(*more));
+                }
+                empire.posts = lists;
                 Ok(())
             }
             (Issuer::Empire(id), Command::ForgetRefits) => {

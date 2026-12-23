@@ -1366,6 +1366,16 @@ A planet whose threat is above its defence goes on the threat list
 second list (`+0x2bc`), else one whose unrest want times 1.3 is above it
 on the third (`+0x2b0`), both level 0.
 
+**The lists last (9.52).** Nothing empties the three lists but the end of
+the military object, so each turn's entries come on top of all those
+before, with the numbers they were made with ([original-bugs.md](../original-bugs.md)
+row 101). When troops go out on an entry that wants more, the units (three
+each) are added to that entry's troops and stay there. The builder
+`0x591970` gives nothing for a planet that is not the empire's, so
+drawing an old entry for a lost planet ends that list's draw for the
+turn. The third list's entries ask for the plain unrest want; the 1.3 only
+decides whether they go on it.
+
 **The shares.** Empire slot 112 recounts the reserve: `+0x3c8` the pool
 units not regrouping, `+0x3cc` those regrouping (slots `0x1c8`,
 `0x1cc`), and through each sector's slot 78 (`0x6c2aa0`) `+0x3c4` the

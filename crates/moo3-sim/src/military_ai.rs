@@ -1632,20 +1632,31 @@ fn exposure(
 /// A planet the garrison step may send troops to (an entry of the
 /// military's lists at `+0x2b0`, `+0x2bc` and `+0x2c8`, made by
 /// `0x628440` and `0x6284f0`).
-#[derive(Debug, Clone)]
-struct Post {
-    star: StarId,
-    orbit: u8,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Post {
+    pub star: StarId,
+    pub orbit: u8,
     /// `1` for the threat list, else `0` (`+4`): which army builder mode
     /// fills it.
-    level: u8,
+    pub level: u8,
     /// The defence it wants (`+8`).
-    want: Fixed,
+    pub want: Fixed,
     /// Three for each of the owner's units on it (`+0x18`), raised as
     /// troops are sent.
-    troops: i64,
+    pub troops: i64,
     /// Its planetary shields and orbiting ships (`+0x1c`).
-    shield: i64,
+    pub shield: i64,
+}
+
+impl moo3_core::hash::StableHash for Post {
+    fn stable_hash(&self, h: &mut moo3_core::hash::StateHasher) {
+        h.value(&self.star);
+        h.u8(self.orbit);
+        h.u8(self.level);
+        h.value(&self.want);
+        h.i64(self.troops);
+        h.i64(self.shield);
+    }
 }
 
 /// The margin over a planet's wanted defence (`"0.3"`, `0x9235e5`).
@@ -1706,9 +1717,12 @@ fn garrison_margin() -> Fixed {
 /// third (`v/50 + 1` both). A planet left from an earlier list can still
 /// be drawn.
 ///
-/// The original keeps every entry it ever adds (the lists are only
-/// emptied when the military is), each with the numbers of its turn; the
-/// port builds the lists afresh each turn. Planet modifiers are the
+/// The lists keep every entry ever added, each with the numbers of its
+/// turn ([`crate::empire::Empire::posts`]): the original empties them only
+/// when the military object goes (bug 101). A planet the empire has lost
+/// since can be drawn too; the builder then refuses it (`0x591970`), which
+/// stops that list's drawing. The turn's new entries and the troops sent
+/// come back in one [`Command::KeepPosts`]. Planet modifiers are the
 /// race's, the empire's and the planet's events'. A fourth list the
 /// original reads at the end is never filled.
 pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRng) -> Vec<Command> {
@@ -1726,7 +1740,9 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
     let values = crate::planet_value::Valuer::new(state);
     let tag = crate::modifiers::Tag::new;
     let margin = garrison_margin();
-    let mut lists: [Vec<Post>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+    let mut lists: [Vec<Post>; 3] = e.posts.clone();
+    let kept = [0, 1, 2].map(|i: usize| lists[i].len());
+    let mut sent: Vec<(u8, u32, u32)> = Vec::new();
     let mut deployed: i64 = taken.len() as i64;
     for tf in &state.fleets.task_forces {
         if tf.owner == me && tf.active() {
@@ -1811,7 +1827,8 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
         if calm > defence {
             lists[1].push(post(0, calm));
         } else if wide > defence {
-            lists[0].push(post(0, wide));
+            // It asks for the plain want: the margin only lets it in.
+            lists[0].push(post(0, calm));
         }
     }
     let value_of = |post: &Post| -> u64 {
@@ -1824,6 +1841,20 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
                 u64::from(values.value(post.star.0 as usize, p).total())
             })
     };
+    let ours = |post: &Post| {
+        galaxy
+            .systems
+            .get(post.star.0 as usize)
+            .and_then(|s| s.as_ref())
+            .and_then(|s| s.planets.iter().find(|p| p.orbit == post.orbit))
+            .is_some_and(|p| p.owner == Some(me))
+    };
+    let new: Vec<(u8, Post)> = (0..3)
+        .flat_map(|i| {
+            let added = lists[i][kept[i]..].iter();
+            added.map(move |p| (i as u8, p.clone()))
+        })
+        .collect();
     // The shares.
     let ready = e
         .troop_pool
@@ -1863,6 +1894,9 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
                 lottery.remove(pos);
             }
             let post = lists[key.0][key.1].clone();
+            if !ours(&post) {
+                break;
+            }
             let have = Fixed::from_int(post.troops + post.shield);
             let x = crate::projects::ceil((post.want - have).div_int(3));
             let y = crate::projects::ceil((post.want * (Fixed::ONE + margin) - have).div_int(3));
@@ -1896,6 +1930,11 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
             }
             if x - m >= 1 {
                 lists[key.0][key.1].troops += 3 * m;
+                sent.push((
+                    key.0 as u8,
+                    u32::try_from(key.1).unwrap_or(u32::MAX),
+                    u32::try_from(3 * m).unwrap_or(0),
+                ));
                 lottery.push((key, weight(value_of(&post), again)));
             } else if y - m < 0 {
                 let mut excess = m - y;
@@ -1932,6 +1971,9 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
                 mid = 0;
             }
         }
+    }
+    if !new.is_empty() || !sent.is_empty() {
+        out.push(Command::KeepPosts { new, sent });
     }
     out
 }

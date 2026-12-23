@@ -189,6 +189,11 @@ pub struct Empire {
     /// each empire has its own. Off at the start. Computer empires do
     /// not read it.
     pub auto_colonize: bool,
+    /// The military AI's garrison lists (`+0x2b0`, `+0x2bc`, `+0x2c8`):
+    /// the unrest list with the margin, the unrest list, the threats. They
+    /// only ever grow ([`crate::military_ai::garrison`]). Not in saved
+    /// games of the original, which starts them afresh on loading.
+    pub posts: [Vec<crate::military_ai::Post>; 3],
     /// The New Orions' military only: the empire they mean to punish (the
     /// military's `+0x27c`, set by `0x638610`), `None` for none (0).
     pub smackdown: Option<EmpireId>,
@@ -472,6 +477,7 @@ impl Empire {
             auto_colonize: false,
             smackdown: None,
             smackdowns: 0,
+            posts: Default::default(),
             research_requests: Vec::new(),
             research_goal: Default::default(),
             budget_shares: START_SHARES,
@@ -605,6 +611,14 @@ impl StableHash for Empire {
         if let Some(t) = self.smackdown {
             h.u8(0x53);
             h.value(&t);
+        }
+        // Only entries are hashed, so games without garrisons hash as before.
+        for (i, list) in self.posts.iter().enumerate() {
+            if !list.is_empty() {
+                h.u8(0x60 + i as u8);
+                h.u32(list.len() as u32);
+                list.iter().for_each(|p| h.value(p));
+            }
         }
         if self.smackdowns != 0 {
             h.u8(0x73);

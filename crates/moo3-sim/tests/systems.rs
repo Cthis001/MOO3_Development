@@ -5363,6 +5363,47 @@ fn real_computer_empires_defend_their_systems() {
     assert!(defenders > 0, "no task force took the duty");
 }
 
+/// Whether an empire that would garrison planets sends nobody once its
+/// lists are full of a planet that is not its own: the first one drawn
+/// ends each list's draw (bug 101).
+fn a_lost_planet_stops_the_garrisons(s: &moo3_sim::GameState) -> bool {
+    use moo3_sim::military_ai::{garrison, Post};
+    use moo3_sim::{Command, GameState};
+    let sent = |s: &GameState, me| {
+        let orders = garrison(s, me, &[], &mut moo3_core::GameRng::new(3));
+        let troops = |c: &&Command| matches!(c, Command::GarrisonTroops { .. });
+        orders.iter().filter(troops).count()
+    };
+    let ids: Vec<_> = s.empires.iter().map(|e| e.id).collect();
+    ids.into_iter().any(|me| {
+        if sent(s, me) == 0 {
+            return false;
+        }
+        let mut lost = s.clone();
+        let elsewhere = lost.galaxy.systems.iter().enumerate().find_map(|(i, x)| {
+            let mut planets = x.as_ref()?.planets.iter();
+            let planet = planets.find(|p| p.owner != Some(me))?;
+            Some((moo3_core::StarId(i as u32), planet.orbit))
+        });
+        let Some((star, orbit)) = elsewhere else {
+            return false;
+        };
+        let post = Post {
+            star,
+            orbit,
+            level: 0,
+            want: moo3_core::Fixed::from_int(1_000),
+            troops: 0,
+            shield: 0,
+        };
+        let e = lost.empires.iter_mut().find(|e| e.id == me).unwrap();
+        for list in &mut e.posts {
+            list.extend(vec![post.clone(); 5_000]);
+        }
+        sent(&lost, me) == 0
+    })
+}
+
 /// Computer empires send their warships against each other's systems
 /// (`0x630b10`, `0x630560`), and troop transports after them
 /// (`0x6319c0`).
@@ -5399,6 +5440,7 @@ fn real_computer_empires_attack() {
     let (mut formed, mut sent, mut transports) = (0, 0, 0);
     let (mut landed, mut bombarded) = (0, 0);
     let (mut garrisons, mut breakups) = (0, 0);
+    let (mut raised, mut blocked) = (0, 0);
     let mut footings = Vec::new();
     for turn in 0..80 {
         // They are all at war from turn 20 (pass 69 sends no
@@ -5413,8 +5455,30 @@ fn real_computer_empires_attack() {
                 }
             }
         }
+        blocked += usize::from(a_lost_planet_stops_the_garrisons(&s));
+        let kept: Vec<_> = s.empires.iter().map(|e| (e.id, e.posts.clone())).collect();
         let r = s.advance(&[]);
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        // The garrison lists only ever grow, and an entry changes only by
+        // the troops sent on it (bug 101).
+        for (id, old) in kept {
+            let Some(e) = s.empire(id) else { continue };
+            for (old, now) in old.iter().zip(&e.posts) {
+                assert!(now.len() >= old.len(), "turn {turn}: {id:?}");
+                for (was, is) in old.iter().zip(now) {
+                    raised += usize::from(is.troops > was.troops);
+                    let troops = was.troops;
+                    assert!(is.troops >= troops);
+                    assert_eq!(
+                        &moo3_sim::military_ai::Post {
+                            troops,
+                            ..is.clone()
+                        },
+                        was
+                    );
+                }
+            }
+        }
         for (_, c) in &r.applied {
             match c {
                 Command::FormTaskForceFor {
@@ -5464,6 +5528,9 @@ fn real_computer_empires_attack() {
     // along with an attack and landings are rare.
     assert!(bombarded > 0, "no planets bombarded");
     assert!(garrisons > 0, "no planets garrisoned");
+    eprintln!("old garrison entries sent troops {raised}, draws stopped {blocked}");
+    assert!(raised > 0, "no old entry was sent troops");
+    assert!(blocked > 0, "no lost planet stopped a draw");
     // Every computer empire starts at peace through strength (1); at war
     // with total war fronts, some go further.
     eprintln!("war footings set: {footings:?}");
