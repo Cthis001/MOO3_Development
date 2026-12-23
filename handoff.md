@@ -2,9 +2,11 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
-SHIP TASK FORCE screen and star panel) is `git show 6dbbf4b:handoff.md`: its "Left" and "For the
-next QA" still stand, and so do the older ones it names.
+[`docs/project-plan.md`](docs/project-plan.md). The handoffs
+before are `git show 8a1ec29:handoff.md` (QA round 15 screens) and
+`git show 6dbbf4b:handoff.md` (SHIP TASK FORCE finished, the star panel):
+their "Left" and "For the next QA" still stand, and so do the older ones they
+name.
 
 ## What this thread did
 
@@ -17,7 +19,9 @@ Senate".
   state and wrapped names, and the CAST YOUR VOTE panel. It replaces the
   stand-ins in `main_screen.rs`.
 * The save import reads each member's votes, the punishments and the
-  president (`GameState::from_original`).
+  president (`GameState::from_original`). A port save of a game begun from
+  an original `.gam` may not load after this, since a save is replayed turn by
+  turn from the import. Load the `.gam` again instead.
 * A law's name comes from its `Title` string, here and in the SitRep.
 * One fault of the original recorded, bug 120.
 
