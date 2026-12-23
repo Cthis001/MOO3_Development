@@ -279,6 +279,10 @@ Watched on the turn 200 Klackon save at 800x600.
   F3 Finance, F4 Empire and F5 Personnel are right; F6 opens the FOREIGN
   OFFICE, F7 Planets, F8 Shipyards and F9 Victory. The list says F6 Planets,
   F7 Shipyards, F8 Victory.
+* The program's key table (`0x41b6d8` to `0x41b99c`) agrees with that. It also
+  has `<` and `>` do what `,` and `.` do, the previous and next planet, where
+  the list says first and last; `g` closes every open screen; and Shift with
+  the middle mouse button ends the turn.
 * Going back to a department opens the tab it was last on.
 * The keys do nothing while a MASTER'S NOTES box is up.
 * Help text shows only when HELP POP-UP SPEED (`helpTextDelay`) is not Off,

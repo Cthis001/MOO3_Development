@@ -38,7 +38,8 @@ Branch `claude/project-thread-lky2vw`, PR 488.
   abandoned planets' people can starve, migrants avoid struck planets. 9.65: a
   computer sends one system colony ship to a planet, not one after another.
 * 9.36: computers redesign on the original's turns and drop the old designs
-  nothing uses. 9.21 and 9.22: the original's help text and hot keys were
+  nothing uses. 9.22: the original's keys and its hot key list (`?`); Enter and
+  Space no longer end the turn, Shift+Enter does. 9.21: its help text was
   watched ([`observed-original.md`](docs/parity/observed-original.md)).
 
 ## What is next

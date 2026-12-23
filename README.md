@@ -56,7 +56,7 @@ The window is `moo3-client`, built on wgpu and winit
 ([decision](docs/decisions/graphics-library.md)). Nothing in `moo3-core`
 or `moo3-sim` may depend on a rendering library. It opens on the main menu
 and has the original's screens; on the map, drag to pan, scroll to zoom, Home
-for the whole galaxy, Enter to end the turn.
+for the whole galaxy, Shift+Enter to end the turn, `?` for the other keys.
 
 ```sh
 cargo run -p moo3-client -- --galaxy A            # watch the computer play
