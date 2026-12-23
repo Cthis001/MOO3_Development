@@ -16,6 +16,8 @@
 //   event does nothing (events.rs, Leader).
 // - 0x67ecd0: Planet modifier effects reach the planet or its owner's planets.
 // - 0x67ef00: Planet modifier effects reach the planet or its owner's planets.
+// - 0x67fff0: A random event's effects, each told whose it is.
+// - 0x6bafe0: A random event's effects, each told whose it is.
 
 use moo3_core::{EmpireId, Fixed, GameRng, StableHash, StarId, StateHasher};
 use moo3_data::modifier::{parse_one, Op};

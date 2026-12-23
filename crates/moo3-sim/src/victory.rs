@@ -6,6 +6,10 @@
 //! being elected president of the Orion Senate. An empire with no planets
 //! left dies.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x4ae100: How many empires are left.
+
 use moo3_core::{EmpireId, StableHash, StateHasher};
 
 /// What a win was for (`0x4ae400`'s kind, the setting at game `+0x30 +

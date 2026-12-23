@@ -5,6 +5,11 @@
 //! start"). The star is at the middle of a map that runs from -[`EDGE`] to
 //! [`EDGE`] both ways.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x5ae800: The way round what stands in the line.
+// - 0x5aea00: The way round what stands in the line.
+
 use moo3_core::trig::sin_cos;
 use moo3_core::{Fixed, GameRng};
 

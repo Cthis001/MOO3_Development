@@ -15,6 +15,7 @@
 // - 0x675c00: Empire slot 341: makes a planet the capital and moves the seat of government.
 // - 0x6761d0: Empire slot 90: takes a planet (breakaway, Guardian).
 // - 0x675e50: Breaks up each planet of a bankrupt empire.
+// - 0x559a50: A new empire's copy of the old one's technologies.
 
 use moo3_core::{EmpireId, StarId};
 

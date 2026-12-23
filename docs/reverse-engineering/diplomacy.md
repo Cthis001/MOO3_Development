@@ -965,7 +965,12 @@ still to come: with `n` regions and `s` = 13 - n,
 
 * asked for: `s` (doubled when most people there are of the taker's race,
   halved when of another species) times the asker's presence in the system
-  over the owner's (star slot 32, `0x6d54a0`: a running figure, up to 50);
+  over the owner's (star slot 32, `0x6d54a0`: a running figure, up to 50,
+  5 more when its planets there make over half the star's total). Star slot
+  31 (`0x6d5560`) adds to the figure, 60 at most: 2 for the first fleet
+  there (`0x6d7a40`), 1 for a colony founded or a planet taken, 1 less for
+  one lost. No shipped rule draws a planet to ask for, so the port leaves
+  the figure out;
 * its own: (value + 5) / 10 times `s`, halved when most people are of its
   species but another race, and 0 for its own people or a value above 200.
 

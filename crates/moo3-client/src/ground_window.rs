@@ -14,6 +14,10 @@
 //! for each ground battle the player fought ([`Window::after`]); READY
 //! closes it.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x59ac70: Plays the ground battle's sounds one after another.
+
 use crate::main_screen::{attack_of, planet_name, ScreenContent, Table};
 use moo3_core::{EmpireId, StarId};
 use moo3_data::rules::ground::{Intensity, PLANS, RACE_COLUMNS};

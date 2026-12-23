@@ -10,6 +10,19 @@
 // docs/parity/function-verdicts.tsv):
 // - 0x5c1d30: The computer's Senate orders (types 37 to 39).
 // - 0x5c1f80: The computer's Senate orders (types 37 to 39).
+// - 0x5c0c60: Seats, observers, punishments, laws in force and what a passed bill does.
+// - 0x5c0cc0: Seats, observers, punishments, laws in force and what a passed bill does.
+// - 0x5c1850: Seats, observers, punishments, laws in force and what a passed bill does.
+// - 0x5c18d0: Seats, observers, punishments, laws in force and what a passed bill does.
+// - 0x5c1950: Seats, observers, punishments, laws in force and what a passed bill does.
+// - 0x5c1e50: Seats, observers, punishments, laws in force and what a passed bill does.
+// - 0x5c2420: Seats, observers, punishments, laws in force and what a passed bill does.
+// - 0x5c4210: Seats, observers, punishments, laws in force and what a passed bill does.
+// - 0x5c4d00: Seats, observers, punishments, laws in force and what a passed bill does.
+// - 0x5c4e00: Seats, observers, punishments, laws in force and what a passed bill does.
+// - 0x5c4f00: Seats, observers, punishments, laws in force and what a passed bill does.
+// - 0x5c5210: Seats, observers, punishments, laws in force and what a passed bill does.
+// - 0x6ca730: Seats, observers, punishments, laws in force and what a passed bill does.
 
 use moo3_core::{EmpireId, Fixed, GameRng};
 use moo3_data::rules::senate::SenateRules;

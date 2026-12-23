@@ -16,14 +16,14 @@ Verdicts already given are kept in [`function-verdicts.tsv`](function-verdicts.t
 
 | Row | Track | Area | Functions | Listed | Open | Bytes |
 |---|---|---|---:|---:|---:|---:|
-| 8.1 | QA | Space combat: the computer's battle tactics and the combat screens | 213 | 114 | 114 | 77,070 |
-| 8.2 | QA | Ground combat and invasions | 56 | 15 | 15 | 12,247 |
-| 8.3 | QA | Special stars and star systems (black holes, neutron stars, wormholes, system effects) | 156 | 45 | 45 | 21,511 |
-| 8.4 | QA | Diplomacy: the exchange screen, treaties, punishments and their messages | 198 | 35 | 35 | 24,231 |
-| 8.5 | QA | Orion Senate | 33 | 8 | 8 | 5,672 |
-| 8.6 | QA | SitReps, Victory screen, Master's Notes and what each empire can see | 31 | 11 | 11 | 8,197 |
-| 8.7 | QA | Ship designs and task forces | 55 | 8 | 8 | 8,113 |
-| 8.8 | QA | Leaders, Antarans and random events | 55 | 20 | 18 | 9,171 |
+| 8.1 | QA | Space combat: the computer's battle tactics and the combat screens | 173 | 114 | 114 | 73,740 |
+| 8.2 | QA | Ground combat and invasions | 33 | 15 | 15 | 10,813 |
+| 8.3 | QA | Special stars and star systems (black holes, neutron stars, wormholes, system effects) | 115 | 45 | 45 | 19,010 |
+| 8.4 | QA | Diplomacy: the exchange screen, treaties, punishments and their messages | 142 | 35 | 35 | 19,806 |
+| 8.5 | QA | Orion Senate | 21 | 8 | 8 | 4,790 |
+| 8.6 | QA | SitReps, Victory screen, Master's Notes and what each empire can see | 22 | 11 | 11 | 7,567 |
+| 8.7 | QA | Ship designs and task forces | 45 | 8 | 8 | 7,484 |
+| 8.8 | QA | Leaders, Antarans and random events | 37 | 20 | 18 | 7,953 |
 | 8.9 | Direct | Economy: empire, sector, planet and DEA methods, colony requests | 179 | 29 | 0 | 24,251 |
 | 8.10 | Direct | Computer players (AI ministries, planet governor, AI commands) | 101 | 22 | 0 | 17,219 |
 | 8.11 | Direct | Research and espionage rolls (includes `SpeciesPrefs` and spy slot 48) | 34 | 10 | 0 | 7,411 |
@@ -53,10 +53,10 @@ How to verify: Fight the same battle in both games (a loaded save, or `--battle`
 | ☐ | `0x591ea0` | FUN_00591ea0 | 877 | unseen | `GCUTMili` |  |  |  |
 | ☐ | `0x543f30` | tSCAI_DestroyEverythingActionGoal_v4 | 850 | unseen | tSCAI_DestroyEverythingActionGoal |  | moo3-sim/battle.rs, moo3-sim/battle_orders.rs |  |
 | ☐ | `0x551040` | tSCAI_MissileIntercept_v8 | 825 | unseen | tSCAI_MissileIntercept |  | moo3-sim/battle.rs, moo3-sim/combat.rs |  |
-| ☐ | `0x546290` | tSCAI_GroupRetreat_v3 | 802 | traced | tSCAI_GroupRetreat | combat-and-columns |  |  |
+| ☐ | `0x546290` | tSCAI_GroupRetreat_v3 | 802 | traced | tSCAI_GroupRetreat | combat-and-columns | moo3-sim/battle_orders.rs |  |
 | ☐ | `0x532700` | FUN_00532700 | 767 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x5445d0` | tSCAI_DestroyEverythingActionGoal_v11 | 727 | traced | tSCAI_DestroyEverythingActionGoal | combat-and-columns | moo3-sim/battle.rs, moo3-sim/battle_orders.rs |  |
-| ☐ | `0x54e730` | tSCAI_Shooting_v1 | 705 | traced | tSCAI_Shooting | combat-and-columns |  |  |
+| ☐ | `0x54e730` | tSCAI_Shooting_v1 | 705 | traced | tSCAI_Shooting | combat-and-columns | moo3-sim/battle.rs |  |
 | ☐ | `0x54c2e0` | FUN_0054c2e0 | 632 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x532de0` | FUN_00532de0 | 620 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x552040` | tSCAI_FighterIntercept_v1 | 611 | unseen | tSCAI_FighterIntercept |  | moo3-sim/battle.rs |  |
@@ -75,15 +75,15 @@ How to verify: Fight the same battle in both games (a loaded save, or `--battle`
 | ☐ | `0x5256d0` | FUN_005256d0 | 464 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x551380` | tSCAI_MissileIntercept_v1 | 458 | unseen | tSCAI_MissileIntercept |  | moo3-sim/battle.rs, moo3-sim/combat.rs |  |
 | ☐ | `0x592250` | FUN_00592250 | 453 | unseen | `GCUTMili` |  |  |  |
-| ☐ | `0x54a400` | tSCAI_GroupAttack_v3 | 438 | unseen | tSCAI_GroupAttack |  |  |  |
+| ☐ | `0x54a400` | tSCAI_GroupAttack_v3 | 438 | unseen | tSCAI_GroupAttack |  | moo3-sim/battle_orders.rs |  |
 | ☐ | `0x530c60` | FUN_00530c60 | 413 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x545710` | FUN_00545710 | 413 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x46ec80` | FUN_0046ec80 | 401 | traced |  | combat-and-columns |  |  |
-| ☐ | `0x545cf0` | tSCAI_GroupRetreat_v6 | 401 | unseen | tSCAI_GroupMovement, tSCAI_GroupRetreat |  |  |  |
+| ☐ | `0x545cf0` | tSCAI_GroupRetreat_v6 | 401 | unseen | tSCAI_GroupMovement, tSCAI_GroupRetreat |  | moo3-sim/battle_orders.rs |  |
 | ☐ | `0x46d700` | FUN_0046d700 | 390 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x5aef10` | FUN_005aef10 | 389 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x54f560` | FUN_0054f560 | 387 | traced |  | combat-and-columns |  |  |
-| ☐ | `0x54b9a0` | tSCAI_FireAtAnythingInRangeAttack_v3 | 372 | unseen | tSCAI_FireAtAnythingInRangeAttack |  |  |  |
+| ☐ | `0x54b9a0` | tSCAI_FireAtAnythingInRangeAttack_v3 | 372 | unseen | tSCAI_FireAtAnythingInRangeAttack |  | moo3-sim/battle_orders.rs |  |
 | ☐ | `0x479a80` | FUN_00479a80 | 367 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x551650` | tSCAI_FighterIntercept_v2 | 362 | unseen | tSCAI_FighterIntercept |  | moo3-sim/battle.rs |  |
 | ☐ | `0x5505d0` | tSCAI_Intercept_v1 | 359 | unseen | tSCAI_Intercept |  | moo3-sim/battle_map.rs |  |
@@ -94,16 +94,16 @@ How to verify: Fight the same battle in both games (a loaded save, or `--battle`
 | ☐ | `0x5b1100` | FUN_005b1100 | 338 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x53dba0` | tSCD_AddShipsEvent_v11 | 328 | unseen | tSCD_AddShipsEvent |  |  |  |
 | ☐ | `0x548d00` | FUN_00548d00 | 327 | traced |  | combat-and-columns |  |  |
-| ☐ | `0x545ba0` | tSCAI_GroupRetreat_v5 | 322 | unseen | tSCAI_GroupMovement, tSCAI_GroupRetreat |  |  |  |
+| ☐ | `0x545ba0` | tSCAI_GroupRetreat_v5 | 322 | unseen | tSCAI_GroupMovement, tSCAI_GroupRetreat |  | moo3-sim/battle_orders.rs |  |
 | ☐ | `0x54ee30` | FUN_0054ee30 | 312 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x550850` | tSCAI_MissileIntercept_v2 | 310 | unseen | tSCAI_MissileIntercept |  | moo3-sim/battle.rs, moo3-sim/combat.rs |  |
-| ☐ | `0x542120` | tSCAI_GroupTaskForceAIBase_v2 | 302 | unseen | tSCAI_GroupTaskForceAIBase |  |  |  |
+| ☐ | `0x542120` | tSCAI_GroupTaskForceAIBase_v2 | 302 | unseen | tSCAI_GroupTaskForceAIBase |  | moo3-sim/battle_orders.rs |  |
 | ☐ | `0x743940` | FUN_00743940 | 301 | traced |  | combat-and-columns, ui-layouts |  |  |
 | ☐ | `0x46b250` | FUN_0046b250 | 299 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x551f10` | tSCAI_FighterIntercept_v7 | 289 | traced | tSCAI_FighterIntercept | combat-and-columns | moo3-sim/battle.rs |  |
 | ☐ | `0x548e50` | FUN_00548e50 | 288 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x5430d0` | tSCAI_ActionGoalBase_v9 | 285 | unseen | tSCAI_ActionGoalBase, tSCAI_DestroyEverythingActionGoal |  | moo3-sim/battle.rs, moo3-sim/battle_orders.rs |  |
-| ☐ | `0x545f60` | tSCAI_GroupMovement_v3 | 279 | traced | tSCAI_GroupMovement | combat-and-columns |  |  |
+| ☐ | `0x545f60` | tSCAI_GroupMovement_v3 | 279 | traced | tSCAI_GroupMovement | combat-and-columns | moo3-sim/battle_orders.rs |  |
 | ☐ | `0x4d7f00` | FUN_004d7f00 | 270 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x534a40` | FUN_00534a40 | 270 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x5431f0` | tSCAI_ActionGoalBase_v10 | 270 | unseen | tSCAI_ActionGoalBase, tSCAI_DestroyEverythingActionGoal |  | moo3-sim/battle.rs, moo3-sim/battle_orders.rs |  |
@@ -125,12 +125,12 @@ How to verify: Fight the same battle in both games (a loaded save, or `--battle`
 | ☐ | `0x4ffd70` | tMissileWarheadModification_v0 | 217 | unseen | tMissileWarheadModification |  | moo3-sim/designer.rs |  |
 | ☐ | `0x4fff00` | tShipWeaponModification_v0 | 217 | unseen | tShipWeaponModification |  | moo3-sim/designer.rs |  |
 | ☐ | `0x5ae730` | FUN_005ae730 | 205 | traced |  | combat-and-columns |  |  |
-| ☐ | `0x545e90` | tSCAI_GroupMovement_v7 | 203 | unseen | tSCAI_GroupMovement |  |  |  |
+| ☐ | `0x545e90` | tSCAI_GroupMovement_v7 | 203 | unseen | tSCAI_GroupMovement |  | moo3-sim/battle_orders.rs |  |
 | ☐ | `0x6f6610` | FUN_006f6610 | 203 | traced |  | combat-and-columns, exe-first-pass |  |  |
 | ☐ | `0x53cf90` | FUN_0053cf90 | 198 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x4ffb10` | tMissileChassis_v0 | 197 | unseen | tMissileChassis |  | moo3-sim/designer.rs |  |
 | ☐ | `0x46ce50` | FUN_0046ce50 | 196 | traced |  | combat-and-columns |  |  |
-| ☐ | `0x5461c0` | tSCAI_GroupRetreat_v7 | 195 | unseen | tSCAI_GroupRetreat |  |  |  |
+| ☐ | `0x5461c0` | tSCAI_GroupRetreat_v7 | 195 | unseen | tSCAI_GroupRetreat |  | moo3-sim/battle_orders.rs |  |
 | ☐ | `0x4da470` | tGameStateSpaceCombat_v6 | 192 | unseen | tGameStateSpaceCombat |  | moo3-client/main.rs, moo3-client/main_screen.rs |  |
 | ☐ | `0x4ff720` | tFighterChassis_v0 | 189 | unseen | tFighterChassis |  | moo3-sim/designer.rs |  |
 | ☐ | `0x47a300` | tQuery_FireWeapons_v0 | 186 | unseen | tQuery_FireWeapons |  |  |  |
@@ -150,7 +150,7 @@ How to verify: Fight the same battle in both games (a loaded save, or `--battle`
 | ☐ | `0x54ece0` | FUN_0054ece0 | 154 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x53dd20` | tSCD_SetTaskForceLayerFormation_v11 | 151 | traced | tSCD_SetTaskForceLayerFormation | combat-and-columns |  |  |
 
-Plus 99 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.tsv`; check them with their callers above.
+Plus 59 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.tsv`; check them with their callers above.
 
 ## 8.2 (QA): Ground combat and invasions
 
@@ -174,7 +174,7 @@ How to verify: Invade the same planet in both games; compare the ground combat p
 | ☐ | `0x599ba0` | FUN_00599ba0 | 158 | traced |  | ground-combat |  |  |
 | ☐ | `0x49b7e0` | FUN_0049b7e0 | 156 | traced |  | ground-combat |  |  |
 
-Plus 41 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.tsv`; check them with their callers above.
+Plus 18 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.tsv`; check them with their callers above.
 
 ## 8.3 (QA): Special stars and star systems (black holes, neutron stars, wormholes, system effects)
 
@@ -228,7 +228,7 @@ How to verify: Open systems with a black hole, neutron star or wormhole in both 
 | ☐ | `0x6da680` | tSystemImp_v101 | 162 | unseen | tSystemImp |  | moo3-sim/piracy.rs, moo3-sim/government.rs |  |
 | ☐ | `0x6d7d40` | tNeutronStar_v58 | 158 | unseen | tBlackHole, tNeutronStar |  | moo3-sim/settling.rs, moo3-sim/fog.rs |  |
 
-Plus 111 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.tsv`; check them with their callers above.
+Plus 70 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.tsv`; check them with their callers above.
 
 ## 8.4 (QA): Diplomacy: the exchange screen, treaties, punishments and their messages
 
@@ -237,42 +237,42 @@ How to verify: Make and answer offers (trade, peace, war, tribute, punishment) i
 | ☐ | Address | Label | Bytes | Status | Reads / class | Write-ups | Look in | Verdict |
 |---|---|---|---:|---|---|---|---|---|
 | ☐ | `0x5c7e10` | FUN_005c7e10 | 1,064 | traced |  | diplomacy |  |  |
-| ☐ | `0x5cb680` | tDiploMatic_v9 | 772 | unseen | tDiploMatic |  | moo3-data/rules/sitrep.rs |  |
+| ☐ | `0x5cb680` | tDiploMatic_v9 | 772 | unseen | tDiploMatic |  | moo3-client/diplomacy_screen.rs, moo3-data/rules/sitrep.rs |  |
 | ☐ | `0x5b3170` | tCivRelationship_v1 | 621 | traced | tCivRelationship | diplomacy, government-unrest-research |  |  |
 | ☐ | `0x5cb1e0` | FUN_005cb1e0 | 619 | traced | `Diplo`, `DiploExcuses.txt`, `DiploFormatLists.txt`, `DiploOffers.txt` | combat-and-columns |  |  |
-| ☐ | `0x5caf90` | tDiploMatic_v3 | 580 | unseen | tDiploMatic |  | moo3-data/rules/sitrep.rs |  |
-| ☐ | `0x5ccda0` | tDiploMatic_v5 | 525 | unseen | tDiploMatic, tSitrepReporter |  | moo3-data/rules/sitrep.rs, moo3-data/examples/sitrep_ls.rs |  |
+| ☐ | `0x5caf90` | tDiploMatic_v3 | 580 | unseen | tDiploMatic |  | moo3-client/diplomacy_screen.rs, moo3-data/rules/sitrep.rs |  |
+| ☐ | `0x5ccda0` | tDiploMatic_v5 | 525 | unseen | tDiploMatic, tSitrepReporter |  | moo3-client/diplomacy_screen.rs, moo3-data/rules/sitrep.rs |  |
 | ☐ | `0x5b3850` | FUN_005b3850 | 461 | traced |  | diplomacy |  |  |
 | ☐ | `0x5be560` | FUN_005be560 | 416 | traced |  | diplomacy |  |  |
 | ☐ | `0x5b5320` | FUN_005b5320 | 357 | traced |  | diplomacy |  |  |
 | ☐ | `0x5be400` | FUN_005be400 | 338 | traced |  | diplomacy |  |  |
 | ☐ | `0x5be2b0` | FUN_005be2b0 | 323 | traced |  | diplomacy |  |  |
-| ☐ | `0x5cd5b0` | tStatementGenerator_v9 | 318 | unseen | `Define`, `Type` |  | moo3-data/rules/sitrep.rs |  |
-| ☐ | `0x5c43e0` | tOrionSenateBill_v4 | 304 | unseen | tCeasePunishment, tCommendation |  | moo3-data/rules/senate.rs, moo3-sim/senate.rs |  |
-| ☐ | `0x5c4510` | tOrionSenateBill_v5 | 304 | unseen | tCeasePunishment, tCommendation |  | moo3-data/rules/senate.rs, moo3-sim/senate.rs |  |
-| ☐ | `0x5c4640` | tOrionSenateBill_v6 | 304 | unseen | tCeasePunishment, tCommendation |  | moo3-data/rules/senate.rs, moo3-sim/senate.rs |  |
-| ☐ | `0x5cb450` | tDiploMatic_v10 | 303 | unseen | tDiploMatic |  | moo3-data/rules/sitrep.rs |  |
+| ☐ | `0x5cd5b0` | tStatementGenerator_v9 | 318 | unseen | `Define`, `Type` |  | moo3-client/diplomacy_screen.rs, moo3-data/rules/sitrep.rs |  |
+| ☐ | `0x5c43e0` | tOrionSenateBill_v4 | 304 | unseen | tCeasePunishment, tCommendation |  | moo3-sim/senate.rs, moo3-data/rules/senate.rs |  |
+| ☐ | `0x5c4510` | tOrionSenateBill_v5 | 304 | unseen | tCeasePunishment, tCommendation |  | moo3-sim/senate.rs, moo3-data/rules/senate.rs |  |
+| ☐ | `0x5c4640` | tOrionSenateBill_v6 | 304 | unseen | tCeasePunishment, tCommendation |  | moo3-sim/senate.rs, moo3-data/rules/senate.rs |  |
+| ☐ | `0x5cb450` | tDiploMatic_v10 | 303 | unseen | tDiploMatic |  | moo3-client/diplomacy_screen.rs, moo3-data/rules/sitrep.rs |  |
 | ☐ | `0x5c4f90` | tCeasePunishment_v3 | 299 | unseen | tCeasePunishment |  |  |  |
-| ☐ | `0x5cc940` | tDiploMatic_v2 | 298 | unseen | tDiploMatic, tSitrepReporter |  | moo3-data/rules/sitrep.rs, moo3-data/examples/sitrep_ls.rs |  |
-| ☐ | `0x5cd100` | tStatementGenerator_v21 | 292 | unseen | `Format` |  | moo3-data/rules/sitrep.rs |  |
+| ☐ | `0x5cc940` | tDiploMatic_v2 | 298 | unseen | tDiploMatic, tSitrepReporter |  | moo3-client/diplomacy_screen.rs, moo3-data/rules/sitrep.rs |  |
+| ☐ | `0x5cd100` | tStatementGenerator_v21 | 292 | unseen | `Format` |  | moo3-client/diplomacy_screen.rs, moo3-data/rules/sitrep.rs |  |
 | ☐ | `0x5b5200` | FUN_005b5200 | 280 | traced |  | diplomacy |  |  |
 | ☐ | `0x5cbcb0` | FUN_005cbcb0 | 280 | unseen | `Attaboy`, `Embassy`, `Reason`, `State` |  |  |  |
 | ☐ | `0x42f350` | FUN_0042f350 | 251 | traced |  | diplomacy |  |  |
-| ☐ | `0x5ccb90` | tDiploMatic_v13 | 245 | unseen | tDiploMatic, tSitrepReporter |  | moo3-data/rules/sitrep.rs, moo3-data/examples/sitrep_ls.rs |  |
-| ☐ | `0x5cad50` | tDiploMatic_v1 | 237 | unseen | tDiploMatic |  | moo3-data/rules/sitrep.rs |  |
+| ☐ | `0x5ccb90` | tDiploMatic_v13 | 245 | unseen | tDiploMatic, tSitrepReporter |  | moo3-client/diplomacy_screen.rs, moo3-data/rules/sitrep.rs |  |
+| ☐ | `0x5cad50` | tDiploMatic_v1 | 237 | unseen | tDiploMatic |  | moo3-client/diplomacy_screen.rs, moo3-data/rules/sitrep.rs |  |
 | ☐ | `0x5c92e0` | tPayTributeToYouMessage_v1 | 224 | unseen | tPayTributeToYouMessage |  | moo3-sim/diplomacy.rs, moo3-sim/state.rs |  |
 | ☐ | `0x5c9200` | tPayTributeToYouMessage_v2 | 217 | unseen | tPayTributeToYouMessage |  | moo3-sim/diplomacy.rs, moo3-sim/state.rs |  |
-| ☐ | `0x5caeb0` | tDiploMatic_v15 | 217 | unseen | tDiploMatic |  | moo3-data/rules/sitrep.rs |  |
-| ☐ | `0x5b9be0` | tTechnologyExchangeItem_v10 | 204 | unseen | tTechnologyExchangeItem |  |  |  |
-| ☐ | `0x5cd390` | tDiploMatic_v14 | 200 | unseen | tDiploMatic, tSitrepReporter |  | moo3-data/rules/sitrep.rs, moo3-data/examples/sitrep_ls.rs |  |
+| ☐ | `0x5caeb0` | tDiploMatic_v15 | 217 | unseen | tDiploMatic |  | moo3-client/diplomacy_screen.rs, moo3-data/rules/sitrep.rs |  |
+| ☐ | `0x5b9be0` | tTechnologyExchangeItem_v10 | 204 | unseen | tTechnologyExchangeItem |  | moo3-sim/exchange.rs |  |
+| ☐ | `0x5cd390` | tDiploMatic_v14 | 200 | unseen | tDiploMatic, tSitrepReporter |  | moo3-client/diplomacy_screen.rs, moo3-data/rules/sitrep.rs |  |
 | ☐ | `0x403730` | tWarpLanePosition_v1 | 191 | unseen | tWarpLanePosition |  | moo3-sim/travel.rs |  |
 | ☐ | `0x5bd0c0` | tDemandGiftMessage_v26 | 187 | unseen | tDemandGiftMessage |  | moo3-sim/diplomacy.rs, moo3-sim/exchange.rs |  |
 | ☐ | `0x637ce0` | FUN_00637ce0 | 181 | traced |  | diplomacy |  |  |
 | ☐ | `0x5bd180` | tDemandGiftMessage_v1 | 179 | unseen | tDemandGiftMessage |  | moo3-sim/diplomacy.rs, moo3-sim/exchange.rs |  |
 | ☐ | `0x402860` | tWarpLanePosition_v6 | 178 | unseen | tWarpLanePosition |  | moo3-sim/travel.rs |  |
-| ☐ | `0x5cacb0` | tDiploMatic_v0 | 155 | unseen | tDiploMatic |  | moo3-data/rules/sitrep.rs |  |
+| ☐ | `0x5cacb0` | tDiploMatic_v0 | 155 | unseen | tDiploMatic |  | moo3-client/diplomacy_screen.rs, moo3-data/rules/sitrep.rs |  |
 
-Plus 163 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.tsv`; check them with their callers above.
+Plus 107 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.tsv`; check them with their callers above.
 
 ## 8.5 (QA): Orion Senate
 
@@ -289,7 +289,7 @@ How to verify: Play to a Senate vote in both games; compare bills, votes, electi
 | ☐ | `0x621c20` | FUN_00621c20 | 199 | traced |  | senate |  |  |
 | ☐ | `0x5c3aa0` | FUN_005c3aa0 | 170 | traced |  | senate |  |  |
 
-Plus 25 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.tsv`; check them with their callers above.
+Plus 13 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.tsv`; check them with their callers above.
 
 ## 8.6 (QA): SitReps, Victory screen, Master's Notes and what each empire can see
 
@@ -300,16 +300,16 @@ How to verify: Compare the SitRep lines, Victory tabs, Master's Notes and hidden
 | ☐ | `0x55d730` | FUN_0055d730 | 1,616 | traced |  | fog-of-war |  |  |
 | ☐ | `0x4deef0` | FUN_004deef0 | 1,433 | traced |  | masters-notes |  |  |
 | ☐ | `0x4acc40` | FUN_004acc40 | 1,403 | traced |  | masters-notes, movies |  |  |
-| ☐ | `0x5cc000` | tSitrepReporter_v3 | 475 | traced | tSitrepReporter | sitreps | moo3-data/rules/sitrep.rs, moo3-data/examples/sitrep_ls.rs |  |
-| ☐ | `0x5cc1f0` | tSitrepReporter_v10 | 360 | traced | tSitrepReporter | sitreps | moo3-data/rules/sitrep.rs, moo3-data/examples/sitrep_ls.rs |  |
+| ☐ | `0x5cc000` | tSitrepReporter_v3 | 475 | traced | tSitrepReporter | sitreps | moo3-client/diplomacy_screen.rs, moo3-data/rules/sitrep.rs |  |
+| ☐ | `0x5cc1f0` | tSitrepReporter_v10 | 360 | traced | tSitrepReporter | sitreps | moo3-client/diplomacy_screen.rs, moo3-data/rules/sitrep.rs |  |
 | ☐ | `0x5879a0` | FUN_005879a0 | 346 | traced |  | sitreps |  |  |
 | ☐ | `0x6574c0` | FUN_006574c0 | 260 | traced | `TechStartProject` | ai |  |  |
 | ☐ | `0x4b9a20` | tGameStateEndGame_v5 | 257 | unseen | tGameStateEndGame |  |  |  |
-| ☐ | `0x5cc760` | tStatementGenerator_v19 | 231 | unseen | tStatementGenerator |  | moo3-data/rules/sitrep.rs |  |
+| ☐ | `0x5cc760` | tStatementGenerator_v19 | 231 | unseen | tStatementGenerator |  | moo3-client/diplomacy_screen.rs, moo3-data/rules/sitrep.rs |  |
 | ☐ | `0x4b9bb0` | tGameStateEndGame_v8 | 228 | unseen | tGameStateEndGame |  |  |  |
 | ☐ | `0x61d170` | tAICommandWithBuffer_v10 | 215 | traced | `TaskForceFormed` | sitreps | moo3-sim/government.rs, moo3-sim/state.rs |  |
 
-Plus 20 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.tsv`; check them with their callers above.
+Plus 11 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.tsv`; check them with their callers above.
 
 ## 8.7 (QA): Ship designs and task forces
 
@@ -326,7 +326,7 @@ How to verify: Design, build and form the same ships in both games; compare the 
 | ☐ | `0x680920` | tDestroyReserveShips_v4 | 239 | unseen | tDestroyReserveShips |  |  |  |
 | ☐ | `0x638020` | FUN_00638020 | 171 | traced |  | ship-designer |  |  |
 
-Plus 47 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.tsv`; check them with their callers above.
+Plus 37 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.tsv`; check them with their callers above.
 
 ## 8.8 (QA): Leaders, Antarans and random events
 
@@ -339,23 +339,23 @@ How to verify: Hire leaders and play until an Antaran raid or event; compare Per
 | ☐ | `0x691b40` | FUN_00691b40 | 605 | traced |  | leaders |  |  |
 | ☐ | `0x4af090` | FUN_004af090 | 451 | traced |  | breakaway |  |  |
 | ☐ | `0x67efd0` | tLeaderModifiersEffect_v4 | 380 | unseen | tLeaderModifiersEffect |  | moo3-sim/events.rs |  |
-| ☐ | `0x68f0d0` | tLeaderMain_v25 | 364 | traced | tLeaderMain | leaders | moo3-data/gam/small.rs, moo3-sim/government.rs |  |
+| ☐ | `0x68f0d0` | tLeaderMain_v25 | 364 | traced | tLeaderMain | leaders | moo3-sim/leaders.rs, moo3-data/gam/small.rs |  |
 | ☐ | `0x463ea0` | FUN_00463ea0 | 340 | traced |  | antarans |  |  |
 | ☐ | `0x68f9b0` | tLeaderJob_v5 | 318 | traced | tLeaderJob | leaders | moo3-sim/leaders.rs |  |
 | ☐ | `0x464020` | FUN_00464020 | 314 | traced |  | antarans |  |  |
 | ☐ | `0x68ebb0` | FUN_0068ebb0 | 305 | traced |  | leaders |  |  |
-| ☐ | `0x68ed50` | tLeaderMain_v23 | 259 | unseen | tLeaderMain |  | moo3-data/gam/small.rs, moo3-sim/government.rs |  |
+| ☐ | `0x68ed50` | tLeaderMain_v23 | 259 | unseen | tLeaderMain |  | moo3-sim/leaders.rs, moo3-data/gam/small.rs |  |
 | ☐ | `0x68e8e0` | tLeaderEntourage_v23 | 254 | unseen | tLeaderEntourage |  | moo3-sim/leaders.rs, moo3-data/gam/small.rs |  |
 | ☑ | `0x6919b0` | FUN_006919b0 | 247 | traced |  | leaders |  | **N/A**: Rolls a leader's change of style; only leader slot 36 (0x68ef60) calls it, and no caller of that was found. |
 | ☐ | `0x6b3b10` | FUN_006b3b10 | 242 | traced |  | breakaway |  |  |
 | ☐ | `0x6d4340` | FUN_006d4340 | 233 | traced |  | antarans |  |  |
-| ☐ | `0x68ee60` | tLeaderMain_v24 | 231 | traced | tLeaderMain | leaders | moo3-data/gam/small.rs, moo3-sim/government.rs |  |
+| ☐ | `0x68ee60` | tLeaderMain_v24 | 231 | traced | tLeaderMain | leaders | moo3-sim/leaders.rs, moo3-data/gam/small.rs |  |
 | ☐ | `0x465060` | FUN_00465060 | 197 | traced |  | antarans |  |  |
 | ☐ | `0x559d20` | FUN_00559d20 | 186 | traced |  | breakaway |  |  |
-| ☐ | `0x68f250` | tLeaderMain_v1 | 159 | unseen | tLeaderMain |  | moo3-data/gam/small.rs, moo3-sim/government.rs |  |
-| ☐ | `0x68f3c0` | tLeaderFB_v25 | 152 | unseen | tLeaderEntourage, tLeaderFB |  | moo3-data/gam/small.rs, moo3-sim/leaders.rs |  |
+| ☐ | `0x68f250` | tLeaderMain_v1 | 159 | unseen | tLeaderMain |  | moo3-sim/leaders.rs, moo3-data/gam/small.rs |  |
+| ☐ | `0x68f3c0` | tLeaderFB_v25 | 152 | unseen | tLeaderEntourage, tLeaderFB |  | moo3-sim/leaders.rs, moo3-data/gam/small.rs |  |
 
-Plus 35 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.tsv`; check them with their callers above.
+Plus 17 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.tsv`; check them with their callers above.
 
 ## 8.9 (Direct): Economy: empire, sector, planet and DEA methods, colony requests
 

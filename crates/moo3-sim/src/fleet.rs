@@ -15,6 +15,10 @@
 // - 0x49ca90: A task force's ships, speed, cost, or the design's index in its empire.
 // - 0x677030: A task force's ships, speed, cost, or the design's index in its empire.
 // - 0x67c8a0: A task force's ships, speed, cost, or the design's index in its empire.
+// - 0x49e410: A task force: its owner, class, size and mission.
+// - 0x5a1660: A task force: its owner, class, size and mission.
+// - 0x5a1890: A task force: its owner, class, size and mission.
+// - 0x5a1900: A task force: its owner, class, size and mission.
 
 use crate::combat::WeaponRow;
 use moo3_core::{EmpireId, Fixed, GameRng, ShipId, StableHash, StarId, StateHasher, TaskForceId};

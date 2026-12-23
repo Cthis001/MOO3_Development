@@ -18,6 +18,41 @@
 // - 0x5bdfe0: A band of the relation one empire has with another, by record or race.
 // - 0x5be0b0: A band of the relation one empire has with another, by record or race.
 // - 0x5be0f0: A band of the relation one empire has with another, by record or race.
+// - 0x4ac0a0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x55b230: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b1be0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b1f60: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b29d0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b2f20: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b2fb0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b3030: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b3580: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b35a0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b35f0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b3780: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b5fb0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b5ff0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b7a70: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b7ae0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b7ba0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5bce00: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5bd6b0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c0960: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c19e0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c7df0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c85c0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c86b0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c8790: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c88e0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c8990: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c8a30: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c8b30: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c8da0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c8ec0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c91b0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c97a0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5ca9e0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x6d7920: Relations, treaties, agreements, sanctions and what each message does to them.
 
 use moo3_core::hash::{StableHash, StateHasher};
 use moo3_core::rng::GameRng;

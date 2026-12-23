@@ -7,6 +7,15 @@
 //! change in the original's designer does. Notes in
 //! `docs/reverse-engineering/ship-designer.md`.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x506b80: The computer's ship designs: armour, shields, engines, and whether a design works.
+// - 0x506bd0: The computer's ship designs: armour, shields, engines, and whether a design works.
+// - 0x507060: The computer's ship designs: armour, shields, engines, and whether a design works.
+// - 0x5087c0: The computer's ship designs: armour, shields, engines, and whether a design works.
+// - 0x508d00: The computer's ship designs: armour, shields, engines, and whether a design works.
+// - 0x6dc380: The computer's ship designs: armour, shields, engines, and whether a design works.
+
 use moo3_core::Fixed;
 use moo3_data::modifier::{Op, Value};
 use moo3_data::rules::tech::{TechApplication, TechTree};

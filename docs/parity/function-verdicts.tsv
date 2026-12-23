@@ -657,3 +657,544 @@ addr	row	verdict	port	note
 0x6ce6c0	9.41	Covered	moo3-sim/src/spies.rs	How many spies an office may hold (SpyTotal).
 0x6dd240	9.41	Covered	moo3-data/src/rules/star_lane.rs	Reads StarLaneInfo.
 0x4d94e0	9.41	Gap		Sets up the space battle screen: its panels, and the ship and debris models of each species. The debris is row 9.15; the screen itself is row 8.1, on hold for cthis's play-through.
+0x402220	8.3	N/A		Deletes the object (its C++ destructor).
+0x403120	8.3	N/A		Compares two places for a sorted list; the port sorts its own way.
+0x403330	8.3	N/A		Compares two places for a sorted list; the port sorts its own way.
+0x403670	8.3	N/A		Deletes the object (its C++ destructor).
+0x4038a0	8.4	N/A		Returns a field.
+0x403920	8.3	Covered	moo3-sim/src/galaxy.rs	Star types, specials at a star and its lists, made with the galaxy.
+0x403980	8.3	N/A		Returns a field.
+0x403ed0	8.3	N/A		Deletes the object (its C++ destructor).
+0x410c00	8.3	N/A		Deletes the object (its C++ destructor).
+0x4119a0	8.3	N/A		Deletes the object (its C++ destructor).
+0x411aa0	8.3	N/A		Deletes the object (its C++ destructor).
+0x4184e0	8.3	Covered	moo3-sim/src/galaxy.rs	Star types, specials at a star and its lists, made with the galaxy.
+0x41ad10	8.3	N/A		List or vector upkeep (add, drop, find, copy or clear an entry); the port uses Rust's own.
+0x43c550	8.5	N/A		Deletes the object (its C++ destructor).
+0x43c9a0	8.3	Covered	moo3-sim/src/specials.rs	What a planet special does when found, taken or used up.
+0x462270	8.3	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x4623a0	8.6	Covered	moo3-sim/src/fog.rs	Scan strengths by range, and which ships a scan shows.
+0x462410	8.2	Covered	moo3-sim/src/ground.rs	Ground battles: sides, plans, morale, order of fire, orders and losses.
+0x462ff0	8.7	N/A		Deletes the object (its C++ destructor).
+0x469fd0	8.1	Covered	moo3-sim/src/battle.rs	A battle order or event handed to the side or task force it names.
+0x46a070	8.1	N/A		Deletes the object (its C++ destructor).
+0x46c390	8.1	Covered	moo3-sim/src/battle.rs	A battle order or event handed to the side or task force it names.
+0x46cf20	8.1	Covered	moo3-sim/src/battle.rs	A battle order or event handed to the side or task force it names.
+0x46d1f0	8.1	Covered	moo3-sim/src/battle.rs	A battle order or event handed to the side or task force it names.
+0x46ee20	8.1	N/A		Deletes the object (its C++ destructor).
+0x46eea0	8.1	N/A		Deletes the object (its C++ destructor).
+0x47a190	8.1	N/A		Deletes the object (its C++ destructor).
+0x47a200	8.1	N/A		Deletes the object (its C++ destructor).
+0x47a250	8.1	N/A		Deletes the object (its C++ destructor).
+0x47a2b0	8.1	N/A		Deletes the object (its C++ destructor).
+0x47a3c0	8.1	N/A		Deletes the object (its C++ destructor).
+0x47a430	8.1	N/A		Deletes the object (its C++ destructor).
+0x47a620	8.7	N/A		Deletes the object (its C++ destructor).
+0x47a680	8.7	N/A		Deletes the object (its C++ destructor).
+0x47a710	8.7	N/A		Deletes the object (its C++ destructor).
+0x47a860	8.1	N/A		Deletes the object (its C++ destructor).
+0x47a98d	8.1	N/A		List or vector upkeep (add, drop, find, copy or clear an entry); the port uses Rust's own.
+0x47d7b0	8.7	N/A		Deletes the object (its C++ destructor).
+0x497c30	8.6	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x49a180	8.8	N/A		Deletes the object (its C++ destructor).
+0x49a1d0	8.2	N/A		Deletes the object (its C++ destructor).
+0x49a520	8.2	Covered	moo3-sim/src/battle_orders.rs	A task force's order given to its ships: move, retreat, fire, or cleared for a new one.
+0x49b940	8.8	Covered	moo3-sim/src/antarans.rs	The Antarans' and Guardian's forces and travel.
+0x49bb90	8.2	Covered	moo3-sim/src/ground.rs	Ground battles: sides, plans, morale, order of fire, orders and losses.
+0x49cbc0	8.8	Covered	moo3-sim/src/antarans.rs	The Antarans' and Guardian's forces and travel.
+0x49e090	8.8	Covered	moo3-sim/src/antarans.rs	The Antarans' and Guardian's forces and travel.
+0x49e410	8.3	Covered	moo3-sim/src/fleet.rs	A task force: its owner, class, size and mission.
+0x49e5e0	8.7	N/A		Deletes the object (its C++ destructor).
+0x49e640	8.2	N/A		Deletes the object (its C++ destructor).
+0x49efe0	8.7	N/A		Deletes the object (its C++ destructor).
+0x49f600	8.7	N/A		Deletes the object (its C++ destructor).
+0x4a28d0	8.7	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x4ac0a0	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x4ad7a0	8.4	N/A		Deletes the object (its C++ destructor).
+0x4ae100	8.6	Covered	moo3-sim/src/victory.rs	How many empires are left.
+0x4af3a0	8.8	N/A		List or vector upkeep (add, drop, find, copy or clear an entry); the port uses Rust's own.
+0x4b98f0	8.6	N/A		The end screens' keys and music; the port's screen has its own.
+0x4b9970	8.6	N/A		The end screens' keys and music; the port's screen has its own.
+0x4b9ca0	8.6	N/A		Deletes the object (its C++ destructor).
+0x4c4e40	8.8	N/A		Deletes the object (its C++ destructor).
+0x4da610	8.1	Covered	moo3-sim/src/battle.rs	A battle order or event handed to the side or task force it names.
+0x4dd310	8.7	N/A		Deletes the object (its C++ destructor).
+0x4ed6b0	8.6	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x4ff7f0	8.1	N/A		Deletes the object (its C++ destructor).
+0x4ffbe0	8.1	N/A		Deletes the object (its C++ destructor).
+0x5001c0	8.7	N/A		Deletes the object (its C++ destructor).
+0x500270	8.7	N/A		Deletes the object (its C++ destructor).
+0x500340	8.7	N/A		Deletes the object (its C++ destructor).
+0x500410	8.7	N/A		Deletes the object (its C++ destructor).
+0x5004c0	8.7	N/A		Deletes the object (its C++ destructor).
+0x500550	8.7	N/A		Deletes the object (its C++ destructor).
+0x506b80	8.7	Covered	moo3-sim/src/designer.rs	The computer's ship designs: armour, shields, engines, and whether a design works.
+0x506bd0	8.7	Covered	moo3-sim/src/designer.rs	The computer's ship designs: armour, shields, engines, and whether a design works.
+0x507060	8.7	Covered	moo3-sim/src/designer.rs	The computer's ship designs: armour, shields, engines, and whether a design works.
+0x5087c0	8.7	Covered	moo3-sim/src/designer.rs	The computer's ship designs: armour, shields, engines, and whether a design works.
+0x508d00	8.7	Covered	moo3-sim/src/designer.rs	The computer's ship designs: armour, shields, engines, and whether a design works.
+0x50bb50	8.1	N/A		Deletes the object (its C++ destructor).
+0x51f770	8.1	N/A		Deletes the object (its C++ destructor).
+0x526a40	8.1	N/A		Deletes the object (its C++ destructor).
+0x526f50	8.1	N/A		Deletes the object (its C++ destructor).
+0x527000	8.1	N/A		Deletes the object (its C++ destructor).
+0x5270e0	8.1	N/A		Deletes the object (its C++ destructor).
+0x5326d0	8.1	Covered	moo3-sim/src/battle.rs	A battle order or event handed to the side or task force it names.
+0x534900	8.1	Covered	moo3-sim/src/battle.rs	A battle order or event handed to the side or task force it names.
+0x53d200	8.1	N/A		Deletes the object (its C++ destructor).
+0x53d300	8.1	N/A		Deletes the object (its C++ destructor).
+0x53d370	8.1	N/A		Deletes the object (its C++ destructor).
+0x53d3e0	8.1	N/A		Deletes the object (its C++ destructor).
+0x53d470	8.1	N/A		Deletes the object (its C++ destructor).
+0x53d4e0	8.1	N/A		Deletes the object (its C++ destructor).
+0x53db30	8.1	Covered	moo3-sim/src/battle.rs	A battle order or event handed to the side or task force it names.
+0x53de30	8.1	Covered	moo3-sim/src/battle.rs	A battle order or event handed to the side or task force it names.
+0x53ded0	8.1	Covered	moo3-sim/src/battle.rs	A battle order or event handed to the side or task force it names.
+0x53df50	8.1	Covered	moo3-sim/src/battle.rs	A battle order or event handed to the side or task force it names.
+0x53e150	8.1	Covered	moo3-sim/src/battle.rs	A battle order or event handed to the side or task force it names.
+0x53e760	8.1	N/A		Deletes the object (its C++ destructor).
+0x53f6e0	8.1	Covered	moo3-sim/src/combat.rs	Ship hull damage, repair and copying of its values, by state.
+0x53f799	8.1	Covered	moo3-sim/src/combat.rs	Ship hull damage, repair and copying of its values, by state.
+0x53f7af	8.1	Covered	moo3-sim/src/combat.rs	Ship hull damage, repair and copying of its values, by state.
+0x53f7f9	8.1	Covered	moo3-sim/src/combat.rs	Ship hull damage, repair and copying of its values, by state.
+0x53f83a	8.1	Covered	moo3-sim/src/combat.rs	Ship hull damage, repair and copying of its values, by state.
+0x542090	8.1	Covered	moo3-sim/src/battle_orders.rs	A task force's order given to its ships: move, retreat, fire, or cleared for a new one.
+0x544c90	8.1	Covered	moo3-sim/src/battle_orders.rs	A task force's order given to its ships: move, retreat, fire, or cleared for a new one.
+0x545a70	8.1	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x545b00	8.1	Covered	moo3-sim/src/battle_orders.rs	A task force's order given to its ships: move, retreat, fire, or cleared for a new one.
+0x546150	8.1	Covered	moo3-sim/src/battle_orders.rs	A task force's order given to its ships: move, retreat, fire, or cleared for a new one.
+0x546d60	8.1	Covered	moo3-sim/src/battle_orders.rs	A task force's order given to its ships: move, retreat, fire, or cleared for a new one.
+0x54a7d0	8.1	Covered	moo3-sim/src/battle_orders.rs	A task force's order given to its ships: move, retreat, fire, or cleared for a new one.
+0x54c1f0	8.1	Covered	moo3-sim/src/battle_orders.rs	A task force's order given to its ships: move, retreat, fire, or cleared for a new one.
+0x54df80	8.1	Covered	moo3-sim/src/battle.rs	Missiles and fighters: launch, new target, lead on the target.
+0x550340	8.1	Covered	moo3-sim/src/battle.rs	Missiles and fighters: launch, new target, lead on the target.
+0x550990	8.1	Covered	moo3-sim/src/battle.rs	Missiles and fighters: launch, new target, lead on the target.
+0x5509f0	8.1	Covered	moo3-sim/src/battle.rs	Missiles and fighters: launch, new target, lead on the target.
+0x550a50	8.1	Covered	moo3-sim/src/battle.rs	Missiles and fighters: launch, new target, lead on the target.
+0x5517d0	8.1	Covered	moo3-sim/src/battle.rs	Missiles and fighters: launch, new target, lead on the target.
+0x551830	8.1	Covered	moo3-sim/src/battle.rs	Missiles and fighters: launch, new target, lead on the target.
+0x552f40	8.1	N/A		Deletes the object (its C++ destructor).
+0x552fd0	8.1	N/A		Deletes the object (its C++ destructor).
+0x553040	8.1	N/A		Deletes the object (its C++ destructor).
+0x553090	8.1	N/A		Deletes the object (its C++ destructor).
+0x5530e0	8.1	N/A		Deletes the object (its C++ destructor).
+0x553130	8.1	N/A		Deletes the object (its C++ destructor).
+0x553180	8.1	N/A		Deletes the object (its C++ destructor).
+0x553210	8.1	N/A		Deletes the object (its C++ destructor).
+0x553260	8.1	N/A		Deletes the object (its C++ destructor).
+0x553350	8.1	N/A		Deletes the object (its C++ destructor).
+0x5533a0	8.1	N/A		Deletes the object (its C++ destructor).
+0x553410	8.1	N/A		Deletes the object (its C++ destructor).
+0x553460	8.1	N/A		Deletes the object (its C++ destructor).
+0x5534e0	8.1	N/A		Deletes the object (its C++ destructor).
+0x559a50	8.8	Covered	moo3-sim/src/breakaway.rs	A new empire's copy of the old one's technologies.
+0x55b230	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x55d1d0	8.8	Covered	moo3-sim/src/start.rs	The New Orions' ship limits and first technologies.
+0x55d690	8.2	Covered	moo3-sim/src/ground.rs	Ground battles: sides, plans, morale, order of fire, orders and losses.
+0x587500	8.6	Covered	moo3-client/src/sitrep.rs	Leader names as links, and which of a report's texts is shown.
+0x587930	8.6	N/A		Deletes the object (its C++ destructor).
+0x58d730	8.2	N/A		Text for the original's log or debug list.
+0x58e620	8.2	Covered	moo3-sim/src/ground.rs	Ground battles: sides, plans, morale, order of fire, orders and losses.
+0x594d10	8.2	Covered	moo3-sim/src/ground.rs	Ground battles: sides, plans, morale, order of fire, orders and losses.
+0x595030	8.2	N/A		Returns a field.
+0x595440	8.2	Covered	moo3-sim/src/ground.rs	Ground battles: sides, plans, morale, order of fire, orders and losses.
+0x595450	8.2	Covered	moo3-sim/src/ground.rs	Ground battles: sides, plans, morale, order of fire, orders and losses.
+0x595460	8.2	Covered	moo3-sim/src/ground.rs	Ground battles: sides, plans, morale, order of fire, orders and losses.
+0x595ba0	8.1	N/A		Deletes the object (its C++ destructor).
+0x597850	8.2	Covered	moo3-sim/src/ground.rs	Ground battles: sides, plans, morale, order of fire, orders and losses.
+0x5992a0	8.2	Covered	moo3-sim/src/ground.rs	Ground battles: sides, plans, morale, order of fire, orders and losses.
+0x599740	8.2	N/A		Returns a field.
+0x599750	8.2	N/A		Returns a field.
+0x599c40	8.2	Covered	moo3-sim/src/ground.rs	Ground battles: sides, plans, morale, order of fire, orders and losses.
+0x599c60	8.2	Covered	moo3-sim/src/ground.rs	Ground battles: sides, plans, morale, order of fire, orders and losses.
+0x59ac70	8.2	Covered	moo3-client/src/ground_window.rs	Plays the ground battle's sounds one after another.
+0x59b160	8.2	Covered	moo3-sim/src/ground.rs	Ground battles: sides, plans, morale, order of fire, orders and losses.
+0x59c5e0	8.2	Covered	moo3-sim/src/ground.rs	Ground battles: sides, plans, morale, order of fire, orders and losses.
+0x59d6a0	8.2	Covered	moo3-sim/src/ground.rs	Ground battles: sides, plans, morale, order of fire, orders and losses.
+0x59dca0	8.2	N/A		Returns a field.
+0x59dcb0	8.2	Covered	moo3-sim/src/ground.rs	Ground battles: sides, plans, morale, order of fire, orders and losses.
+0x59dcc0	8.2	Covered	moo3-sim/src/ground.rs	Ground battles: sides, plans, morale, order of fire, orders and losses.
+0x59de30	8.2	Covered	moo3-sim/src/ground.rs	Ground battles: sides, plans, morale, order of fire, orders and losses.
+0x59f160	8.2	Covered	moo3-sim/src/ground.rs	Ground battles: sides, plans, morale, order of fire, orders and losses.
+0x59f8b0	8.7	Covered	moo3-sim/src/ground.rs	Ground battles: sides, plans, morale, order of fire, orders and losses.
+0x5a0690	8.7	N/A		Returns a field.
+0x5a1660	8.7	Covered	moo3-sim/src/fleet.rs	A task force: its owner, class, size and mission.
+0x5a1890	8.7	Covered	moo3-sim/src/fleet.rs	A task force: its owner, class, size and mission.
+0x5a1900	8.7	Covered	moo3-sim/src/fleet.rs	A task force: its owner, class, size and mission.
+0x5a6e10	8.8	Covered	moo3-sim/src/antarans.rs	The Antarans' and Guardian's forces and travel.
+0x5a7a80	8.2	N/A		List or vector upkeep (add, drop, find, copy or clear an entry); the port uses Rust's own.
+0x5a86a0	8.1	N/A		Deletes the object (its C++ destructor).
+0x5ae800	8.1	Covered	moo3-sim/src/battle_map.rs	The way round what stands in the line.
+0x5ae840	8.1	N/A		Returns a field.
+0x5aea00	8.1	Covered	moo3-sim/src/battle_map.rs	The way round what stands in the line.
+0x5b1be0	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5b1f60	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5b29d0	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5b2f20	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5b2fa0	8.4	N/A		Returns a field.
+0x5b2fb0	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5b3030	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5b3410	8.4	Covered	moo3-sim/src/exchange.rs	Items of a message: whether two are the same, what they are worth to each side, and handing them over.
+0x5b3450	8.4	Covered	moo3-sim/src/exchange.rs	Items of a message: whether two are the same, what they are worth to each side, and handing them over.
+0x5b3580	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5b35a0	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5b35f0	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5b3780	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5b4a70	8.4	N/A		List or vector upkeep (add, drop, find, copy or clear an entry); the port uses Rust's own.
+0x5b5770	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b57c0	8.4	N/A		List or vector upkeep (add, drop, find, copy or clear an entry); the port uses Rust's own.
+0x5b5fb0	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5b5ff0	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5b7a70	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5b7ae0	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5b7ba0	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5b7f30	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b7ff0	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b8080	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b8140	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b81f0	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b8290	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b8320	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b83a0	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b8420	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b84a0	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b84f0	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b8560	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b85c0	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b8640	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b86c0	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b8740	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b8790	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b8850	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b88d0	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b8950	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b89d0	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b8a50	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b8ae0	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b8b70	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b8c00	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b8cb0	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b8d10	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b8da0	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b8e30	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b8eb0	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b8f30	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b8f80	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b9050	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b90c0	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b9160	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b9200	8.4	N/A		Deletes the object (its C++ destructor).
+0x5b9290	8.4	N/A		Returns a field.
+0x5b9500	8.4	N/A		Returns a field.
+0x5b9570	8.4	Covered	moo3-sim/src/exchange.rs	Items of a message: whether two are the same, what they are worth to each side, and handing them over.
+0x5b95c0	8.4	Covered	moo3-sim/src/exchange.rs	Items of a message: whether two are the same, what they are worth to each side, and handing them over.
+0x5b9b90	8.4	Covered	moo3-sim/src/exchange.rs	Items of a message: whether two are the same, what they are worth to each side, and handing them over.
+0x5baa90	8.4	Covered	moo3-sim/src/exchange.rs	Items of a message: whether two are the same, what they are worth to each side, and handing them over.
+0x5bb170	8.4	Covered	moo3-sim/src/exchange.rs	Items of a message: whether two are the same, what they are worth to each side, and handing them over.
+0x5bc560	8.4	N/A		Deletes the object (its C++ destructor).
+0x5bc5c0	8.4	N/A		Deletes the object (its C++ destructor).
+0x5bc620	8.4	N/A		Deletes the object (its C++ destructor).
+0x5bc680	8.4	N/A		Deletes the object (its C++ destructor).
+0x5bc740	8.4	N/A		Deletes the object (its C++ destructor).
+0x5bc940	8.4	N/A		Deletes the object (its C++ destructor).
+0x5bcb30	8.4	Covered	moo3-sim/src/exchange.rs	Items of a message: whether two are the same, what they are worth to each side, and handing them over.
+0x5bcc30	8.4	Covered	moo3-sim/src/exchange.rs	Items of a message: whether two are the same, what they are worth to each side, and handing them over.
+0x5bce00	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5bd240	8.4	Covered	moo3-sim/src/exchange.rs	Items of a message: whether two are the same, what they are worth to each side, and handing them over.
+0x5bd550	8.4	Covered	moo3-sim/src/exchange.rs	Items of a message: whether two are the same, what they are worth to each side, and handing them over.
+0x5bd6b0	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5bd6d0	8.4	N/A		Deletes the object (its C++ destructor).
+0x5c0960	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5c0a00	8.5	N/A		List or vector upkeep (add, drop, find, copy or clear an entry); the port uses Rust's own.
+0x5c0c60	8.5	Covered	moo3-sim/src/senate.rs	Seats, observers, punishments, laws in force and what a passed bill does.
+0x5c0cc0	8.5	Covered	moo3-sim/src/senate.rs	Seats, observers, punishments, laws in force and what a passed bill does.
+0x5c0ff0	8.5	N/A		Returns a field.
+0x5c1850	8.5	Covered	moo3-sim/src/senate.rs	Seats, observers, punishments, laws in force and what a passed bill does.
+0x5c18d0	8.5	Covered	moo3-sim/src/senate.rs	Seats, observers, punishments, laws in force and what a passed bill does.
+0x5c1950	8.5	Covered	moo3-sim/src/senate.rs	Seats, observers, punishments, laws in force and what a passed bill does.
+0x5c19e0	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5c1e50	8.5	Covered	moo3-sim/src/senate.rs	Seats, observers, punishments, laws in force and what a passed bill does.
+0x5c23f0	8.5	N/A		List or vector upkeep (add, drop, find, copy or clear an entry); the port uses Rust's own.
+0x5c2420	8.5	Covered	moo3-sim/src/senate.rs	Seats, observers, punishments, laws in force and what a passed bill does.
+0x5c4210	8.5	Covered	moo3-sim/src/senate.rs	Seats, observers, punishments, laws in force and what a passed bill does.
+0x5c4d00	8.5	Covered	moo3-sim/src/senate.rs	Seats, observers, punishments, laws in force and what a passed bill does.
+0x5c4e00	8.5	Covered	moo3-sim/src/senate.rs	Seats, observers, punishments, laws in force and what a passed bill does.
+0x5c4f00	8.4	Covered	moo3-sim/src/senate.rs	Seats, observers, punishments, laws in force and what a passed bill does.
+0x5c5210	8.5	Covered	moo3-sim/src/senate.rs	Seats, observers, punishments, laws in force and what a passed bill does.
+0x5c5db0	8.5	N/A		Deletes the object (its C++ destructor).
+0x5c5e20	8.4	N/A		Deletes the object (its C++ destructor).
+0x5c5e90	8.4	N/A		Deletes the object (its C++ destructor).
+0x5c5f20	8.4	N/A		Deletes the object (its C++ destructor).
+0x5c5fb0	8.5	N/A		Deletes the object (its C++ destructor).
+0x5c6040	8.4	N/A		Deletes the object (its C++ destructor).
+0x5c60d0	8.5	N/A		Deletes the object (its C++ destructor).
+0x5c6160	8.4	N/A		Deletes the object (its C++ destructor).
+0x5c61f0	8.4	N/A		Deletes the object (its C++ destructor).
+0x5c6280	8.4	N/A		Deletes the object (its C++ destructor).
+0x5c62f0	8.4	N/A		Deletes the object (its C++ destructor).
+0x5c6370	8.4	N/A		Deletes the object (its C++ destructor).
+0x5c63e0	8.5	N/A		Deletes the object (its C++ destructor).
+0x5c6450	8.5	N/A		Deletes the object (its C++ destructor).
+0x5c7df0	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5c85c0	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5c86b0	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5c8790	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5c88e0	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5c8990	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5c8a30	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5c8b30	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5c8da0	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5c8ec0	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5c91b0	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5c97a0	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5ca230	8.4	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x5ca9e0	8.4	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x5cae60	8.4	Covered	moo3-client/src/diplomacy_screen.rs	Puts together an ambassador's words from the text tables.
+0x5cb590	8.4	Covered	moo3-client/src/diplomacy_screen.rs	Puts together an ambassador's words from the text tables.
+0x5cb620	8.4	Covered	moo3-client/src/diplomacy_screen.rs	Puts together an ambassador's words from the text tables.
+0x5cba70	8.4	N/A		Text for the original's log or debug list.
+0x5cbe00	8.4	N/A		Deletes the object (its C++ destructor).
+0x5cc640	8.6	N/A		Deletes the object (its C++ destructor).
+0x5cc8b0	8.4	Covered	moo3-client/src/diplomacy_screen.rs	Puts together an ambassador's words from the text tables.
+0x5cca70	8.6	Covered	moo3-client/src/diplomacy_screen.rs	Puts together an ambassador's words from the text tables.
+0x5ccc90	8.4	Covered	moo3-client/src/diplomacy_screen.rs	Puts together an ambassador's words from the text tables.
+0x5ccd10	8.4	Covered	moo3-client/src/diplomacy_screen.rs	Puts together an ambassador's words from the text tables.
+0x5ccfb0	8.4	Covered	moo3-client/src/diplomacy_screen.rs	Puts together an ambassador's words from the text tables.
+0x5cd020	8.4	Covered	moo3-client/src/diplomacy_screen.rs	Puts together an ambassador's words from the text tables.
+0x5cd090	8.4	Covered	moo3-client/src/diplomacy_screen.rs	Puts together an ambassador's words from the text tables.
+0x5cd230	8.6	Covered	moo3-client/src/diplomacy_screen.rs	Puts together an ambassador's words from the text tables.
+0x5cd700	8.6	Covered	moo3-client/src/diplomacy_screen.rs	Puts together an ambassador's words from the text tables.
+0x5cd7b0	8.6	N/A		Deletes the object (its C++ destructor).
+0x5f3ea0	8.8	N/A		Deletes the object (its C++ destructor).
+0x5f53a0	8.3	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5f5890	8.7	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5f58e0	8.7	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5f5930	8.7	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5f5980	8.7	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5f59d0	8.2	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5f5a20	8.2	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5f5a70	8.2	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5f5ac0	8.2	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5f65d0	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5f6a30	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5f6af0	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5f9e50	8.7	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5f9fa0	8.7	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5fa010	8.7	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5fa070	8.7	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5fa180	8.7	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5fa1e0	8.7	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5fa6b0	8.1	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5fad70	8.1	N/A		Writes the object to the save or network stream; the port has its own format.
+0x5fb0f0	8.7	N/A		Adds up or writes the size of a save or network record; the port has its own format.
+0x5fb1b0	8.7	N/A		Adds up or writes the size of a save or network record; the port has its own format.
+0x5fb240	8.7	N/A		Adds up or writes the size of a save or network record; the port has its own format.
+0x5fb370	8.1	N/A		Adds up or writes the size of a save or network record; the port has its own format.
+0x6013f0	8.8	N/A		Deletes the object (its C++ destructor).
+0x601480	8.7	N/A		Deletes the object (its C++ destructor).
+0x6014f0	8.1	N/A		Deletes the object (its C++ destructor).
+0x601560	8.1	N/A		Deletes the object (its C++ destructor).
+0x6045a0	8.1	N/A		Deletes the object (its C++ destructor).
+0x604860	8.6	N/A		Deletes the object (its C++ destructor).
+0x606d70	8.8	N/A		Writes the object to the save or network stream; the port has its own format.
+0x607df0	8.5	N/A		Writes the object to the save or network stream; the port has its own format.
+0x607eb0	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x607f00	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x607f50	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x607fa0	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x607ff0	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x608040	8.5	N/A		Writes the object to the save or network stream; the port has its own format.
+0x608090	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x6080e0	8.5	N/A		Writes the object to the save or network stream; the port has its own format.
+0x608130	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x608180	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x608240	8.5	N/A		Writes the object to the save or network stream; the port has its own format.
+0x60e5e0	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x60e630	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x60e6f0	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x60e740	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x60e790	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x60e7e0	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x60e830	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x60e880	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x60e8d0	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x60e920	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x60e970	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x60e9c0	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x60ea10	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x612100	8.1	N/A		Adds up or writes the size of a save or network record; the port has its own format.
+0x612160	8.1	N/A		Adds up or writes the size of a save or network record; the port has its own format.
+0x6127b0	8.1	N/A		Adds up or writes the size of a save or network record; the port has its own format.
+0x612810	8.1	N/A		Adds up or writes the size of a save or network record; the port has its own format.
+0x613a10	8.3	N/A		Writes the object to the save or network stream; the port has its own format.
+0x619060	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x6190b0	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x619100	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x619150	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x6191c0	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x619230	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x619280	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x6192d0	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x619390	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x6193e0	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x619430	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x619480	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x6194d0	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x619520	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x6195d0	8.4	N/A		Adds up or writes the size of a save or network record; the port has its own format.
+0x619620	8.4	N/A		Adds up or writes the size of a save or network record; the port has its own format.
+0x6198c0	8.4	N/A		Writes the object to the save or network stream; the port has its own format.
+0x619980	8.3	N/A		Writes the object to the save or network stream; the port has its own format.
+0x6382f0	8.7	N/A		List or vector upkeep (add, drop, find, copy or clear an entry); the port uses Rust's own.
+0x638320	8.7	N/A		List or vector upkeep (add, drop, find, copy or clear an entry); the port uses Rust's own.
+0x63ecc0	8.8	Covered	moo3-sim/src/leaders.rs	Making and hiring leaders, their names, ability, luck and jobs.
+0x63ef20	8.8	Covered	moo3-sim/src/leaders.rs	Making and hiring leaders, their names, ability, luck and jobs.
+0x63fec0	8.8	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x665200	8.2	Covered	moo3-sim/src/ground.rs	Ground battles: sides, plans, morale, order of fire, orders and losses.
+0x6728c0	8.4	N/A		Deletes the object (its C++ destructor).
+0x67ee70	8.3	N/A		A random system for an event's modifiers (EvSysMod); no row of the shipped table has one.
+0x67fff0	8.1	Covered	moo3-sim/src/events.rs	A random event's effects, each told whose it is.
+0x681960	8.3	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x6819b0	8.8	N/A		Deletes the object (its C++ destructor).
+0x681b60	8.1	N/A		Deletes the object (its C++ destructor).
+0x681da0	8.8	N/A		Deletes the object (its C++ destructor).
+0x681e40	8.2	N/A		Deletes the object (its C++ destructor).
+0x681ee0	8.2	N/A		Deletes the object (its C++ destructor).
+0x681f70	8.2	N/A		Deletes the object (its C++ destructor).
+0x682000	8.2	N/A		Deletes the object (its C++ destructor).
+0x682090	8.7	N/A		Deletes the object (its C++ destructor).
+0x682120	8.7	N/A		Deletes the object (its C++ destructor).
+0x6821b0	8.7	N/A		Deletes the object (its C++ destructor).
+0x682290	8.7	N/A		Deletes the object (its C++ destructor).
+0x6823d0	8.3	N/A		Deletes the object (its C++ destructor).
+0x686830	8.6	Covered	moo3-sim/src/fog.rs	Scan strengths by range, and which ships a scan shows.
+0x686950	8.6	Covered	moo3-sim/src/fog.rs	Scan strengths by range, and which ships a scan shows.
+0x686ad0	8.8	Covered	moo3-sim/src/start.rs	The New Orions' ship limits and first technologies.
+0x686af0	8.8	Covered	moo3-sim/src/start.rs	The New Orions' ship limits and first technologies.
+0x68e680	8.8	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x68e760	8.8	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x68eb60	8.8	N/A		Adds up or writes the size of a save or network record; the port has its own format.
+0x68ef60	8.8	Covered	moo3-sim/src/leaders.rs	Making and hiring leaders, their names, ability, luck and jobs.
+0x68efe0	8.8	Covered	moo3-sim/src/leaders.rs	Making and hiring leaders, their names, ability, luck and jobs.
+0x68f480	8.8	N/A		Deletes the object (its C++ destructor).
+0x68f600	8.8	N/A		Deletes the object (its C++ destructor).
+0x68f710	8.8	N/A		Deletes the object (its C++ destructor).
+0x68f820	8.8	N/A		Deletes the object (its C++ destructor).
+0x68f8b0	8.8	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x690730	8.8	Covered	moo3-sim/src/leaders.rs	Making and hiring leaders, their names, ability, luck and jobs.
+0x690790	8.8	Covered	moo3-sim/src/leaders.rs	Making and hiring leaders, their names, ability, luck and jobs.
+0x6908a0	8.8	Covered	moo3-sim/src/leaders.rs	Making and hiring leaders, their names, ability, luck and jobs.
+0x691af0	8.8	Covered	moo3-sim/src/leaders.rs	Making and hiring leaders, their names, ability, luck and jobs.
+0x692170	8.2	N/A		Returns a field.
+0x6b2af0	8.6	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x6b2b10	8.6	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x6b4e80	8.3	N/A		Passes a call on to every system, planet or lane of a star, or adds up what they answer; the port loops over the planets.
+0x6bab00	8.3	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x6bafe0	8.8	Covered	moo3-sim/src/events.rs	A random event's effects, each told whose it is.
+0x6bb2e0	8.3	N/A		List or vector upkeep (add, drop, find, copy or clear an entry); the port uses Rust's own.
+0x6c5ed0	8.3	Covered	moo3-sim/src/specials.rs	What a planet special does when found, taken or used up.
+0x6c5f00	8.3	Covered	moo3-sim/src/specials.rs	What a planet special does when found, taken or used up.
+0x6c5f60	8.3	Covered	moo3-sim/src/specials.rs	What a planet special does when found, taken or used up.
+0x6c5fe0	8.3	Covered	moo3-sim/src/specials.rs	What a planet special does when found, taken or used up.
+0x6c67b0	8.3	N/A		Deletes the object (its C++ destructor).
+0x6c6880	8.3	N/A		Deletes the object (its C++ destructor).
+0x6c6a10	8.3	N/A		Deletes the object (its C++ destructor).
+0x6c6b90	8.3	N/A		Deletes the object (its C++ destructor).
+0x6c6c40	8.3	N/A		Deletes the object (its C++ destructor).
+0x6c6cf0	8.3	N/A		Deletes the object (its C++ destructor).
+0x6c6da0	8.3	N/A		Returns a field.
+0x6c6db0	8.3	N/A		Returns a field.
+0x6c8c80	8.3	N/A		Deletes the object (its C++ destructor).
+0x6c9120	8.3	N/A		Deletes the object (its C++ destructor).
+0x6c92f0	8.3	N/A		Deletes the object (its C++ destructor).
+0x6ca730	8.5	Covered	moo3-sim/src/senate.rs	Seats, observers, punishments, laws in force and what a passed bill does.
+0x6ca7d0	8.2	Covered	moo3-sim/src/ground.rs	Ground battles: sides, plans, morale, order of fire, orders and losses.
+0x6ca8f0	8.3	Covered	moo3-sim/src/specials.rs	What a planet special does when found, taken or used up.
+0x6cb1d0	8.7	Covered	moo3-data/src/music.rs	Which race's music plays.
+0x6cbe30	8.2	N/A		List or vector upkeep (add, drop, find, copy or clear an entry); the port uses Rust's own.
+0x6d4df0	8.3	N/A		Passes a call on to every system, planet or lane of a star, or adds up what they answer; the port loops over the planets.
+0x6d5480	8.3	Covered	moo3-sim/src/fog.rs	Scan strengths by range, and which ships a scan shows.
+0x6d5620	8.3	Covered	moo3-sim/src/ai.rs	What a computer empire knows of a system: its border, ships and capital.
+0x6d56b0	8.3	Covered	moo3-sim/src/ai.rs	What a computer empire knows of a system: its border, ships and capital.
+0x6d5740	8.3	N/A		Whether every lane of a star is known or enclosed, or how many stay on the map; the port asks its own lane list.
+0x6d57d0	8.3	N/A		Whether every lane of a star is known or enclosed, or how many stay on the map; the port asks its own lane list.
+0x6d72f0	8.3	N/A		Passes a call on to every system, planet or lane of a star, or adds up what they answer; the port loops over the planets.
+0x6d7370	8.3	N/A		Adds up or writes the size of a save or network record; the port has its own format.
+0x6d74d0	8.3	N/A		Finds, adds or takes off a planet, lane, fleet or ship by number; the port's galaxy is indexed.
+0x6d7710	8.3	N/A		Finds, adds or takes off a planet, lane, fleet or ship by number; the port's galaxy is indexed.
+0x6d77c0	8.3	N/A		Whether every lane of a star is known or enclosed, or how many stay on the map; the port asks its own lane list.
+0x6d7880	8.3	N/A		Finds, adds or takes off a planet, lane, fleet or ship by number; the port's galaxy is indexed.
+0x6d78e0	8.3	N/A		Returns a field.
+0x6d7920	8.3	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
+0x6d7a40	8.3	N/A		Marks the first fleet at a star and raises that empire's presence figure there by 2. Only the draw of a planet to ask for reads the figure (0x5b9630), and no shipped rule draws one.
+0x6d7ab0	8.3	N/A		Finds, adds or takes off a planet, lane, fleet or ship by number; the port's galaxy is indexed.
+0x6d7cb0	8.3	N/A		Passes a call on to every system, planet or lane of a star, or adds up what they answer; the port loops over the planets.
+0x6d7eb0	8.3	N/A		Passes a call on to every system, planet or lane of a star, or adds up what they answer; the port loops over the planets.
+0x6d7f40	8.3	N/A		Deletes the object (its C++ destructor).
+0x6d9d00	8.3	Covered	moo3-sim/src/capital.rs	A system's seat of government passing to another planet.
+0x6d9d30	8.3	Covered	moo3-sim/src/capital.rs	A system's seat of government passing to another planet.
+0x6d9df0	8.3	N/A		Finds, adds or takes off a planet, lane, fleet or ship by number; the port's galaxy is indexed.
+0x6d9e70	8.3	N/A		Deletes the object (its C++ destructor).
+0x6d9ec0	8.3	N/A		Passes a call on to every system, planet or lane of a star, or adds up what they answer; the port loops over the planets.
+0x6da020	8.3	Covered	moo3-sim/src/migration.rs	A region leaves a system's list when nobody owns it.
+0x6da3b0	8.3	N/A		Clears or counts figures kept on a system between passes; the port works them out when asked.
+0x6da430	8.3	Covered	moo3-sim/src/galaxy.rs	Star types, specials at a star and its lists, made with the galaxy.
+0x6da600	8.3	N/A		Finds, adds or takes off a planet, lane, fleet or ship by number; the port's galaxy is indexed.
+0x6da730	8.3	N/A		Clears or counts figures kept on a system between passes; the port works them out when asked.
+0x6da790	8.3	N/A		Clears or counts figures kept on a system between passes; the port works them out when asked.
+0x6dad60	8.3	N/A		Clears or counts figures kept on a system between passes; the port works them out when asked.
+0x6dadb0	8.3	Covered	moo3-sim/src/ai.rs	What a computer empire knows of a system: its border, ships and capital.
+0x6dadf0	8.3	N/A		Totals of a system's reserve ships that nothing asks for but the same sum one level up.
+0x6dae40	8.3	N/A		Totals of a system's reserve ships that nothing asks for but the same sum one level up.
+0x6db070	8.3	N/A		Passes a call on to every system, planet or lane of a star, or adds up what they answer; the port loops over the planets.
+0x6db230	8.3	Covered	moo3-sim/src/blockade.rs	Marks a system blockaded for the side that lost.
+0x6db240	8.3	N/A		A system's star name, or "No Star"; the port reads it from the galaxy.
+0x6db2b0	8.3	N/A		Pulls down a system's own marked buildings; no order can mark one (economy-turn.md).
+0x6db590	8.3	N/A		Finds, adds or takes off a planet, lane, fleet or ship by number; the port's galaxy is indexed.
+0x6db610	8.3	Covered	moo3-sim/src/scrapping.rs	Old and marked ships in a system's reserve are counted and scrapped.
+0x6db980	8.3	Covered	moo3-sim/src/ai.rs	What a computer empire knows of a system: its border, ships and capital.
+0x6dbe30	8.3	N/A		Finds, adds or takes off a planet, lane, fleet or ship by number; the port's galaxy is indexed.
+0x6dc310	8.3	Covered	moo3-sim/src/scrapping.rs	Old and marked ships in a system's reserve are counted and scrapped.
+0x6dc380	8.3	Covered	moo3-sim/src/designer.rs	The computer's ship designs: armour, shields, engines, and whether a design works.
+0x6dc580	8.3	N/A		Finds, adds or takes off a planet, lane, fleet or ship by number; the port's galaxy is indexed.
+0x6dc5e0	8.3	N/A		Finds, adds or takes off a planet, lane, fleet or ship by number; the port's galaxy is indexed.
+0x6dc660	8.3	N/A		Deletes the object (its C++ destructor).
+0x6dca50	8.3	N/A		Finds, adds or takes off a planet, lane, fleet or ship by number; the port's galaxy is indexed.
+0x6dcab0	8.3	N/A		Deletes the object (its C++ destructor).
+0x6dcb20	8.3	N/A		Adds up or writes the size of a save or network record; the port has its own format.
+0x6dd500	8.3	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x6dd6a0	8.3	N/A		Deletes the object (its C++ destructor).
+0x6dd780	8.3	N/A		Returns a field.
+0x6dd870	8.4	N/A		Returns a field.
+0x6dd8b0	8.4	N/A		Deletes the object (its C++ destructor).
+0x6f3af0	8.1	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
+0x6f4110	8.1	Covered	moo3-core/src/fixed.rs	Fixed-point arithmetic.
+0x6f41e0	8.3	Covered	moo3-core/src/fixed.rs	Fixed-point arithmetic.
+0x6f4310	8.1	Covered	moo3-core/src/fixed.rs	Fixed-point arithmetic.
+0x6f4380	8.4	Covered	moo3-core/src/fixed.rs	Fixed-point arithmetic.
+0x6f43d0	8.3	Covered	moo3-core/src/fixed.rs	Fixed-point arithmetic.
+0x6f4410	8.3	Covered	moo3-core/src/fixed.rs	Fixed-point arithmetic.
+0x6f4450	8.3	Covered	moo3-core/src/fixed.rs	Fixed-point arithmetic.
+0x6f4490	8.1	Covered	moo3-core/src/fixed.rs	Fixed-point arithmetic.
+0x6f44b0	8.1	Covered	moo3-core/src/fixed.rs	Fixed-point arithmetic.
+0x6f4560	8.8	Covered	moo3-core/src/fixed.rs	Fixed-point arithmetic.
+0x6f48c0	8.3	Covered	moo3-core/src/fixed.rs	Fixed-point arithmetic.
+0x6f48e0	8.3	Covered	moo3-core/src/fixed.rs	Fixed-point arithmetic.
+0x6f4900	8.3	Covered	moo3-core/src/fixed.rs	Fixed-point arithmetic.
+0x6f4930	8.3	Covered	moo3-core/src/fixed.rs	Fixed-point arithmetic.
+0x6f4960	8.1	Covered	moo3-core/src/fixed.rs	Fixed-point arithmetic.
+0x6f4980	8.1	Covered	moo3-core/src/fixed.rs	Fixed-point arithmetic.
+0x6f4a70	8.3	Covered	moo3-core/src/fixed.rs	Fixed-point arithmetic.
+0x6f4ac0	8.3	Covered	moo3-core/src/fixed.rs	Fixed-point arithmetic.
+0x6f4b10	8.3	Covered	moo3-core/src/fixed.rs	Fixed-point arithmetic.
+0x6f4c70	8.3	Covered	moo3-core/src/fixed.rs	Fixed-point arithmetic.
+0x6f6180	8.3	Covered	moo3-data/src/sheet.rs	Finds a table, row, column or cell of a spreadsheet by name.
+0x6f61f0	8.3	Covered	moo3-data/src/sheet.rs	Finds a table, row, column or cell of a spreadsheet by name.
+0x6f6270	8.3	Covered	moo3-data/src/sheet.rs	Finds a table, row, column or cell of a spreadsheet by name.
+0x6f62f0	8.3	Covered	moo3-data/src/sheet.rs	Finds a table, row, column or cell of a spreadsheet by name.
+0x6f6350	8.3	Covered	moo3-data/src/sheet.rs	Finds a table, row, column or cell of a spreadsheet by name.
+0x6f6430	8.3	Covered	moo3-data/src/sheet.rs	Finds a table, row, column or cell of a spreadsheet by name.
+0x6fa800	8.1	N/A		Compares two places for a sorted list; the port sorts its own way.
+0x6fa870	8.1	N/A		Text for the original's log or debug list.
+0x76c1d0	8.1	N/A		Returns a field.
+0x7bc1f0	8.6	Covered	moo3-client/src/sitrep.rs	Leader names as links, and which of a report's texts is shown.

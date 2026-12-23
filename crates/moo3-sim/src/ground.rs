@@ -8,6 +8,28 @@
 // - 0x59d4d0: tGroundForce constructor with its three bytes (type, experience, level).
 // - 0x4d2100: Turn step 13: ground battle clean-up (gcbtDone).
 // - 0x637770: A landing force that has troops lands them.
+// - 0x462410: Ground battles: sides, plans, morale, order of fire, orders and losses.
+// - 0x49bb90: Ground battles: sides, plans, morale, order of fire, orders and losses.
+// - 0x55d690: Ground battles: sides, plans, morale, order of fire, orders and losses.
+// - 0x58e620: Ground battles: sides, plans, morale, order of fire, orders and losses.
+// - 0x594d10: Ground battles: sides, plans, morale, order of fire, orders and losses.
+// - 0x595440: Ground battles: sides, plans, morale, order of fire, orders and losses.
+// - 0x595450: Ground battles: sides, plans, morale, order of fire, orders and losses.
+// - 0x595460: Ground battles: sides, plans, morale, order of fire, orders and losses.
+// - 0x597850: Ground battles: sides, plans, morale, order of fire, orders and losses.
+// - 0x5992a0: Ground battles: sides, plans, morale, order of fire, orders and losses.
+// - 0x599c40: Ground battles: sides, plans, morale, order of fire, orders and losses.
+// - 0x599c60: Ground battles: sides, plans, morale, order of fire, orders and losses.
+// - 0x59b160: Ground battles: sides, plans, morale, order of fire, orders and losses.
+// - 0x59c5e0: Ground battles: sides, plans, morale, order of fire, orders and losses.
+// - 0x59d6a0: Ground battles: sides, plans, morale, order of fire, orders and losses.
+// - 0x59dcb0: Ground battles: sides, plans, morale, order of fire, orders and losses.
+// - 0x59dcc0: Ground battles: sides, plans, morale, order of fire, orders and losses.
+// - 0x59de30: Ground battles: sides, plans, morale, order of fire, orders and losses.
+// - 0x59f160: Ground battles: sides, plans, morale, order of fire, orders and losses.
+// - 0x59f8b0: Ground battles: sides, plans, morale, order of fire, orders and losses.
+// - 0x665200: Ground battles: sides, plans, morale, order of fire, orders and losses.
+// - 0x6ca7d0: Ground battles: sides, plans, morale, order of fire, orders and losses.
 
 use moo3_core::{Fixed, GameRng};
 

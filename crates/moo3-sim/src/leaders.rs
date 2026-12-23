@@ -9,6 +9,14 @@
 // - 0x693690: Planet slot 4: a planet leader's job kind (7, 0x15, 0x17; class 6, HallsofPower).
 // - 0x61b190: AI slot 2: order 83 for a job with nobody in it.
 // - 0x624120: The military's leader jobs: asks for a leader for each empty one.
+// - 0x63ecc0: Making and hiring leaders, their names, ability, luck and jobs.
+// - 0x63ef20: Making and hiring leaders, their names, ability, luck and jobs.
+// - 0x68ef60: Making and hiring leaders, their names, ability, luck and jobs.
+// - 0x68efe0: Making and hiring leaders, their names, ability, luck and jobs.
+// - 0x690730: Making and hiring leaders, their names, ability, luck and jobs.
+// - 0x690790: Making and hiring leaders, their names, ability, luck and jobs.
+// - 0x6908a0: Making and hiring leaders, their names, ability, luck and jobs.
+// - 0x691af0: Making and hiring leaders, their names, ability, luck and jobs.
 
 use crate::modifiers::Entry;
 use moo3_core::{EmpireId, Fixed, GameRng, StableHash, StateHasher};

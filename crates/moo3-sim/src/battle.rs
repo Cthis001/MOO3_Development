@@ -33,6 +33,28 @@
 //!
 //! The rolls, damage and what a hit does are the original's.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x469fd0: A battle order or event handed to the side or task force it names.
+// - 0x46c390: A battle order or event handed to the side or task force it names.
+// - 0x46cf20: A battle order or event handed to the side or task force it names.
+// - 0x46d1f0: A battle order or event handed to the side or task force it names.
+// - 0x4da610: A battle order or event handed to the side or task force it names.
+// - 0x5326d0: A battle order or event handed to the side or task force it names.
+// - 0x534900: A battle order or event handed to the side or task force it names.
+// - 0x53db30: A battle order or event handed to the side or task force it names.
+// - 0x53de30: A battle order or event handed to the side or task force it names.
+// - 0x53ded0: A battle order or event handed to the side or task force it names.
+// - 0x53df50: A battle order or event handed to the side or task force it names.
+// - 0x53e150: A battle order or event handed to the side or task force it names.
+// - 0x54df80: Missiles and fighters: launch, new target, lead on the target.
+// - 0x550340: Missiles and fighters: launch, new target, lead on the target.
+// - 0x550990: Missiles and fighters: launch, new target, lead on the target.
+// - 0x5509f0: Missiles and fighters: launch, new target, lead on the target.
+// - 0x550a50: Missiles and fighters: launch, new target, lead on the target.
+// - 0x5517d0: Missiles and fighters: launch, new target, lead on the target.
+// - 0x551830: Missiles and fighters: launch, new target, lead on the target.
+
 use moo3_core::{EmpireId, Fixed, GameRng, StarId};
 use moo3_data::ships;
 

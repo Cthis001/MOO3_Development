@@ -20,6 +20,10 @@
 // - 0x626900: Order in which a computer empire's ministries and sector admirals act.
 // - 0x659e40: Order in which a computer empire's ministries and sector admirals act.
 // - 0x65c6b0: Order in which a computer empire's ministries and sector admirals act.
+// - 0x6d5620: What a computer empire knows of a system: its border, ships and capital.
+// - 0x6d56b0: What a computer empire knows of a system: its border, ships and capital.
+// - 0x6dadb0: What a computer empire knows of a system: its border, ships and capital.
+// - 0x6db980: What a computer empire knows of a system: its border, ships and capital.
 
 use moo3_core::{EmpireId, Fixed, GameRng};
 

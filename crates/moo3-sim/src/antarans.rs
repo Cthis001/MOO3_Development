@@ -14,6 +14,10 @@
 // - 0x464970: Who holds which Antaran artifact.
 // - 0x4649b0: Who holds which Antaran artifact.
 // - 0x464a50: Who holds which Antaran artifact.
+// - 0x49b940: The Antarans' and Guardian's forces and travel.
+// - 0x49cbc0: The Antarans' and Guardian's forces and travel.
+// - 0x49e090: The Antarans' and Guardian's forces and travel.
+// - 0x5a6e10: The Antarans' and Guardian's forces and travel.
 
 use moo3_core::{EmpireId, Fixed, GameRng, StableHash, StateHasher, TaskForceId};
 use moo3_data::rules::AntaranRules;

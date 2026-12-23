@@ -7,6 +7,8 @@
 // docs/parity/function-verdicts.tsv):
 // - 0x66a030: Area slot 24: remove one building and return its scrap value (Cost x ScrapVal).
 // - 0x6aa060: Unpaid upkeep, category 3: areas by kind, u from BaseCost.
+// - 0x6db610: Old and marked ships in a system's reserve are counted and scrapped.
+// - 0x6dc310: Old and marked ships in a system's reserve are counted and scrapped.
 
 use moo3_core::{Fixed, GameRng};
 

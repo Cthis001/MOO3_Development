@@ -15,6 +15,7 @@
 // - 0x6da450: A system after the orders, the part that forgets last
 //   turn's blockade.
 // - 0x4ce2c0: Own planets in a blockaded system (the PLANETS screen's filter).
+// - 0x6db230: Marks a system blockaded for the side that lost.
 
 use moo3_core::{EmpireId, StarId};
 

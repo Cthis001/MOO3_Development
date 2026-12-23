@@ -9,6 +9,21 @@
 //! Nothing here changes the game: a click gives back a [`Command`], and
 //! what has been sent this turn is read from the orders queued.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x5cae60: Puts together an ambassador's words from the text tables.
+// - 0x5cb590: Puts together an ambassador's words from the text tables.
+// - 0x5cb620: Puts together an ambassador's words from the text tables.
+// - 0x5cc8b0: Puts together an ambassador's words from the text tables.
+// - 0x5cca70: Puts together an ambassador's words from the text tables.
+// - 0x5ccc90: Puts together an ambassador's words from the text tables.
+// - 0x5ccd10: Puts together an ambassador's words from the text tables.
+// - 0x5ccfb0: Puts together an ambassador's words from the text tables.
+// - 0x5cd020: Puts together an ambassador's words from the text tables.
+// - 0x5cd090: Puts together an ambassador's words from the text tables.
+// - 0x5cd230: Puts together an ambassador's words from the text tables.
+// - 0x5cd700: Puts together an ambassador's words from the text tables.
+
 use std::collections::{BTreeSet, HashMap};
 
 use moo3_core::EmpireId;

@@ -11,6 +11,10 @@
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):
 // - 0x67c900: Marks a system seen or a scout's target.
+// - 0x4623a0: Scan strengths by range, and which ships a scan shows.
+// - 0x686830: Scan strengths by range, and which ships a scan shows.
+// - 0x686950: Scan strengths by range, and which ships a scan shows.
+// - 0x6d5480: Scan strengths by range, and which ships a scan shows.
 
 use crate::galaxy::Galaxy;
 use crate::system::Planet;
