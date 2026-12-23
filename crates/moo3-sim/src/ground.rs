@@ -1224,6 +1224,9 @@ pub struct Ground {
     pub sieges: Vec<Siege>,
     /// Bombardments ordered this turn, for the bombardment step.
     pub bombardments: Vec<Bombardment>,
+    /// What people do at the planets they win this turn, in the order
+    /// given.
+    pub attacks: Vec<crate::bombardment::Ordered>,
     /// Battle plans ordered this turn (order 0x59c6c0's plan), for the
     /// ground combat step: empire, star, orbit and plan.
     pub plans: Vec<(moo3_core::EmpireId, moo3_core::StarId, u8, u8)>,
@@ -1257,6 +1260,10 @@ impl moo3_core::StableHash for Ground {
             h.u32(star.0);
             h.u8(*orbit);
             h.u8(*plan);
+        }
+        if !self.attacks.is_empty() {
+            h.str("orbital attacks");
+            h.value(&self.attacks);
         }
         if !self.weapons.is_empty() {
             h.str("ground weapons");
@@ -1344,9 +1351,6 @@ pub fn bombard_power(state: &crate::GameState, tf: &crate::fleet::TaskForce) -> 
 /// empire cannot bombard it.
 pub fn bombard_planets(state: &mut crate::GameState) {
     let orders = std::mem::take(&mut state.ground.bombardments);
-    let Some(races) = state.races.clone() else {
-        return;
-    };
     for (n, order) in orders.into_iter().enumerate() {
         let index = order.task_force.0 as usize;
         let Some(tf) = state.fleets.task_forces.get(index) else {
@@ -1363,92 +1367,108 @@ pub fn bombard_planets(state: &mut crate::GameState) {
             continue;
         }
         let strength = bombard_strength(power, order.level);
-        let gear = equipment(state);
-        let owners: Vec<(moo3_core::EmpireId, u8, Vec<crate::modifiers::Entry>)> = state
-            .empires
-            .iter()
-            .map(|e| (e.id, e.race, e.effects()))
-            .collect();
         let mut rng = state.rng(crate::state::streams::BOMBARD, n as u64);
-        let Some(planet) = state
-            .galaxy
-            .systems
-            .get_mut(order.star.0 as usize)
-            .and_then(Option::as_mut)
-            .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == order.orbit))
-        else {
-            continue;
-        };
-        if planet.owner == Some(order.empire) {
-            continue;
-        }
-        // Both empires are told, whatever the strength: the planet's
-        // owner `TheyBombarded`, the bombarding empire `WeBombarded`, each
-        // with the other empire and the planet.
-        if let Some(owner) = planet.owner {
-            use crate::reports::{kind, Report, Value};
-            let at = Value::Planet {
-                star: order.star,
-                orbit: order.orbit,
-            };
-            let kinds = if destroy {
-                [kind::THEY_DESTROYED, kind::WE_DESTROYED]
-            } else {
-                [kind::THEY_BOMBARDED, kind::WE_BOMBARDED]
-            };
-            for (to, other, k) in [
-                (owner, order.empire, kinds[0]),
-                (order.empire, owner, kinds[1]),
-            ] {
-                state.reports.push(
-                    Report::new(to, k)
-                        .value1(Value::Empire(other))
-                        .value2(at.clone()),
-                );
-            }
-        }
-        if destroy {
-            state.destroy_planet(order.star, order.orbit, order.empire, &mut rng);
-            continue;
-        }
-        if strength == 0 {
-            continue;
-        }
-        let regions = planet.body.regions.len();
-        let share = if regions == 0 {
-            0
-        } else {
-            strength / regions as u32
-        };
-        if share > 0 {
-            for i in 0..regions {
-                // A bombardment aims at military targets (class 0).
-                crate::planet_buildings::collateral(&races.research, planet, i, 0, share, &mut rng);
-                let limits = planet
-                    .owner
-                    .and_then(|o| owners.iter().find(|(id, _, _)| *id == o))
-                    .and_then(|(_, race, fx)| {
-                        races.race(*race).map(|info| {
-                            info.region_limits(&races.population, planet, &info.modifiers(fx))
-                        })
-                    })
-                    .unwrap_or_default();
-                let max = limits.get(i).copied().unwrap_or(Fixed::ONE);
-                let region = &mut planet.body.regions[i];
-                region.population = bombard_population(region.population, max, share);
-            }
-        }
-        let mut forces: Vec<(Vec<Trooper>, Option<Gear>)> = planet
-            .troops
-            .iter_mut()
-            .map(|f| (std::mem::take(&mut f.units), gear_of(&gear, f.empire)))
-            .collect();
-        bombard_troops(&races.ground, &mut forces, regions, strength, &mut rng);
-        for (f, (units, _)) in planet.troops.iter_mut().zip(forces) {
-            f.units = units;
-        }
-        planet.troops.retain(|f| !f.units.is_empty());
+        let at = (order.star, order.orbit);
+        hit_planet(state, order.empire, at, strength, destroy, true, &mut rng);
     }
+}
+
+/// One bombardment of the planet at `at` by `by` (planet slot 317,
+/// `0x6a5970`), or with `destroy` its destruction. `told` is the call's
+/// report flag. Nothing happens at `by`'s own planet.
+pub fn hit_planet(
+    state: &mut crate::GameState,
+    by: moo3_core::EmpireId,
+    (star, orbit): (moo3_core::StarId, u8),
+    strength: u32,
+    destroy: bool,
+    told: bool,
+    rng: &mut GameRng,
+) {
+    let Some(races) = state.races.clone() else {
+        return;
+    };
+    let gear = equipment(state);
+    let owners: Vec<(moo3_core::EmpireId, u8, Vec<crate::modifiers::Entry>)> = state
+        .empires
+        .iter()
+        .map(|e| (e.id, e.race, e.effects()))
+        .collect();
+    let Some(planet) = state
+        .galaxy
+        .systems
+        .get_mut(star.0 as usize)
+        .and_then(Option::as_mut)
+        .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == orbit))
+    else {
+        return;
+    };
+    if planet.owner == Some(by) {
+        return;
+    }
+    // Both empires are told, whatever the strength: the planet's
+    // owner `TheyBombarded`, the bombarding empire `WeBombarded`, each
+    // with the other empire and the planet.
+    if let Some(owner) = planet.owner.filter(|_| told) {
+        use crate::reports::{kind, Report, Value};
+        let at = Value::Planet {
+            star: star,
+            orbit: orbit,
+        };
+        let kinds = if destroy {
+            [kind::THEY_DESTROYED, kind::WE_DESTROYED]
+        } else {
+            [kind::THEY_BOMBARDED, kind::WE_BOMBARDED]
+        };
+        for (to, other, k) in [(owner, by, kinds[0]), (by, owner, kinds[1])] {
+            state.reports.push(
+                Report::new(to, k)
+                    .value1(Value::Empire(other))
+                    .value2(at.clone()),
+            );
+        }
+    }
+    if destroy {
+        state.destroy_planet(star, orbit, by, rng);
+        return;
+    }
+    if strength == 0 {
+        return;
+    }
+    let regions = planet.body.regions.len();
+    let share = if regions == 0 {
+        0
+    } else {
+        strength / regions as u32
+    };
+    if share > 0 {
+        for i in 0..regions {
+            // A bombardment aims at military targets (class 0).
+            crate::planet_buildings::collateral(&races.research, planet, i, 0, share, rng);
+            let limits = planet
+                .owner
+                .and_then(|o| owners.iter().find(|(id, _, _)| *id == o))
+                .and_then(|(_, race, fx)| {
+                    races.race(*race).map(|info| {
+                        info.region_limits(&races.population, planet, &info.modifiers(fx))
+                    })
+                })
+                .unwrap_or_default();
+            let max = limits.get(i).copied().unwrap_or(Fixed::ONE);
+            let region = &mut planet.body.regions[i];
+            region.population = bombard_population(region.population, max, share);
+        }
+    }
+    let mut forces: Vec<(Vec<Trooper>, Option<Gear>)> = planet
+        .troops
+        .iter_mut()
+        .map(|f| (std::mem::take(&mut f.units), gear_of(&gear, f.empire)))
+        .collect();
+    bombard_troops(&races.ground, &mut forces, regions, strength, rng);
+    for (f, (units, _)) in planet.troops.iter_mut().zip(forces) {
+        f.units = units;
+    }
+    planet.troops.retain(|f| !f.units.is_empty());
 }
 
 /// Put a force on the planet at `orbit` of `star` (`0x59dcd0`): it joins

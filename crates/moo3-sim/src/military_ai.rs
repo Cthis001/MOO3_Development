@@ -1413,7 +1413,7 @@ pub fn force_strength(
 /// owner's strength there, the other empire found there first (`me` as
 /// soon as one of my forces is found) with its strength, and whether no
 /// force of mine or of an empire I have a treaty with is there.
-fn troops_on(
+pub(crate) fn troops_on(
     rules: &moo3_data::rules::GroundRules,
     diplomacy: &Diplomacy,
     planet: &crate::system::Planet,

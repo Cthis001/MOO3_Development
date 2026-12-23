@@ -171,6 +171,14 @@ pub enum Command {
         control: bool,
         at: u32,
     },
+    /// One thing the issuer does in this turn's bombardment phase at the
+    /// planet at `orbit` of `star`, if its assault there is won. With none
+    /// the computer attacks it for them. See [`crate::bombardment`].
+    OrbitalAttack {
+        star: StarId,
+        orbit: u8,
+        act: crate::bombardment::Act,
+    },
     /// Put units from the issuer's pool aboard a task force as a new
     /// ground force (orders 49 and 50). `units` are pool indexes, and
     /// `level` is what the force is formed as: a division 0, a corps 1
@@ -740,6 +748,7 @@ impl Command {
             Self::TributeBudget { .. } => 96,
             Self::TakePart { .. } => 97,
             Self::SetPlanetName { .. } => 98,
+            Self::OrbitalAttack { .. } => 99,
         }
     }
 }
@@ -1255,6 +1264,11 @@ impl CommandBuffer {
                     w.extend(against.0.to_le_bytes());
                     w.push(*mission);
                 }
+                Command::OrbitalAttack { star, orbit, act } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*orbit);
+                    w.push(act.code());
+                }
                 Command::TakePart {
                     star,
                     against,
@@ -1621,6 +1635,15 @@ impl CommandBuffer {
                     star: StarId(r.u32()?),
                     against: EmpireId(r.u32()?),
                     mission: r.u8()?,
+                },
+                99 => Command::OrbitalAttack {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    act: {
+                        let code = r.u8()?;
+                        crate::bombardment::Act::from_code(code)
+                            .ok_or_else(|| r.err(format!("no orbital attack {code}")))?
+                    },
                 },
                 97 => Command::TakePart {
                     star: StarId(r.u32()?),
@@ -2113,6 +2136,11 @@ mod tests {
             star: StarId(9),
             against: EmpireId(3),
             mission: 4,
+        })
+        .push(Command::OrbitalAttack {
+            star: StarId(9),
+            orbit: 2,
+            act: crate::bombardment::Act::LandAll,
         })
         .push(Command::TakePart {
             star: StarId(9),

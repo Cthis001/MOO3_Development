@@ -154,6 +154,9 @@ pub struct TurnReport {
     /// The space battles with a person in them, as the combat scheduler
     /// shows them: each side's missions and what came of them.
     pub schedule: Vec<crate::battle_missions::Scheduled>,
+    /// The planets people attacked from orbit after winning their way
+    /// there, as the bombardment phase shows them.
+    pub attacks: Vec<crate::bombardment::Attack>,
     /// The ground battles fought, in the order fought.
     pub ground: Vec<crate::ground::GroundRecord>,
     /// The situation reports raised since the last turn's report (those
@@ -933,6 +936,7 @@ impl GameState {
             rejected: Vec::new(),
             battles: Vec::new(),
             schedule: Vec::new(),
+            attacks: Vec::new(),
             ground: Vec::new(),
             reports: Vec::new(),
             movies: Vec::new(),
@@ -975,7 +979,11 @@ impl GameState {
                         self.empires[i].capital = Some(orbit);
                     }
                 }
-                Phase::Bombardment => crate::ground::bombard_planets(self),
+                Phase::Bombardment => {
+                    crate::ground::bombard_planets(self);
+                    report.attacks =
+                        crate::bombardment::phase(self, &report.battles, &report.schedule);
+                }
                 Phase::EmpirePhases => self.spy_phases(),
             }
             self.new_rates(&owners);
@@ -3702,7 +3710,7 @@ impl GameState {
     }
 
     /// Check and apply one command.
-    fn apply(&mut self, issuer: Issuer, command: &Command) -> Result<(), Rejection> {
+    pub(crate) fn apply(&mut self, issuer: Issuer, command: &Command) -> Result<(), Rejection> {
         match (issuer, command) {
             (Issuer::System, Command::SetController { empire, controller }) => {
                 let e = self
@@ -3757,6 +3765,7 @@ impl GameState {
                 | Command::BattleOrder { .. }
                 | Command::BattleMission { .. }
                 | Command::TakePart { .. }
+                | Command::OrbitalAttack { .. }
                 | Command::GroundWeapons { .. }
                 | Command::SendMessage { .. }
                 | Command::CallAlly { .. }
@@ -4658,6 +4667,17 @@ impl GameState {
                     against: *against,
                     control: *control,
                     at: i64::from(*at),
+                });
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::OrbitalAttack { star, orbit, act }) => {
+                // Whether the planet is won is only known after the space
+                // battles.
+                self.ground.attacks.push(crate::bombardment::Ordered {
+                    by: id,
+                    star: *star,
+                    orbit: *orbit,
+                    act: *act,
                 });
                 Ok(())
             }
