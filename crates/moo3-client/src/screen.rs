@@ -871,8 +871,10 @@ fn place(
         } else if let (true, Some(&on)) = (class == "SMVALBTN", check(view, parent, &name, pos)) {
             // A check box: its picture stacks off, on and their greyed
             // frames, four as a rule; the research locks (`but_lock`, 18
-            // high) stack six, as tall as their rect.
-            let Some(strip) = picture_name(hook).and_then(|n| paint.picture(n)) else {
+            // high) stack six, as tall as their rect. One the layout gives
+            // no picture has the view's.
+            let set = view.pictures.get(&name).map(String::as_str);
+            let Some(strip) = picture_name(hook).or(set).and_then(|n| paint.picture(n)) else {
                 continue;
             };
             let tall = size[1].round() as u32;

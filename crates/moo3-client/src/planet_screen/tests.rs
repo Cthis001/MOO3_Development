@@ -245,6 +245,9 @@ fn the_build_list_orders_moves_and_scraps() {
     d.press("MiltBQuR");
     assert_eq!(d.screen.queue, Some(0));
     assert_eq!(d.press(ms::BUILD_ITEM), Done::Stay, "nothing is picked");
+    let on = d.view(2).checks[ms::REPEAT_LOCK];
+    d.press(ms::REPEAT_LOCK);
+    assert_eq!(d.view(2).checks[ms::REPEAT_LOCK], !on);
     // An offer's arrow opens its numbers; five of it is one entry.
     d.row(|a| matches!(a, Act::Branch(_)));
     let five = d.acts().into_iter().find(|a| matches!(a, Act::Build(_, 5)));

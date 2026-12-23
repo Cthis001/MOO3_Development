@@ -1193,11 +1193,20 @@ impl moo3_client::screen::Painter for InstallPainter<'_> {
         // `b5iii_1pb-l`, a scroll bar laid across, `pic_scrollbar_1pb-r`;
         // the port drew none of them, so the ANTARAN X'S box showed dark
         // where the original's is light blue, QA report v16).
+        // `-i` turns its colours round (the build list's white lock,
+        // `but_lock-i`).
         let (base, how) = name.rsplit_once('-')?;
-        if how.is_empty() || !how.chars().all(|c| matches!(c, 'm' | 'f' | 'l' | 'r')) {
+        if how.is_empty()
+            || !how
+                .chars()
+                .all(|c| matches!(c, 'm' | 'f' | 'l' | 'r' | 'i'))
+        {
             return None;
         }
         let mut p = self.assets.picture_named(base)?;
+        if how.contains('i') {
+            p = p.inverted();
+        }
         if how.contains('m') {
             p = p.mirrored();
         }

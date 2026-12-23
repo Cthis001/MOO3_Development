@@ -450,6 +450,9 @@ impl PlanetScreen {
         if which == 0 {
             let on = ms::repeat_on(p, g.star, g.queued);
             l.view.checks.insert(ms::REPEAT_LOCK.into(), on);
+            // Set by the game (`0x5768c6`).
+            let lock = "but_lock-i".to_owned();
+            l.view.pictures.insert(ms::REPEAT_LOCK.into(), lock);
         } else {
             l.hide(&[ms::REPEAT_LOCK]);
         }

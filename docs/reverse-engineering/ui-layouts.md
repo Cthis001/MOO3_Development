@@ -979,6 +979,8 @@ The larger ECONOMICS panel (`0x576ac0`, `0x577470`):
 - **ITEMIZED BUILD LIST** (`0x574de0`, `0x575f20`): buildings as plain
   lines; ground units and ships as branches of 1, 5 and 10 (`" x %d"`).
   BUILD ITEM works while the queue holds fewer than three (`0x5750e0`).
+- A picture name's `-i` turns its colours round: the lock `but_lock-i` is
+  white on the black heading.
 - The side buttons' picture `but_acdn-lg2_2pb` has five frames of 32, not
   four; the guide column's first mark gives the frame's height.
 

@@ -120,6 +120,19 @@ impl Image {
         }
     }
 
+    /// The picture with its colours turned round, black for white. Its
+    /// first column stays: in a button's strip it is the guide line.
+    pub fn inverted(&self) -> Image {
+        let mut out = self.clone();
+        let w = self.width.max(1) as usize;
+        for (i, p) in out.rgba.chunks_exact_mut(4).enumerate() {
+            if i % w != 0 {
+                p[..3].iter_mut().for_each(|c| *c = 255 - *c);
+            }
+        }
+        out
+    }
+
     pub fn mirrored(&self) -> Image {
         let mut out = self.clone();
         let w = self.width as usize;
