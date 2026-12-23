@@ -2324,12 +2324,37 @@ hidden until asked for). The `` ` `` key opens and closes it (`HOTCHAT1`,
   "at war": in the port, a treaty in force and war.
 * `ChatTogR`, a tab under the panel.
 
-The waiting screen of a network turn (`Waiting.dat`'s `WaitPlyr`) has
-the same chat (`MpyChatR` at 127,408) under the list of players; the
-port keeps its plainer `waiting` screen and draws `ChatDspR` over it,
-so chat works while waiting too. The panel is `moo3_client::chat`; a
-line coming in opens it. The empire button offers only the other
-players' empires.
+The empire button offers only the other players' empires. A line from a
+player opens the panel; one from the game does so only when no screen is up.
+
+### Waiting for the other players (9.33)
+
+`Waiting.dat` has two screens (`0x4c43e0`): `WaitBase`, whose one text is
+`PROCTURN` "Processing Turn...", and `WaitPlyr` for a network game, with the
+lines `Title1` to `Title10` and the chat (`MpyChatR` at 127,408). `0x4c47a0`
+fills it:
+
+* `Title1`, the title, by what is waited for (`0x4c4510`): `waitBuld`
+  `GWTITLE1` "Choosing Empires", `waitKeys` 2 "Receiving Command Keys",
+  `waitProc` 3 "Empire Turn Commands", `scbtInit` 4 "Space Combat",
+  `bombDone` 5 "Space Bombardment", `gcbtDone` 6 "Ground Combat",
+  `ageGDone` 7 "Aging Galaxy", else `GWWAITNG` "Waiting for Empires".
+* A line for each person's empire (player kind 2), by name: red (15-bit
+  `0x6400`) until their machine is done, then green (`0x0320`).
+* After them `GWREMAIN` "Remaining computer empires: " and how many computer
+  empires are not done, red, or green at 0.
+
+The port shows it from END TURN until everyone's orders are in, with the title
+"Empire Turn Commands" (`main_screen::wait_players`). Its computer empires order
+only then, so the count stays as it is. The chat panel is drawn where that
+screen has its own, and is always up there.
+
+`NetworkDisconnected_Error` (`FirstMenus.dat`) is a box with OK over the main
+menu once a game has broken off (`0x4bdc00`): `MMNDISCN` "Network connection
+lost.", or `MMNHOLST` "Host empire lost the game!". The port shows the first
+over the game, which goes on alone. A player who leaves is a chat line,
+`MLTPLRDC` "has disconnected. Empire is reverting to AI control." after the
+empire's name (`0x4c6ac0`).
 
 ### "Resolving Remaining Space Combats" (QA v14, 8.1)
 

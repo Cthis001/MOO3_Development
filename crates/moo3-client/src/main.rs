@@ -134,7 +134,7 @@ fn parse_args() -> Result<Args, String> {
         host: None,
         players: 2,
         join: None,
-        name: "Player".into(),
+        name: PLAYER_NAME.into(),
         mute: false,
         no_movies: false,
         multiplayer: false,
@@ -307,7 +307,8 @@ fn network_state(
 ) -> Result<(GameState, EmpireId, moo3_net::SaveGame), String> {
     let mut record = moo3_net::SaveGame::new(versions.build, versions.data, joined.start.clone());
     record.turns = joined.turns.clone();
-    let first = start_state(&joined.start, install)?;
+    record.original = joined.original.clone();
+    let first = start_state_from(&joined.start, joined.original.as_deref(), install)?;
     let state = record
         .replay(|_| first)
         .map_err(|e| format!("the saved game: {e}"))?;
@@ -316,10 +317,6 @@ fn network_state(
 
 /// The first state of the game a start describes: a new galaxy, or the
 /// original's save it was loaded from.
-fn start_state(start: &moo3_net::StartGame, install: Option<&str>) -> Result<GameState, String> {
-    start_state_from(start, None, install)
-}
-
 fn start_state_from(
     start: &moo3_net::StartGame,
     original: Option<&[u8]>,
@@ -412,6 +409,37 @@ fn import_game(
     let mut record = moo3_net::SaveGame::new(v.build, v.data, start);
     record.original = Some(data);
     Ok((state, player, record))
+}
+
+/// The saved game named `name` in RESUME GAME's list, to host again: the
+/// port's, or one of the original's (in `originals`) with every person in
+/// it.
+fn hosted_save(
+    name: &str,
+    originals: Option<&std::path::Path>,
+    install: Option<&str>,
+) -> Result<moo3_net::SaveGame, String> {
+    use moo3_client::saves;
+    let path = saves::path_for(&saves::dir(), name);
+    if path.exists() {
+        return saves::read(&path);
+    }
+    let found = originals
+        .into_iter()
+        .flat_map(saves::list_originals)
+        .find(|s| s.name == name);
+    let Some(found) = found else {
+        return saves::read(&path);
+    };
+    let (state, _, mut save) = import_game(&found.path, install, None)?;
+    save.start.people = state
+        .empires
+        .iter()
+        .filter(|e| e.alive && e.controller == Controller::Human)
+        .zip(0u8..)
+        .map(|(e, client)| (client, e.id.0 as u8, String::new()))
+        .collect();
+    Ok(save)
 }
 
 /// A saved game, by its name in the saves folder or its path, played
@@ -926,6 +954,15 @@ struct Hud {
     turn_clock: Option<(u32, std::time::Instant)>,
     /// A network turn is out: the waiting screen covers everything.
     waiting: bool,
+    /// The empires whose players have ended this turn of a network game.
+    ended: std::collections::BTreeSet<EmpireId>,
+    /// The players the chat panel has already said are gone.
+    left_said: std::collections::BTreeSet<EmpireId>,
+    /// The network game stopped: the box that says so is up.
+    net_lost: bool,
+    /// The player ended the game for the main menu: a network game is to
+    /// be left, so that the computer takes the empire over.
+    game_left: bool,
     /// With `waiting`: the turn is being played here, on its own thread
     /// (`Session::begin_turn`); the panel says the battles are resolving.
     playing: bool,
@@ -1691,11 +1728,19 @@ fn system_panel_origin(layout: &moo3_data::layout::Layout) -> [f32; 2] {
     [at[0] - root[0], at[1] - root[1]]
 }
 
+/// The name a player has until they give one.
+const PLAYER_NAME: &str = "Player";
+
 /// MULTI-PLAYER SETUP for the player `name`, its address boxes filled
 /// with the last address used (`lastIPAddress`, `0x4f19e0`) and its relay
-/// box with the last relay.
+/// box with the last relay. Without a name from the command line, the last
+/// one used.
 fn setup_screen(name: &str) -> moo3_client::setup::Setup {
     let kept = moo3_client::options::Options::load(&moo3_client::options::path());
+    let name = match kept.network_name.as_str() {
+        last if !last.is_empty() && name == PLAYER_NAME => last,
+        _ => name,
+    };
     moo3_client::setup::Setup::new(name)
         .with_address(&kept.last_ip_address)
         .with_relay(&kept.relay)
@@ -1703,12 +1748,18 @@ fn setup_screen(name: &str) -> moo3_client::setup::Setup {
 
 /// Keeps the address in the setup screen's boxes as `lastIPAddress`, as
 /// the original does on BACK (`0x4efdf0`) and REQUEST JOIN (`0x4f0350`),
-/// and the relay's.
+/// the relay's, and the player's name.
 fn keep_address(setup: &moo3_client::setup::Setup) {
     let (address, relay) = (setup.address_kept(), setup.relay.text.trim());
     let path = moo3_client::options::path();
     let mut kept = moo3_client::options::Options::load(&path);
-    if kept.last_ip_address != address || kept.relay != relay {
+    let name = if setup.hosting || setup.panel == Some(moo3_client::setup::Panel::Create) {
+        setup.player_name.text.trim()
+    } else {
+        setup.your_name.text.trim()
+    };
+    if kept.last_ip_address != address || kept.relay != relay || kept.network_name != name {
+        kept.network_name = name.to_owned();
         kept.last_ip_address = address;
         kept.relay = relay.to_owned();
         if let Err(e) = kept.save(&path) {
@@ -1966,6 +2017,10 @@ impl Hud {
             time_way: 0,
             turn_clock: None,
             waiting: false,
+            ended: Default::default(),
+            left_said: Default::default(),
+            net_lost: false,
+            game_left: false,
             playing: false,
             resolving: None,
             resolving_what: main_screen::RESOLVING_SPACE,
@@ -4940,10 +4995,21 @@ impl Hud {
         let layout = layout.clone();
         let (scale, at) = self.fit;
         let q = [(p[0] - at[0]) / scale, (p[1] - at[1]) / scale];
+        if self.net_lost {
+            if let Some(panel) = self.layout_named(main_screen::NET_LOST) {
+                let parts = moo3_client::screen::areas(panel, [0.0, 0.0], &View::default());
+                let hit = moo3_client::screen::hit(&parts, q);
+                if hit.is_some_and(|a| a.name == main_screen::NET_LOST_OK) {
+                    self.net_lost = false;
+                    self.sounds.push(moo3_client::screen::PANEL_CLOSES);
+                }
+            }
+            return (true, None);
+        }
         // The chat panel works while waiting for the other players too.
-        if self.chat.open {
+        if let Some(at) = self.chat_at() {
             use moo3_client::chat;
-            let parts = moo3_client::screen::areas(&layout, [0.0, 0.0], &View::default());
+            let parts = moo3_client::screen::areas(&layout, at, &View::default());
             if parts.iter().any(|a| a.name == chat::PANEL && a.contains(q)) {
                 let mut names = vec![chat::SEND, chat::TO_EMPIRE, chat::ENTRY];
                 names.extend(chat::SEND_TO_BUTTONS);
@@ -5006,6 +5072,7 @@ impl Hud {
                     Some(main_screen::EXIT_CONFIRM) => {
                         self.confirm_new = false;
                         self.front = Some(Front::Menu);
+                        self.game_left = true;
                     }
                     Some(main_screen::EXIT_CANCEL) => self.confirm_new = false,
                     _ => {}
@@ -6095,6 +6162,7 @@ impl Hud {
     /// question, a battle phase, a turn being played, a game panel.
     fn keys_wait(&self) -> bool {
         !self.main
+            || self.net_lost
             || self.front.is_some()
             || self.waiting
             || self.in_phase()
@@ -6104,6 +6172,40 @@ impl Hud {
             || self.confirm_new
             || self.saves.is_some()
             || self.options.is_some()
+    }
+
+    /// The chat panel says that the player of the empire `name` is gone, as
+    /// the original's does (`0x4c6ac0`), once.
+    fn player_left(&mut self, state: &GameState, name: &str) {
+        let id = state.empires.iter().find(|e| e.name == name).map(|e| e.id);
+        if id.is_some_and(|id| self.left_said.insert(id)) {
+            let (key, plain) = main_screen::PLAYER_LEFT;
+            let words = self.names.strings.get(key).unwrap_or(plain).trim();
+            self.chat.note(&format!("{name} {words}"));
+        }
+    }
+
+    fn player_back(&mut self, state: &GameState, name: &str) {
+        let id = state.empires.iter().find(|e| e.name == name).map(|e| e.id);
+        if id.is_some_and(|id| self.left_said.remove(&id)) {
+            self.chat.note(&format!("{name} has rejoined the game."));
+        }
+    }
+
+    /// Opens the chat panel for a line from the game, unless a screen is up
+    /// that it would cover.
+    fn show_chat(&mut self) {
+        self.chat.open |= self.open.is_none();
+    }
+
+    /// Where the chat panel is, when it is up: always while the other
+    /// players are waited for, as that screen has it.
+    fn chat_at(&self) -> Option<[f32; 2]> {
+        if self.waiting && !self.playing {
+            Some(main_screen::WAIT_CHAT)
+        } else {
+            self.chat.open.then_some([0.0, 0.0])
+        }
     }
 
     /// The Master's note's button: the next page, or the box closes.
@@ -6564,33 +6666,38 @@ impl Hud {
             }
         }
         if self.waiting {
-            if let Some(screen) = self.all.get(&main_screen::WAITING.to_ascii_lowercase()) {
+            let (name, view) = if self.playing {
+                // The original's turn shows the scheduler's panel while
+                // the battles are fought (`SCHWAIT0`).
+                let (key, plain) = main_screen::RESOLVING_SPACE;
+                let text = self.names.strings.get(key).unwrap_or(plain).trim();
                 let mut view = View::default();
-                let text = if self.playing {
-                    // The original's turn shows the scheduler's panel while
-                    // the battles are fought (`SCHWAIT0`).
-                    let (key, plain) = main_screen::RESOLVING_SPACE;
-                    self.names.strings.get(key).unwrap_or(plain).trim()
-                } else {
-                    "Waiting for the other players/pto end their turn"
-                };
                 view.texts
                     .insert(main_screen::WAITING_TEXT.into(), text.to_owned());
+                (main_screen::WAITING, view)
+            } else {
+                let words = |key: &str| self.names.strings.get(key).map(str::to_owned);
+                let mut view = main_screen::wait_players(state, &self.ended, &words);
+                // The chat panel is drawn in its place.
+                view.hide.push("MpyChatR".into());
+                (main_screen::WAIT_PLAYERS, view)
+            };
+            if let Some(screen) = self.layout_named(name) {
                 out.extend(lay_out(screen, [0.0, 0.0], &view, painter));
             }
         }
-        if self.chat.open {
+        if let Some(at) = self.chat_at() {
             use moo3_client::chat;
             let (_, others) = chat_people(state, player);
             let content = self.chat.content(&others);
             out.extend(moo3_client::screen::lay_out_rect(
                 layout,
                 chat::PANEL,
-                [0.0, 0.0],
+                at,
                 &content.view,
                 painter,
             ));
-            let areas = moo3_client::screen::areas(layout, [0.0, 0.0], &View::default());
+            let areas = moo3_client::screen::areas(layout, at, &View::default());
             for t in &content.tables {
                 if let Some(area) = areas.iter().find(|a| a.name == t.rect) {
                     out.extend(table(painter, area, t));
@@ -6607,6 +6714,12 @@ impl Hud {
                 if let Some(whole) = parts.first() {
                     out.push(dark_backing(whole.at, whole.size));
                 }
+                out.extend(lay_out(panel, [0.0, 0.0], &View::default(), painter));
+            }
+        }
+        if self.net_lost {
+            if let Some(panel) = self.layout_named(main_screen::NET_LOST) {
+                moo3_client::screen::cover();
                 out.extend(lay_out(panel, [0.0, 0.0], &View::default(), painter));
             }
         }
@@ -9619,8 +9732,14 @@ impl App {
             };
             match action {
                 Action::ListSaves => {
+                    let originals = self.hud.originals.as_deref();
                     let saves = moo3_client::saves::list(&moo3_client::saves::dir())
                         .into_iter()
+                        .chain(
+                            originals
+                                .into_iter()
+                                .flat_map(moo3_client::saves::list_originals),
+                        )
                         .map(|s| (s.name, s.turns))
                         .collect();
                     setup.show_saves(saves);
@@ -9634,8 +9753,8 @@ impl App {
                     let resume = match resume {
                         None => None,
                         Some(n) => {
-                            let path = moo3_client::saves::path_for(&moo3_client::saves::dir(), &n);
-                            match moo3_client::saves::read(&path) {
+                            let originals = self.hud.originals.as_deref();
+                            match hosted_save(&n, originals, self.host.install.as_deref()) {
                                 Ok(save) => Some(save),
                                 Err(e) => {
                                     setup.say(e);
@@ -9659,6 +9778,7 @@ impl App {
                         ));
                         continue;
                     }
+                    keep_address(setup);
                     match std::net::TcpListener::bind(self.host.at.as_str()) {
                         Ok(listener) => {
                             let lan = setup.connect == Connect::Lan;
@@ -9996,6 +10116,7 @@ impl App {
                 if let Some(mine) = self.session.take_orders() {
                     net.end_turn(state, mine);
                     self.hud.waiting = true;
+                    self.hud.ended.extend(self.session.player);
                 }
             }
             None => {
@@ -10309,6 +10430,11 @@ impl App {
     }
 
     fn poll_net(&mut self, event_loop: &ActiveEventLoop) {
+        if std::mem::take(&mut self.hud.game_left) {
+            self.net = None;
+            self.fight = None;
+            self.hud.waiting = false;
+        }
         let Some(net) = &mut self.net else {
             return;
         };
@@ -10329,7 +10455,9 @@ impl App {
         let Some(net) = &mut self.net else {
             return;
         };
-        match net.poll() {
+        let result = net.poll();
+        let news = net.news();
+        match result {
             Some(Ok((after, report, orders))) => {
                 let before = std::mem::replace(&mut self.session.state, after);
                 // While its battles were fought the turn showed already.
@@ -10339,19 +10467,13 @@ impl App {
                 let left = moo3_client::chat::left(&before, &self.session.state);
                 let back = moo3_client::chat::rejoined(&before, &self.session.state);
                 for name in &left {
-                    self.hud.chat.note(&format!(
-                        "{name} has left the game; the computer plays that empire now."
-                    ));
+                    self.hud.player_left(&self.session.state, name);
                 }
                 for name in &back {
-                    self.hud
-                        .chat
-                        .note(&format!("{name} has rejoined the game."));
-                }
-                if !left.is_empty() || !back.is_empty() {
-                    self.hud.chat.open = true;
+                    self.hud.player_back(&self.session.state, name);
                 }
                 self.hud.waiting = false;
+                self.hud.ended.clear();
                 self.hud.turn_done(&before, &self.session, &report);
                 self.refresh();
                 self.ending_movie(&before);
@@ -10362,6 +10484,7 @@ impl App {
                 self.net = None;
                 self.fight = None;
                 self.hud.waiting = false;
+                self.hud.net_lost = true;
                 self.hud.chat.note(&format!(
                     "The network game stopped ({e}). The game goes on here alone; save it to keep it."
                 ));
@@ -10377,6 +10500,37 @@ impl App {
             None => event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
                 std::time::Instant::now() + std::time::Duration::from_millis(100),
             )),
+        }
+        self.net_news(&news);
+    }
+
+    /// Who has ended their turn, left or come back, as it is heard.
+    fn net_news(&mut self, news: &[moo3_net::News]) {
+        use moo3_net::News;
+        let state = &self.session.state;
+        let name = |e: u8| {
+            let empire = state.empire(EmpireId(e.into()));
+            empire.map_or_else(|| format!("Empire {e}"), |e| e.name.clone())
+        };
+        for n in news {
+            match *n {
+                // Word of a turn already played may come late.
+                News::Ended { turn, empire } if turn == state.turn => {
+                    self.hud.ended.insert(EmpireId(empire.into()));
+                }
+                News::Ended { .. } => {}
+                News::Left { empire } => {
+                    self.hud.player_left(state, &name(empire));
+                    self.hud.show_chat();
+                }
+                News::Back { empire } => {
+                    self.hud.player_back(state, &name(empire));
+                    self.hud.show_chat();
+                }
+            }
+        }
+        if !news.is_empty() {
+            self.refresh();
         }
     }
 
@@ -10990,7 +11144,7 @@ impl ApplicationHandler for App {
                 if self.net.is_some()
                     && self.hud.main
                     && event.state == ElementState::Pressed
-                    && (self.hud.chat.open || event.text.as_deref() == Some("`")) =>
+                    && (self.hud.chat_at().is_some() || event.text.as_deref() == Some("`")) =>
             {
                 let key = typed(&event);
                 if key.is_none() && !is_escape(&event) {
@@ -11318,6 +11472,17 @@ fn main() -> ExitCode {
         hud.open = None;
         hud.chat.open = true;
         hud.chat.hear("Another empire", "hello");
+    }
+    // `--open WaitPlyr` shows a network game's wait for the other players,
+    // and `--open NetworkDisconnected_Error` its end.
+    if args.open.as_deref() == Some(main_screen::WAIT_PLAYERS) {
+        hud.open = None;
+        hud.waiting = true;
+        hud.ended.extend(player);
+    }
+    if args.open.as_deref() == Some(main_screen::NET_LOST) {
+        hud.open = None;
+        hud.net_lost = true;
     }
     hud.settings = moo3_client::options::Options::load(&moo3_client::options::path());
     if args.menu {
@@ -12144,7 +12309,7 @@ mod tests {
         assert_eq!((s.difficulty, s.events), (3, 2));
         assert_eq!(s.victories, [true, true, false]);
         // The game is the one its record rebuilds.
-        let again = start_state(&record.start, None).unwrap();
+        let again = start_state_from(&record.start, None, None).unwrap();
         assert_eq!(again.state_hash(), state.state_hash());
         for _ in 0..2 {
             state.advance(&[]);

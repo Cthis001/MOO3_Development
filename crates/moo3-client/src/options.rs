@@ -60,6 +60,9 @@ pub struct Options {
     /// in the original): a name or an address, with a port when it is not
     /// the usual one. Empty until the player gives one.
     pub relay: String,
+    /// The player's name in network games (`networkName`; not in the
+    /// original's file). Empty until one is used.
+    pub network_name: String,
 }
 
 /// The alarm's AM, PM and Off buttons (`alarmTimeAmPm`).
@@ -149,6 +152,7 @@ impl Default for Options {
             last_race_played: -1,
             last_ip_address: "...".to_owned(),
             relay: String::new(),
+            network_name: String::new(),
         }
     }
 }
@@ -183,6 +187,7 @@ const ALARM_AM_PM: &str = "alarmTimeAmPm";
 const LAST_RACE: &str = "lastRacePlayed";
 const LAST_IP: &str = "lastIPAddress";
 const RELAY: &str = "relayAddress";
+const NETWORK_NAME: &str = "networkName";
 
 impl Options {
     /// Reads settings text; what is missing or does not read keeps its
@@ -201,6 +206,10 @@ impl Options {
             }
             if key.trim() == LAST_IP {
                 o.last_ip_address = value.trim().to_owned();
+                continue;
+            }
+            if key.trim() == NETWORK_NAME {
+                o.network_name = value.trim().to_owned();
                 continue;
             }
             if key.trim() == RELAY {
@@ -280,6 +289,10 @@ impl Options {
             self.last_ip_address
         )))
         .chain(std::iter::once(format!("{RELAY}={}\n", self.relay)))
+        .chain(std::iter::once(format!(
+            "{NETWORK_NAME}={}\n",
+            self.network_name
+        )))
         .collect()
     }
 

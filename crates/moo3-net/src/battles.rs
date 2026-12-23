@@ -69,6 +69,15 @@ pub trait BattleSide {
     /// Their next move, waiting at most `wait` for one; `None` when they
     /// have made none.
     fn next(&mut self, wait: Duration) -> Option<BattleMove>;
+
+    /// Something learned of the other players while the turn waits.
+    fn news(&mut self, _: crate::turn::News) {}
+
+    /// What the person has said while the turn waits for the others, to
+    /// send now.
+    fn said(&mut self) -> Vec<(crate::message::Recipients, String)> {
+        Vec::new()
+    }
 }
 
 /// A machine with nobody to watch: done at once.
@@ -246,9 +255,15 @@ pub(crate) fn host_round(
     let mut waiting: BTreeSet<u8> = seats.iter().map(|s| s.empire).collect();
     let people: BTreeSet<u8> = waiting.iter().copied().chain(me).collect();
     let mut mine_done = !me.is_some_and(|e| round.in_battle(e));
+    let mut beat = Instant::now();
     loop {
         if waiting.is_empty() && mine_done {
             break;
+        }
+        // The clients hear from the host while people watch.
+        if beat.elapsed() >= HEARTBEAT_EVERY {
+            beat = Instant::now();
+            crate::turn::host_heartbeat(seats, 0);
         }
         let mut inputs: Vec<(u8, CommandBuffer, bool)> = Vec::new();
         if mine_done {
@@ -266,7 +281,7 @@ pub(crate) fn host_round(
         let mut i = 0;
         while i < seats.len() {
             let wait = Duration::from_millis(1);
-            match listen_seat(seats, i, &round.state, me, wait, heard) {
+            match listen_seat(seats, i, &round.state, me, wait, heard, &mut Vec::new()) {
                 Ok(()) => {}
                 Err(e) if dropped(&e) => {
                     waiting.remove(&seats[i].empire);
@@ -337,6 +352,7 @@ pub(crate) fn client_round(
     let turn = round.before.turn;
     let start = Instant::now();
     let mut beat = Instant::now();
+    let mut last = Instant::now();
     side.shown(&round.before, &round.state, &round.report);
     let mut done = !round.in_battle(empire);
     let say_done = |conn: &mut Connection| {
@@ -374,7 +390,13 @@ pub(crate) fn client_round(
             beat = Instant::now();
             conn.send(&Message::Heartbeat { seq: 0 })?;
         }
+        if last.elapsed() > crate::turn::HOST_SILENCE {
+            return Err(TurnError::Net(crate::conn::NetError::Io(
+                std::io::ErrorKind::TimedOut.into(),
+            )));
+        }
         while conn.ready(Duration::from_millis(1))? {
+            last = Instant::now();
             match conn.recv()? {
                 Message::Chat { to, text } => {
                     if let crate::message::Recipients::One(from) = to {

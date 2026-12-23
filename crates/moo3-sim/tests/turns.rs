@@ -229,3 +229,34 @@ fn desync_is_caught_and_located() {
     assert!(d.empires.is_empty());
     assert_eq!(d.draws, Some((a.draws, a.draws + 1)));
 }
+
+/// A player who leaves or comes back does so in the turn the system says:
+/// the computer orders for them at once, and a player who is back has their
+/// orders taken (the original's `0x4c6ac0`).
+#[test]
+fn an_empire_changes_hands_in_the_same_turn() {
+    let hand = |n: u32, to: Controller| Command::SetController {
+        empire: EmpireId(n + 1),
+        controller: to,
+    };
+    // Both people leave: the same turn as if the computer had them before.
+    let mut left = game();
+    let away = vec![hand(0, Controller::Ai), hand(1, Controller::Ai)];
+    left.advance(&[buffer(Issuer::System, 0, away)]);
+    let mut computers = game();
+    for e in &mut computers.empires {
+        e.controller = Controller::Ai;
+    }
+    computers.advance(&[]);
+    assert_eq!(left.state_hash(), computers.state_hash());
+    // One comes back, with orders.
+    let name = Command::SetName {
+        name: "Returned".into(),
+    };
+    let report = left.advance(&[
+        buffer(Issuer::System, 1, vec![hand(1, Controller::Human)]),
+        buffer(human(1), 1, vec![name]),
+    ]);
+    assert_eq!(report.rejected, []);
+    assert_eq!(left.empire(EmpireId(2)).unwrap().name, "Returned");
+}

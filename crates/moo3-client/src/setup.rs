@@ -435,6 +435,11 @@ impl Setup {
         let key = upper.as_ref().unwrap_or(key);
         if let (Field::Octet(i), Key::Text(t)) = (focus, key) {
             if t == "." {
+                // A full box has moved on already: the point typed after it
+                // does not skip the next one.
+                if self.octets[i.min(3)].text.is_empty() {
+                    return None;
+                }
                 self.focus = Some(Field::Octet((i + 1).min(3)));
                 return None;
             }
@@ -872,6 +877,13 @@ mod tests {
         typed(&mut s, "192168");
         assert_eq!(s.focus, Some(Field::Octet(2)));
         typed(&mut s, "0.7");
+        assert_eq!(s.typed_address(), Some(format!("192.168.0.7:{PORT}")));
+        // With every point typed, the same.
+        for o in &mut s.octets {
+            *o = TextField::new(3);
+        }
+        s.focus = Some(Field::Octet(0));
+        typed(&mut s, "192.168.0.7");
         assert_eq!(s.typed_address(), Some(format!("192.168.0.7:{PORT}")));
         assert_eq!(
             s.key(&Key::Enter),

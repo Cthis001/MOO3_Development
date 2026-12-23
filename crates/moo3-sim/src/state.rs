@@ -3923,6 +3923,20 @@ impl GameState {
     }
 
     fn apply_orders(&mut self, orders: &[CommandBuffer], report: &mut TurnReport) {
+        // Who plays each empire this turn comes first: the computer orders
+        // for a player who left in the turn they leave, as the original's
+        // does (`0x4c6ac0`), and one who is back has their orders taken.
+        for b in orders {
+            if b.issuer != Issuer::System || b.turn != self.turn {
+                continue;
+            }
+            for c in &b.commands {
+                if matches!(c, Command::SetController { .. }) {
+                    // Refusals are reported with the turn's other orders.
+                    let _ = self.apply(b.issuer, c);
+                }
+            }
+        }
         // Each empire's AI ages the orders it keeps as its turn starts
         // (`tAICommerce` slot 15), before this turn's orders are carried
         // out.

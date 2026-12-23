@@ -1395,7 +1395,76 @@ pub fn battle_mood(
 }
 
 /// The screen a network game shows while the other players finish their
-/// turn (`Waiting.dat`), and its one text.
+/// turn (`Waiting.dat`, filled by `0x4c47a0`): a title, a line for each
+/// person, and one that counts the computer's empires.
+pub const WAIT_PLAYERS: &str = "WaitPlyr";
+/// Its lines, `Title1` to `Title10`.
+const WAIT_LINES: usize = 10;
+/// The title while the turn's orders come in (`waitProc`, `0x4c4510`).
+const WAIT_TITLE: (&str, &str) = ("GWTITLE3", "Empire Turn Commands");
+const WAIT_COMPUTERS: (&str, &str) = ("GWREMAIN", "Remaining computer empires: ");
+/// How far below its usual place the chat panel is on that screen
+/// (`MpyChatR` at 127,408, `ChatDspR` at 127,22).
+pub const WAIT_CHAT: [f32; 2] = [0.0, 386.0];
+/// A name's colour before and after its player has ended the turn: the
+/// 15-bit `0x6400` and `0x0320`.
+const NOT_ENDED: [u8; 3] = [206, 0, 0];
+const ENDED: [u8; 3] = [0, 206, 0];
+/// The box that says the network game stopped, its button, and its words
+/// (`0x4bdc00`).
+pub const NET_LOST: &str = "NetworkDisconnected_Error";
+pub const NET_LOST_OK: &str = "CnfrmRct";
+/// What the chat panel says when a player leaves, after their empire's
+/// name (`0x4c6ac0`).
+pub const PLAYER_LEFT: (&str, &str) = (
+    "MLTPLRDC",
+    "has disconnected. Empire is reverting to AI control.",
+);
+
+/// [`WAIT_PLAYERS`]'s words, `ended` being the empires whose players have
+/// ended their turn.
+pub fn wait_players(
+    state: &GameState,
+    ended: &std::collections::BTreeSet<EmpireId>,
+    words: &dyn Fn(&str) -> Option<String>,
+) -> View {
+    let mut view = View::default();
+    let word = |(key, plain): (&str, &str)| words(key).unwrap_or_else(|| plain.to_owned());
+    let mut line = |n: usize, text: String, colour: Option<[u8; 3]>| {
+        let name = format!("Title{n}");
+        if let Some(c) = colour {
+            view.colours.insert(name.clone(), c);
+        }
+        view.texts.insert(name, text);
+    };
+    line(1, word(WAIT_TITLE).trim().to_owned(), None);
+    let living = || state.empires.iter().filter(|e| e.alive && e.id.0 != 0);
+    let people = living().filter(|e| e.controller == moo3_sim::Controller::Human);
+    let mut n = 2;
+    // The last line is for the count.
+    for e in people.take(WAIT_LINES - 2) {
+        let colour = if ended.contains(&e.id) {
+            ENDED
+        } else {
+            NOT_ENDED
+        };
+        line(n, e.name.clone(), Some(colour));
+        n += 1;
+    }
+    let computers = living()
+        .filter(|e| e.controller == moo3_sim::Controller::Ai)
+        .count();
+    // They order once everyone's turn is in.
+    let colour = if computers == 0 { ENDED } else { NOT_ENDED };
+    let count = format!("{} {computers}", word(WAIT_COMPUTERS).trim());
+    line(n, count, Some(colour));
+    for n in n + 1..=WAIT_LINES {
+        line(n, String::new(), None);
+    }
+    view
+}
+
+/// The scheduler's panel while battles resolve, and its one text.
 pub const WAITING: &str = "waiting";
 pub const WAITING_TEXT: &str = "waiting/@164,138";
 /// The combat scheduler's word while the battles the player is not in

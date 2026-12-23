@@ -59,14 +59,17 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
   picks the person of a LAN save.
 * 9.66: Multi-player Setup's "Room code" plays through a relay (`moo3-relay`);
   a new host opens the same room again.
+* 9.33 and 4.12: the original's waiting screen (names red, then green) and lost
+  connection box; a new host lets players back in; a player left a turn behind
+  catches up; RESUME GAME lists the original's saves too.
 * 9.22: the original's keys and its hot key list (`?`); Enter and Space no
   longer end the turn, Shift+Enter does. 9.21: the pop-up help boxes.
 
 ## What is next
 
 What is left of 9.4 (its plan row lists it), then the open Direct rows of
-section 9: discovery for 9.33,
-9.37, 9.48 to 9.50, 9.54 and 9.56.
+section 9: discovery for
+9.37, 9.48 to 9.50, 9.54 and 9.56. 4.12 needs another two-PC LAN run.
 
 ## How to measure again
 

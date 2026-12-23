@@ -177,8 +177,35 @@ impl Drop for BeaconHandle {
 
 /// Broadcast a probe on the local network to `port` and gather the answers
 /// that arrive within `wait`.
+///
+/// The probe goes to the broadcast address and to that of this machine's
+/// own network: with several adapters the first may leave by the wrong one
+/// (the two-PC test's Linux guest was never heard, plan 4.12).
 pub fn discover(port: u16, wait: Duration) -> io::Result<Vec<Found>> {
-    discover_at(&[SocketAddr::from((Ipv4Addr::BROADCAST, port))], wait)
+    let mut to = vec![SocketAddr::from((Ipv4Addr::BROADCAST, port))];
+    if let Some(own) = own_address() {
+        to.push(SocketAddr::from((network_broadcast(own), port)));
+    }
+    discover_at(&to, wait)
+}
+
+/// This machine's address on its main network: the one a packet to
+/// elsewhere would leave from. Nothing is sent.
+fn own_address() -> Option<Ipv4Addr> {
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    // An address kept for examples, never a real machine's.
+    socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
+    match socket.local_addr().ok()?.ip() {
+        std::net::IpAddr::V4(a) if !a.is_loopback() && !a.is_unspecified() => Some(a),
+        _ => None,
+    }
+}
+
+/// The broadcast address of a home network that `own` is on (the last
+/// number is the machine's).
+fn network_broadcast(own: Ipv4Addr) -> Ipv4Addr {
+    let [a, b, c, _] = own.octets();
+    Ipv4Addr::new(a, b, c, 255)
 }
 
 /// Send a probe to each of `targets` (broadcast or single addresses) and
@@ -188,8 +215,15 @@ pub fn discover(port: u16, wait: Duration) -> io::Result<Vec<Found>> {
 pub fn discover_at(targets: &[SocketAddr], wait: Duration) -> io::Result<Vec<Found>> {
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
     socket.set_broadcast(true)?;
-    for t in targets {
-        socket.send_to(&probe(), t)?;
+    // One target out of reach does not spoil the others.
+    let sent: Vec<_> = targets
+        .iter()
+        .map(|t| socket.send_to(&probe(), t))
+        .collect();
+    if sent.iter().all(Result::is_err) {
+        if let Some(Err(e)) = sent.into_iter().next() {
+            return Err(e);
+        }
     }
     let deadline = Instant::now() + wait;
     let mut found: Vec<Found> = Vec::new();
