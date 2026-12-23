@@ -8,7 +8,8 @@ next QA" still stands, and so do the older ones it names.
 
 ## What this thread did
 
-Branch `claude/project-thread-5rri3x`. Plan:
+Branch `claude/project-thread-wqsds0` (begun from the plan's commit on
+`claude/project-thread-5rri3x`). Plan:
 [`docs/plans/8.5-senate-over-turns.md`](docs/plans/8.5-senate-over-turns.md);
 write-ups: `docs/reverse-engineering/senate.md` ("The AI's proposals",
 "Measured over turns") and `ui-layouts.md`, "Foreign office: Orion Senate".
@@ -39,6 +40,14 @@ write-ups: `docs/reverse-engineering/senate.md` ("The AI's proposals",
   since it reaches far beyond the senate.
 * The original was not run again: its rate of bills is known from its own
   saves and one watched run, not from a set of runs over turns 2 to 20.
+
+* Found on the way, not from this thread: 9 of the 18 save tests
+  (`crates/moo3-sim/tests/original.rs`) fail on the saves of turns 196 to 200
+  in `MOO3_RE/saves_install_2026-12-23` (map, natives, task forces,
+  spaceports, migration, units' experience). Main at 201aa30 fails the same
+  ones with the same figures; on `MOO3_RE/savegames_backup` all 18 pass.
+* `movie::tests::real_movie_plays_through_ffmpeg` fails now and then on a
+  busy PC: it plays against the clock.
 
 ## For the next QA
 
