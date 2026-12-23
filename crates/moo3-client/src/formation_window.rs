@@ -7,13 +7,15 @@
 //! must keep are [`ground::formation_rules`], and AUTO-BUILD is
 //! [`ground::fill_formation`], which the computer's empires use too.
 
-use crate::main_screen::{next_offer, queued_units, transport_order, ScreenContent};
+use crate::dropdown::{Dropdown, Item};
+use crate::main_screen::{queued_units, ScreenContent};
 use crate::planet_screen::unit_icon;
 use crate::screen::{self, Area, View};
 use crate::setup::{Key, TextField};
 use moo3_core::{EmpireId, StarId};
 use moo3_data::rules::ground::{stat, GroundRules};
 use moo3_data::Strings;
+use moo3_sim::command::Army;
 use moo3_sim::ground::{self, Formation, Trooper};
 use moo3_sim::{Command, GameState};
 use std::collections::BTreeMap;
@@ -103,7 +105,7 @@ const MOVED: [(&str, f32); 10] = [
     ("@86,0", 30.0),
 ];
 
-/// The drop-down menus. A click steps each one on and a right click back.
+/// The drop-down menus. A click opens one's list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Menu {
     Kind,
@@ -127,7 +129,7 @@ const MENUS: [(Menu, &str, &str, [f32; 2]); 5] = [
 pub enum Goes {
     /// On the player's planet at this orbit.
     Planet(u8),
-    /// Aboard the free ships at the star.
+    /// Aboard ships, picked next on the SHIP TASK FORCE screen.
     Transport,
 }
 
@@ -160,28 +162,37 @@ impl Line {
 
 /// How much of a list its box shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Span {
-    first: usize,
-    shown: usize,
-    last: usize,
+pub(crate) struct Span {
+    pub first: usize,
+    pub shown: usize,
+    pub last: usize,
 }
 
 /// The lines shown of a list wanted from its line `want`, whole ones only.
 fn span(lines: &[Line], high: f32, want: usize) -> Span {
-    let fit = |all: &mut dyn Iterator<Item = &Line>| {
-        let mut room = high;
-        all.take_while(|l| {
-            room -= l.layout().1;
-            room >= 0.0
-        })
-        .count()
-    };
-    let last = lines.len() - fit(&mut lines.iter().rev());
-    let first = want.min(last);
-    Span {
-        first,
-        shown: fit(&mut lines[first..].iter()),
-        last,
+    let heights: Vec<f32> = lines.iter().map(|l| l.layout().1).collect();
+    Span::of(&heights, high, want)
+}
+
+impl Span {
+    /// The lines of these heights that a box `high` shows from line `want`
+    /// on, whole ones only and with no room left under the last.
+    pub(crate) fn of(lines: &[f32], high: f32, want: usize) -> Span {
+        let fit = |all: &mut dyn Iterator<Item = &f32>| {
+            let mut room = high;
+            all.take_while(|l| {
+                room -= **l;
+                room >= 0.0
+            })
+            .count()
+        };
+        let last = lines.len() - fit(&mut lines.iter().rev());
+        let first = want.min(last);
+        Span {
+            first,
+            shown: fit(&mut lines[first..].iter()),
+            last,
+        }
     }
 }
 
@@ -202,6 +213,9 @@ pub enum Answer {
     Close,
     /// ACCEPT: give the order and close.
     Order(Command),
+    /// ACCEPT for a force that goes aboard ships: the SHIP TASK FORCE screen
+    /// opens for it (`0x44d9b0`).
+    Board(Army),
 }
 
 /// The screen, open for one star.
@@ -219,6 +233,7 @@ pub struct Window {
     /// The force's name, and whether the keys go to it.
     name: TextField,
     typing: bool,
+    menu: Option<Menu>,
     /// The first line each list shows.
     first: [usize; 2],
 }
@@ -242,7 +257,7 @@ impl<'a> Game<'a> {
         self.state.races.as_deref().map(|r| &r.ground)
     }
 
-    fn word(&self, key: &str, plain: &str) -> String {
+    pub(crate) fn word(&self, key: &str, plain: &str) -> String {
         self.strings.get(key).unwrap_or(plain).trim().to_owned()
     }
 
@@ -273,6 +288,7 @@ impl Window {
             picked: None,
             name: TextField::new(ground::MAX_FORCE_NAME),
             typing: false,
+            menu: None,
             first: [0; 2],
         };
         w.rename(game);
@@ -310,30 +326,13 @@ impl Window {
     /// empire has now, so two can share a number, then its type and size.
     fn rename(&mut self, game: Game<'_>) {
         let number = ground::forces_of(game.state, game.viewer) + 1;
-        let [kind, size, _] = self.asked(game);
+        let word = |menu| {
+            let (all, now) = self.choices(game, menu);
+            all.into_iter().nth(now).unwrap_or_default()
+        };
+        let (kind, size) = (word(Menu::Kind), word(Menu::Level));
         let name = format!("{number} {kind} {size}");
         self.name = TextField::with(&name, ground::MAX_FORCE_NAME);
-    }
-
-    /// The words of the type, size and quality asked for.
-    fn asked(&self, game: Game<'_>) -> [String; 3] {
-        let row = |table: &str, row: usize| {
-            let rules = game.rules();
-            rules.map_or(String::new(), |r| row_name(r, game.strings, table, row))
-        };
-        let sizes = [
-            ("GCSzDvsn", "Division"),
-            ("GCSzCorp", "Corps"),
-            ("GCSzArmy", "Army"),
-        ];
-        let f = self.formation;
-        [
-            row("UnitTypes", f.kind),
-            sizes
-                .get(f.level)
-                .map_or(String::new(), |s| game.word(s.0, s.1)),
-            row("UnitLevels", f.quality),
-        ]
     }
 
     /// Whether the force's name is being typed.
@@ -394,34 +393,86 @@ impl Window {
         self.first[list] = s.first.saturating_add_signed(by).min(s.last);
     }
 
-    fn step(&mut self, game: Game<'_>, menu: Menu, back: bool) {
-        let rows = game.rules().map_or(0, |r| r.levels().len());
-        let f = &mut self.formation;
+    /// The species of the waiting units, as the menu lists them.
+    fn species_here(game: Game<'_>) -> Vec<usize> {
+        let waiting = game.pool().iter().flatten();
+        let mut all: Vec<usize> = waiting.map(|t| t.rows.species).collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    }
+
+    /// A menu's lines, and the one its box shows.
+    fn choices(&self, game: Game<'_>, menu: Menu) -> (Vec<String>, usize) {
+        let Some(rules) = game.rules() else {
+            return (Vec::new(), 0);
+        };
+        let named = |table, row| row_name(rules, game.strings, table, row);
+        let f = self.formation;
         match menu {
-            Menu::Kind => f.kind = next_offer(f.kind, ground::FORMATION_TYPES, back),
-            Menu::Level => f.level = next_offer(f.level, 3, back),
-            Menu::Quality => f.quality = next_offer(f.quality, rows.min(6), back),
+            Menu::Kind => {
+                let kinds = 0..ground::FORMATION_TYPES;
+                (kinds.map(|k| named("UnitTypes", k)).collect(), f.kind)
+            }
+            Menu::Level => ((0..3).map(|l| level_word(game, l)).collect(), f.level),
+            Menu::Quality => {
+                let rows = 0..rules.levels().len().min(6);
+                (rows.map(|q| named("UnitLevels", q)).collect(), f.quality)
+            }
             Menu::ShownKind => {
                 let kinds = ground::unit::COUNT;
+                let mut all = vec![game.word("TFALLRSV", "All Reserves")];
+                all.extend((0..kinds).map(|k| named("UnitTypes", k)));
+                all.push(game.word("TFDLAYBX", "Delay Box"));
                 let now = match self.shown {
                     Shown::All => 0,
                     Shown::Kind(k) => k + 1,
                     Shown::Delayed => kinds + 1,
                 };
-                self.shown = match next_offer(now, kinds + 2, back) {
+                (all, now)
+            }
+            Menu::ShownSpecies => {
+                let here = Window::species_here(game);
+                let mut all = vec![game.word("ARMALLSP", "All Species")];
+                all.extend(here.iter().map(|&s| named("SpeciesModifier", s)));
+                let now = self.species.and_then(|s| here.iter().position(|&a| a == s));
+                (all, now.map_or(0, |i| i + 1))
+            }
+        }
+    }
+
+    /// The open menu's list, if any.
+    pub fn menu(&self, game: Game<'_>, areas: &[Area]) -> Option<Dropdown> {
+        let (menu, panel, rect, [x, y]) = MENUS.into_iter().find(|m| Some(m.0) == self.menu)?;
+        let panel = areas.iter().find(|a| a.name == panel)?.at;
+        let at = [panel[0] + x, panel[1] + y];
+        let size = areas.iter().find(|a| a.name == rect && a.at == at)?.size;
+        let (items, picked) = self.choices(game, menu);
+        let items = items.into_iter().map(Item::from).collect();
+        Some(Dropdown::open(at, size, items, picked))
+    }
+
+    /// Escape with a list open closes it. Whether one was.
+    pub fn escape(&mut self) -> bool {
+        self.menu.take().is_some()
+    }
+
+    fn choose(&mut self, game: Game<'_>, menu: Menu, i: usize) {
+        let f = &mut self.formation;
+        match menu {
+            Menu::Kind => f.kind = i,
+            Menu::Level => f.level = i,
+            Menu::Quality => f.quality = i,
+            Menu::ShownKind => {
+                self.shown = match i {
                     0 => Shown::All,
-                    k if k <= kinds => Shown::Kind(k - 1),
+                    k if k <= ground::unit::COUNT => Shown::Kind(k - 1),
                     _ => Shown::Delayed,
                 };
             }
             Menu::ShownSpecies => {
-                let waiting = game.pool().iter().flatten();
-                let mut all: Vec<usize> = waiting.map(|t| t.rows.species).collect();
-                all.sort_unstable();
-                all.dedup();
-                let now = self.species.and_then(|s| all.iter().position(|&a| a == s));
-                let next = next_offer(now.map_or(0, |i| i + 1), all.len() + 1, back);
-                self.species = next.checked_sub(1).and_then(|i| all.get(i).copied());
+                let here = Window::species_here(game);
+                self.species = i.checked_sub(1).and_then(|i| here.get(i).copied());
             }
         }
         if matches!(menu, Menu::Kind | Menu::Level) {
@@ -429,35 +480,25 @@ impl Window {
         }
     }
 
-    /// The order ACCEPT gives, once the force keeps every rule.
-    fn order(&self, game: Game<'_>) -> Option<Command> {
+    /// What ACCEPT gives, once the force keeps every rule: the order for a
+    /// planet, or the army for the SHIP TASK FORCE screen.
+    fn accept(&self, game: Game<'_>) -> Option<Answer> {
         let rules = self.rules(game);
         if self.units.is_empty() || !rules.iter().all(|r| r.1) {
             return None;
         }
         let level = u8::try_from(self.formation.level).ok()?;
-        match self.goes {
-            Goes::Planet(orbit) => Some(Command::GarrisonTroops {
+        let (units, name) = (self.units.clone(), self.name.text.clone());
+        Some(match self.goes {
+            Goes::Planet(orbit) => Answer::Order(Command::GarrisonTroops {
                 star: StarId(u32::try_from(self.star).ok()?),
                 orbit,
-                units: self.units.clone(),
+                units,
                 level,
-                name: self.name.text.clone(),
+                name,
             }),
-            Goes::Transport => self.transport(game, level),
-        }
-    }
-
-    fn transport(&self, game: Game<'_>, level: u8) -> Option<Command> {
-        transport_order(
-            game.state,
-            self.star,
-            game.viewer,
-            game.queued,
-            &self.units,
-            level,
-            &self.name.text,
-        )
+            Goes::Transport => Answer::Board(Army { units, level, name }),
+        })
     }
 
     /// The rules in the game's words, and whether the force keeps each.
@@ -502,14 +543,15 @@ impl Window {
 
     /// A click at `p` on the screen's `areas`. `moves` for a double click,
     /// or a right one: on a unit it moves it at once.
-    pub fn click(
-        &mut self,
-        game: Game<'_>,
-        areas: &[Area],
-        p: [f32; 2],
-        moves: bool,
-        right: bool,
-    ) -> Answer {
+    pub fn click(&mut self, game: Game<'_>, areas: &[Area], p: [f32; 2], moves: bool) -> Answer {
+        if self.menu.is_some() {
+            // Any click closes the list; one on a line picks it.
+            let line = self.menu(game, areas).and_then(|l| l.line_at(p));
+            if let (Some(menu), Some(i)) = (self.menu.take(), line) {
+                self.choose(game, menu, i);
+            }
+            return Answer::Stay;
+        }
         let at = |name: &str| areas.iter().find(|a| a.name == name);
         self.typing = false;
         for (i, list) in LISTS.iter().enumerate() {
@@ -551,12 +593,12 @@ impl Window {
             hit.name == *rect && hit.at == [panel[0] + place[0], panel[1] + place[1]]
         });
         if let Some((menu, ..)) = menu {
-            self.step(game, *menu, right);
+            self.menu = Some(*menu);
             return Answer::Stay;
         }
         match hit.name.as_str() {
             CANCEL => return Answer::Close,
-            ACCEPT => return self.order(game).map_or(Answer::Stay, Answer::Order),
+            ACCEPT => return self.accept(game).unwrap_or(Answer::Stay),
             AUTO_BUILD => self.fill(game),
             CLEAR => self.units.clear(),
             ADD => {
@@ -646,23 +688,10 @@ impl Window {
         let Some(rules) = game.rules() else {
             return c;
         };
-        let word = |key: &str, plain: &str| game.word(key, plain);
-        let [kind, size, quality] = self.asked(game);
-        let chosen = [
-            kind,
-            size,
-            quality,
-            match self.shown {
-                Shown::All => word("TFALLRSV", "All Reserves"),
-                Shown::Kind(k) => row_name(rules, strings, "UnitTypes", k),
-                Shown::Delayed => word("TFDLAYBX", "Delay Box"),
-            },
-            self.species.map_or(word("ARMALLSP", "All Species"), |s| {
-                row_name(rules, strings, "SpeciesModifier", s)
-            }),
-        ];
         let t = &mut c.view.texts;
-        for ((_, panel, rect, [x, y]), words) in MENUS.iter().zip(chosen) {
+        for (menu, panel, rect, [x, y]) in MENUS {
+            let (all, now) = self.choices(game, menu);
+            let words = all.into_iter().nth(now).unwrap_or_default();
             t.insert(format!("{panel}/{rect}@{x},{y}"), words);
         }
         let kept = self.rules(game);
@@ -704,11 +733,22 @@ impl Window {
                 c.view.thumbs.insert(list.thumb.into(), thumb);
             }
         }
-        if self.order(game).is_none() {
+        if self.accept(game).is_none() {
             c.view.buttons.insert(ACCEPT.into(), 3);
         }
         c
     }
+}
+
+/// A force's size, by its level.
+fn level_word(game: Game<'_>, level: usize) -> String {
+    let sizes = [
+        ("GCSzDvsn", "Division"),
+        ("GCSzCorp", "Corps"),
+        ("GCSzArmy", "Army"),
+    ];
+    let word = sizes.get(level);
+    word.map_or(String::new(), |s| game.word(s.0, s.1))
 }
 
 /// A ground unit's Combat Values, Preferences and Equipment, which this
@@ -852,7 +892,13 @@ mod tests {
         // It opens on a division, filled.
         assert!(!w.units.is_empty() && w.units.len() < corps);
         assert!(w.name.text.ends_with(" Division"), "{}", w.name.text);
-        let press = |w: &mut Window, p, right| w.click(game, &all, p, right, right);
+        let press = |w: &mut Window, p, right| w.click(game, &all, p, right);
+        // TYPE opens its list; a click off it closes it, nothing picked.
+        press(&mut w, [67.0, 35.0], false);
+        let list = w.menu(game, &all).unwrap();
+        assert_eq!((list.at, list.items.len()), ([62.0, 45.0], 5));
+        press(&mut w, [400.0, 300.0], false);
+        assert!(w.menu(game, &all).is_none() && w.formation.kind == 0);
         // The name takes the keys once it is clicked.
         press(&mut w, middle(NAME), false);
         w.key(Some(&Key::Text("s".into())));
@@ -860,6 +906,7 @@ mod tests {
         // A corps needs more: the minimum is broken until it is built, and
         // the name starts again.
         press(&mut w, [67.0, 61.0], false);
+        press(&mut w, [67.0, 71.0 + 15.0 + 5.0], false);
         assert_eq!(w.formation.level, 1);
         assert!(!w.typing() && w.name.text.ends_with(" Corps"));
         let c = w.content(game);
@@ -912,19 +959,20 @@ mod tests {
         let mut w = Window::open(game, star, Goes::Planet(2));
         // (The one infantry left is half a division of two recruits.)
         assert_eq!((w.units.len(), w.waiting(game).len()), (1, 0));
-        w.step(game, Menu::ShownKind, true);
+        let last = w.choices(game, Menu::ShownKind).0.len() - 1;
+        w.choose(game, Menu::ShownKind, last);
         assert_eq!(w.shown, Shown::Delayed);
         let pieces = w.pieces(game, &all);
         assert!(pieces.last().unwrap().view.texts["unitName"].ends_with("(3)"));
         let unit = [310.0, 256.0];
-        assert_eq!(w.click(game, &all, unit, true, true), Answer::Stay);
+        assert_eq!(w.click(game, &all, unit, true), Answer::Stay);
         assert_eq!(w.units.len(), 1);
         let cancel = middle(CANCEL);
-        assert_eq!(w.click(game, &all, cancel, false, false), Answer::Close);
+        assert_eq!(w.click(game, &all, cancel, false), Answer::Close);
     }
 
     #[test]
-    fn a_transport_needs_ships_that_can_carry_the_force() {
+    fn a_force_for_a_transport_goes_on_to_the_task_force_screen() {
         let Some(mut state) = crate::orders::tests::real_game() else {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
             return;
@@ -939,14 +987,18 @@ mod tests {
             queued: &[],
             strings: &strings,
         };
-        // No ships are free at the start: every rule shown is kept, but the
-        // force cannot be accepted.
+        // Whether ships can carry it is the next screen's to say.
         let mut w = Window::open(game, star, Goes::Transport);
         assert!(!w.units.is_empty());
         let kept: Vec<bool> = w.rules(game).iter().map(|r| r.1).collect();
         assert_eq!(kept, [true; 4]);
-        let accept = w.click(game, &areas(), middle(ACCEPT), false, false);
-        assert_eq!(accept, Answer::Stay);
+        let accept = w.click(game, &areas(), middle(ACCEPT), false);
+        let army = Army {
+            units: w.units.clone(),
+            level: 0,
+            name: w.name.text.clone(),
+        };
+        assert_eq!(accept, Answer::Board(army));
     }
 
     #[test]

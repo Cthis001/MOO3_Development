@@ -11945,3 +11945,92 @@ fn troops_land_in_the_bombardment_phase() {
     assert_eq!(r.attacks[0].now().troops, 0, "a quarter of one is one");
     assert_eq!(r.ground.len(), 1);
 }
+
+/// The SHIP TASK FORCE screen's order makes the task force the player put
+/// together; one that breaks a rule, names a ship that is not free or
+/// forms where no planet gathers the fleets changes nothing (8.7).
+#[test]
+fn a_task_force_put_together_by_hand() {
+    use moo3_core::{EmpireId, ShipId, StarId};
+    use moo3_sim::command::Army;
+    use moo3_sim::fleet::Rings;
+    use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer};
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("P{i}"),
+            controller: Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &fleet_config(), &setups);
+    let (me, them) = (s.empires[1].id, s.empires[2].id);
+    let (home, their_home) = (s.empires[1].home.unwrap(), s.empires[2].home.unwrap());
+    // Three scouts of mine and one of theirs wait in the reserve.
+    let mut wait = |owner: EmpireId| {
+        let mut ship = s.fleets.ships[0].clone();
+        ship.id = ShipId(s.fleets.ships.len() as u32);
+        (ship.owner, ship.design, ship.star) = (owner, 1, home);
+        ship.task_force = None;
+        s.fleets.ships.push(ship);
+        ShipId(s.fleets.ships.len() as u32 - 1)
+    };
+    let [a, b, c] = [wait(me), wait(me), wait(me)];
+    let foreign = wait(them);
+    let form = |star: StarId, ship: ShipId, name: &str| Command::FormChosenTaskForce {
+        star,
+        mission: 1,
+        size: 0,
+        name: name.into(),
+        rings: Rings {
+            pickets: vec![ship],
+            ..Default::default()
+        },
+        army: None,
+    };
+    let army = Command::FormChosenTaskForce {
+        star: home,
+        mission: 5,
+        size: 0,
+        name: String::new(),
+        rings: Rings {
+            core: vec![c],
+            ..Default::default()
+        },
+        army: Some(Army {
+            units: vec![9999],
+            level: 0,
+            name: String::new(),
+        }),
+    };
+    let before = s.fleets.task_forces.len();
+    let long = "x".repeat(200);
+    let order = CommandBuffer {
+        issuer: Issuer::Empire(me),
+        turn: s.turn,
+        commands: vec![
+            form(home, b, "15  Recon Det"),
+            // Taken by the order before it.
+            form(home, b, "again"),
+            form(home, foreign, "theirs"),
+            form(their_home, c, "away"),
+            form(StarId(60_000), c, "nowhere"),
+            army,
+            form(home, a, &long),
+        ],
+    };
+    let r = s.advance(&[order]);
+    assert_eq!(r.rejected.len(), 5, "{:?}", r.rejected);
+    let made = &s.fleets.task_forces[before..];
+    let made: Vec<_> = made.iter().filter(|t| t.owner == me).collect();
+    assert_eq!(made.len(), 2);
+    assert_eq!(made[0].name, "15  Recon Det");
+    assert_eq!((made[0].mission, made[0].size), (1, 0));
+    assert_eq!(made[0].rings.pickets, [b]);
+    assert_eq!(made[1].rings.pickets, [a]);
+    assert_eq!(made[1].name.len(), moo3_sim::ground::MAX_FORCE_NAME);
+    assert!(s.fleets.ships[c.0 as usize].task_force.is_none());
+    assert!(s.fleets.ships[foreign.0 as usize].task_force.is_none());
+}

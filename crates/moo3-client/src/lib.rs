@@ -19,6 +19,7 @@ pub mod choose_race;
 pub mod credits;
 pub mod dev_plans;
 pub mod diplomacy_screen;
+pub mod dropdown;
 pub mod dust;
 pub mod encyclopedia;
 pub mod formation_window;
@@ -49,6 +50,7 @@ pub mod session;
 pub mod setup;
 pub mod sitrep;
 pub mod system_screen;
+pub mod task_force_window;
 
 pub use assets::Assets;
 pub use camera::Camera;

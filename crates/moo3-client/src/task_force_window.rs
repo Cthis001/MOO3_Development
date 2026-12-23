@@ -1,0 +1,1533 @@
+//! The SHIP TASK FORCE screen (ASSEMBLY): the player picks a size, a
+//! mission and the ships of a new task force.
+//!
+//! The original's `tGameStateTaskForceScreen` (`TaskForceScreen.dat`,
+//! `taskBase`, `0x4dd6f0` to `0x4e02a0`) opens from DEPLOY TASK FORCE, from
+//! GO TO TASK FORCE CREATION, and after the Ground Forces screen for an army
+//! that is to go aboard ships. It works on a task force builder
+//! (`0x5a10d0` to `0x5a4270`), here [`Window`]. What it shows is redrawn part
+//! by part, and not always when it changes; [`Drawn`] keeps what is on the
+//! screen, so that it goes stale where the original's does
+//! (`docs/original-bugs.md`).
+
+use crate::dropdown::{Dropdown, Item};
+use crate::formation_window::{Game, Piece, Span};
+use crate::main_screen::ScreenContent;
+use crate::planet_screen::{ship_picture, FAMILIES};
+use crate::screen::{self, Area, View};
+use crate::setup::{Key, TextField};
+use moo3_core::{ShipId, StarId};
+use moo3_data::rules::fleet::TaskForceRules;
+use moo3_sim::command::Army;
+use moo3_sim::fleet::{self, Design, HullKind, RingRule, Rings, Ship};
+use moo3_sim::Command;
+
+pub const LAYOUT: &str = "taskBase";
+/// Where its top-left corner goes.
+pub const AT: [f32; 2] = [2.0, 22.0];
+
+/// The rings' boxes: core, escort, picket.
+const RINGS: [&str; 3] = ["shpCore", "shpEscrt", "shipPkt"];
+/// A ring's slots (`0x5a1a90`): two rows of six.
+const SLOTS: usize = 12;
+/// A slot in its ring's box, and how far apart they are.
+const SLOT: ([f32; 2], f32, f32) = ([2.0, 2.0], 30.0, 32.0);
+
+const LIST: &str = "shpAvail";
+/// Where the list's lines start in its box, how high they may reach, and
+/// how far across its scroll bar is.
+const LIST_AT: [f32; 2] = [2.0, 2.0];
+const LIST_HIGH: f32 = 276.0;
+const LIST_BAR: f32 = 203.0;
+/// A hull's heading and a ship's line: their layouts and heights.
+const HEADING: (&str, f32) = ("availEnt", 49.0);
+const LINE: (&str, f32) = ("textShip", 14.0);
+const LINE_SIZE: [f32; 2] = [201.0, 14.0];
+/// The most ships listed of one hull (`0x4ddbc0`).
+const MOST_OF_HULL: usize = 99;
+/// The most ships ADD takes at once (`0x4dd900`).
+const MOST_ADDED: usize = 10;
+/// A ship in a slot.
+const ICON: &str = "shipIcon";
+const ICON_SIZE: [f32; 2] = [28.0, 28.0];
+
+const RULES: [&str; 5] = ["TFRules0", "TFRules1", "TFRules2", "TFRules3", "TFRules4"];
+const NAME: &str = "tskFName";
+const NAME_WORDS: &str = "editBox";
+const TOTAL: &str = "shpTotal";
+const FORMATION: &str = "FormatnR";
+const STEALTH: &str = "ReservsR/stealth";
+const MODEL: &str = "ShipVoxR";
+
+const ACCEPT: &str = "CnfrmRct";
+const CANCEL: &str = "CncelRct";
+const AUTO_BUILD: &str = "AutoBldR";
+const ADD: &str = "AddShipR";
+const REMOVE: &str = "ScrapRct";
+const CLEAR: &str = "ClearBtn";
+
+/// The longest name the box takes, as the turn cuts it.
+const MAX_NAME: usize = moo3_sim::ground::MAX_FORCE_NAME;
+
+/// The sizes, by their row: their words, and the short ones of a name
+/// (`0x5a37b0`).
+const SIZES: [[&str; 4]; 6] = [
+    ["TSKSIZE0", "Detachment", "TSKNADET", "Det"],
+    ["TSKSIZE1", "Squadron", "TSKSQUAD", "Squad"],
+    ["TSKSIZE2", "Flotilla", "TSKNFLOT", "Flot"],
+    ["TSKSIZE3", "Wave", "TSKNWAVE", "Wave"],
+    ["TSKSIZE4", "Pack", "TSKNPACK", "Pack"],
+    ["TSKSIZE5", "Armada", "TSKARMAD", "Armad"],
+];
+/// The missions, the same way.
+const MISSIONS: [[&str; 4]; 8] = [
+    ["TASKLRSS", "Long Range Attack", "TSKNLONG", "Long"],
+    ["TASKSRSS", "Short Range Attack", "TSKSHORT", "Short"],
+    ["TASKIFSS", "Indirect Fire", "TASKNAIF", "I.F."],
+    ["TASKCASS", "Carrier", "TSKNCARR", "Carr"],
+    ["TSKRCNSC", "Reconnaissance", "TSKNAREC", "Recon"],
+    ["TSKTRNSP", "Transport", "TSKTRANS", "Trans"],
+    ["TASKCLNY", "Colony", "TSKNACOL", "Col"],
+    ["TASKOUTP", "Outpost", "TSKNOUTP", "Out"],
+];
+/// The ship missions (`MissionShipRules`).
+const SHIP_MISSIONS: [[&str; 2]; 10] = [
+    ["SHPMLRSS", "Long Range Attack"],
+    ["SHPMSRSS", "Short Range Attack"],
+    ["SHPMPLDS", "Planet Destroyer"],
+    ["SHPMINDF", "Indirect Fire"],
+    ["SHPMCARR", "Carrier"],
+    ["SHPMPDEF", "Point Defense"],
+    ["SHPMRCON", "Reconnaissance"],
+    ["SHPMTRNS", "Transport"],
+    ["SHPMCLNY", "Colony"],
+    ["SHPMOUTP", "Outpost"],
+];
+
+/// The three dropdowns: their panels, rects and places in the panels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Menu {
+    Size,
+    Mission,
+    Reserves,
+}
+
+const MENUS: [(Menu, &str, [f32; 2]); 3] = [
+    (Menu::Size, "CreateTF", [60.0, 31.0]),
+    (Menu::Mission, "CreateTF", [60.0, 59.0]),
+    (Menu::Reserves, "ReservsR", [7.0, 30.0]),
+];
+const MENU_BOX: &str = "dropDown";
+
+/// A line of the ship list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Line {
+    /// A hull's heading, with the first ship under it.
+    Hull(ShipId),
+    Ship(ShipId),
+}
+
+impl Line {
+    fn layout(self) -> (&'static str, f32) {
+        match self {
+            Line::Hull(_) => HEADING,
+            Line::Ship(_) => LINE,
+        }
+    }
+}
+
+/// What the original has put on the screen, which it redraws in three
+/// parts: the list (`0x4ddbc0`), the rings (`0x4de250`), and the rules with
+/// the total and two buttons (`0x4de7c0`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Drawn {
+    list: Vec<Line>,
+    rings: Slots,
+    rules: Vec<(String, bool)>,
+    total: usize,
+    /// ACCEPT can be pressed.
+    accept: bool,
+}
+
+/// The ships in each slot of each ring.
+type Slots = [[Vec<ShipId>; SLOTS]; 3];
+
+/// What a click on the screen does to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer {
+    Stay,
+    Close,
+    /// ACCEPT: give the order and close.
+    Order(Command),
+    /// ACCEPT with Shift held: give the order and start another
+    /// ([`Window::again`]), after an army with the Ground Forces screen.
+    Again(Command),
+}
+
+/// The keys held at a click.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Held {
+    pub shift: bool,
+    pub ctrl: bool,
+}
+
+/// The screen, open for one star.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Window {
+    pub star: usize,
+    /// The size and mission picked, rows of `TaskForceRules.txt`.
+    size: usize,
+    mission: usize,
+    /// The mission the dropdown shows. With an army the mission stays
+    /// Transport whatever is picked, but the words change (`0x5a1760`).
+    mission_words: usize,
+    army: Option<Army>,
+    /// The empire's star ships in no task force and no ring, those still
+    /// waiting too.
+    pool: Vec<ShipId>,
+    /// How many ground units the ready ships carry when it opens.
+    carry: i64,
+    slots: Slots,
+    /// The rules as the builder last worked them out, which may be before
+    /// its last change.
+    rules: Vec<(String, bool)>,
+    drawn: Drawn,
+    /// CLEAR ALL SHIPS takes the army's picture away too, but not the army.
+    army_shown: bool,
+    /// Which ships the list shows: 0 all, then a ship mission, then the
+    /// delay box.
+    reserves: usize,
+    stealth: bool,
+    /// The list's lit lines, the last one clicked first of a Shift click.
+    lit: Vec<ShipId>,
+    from: Option<ShipId>,
+    /// The lit ship in the rings.
+    lit_slot: Option<ShipId>,
+    /// The ship last clicked, whose figures show, and whether REMOVE has
+    /// it still (`0x958c70`).
+    picked: Option<ShipId>,
+    removing: bool,
+    add_on: bool,
+    remove_on: bool,
+    name: TextField,
+    typing: bool,
+    /// The task force's number, for its name.
+    number: usize,
+    menu: Option<Menu>,
+    /// Why a ship could not be added, in the box over the screen.
+    pub error: Option<String>,
+    first: usize,
+}
+
+fn word(game: Game<'_>, [key, plain]: [&str; 2]) -> String {
+    game.word(key, plain)
+}
+
+fn task_rules<'a>(game: Game<'a>) -> Option<&'a TaskForceRules> {
+    Some(&game.state.fleet_rules.as_deref()?.task_forces)
+}
+
+fn designs(game: Game<'_>) -> &[Design] {
+    let e = game.state.empire(game.viewer);
+    e.map_or(&[], |e| &e.designs[..])
+}
+
+fn ship(game: Game<'_>, id: ShipId) -> Option<&Ship> {
+    game.state.fleets.ships.get(id.0 as usize)
+}
+
+fn design(game: Game<'_>, id: ShipId) -> Option<&Design> {
+    designs(game).get(usize::from(ship(game, id)?.design))
+}
+
+/// The turns a ship still waits before it may serve.
+fn waits(game: Game<'_>, id: ShipId) -> u8 {
+    ship(game, id).map_or(0, |s| s.regroup)
+}
+
+/// Whether a ship of this mission may be in a ring (`0x5a0940`).
+fn allowed(rules: &TaskForceRules, mission: u32, ring: usize) -> bool {
+    let row = rules.ships.get(mission as usize);
+    row.is_some_and(|r| [r.core, r.escort, r.picket][ring] != 0)
+}
+
+impl Window {
+    /// Opens the screen (`0x4e0000`): with nothing in the rings on the size
+    /// and mission `last` picked, or, for an army, filled for it at once.
+    pub fn open(game: Game<'_>, star: usize, army: Option<Army>, last: (usize, usize)) -> Window {
+        let mut w = Window {
+            star,
+            size: last.0,
+            mission: last.1,
+            mission_words: last.1,
+            army,
+            pool: Vec::new(),
+            carry: 0,
+            slots: Slots::default(),
+            rules: Vec::new(),
+            drawn: Drawn::default(),
+            army_shown: true,
+            reserves: 0,
+            stealth: false,
+            lit: Vec::new(),
+            from: None,
+            lit_slot: None,
+            picked: None,
+            removing: false,
+            add_on: false,
+            remove_on: false,
+            name: TextField::new(MAX_NAME),
+            typing: false,
+            number: 0,
+            menu: None,
+            error: None,
+            first: 0,
+        };
+        let fleets = crate::main_screen::fleets_after(game.state, game.viewer, game.queued);
+        if let Some(fleets) = fleets {
+            let mine = |s: &&Ship| s.owner == game.viewer && !s.gone && s.task_force.is_none();
+            let star_ship = |s: &&Ship| {
+                let d = designs(game).get(usize::from(s.design));
+                d.is_some_and(|d| d.kind == HullKind::Star)
+            };
+            let waiting = fleets.ships.iter().filter(mine).filter(star_ship);
+            w.pool = waiting.map(|s| s.id).collect();
+            // The fastest between stars first, then in a system
+            // (`0x5a3a90`, `0x5a42e0`).
+            let speeds = |id: &ShipId| design(game, *id).map(|d| (d.warp_speed, d.system_speed()));
+            w.pool.sort_by_key(|id| std::cmp::Reverse(speeds(id)));
+            let forces = fleets.task_forces.iter();
+            let forces = forces.filter(|t| t.owner == game.viewer && t.active());
+            w.number = forces.count();
+        }
+        let ready = w.pool.iter().filter(|&&id| waits(game, id) == 0);
+        let room = ready.filter_map(|&id| design(game, id));
+        w.carry = room.map(|d| d.troop_capacity).sum();
+        if w.army.is_some() {
+            w.mission = usize::from(fleet::TRANSPORT_TASK_FORCE);
+            w.mission_words = w.mission;
+            w.size = 2;
+            w.fill(game);
+        }
+        w.work_out_rules(game);
+        w.rename(game);
+        w.draw_list(game);
+        w.draw_rings();
+        w.draw_rules(game);
+        w
+    }
+
+    /// The screen for another task force after one accepted with Shift held
+    /// (`0x4dd6f0`): the same size, mission, list and name.
+    pub fn again(&self, game: Game<'_>) -> Window {
+        let mut w = Window::open(game, self.star, None, (self.size, self.mission));
+        w.reserves = self.reserves;
+        w.name = self.name.clone();
+        w.draw_list(game);
+        w
+    }
+
+    /// The size and mission the next one opens on (`0x958c80`, `0x958c84`):
+    /// the last ones picked, but for an army's.
+    pub fn remembered(&self) -> Option<(usize, usize)> {
+        self.army.is_none().then_some((self.size, self.mission))
+    }
+
+    pub fn for_army(&self) -> bool {
+        self.army.is_some()
+    }
+
+    /// How many ground units go aboard.
+    fn troops(&self) -> Option<i64> {
+        self.army.as_ref().map(|a| a.units.len() as i64)
+    }
+
+    /// The rings as the turn keeps them, slot after slot.
+    fn rings(&self) -> Rings {
+        let ring = |k: usize| self.slots[k].iter().flatten().copied().collect();
+        Rings {
+            core: ring(0),
+            escorts: ring(1),
+            pickets: ring(2),
+        }
+    }
+
+    /// Takes every ship out of the rings (`0x5a2c80`), back into the pool
+    /// where it was at first.
+    fn empty(&mut self, game: Game<'_>) {
+        let out = self.slots.iter_mut().flatten().flat_map(std::mem::take);
+        let out: Vec<ShipId> = out.collect();
+        self.pool.extend(out);
+        // Ships of one speed go by their number, as at first.
+        let speeds = |id: &ShipId| design(game, *id).map(|d| (d.warp_speed, d.system_speed()));
+        self.pool
+            .sort_by_key(|id| (std::cmp::Reverse(speeds(id)), *id));
+    }
+
+    /// The rules in words, and whether the task force keeps each
+    /// (`0x5a2d70`). An army the empire's ships cannot carry empties the
+    /// rings and leaves one rule.
+    fn work_out_rules(&mut self, game: Game<'_>) -> bool {
+        if self.troops().is_some_and(|t| self.carry < t) {
+            self.empty(game);
+            self.rules = vec![("insufficient transports available".to_owned(), false)];
+            return false;
+        }
+        let Some(rules) = task_rules(game) else {
+            self.rules = Vec::new();
+            return false;
+        };
+        let kept = fleet::ring_rules(
+            rules,
+            designs(game),
+            &game.state.fleets.ships,
+            self.mission as u8,
+            self.size as u8,
+            &self.rings(),
+            self.troops(),
+        );
+        // The original has these words in its program, in English only.
+        let words = |r: RingRule| match r {
+            RingRule::Capacity(n) => format!("transport capacity needed: {n}"),
+            RingRule::Ships { min, max } => format!("minimum ships: {min}, maximum ships {max}"),
+            RingRule::Mission(n) => format!("minimum mission ships: {n}"),
+            RingRule::Escorts(n) => format!("minimum ships in escort ring: {n}"),
+            RingRule::Pickets(n) => format!("minimum ships in picket ring: {n}"),
+        };
+        self.rules = kept.iter().map(|&(r, kept)| (words(r), kept)).collect();
+        !kept.is_empty() && kept.iter().all(|r| r.1)
+    }
+
+    /// The list redrawn (`0x4ddbc0`): the ships in the pool the dropdown
+    /// and the Stealth box let through, under their hulls, the largest
+    /// first. Its lit lines go dark.
+    fn draw_list(&mut self, game: Game<'_>) {
+        let delay_box = SHIP_MISSIONS.len() + 1;
+        let mut hulls: Vec<(i64, Vec<ShipId>)> = Vec::new();
+        for &id in &self.pool {
+            let Some(d) = design(game, id) else { continue };
+            let shown = match self.reserves {
+                0 => waits(game, id) == 0,
+                k if k == delay_box => waits(game, id) > 0,
+                k => waits(game, id) == 0 && d.mission as usize == k - 1,
+            };
+            if !shown || (self.stealth && !d.stealthy()) {
+                continue;
+            }
+            match hulls.iter_mut().find(|h| h.0 == d.hull_size) {
+                Some(h) => h.1.push(id),
+                None => hulls.push((d.hull_size, vec![id])),
+            }
+        }
+        hulls.sort_by_key(|h| std::cmp::Reverse(h.0));
+        self.drawn.list.clear();
+        for (_, ships) in hulls {
+            self.drawn.list.push(Line::Hull(ships[0]));
+            let ships = ships.into_iter().take(MOST_OF_HULL);
+            self.drawn.list.extend(ships.map(Line::Ship));
+        }
+        self.lit.clear();
+        self.from = None;
+    }
+
+    /// The rings redrawn (`0x4de250`).
+    fn draw_rings(&mut self) {
+        self.drawn.rings = self.slots.clone();
+        self.lit_slot = None;
+    }
+
+    /// The total, the rules and the buttons that go by them redrawn
+    /// (`0x4de7c0`): the rules as last worked out, and only then worked out
+    /// again for ACCEPT.
+    fn draw_rules(&mut self, game: Game<'_>) {
+        self.drawn.rules = self.rules.clone();
+        self.drawn.total = self.slots.iter().flatten().map(Vec::len).sum();
+        self.drawn.accept = self.work_out_rules(game);
+    }
+
+    /// Fills the rings from the pool as AUTO-BUILD does (`0x5a2170`, and
+    /// `0x5a3190` for an army), whatever the list shows. Whether it could;
+    /// if not, the rings are left empty.
+    fn fill(&mut self, game: Game<'_>) -> bool {
+        self.empty(game);
+        let Some(rules) = task_rules(game) else {
+            return false;
+        };
+        let ready = |id: &ShipId| waits(game, *id) == 0;
+        let mut ships: Vec<ShipId> = self.pool.iter().copied().filter(ready).collect();
+        let (all, designs) = (&game.state.fleets.ships, designs(game));
+        let built = if let Some(troops) = self.troops() {
+            fleet::build_transport(rules, designs, all, &mut ships, troops).map(|(rings, size)| {
+                self.size = usize::from(size);
+                rings
+            })
+        } else {
+            let (mission, size) = (self.mission as u8, self.size as u8);
+            let spread = fleet::SIZE_SETTINGS;
+            fleet::build(rules, designs, all, &mut ships, mission, size, spread)
+        };
+        let Some(rings) = built else {
+            self.rules = vec![(self.shortage(game).to_owned(), false)];
+            return false;
+        };
+        for (k, ring) in [rings.core, rings.escorts, rings.pickets]
+            .iter()
+            .enumerate()
+        {
+            for &id in ring {
+                if let Some(slot) = self.slot_for(game, id, k) {
+                    self.slots[k][slot].push(id);
+                    self.pool.retain(|&p| p != id);
+                }
+            }
+        }
+        self.work_out_rules(game);
+        true
+    }
+
+    /// Which ships AUTO-BUILD is short of (`0x5a3f50`).
+    fn shortage(&self, game: Game<'_>) -> &'static str {
+        let (mission, escort, picket) = (
+            "insufficient mission ships to build taskforce",
+            "insufficient escort ships to build taskforce",
+            "insufficient picket ships to build taskforce",
+        );
+        let Some((sizes, row, rules)) = task_rules(game).and_then(|r| {
+            let sizes = r.sizes.get(self.size)?;
+            Some((sizes, r.missions.get(self.mission)?, r))
+        }) else {
+            return mission;
+        };
+        let ready = self.pool.iter().filter(|&&id| waits(game, id) == 0);
+        let ready: Vec<u32> = ready
+            .filter_map(|&id| Some(design(game, id)?.mission))
+            .collect();
+        let fits = |m: &&u32| row.ships.get(**m as usize) == Some(&1);
+        let count = |ring: usize| ready.iter().filter(|&&m| allowed(rules, m, ring)).count();
+        if ready.iter().filter(fits).count() < usize::from(sizes.mission) {
+            mission
+        } else if row.escort_rules && count(1) < usize::from(sizes.escorts) {
+            escort
+        } else if count(2) < usize::from(sizes.pickets) {
+            picket
+        } else {
+            mission
+        }
+    }
+
+    /// The slot a ship goes to in a ring: its design's, else the first
+    /// empty one (`0x5a1a90`).
+    fn slot_for(&self, game: Game<'_>, id: ShipId, ring: usize) -> Option<usize> {
+        let of = |id: ShipId| ship(game, id).map(|s| s.design);
+        let slots = &self.slots[ring];
+        let same = |s: &Vec<ShipId>| s.first().is_some_and(|&f| of(f) == of(id));
+        let own = slots.iter().position(same);
+        own.or_else(|| slots.iter().position(Vec::is_empty))
+    }
+
+    /// Puts a ship of the pool in the first ring its mission allows
+    /// (`0x5a19e0`), or says why it cannot be.
+    fn add(&mut self, game: Game<'_>, id: ShipId) {
+        let (Some(rules), Some(d)) = (task_rules(game), design(game, id)) else {
+            return;
+        };
+        let Some(ring) = (0..3).find(|&k| allowed(rules, d.mission, k)) else {
+            self.error = Some("INTERNAL: No valid ring for this ship".to_owned());
+            return;
+        };
+        if waits(game, id) > 0 {
+            self.error = Some("Ship is in delay box".to_owned());
+            return;
+        }
+        let Some(slot) = self.slot_for(game, id, ring) else {
+            self.error = Some("no empty slots in ring".to_owned());
+            return;
+        };
+        let Some(i) = self.pool.iter().position(|&p| p == id) else {
+            self.error = Some("INTERNAL: couldn't find ship".to_owned());
+            return;
+        };
+        self.pool.remove(i);
+        self.slots[ring][slot].push(id);
+        self.work_out_rules(game);
+    }
+
+    /// Takes a ship out of the rings, to the end of the pool (`0x5a1d10`).
+    fn remove(&mut self, game: Game<'_>, id: ShipId) {
+        for slot in self.slots.iter_mut().flatten() {
+            if let Some(i) = slot.iter().position(|&s| s == id) {
+                slot.remove(i);
+                self.pool.push(id);
+                self.work_out_rules(game);
+                return;
+            }
+        }
+    }
+
+    /// ADD SELECTED SHIP TO TASK FORCE (`0x4dd900`).
+    fn press_add(&mut self, game: Game<'_>) {
+        if !self.add_on {
+            return;
+        }
+        let lit: Vec<ShipId> = self.lit.iter().copied().take(MOST_ADDED).collect();
+        for id in lit {
+            self.add(game, id);
+        }
+        self.draw_rings();
+        self.draw_list(game);
+        self.draw_rules(game);
+        self.add_on = false;
+    }
+
+    /// Remove Selected Unit (`0x4e0100`).
+    fn press_remove(&mut self, game: Game<'_>) {
+        if !self.remove_on {
+            return;
+        }
+        if let (Some(id), true) = (self.picked, self.removing) {
+            self.remove(game, id);
+            self.draw_list(game);
+            self.draw_rings();
+            self.draw_rules(game);
+            self.removing = false;
+            self.remove_on = false;
+        }
+    }
+
+    /// Clear All Ships (`0x4debc0`).
+    fn press_clear(&mut self, game: Game<'_>) {
+        if self.drawn.total == 0 {
+            return;
+        }
+        self.empty(game);
+        self.army_shown = false;
+        self.draw_rules(game);
+        self.draw_list(game);
+        self.draw_rings();
+    }
+
+    /// AUTO-BUILD (`0x4e02a0`). Nothing is redrawn when it cannot.
+    fn press_auto_build(&mut self, game: Game<'_>) {
+        if self.fill(game) {
+            self.draw_rings();
+            self.draw_rules(game);
+            self.draw_list(game);
+        }
+    }
+
+    /// The name (`0x5a37b0`): a number, two spaces, then the short words of
+    /// the mission and the size.
+    fn rename(&mut self, game: Game<'_>) {
+        let short = |table: &[[&str; 4]], i: usize| {
+            let row = table.get(i);
+            row.map_or(String::new(), |r| word(game, [r[2], r[3]]))
+        };
+        let mission = short(&MISSIONS, self.mission);
+        let size = short(&SIZES, self.size);
+        let name = format!("{}  {mission} {size}", self.number);
+        self.name = TextField::with(&name, MAX_NAME);
+    }
+
+    /// A dropdown's line picked (`0x4df9a0`, `0x4dfc20`).
+    fn choose(&mut self, game: Game<'_>, menu: Menu, i: usize) {
+        match menu {
+            Menu::Size => {
+                self.size = i;
+                self.work_out_rules(game);
+            }
+            Menu::Mission => {
+                self.mission_words = i;
+                if self.army.is_none() {
+                    self.mission = i;
+                    self.work_out_rules(game);
+                }
+            }
+            Menu::Reserves => {
+                self.reserves = i;
+                self.draw_list(game);
+                return;
+            }
+        }
+        self.rename(game);
+        self.draw_rules(game);
+    }
+
+    /// The open dropdown, if any.
+    pub fn menu(&self, game: Game<'_>, areas: &[Area]) -> Option<Dropdown> {
+        let menu = self.menu?;
+        let (.., panel, [x, y]) = MENUS.into_iter().find(|m| m.0 == menu)?;
+        let panel = areas.iter().find(|a| a.name == panel)?.at;
+        let at = [panel[0] + x, panel[1] + y];
+        let size = areas
+            .iter()
+            .find(|a| a.name == MENU_BOX && a.at == at)?
+            .size;
+        let rules = task_rules(game)?;
+        let long = |r: &[&str; 4]| Item::from(word(game, [r[0], r[1]]));
+        let (items, picked) = match menu {
+            Menu::Size => {
+                let sizes = SIZES.iter().take(rules.sizes.len());
+                (sizes.map(long).collect(), self.size)
+            }
+            Menu::Mission => {
+                let missions = MISSIONS.iter().take(rules.missions.len());
+                let mut items: Vec<Item> = missions.map(long).collect();
+                // Transport is only for an army.
+                let transport = items.get_mut(usize::from(fleet::TRANSPORT_TASK_FORCE));
+                if let (Some(t), None) = (transport, &self.army) {
+                    t.greyed = true;
+                }
+                (items, self.mission_words)
+            }
+            Menu::Reserves => {
+                let all = (0..SHIP_MISSIONS.len() + 2).map(|i| reserves_word(game, i));
+                (all.map(Item::from).collect(), self.reserves)
+            }
+        };
+        Some(Dropdown::open(at, size, items, picked))
+    }
+
+    /// ACCEPT (`0x4dd6f0`), once every rule is kept. At a star that does
+    /// not gather the empire's fleets the original makes nothing
+    /// (`0x5a27d0`) and closes all the same.
+    fn press_accept(&mut self, game: Game<'_>, held: Held) -> Answer {
+        if !self.work_out_rules(game) {
+            return Answer::Stay;
+        }
+        if !crate::main_screen::gathers(game.state, self.star, game.viewer) {
+            return Answer::Close;
+        }
+        let (Ok(star), Ok(mission), Ok(size)) = (
+            u32::try_from(self.star),
+            u8::try_from(self.mission),
+            u8::try_from(self.size),
+        ) else {
+            return Answer::Close;
+        };
+        let order = Command::FormChosenTaskForce {
+            star: StarId(star),
+            mission,
+            size,
+            name: self.name.text.clone(),
+            rings: self.rings(),
+            army: self.army.clone(),
+        };
+        if held.shift {
+            Answer::Again(order)
+        } else {
+            Answer::Order(order)
+        }
+    }
+
+    /// Whether the name is being typed.
+    pub fn typing(&self) -> bool {
+        self.typing && self.error.is_none()
+    }
+
+    /// A key while it is. Enter presses ACCEPT (`0x4dee80`); Escape
+    /// (`None`) ends the typing.
+    pub fn key(&mut self, game: Game<'_>, key: Option<&Key>, held: Held) -> Answer {
+        if key == Some(&Key::Enter) {
+            self.typing = false;
+            if self.drawn.accept {
+                return self.press_accept(game, held);
+            }
+            return Answer::Stay;
+        }
+        self.typing = key.is_some_and(|k| self.name.key(k));
+        Answer::Stay
+    }
+
+    /// Escape while no name is typed: closes the box over the screen, or an
+    /// open list. Whether there was one.
+    pub fn escape(&mut self) -> bool {
+        self.error.take().is_some() || self.menu.take().is_some()
+    }
+
+    fn span(&self) -> Span {
+        let lines: Vec<f32> = self.drawn.list.iter().map(|l| l.layout().1).collect();
+        Span::of(&lines, LIST_HIGH, self.first)
+    }
+
+    fn scroll(&mut self, by: isize) {
+        let s = self.span();
+        self.first = s.first.saturating_add_signed(by).min(s.last);
+    }
+
+    /// The mouse wheel at `p`, `by` lines on.
+    pub fn wheel(&mut self, areas: &[Area], p: [f32; 2], by: isize) {
+        let on = areas.iter().any(|a| a.name == LIST && a.contains(p));
+        if on && self.menu.is_none() && self.error.is_none() {
+            self.scroll(by);
+        }
+    }
+
+    /// The slot under `p`: its ring, its place and where it is.
+    fn slot_at(areas: &[Area], p: [f32; 2]) -> Option<(usize, usize)> {
+        RINGS.iter().enumerate().find_map(|(k, name)| {
+            let ring = areas.iter().find(|a| a.name == *name)?;
+            (0..SLOTS)
+                .find(|&i| {
+                    let at = slot_place(ring.at, i);
+                    (0..2).all(|n| (at[n]..at[n] + SLOT.1).contains(&p[n]))
+                })
+                .map(|i| (k, i))
+        })
+    }
+
+    /// A click on a ship in the list or the rings: it lights up and its
+    /// figures show (`0x4df490`).
+    fn pick(&mut self, id: ShipId, in_ring: bool) {
+        self.picked = Some(id);
+        self.removing = true;
+        self.remove_on = in_ring;
+        self.add_on = !in_ring;
+    }
+
+    /// The list's lit lines after a click on one: it alone, or with Ctrl
+    /// turned on or off, or with Shift all from the last one clicked
+    /// (`0x70e620`, `0x70e7e0`).
+    fn light(&mut self, id: ShipId, held: Held) {
+        let ships = self.drawn.list.iter().filter_map(|l| match l {
+            Line::Ship(s) => Some(*s),
+            Line::Hull(_) => None,
+        });
+        let ships: Vec<ShipId> = ships.collect();
+        let place = |id: ShipId| ships.iter().position(|&s| s == id);
+        if let (true, Some(from), Some(to)) = (held.shift, self.from.and_then(place), place(id)) {
+            for &s in &ships[from.min(to)..=from.max(to)] {
+                if !self.lit.contains(&s) {
+                    self.lit.push(s);
+                }
+            }
+        } else if held.ctrl {
+            match self.lit.iter().position(|&s| s == id) {
+                Some(i) => {
+                    self.lit.remove(i);
+                }
+                None => self.lit.push(id),
+            }
+        } else {
+            self.lit = vec![id];
+        }
+        self.from = Some(id);
+        self.lit_slot = None;
+    }
+
+    /// A click at `p` on the screen's `areas`.
+    pub fn click(
+        &mut self,
+        game: Game<'_>,
+        areas: &[Area],
+        p: [f32; 2],
+        double: bool,
+        right: bool,
+        held: Held,
+    ) -> Answer {
+        if self.error.is_some() {
+            if crate::question::closed(p) {
+                self.error = None;
+            }
+            return Answer::Stay;
+        }
+        if self.menu.is_some() {
+            // Any click closes the list; one on a line picks it.
+            let list = self.menu(game, areas);
+            let line = list.and_then(|l| {
+                let i = l.line_at(p)?;
+                (!l.items[i].greyed).then_some(i)
+            });
+            if let (Some(menu), Some(i)) = (self.menu.take(), line) {
+                self.choose(game, menu, i);
+            }
+            return Answer::Stay;
+        }
+        self.typing = false;
+        let at = |name: &str| areas.iter().find(|a| a.name == name);
+        if let Some(area) = at(LIST).filter(|a| a.contains(p)) {
+            let shown = self.span();
+            if p[0] >= area.at[0] + LIST_BAR {
+                let (y, n) = (p[1] - area.at[1], self.drawn.list.len());
+                self.scroll(screen::bar_step(
+                    y,
+                    area.size[1],
+                    shown.first,
+                    n,
+                    shown.shown,
+                ));
+                return Answer::Stay;
+            }
+            let mut y = area.at[1] + LIST_AT[1];
+            for i in shown.first..shown.first + shown.shown {
+                let line = self.drawn.list[i];
+                let high = line.layout().1;
+                if let (Line::Ship(id), true) = (line, (y..y + high).contains(&p[1])) {
+                    screen::set_pressed(screen::LIST_PICK);
+                    if double {
+                        self.press_add(game);
+                    } else if !right {
+                        self.light(id, held);
+                        self.pick(id, false);
+                    }
+                    break;
+                }
+                y += high;
+            }
+            return Answer::Stay;
+        }
+        if let Some((ring, slot)) = Window::slot_at(areas, p) {
+            // The last ship drawn in a slot is the one on top.
+            if let Some(&id) = self.drawn.rings[ring][slot].last() {
+                self.lit.clear();
+                self.from = None;
+                self.lit_slot = Some(id);
+                self.pick(id, true);
+                if double || right {
+                    self.press_remove(game);
+                }
+            }
+            return Answer::Stay;
+        }
+        if at(NAME).is_some_and(|a| a.contains(p)) {
+            self.typing = true;
+            return Answer::Stay;
+        }
+        let Some(hit) = screen::hit(areas, p) else {
+            return Answer::Stay;
+        };
+        let menu = MENUS.into_iter().find(|(_, panel, place)| {
+            let panel = at(panel).map_or([0.0; 2], |a| a.at);
+            hit.name == MENU_BOX && hit.at == [panel[0] + place[0], panel[1] + place[1]]
+        });
+        if let Some((menu, ..)) = menu {
+            self.menu = Some(menu);
+            return Answer::Stay;
+        }
+        match hit.name.as_str() {
+            CANCEL => return Answer::Close,
+            ACCEPT if self.drawn.accept => return self.press_accept(game, held),
+            AUTO_BUILD => self.press_auto_build(game),
+            ADD => self.press_add(game),
+            REMOVE => self.press_remove(game),
+            CLEAR => self.press_clear(game),
+            "stealth" => {
+                self.stealth = !self.stealth;
+                self.draw_list(game);
+            }
+            _ => {}
+        }
+        Answer::Stay
+    }
+
+    /// The lines of the list and the ships in the rings, laid out on the
+    /// screen's `areas`.
+    pub fn pieces(&self, game: Game<'_>, areas: &[Area]) -> Vec<Piece> {
+        let mut out = Vec::new();
+        let icon = |id: ShipId| {
+            let picture = design(game, id).map(|d| ship_picture(game.state, game.viewer, d));
+            picture.unwrap_or_default()
+        };
+        if let Some(area) = areas.iter().find(|a| a.name == LIST) {
+            let mut at = [area.at[0] + LIST_AT[0], area.at[1] + LIST_AT[1]];
+            let shown = self.span();
+            for &line in &self.drawn.list[shown.first..shown.first + shown.shown] {
+                let mut view = View::default();
+                let mut lit = None;
+                match line {
+                    Line::Hull(id) => {
+                        view.texts.insert("shipName".into(), hull_word(game, id));
+                        view.pictures.insert("shipIcon".into(), icon(id));
+                    }
+                    Line::Ship(id) => {
+                        view.texts.insert("shipName".into(), ship_words(game, id));
+                        lit = self.lit.contains(&id).then_some(LINE_SIZE);
+                    }
+                }
+                let (layout, high) = line.layout();
+                out.push(Piece {
+                    layout,
+                    at,
+                    view,
+                    lit,
+                });
+                at[1] += high;
+            }
+        }
+        for (name, slots) in RINGS.iter().zip(&self.drawn.rings) {
+            let Some(ring) = areas.iter().find(|a| a.name == *name) else {
+                continue;
+            };
+            for (i, slot) in slots.iter().enumerate() {
+                let Some(&top) = slot.last() else { continue };
+                let mut view = View::default();
+                view.pictures.insert(ICON.into(), icon(top));
+                view.texts.insert(ICON.into(), slot.len().to_string());
+                let [x, y] = slot_place(ring.at, i);
+                out.push(Piece {
+                    layout: ICON,
+                    at: [x + 1.0, y + 1.0],
+                    view,
+                    lit: (self.lit_slot == Some(top)).then_some(ICON_SIZE),
+                });
+            }
+        }
+        out
+    }
+
+    /// What the screen shows, but for its [`Window::pieces`] and open list.
+    pub fn content(&self, game: Game<'_>) -> ScreenContent {
+        let mut c = ScreenContent::default();
+        let v = &mut c.view;
+        let long = |table: &[[&str; 4]], i: usize| {
+            let row = table.get(i);
+            row.map_or(String::new(), |r| word(game, [r[0], r[1]]))
+        };
+        for (menu, panel, [x, y]) in MENUS {
+            let words = match menu {
+                Menu::Size => long(&SIZES, self.size),
+                Menu::Mission => long(&MISSIONS, self.mission_words),
+                Menu::Reserves => reserves_word(game, self.reserves),
+            };
+            v.texts.insert(format!("{panel}/{MENU_BOX}@{x},{y}"), words);
+        }
+        // (Not `word`, which would trim the space at its end.)
+        let label = game.strings.get("TFRULEFM");
+        let label = label.unwrap_or("Rule %ruleNum%: ");
+        for (i, rect) in RULES.iter().enumerate() {
+            let mut words = String::new();
+            if let Some((rule, kept)) = self.drawn.rules.get(i) {
+                let label = label.replace("%ruleNum%", &(i + 1).to_string());
+                words = format!("{label}{rule}");
+                if !kept {
+                    v.red.push((*rect).into());
+                }
+            }
+            v.texts.insert((*rect).into(), words);
+        }
+        v.texts.insert(TOTAL.into(), self.drawn.total.to_string());
+        v.texts
+            .insert(NAME_WORDS.into(), self.name.shown(self.typing));
+        v.checks.insert(STEALTH.into(), self.stealth);
+        let family = crate::planet_screen::family_of(game.state, game.viewer);
+        // The first half of the missions fly in a circle (`0x4df9a0`).
+        let missions = task_rules(game).map_or(MISSIONS.len(), |r| r.missions.len());
+        let shape = if self.mission_words < missions / 2 {
+            "Circle"
+        } else {
+            "Delta"
+        };
+        let family = if FAMILIES[family] == "Ich" {
+            "Ith"
+        } else {
+            FAMILIES[family]
+        };
+        v.pictures
+            .insert(FORMATION.into(), format!("pic_{family}{shape}"));
+        if let (Some(army), true) = (&self.army, self.army_shown) {
+            let picture = army_picture(game, army).unwrap_or_default();
+            v.pictures.insert("armyHold/army".into(), picture);
+        }
+        // The figures of the ship last clicked.
+        let d = self.picked.and_then(|id| design(game, id));
+        let speed = |d: &Design| format!("({}) {}", d.warp_speed.trunc(), d.system_speed());
+        let mission = |d: &Design| {
+            let row = SHIP_MISSIONS.get(d.mission as usize);
+            row.map_or(String::new(), |r| word(game, *r))
+        };
+        let hull = self.picked.map(|id| hull_word(game, id));
+        for (rect, words) in [
+            ("ShipNmeR", d.map(|d| d.name.clone())),
+            ("ShpStylR", hull),
+            ("ShpSpedR", d.map(speed)),
+            ("ShpMssnR", d.map(mission)),
+        ] {
+            v.texts
+                .insert(format!("{rect}/EUINRect@43,0"), words.unwrap_or_default());
+        }
+        if let Some(d) = d {
+            v.models
+                .insert(MODEL.into(), ship_model(game.state, game.viewer, d));
+        }
+        let shown = self.span();
+        if shown.last == 0 {
+            v.still.push(THUMB.into());
+        } else {
+            let n = self.drawn.list.len() as f32;
+            let thumb = [shown.first as f32 / n, shown.shown as f32 / n];
+            v.thumbs.insert(THUMB.into(), thumb);
+        }
+        for (button, on) in [
+            (ACCEPT, self.drawn.accept),
+            (CLEAR, self.drawn.total > 0),
+            (ADD, self.add_on),
+            (REMOVE, self.remove_on),
+        ] {
+            if !on {
+                v.buttons.insert(button.into(), 3);
+            }
+        }
+        c
+    }
+}
+
+/// The name the list's thumb gives.
+const THUMB: &str = "ScrlThmb";
+
+fn slot_place(ring: [f32; 2], slot: usize) -> [f32; 2] {
+    let ([x, y], _, step) = SLOT;
+    let (across, down) = ((slot % 6) as f32, (slot / 6) as f32);
+    [ring[0] + x + across * step, ring[1] + y + down * step]
+}
+
+/// The words of a line of the Reserves dropdown.
+fn reserves_word(game: Game<'_>, i: usize) -> String {
+    match i.checked_sub(1) {
+        None => word(game, ["TFALLRSV", "All Reserves"]),
+        Some(m) => {
+            let row = SHIP_MISSIONS.get(m).copied();
+            word(game, row.unwrap_or(["TFDLAYBX", "Delay Box"]))
+        }
+    }
+}
+
+fn hull_word(game: Game<'_>, id: ShipId) -> String {
+    let size = design(game, id).map_or(0, |d| d.hull_size - 1);
+    game.word(&format!("TAHULL{size:02}"), "")
+}
+
+/// A ship's line (`0x4ddbc0`): its design, the turns it still waits, and a
+/// colony ship's race.
+fn ship_words(game: Game<'_>, id: ShipId) -> String {
+    let Some(d) = design(game, id) else {
+        return String::new();
+    };
+    let mut words = d.name.clone();
+    let turns = waits(game, id);
+    if turns > 0 {
+        words.push_str(&format!(" ({turns})"));
+    }
+    if d.colony_pods > 0 {
+        let race = game.state.empire(game.viewer).and_then(|e| {
+            let race = game.state.races.as_ref()?.race_for(e.id, e.race)?.race;
+            crate::system_screen::race_word(game.strings, race.species, race.race)
+        });
+        if let Some(race) = race {
+            words.push_str(&format!(" ({race})"));
+        }
+    }
+    words
+}
+
+/// The army's picture (`0x4b5c00`): its first unit's type, small.
+fn army_picture(game: Game<'_>, army: &Army) -> Option<String> {
+    let pool = &game.state.empire(game.viewer)?.troop_pool;
+    let unit = pool.get(*army.units.first()? as usize)?.as_ref()?;
+    let kind = match unit.rows.kind {
+        2 => "Mobile",
+        3 => "Tnk",
+        4 => "Bat",
+        _ => "Trp",
+    };
+    let family = crate::planet_screen::family_of(game.state, game.viewer);
+    Some(format!("{}{kind}_SM", FAMILIES[family]))
+}
+
+/// The model of a design (`0x4dffb0`): its file and object.
+fn ship_model(
+    state: &moo3_sim::GameState,
+    viewer: moo3_core::EmpireId,
+    d: &Design,
+) -> (String, String) {
+    let race = state.races.as_ref().zip(state.empire(viewer));
+    let race = race.and_then(|(r, e)| r.race_for(e.id, e.race));
+    let file = moo3_data::model::ships_file(race.map_or(0, |i| i.race.species), true);
+    let hull = usize::try_from(d.hull_size - 1).unwrap_or(0);
+    let object = if d.troop_capacity > 0 {
+        "trn01".to_owned()
+    } else {
+        moo3_data::model::ship_object(hull)
+    };
+    (file, object)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use moo3_core::EmpireId;
+    use moo3_data::Strings;
+    use moo3_sim::ground::Trooper;
+    use moo3_sim::{CommandBuffer, GameState, Issuer};
+
+    const ME: EmpireId = EmpireId(1);
+
+    /// The screen's controls where its layout has them.
+    fn areas() -> Vec<Area> {
+        let area = |name: &str, at: [f32; 2], size, clickable| Area {
+            name: name.into(),
+            at,
+            size,
+            opens: None,
+            clickable,
+            label: String::new(),
+            press: "",
+            rollover: None,
+            local: at,
+            lights: false,
+        };
+        let mut all = vec![
+            area("CreateTF", [22.0, 91.0], [225.0, 116.0], false),
+            area("ReservsR", [550.0, 128.0], [219.0, 56.0], false),
+            area(LIST, [550.0, 191.0], [219.0, 280.0], false),
+            area(NAME, [130.0, 219.0], [126.0, 20.0], false),
+            area(ACCEPT, [685.0, 510.0], [91.0, 28.0], true),
+            area(CANCEL, [596.0, 510.0], [86.0, 28.0], true),
+            area(AUTO_BUILD, [131.0, 179.0], [84.0, 20.0], true),
+            area(ADD, [568.0, 478.0], [192.0, 20.0], true),
+            area(REMOVE, [150.0, 472.0], [104.0, 20.0], true),
+            area(CLEAR, [172.0, 497.0], [81.0, 20.0], true),
+            area("stealth", [724.0, 158.0], [18.0, 18.0], true),
+        ];
+        for (i, name) in RINGS.into_iter().enumerate() {
+            all.push(area(
+                name,
+                [63.0, 257.0 + 71.0 * i as f32],
+                [194.0, 66.0],
+                false,
+            ));
+        }
+        for (menu, panel, [x, y]) in MENUS {
+            let p = all.iter().find(|a| a.name == panel).unwrap().at;
+            let wide = if menu == Menu::Reserves { 145.0 } else { 134.0 };
+            all.push(area(MENU_BOX, [p[0] + x, p[1] + y], [wide, 17.0], true));
+        }
+        all
+    }
+
+    /// A game whose player has their starting ships free at home, and an
+    /// army of four waiting.
+    fn game() -> Option<(GameState, usize)> {
+        let Some(mut state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return None;
+        };
+        let home = state.empire(ME).unwrap().home.unwrap().0 as usize;
+        let mine = state.fleets.task_forces.iter();
+        let mine = mine.filter(|t| t.owner == ME && t.active());
+        let commands = mine
+            .map(|t| Command::DisbandTaskForce { task_force: t.id })
+            .collect();
+        send(&mut state, commands);
+        for s in &mut state.fleets.ships {
+            s.regroup = 0;
+        }
+        state.empires[1].troop_pool = vec![Some(Trooper::default()); 4];
+        Some((state, home))
+    }
+
+    fn send(state: &mut GameState, commands: Vec<Command>) {
+        let r = state.advance(&[CommandBuffer {
+            issuer: Issuer::Empire(ME),
+            turn: state.turn,
+            commands,
+        }]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    }
+
+    fn at<'a>(state: &'a GameState, strings: &'a Strings, queued: &'a [Command]) -> Game<'a> {
+        Game {
+            state,
+            viewer: ME,
+            queued,
+            strings,
+        }
+    }
+
+    fn middle(name: &str) -> [f32; 2] {
+        let all = areas();
+        let a = all.iter().find(|a| a.name == name).unwrap();
+        [a.at[0] + 5.0, a.at[1] + 5.0]
+    }
+
+    fn press(w: &mut Window, game: Game<'_>, p: [f32; 2]) -> Answer {
+        w.click(game, &areas(), p, false, false, Held::default())
+    }
+
+    /// Picks line `i` of the dropdown.
+    fn pick(w: &mut Window, game: Game<'_>, menu: Menu, i: usize) {
+        let all = areas();
+        let (_, panel, [x, y]) = MENUS.into_iter().find(|m| m.0 == menu).unwrap();
+        let p = all.iter().find(|a| a.name == panel).unwrap().at;
+        press(w, game, [p[0] + x + 5.0, p[1] + y + 5.0]);
+        let list = w.menu(game, &all).unwrap();
+        press(
+            w,
+            game,
+            [list.at[0] + 5.0, list.at[1] + 17.0 * i as f32 + 5.0],
+        );
+        assert_eq!(w.menu, None);
+    }
+
+    /// Where the first ship of the list with this mission is drawn.
+    fn line_of(w: &Window, game: Game<'_>, mission: u32) -> Option<([f32; 2], ShipId)> {
+        let mut y = 193.0;
+        for line in &w.drawn.list {
+            if let Line::Ship(id) = *line {
+                if design(game, id).unwrap().mission == mission {
+                    return Some(([560.0, y + 5.0], id));
+                }
+            }
+            y += line.layout().1;
+        }
+        None
+    }
+
+    #[test]
+    fn it_opens_empty_and_cancel_changes_nothing() {
+        let Some((state, home)) = game() else { return };
+        let strings = Strings::default();
+        let game = at(&state, &strings, &[]);
+        let mut w = Window::open(game, home, None, (0, 0));
+        let c = w.content(game);
+        assert_eq!(c.view.texts["CreateTF/dropDown@60,31"], "Detachment");
+        assert_eq!(c.view.texts["CreateTF/dropDown@60,59"], "Long Range Attack");
+        assert_eq!(c.view.texts["ReservsR/dropDown@7,30"], "All Reserves");
+        assert_eq!(c.view.texts[TOTAL], "0");
+        assert!(w.name.text.ends_with("  Long Det"), "{}", w.name.text);
+        let min = "Rule 1: minimum ships: 1, maximum ships 1";
+        assert_eq!(c.view.texts["TFRules0"], min);
+        assert_eq!(c.view.texts["TFRules1"], "Rule 2: minimum mission ships: 1");
+        assert_eq!(c.view.texts["TFRules2"], "");
+        assert_eq!(c.view.red, ["TFRules0", "TFRules1"]);
+        for b in [ACCEPT, CLEAR, ADD, REMOVE] {
+            assert_eq!(c.view.buttons.get(b), Some(&3), "{b}");
+        }
+        assert_eq!(c.view.pictures[FORMATION], "pic_HumCircle");
+        // Every free ship is listed under its hull.
+        let ships = w.drawn.list.iter().filter(|l| matches!(l, Line::Ship(_)));
+        assert_eq!(ships.count(), w.pool.len());
+        assert!(matches!(w.drawn.list[0], Line::Hull(_)));
+        assert_eq!(w.pieces(game, &areas())[0].layout, "availEnt");
+        // A greyed button does nothing, nor does a list's greyed line.
+        assert_eq!(press(&mut w, game, middle(ACCEPT)), Answer::Stay);
+        let before = w.clone();
+        pick(&mut w, game, Menu::Mission, 5);
+        assert_eq!(w, before);
+        assert_eq!(press(&mut w, game, middle(CANCEL)), Answer::Close);
+    }
+
+    #[test]
+    fn a_ship_added_by_hand_makes_the_task_force() {
+        let Some((mut state, home)) = game() else {
+            return;
+        };
+        let strings = Strings::default();
+        let order = {
+            let game = at(&state, &strings, &[]);
+            let mut w = Window::open(game, home, None, (0, 0));
+            pick(&mut w, game, Menu::Mission, 4);
+            assert!(w.name.text.ends_with("  Recon Det"), "{}", w.name.text);
+            assert_eq!(w.remembered(), Some((0, 4)));
+            // A click on a ship shows its figures and lights ADD.
+            let (p, id) = line_of(&w, game, 6).unwrap();
+            press(&mut w, game, p);
+            let c = w.content(game);
+            assert_eq!(
+                c.view.texts["ShipNmeR/EUINRect@43,0"],
+                design(game, id).unwrap().name
+            );
+            assert_eq!(c.view.texts["ShpMssnR/EUINRect@43,0"], "Reconnaissance");
+            assert!(c.view.models.contains_key(MODEL));
+            assert_eq!(c.view.buttons.get(ADD), None);
+            assert_eq!(c.view.buttons.get(REMOVE), Some(&3));
+            press(&mut w, game, middle(ADD));
+            assert_eq!(w.drawn.total, 1);
+            assert!(!w.pool.contains(&id));
+            let c = w.content(game);
+            assert!(c.view.red.is_empty(), "{:?}", w.drawn.rules);
+            assert_eq!(c.view.buttons.get(ACCEPT), None);
+            // Out again with REMOVE and back in with a double click.
+            let ring = (0..3).find(|&k| !w.slots[k][0].is_empty()).unwrap();
+            press(&mut w, game, middle(RINGS[ring]));
+            assert_eq!(w.lit_slot, Some(id));
+            press(&mut w, game, middle(REMOVE));
+            assert_eq!((w.drawn.total, w.pool.last()), (0, Some(&id)));
+            let (p, id) = line_of(&w, game, 6).unwrap();
+            press(&mut w, game, p);
+            w.click(game, &areas(), p, true, false, Held::default());
+            assert_eq!(w.drawn.total, 1);
+            // The name is typed; Enter accepts.
+            press(&mut w, game, middle(NAME));
+            w.key(game, Some(&Key::Text("!".into())), Held::default());
+            assert!(w.typing());
+            let answer = w.key(game, Some(&Key::Enter), Held::default());
+            let Answer::Order(order) = answer else {
+                panic!("{answer:?}")
+            };
+            let Command::FormChosenTaskForce { rings, name, .. } = &order else {
+                panic!("{order:?}")
+            };
+            let all = [&rings.core[..], &rings.escorts, &rings.pickets].concat();
+            assert_eq!(all, [id]);
+            assert!(name.ends_with("Recon Det!"));
+            // The next one does not offer the ship again.
+            let queued = [order.clone()];
+            let game = at(&state, &strings, &queued);
+            let next = Window::open(game, home, None, (0, 4));
+            assert!(!next.pool.contains(&id));
+            assert_eq!(next.number, w.number + 1);
+            order
+        };
+        send(&mut state, vec![order]);
+        let made = state.fleets.task_forces.iter();
+        let made: Vec<_> = made.filter(|t| t.name.ends_with("Recon Det!")).collect();
+        assert_eq!(made.len(), 1);
+        assert!(made[0].active() && made[0].owner == ME && made[0].rings.len() == 1);
+    }
+
+    #[test]
+    fn auto_build_fills_the_rings_or_leaves_a_stale_screen() {
+        let Some((state, home)) = game() else { return };
+        let strings = Strings::default();
+        let game = at(&state, &strings, &[]);
+        let mut w = Window::open(game, home, None, (0, 4));
+        press(&mut w, game, middle(AUTO_BUILD));
+        assert_eq!((w.drawn.total, w.drawn.accept), (1, true));
+        // An armada has too few ships: the rings empty but the screen still
+        // shows the ship, until something redraws it.
+        pick(&mut w, game, Menu::Size, 5);
+        assert!(!w.drawn.accept);
+        press(&mut w, game, middle(AUTO_BUILD));
+        assert_eq!(w.slots, Slots::default());
+        assert_eq!(w.drawn.total, 1);
+        assert_ne!(w.drawn.rings, w.slots);
+        press(&mut w, game, middle(CLEAR));
+        assert_eq!((w.drawn.total, &w.drawn.rings), (0, &w.slots));
+        // CLEAR shows the rules as they were last: why AUTO-BUILD failed, or
+        // after one that worked, all kept, though ACCEPT is greyed.
+        assert_eq!(w.drawn.rules.len(), 1);
+        pick(&mut w, game, Menu::Size, 0);
+        press(&mut w, game, middle(AUTO_BUILD));
+        press(&mut w, game, middle(CLEAR));
+        assert!(w.drawn.rules.iter().all(|r| r.1) && !w.drawn.accept);
+        assert_eq!(press(&mut w, game, middle(CLEAR)), Answer::Stay);
+    }
+
+    #[test]
+    fn the_reserves_menu_and_stealth_box_thin_the_list() {
+        let Some((mut state, home)) = game() else {
+            return;
+        };
+        let strings = Strings::default();
+        let first = {
+            let game = at(&state, &strings, &[]);
+            let mut w = Window::open(game, home, None, (0, 0));
+            pick(&mut w, game, Menu::Reserves, 7);
+            let recon = |l: &Line| match *l {
+                Line::Ship(id) | Line::Hull(id) => design(game, id).unwrap().mission == 6,
+            };
+            assert!(!w.drawn.list.is_empty() && w.drawn.list.iter().all(recon));
+            press(&mut w, game, middle("stealth"));
+            assert!(w.content(game).view.checks[STEALTH]);
+            w.pool[0]
+        };
+        // A waiting ship is only in the delay box, with its turns, and
+        // cannot be added.
+        state.fleets.ships[first.0 as usize].regroup = 3;
+        let game = at(&state, &strings, &[]);
+        let mut w = Window::open(game, home, None, (0, 0));
+        assert!(!w.drawn.list.contains(&Line::Ship(first)));
+        pick(&mut w, game, Menu::Reserves, 11);
+        assert_eq!(w.drawn.list, [Line::Hull(first), Line::Ship(first)]);
+        assert!(ship_words(game, first).contains(" (3)"));
+        w.click(
+            game,
+            &areas(),
+            [560.0, 247.0],
+            false,
+            false,
+            Held::default(),
+        );
+        press(&mut w, game, middle(ADD));
+        assert_eq!(w.error.as_deref(), Some("Ship is in delay box"));
+        press(&mut w, game, middle(CANCEL));
+        assert!(w.error.is_some());
+        press(&mut w, game, [450.0, 360.0]);
+        assert_eq!((w.error, w.drawn.total), (None, 0));
+    }
+
+    #[test]
+    fn an_army_goes_aboard_a_transport() {
+        let Some((mut state, home)) = game() else {
+            return;
+        };
+        let strings = Strings::default();
+        let army = Army {
+            units: vec![0, 1, 2],
+            level: 0,
+            name: "1 Infantry Division".into(),
+        };
+        // No ship carries troops yet.
+        let w = Window::open(at(&state, &strings, &[]), home, Some(army.clone()), (0, 0));
+        assert_eq!(w.drawn.rules.len(), 1);
+        assert!(!w.drawn.accept);
+        for d in state.empires[1].designs.iter_mut() {
+            d.troop_capacity = 2;
+            d.mission = fleet::TRANSPORT_SHIP;
+        }
+        let order = {
+            let game = at(&state, &strings, &[]);
+            let mut w = Window::open(game, home, Some(army.clone()), (0, 0));
+            assert_eq!((w.mission, w.remembered()), (5, None));
+            assert!(w.drawn.accept, "{:?}", w.drawn.rules);
+            let first = &w.drawn.rules[0].0;
+            assert_eq!(first, "transport capacity needed: 3");
+            let c = w.content(game);
+            assert_eq!(c.view.texts["CreateTF/dropDown@60,59"], "Transport");
+            assert_eq!(c.view.pictures["armyHold/army"], "HumTrp_SM");
+            // Another mission changes the words alone.
+            pick(&mut w, game, Menu::Mission, 0);
+            assert_eq!((w.mission, w.mission_words), (5, 0));
+            let answer = press(&mut w, game, middle(ACCEPT));
+            let Answer::Order(order) = answer else {
+                panic!("{answer:?}")
+            };
+            order
+        };
+        send(&mut state, vec![order]);
+        let carrying = state.fleets.task_forces.iter();
+        let carrying = carrying.filter(|t| t.owner == ME && t.active() && t.mission == 5);
+        assert_eq!(carrying.count(), 1);
+        assert_eq!(state.empires[1].troop_pool.iter().flatten().count(), 1);
+    }
+
+    #[test]
+    fn ctrl_and_shift_light_more_lines() {
+        let Some((state, home)) = game() else { return };
+        let strings = Strings::default();
+        let game = at(&state, &strings, &[]);
+        let mut w = Window::open(game, home, None, (0, 0));
+        let ships = w.drawn.list.iter().filter_map(|l| match l {
+            Line::Ship(s) => Some(*s),
+            Line::Hull(_) => None,
+        });
+        let ships: Vec<ShipId> = ships.collect();
+        let (shift, ctrl) = (
+            Held {
+                shift: true,
+                ctrl: false,
+            },
+            Held {
+                shift: false,
+                ctrl: true,
+            },
+        );
+        w.light(ships[0], Held::default());
+        w.light(ships[2], shift);
+        assert_eq!(w.lit, ships[..3]);
+        w.light(ships[1], ctrl);
+        assert_eq!(w.lit, [ships[0], ships[2]]);
+        w.light(ships[1], Held::default());
+        assert_eq!(w.lit, [ships[1]]);
+    }
+}

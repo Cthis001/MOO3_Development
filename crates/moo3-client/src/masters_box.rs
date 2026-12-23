@@ -212,6 +212,8 @@ pub struct Showing<'a> {
     pub battle: bool,
     pub ground: bool,
     pub army: bool,
+    /// The SHIP TASK FORCE screen is up.
+    pub task_force: bool,
     pub scheduler: bool,
     /// The scheduler's bombardment phase, and ORBITAL ATTACK over it.
     pub bombardment: bool,
@@ -227,6 +229,9 @@ pub fn screen_of(s: &Showing<'_>) -> Option<u8> {
     }
     if s.ground {
         return Some(29);
+    }
+    if s.task_force {
+        return Some(30);
     }
     if s.army {
         return Some(31);

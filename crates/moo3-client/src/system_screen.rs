@@ -292,12 +292,17 @@ pub(crate) fn list_word(names: &Names, list: &str, n: usize) -> Option<String> {
 /// the string `RACE_`, the species in two digits and the race in one
 /// (`RACE_190`, the New Orions' "Antaran").
 pub fn race_name(names: &Names, species: i64, race: i64) -> Option<String> {
+    race_word(&names.strings, species, race)
+}
+
+/// [`race_name`] from the game's strings alone.
+pub fn race_word(strings: &moo3_data::Strings, species: i64, race: i64) -> Option<String> {
     let own = if species < 8 {
-        let list = names.strings.list(&format!("RACE{species}"));
+        let list = strings.list(&format!("RACE{species}"));
         list.and_then(|l| l.get(usize::try_from(race).ok()?))
             .map(String::as_str)
     } else {
-        names.strings.get(&format!("RACE_{species:02}{race}"))
+        strings.get(&format!("RACE_{species:02}{race}"))
     };
     own.map(|w| w.trim().to_owned())
 }

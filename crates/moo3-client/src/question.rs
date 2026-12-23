@@ -15,6 +15,9 @@ const BUTTONS: [([f32; 2], &str); 2] = [
 ];
 const BUTTON: [f32; 2] = [83.0, 28.0];
 
+/// The one button of a message (`0x7294d0` with 1).
+const OK: ([f32; 2], [f32; 2], &str) = ([241.0, 150.0], [76.0, 25.0], "but_action01_1pb");
+
 fn on_box(at: [f32; 2]) -> [f32; 2] {
     [BOX.0[0] + at[0], BOX.0[1] + at[1]]
 }
@@ -26,6 +29,12 @@ pub fn answer(q: [f32; 2]) -> Option<bool> {
         (0..2).all(|i| (at[i]..at[i] + BUTTON[i]).contains(&q[i]))
     })?;
     Some(hit == 0)
+}
+
+/// Whether a click on a message's box closes it: one on its OK.
+pub fn closed(q: [f32; 2]) -> bool {
+    let at = on_box(OK.0);
+    (0..2).all(|i| (at[i]..at[i] + OK.1[i]).contains(&q[i]))
 }
 
 fn style(size: f32, colour: Option<[u8; 3]>, wrap: bool) -> TextStyle {
@@ -48,6 +57,38 @@ fn style(size: f32, colour: Option<[u8; 3]>, wrap: bool) -> TextStyle {
 /// The box with its question and the words on its buttons (`CMNYES`,
 /// `CMNNO`).
 pub fn pictures(words: &str, buttons: [&str; 2], paint: &mut dyn Painter) -> Vec<Placed> {
+    let mut out = plain(words, paint);
+    for ((at, picture), label) in BUTTONS.into_iter().zip(buttons) {
+        button(at, BUTTON, picture, label, paint, &mut out);
+    }
+    out
+}
+
+/// The box with a message and one button (`CMNOK`).
+pub fn message(words: &str, ok: &str, paint: &mut dyn Painter) -> Vec<Placed> {
+    let mut out = plain(words, paint);
+    button(OK.0, OK.1, OK.2, ok, paint, &mut out);
+    out
+}
+
+fn button(
+    at: [f32; 2],
+    size: [f32; 2],
+    picture: &str,
+    label: &str,
+    paint: &mut dyn Painter,
+    out: &mut Vec<Placed>,
+) {
+    let at = on_box(at);
+    if let Some(image) = paint.picture(picture).map(|p| crate::screen::frame(&p, 0)) {
+        out.push(Placed { image, at, size });
+    }
+    let text = style(10.0, Some([0, 0, 0]), false);
+    crate::screen::place_text(at, size, label, &text, paint, out);
+}
+
+/// The box and its words.
+fn plain(words: &str, paint: &mut dyn Painter) -> Vec<Placed> {
     let mut out = Vec::new();
     if let Some(p) = paint.picture("pic_errorwindow") {
         out.push(Placed {
@@ -58,18 +99,6 @@ pub fn pictures(words: &str, buttons: [&str; 2], paint: &mut dyn Painter) -> Vec
     }
     let text = style(16.0, None, true);
     crate::screen::place_text(on_box(WORDS.0), WORDS.1, words, &text, paint, &mut out);
-    for ((at, picture), label) in BUTTONS.into_iter().zip(buttons) {
-        let at = on_box(at);
-        if let Some(image) = paint.picture(picture).map(|p| crate::screen::frame(&p, 0)) {
-            out.push(Placed {
-                image,
-                at,
-                size: BUTTON,
-            });
-        }
-        let text = style(10.0, Some([0, 0, 0]), false);
-        crate::screen::place_text(at, BUTTON, label, &text, paint, &mut out);
-    }
     out
 }
 
@@ -83,5 +112,6 @@ mod tests {
         assert_eq!(answer([500.0, 360.0]), Some(false));
         assert_eq!(answer([475.0, 360.0]), None);
         assert_eq!(answer([400.0, 300.0]), None);
+        assert!(closed([450.0, 360.0]) && !closed([400.0, 300.0]));
     }
 }
