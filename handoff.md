@@ -44,6 +44,13 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
 * 9.65: computers send no colony ship into a system another empire holds with
   system ships, unless they are full allies; as many go out as in the original.
 * 9.70: late turns take less than half the time, with the same results.
+* 9.43: the map's lanes, wormholes and dust are the original's, and move with the
+  graphic detail. The sine and cosine tables were swapped: new galaxies' arms now
+  wind the right way, so the port's games from one seed differ from before.
+* 9.71: stars, star names and nebulae have the original's sizes and light, and the
+  nebulae shine over the stars.
+* 9.43: the department frames slide open and shut at the UI animation speed
+  (`moo3_client::slide`).
 * 9.22: the original's keys and its hot key list (`?`); Enter and Space no
   longer end the turn, Shift+Enter does. 9.21: the pop-up help boxes.
 
@@ -51,7 +58,7 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
 
 What is left of 9.4 (its plan row lists it), then the open Direct rows of
 section 9: discovery for 9.17, 9.33, 9.34,
-9.37, 9.43, 9.48 to 9.50, 9.54, 9.56 and 9.66.
+9.37, 9.48 to 9.50, 9.54, 9.56 and 9.66.
 
 ## How to measure again
 

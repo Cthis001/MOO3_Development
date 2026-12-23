@@ -22,7 +22,8 @@ struct Instance {
 struct ViewUniform {
     center: [f32; 2],
     zoom: f32,
-    _pad: f32,
+    /// Window pixels to one of the original's.
+    scale: f32,
     half: [f32; 2],
     _pad2: [f32; 2],
 }
@@ -60,7 +61,14 @@ pub struct Painter {
     /// The nebulae, once the install's pictures are known.
     clouds: Option<Clouds>,
     puffs: Vec<moo3_client::nebula::Puff>,
-    /// How long the nebulae have been turning, in seconds.
+    lanes: Vec<moo3_client::scene::Lane>,
+    /// The dust, once the install's pictures are known.
+    dust: Option<Dust>,
+    motes: Vec<moo3_client::dust::Mote>,
+    /// The graphic detail (`GraphicLevelDetail`): above 0 the dust
+    /// twinkles, above 1 the lanes shimmer and the nebulae turn.
+    pub detail: u8,
+    /// How long the map has been moving, in seconds.
     pub time: f32,
 }
 
@@ -72,6 +80,181 @@ struct CloudCorner {
     uv: [f32; 2],
     alpha: f32,
     picture: u32,
+}
+
+/// Pictures of one size side by side in one texture.
+struct Atlas {
+    rgba: Vec<u8>,
+    size: [u32; 2],
+}
+
+impl Atlas {
+    /// `pictures` of `side` pixels, `grid` across and down.
+    fn new(pictures: &[moo3_client::image::Image], side: u32, grid: [u32; 2]) -> Atlas {
+        let [w, h] = grid.map(|n| n * side);
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        for (i, img) in pictures.iter().enumerate() {
+            let i = i as u32;
+            let (tx, ty) = ((i % grid[0]) * side, (i / grid[0]) * side);
+            for y in 0..img.height.min(side) {
+                for x in 0..img.width.min(side) {
+                    let from = ((y * img.width + x) * 4) as usize;
+                    let to = (((ty + y) * w + tx + x) * 4) as usize;
+                    if let (Some(src), Some(dst)) =
+                        (img.rgba.get(from..from + 4), rgba.get_mut(to..to + 4))
+                    {
+                        dst.copy_from_slice(src);
+                    }
+                }
+            }
+        }
+        Atlas { rgba, size: [w, h] }
+    }
+}
+
+/// How a layer of pictures on the map is drawn.
+struct Layer<'a> {
+    label: &'a str,
+    shader: &'a str,
+    buffer: wgpu::VertexBufferLayout<'a>,
+    blend: wgpu::BlendState,
+    topology: wgpu::PrimitiveTopology,
+}
+
+/// A layer's pipeline, and its binding to the view and the pictures.
+fn picture_layer(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    format: wgpu::TextureFormat,
+    view_buffer: &wgpu::Buffer,
+    atlas: &Atlas,
+    layer: &Layer<'_>,
+) -> (wgpu::RenderPipeline, wgpu::BindGroup) {
+    let size = wgpu::Extent3d {
+        width: atlas.size[0],
+        height: atlas.size[1],
+        depth_or_array_layers: 1,
+    };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(layer.label),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &atlas.rgba,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(atlas.size[0] * 4),
+            rows_per_image: Some(atlas.size[1]),
+        },
+        size,
+    );
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some(layer.label),
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        ..Default::default()
+    });
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(layer.label),
+        source: wgpu::ShaderSource::Wgsl(layer.shader.into()),
+    });
+    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some(layer.label),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+        ],
+    });
+    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some(layer.label),
+        layout: &layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: view_buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(&view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::Sampler(&sampler),
+            },
+        ],
+    });
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(layer.label),
+        bind_group_layouts: &[Some(&layout)],
+        immediate_size: 0,
+    });
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(layer.label),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs"),
+            compilation_options: Default::default(),
+            buffers: &[Some(layer.buffer.clone())],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(layer.blend),
+                write_mask: wgpu::ColorWrites::COLOR,
+            })],
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: layer.topology,
+            ..Default::default()
+        },
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+    (pipeline, bind_group)
 }
 
 /// The nebulae's pipeline, picture atlas and corners.
@@ -92,163 +275,36 @@ impl Clouds {
         pictures: &[moo3_client::image::Image],
     ) -> Clouds {
         // A 4 x 3 atlas of the 256-pixel pictures.
-        const SIDE: u32 = 256;
-        let (w, h) = (SIDE * 4, SIDE * 3);
-        let mut atlas = vec![0u8; (w * h * 4) as usize];
-        for (i, img) in pictures.iter().enumerate() {
-            let (tx, ty) = ((i as u32 % 4) * SIDE, (i as u32 / 4) * SIDE);
-            for y in 0..img.height.min(SIDE) {
-                for x in 0..img.width.min(SIDE) {
-                    let from = ((y * img.width + x) * 4) as usize;
-                    let to = (((ty + y) * w + tx + x) * 4) as usize;
-                    if let (Some(src), Some(dst)) =
-                        (img.rgba.get(from..from + 4), atlas.get_mut(to..to + 4))
-                    {
-                        dst.copy_from_slice(src);
-                    }
-                }
-            }
-        }
-        let size = wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        };
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("nebulae"),
-            size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            &atlas,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(w * 4),
-                rows_per_image: Some(h),
-            },
-            size,
-        );
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("nebulae"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("nebulae"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("nebula.wgsl").into()),
-        });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("nebulae"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
-        });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("nebulae"),
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: view_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-            ],
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("nebulae"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
-        let attributes = wgpu::vertex_attr_array![
-            0 => Float32x2, 1 => Float32x2, 2 => Float32, 3 => Uint32
-        ];
+        let atlas = Atlas::new(pictures, 256, [4, 3]);
         // Each face adds its light to what is under it.
         let add = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::One,
             dst_factor: wgpu::BlendFactor::One,
             operation: wgpu::BlendOperation::Add,
         };
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("nebulae"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
+        let (pipeline, bind_group) = picture_layer(
+            device,
+            queue,
+            format,
+            view_buffer,
+            &atlas,
+            &Layer {
+                label: "nebulae",
+                shader: include_str!("nebula.wgsl"),
+                buffer: wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<CloudCorner>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &attributes,
-                })],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState {
-                        color: add,
-                        alpha: add,
-                    }),
-                    write_mask: wgpu::ColorWrites::COLOR,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
+                    attributes: &wgpu::vertex_attr_array![
+                        0 => Float32x2, 1 => Float32x2, 2 => Float32, 3 => Uint32
+                    ],
+                },
+                blend: wgpu::BlendState {
+                    color: add,
+                    alpha: add,
+                },
                 topology: wgpu::PrimitiveTopology::TriangleList,
-                ..Default::default()
             },
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
         Clouds {
             pipeline,
             bind_group,
@@ -262,6 +318,69 @@ impl Clouds {
         device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("nebula corners"),
             size: capacity * std::mem::size_of::<CloudCorner>() as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
+    }
+}
+
+/// One speck of dust as the shader reads it.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Speck {
+    at: [f32; 2],
+    alpha: f32,
+    picture: u32,
+}
+
+/// The dust's pipeline, pictures and specks.
+struct Dust {
+    pipeline: wgpu::RenderPipeline,
+    bind_group: wgpu::BindGroup,
+    specks: wgpu::Buffer,
+    capacity: u64,
+}
+
+impl Dust {
+    fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        view_buffer: &wgpu::Buffer,
+        pictures: &[moo3_client::image::Image],
+    ) -> Dust {
+        let (pipeline, bind_group) = picture_layer(
+            device,
+            queue,
+            format,
+            view_buffer,
+            &Atlas::new(pictures, 8, [3, 1]),
+            &Layer {
+                label: "dust",
+                shader: include_str!("dust.wgsl"),
+                buffer: wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<Speck>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &wgpu::vertex_attr_array![
+                        0 => Float32x2, 1 => Float32, 2 => Uint32
+                    ],
+                },
+                blend: wgpu::BlendState::ALPHA_BLENDING,
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+            },
+        );
+        Dust {
+            pipeline,
+            bind_group,
+            specks: Self::buffer(device, 1),
+            capacity: 1,
+        }
+    }
+
+    fn buffer(device: &wgpu::Device, capacity: u64) -> wgpu::Buffer {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("dust"),
+            size: capacity * std::mem::size_of::<Speck>() as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         })
@@ -360,6 +479,10 @@ impl Painter {
             format,
             clouds: None,
             puffs: Vec::new(),
+            lanes: Vec::new(),
+            dust: None,
+            motes: Vec::new(),
+            detail: 0,
             time: 0.0,
         }
     }
@@ -375,14 +498,30 @@ impl Painter {
 
     /// Uploads a new scene; called when the game changes, not every frame.
     pub fn set_scene(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene) {
+        // The lanes go first, two lines each, filled in as they are drawn.
+        self.lanes.clone_from(&scene.lanes);
         let data: Vec<Instance> = scene.shapes.iter().map(instance).collect();
-        let needed = data.len() as u64;
+        let first = self.lanes.len() as u64 * 2;
+        let needed = first + data.len() as u64;
         if needed > self.capacity {
             self.capacity = needed.next_power_of_two();
             self.instances = Self::instance_buffer(device, self.capacity);
         }
-        queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(&data));
-        self.count = u32::try_from(data.len()).unwrap_or(u32::MAX);
+        let at = first * std::mem::size_of::<Instance>() as u64;
+        queue.write_buffer(&self.instances, at, bytemuck::cast_slice(&data));
+        self.count = u32::try_from(needed).unwrap_or(u32::MAX);
+        self.motes.clone_from(&scene.dust);
+        if self.dust.is_none() && !self.motes.is_empty() {
+            self.dust = moo3_client::dust::pictures()
+                .map(|p| Dust::new(device, queue, self.format, &self.view_buffer, p));
+        }
+        if let Some(d) = &mut self.dust {
+            let needed = self.motes.len() as u64;
+            if needed > d.capacity {
+                d.capacity = needed.next_power_of_two();
+                d.specks = Dust::buffer(device, d.capacity);
+            }
+        }
         self.puffs.clone_from(&scene.nebulae);
         if self.clouds.is_none() && !self.puffs.is_empty() {
             if let Some(pictures) = moo3_client::nebula::pictures() {
@@ -405,53 +544,97 @@ impl Painter {
         }
     }
 
-    /// Clears `target` and draws the scene on it.
+    /// The lanes as they are at this moment: the two sides as one line
+    /// three of the original's pixels wide, and the line itself over it.
+    fn lane_lines(&self, scale: f32) -> Vec<Instance> {
+        let seconds = (self.detail > 1).then_some(self.time);
+        let mut out = Vec::with_capacity(self.lanes.len() * 2);
+        for l in &self.lanes {
+            let [line, sides] = l.colors(seconds);
+            for (width, color) in [(3.0, sides), (1.0, line)] {
+                out.push(instance(&Shape::Line {
+                    from: l.from,
+                    to: l.to,
+                    width: width * scale,
+                    color,
+                }));
+            }
+        }
+        out
+    }
+
+    /// Clears `target` and draws the scene on it: the lanes, the star
+    /// pictures (`stars`) over them, and the nebulae's light and the dust
+    /// over those, as the original does (`0x5688c0`).
     pub fn paint(
         &mut self,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
         camera: &Camera,
+        stars: &mut Overlay,
     ) {
+        let (scale, corner) = moo3_client::main_screen::fit(camera.viewport);
         let view = ViewUniform {
             center: camera.center,
             zoom: camera.zoom,
-            _pad: 0.0,
+            scale,
             half: [camera.viewport[0] / 2.0, camera.viewport[1] / 2.0],
             _pad2: [0.0; 2],
         };
         queue.write_buffer(&self.view_buffer, 0, bytemuck::bytes_of(&view));
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("map"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(BACKGROUND),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        queue.write_buffer(
+            &self.instances,
+            0,
+            bytemuck::cast_slice(&self.lane_lines(scale)),
+        );
         // Only inside the original's 800 by 600 screen: the window's bars
         // either side of it stay black.
-        let (s, at) = moo3_client::main_screen::fit(camera.viewport);
+        let (s, at) = (scale, corner);
         let x = at[0].max(0.0).floor() as u32;
         let y = at[1].max(0.0).floor() as u32;
         let w = ((moo3_client::main_screen::WIDTH * s).ceil() as u32)
             .min((camera.viewport[0] as u32).saturating_sub(x));
         let h = ((moo3_client::main_screen::HEIGHT * s).ceil() as u32)
             .min((camera.viewport[1] as u32).saturating_sub(y));
-        if w > 0 && h > 0 {
-            pass.set_scissor_rect(x, y, w, h);
+        let inside = |label, load, encoder: &mut wgpu::CommandEncoder| {
+            let mut pass = encoder
+                .begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some(label),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: target,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                })
+                .forget_lifetime();
+            if w > 0 && h > 0 {
+                pass.set_scissor_rect(x, y, w, h);
+            }
+            pass
+        };
+        {
+            let mut pass = inside("map", wgpu::LoadOp::Clear(BACKGROUND), encoder);
+            if self.count > 0 {
+                pass.set_pipeline(&self.pipeline);
+                pass.set_bind_group(0, &self.bind_group, &[]);
+                pass.set_vertex_buffer(0, self.instances.slice(..));
+                pass.draw(0..4, 0..self.count);
+            }
         }
-        // The nebulae first, under the lanes and stars.
+        stars.paint(queue, encoder, target, camera.viewport);
+        let mut pass = inside("nebulae and dust", wgpu::LoadOp::Load, encoder);
+        let turned = if self.detail > 1 { self.time } else { 0.0 };
         if let Some(c) = &mut self.clouds {
-            let corners: Vec<CloudCorner> = moo3_client::nebula::triangles(&self.puffs, self.time)
+            let corners: Vec<CloudCorner> = moo3_client::nebula::triangles(&self.puffs, turned)
                 .iter()
                 .map(|k| CloudCorner {
                     at: k.at,
@@ -469,11 +652,23 @@ impl Painter {
                 pass.draw(0..c.count, 0..1);
             }
         }
-        if self.count > 0 {
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &self.bind_group, &[]);
-            pass.set_vertex_buffer(0, self.instances.slice(..));
-            pass.draw(0..4, 0..self.count);
+        if let (Some(d), false) = (&self.dust, self.motes.is_empty()) {
+            let seconds = (self.detail > 0).then_some(self.time);
+            let specks: Vec<Speck> = self
+                .motes
+                .iter()
+                .enumerate()
+                .map(|(i, m)| Speck {
+                    at: [m.at[0], m.at[1]],
+                    alpha: moo3_client::dust::brightness(i, m.at[2], seconds),
+                    picture: u32::from(m.picture.max(1) - 1),
+                })
+                .collect();
+            queue.write_buffer(&d.specks, 0, bytemuck::cast_slice(&specks));
+            pass.set_pipeline(&d.pipeline);
+            pass.set_bind_group(0, &d.bind_group, &[]);
+            pass.set_vertex_buffer(0, d.specks.slice(..));
+            pass.draw(0..4, 0..specks.len() as u32);
         }
     }
 }
@@ -738,6 +933,8 @@ pub struct Renderer {
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     painter: Painter,
+    /// The star pictures, under the nebulae.
+    stars: Overlay,
     overlay: Overlay,
 }
 
@@ -783,6 +980,7 @@ impl Renderer {
         };
         surface.configure(&device, &config);
         let painter = Painter::new(&device, format);
+        let stars = Overlay::new(&device, format);
         let overlay = Overlay::new(&device, format);
         Ok(Renderer {
             surface,
@@ -790,6 +988,7 @@ impl Renderer {
             queue,
             config,
             painter,
+            stars,
             overlay,
         })
     }
@@ -806,9 +1005,15 @@ impl Renderer {
         self.painter.set_scene(&self.device, &self.queue, scene);
     }
 
-    /// How long the nebulae have been turning, in seconds.
-    pub fn set_nebula_time(&mut self, seconds: f32) {
+    /// The graphic detail, and how long the map has been moving.
+    pub fn set_motion(&mut self, detail: u8, seconds: f32) {
+        self.painter.detail = detail;
         self.painter.time = seconds;
+    }
+
+    /// The map's star pictures, under its nebulae.
+    pub fn set_stars(&mut self, pictures: &[Placed]) {
+        self.stars.set(&self.device, &self.queue, pictures);
     }
 
     /// The pictures and text over the map.
@@ -833,7 +1038,7 @@ impl Renderer {
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("map") });
         self.painter
-            .paint(&self.queue, &mut encoder, &target, camera);
+            .paint(&self.queue, &mut encoder, &target, camera, &mut self.stars);
         self.overlay
             .paint(&self.queue, &mut encoder, &target, camera.viewport);
         self.queue.submit([encoder.finish()]);
@@ -842,7 +1047,13 @@ impl Renderer {
 }
 
 /// Draws the map without a window and returns it as a 24-bit BMP file.
-pub fn screenshot(scene: &Scene, camera: &Camera, pictures: &[Placed]) -> Result<Vec<u8>, String> {
+pub fn screenshot(
+    scene: &Scene,
+    camera: &Camera,
+    detail: u8,
+    stars: &[Placed],
+    pictures: &[Placed],
+) -> Result<Vec<u8>, String> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let (_, device, queue) = adapter(&instance, None)?;
     let width = camera.viewport[0].max(1.0) as u32;
@@ -864,6 +1075,7 @@ pub fn screenshot(scene: &Scene, camera: &Camera, pictures: &[Placed]) -> Result
         texture_binding_view_dimension: None,
     });
     let mut painter = Painter::new(&device, format);
+    painter.detail = detail;
     painter.set_scene(&device, &queue, scene);
     let row = (width * 4).div_ceil(256) * 256;
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -876,7 +1088,9 @@ pub fn screenshot(scene: &Scene, camera: &Camera, pictures: &[Placed]) -> Result
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("screenshot"),
     });
-    painter.paint(&queue, &mut encoder, &view, camera);
+    let mut under = Overlay::new(&device, format);
+    under.set(&device, &queue, stars);
+    painter.paint(&queue, &mut encoder, &view, camera, &mut under);
     let mut overlay = Overlay::new(&device, format);
     overlay.set(&device, &queue, pictures);
     overlay.paint(&queue, &mut encoder, &view, camera.viewport);

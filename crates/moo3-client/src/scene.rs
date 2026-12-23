@@ -40,10 +40,122 @@ pub struct Scene {
     /// The nebulae's cloud puffs, drawn under everything else
     /// ([`crate::nebula`]); empty when the map's nebulae are hidden.
     pub nebulae: Vec<crate::nebula::Puff>,
+    /// The star lanes and wormholes, drawn under the shapes.
+    pub lanes: Vec<Lane>,
+    /// The dust, drawn over the lanes ([`crate::dust`]); empty when the
+    /// nebulae are hidden, as in the original.
+    pub dust: Vec<crate::dust::Mote>,
 }
 
-const LANE: [f32; 4] = [0.25, 0.35, 0.55, 1.0];
-const OFFROAD: [f32; 4] = [0.18, 0.2, 0.25, 1.0];
+/// A link between two stars as the original's map draws it (`0x5688c0`):
+/// a line a pixel wide with one half as bright on either side of it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Lane {
+    pub from: [f32; 2],
+    pub to: [f32; 2],
+    /// Its colour, five bits a channel.
+    pub color: [u8; 3],
+    /// Its place in the shimmer, 0 to 1 of a turn; `None` for a colour
+    /// that does not shimmer.
+    pub shimmer: Option<f32>,
+}
+
+/// The original's link colours (`0x566fd0`): a lane explored at both
+/// ends, one explored at one, and a wormhole likewise. The player's map
+/// has no key for the lanes in their owners' colours or for off-road
+/// links, which it never shows.
+const LANE: [u8; 3] = [12, 12, 31];
+const LANE_HALF: [u8; 3] = [31, 31, 31];
+const WORMHOLE: [u8; 3] = [10, 20, 10];
+const WORMHOLE_HALF: [u8; 3] = [24, 31, 27];
+
+impl Lane {
+    /// The colours of the line and of its two sides, `seconds` into the
+    /// shimmer; `None` below the High graphic detail, where it is still.
+    /// The line has 20 32nds of the lane's colour and the sides 10 (the
+    /// depth shade, `0x568840`, in the plane). The shimmer (0.125 turns a
+    /// second, `0x90f2c8`) multiplies a channel by 0.75, or by up to 1.25
+    /// near the top of its wave, and leaves a full one as it is.
+    pub fn colors(&self, seconds: Option<f32>) -> [[f32; 4]; 2] {
+        let light = match (self.shimmer, seconds) {
+            (Some(at), Some(s)) => {
+                let wave = ((at + s * 0.125).fract() * std::f32::consts::TAU).cos();
+                if wave <= 0.75 {
+                    0.75
+                } else {
+                    (wave - 0.75) * 4.0 * 0.5 + 0.75
+                }
+            }
+            _ => 1.0,
+        };
+        [20u32, 10].map(|shade| {
+            let c = self.color.map(|c| {
+                let v = (u32::from(c) * shade / 32) as f32;
+                (v * light).round().min(31.0) / 31.0
+            });
+            [c[0], c[1], c[2], 1.0]
+        })
+    }
+}
+
+/// The lanes and wormholes `viewer` knows. The original adds the links
+/// star by star, each star's lanes, off-road links and wormholes in turn,
+/// and a link's number there says when it shimmers, unknown links and
+/// off-road ones counted too.
+fn lanes(state: &GameState, viewer: Option<EmpireId>) -> Vec<Lane> {
+    let g = &state.galaxy;
+    let explored = |s: moo3_core::StarId| viewer.is_none_or(|v| state.fog.is_explored(v, s));
+    // Each link's ends, and its colour if the viewer knows it.
+    let pick = |known: bool, whole: bool, all: [u8; 3], half: [u8; 3]| {
+        known.then_some(if whole { all } else { half })
+    };
+    let mut links = Vec::new();
+    for (i, l) in g.lanes.iter().enumerate() {
+        let known = viewer.is_none_or(|v| state.fog.knows_lane(v, i));
+        let whole = viewer.is_none_or(|v| state.fog.knows_whole_lane(v, i));
+        links.push((l.from, l.to, pick(known, whole, LANE, LANE_HALF)));
+    }
+    links.extend(g.offroad.iter().map(|l| (l.from, l.to, None)));
+    for w in &g.wormholes {
+        let (a, b) = (explored(w.a), explored(w.b));
+        let color = pick(a || b, a && b, WORMHOLE, WORMHOLE_HALF);
+        links.push((w.a, w.b, color));
+    }
+    let mut at_star = vec![Vec::new(); g.stars.len()];
+    for (i, &(a, b, _)) in links.iter().enumerate() {
+        for s in [a, b] {
+            if let Some(v) = at_star.get_mut(s.0 as usize) {
+                v.push(i);
+            }
+        }
+    }
+    let mut seen = vec![false; links.len()];
+    let order: Vec<usize> = at_star
+        .into_iter()
+        .flatten()
+        .filter(|&i| !std::mem::replace(&mut seen[i], true))
+        .collect();
+    let shimmers = |c: Option<[u8; 3]>| c.is_some_and(|c| c != LANE_HALF);
+    // Half of those that shimmer make a whole turn; with none, two do.
+    let count = match links.iter().filter(|l| shimmers(l.2)).count() {
+        0 => 2,
+        n => n,
+    };
+    let turn = count.div_ceil(2);
+    order
+        .iter()
+        .enumerate()
+        .filter_map(|(n, &i)| {
+            let (a, b, color) = links[i];
+            Some(Lane {
+                from: point(state, a)?,
+                to: point(state, b)?,
+                color: color?,
+                shimmer: shimmers(color).then(|| (n % turn) as f32 / turn as f32),
+            })
+        })
+        .collect()
+}
 const STAR: [f32; 4] = [0.95, 0.92, 0.8, 1.0];
 const BLACK_HOLE: [f32; 4] = [0.45, 0.2, 0.55, 1.0];
 const NEUTRON_STAR: [f32; 4] = [0.6, 0.85, 1.0, 1.0];
@@ -149,30 +261,6 @@ impl Scene {
     pub fn build_for(state: &GameState, viewer: Option<EmpireId>) -> Scene {
         let mut shapes = Vec::new();
         let galaxy = &state.galaxy;
-        let explored = |s: moo3_core::StarId| viewer.is_none_or(|v| state.fog.is_explored(v, s));
-        for (offroad, lanes, color, width) in [
-            (true, &galaxy.offroad, OFFROAD, 1.0),
-            (false, &galaxy.lanes, LANE, 1.5),
-        ] {
-            for (i, l) in lanes.iter().enumerate() {
-                let known = match viewer {
-                    None => true,
-                    Some(v) if !offroad => state.fog.knows_lane(v, i),
-                    Some(_) => explored(l.from) || explored(l.to),
-                };
-                if !known {
-                    continue;
-                }
-                if let (Some(a), Some(b)) = (point(state, l.from), point(state, l.to)) {
-                    shapes.push(Shape::Line {
-                        from: a,
-                        to: b,
-                        width,
-                        color,
-                    });
-                }
-            }
-        }
         let mut bounds: Option<([f32; 2], [f32; 2])> = None;
         for star in &galaxy.stars {
             let Some(at) = point(state, star.id) else {
@@ -245,6 +333,8 @@ impl Scene {
             shapes,
             bounds,
             nebulae: crate::nebula::all(state),
+            lanes: lanes(state, viewer),
+            dust: crate::dust::all(state),
         }
     }
 }
@@ -335,6 +425,13 @@ pub const CONTESTED: [f32; 4] = [15.0 / 31.0, 15.0 / 31.0, 15.0 / 31.0, 1.0];
 
 /// White, the map's colour 6 (`0x769680`) for a name with no holder.
 pub const UNHELD: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+
+/// How near a thing on the map is, as a share of full (`0x568840`, 8 to 31
+/// of 31): `depth` pixels above the plane, against a `range` it sets for
+/// each kind of thing. A star's picture is drawn at this share of its size.
+pub fn depth_shade(depth: f32, range: f32) -> f32 {
+    (0.05 * (depth + range) + 10.0).trunc().clamp(8.0, 31.0) / 31.0
+}
 
 /// Whether the galaxy map names a star for `viewer`, and in what colour,
 /// as the original's star list does (`0x565380`): the name shows when the
@@ -466,12 +563,7 @@ mod tests {
     fn an_empire_sees_only_what_it_knows() {
         let s = game();
         let all = Scene::build(&s);
-        let lines = |sc: &Scene| {
-            sc.shapes
-                .iter()
-                .filter(|x| matches!(x, Shape::Line { .. }))
-                .count()
-        };
+        let lines = |sc: &Scene| sc.lanes.len();
         let discs = |sc: &Scene| {
             sc.shapes
                 .iter()
@@ -489,6 +581,38 @@ mod tests {
     }
 
     #[test]
+    fn lanes_have_the_originals_colours() {
+        let mut s = game();
+        let me = EmpireId(1);
+        let ends = s.galaxy.lanes[0];
+        s.fog.explore(&mut s.galaxy, me, ends.from);
+        s.fog.explore(&mut s.galaxy, me, ends.to);
+        let map = Scene::build_for(&s, Some(me));
+        let whole = (0..s.galaxy.lanes.len())
+            .filter(|&i| s.fog.knows_whole_lane(me, i))
+            .count();
+        let blue = map.lanes.iter().filter(|l| l.color == LANE).count();
+        assert!(blue > 0 && blue < map.lanes.len());
+        assert_eq!(blue, whole);
+        // As on a capture of the original's first turn: a white lane's
+        // line at 19 of 31 and its sides at 9, whatever the moment.
+        let mut lane = Lane {
+            from: [0.0; 2],
+            to: [1.0; 2],
+            color: LANE_HALF,
+            shimmer: None,
+        };
+        let bits = |c: [[f32; 4]; 2]| c.map(|c| [c[0], c[2]].map(|v| (v * 31.0).round() as u8));
+        assert_eq!(bits(lane.colors(Some(2.0))), [[19, 19], [9, 9]]);
+        // A blue one shimmers on High only: 7 and 19, by 0.75 to 1.25.
+        lane.color = LANE;
+        lane.shimmer = Some(0.0);
+        assert_eq!(bits(lane.colors(None)), [[7, 19], [3, 9]]);
+        assert_eq!(bits(lane.colors(Some(2.0)))[0], [5, 14]);
+        assert_eq!(bits(lane.colors(Some(0.0)))[0], [9, 24]);
+    }
+
+    #[test]
     fn every_star_and_lane_is_drawn() {
         let s = game();
         let scene = Scene::build(&s);
@@ -497,13 +621,12 @@ mod tests {
             .iter()
             .filter(|x| matches!(x, Shape::Disc { radius, .. } if *radius == 4.0))
             .count();
-        let lines = scene
-            .shapes
-            .iter()
-            .filter(|x| matches!(x, Shape::Line { .. }))
-            .count();
         assert_eq!(discs, s.galaxy.stars.len());
-        assert_eq!(lines, s.galaxy.lanes.len() + s.galaxy.offroad.len());
+        // Off-road links are never shown.
+        assert_eq!(
+            scene.lanes.len(),
+            s.galaxy.lanes.len() + s.galaxy.wormholes.len()
+        );
         let (lo, hi) = scene.bounds.unwrap_or(([0.0; 2], [0.0; 2]));
         for star in &s.galaxy.stars {
             let x = star.position.x.to_f64() as f32;

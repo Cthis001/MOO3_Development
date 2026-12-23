@@ -31,14 +31,15 @@ pub struct Options {
     pub sitrep_every_turn: bool,
     /// Play the movies.
     pub cinematics: bool,
-    /// Kept for the screens that will use them: diplomacy animations,
-    /// the Master's notes, space combat's control shelf and damage text.
+    /// Diplomacy animations (kept, not yet acted on), the Master's notes,
+    /// space combat's control shelf and damage text.
     pub diplomacy_animations: bool,
     pub masters_notes: bool,
     pub control_shelf_up: bool,
     pub damage_text: bool,
-    /// The six list boxes, each an item of its list in [`LISTS`]: kept
-    /// and shown, not yet acted on.
+    /// The six list boxes, each an item of its list in [`LISTS`]. The
+    /// cursor and the space combat detail are kept and shown, not yet
+    /// acted on.
     pub lists: [u8; 6],
     /// The combat scheduler's time in seconds, -1 for none.
     pub scheduler: i32,

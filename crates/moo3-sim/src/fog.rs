@@ -152,6 +152,11 @@ impl Fog {
         bit(empire).is_some_and(|b| self.lanes.get(lane).is_some_and(|l| l[0] & b != 0))
     }
 
+    /// Whether `empire` has explored both ends of a lane (lane slot 6).
+    pub fn knows_whole_lane(&self, empire: EmpireId, lane: usize) -> bool {
+        bit(empire).is_some_and(|b| self.lanes.get(lane).is_some_and(|l| l[1] & b != 0))
+    }
+
     /// Explore a system for `empire` (star slot 52, `0x6d7070`): the star
     /// is explored once; each planet there gets at least a surface scan
     /// (planet slot 168, `0x698200`), and each lane from the star counts

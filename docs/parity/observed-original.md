@@ -291,3 +291,15 @@ Watched on the turn 200 Klackon save at 800x600.
   pixels wide, as high as its text. One corner is cut by a light triangle, the
   one nearest the control: it opens below and beside the tabs at the top, and
   above the department buttons at the bottom.
+
+## The galaxy map on the first turn (9.43, 9.71, 2026-12-23)
+
+From `t0.png`, the first turn of the `HUMAN` game at 800x600, dimmed to
+half by a MASTER'S NOTES box.
+
+* A lane known at one end is white, three pixels wide, its middle twice as
+  bright as its sides (19 and 9 of 31).
+* Small specks of dust lie between the stars, always in the same places.
+* Red stars inside a nebula look pink: the nebula's light is added over
+  them.
+* Star names are about 9 pixels high in capitals.

@@ -1464,10 +1464,15 @@ fn real_research_ministries_send_a_goal() {
             if k == 0 {
                 // The turn applies the order and the next battles' step
                 // clears what the ministry has read.
-                s.advance_turn();
+                let fought = s
+                    .advance_turn()
+                    .battles
+                    .iter()
+                    .any(|b| b.empires.contains(&me));
                 let e = s.empire(me).unwrap();
                 assert_eq!(e.research_goal, got);
-                assert!(e.research_requests.is_empty());
+                // A battle that turn files new ones.
+                assert!(fought || e.research_requests.is_empty());
             }
         }
     }

@@ -437,9 +437,6 @@ fn load_game(
 /// port has always played).
 const DIFFICULTY: u8 = 2;
 
-/// The LOCATION tab's map is the galaxy map at this size (`0x4cc5e9`).
-const PLANETS_MAP_SCALE: f32 = 0.65;
-
 /// How long the "Resolving Remaining Space Combats" panel shows after a
 /// turn with no battle for the player, or after NEXT PHASE once the
 /// player's battles are done: the original's shows until every other
@@ -823,21 +820,28 @@ fn fleet_chosen(
 }
 
 /// How big the galaxy map draws a star picture, as a share of the
-/// picture's own size on the 800 by 600 screen, at camera zoom `zoom`
-/// (window pixels a parsec) in a window that scales that screen by
-/// `screen`. The original's stars shrink as its map zooms out: at its
-/// opening zoom (6 pixels a parsec) its flares are about 17 pixels across
-/// where the whole picture is 33 (turn-1 capture), so 0.55 there, in
-/// step with the zoom, down to small dots and never past the picture's
-/// own size.
-fn map_star_scale(zoom: f32, screen: f32) -> f32 {
-    let opening = moo3_client::camera::OPENING_ZOOM * screen.max(0.01);
-    (MAP_STAR_AT_OPENING * zoom / opening).clamp(0.2, 1.0)
+/// picture's own size on the 800 by 600 screen (`0x5688c0`): by the depth
+/// of the star `height` parsecs above the plane ([`scene::depth_shade`],
+/// range 300), and smaller still below 2 pixels a parsec. `zoom` is in
+/// window pixels a parsec, in a window that scales that screen by
+/// `screen`.
+fn map_star_scale(height: f32, zoom: f32, screen: f32) -> f32 {
+    let zoom = zoom / screen.max(0.01);
+    let size = moo3_client::scene::depth_shade(height * zoom, 300.0);
+    if zoom < 2.0 {
+        size * zoom / 2.0
+    } else {
+        size
+    }
 }
 
-/// The share of its picture a star takes on the galaxy map at its
-/// opening zoom ([`map_star_scale`]).
-const MAP_STAR_AT_OPENING: f32 = 0.55;
+/// How high the map writes a star's name (`0x90f2f4`), and how far its
+/// foot is below the star with a picture `tall` pixels high drawn at
+/// `size` of its own (`0x5688c0`).
+const STAR_NAME: f32 = 12.0;
+fn star_name_foot(tall: f32, size: f32) -> f32 {
+    tall * (size - 0.4) * 0.5 + 15.0
+}
 
 /// The fleet panel's layout and its parts.
 const FLEET_PANEL: &str = "MainUI_Fleets_Panel";
@@ -858,9 +862,13 @@ struct Hud {
     /// The map's star pictures by name, and the star names as drawn
     /// (by name, colour and scale), kept between frames.
     star_pictures: HashMap<String, Image>,
-    /// The map's dust pictures, `FlotsamTest1` to `3` ([`moo3_client::dust`]).
-    dust_pictures: Vec<Image>,
     star_labels: std::cell::RefCell<HashMap<LabelKey, Image>>,
+    /// The department frame sliding open or shut, in the game's window
+    /// (a screenshot shows screens open).
+    slides: Option<moo3_client::slide::Slides>,
+    /// The map's star pictures as last laid out, which go under its
+    /// nebulae.
+    stars: Vec<Placed>,
     /// The map's task force pictures by name (`HumNavIcon` ...), read
     /// once.
     nav_icons: std::cell::RefCell<HashMap<String, Option<Image>>>,
@@ -1860,11 +1868,12 @@ impl Hud {
                 moo3_client::scene::use_star_pictures();
             }
         }
-        let dust_pictures: Vec<Image> = assets.as_mut().map_or_else(Vec::new, |a| {
-            (1..=moo3_client::dust::PICTURES)
+        if let Some(a) = assets.as_mut() {
+            let pictures: Vec<_> = (1..=moo3_client::dust::PICTURES)
                 .filter_map(|i| a.picture(&format!("Graphics/Junk/FlotsamTest{i}.png")).ok())
-                .collect()
-        });
+                .collect();
+            moo3_client::dust::set_pictures(pictures);
+        }
         let name = layout.unwrap_or(main_screen::LAYOUT);
         let mut all = HashMap::new();
         if let Some(files) = install.and_then(|i| Assets::layouts(i).ok()) {
@@ -1912,8 +1921,9 @@ impl Hud {
             assets,
             fonts: HashMap::new(),
             star_pictures,
-            dust_pictures,
             star_labels: Default::default(),
+            slides: None,
+            stars: Vec::new(),
             nav_icons: Default::default(),
             planet_globes: Default::default(),
             flag,
@@ -6706,6 +6716,40 @@ impl Hud {
         .collect()
     }
 
+    /// The department frame on its way open or shut, without its screen.
+    fn sliding_frame(&self, painter: &mut InstallPainter<'_>) -> Option<Vec<Placed>> {
+        let slides = self.slides.as_ref()?;
+        let frame = |name: &str| self.all.get(&name.to_ascii_lowercase());
+        let origin = main_screen::FRAME_ORIGIN;
+        // The middle of the bar's tab that opens it.
+        let tab = |name: &str| {
+            let bar = self.layout.as_ref().map(|l| {
+                moo3_client::screen::areas(l, [0.0, 0.0], &View::default())
+                    .into_iter()
+                    .find(|a| a.opens.as_deref() == Some(name))
+            });
+            bar.flatten()
+                .map_or(50.0, |a| a.at[0] + a.size[0] / 2.0 - origin[0])
+        };
+        let full = ([6.0, 4.0], [788.0, 524.0]);
+        let (name, at, size) = slides.place(tab, main_screen::FRAME_SIZE, full)?;
+        let root = frame(name)?.roots().next()?.name.text();
+        let mut view = View::default();
+        view.sizes.insert(root.clone(), size);
+        view.shift
+            .insert(root, [at[0] - full.0[0], at[1] - full.0[1]]);
+        let mut out = Vec::new();
+        if let Some(black) = painter.assets.picture_named("c4black_1pb") {
+            out.push(Placed {
+                image: black,
+                at: [at[0] + origin[0], at[1] + origin[1]],
+                size,
+            });
+        }
+        out.extend(lay_out(frame(name)?, origin, &view, painter));
+        Some(out)
+    }
+
     fn open_screen(
         &self,
         state: &GameState,
@@ -6715,6 +6759,9 @@ impl Hud {
     ) -> Vec<Placed> {
         let mut out = Vec::new();
         moo3_client::screen::set_open_tabs(self.open_tabs());
+        if let Some(slit) = self.sliding_frame(painter) {
+            return slit;
+        }
         let Some(frame) = self.open.as_ref() else {
             return out;
         };
@@ -7182,14 +7229,7 @@ impl Hud {
         let fit = ((size[0] - 16.0) / span[0])
             .min((size[1] - 16.0) / span[1])
             .min(main_screen::PLANETS_MAP_ZOOM);
-        // The whole map display is scaled by 0.65 (`0x4cc5e9` sets its
-        // three scales), its star pictures with it: the main map's
-        // opening size times 0.65, whatever the fit, and a tenth more,
-        // measured on cthis's `Planets_location.png` (the red stars'
-        // light falls off over 7 pixels there, 6 in the port; QA v16
-        // found them duller).
-        let star_scale =
-            MAP_STAR_AT_OPENING * main_screen::PLANETS_MAP_STAR * main_screen::PLANETS_MAP_GLOW;
+        let star_scale = main_screen::PLANETS_MAP_STAR;
         let centre = [at[0] + size[0] / 2.0, at[1] + size[1] / 2.0];
         let inside = |spot: [f32; 2], half: [f32; 2]| {
             spot[0] - half[0] >= at[0]
@@ -7209,37 +7249,30 @@ impl Hud {
         // The faint dust under everything (`0x566900`): each speck at its
         // picture's own size. The planets map is its own display, with
         // nebulae (and so dust) shown, whatever the main map's `N` key.
-        if self.dust_pictures.len() == moo3_client::dust::PICTURES {
-            for (i, m) in moo3_client::dust::all(state).iter().enumerate() {
-                let Some(pic) = self.dust_pictures.get(usize::from(m.picture) - 1) else {
+        // It stays at the twinkle's first moment here.
+        let map = scene::Scene::build_for(state, player);
+        let twinkle = (self.settings.lists[4] > 0).then_some(0.0);
+        if let Some(pictures) = moo3_client::dust::pictures() {
+            for (i, m) in map.dust.iter().enumerate() {
+                let Some(pic) = pictures.get(usize::from(m.picture) - 1) else {
                     continue;
                 };
                 canvas.picture(
                     pic,
                     to_box([m.at[0], m.at[1]]),
                     k,
-                    moo3_client::dust::brightness(i).min(1.0),
+                    moo3_client::dust::brightness(i, m.at[2], twinkle).min(1.0),
                     false,
                 );
             }
         }
-        // The lanes and off-road links the player knows, as the galaxy
-        // map draws them (the same `tUIMapDisplay`), cut at the box.
-        for shape in &scene::Scene::build_for(state, player).shapes {
-            if let scene::Shape::Line {
-                from,
-                to,
-                width,
-                color,
-            } = shape
-            {
-                let c = [color[0], color[1], color[2]].map(|v| v.clamp(0.0, 1.0) * 255.0);
-                canvas.line(
-                    to_box(*from),
-                    to_box(*to),
-                    c,
-                    (width * PLANETS_MAP_SCALE).max(1.5) * k,
-                );
+        // The lanes and wormholes the player knows, as the galaxy map
+        // draws them (the same `tUIMapDisplay`), cut at the box.
+        for lane in &map.lanes {
+            let [line, sides] = lane.colors(None);
+            for (width, color) in [(3.0, sides), (1.0, line)] {
+                let c = [color[0], color[1], color[2]].map(|v| v * 255.0);
+                canvas.line(to_box(lane.from), to_box(lane.to), c, width * k);
             }
         }
         out.push(Placed {
@@ -8185,11 +8218,12 @@ impl Hud {
         player: Option<EmpireId>,
         camera: &Camera,
         painter: &mut InstallPainter<'_>,
-    ) -> Vec<Placed> {
+    ) -> [Vec<Placed>; 2] {
         use moo3_client::scene;
+        let mut under = Vec::new();
         let mut out = Vec::new();
         if self.star_pictures.is_empty() {
-            return out;
+            return [under, out];
         }
         let scale = painter.scale;
         let style = self
@@ -8226,10 +8260,13 @@ impl Hud {
                 .and_then(|s| s.as_ref())
                 .map_or("", |s| s.star.spectral.as_str());
             let name = scene::star_picture(star.kind, spectral);
+            let mut foot = STAR_NAME * 2.0;
             if let Some(p) = self.star_pictures.get(name) {
-                let k = scale * map_star_scale(camera.zoom, s);
+                let share = map_star_scale(star.height.to_f64() as f32, camera.zoom, s);
+                foot = star_name_foot(p.height as f32, share);
+                let k = scale * share;
                 let size = [p.width as f32 * k, p.height as f32 * k];
-                out.push(Placed {
+                under.push(Placed {
                     image: p.clone(),
                     at: [px[0] - size[0] / 2.0, px[1] - size[1] / 2.0],
                     size,
@@ -8251,16 +8288,23 @@ impl Hud {
             if !labels.contains_key(&key) {
                 let mut st = style.clone();
                 st.colour = Some(colour);
+                st.size = STAR_NAME;
                 if let Some(img) = moo3_client::screen::Painter::text(painter, words, &st) {
                     labels.insert(key.clone(), img);
                 }
             }
             if let Some(img) = labels.get(&key) {
+                // The lowest row with ink is the letters' foot.
+                let ink = img
+                    .rgba
+                    .chunks_exact(img.width as usize * 4)
+                    .rposition(|row| row.chunks_exact(4).any(|p| p[3] > 127))
+                    .map_or(img.height, |row| row as u32 + 1);
                 out.push(Placed::at(
                     img.clone(),
                     [
                         (px[0] - img.width as f32 / 2.0).round(),
-                        (px[1] + 12.0 * scale).round(),
+                        (px[1] + foot * scale - ink as f32).round(),
                     ],
                 ));
             }
@@ -8268,9 +8312,11 @@ impl Hud {
         out.extend(self.map_fleets(state, player, camera, painter, (lo, hi)));
         // Nothing of the map runs past the original's screen into the
         // window's black bars.
-        out.into_iter()
-            .filter_map(|p| moo3_client::image::clipped(p, lo, hi))
-            .collect()
+        [under, out].map(|part| {
+            part.into_iter()
+                .filter_map(|p| moo3_client::image::clipped(p, lo, hi))
+                .collect()
+        })
     }
 
     /// The task forces the player sees, each as its owner's species'
@@ -8449,7 +8495,11 @@ impl Hud {
         camera: &Camera,
     ) -> Vec<Placed> {
         let window = camera.viewport;
-        self.ask_notes(state, player);
+        self.stars.clear();
+        // A screen's notes wait until its frame is open.
+        if self.slides.as_ref().is_none_or(|s| !s.moving()) {
+            self.ask_notes(state, player);
+        }
         moo3_client::screen::begin_shown();
         if let Some(a) = &mut self.assets {
             a.turning = false;
@@ -8500,7 +8550,8 @@ impl Hud {
             transform(&mut out, scale, at);
             // The system screen hides the map's stars and marker.
             if self.main && (self.system_view.is_none() || self.open.is_some()) {
-                let mut marker = self.map_stars(state, player, camera, &mut painter);
+                let [stars, mut marker] = self.map_stars(state, player, camera, &mut painter);
+                self.stars = stars;
                 // The selected star's panel puts its own ring on the star
                 // (`SectorLevel_SystemInfo`); the small marker
                 // (`GalaxyLevel_SystemInfo`) only shows without it.
@@ -8581,7 +8632,7 @@ struct App {
     model_step: Option<std::time::Instant>,
     /// When the nebulae started turning, and whether the map shows them
     /// (the `N` key; the original's map `+0xd8`, on at first).
-    nebula_start: std::time::Instant,
+    map_start: std::time::Instant,
     show_nebulae: bool,
     /// When the battle being watched was last drawn, and the button that
     /// drags its camera.
@@ -8654,11 +8705,19 @@ impl App {
             self.scene = Scene::build_for(&self.session.state, self.session.player);
             if !self.show_nebulae {
                 self.scene.nebulae.clear();
+                self.scene.dust.clear();
             }
             let routes =
                 moo3_client::orders::planned_routes(&self.session.state, self.session.queued());
             self.scene
                 .add_routes(&self.session.state, &routes, self.session.player);
+        }
+        let speed = moo3_client::slide::speed(self.hud.settings.lists[2]);
+        let slides = self.hud.slides.get_or_insert_default();
+        if self.hud.front.is_none() && self.hud.battle.is_none() {
+            let open = self.hud.open.as_deref();
+            let want = open.map(|o| (o, moo3_client::slide::slides(o)));
+            slides.step(want, std::time::Instant::now(), speed);
         }
         let fighting = self.fight.as_ref().is_some_and(|f| !f.done);
         self.hud.lead = (self.session.can_replay() && self.net.is_none()) || fighting;
@@ -8670,6 +8729,7 @@ impl App {
         );
         if let Some(r) = &mut self.renderer {
             r.set_scene(&self.scene);
+            r.set_stars(&self.hud.stars);
             r.set_overlay(&pictures);
         }
         if let Some(w) = &self.window {
@@ -8678,11 +8738,15 @@ impl App {
         }
     }
 
-    /// Whether the map's nebulae turn: on the galaxy map, with the
-    /// graphic detail above 1 (`tUIMapDisplay_v13` checks `0x97a048`,
-    /// kept from `GraphicLevelDetail`).
-    fn nebulae_turn(&self) -> bool {
-        self.hud.settings.lists[4] > 1 && !self.scene.nebulae.is_empty() && self.hud.main
+    /// Whether the galaxy map moves by itself: its dust twinkles with the
+    /// graphic detail above 0, its lanes shimmer and its nebulae turn
+    /// with it above 1 (`tUIMapDisplay_v13` checks `0x97a048`, kept from
+    /// `GraphicLevelDetail`).
+    fn map_moves(&self) -> bool {
+        let detail = self.hud.settings.lists[4];
+        let scene = &self.scene;
+        let high = !scene.nebulae.is_empty() || scene.lanes.iter().any(|l| l.shimmer.is_some());
+        self.hud.main && ((detail > 0 && !scene.dust.is_empty()) || (detail > 1 && high))
     }
 
     /// Opens and closes the help box of the control under the pointer.
@@ -8708,11 +8772,11 @@ impl App {
         event_loop.set_control_flow(ControlFlow::WaitUntil(next));
     }
 
-    /// While the map's nebulae turn, draw them a little further round
+    /// While the galaxy map moves by itself, draw it a little further on
     /// every fifteenth of a second.
-    fn turn_nebulae(&mut self, event_loop: &ActiveEventLoop) {
+    fn move_map(&mut self, event_loop: &ActiveEventLoop) {
         const STEP: std::time::Duration = std::time::Duration::from_millis(66);
-        if self.movie.is_some() || !self.nebulae_turn() {
+        if self.movie.is_some() || !self.map_moves() {
             return;
         }
         if let Some(w) = &self.window {
@@ -8727,6 +8791,24 @@ impl App {
             _ => next,
         };
         event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(sooner));
+    }
+
+    /// While a department's frame slides open or shut, draw it a little
+    /// further on every sixtieth of a second.
+    fn slide_frames(&mut self, event_loop: &ActiveEventLoop) {
+        use winit::event_loop::ControlFlow;
+        let moving = |h: &Hud| {
+            h.front.is_none() && h.battle.is_none() && h.slides.as_ref().is_some_and(|s| s.moving())
+        };
+        if self.movie.is_some() || !moving(&self.hud) {
+            return;
+        }
+        self.refresh();
+        if moving(&self.hud) && event_loop.control_flow() != ControlFlow::Poll {
+            event_loop.set_control_flow(ControlFlow::WaitUntil(
+                std::time::Instant::now() + std::time::Duration::from_millis(16),
+            ));
+        }
     }
 
     /// While a 3D model shows, draw it a little further round every
@@ -10413,7 +10495,8 @@ impl ApplicationHandler for App {
         self.tick_schedule_clock(event_loop);
         self.tick_resolving(event_loop);
         self.turn_models(event_loop);
-        self.turn_nebulae(event_loop);
+        self.move_map(event_loop);
+        self.slide_frames(event_loop);
         self.play_battle(event_loop);
         self.play_ground_report(event_loop);
         self.game_music();
@@ -10488,14 +10571,15 @@ impl ApplicationHandler for App {
                 self.refresh();
             }
             WindowEvent::RedrawRequested => {
-                let spin = self.nebulae_turn();
+                let moves = self.map_moves();
+                let detail = self.hud.settings.lists[4];
                 if let Some(r) = &mut self.renderer {
-                    let seconds = if spin {
-                        self.nebula_start.elapsed().as_secs_f32()
+                    let seconds = if moves {
+                        self.map_start.elapsed().as_secs_f32()
                     } else {
                         0.0
                     };
-                    r.set_nebula_time(seconds);
+                    r.set_motion(detail, seconds);
                     r.draw(&self.camera);
                 }
             }
@@ -11415,7 +11499,8 @@ fn main() -> ExitCode {
             view.time = args.battle_time;
         }
         let pictures = hud.pictures(&session.state, player, session.queued(), &camera);
-        return match render::screenshot(&scene, &camera, &pictures)
+        let detail = hud.settings.lists[4];
+        return match render::screenshot(&scene, &camera, detail, &hud.stars, &pictures)
             .and_then(|b| std::fs::write(path, b).map_err(|e| format!("{path}: {e}")))
         {
             Ok(()) => ExitCode::SUCCESS,
@@ -11454,7 +11539,7 @@ fn main() -> ExitCode {
         movie: None,
         movie_picture: None,
         model_step: None,
-        nebula_start: std::time::Instant::now(),
+        map_start: std::time::Instant::now(),
         show_nebulae: true,
         battle_step: None,
         report_step: None,

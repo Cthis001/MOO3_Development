@@ -381,7 +381,8 @@ fn polar(rng: &mut GameRng, radius: i64) -> (Vec2, i64) {
     let r = rng.range_i64(0, radius);
     let (s, c) = trig::sin_cos(angle);
     let r_fx = Fixed::from_int(r);
-    (Vec2::new(r_fx * c, r_fx * s), r)
+    // Across by the sine (`0x9d95c4`), along by the cosine (`0x9db5c4`).
+    (Vec2::new(r_fx * s, r_fx * c), r)
 }
 
 struct Layout<'a> {
@@ -441,7 +442,7 @@ impl Layout<'_> {
             for _ in 0..c.segments {
                 let (s, co) = trig::sin_cos(angle as u32);
                 let len = Fixed::from_int(length);
-                point = Vec2::new(point.x + len * co, point.y + len * s);
+                point = Vec2::new(point.x + len * s, point.y + len * co);
                 for _ in 0..per_segment {
                     if self.full() {
                         break;

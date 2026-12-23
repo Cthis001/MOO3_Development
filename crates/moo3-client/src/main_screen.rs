@@ -6051,17 +6051,17 @@ pub const PLANET_DETAILS: [&str; 5] = [
 /// The planets screen's tabs (`SMRTAPTR` targets): INFORMATION, and
 /// LOCATION with its map, laid out in `PlanHold` of the screen's
 /// LOCATION layout. The map's black box, and the scale of the galaxy map
-/// in it (`0x4cc5e9`: 0.65), which sizes its star pictures and its
-/// parsecs: the main map's opening 6 pixels a parsec times 0.65.
+/// in it (`0x4cc5e9`: 0.65): the main map's opening 6 pixels a parsec
+/// times 0.65.
 pub const PLANETS_INFORMATION: &str = "Planets_Info2";
 pub const PLANETS_LOCATION: &str = "Planets_Location";
 pub const PLANETS_LOCATION_SCREEN: &str = "Planets_Screen_Location";
 pub const PLANETS_MAP: &str = "plsLocG1";
-pub const PLANETS_MAP_STAR: f32 = 0.65;
-pub const PLANETS_MAP_ZOOM: f32 = 6.0 * PLANETS_MAP_STAR;
-/// How much larger the LOCATION map's star pictures are than 0.65 of the
-/// main map's opening size, measured on cthis's `Planets_location.png`.
-pub const PLANETS_MAP_GLOW: f32 = 1.1;
+pub const PLANETS_MAP_ZOOM: f32 = 6.0 * 0.65;
+/// The share of its picture a star takes on the LOCATION map, whatever
+/// the fit, measured on cthis's `Planets_location.png` (the red stars'
+/// light falls off over 7 pixels there; QA v16).
+pub const PLANETS_MAP_STAR: f32 = 0.393;
 
 const PLANET_DETAIL_TEMPLATES: [&str; 5] = [
     "PlanStat_Det_Queue",

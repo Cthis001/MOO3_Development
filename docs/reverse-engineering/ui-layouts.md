@@ -592,8 +592,65 @@ the pictures and the captures. The window blends in linear light, so the
 pictures' soft edges are given linear alpha (`Image::glow`); otherwise
 each star shows a grey square. A star an empire holds has its name under
 it in that empire's colour (the `GalaxyLevel_SystemInfo` name style).
-The dust (`FlotsamTest1` to `3`, `0x566900`) is drawn on the Planets
-LOCATION map (see that section) but not yet on the main map.
+The dust (`FlotsamTest1` to `3`, `0x566900`) is drawn on both maps (see
+"Planets screen's LOCATION tab").
+
+### Lanes, dust and the graphic detail (9.43)
+
+`0x566fd0` gives each link a colour, five bits a channel, and `0x5688c0`
+draws it. A lane explored at both ends is (12, 12, 31), a wormhole
+(10, 20, 10). One explored at one end only is (31, 31, 31), or
+(24, 31, 27) for a wormhole. A link unknown to the player is not drawn.
+Off-road links ((15, 15, 10)) are drawn only with the map's `+0xd6` set,
+and lanes take their owners' colours only in mode 1 (`+0xd7`). The map
+starts with both off, and the key table (`0x41b6d8`) binds no key to
+`+0xd6`; `b` turns the owners' colours on (plan 9.22).
+
+A link is a line a pixel wide at 20/32 of its colour, with one at 10/32 on
+either side (the depth shade `0x568840` in the map's plane; `+0xda` 0). On
+a capture of the first turn the white lanes have 19 and 9 of 31.
+
+`GraphicLevelDetail` (`0x97a048`; 0 Low, 1 Medium, 2 High) sets what moves:
+
+* Low: nothing; the dust is at full brightness.
+* Medium: the dust twinkles. Speck `i` reads the cosine table at
+  `(i mod 64) / 64` of a turn, moved on by `((i mod 8) + 1) / 8` of 0.22
+  turns a second (`0x90f320`): 0.65 up to 0.75 of the table, then 0.65 plus
+  twice what is over. A speck below the plane loses 0.005 a parsec, to no
+  less than 0.6, on every setting.
+* High: the nebulae turn, and links in the three colours other than white
+  and off-road's shimmer. Link `i` of all, with `n` half the count of such
+  links rounded up, reads the table at `(i mod n) / n`, moved on by 0.125
+  turns a second (`0x90f2c8`): the colour times 0.75, or 0.75 plus twice
+  what is over 0.75. A channel at 31 stays.
+
+The turn tables are the sine (`0x9d95c4`) and the cosine (`0x9db5c4`);
+earlier notes had them the other way round, which put the dust, the
+nebulae's cubes and the arms of new galaxies in the wrong places. With
+them right, every one of 28 specks read off the capture lies on one of the
+port's (`dust_lies_where_the_original_draws_it`).
+
+### Panels that slide open (9.43)
+
+A tab that opens a panel is an `SMRTAPTR` hook
+(`tSmartApertureButtonAuto`: step `0x736d10`, geometry `0x735830`, motion
+`0x735ea0`). Its flags (the second last field) are 1 start open, 2 a
+second click shuts it, 4 and 8 the way it opens, `0x10` centre the strut,
+`0x20` open at once and `0x40` change the words' colour. Its last field, a
+rate, counts only when the global speed is 0, which it never is. The global
+speed (`0x9d9388`, set by `0x41f947` from `globalAnimSpeed`) is 500 for Off,
+then 9, 12, 15 and 20.
+
+The panel starts as a slit two pixels high at the edge of its place
+nearest the tab, as wide as its strut (22 for the departments), centred on
+the tab. It grows to its full height in one over the speed seconds, then to
+its full width in as long, and after a few frames shows what is in it.
+Shutting hides that first and goes the same way back; another tab of the
+same set waits until it is shut. The bottom bar's eight tabs have flag 2
+only, so the department frames slide; tabs inside screens have `0x60` and
+do not. Ported for the department frames (`moo3_client::slide`). A few
+smaller panels also lack `0x20` (the build queue, the ship designer's weapon
+and defence panels, the unrest charts) and open at once in the port.
 
 ### The map's opening view (QA v10)
 
@@ -699,12 +756,19 @@ turn's orders in and the turns to get there (`travel::eta`). Which keys
 the original uses for several lines, and how it picks a path, are not
 traced.
 
-Star pictures (QA v15): the original's shrink as the map zooms out. On
-its turn-1 capture at the opening zoom (6 pixels a parsec) its flares are
-about 17 pixels across where the port drew the whole 33-pixel picture, so
-the port draws them at 0.55 of their size there and in step with the zoom,
-kept between 0.2 and 1.0 (`map_star_scale`).
-
+Star pictures and names (9.71, `0x5688c0`): a star's picture is drawn at a
+share of its size set by its depth, `trunc(0.05 x (depth + 300) + 10)`
+kept between 8 and 31, over 31 (`0x568840`). The depth is its height above
+the plane in pixels at the map's zoom, so a star in the plane is at 25/31
+and one 19 parsecs up at the opening zoom is at 30/31. Below 2 pixels a
+parsec the share is also multiplied by half the zoom. Sizes fitted to 14
+stars on the capture of the first turn agree to a pixel or two. The name is
+12 high, centred, its foot `picture height x (share - 0.4) / 2 + 15` below
+the star. (QA v15's 0.55 came from the flares' bright part and is gone.)
+The star at the map's `+0xc0` is drawn 0.4 larger with a name 10 high; the
+port shows the selection marker instead, and which star that is was not
+traced. The Planets LOCATION map keeps its measured size
+(`PLANETS_MAP_STAR`).
 
 ## Foreign office: diplomacy
 
@@ -2101,9 +2165,9 @@ planet's star (on the home star before a pick), with stars past the
 box's edge left out.
 
 QA v14 found no lanes on it. Being the galaxy map's own display, it draws
-the lanes and off-road links the player knows as the map does. The port
-now draws them from the galaxy map's scene (`Scene::build_for`) under the
-stars, at 0.65 of their width and cut at the box's edge.
+the lanes and wormholes the player knows as the map does. The port
+draws them from the galaxy map's scene (`Scene::build_for`) under the
+stars, as wide as there (three pixels), cut at the box's edge.
 
 **Dust, the picked star's name and no input (planets screen, part A).**
 
@@ -2123,8 +2187,8 @@ stars, at 0.65 of their width and cut at the box's edge.
   `tUIMapDisplay_v13` draws each speck at its picture's own size
   whatever the zoom, while nebulae are shown (`+0xd8`, on in this
   display), at brightness 0.65, rising to 1.15 where its entry of a slowly
-  turning sine table is above 0.75 (only on the higher detail settings
-  does the table turn). The port (`moo3_client::dust`) makes the same
+  turning cosine table is above 0.75 (above Low detail; see "Lanes, dust
+  and the graphic detail"). The port (`moo3_client::dust`) makes the same
   specks (`moo3_sim::galaxy::Galaxy::settings`, from the save or from the
   new game's shape row) and draws them under the lanes at the table's
   first moment, no brighter than full.

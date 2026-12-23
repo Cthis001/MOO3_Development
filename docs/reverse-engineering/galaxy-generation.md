@@ -38,7 +38,8 @@ yet.
 | 13 | `Specials` 2 |
 | 14 | `Distances` 4: minimum star separation |
 
-Angles index two 8192-entry float tables (cosine and sine) with
+Angles index two 8192-entry float tables (sine, `0x9d95c4`, and cosine, `0x9db5c4`: the filler `0x744ce0`
+stores FSIN in the first) with
 `angle & 0x1fff`, so a full circle is 8192 steps. (The sheet's own notes
 say rotation is in 1/65536 of a circle; the code masks it to 13 bits.) The
 rewrite computes the same table with integer maths (`moo3_core::trig`).
@@ -49,11 +50,11 @@ Up to three passes, each stopping early once the star count is reached.
 Each pass does:
 
 * **Bulge**: `total · bulge% / 100` tries. Angle `rng[0, 65536)`, radius
-  `r = rng[0, bulge radius)`, position `r · (cos, sin)`; height
+  `r = rng[0, bulge radius)`, position `r · (sin, cos)`; height
   `rng[0, R - r + 1) - (R - r) / 2`, so the bulge is thicker in the middle.
 * **Arms**: arm `a` starts at angle `a · 8192 / arms` (the first arm at
   `8192 / arms`). From the centre, each segment moves the arm point by
-  `length · (cos, sin)` of the current angle, then places
+  `length · (sin, cos)` of the current angle, then places
   `total · arm% / 100 / (segments · arms)` stars around it, each offset by
   `rng[0, 2M) - M` per axis (`M` = max distance from the arm) with height
   `rng[0, 15) - 7`. After the segment the angle grows by the rotation, the
@@ -254,30 +255,34 @@ imports the records (`the_map_comes_from_the_save`).
   `rng[1, 13)`, one per face.
 * `0x566900` seeds the galaxy's background dust with nebula 0's roll the
   same way and lays it out from the settings above (ui-layouts.md,
-  "Planets screen's LOCATION tab"); the port draws it on the Planets
-  LOCATION map (`moo3_client::dust`), not yet on the main map.
+  "Planets screen's LOCATION tab"); the port draws it on both maps
+  (`moo3_client::dust`).
 * Drawing (when the map's `+0xd8` is set: on at first, the `N` key turns
-  it off and on): each puff is a cube whose faces are 0.75 of the size
-  (`0x90f2d8`) from its centre, turned by its three angles (`0x6eb780`,
-  one pair of columns per angle, through the tables at `0x9d95c4` and
-  `0x9db5c4`). Each face is two triangles with its picture, corners
+  it off and on): each puff is a cube turned by its three angles
+  (`0x6eb780`, one pair of columns per angle, through the sine and cosine
+  tables). Each of its six faces starts from the cube's corners at the
+  size (8) and spreads them 0.75 of the size (`0x90f2d8`) further apart,
+  so a face lies 8 from the centre and is 28 across, and the faces cross.
+  In order they are +z, -z (picture across x, down y), -x, +x (across y,
+  down z), -y, +y (across x, down z). Each is two triangles, corners
   `(1,1) (0,1) (1,0)` and `(0,1) (1,0) (0,0)`, drawn with mode `0x84`
-  (`0x778d10`). A face's light is the area of its first triangle on
-  screen, divided by the view's scale squared (the projection's `+0x14`)
-  and by the size squared times 6, capped at 0.95 (`0x90f350`), times a
-  near-camera fade between 0.7 and 1 (`0x568840`). When the graphic
-  detail (`0x97a048`, from `GraphicLevelDetail`) is above 1, each angle
-  grows by its rate times the frame's time.
+  (`0x778d10`), which adds light. A face's light is the area of its
+  first triangle on screen, divided by the view's scale squared (the
+  projection's `+0x14`, pixels a parsec) and by the size squared times 6,
+  capped at 0.95 (`0x90f350`). The depth shade (`0x568840` of a third of
+  the depth, range 500, between 0.7 and 1) scales the puff and its light;
+  it is 1 at every height a star has. When the graphic detail
+  (`0x97a048`, from `GraphicLevelDetail`) is above 1, each angle grows by
+  its rate times the frame's time.
 
-The port draws the puffs projected straight down onto its flat map. It
-adds each face's picture times its light, in the pictures' own colour
-values. It takes the light as the share of the face's own area that
-shows, so a face seen square on is at the cap; this matches the
-original's screenshots, where the projection's scale was not traced to a
-number. The angles turn at the rate in 8192ths of a turn a second. Not
-traced: which axis each of the six face cases uses (the decompiler loses
-the vectors), which table is the sine, and how mode `0x84` blends; the
-cubes are symmetric, so none of these changes the look much.
+The port draws the puffs projected straight down onto its flat map
+(`moo3_client::nebula`, `nebula.wgsl`), after the stars, as the original
+does, so a star inside a nebula takes on its colour. The original's
+screen has 32 steps a colour. Rounding the picture, its light and their
+product down to those steps, face by face, gives 1.02 times the light of
+the capture of the first turn, where the plain sum gives 1.73 (9.71). The
+two nebulae on that capture and the port's have the same clouds in the
+same places.
 
 ## Star systems
 
