@@ -29,3 +29,9 @@ Plan and figures: [`docs/plans/tech-theft.md`](../../plans/tech-theft.md). Rule:
   port's games: 2.2 a turn against 0.6. All spies abroad are near (9.6 and 8.2). One game is
   thin evidence; the original's saves are `unrest_t200_t205.zip` in the project's files.
   Next step: compare each sender's weights in `send_spies` on those saves.
+* `original.rs`, `saved_events_rates_and_labourers_carry_on`, now fails on the real saves of
+  turns 196 to 198 (not run by CI): 36 of 38 planets have the save's minerals, 94.7% against
+  the 95% asked. It passed before the scandal lotteries lost their threshold, which shifts
+  the later dice: star 90 planet 1 now misses beside star 134 planet 2. With 40 other seeds,
+  old and new rules fell under 95% equally often (2 each), so most likely chance; what
+  happens on star 90 planet 1 was not traced. The test is left as it is.
