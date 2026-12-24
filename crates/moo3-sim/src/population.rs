@@ -413,6 +413,7 @@ mod tests {
             atmosphere: atm,
             temperature: Fixed::ZERO,
             temperature_index: temp,
+            look: None,
             terraformed: None,
             destroyed: false,
             regions: (0..size)

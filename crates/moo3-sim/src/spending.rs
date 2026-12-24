@@ -714,6 +714,45 @@ pub fn production_points(state: &crate::state::GameState, empire: moo3_core::Emp
         .sum()
 }
 
+/// The research points an empire makes next turn as things stand (empire
+/// slot 208, `0x6774c0`), beside this turn's in the top bar: what its
+/// planets' money buys at their own shares, what its additional research
+/// buys on top, its `AddReseE` adds and what diplomacy brought. It comes
+/// out high, as the original's: each planet's purchase clears the counts
+/// of what the tiers sold (`0x6a1490`), so the additional research only
+/// has the last planet's taken off.
+pub fn research_estimate(state: &crate::state::GameState, empire: moo3_core::EmpireId) -> i64 {
+    let (Some(rules), Some(e)) = (state.races.as_deref(), state.empire(empire)) else {
+        return 0;
+    };
+    let mods = state.empire_modifiers(empire);
+    let add = |tag: &str| mods.add(crate::modifiers::Tag::new(tag));
+    let level = usize::try_from(add("OverRsch").round()).unwrap_or(0);
+    let prices = &rules.dea.overdrive_research;
+    let (mut points, mut capacity, mut tiers) = (0, 0, [0; TIERS]);
+    let systems = state.galaxy.systems.iter().flatten();
+    for p in systems.flat_map(|s| &s.planets) {
+        if p.owner != Some(empire) {
+            continue;
+        }
+        let (b, l) = (&p.budget, &p.economy);
+        let tubes = l.research.trunc();
+        let money = split(to_split(b, l.gross_product), &b.shares, tubes);
+        let (bought, at) = buy_in_tiers(prices, level, tubes, money[RESEARCH]);
+        points += bought;
+        capacity += tubes;
+        tiers = at;
+    }
+    let extra = additional_research(
+        prices,
+        level,
+        capacity,
+        &tiers,
+        e.budget_items[crate::empire::ADDITIONAL_RESEARCH],
+    );
+    points + extra + add("AddReseE").trunc() + e.research_carry
+}
+
 /// What the planet screen's REVENUE box shows a planet paying this turn
 /// (`0x576ac0`): its queues' building at its shares (slot 193), its
 /// upkeep (slot 187), cleaning up after that building (slot 127 of the

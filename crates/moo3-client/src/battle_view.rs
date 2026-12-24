@@ -322,7 +322,8 @@ fn looks(
                         i64::from(p.body.atmosphere),
                     ],
                 };
-                planets?.pick(warmth, air, usize::from(p.variant))
+                let kept = p.body.look.as_ref().map(|l| l.pictures[0].as_str());
+                planets?.pick(warmth, air, usize::from(p.variant), kept)
             });
             Look::Planet {
                 picture: picture.map(str::to_owned),

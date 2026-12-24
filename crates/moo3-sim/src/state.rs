@@ -4343,6 +4343,7 @@ impl GameState {
                 | Command::AimSmackdown { .. }
                 | Command::SetPlanetClass { .. }
                 | Command::SetPlanetName { .. }
+                | Command::SetStarName { .. }
                 | Command::SetDevelopmentPlan { .. }
                 | Command::SetBorderPolicy { .. }
                 | Command::SetWarFooting { .. }
@@ -5011,6 +5012,32 @@ impl GameState {
                     return Err(Rejection::NotAllowed);
                 }
                 planet.name = name.to_owned();
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetStarName { star, name }) => {
+                // Order 98, sent by the star system screen's RENAME
+                // (`0x490660`): by an empire with a planet there, and no
+                // two stars have the same name.
+                let name = name.trim();
+                let chars = name.chars().count();
+                if chars == 0
+                    || chars > crate::system::MAX_PLANET_NAME
+                    || name.chars().any(char::is_control)
+                    || self.galaxy.names.iter().any(|n| n == name)
+                {
+                    return Err(Rejection::Invalid(format!(
+                        "star names are 1 to {} printable characters, each star's its own",
+                        crate::system::MAX_PLANET_NAME
+                    )));
+                }
+                let at = star.0 as usize;
+                let system = self.galaxy.systems.get(at).and_then(Option::as_ref);
+                if !system.is_some_and(|s| s.planets.iter().any(|p| p.owner == Some(id))) {
+                    return Err(Rejection::NotAllowed);
+                }
+                let slot = self.galaxy.names.get_mut(at);
+                let slot = slot.ok_or_else(|| Rejection::Invalid(format!("no star {at}")))?;
+                *slot = name.to_owned();
                 Ok(())
             }
             (Issuer::Empire(id), Command::SetDevelopmentPlan { class, slot, plan }) => {

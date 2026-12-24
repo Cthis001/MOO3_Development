@@ -947,8 +947,11 @@ struct Hud {
     /// The map's task force pictures by name (`HumNavIcon` ...), read
     /// once.
     nav_icons: std::cell::RefCell<HashMap<String, Option<Image>>>,
-    /// The planets screen's planet pictures, by star and orbit.
-    planet_globes: std::cell::RefCell<HashMap<(usize, u8), Image>>,
+    /// The planets' balls on the star system screen and the planets list,
+    /// by their map, its turn and their width.
+    balls: std::cell::RefCell<HashMap<(Skin, usize, u32), Image>>,
+    /// The game is played over a network.
+    networked: bool,
     flag: Option<Image>,
     /// The flag and colour picked on CHOOSE PLAYER RACE.
     banner: moo3_sim::empire::Banner,
@@ -1875,6 +1878,14 @@ impl Hud {
     }
 }
 
+/// The star system screen's ECONOMICS panel, where it goes.
+fn system_economics<'a>(
+    g: &moo3_client::planet_screen::Game<'a>,
+) -> Option<moo3_client::planet_screen::SystemPanel<'a>> {
+    use moo3_client::system_screen as sys;
+    moo3_client::planet_screen::system_panel(g, sys::ECONOMICS, sys::AREA_AT)
+}
+
 /// Where the system panel's layout goes so that its root lands on
 /// `SYSTEM_PANEL_AT`.
 fn system_panel_origin(layout: &moo3_data::layout::Layout) -> [f32; 2] {
@@ -2159,7 +2170,8 @@ impl Hud {
             slides: None,
             stars: Vec::new(),
             nav_icons: Default::default(),
-            planet_globes: Default::default(),
+            balls: Default::default(),
+            networked: false,
             flag,
             borders: false,
             main: layout
@@ -3069,9 +3081,24 @@ impl Hud {
         painter: &mut InstallPainter,
     ) -> Option<Image> {
         let [t, a] = moo3_sim::population::climate(&p.body);
+        let climate = [t.round(), a.round()];
+        let names = self.skin(climate, usize::from(p.variant), p.body.look.as_deref())?;
+        skin_map(&names, "", painter)
+    }
+
+    /// The pictures of a planet's surface and clouds: its own, or what its
+    /// climate and number pick.
+    fn skin(
+        &self,
+        [warmth, air]: [i64; 2],
+        number: usize,
+        look: Option<&moo3_sim::system::Look>,
+    ) -> Option<Skin> {
         let pictures = self.planet_pictures.as_ref()?;
-        let name = pictures.pick(t.round(), a.round(), usize::from(p.variant))?;
-        painter.assets.picture_named(name)
+        let kept = |i: usize| look.map(|l| l.pictures[i].as_str());
+        let surface = pictures.pick(warmth, air, number, kept(0))?;
+        let clouds = pictures.clouds(warmth, air, number, kept(1));
+        Some((surface.to_owned(), clouds.map(str::to_owned)))
     }
 
     /// The scheduler's time left, in seconds, when it has a limit.
@@ -4905,6 +4932,27 @@ impl Hud {
             player,
             star,
             orbit,
+            queued,
+            layouts: &self.all,
+            pictures: self.planet_pictures.as_ref(),
+        })
+    }
+
+    /// What the star system screen's ECONOMICS panel reads, with a planet
+    /// picked.
+    fn system_game<'a>(
+        &'a self,
+        view: &moo3_client::system_screen::SystemView,
+        state: &'a GameState,
+        player: Option<EmpireId>,
+        queued: &'a [Command],
+    ) -> Option<moo3_client::planet_screen::Game<'a>> {
+        Some(moo3_client::planet_screen::Game {
+            state,
+            names: &self.names,
+            player: Some(player?),
+            star: view.star,
+            orbit: view.planet?,
             queued,
             layouts: &self.all,
             pictures: self.planet_pictures.as_ref(),
@@ -8072,7 +8120,11 @@ impl Hud {
             let at = [list.at[0], y];
             let shift = |d: [f32; 2]| [at[0] + d[0], at[1] + d[1]];
             if let Some(g) = self.planet_globe(&line, painter) {
-                out.push(Placed::at(g, shift(main_screen::PLANET_PICTURE_AT)));
+                out.push(Placed {
+                    image: g,
+                    at: shift(main_screen::PLANET_PICTURE_AT),
+                    size: [50.0; 2],
+                });
             }
             out.extend(moo3_client::screen::lay_out_node_at(
                 row, row_root, at, &line.view, painter,
@@ -8532,25 +8584,14 @@ impl Hud {
         Some(spots)
     }
 
-    /// A planet's picture for its line: its climate's map on a lit ball,
-    /// 50 by 50, kept once drawn.
+    /// A planet's picture for its line, 50 by 50.
     fn planet_globe(
         &self,
         line: &main_screen::PlanetLine,
         painter: &mut InstallPainter<'_>,
     ) -> Option<Image> {
-        let key = (line.star, line.orbit);
-        if let Some(g) = self.planet_globes.borrow().get(&key) {
-            return Some(g.clone());
-        }
-        let ([warmth, air], variant) = line.climate?;
-        let name = self.planet_pictures.as_ref()?.pick(warmth, air, variant)?;
-        let map = painter.assets.picture_named(name);
-        let mut c = moo3_client::battle_canvas::Canvas::new([50, 50]);
-        c.globe([25.0, 25.0], 24.0, map.as_ref(), 0.0);
-        see_past(&mut c.image);
-        self.planet_globes.borrow_mut().insert(key, c.image.clone());
-        Some(c.image)
+        let (climate, number, look) = line.climate.as_ref()?;
+        self.soft_ball(*climate, *number, look.as_deref(), 50.0, painter)
     }
 
     /// What the planet screen shows under its boxes (`0x493c50`): the
@@ -8961,7 +9002,21 @@ impl Hud {
                 .and_then(|s| s.as_ref())
                 .map_or("", |s| s.star.spectral.as_str());
             let name = moo3_client::scene::star_picture(star.kind, spectral);
-            if let Some(p) = self.star_pictures.get(name) {
+            let normal = star.kind == moo3_sim::galaxy::StarKind::Normal;
+            let colour = normal.then(|| sys::sun_picture(spectral));
+            let moving = self.settings.diplomacy_animations;
+            let playing = colour
+                .filter(|_| moving)
+                .and_then(|n| painter.assets.sun(n));
+            let sun = colour.map(|n| painter.picture(n));
+            if let Some(p) = playing {
+                out.push(Placed::at(p, sys::STAR_AT));
+            } else if let Some(p) = sun.flatten() {
+                // Its lower right quarter; the rest is off the map.
+                let half = [p.width / 2, p.height / 2];
+                let quarter = p.crop(half[0], half[1], half[0], half[1]);
+                out.push(Placed::at(quarter, sys::STAR_AT));
+            } else if let Some(p) = self.star_pictures.get(name) {
                 let size = [p.width as f32 * 4.0, p.height as f32 * 4.0];
                 out.push(Placed {
                     image: p.clone(),
@@ -8973,7 +9028,7 @@ impl Hud {
                 });
             }
         }
-        let spots = sys::orbit_spots(state, v.star, player);
+        let mut spots = sys::orbit_spots(state, v.star, player);
         let colour = |s: &sys::OrbitSpot| {
             let c = match s.owner {
                 Some(o) => moo3_client::scene::empire_color(state, o),
@@ -9002,6 +9057,16 @@ impl Hud {
             l.hooks(rect).iter().find_map(|h| TextStyle::of(h))
         });
         let k = painter.scale();
+        let renamed = sys::star_name(state, v.star, queued);
+        for s in &mut spots {
+            // A name from the star's goes with its new name.
+            let old = state.galaxy.names.get(v.star).map_or("", String::as_str);
+            let own = state.galaxy.systems.get(v.star).and_then(|x| x.as_ref());
+            let own = own.and_then(|x| x.planets.iter().find(|p| p.orbit == s.orbit));
+            if old != renamed && own.is_some_and(|p| p.name.is_empty()) {
+                s.name = s.name.replacen(old, &renamed, 1);
+            }
+        }
         for s in &spots {
             let d = s.diameter;
             let at = [s.centre[0] - d / 2.0, s.centre[1] - d / 2.0];
@@ -9011,36 +9076,71 @@ impl Hud {
                 .get(v.star)
                 .and_then(|x| x.as_ref())
                 .and_then(|x| x.planets.iter().find(|p| p.orbit == s.orbit));
-            let line = planet.map(|p| {
-                let [t, a] = moo3_sim::population::climate(&p.body);
-                main_screen::PlanetLine {
-                    star: v.star,
-                    orbit: s.orbit,
-                    climate: Some(([t.round(), a.round()], usize::from(p.variant))),
-                    ..main_screen::PlanetLine::default()
-                }
-            });
-            if let Some(globe) = line.and_then(|l| self.planet_globe(&l, painter)) {
-                out.push(Placed {
-                    image: globe,
+            if let Some(p) = planet {
+                let variant = usize::from(p.variant);
+                let globe = {
+                    let look = p.body.look.as_deref();
+                    self.soft_ball(rounded_climate(&p.body), variant, look, d, painter)
+                };
+                out.extend(globe.map(|image| Placed {
+                    image,
                     at,
                     size: [d, d],
-                });
-            }
-            // The picked planet's marker.
-            if v.planet == Some(s.orbit) {
-                if let Some(mark) = painter.picture(sys::target_picture(s.size)) {
-                    let m = d + 18.0;
-                    out.push(Placed {
-                        image: mark,
-                        at: [s.centre[0] - m / 2.0, s.centre[1] - m / 2.0],
-                        size: [m, m],
-                    });
+                }));
+                // (The port keeps no number for a moon's picture.)
+                for &(i, c, d) in &s.moons {
+                    let Some(moon) = p.moons.get(i) else {
+                        continue;
+                    };
+                    let globe = {
+                        let (climate, look) = (rounded_climate(moon), moon.look.as_deref());
+                        self.soft_ball(climate, variant + 1 + i, look, d, painter)
+                    };
+                    out.extend(globe.map(|image| Placed {
+                        image,
+                        at: [c[0] - d / 2.0, c[1] - d / 2.0],
+                        size: [d, d],
+                    }));
                 }
+            }
+            // The picked planet's ring, turning.
+            if v.planet == Some(s.orbit) {
+                let turned = painter.assets.model_time;
+                painter.assets.turning = true;
+                if let Some(mark) = painter.picture(&sys::target_picture(s.size, turned)) {
+                    let half = [mark.width as f32 / 2.0, mark.height as f32 / 2.0];
+                    let at = [s.centre[0] - half[0], s.centre[1] - half[1]];
+                    out.push(Placed::at(mark, at));
+                }
+            }
+            // Its marks, in a column off its corner.
+            let mut corner: Option<[f32; 2]> = None;
+            for mark in sys::orbit_marks(state, v.star, s.orbit, player, queued) {
+                let image = match mark {
+                    sys::OrbitMark::Picture(name) => painter.picture(name),
+                    sys::OrbitMark::Flag(e) => {
+                        let civ = state.empires.iter().find(|x| x.id == e);
+                        civ.and_then(|x| painter.picture(&format!("pflag{:02}_g", x.flag)))
+                            .map(|p| {
+                                let c = moo3_client::scene::empire_color(state, e);
+                                let c = [c[0], c[1], c[2]];
+                                let c = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+                                sys::tinted(p, c)
+                            })
+                    }
+                };
+                let Some(image) = image else {
+                    continue;
+                };
+                let w = image.width as f32;
+                let [x, y] = corner.unwrap_or([at[0] - w, at[1] - w]);
+                corner = Some([x, y + image.height as f32 + 2.0]);
+                out.push(Placed::at(image, [x, y]));
             }
             if let Some(style) = &style {
                 let mut st = style.clone();
-                st.colour = Some(colour(s).map(|c| c.max(110)));
+                st.colour = Some(colour(s));
+                st.size = 11.0;
                 let word = player
                     .and_then(|me| main_screen::planet_word(state, v.star, s.orbit, me, queued));
                 let name = word.map(|w| format!("{} ({w})", s.name));
@@ -9048,13 +9148,93 @@ impl Hud {
                     let size = [img.width as f32 / k, img.height as f32 / k];
                     out.push(Placed {
                         image: img,
-                        at: [s.centre[0] - size[0] / 2.0, s.centre[1] + d / 2.0 + 3.0],
+                        at: [s.centre[0] - size[0] / 2.0, s.centre[1] + d / 2.0 + 2.0],
                         size,
                     });
                 }
             }
         }
         out
+    }
+
+    /// A planet or moon of the star system screen and the planets list:
+    /// its small map (`name_s`) on a ball `wide` across (`0x48e3b0`).
+    fn soft_ball(
+        &self,
+        climate: [i64; 2],
+        variant: usize,
+        look: Option<&moo3_sim::system::Look>,
+        wide: f32,
+        painter: &mut InstallPainter<'_>,
+    ) -> Option<Image> {
+        use moo3_client::screen::Painter;
+        let names = self.skin(climate, variant, look)?;
+        let turned = look.map_or(variant, |l| usize::from(l.turned));
+        let px = (wide * painter.scale()).round().max(1.0) as u32;
+        let key = (names, turned, px);
+        if let Some(b) = self.balls.borrow().get(&key) {
+            return Some(b.clone());
+        }
+        let map = skin_map(&key.0, "_s", painter);
+        // The number is the map's column at the planet's left edge, a
+        // quarter turn from its middle.
+        let turned = map.as_ref().map_or(0.0, |m| {
+            let wide = m.width.max(1);
+            (turned as u32 % wide) as f32 / wide as f32 + 0.25
+        });
+        let image = turned_ball(px, map.as_ref(), turned, LEAST_LIGHT);
+        self.balls.borrow_mut().insert(key, image.clone());
+        Some(image)
+    }
+
+    /// The star's RENAME box and the corner it is laid out from: the star
+    /// panel's (`0x490c20`).
+    fn star_rename_box(&self) -> Option<(&moo3_data::layout::Layout, [f32; 2])> {
+        use moo3_client::system_screen as sys;
+        let panel = self.layout_named(sys::SUN_INFO)?;
+        let parts = moo3_client::screen::areas(panel, sys::AREA_AT, &View::default());
+        let at = parts.iter().find(|a| a.name == "PlntInfo")?.at;
+        Some((self.layout_named(sys::RENAME_BOX)?, at))
+    }
+
+    /// Accepts the star's typed name, or leaves its box open.
+    fn accept_star_name(&mut self, state: &GameState, queued: &[Command]) -> Option<Command> {
+        use moo3_client::system_screen as sys;
+        let v = self.system_view.as_mut()?;
+        let typed = &v.rename.as_ref()?.text;
+        let order = sys::rename_order(state, v.star, typed, queued)?;
+        v.rename = None;
+        Some(order)
+    }
+
+    /// Whether the star's RENAME box takes the keys.
+    fn star_typing(&self) -> bool {
+        self.open.is_none()
+            && self
+                .system_view
+                .as_ref()
+                .is_some_and(|v| v.rename.is_some())
+    }
+
+    /// A key while the star's RENAME box is open: `None` for Escape.
+    fn star_key(
+        &mut self,
+        key: Option<&moo3_client::setup::Key>,
+        state: &GameState,
+        queued: &[Command],
+    ) -> Option<Command> {
+        use moo3_client::setup::Key;
+        if key == Some(&Key::Enter) {
+            return self.accept_star_name(state, queued);
+        }
+        let v = self.system_view.as_mut()?;
+        match key {
+            None => v.rename = None,
+            Some(k) => {
+                v.rename.as_mut()?.key(k);
+            }
+        }
+        None
     }
 
     /// The star system screen's panels: the tab bar and the SURVEY or
@@ -9072,32 +9252,35 @@ impl Hud {
         let (Some(v), None) = (&self.system_view, &self.open) else {
             return out;
         };
-        // The tab bar: the tab shown is lit, the other dim (`0x58bcd0`).
+        // The tab bar: the tab shown is pressed, its words white
+        // (`0x58bcd0`).
         if let Some(bar) = self.layout_named(sys::MAIN_PANEL) {
             let mut view = View::default();
-            let (on, off) = if v.forces {
-                (sys::FORCES_TAB, sys::SURVEY_TAB)
+            let on = if v.forces {
+                sys::FORCES_TAB
             } else {
-                (sys::SURVEY_TAB, sys::FORCES_TAB)
+                sys::SURVEY_TAB
             };
-            view.colours.insert(on.into(), [255, 255, 255]);
-            view.colours.insert(off.into(), sys::GREYED);
+            view.buttons.insert(on.into(), 2);
             out.extend(lay_out(bar, sys::AREA_AT, &view, painter));
         }
         let names = &self.names;
         if !v.forces {
-            if let Some((name, mut content)) = sys::survey_content(state, player, names, v) {
-                content.view.light = true;
+            let survey = sys::survey_content(state, player, names, v, queued, self.networked);
+            if let Some((name, content)) = survey {
                 if let Some(panel) = self.layout_named(name) {
                     out.extend(content_pictures(panel, sys::AREA_AT, &content, painter));
                 }
             }
-            let econ = sys::economics_content(state, player, names, v, queued).map(|mut c| {
-                c.view.light = true;
-                c
-            });
-            if let (Some(content), Some(panel)) = (econ, self.layout_named(sys::ECONOMICS)) {
-                out.extend(content_pictures(panel, sys::AREA_AT, &content, painter));
+            if let (Some(field), Some((l, at))) = (&v.rename, self.star_rename_box()) {
+                let mut view = View::default();
+                view.texts.insert("EUINRect/@2,3".into(), field.shown(true));
+                out.extend(lay_out(l, at, &view, painter));
+            }
+            if let Some(g) = self.system_game(v, state, player, queued) {
+                if let Some(panel) = system_economics(&g) {
+                    out.extend(panel.pieces(painter));
+                }
             }
             return out;
         }
@@ -9215,6 +9398,53 @@ impl Hud {
             v.forces = true;
             done = true;
         }
+        if done || (v.planet.is_some() && v.rename.is_some()) {
+            v.rename = None;
+        }
+        if !done && !v.forces && v.planet.is_none() {
+            let boxed = v.rename.as_ref().and_then(|_| self.star_rename_box());
+            let parts = boxed.map_or_else(Vec::new, |(l, at)| named(Some(l), at));
+            let panel = named(self.layout_named(sys::SUN_INFO), sys::AREA_AT);
+            if on(&parts, sys::RENAME_ACCEPT) {
+                let order = self.accept_star_name(state, queued);
+                return Some((true, order));
+            } else if on(&parts, sys::RENAME_CANCEL) {
+                v.rename = None;
+                done = true;
+            } else if v.rename.is_none() && on(&panel, sys::RENAME) {
+                let survey =
+                    sys::survey_content(state, player, &self.names, &v, queued, self.networked);
+                let hidden =
+                    |c: &main_screen::ScreenContent| c.view.hide.iter().any(|h| h == sys::RENAME);
+                if survey.is_some_and(|(_, c)| !hidden(&c)) {
+                    let now = sys::star_name(state, v.star, queued);
+                    let max = moo3_sim::system::MAX_PLANET_NAME;
+                    v.rename = Some(moo3_client::setup::TextField::with(&now, max));
+                    done = true;
+                }
+            }
+        }
+        if !done && !v.forces {
+            use moo3_client::planet_screen::SystemPress;
+            let pressed = self.system_game(&v, state, player, queued).and_then(|g| {
+                let panel = system_economics(&g)?;
+                panel.contains(q).then(|| panel.press(&g, q))
+            });
+            if let Some(press) = pressed {
+                done = true;
+                match press {
+                    Some(SystemPress::Order(o)) => order = Some(o),
+                    Some(SystemPress::Queue(which)) => {
+                        if let Some(orbit) = v.planet {
+                            self.open_planet((v.star, orbit), false);
+                            let shows = moo3_client::sitrep::Shows::Queue(which);
+                            self.planet = moo3_client::planet_screen::PlanetScreen::open_at(shows);
+                        }
+                    }
+                    None => {}
+                }
+            }
+        }
         if !done && v.forces {
             let panel = named(self.layout_named(sys::TASK_FORCES), sys::AREA_AT);
             let present = sys::present(state, v.star, player);
@@ -9300,6 +9530,7 @@ impl Hud {
                     self.open_planet((v.star, orbit), false);
                 }
                 v.planet = Some(orbit);
+                v.rename = None;
             } else if sys::on_star(q) {
                 v.planet = None;
             }
@@ -9437,6 +9668,7 @@ impl Hud {
         &self,
         state: &GameState,
         player: Option<EmpireId>,
+        queued: &[Command],
         camera: &Camera,
         painter: &mut InstallPainter<'_>,
     ) -> [Vec<Placed>; 2] {
@@ -9508,10 +9740,8 @@ impl Hud {
             if self.selected == Some(star.id) && self.open.is_none() {
                 continue;
             }
-            let Some(words) = state.galaxy.names.get(star.id.0 as usize) else {
-                continue;
-            };
-            let words = &scene::star_words(state, star.id, player, words);
+            let words = moo3_client::system_screen::star_name(state, star.id.0 as usize, queued);
+            let words = &scene::star_words(state, star.id, player, &words);
             let colour = [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
             let key = (words.clone(), colour, scale.to_bits());
             let mut labels = self.star_labels.borrow_mut();
@@ -9799,6 +10029,10 @@ impl Hud {
             let view = if self.main {
                 let mut v = main_screen::view(state, player);
                 v.open = self.open.clone();
+                // A star system has no bar of the empire's figures.
+                if self.system_view.is_some() {
+                    v.hide.push(main_screen::FIGURES_BAR.into());
+                }
                 v.texts.insert(
                     main_screen::TIME_DISPLAY.into(),
                     main_screen::time_text(state, self.time_shown(), self.strings.as_ref()),
@@ -9836,7 +10070,8 @@ impl Hud {
             transform(&mut out, scale, at);
             // The system screen hides the map's stars and marker.
             if self.main && (self.system_view.is_none() || self.open.is_some()) {
-                let [stars, mut marker] = self.map_stars(state, player, camera, &mut painter);
+                let [stars, mut marker] =
+                    self.map_stars(state, player, queued, camera, &mut painter);
                 self.stars = stars;
                 // The selected star's panel puts its own ring on the star
                 // (`SectorLevel_SystemInfo`); the small marker
@@ -10006,6 +10241,7 @@ impl App {
     }
 
     fn refresh(&mut self) {
+        self.hud.networked = self.net.is_some();
         if self.movie.is_some() {
             let pictures = self.movie_pictures();
             if let Some(r) = &mut self.renderer {
@@ -12718,6 +12954,25 @@ impl ApplicationHandler for App {
                 }
                 self.refresh();
             }
+            // So does the star system screen's RENAME box, for a star.
+            WindowEvent::KeyboardInput { event, .. }
+                if self.hud.star_typing()
+                    && !self.session.playing()
+                    && event.state == ElementState::Pressed =>
+            {
+                let key = typed(&event);
+                if key.is_none() && !is_escape(&event) {
+                    // Shift, Num Lock and the like: not Escape.
+                    return;
+                }
+                let order =
+                    self.hud
+                        .star_key(key.as_ref(), &self.session.state, self.session.queued());
+                if let Some(order) = order {
+                    self.session.queue(order);
+                }
+                self.refresh();
+            }
             // The planet screen's RENAME box takes the keys while it is
             // open.
             WindowEvent::KeyboardInput { event, .. }
@@ -13667,11 +13922,60 @@ fn race_extras(
     out
 }
 
+/// The temperature index and atmosphere a planet's pictures go by.
+fn rounded_climate(body: &moo3_sim::system::Body) -> [i64; 2] {
+    moo3_sim::population::climate(body).map(|v| v.round())
+}
+
+/// The darkest a planet's ball gets (20 of 32, `0x4f4350` in its first
+/// shading).
+const LEAST_LIGHT: f32 = 0.625;
+
+/// The names of the pictures of a planet's surface and clouds.
+type Skin = (String, Option<String>);
+
 /// A planet filling a picture `px` across, its climate's `map` round it.
 fn ball(px: u32, map: Option<&Image>) -> Image {
+    turned_ball(px, map, 0.0, 0.0)
+}
+
+/// A planet's map: its surface with its clouds over it (`0x4f3e40`), each
+/// as solid as the stronger of its red and blue. `small` ends the small
+/// maps' names.
+fn skin_map(
+    (surface, clouds): &Skin,
+    small: &str,
+    painter: &mut InstallPainter<'_>,
+) -> Option<Image> {
+    let mut get = |name: &str| {
+        let short = painter.assets.picture_named(&format!("{name}{small}"));
+        short.or_else(|| painter.assets.picture_named(name))
+    };
+    let mut map = get(surface)?;
+    let Some(over) = clouds.as_deref().and_then(get) else {
+        return Some(map);
+    };
+    let (w, h) = (map.width.max(1), map.height.max(1));
+    for (i, p) in map.rgba.chunks_exact_mut(4).enumerate() {
+        let (x, y) = (i as u32 % w, i as u32 / w);
+        let at = (y * over.height / h * over.width + x * over.width / w) as usize * 4;
+        let Some(&[r, g, b]) = over.rgba.get(at..at + 3).and_then(|c| c.first_chunk()) else {
+            continue;
+        };
+        let solid = u32::from(r.max(b));
+        for (under, c) in p.iter_mut().zip([r, g, b]) {
+            let mixed = u32::from(c) * solid + u32::from(*under) * (255 - solid);
+            *under = (mixed / 255) as u8;
+        }
+    }
+    Some(map)
+}
+
+/// [`ball`] with its map `turned` by a part of a circle.
+fn turned_ball(px: u32, map: Option<&Image>, turned: f32, least: f32) -> Image {
     let half = px as f32 / 2.0;
     let mut c = moo3_client::battle_canvas::Canvas::new([px, px]);
-    c.globe([half, half], half, map, 0.0);
+    c.ball([half, half], half, map, turned, least);
     see_past(&mut c.image);
     c.image
 }
@@ -13906,15 +14210,20 @@ mod tests {
             star,
             orbit,
         };
-        assert_eq!(click(false, false, &[]), Some(settle));
+        assert_eq!(click(false, false, &[]), Some(settle.clone()));
         // A right click marks it for migration, and the name says so.
         let mark = |on| Command::SetMigrationTarget { star, orbit, on };
         assert_eq!(click(true, false, &[]), Some(mark(true)));
         assert_eq!(click(true, false, &[mark(true)]), Some(mark(false)));
-        let word = |queued: &[Command]| main_screen::planet_word(&state, at, orbit, me, queued);
-        assert_eq!(word(&[]), None);
-        assert_eq!(word(&[mark(true)]), Some("Migration"));
-        assert_eq!(word(&[mark(true), mark(false)]), None);
+        let marked = |queued: &[Command]| {
+            let marks = sys::orbit_marks(&state, at, orbit, Some(me), queued);
+            marks.contains(&sys::OrbitMark::Picture("ico_sys_policset"))
+        };
+        assert!(!marked(&[]));
+        assert!(marked(&[mark(true)]));
+        assert!(!marked(&[mark(true), mark(false)]));
+        let marks = sys::orbit_marks(&state, at, orbit, Some(me), &[settle]);
+        assert!(marks.contains(&sys::OrbitMark::Picture("ico_sys_colshipSent")));
     }
 
     #[test]

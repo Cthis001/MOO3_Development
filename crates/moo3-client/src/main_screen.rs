@@ -739,28 +739,50 @@ pub fn settling(
     viewer: EmpireId,
     queued: &[Command],
 ) -> bool {
+    settlers_sent(state, star, orbit, viewer, queued) != [false; 2]
+}
+
+/// The same, by what goes there: a colony ship, an outpost ship.
+pub fn settlers_sent(
+    state: &GameState,
+    star: usize,
+    orbit: u8,
+    viewer: EmpireId,
+    queued: &[Command],
+) -> [bool; 2] {
+    let mut sent = [false; 2];
+    let outposts = |s: &moo3_sim::fleet::Ship| {
+        let design = state.empire(s.owner);
+        let design = design.and_then(|e| e.designs.get(usize::from(s.design)));
+        design.is_some_and(|d| d.colony_pods == 0 && d.outpost_pods > 0)
+    };
     let target = Some((moo3_core::StarId(star as u32), orbit));
-    let sent = state
-        .fleets
-        .task_forces
-        .iter()
-        .any(|t| t.owner == viewer && t.active() && t.colonize == target);
-    let ordered = queued.iter().any(|c| {
-        matches!(c, Command::Colonize { star: s, orbit: o, .. }
-            if s.0 as usize == star && *o == orbit)
-    });
+    for t in &state.fleets.task_forces {
+        let ordered = queued.iter().any(|c| {
+            matches!(c, Command::Colonize { task_force, star: s, orbit: o }
+                if *task_force == t.id && s.0 as usize == star && *o == orbit)
+        });
+        if t.owner != viewer || !(ordered || (t.active() && t.colonize == target)) {
+            continue;
+        }
+        let rings = t.rings.core.iter().chain(&t.rings.escorts);
+        let ships = rings.chain(&t.rings.pickets);
+        let mut ships = ships.filter_map(|id| state.fleets.ships.get(id.0 as usize));
+        let outpost = ships.any(|s| !s.gone && outposts(s));
+        sent[usize::from(outpost)] = true;
+    }
     // Its system ships too, by their latest order.
     let ships = state.fleets.ships.iter();
-    let local = ships
-        .filter(|s| s.owner == viewer && !s.gone && s.star.0 as usize == star)
-        .any(|s| {
-            let last = queued.iter().rev().find_map(|c| match c {
-                Command::SettleInSystem { ship, orbit } if *ship == s.id => Some(*orbit),
-                _ => None,
-            });
-            last.unwrap_or(s.settle) == Some(orbit)
+    for s in ships.filter(|s| s.owner == viewer && !s.gone && s.star.0 as usize == star) {
+        let last = queued.iter().rev().find_map(|c| match c {
+            Command::SettleInSystem { ship, orbit } if *ship == s.id => Some(*orbit),
+            _ => None,
         });
-    sent || ordered || local
+        if last.unwrap_or(s.settle) == Some(orbit) {
+            sent[usize::from(outposts(s))] = true;
+        }
+    }
+    sent
 }
 
 /// The order a click on planet `row` of the star system screen gives: for
@@ -1040,8 +1062,8 @@ pub fn marker_words(state: &GameState, star: usize, viewer: Option<EmpireId>) ->
 }
 
 /// The word the star system screen adds to a planet's name for the
-/// viewer's orders there, for a battle on it, or for its being the
-/// viewer's migration target.
+/// viewer's attacks there or a battle on it. The original says neither
+/// here; the marks it does show are [`crate::system_screen::orbit_marks`].
 pub fn planet_word(
     state: &GameState,
     star: usize,
@@ -1050,14 +1072,7 @@ pub fn planet_word(
     queued: &[Command],
 ) -> Option<&'static str> {
     let battle = || crate::ground_window::battle(state, star, orbit, viewer, queued).is_some();
-    attack_shown(star, orbit, queued)
-        .or_else(|| battle().then_some("Battle"))
-        .or_else(|| settling(state, star, orbit, viewer, queued).then_some("Settling"))
-        .or_else(|| {
-            let system = state.galaxy.systems.get(star)?.as_ref()?;
-            let planet = system.planets.iter().find(|p| p.orbit == orbit)?;
-            migration_target(planet, star, viewer, queued).then_some("Migration")
-        })
+    attack_shown(star, orbit, queued).or_else(|| battle().then_some("Battle"))
 }
 
 /// The temperatures of the spectral classes' ten subclasses (`0x8febe0`).
@@ -1482,6 +1497,37 @@ pub fn view_hidden() -> Vec<String> {
     HIDDEN.iter().map(|s| (*s).to_owned()).collect()
 }
 
+/// A planet's size, then its moons' (`MOONS`, `0x572b30`: "6 / 3").
+pub fn size_words(p: &moo3_sim::system::Planet) -> String {
+    let mut sizes = p.body.size.to_string();
+    for (i, moon) in p.moons.iter().enumerate() {
+        let sep = if i == 0 { " / " } else { ", " };
+        sizes.push_str(&format!("{sep}{}", moon.size));
+    }
+    sizes
+}
+
+/// A number as the original shortens it (`0x6eb140`): in thousands from
+/// 1000 on, millions, thousand millions and so on, to one decimal
+/// ("9.6k", "1.5M").
+pub fn short(n: i64) -> String {
+    let steps = [(12, 'T'), (9, 'G'), (6, 'M'), (3, 'k')];
+    let step = steps
+        .into_iter()
+        .find(|(p, _)| n.unsigned_abs() >= 10u64.pow(*p));
+    step.map_or_else(
+        || format!("{n:2}"),
+        |(p, c)| format!("{:.1}{c}", n as f64 / 10f64.powi(p as i32)),
+    )
+}
+
+/// An amount in AU (`0x5641b0`), shortened from `from` on.
+pub fn amount(names: &Names, n: i64, from: i64) -> String {
+    let n = if n >= from { short(n) } else { n.to_string() };
+    let words = names.strings.get("BUDGXXAU").unwrap_or("%value% AU");
+    words.replace("%value%", n.trim())
+}
+
 /// The turn as the original numbers it: the game opens on TURN 1, and
 /// its saves and SITREP count from 1 too (seen in the running game), where
 /// the state counts turns played from 0.
@@ -1563,6 +1609,9 @@ pub fn save_name(empire: &str, turn: u32) -> String {
     format!("{}  Turn {turn:04}", empire.to_uppercase())
 }
 
+/// The bar of the empire's figures over the map.
+pub const FIGURES_BAR: &str = "GalShlfR";
+
 /// About how wide a digit of the top bar's credits is, in layout pixels.
 const TOP_BAR_DIGIT: f32 = 6.5;
 
@@ -1592,15 +1641,16 @@ pub fn view(state: &GameState, player: Option<EmpireId>) -> View {
     };
     let [food, minerals, industry] = production(state, empire.id);
     let [food_need, minerals_need] = needs(state, empire.id);
-    let treasury = empire.treasury.to_string();
+    // Every figure here is shortened (`0x6eb140`).
+    let treasury = short(empire.treasury).trim().to_owned();
     // The estimate beside the treasury (`0x4516b0`: empire slot `0x468`,
     // the cycle's net, as `(+%balanceEst%)`, or `(%balanceEst%)` below 0):
     // the finance ledger's net, as the original's ledger shows it.
     let net = balance_estimate(state, empire.id);
     let est = if net < 0 {
-        format!("({net})")
+        format!("({})", short(net).trim())
     } else {
-        format!("(+{net})")
+        format!("(+{})", short(net).trim())
     };
     // The two sit in a row (`BudgDspR`), the estimate after the
     // treasury however wide it is (`0x450220` sets each one's width).
@@ -1609,15 +1659,27 @@ pub fn view(state: &GameState, player: Option<EmpireId>) -> View {
     text("EmpCEstR", est);
     // Food and minerals are `%s / %s`, made and needed, red when short
     // (`FoodPrdT`, `MinrPrdT`).
-    text("FoodPrdR", format!("{food} / {food_need}"));
-    text("MinrPrdR", format!("{minerals} / {minerals_need}"));
-    text("IndProdR", industry.to_string());
-    text("RschPrdR", empire.research.to_string());
+    text(
+        "FoodPrdR",
+        format!("{} / {}", short(food), short(food_need)),
+    );
+    text(
+        "MinrPrdR",
+        format!("{} / {}", short(minerals), short(minerals_need)),
+    );
+    text("IndProdR", short(industry));
+    // Research points this turn and as things stand next turn
+    // (`RPCOUNTF`, empire slots `0x33c` and `0x340`).
+    let next = moo3_sim::spending::research_estimate(state, empire.id);
+    text(
+        "RschPrdR",
+        format!("{} ({})", short(empire.research), short(next).trim()),
+    );
     // Production points: industry after inefficiency and overdriving
     // (planet slot `0x30c`, summed).
     text(
         "PPntPrdR",
-        moo3_sim::spending::production_points(state, empire.id).to_string(),
+        short(moo3_sim::spending::production_points(state, empire.id)),
     );
     // The planets' unrest (planet slot `0x2c4`, the worst region's state)
     // averaged, as an `UNRST` word ("Content") with its picture
@@ -2593,13 +2655,7 @@ pub fn planet_info_content(
     let owner = state.empire(me).map(|e| e.name.clone()).unwrap_or_default();
     t.insert("CtrldByR#2".into(), owner);
     let b = &p.body;
-    // Its size, then its moons' (`MOONS`, `0x572b30`: "6 / 3").
-    let mut sizes = b.size.to_string();
-    for (i, moon) in p.moons.iter().enumerate() {
-        let sep = if i == 0 { " / " } else { ", " };
-        sizes.push_str(&format!("{sep}{}", moon.size));
-    }
-    t.insert("NumRegnR#2".into(), sizes);
+    t.insert("NumRegnR#2".into(), size_words(p));
     t.insert(
         "MnrlRatR#2".into(),
         rating(&names.mineral_ratings, b.minerals),
@@ -6554,7 +6610,11 @@ pub struct PlanetLine {
     /// The climate the planet's picture is drawn from (temperature index
     /// and atmosphere, as terraformed) and its picture number, or none
     /// for a destroyed planet.
-    pub climate: Option<([i64; 2], usize)>,
+    pub climate: Option<(
+        [i64; 2],
+        usize,
+        Option<std::sync::Arc<moo3_sim::system::Look>>,
+    )>,
 }
 
 /// `0x4c9340`: who a planet is to the viewer: 0 the viewer's, 1
@@ -6673,7 +6733,11 @@ pub fn planet_line(
         orbit,
         climate: (!b.destroyed).then(|| {
             let [t, a] = moo3_sim::population::climate(b);
-            ([t.round(), a.round()], usize::from(p.variant))
+            (
+                [t.round(), a.round()],
+                usize::from(p.variant),
+                b.look.clone(),
+            )
         }),
         ..PlanetLine::default()
     };
@@ -6794,15 +6858,9 @@ pub fn planet_line(
         m.placed.push("EUINRect".into());
     } else {
         line.middle = "PlStUnin";
-        let fertility = rules.zip(class).map(|(r, c)| {
-            let levels: Vec<usize> = b
-                .regions
-                .iter()
-                .map(|g| moo3_sim::economy::fertility_level(&r.population, g.ecosystem, c))
-                .collect();
-            let sum: usize = levels.iter().sum();
-            (sum as f64 / levels.len().max(1) as f64).round() as usize
-        });
+        let fertility = rules
+            .zip(class)
+            .map(|(r, c)| crate::system_screen::average_fertility(r, p, c));
         let fertility_words = names.strings.list("PLFRT").unwrap_or_default();
         let gravity_colour = rules.zip(info).map(|(r, i)| {
             let f = moo3_sim::economy::gravity_factor(&r.dea, b.gravity, i.gravity).to_f64();
@@ -7105,6 +7163,7 @@ pub(crate) mod tests {
                 atmosphere: 50,
                 temperature: Fixed::ZERO,
                 temperature_index: 0,
+                look: None,
                 terraformed: None,
                 destroyed: false,
                 regions: vec![region(3, 0), region(2, 4)],
@@ -8188,8 +8247,8 @@ pub(crate) mod tests {
         if let Some(&other) = free.get(1) {
             assert_eq!(settle_order(&state, home, other, me, &queued), None);
         }
-        let word = planet_word(&state, home, planets[free[0]].orbit, me, &queued);
-        assert_eq!(word, Some("Settling"));
+        let sent = settlers_sent(&state, home, planets[free[0]].orbit, me, &queued);
+        assert_eq!(sent, [true, false]);
         // A colony ship that stays in its system goes when no task force
         // is left.
         if let Some(&other) = free.get(1) {

@@ -325,6 +325,40 @@ fn the_economics_panel_sets_funding_and_the_gift() {
 }
 
 #[test]
+fn the_system_screens_economics_panel_says_and_does_what_the_planets_does() {
+    let Some((state, at, layouts)) = desk() else {
+        return;
+    };
+    let mut d = Desk::new(&state, at, &layouts);
+    let g = d.game();
+    let panel = system_panel(&g, crate::system_screen::ECONOMICS, [0.0; 2]).unwrap();
+    let words = panel.words();
+    assert!(words["StrBankR#2"].ends_with(" AU"), "{words:?}");
+    let percent = |r: &str| words[r].trim_end_matches('%').parse::<i64>().unwrap();
+    let all = [
+        "MiltFndR", "PlntFndR", "EconFndR", "EnvrFndR", "RschFndR", "DebtFndR",
+    ];
+    let sum: i64 = all.iter().map(|r| percent(r)).sum();
+    assert!((90..=101).contains(&sum), "{words:?}");
+    // The arrows open the queues, and the box gives the viceroy's order.
+    let layout = layouts[&crate::system_screen::ECONOMICS.to_ascii_lowercase()].clone();
+    let areas = crate::screen::areas(&layout, [0.0; 2], &View::default());
+    let middle = |name: &str| {
+        let a = areas.iter().find(|a| a.name == name).unwrap();
+        [a.at[0] + a.size[0] / 2.0, a.at[1] + a.size[1] / 2.0]
+    };
+    for (name, which) in [("ToMiltQR", 0), ("ToPlntQR", 1)] {
+        let press = panel.press(&g, middle(name));
+        assert!(matches!(press, Some(SystemPress::Queue(q)) if q == which));
+    }
+    let Some(SystemPress::Order(order)) = panel.press(&g, middle(ms::ECON_AI)) else {
+        panic!("no order");
+    };
+    d.orders.push(order);
+    play(&state, d.orders);
+}
+
+#[test]
 fn a_ground_force_is_listed_and_broken_up() {
     let Some((mut state, at, layouts)) = desk() else {
         return;

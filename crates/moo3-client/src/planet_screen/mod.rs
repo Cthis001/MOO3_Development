@@ -29,6 +29,8 @@ mod economics;
 mod info;
 mod military;
 mod structures;
+
+pub use economics::{system_panel, SystemPanel, SystemPress};
 #[cfg(test)]
 mod tests;
 

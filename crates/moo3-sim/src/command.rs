@@ -701,6 +701,9 @@ pub enum Command {
         orbit: u8,
         name: String,
     },
+    /// Name a star with a planet of the issuer's (order 98, RENAME on the
+    /// star system screen, `0x490660`).
+    SetStarName { star: StarId, name: String },
     /// Put a development plan (`DevelopmentPlans`' `Type_ID`) in one of
     /// a classification's three slots, or empty the slot with none (order
     /// 45, `0x671130` and `0x671110`).
@@ -834,6 +837,7 @@ impl Command {
             Self::TributeBudget { .. } => 96,
             Self::TakePart { .. } => 97,
             Self::SetPlanetName { .. } => 98,
+            Self::SetStarName { .. } => 122,
             Self::OrbitalAttack { .. } => 99,
             Self::KeepPosts { .. } => 106,
         }
@@ -1134,6 +1138,10 @@ impl CommandBuffer {
                 Command::SetPlanetName { star, orbit, name } => {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
+                    put_string(&mut w, name);
+                }
+                Command::SetStarName { star, name } => {
+                    w.extend(star.0.to_le_bytes());
                     put_string(&mut w, name);
                 }
                 Command::SetDevelopmentPlan { class, slot, plan } => {
@@ -1748,6 +1756,10 @@ impl CommandBuffer {
                 98 => Command::SetPlanetName {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
+                    name: r.string()?,
+                },
+                122 => Command::SetStarName {
+                    star: StarId(r.u32()?),
                     name: r.string()?,
                 },
                 83 => Command::SetDevelopmentPlan {
@@ -2769,6 +2781,10 @@ mod tests {
             star: StarId(79),
             orbit: 2,
             name: "New Terra".into(),
+        })
+        .push(Command::SetStarName {
+            star: StarId(79),
+            name: "New Sol".into(),
         })
         .push(Command::SetDevelopmentPlan {
             class: 5,

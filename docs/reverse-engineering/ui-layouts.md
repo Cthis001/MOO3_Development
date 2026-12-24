@@ -791,11 +791,12 @@ ledger's net there.
 * `EmpBudgT` is green (0, 251, 0 on cthis's screenshot), red in debt;
   `EmpCEstT` keeps the layout's black. Ported.
 
-Not ported yet:
-
 * `RschPrdT` is `RPCOUNTF` with `%rpCount%` (empire slot `0x33c(1)`) and
-  `%estRPCount%` (slot `0x340`): the original's `12 (51)`. The port shows
-  the first alone.
+  `%estRPCount%` (slot `0x340`): the original's `12 (51)`. The estimate
+  (`0x6774c0`) comes out high, a bug the port keeps
+  (`moo3_sim::spending::research_estimate`, original-bugs.md).
+* All the bar's amounts are shortened (`0x6eb140`): two figures wide below
+  1000, then `9.6k` and `1.5M` (`main_screen::short`).
 
 ### Ship pictures and the fleet panel (plan 7.14, C)
 
@@ -2860,9 +2861,7 @@ in the map's top-left corner, and ring `n` has radius `0x33 + 0x5f * n`
 (146 for ring 1, 811 for ring 8; `orbitring08` is the map's size, 800
 by 535). Every planet is drawn at the camera's angle (`fpatan` of the
 camera's place), so they lie on one line out from the star, each with
-its name. The port uses a fixed angle of 0.58 radians, which keeps the
-eighth orbit above the tab bar, and draws each planet as the planets
-screen's globe (14 + 3 pixels a region). A picked planet has the
+its name, size 11, under it. A picked planet has the
 `target_sys` marker: `SML` under size 4, `MED` under 8, else `LRG`
 (`0x48fb00`). On opening, the player's first planet there is picked
 (`tSysViewSurveyMode_v12`, `0x491f80`), or none.
@@ -2871,6 +2870,35 @@ screen's globe (14 + 3 pixels a region). A picked planet has the
 (SURVEY `0x48ea50` and `0x58bee0`, FORCES `0x48f800`). A click on the
 player's own planet again opens its planet screen (`0x491bc0`). The
 star (`SunButnR`) shows `SystemLevel_SunInfo_Panel`.
+
+**What the view draws (9.26; checked against `system_voross.jpg`).**
+
+* The planets lie on the map's diagonal: the angle of the rect's corner,
+  `atan(533 / 796)`.
+* The sun is a small movie, `Movies/Suns/<colour>Sun.bik` (128 by 128, 60
+  frames, see-through), played round and round in the corner while GAME
+  OPTIONS' diplomacy animations are on (`0x97a062`); else the still of that
+  name, its lower right quarter (`Assets::sun`).
+* A planet or moon is a ball with two maps (`0x48e3b0`): its surface and
+  its clouds, by the names in body `+0x04` and `+0x08`, each with `_s`
+  added. Body `+0x3c` is the map's column at the ball's left edge. The
+  names are rolled when the climate moves to another cell of
+  `terrainmaps.txt` (`0x6b0d50`, `0x6b0e60`) and kept in the save; the port
+  reads them (`system::Look`) and picks its own by the planet's number when
+  there are none. A cloud's pixel is as solid as the stronger of its red
+  and blue. The ball is shaded, but never under 20 of 32 (`0x4f4350`). The
+  planets list draws the same ball. (The direction of the light is the
+  port's own.)
+* Moons go on the planet's ring, each past the last (`moon_places`).
+* Left of a planet, from its corner down (`0x48de80`): special, seat of the
+  government, colony or outpost ship sent, migration target (`orbit_marks`).
+* The ring round the picked planet turns.
+* Black holes and neutron stars keep the map's picture, four times as
+  large; the original draws none.
+
+**RENAME** on the star panel opens `SystemSurvey_RenameObject` (`0x490c20`)
+and gives order 98 (`0x490660`, `Command::SetStarName`): not in a network
+game, and only with a planet there.
 
 **Tab bar.** `SystemLevel_Main_Panel` (root `SystemPl` at 1,480, 796
 by 50): `SrveyMdR` SURVEY (`SYSSRVEY`) at 187,7 and `FrcesMdR` FORCES
@@ -2888,15 +2916,16 @@ with `CtrldByR` in place of income and shipyard), root `PlntInfo` at
 | `PopulatR` | `%d / %d`: people now and at most for the player's race, each times 1000, rounded; `PIFUNKWN` if not known |
 | `DomPopuR` | `%raceName% - %percent%%`, or `CMNNONE2` |
 | `MinrRchR` | `MINER` word |
-| `AvgFertR` | `PLFRT` word of the regions' average fertility |
+| `AvgFertR` | `PLFRT` word of the average fertility of the better half of the regions, rounded up (`0x6aed90`) |
 | `PlntGrvR` | `PlGrv` word, coloured by how well the player's race works there |
 | `PlntSzeR` | regions (`MOONS` format with moons) |
 | `GrosIncR` | the player's own planets: income, `CMNNONE2` at 0; others `Unknown` |
 | `SYrdCapR` | the player's own planets: `TAHULL%02d` of the shipyard's capacity less one (`TAHULL00` Lancer to `TAHULL09` Dreadnought) |
 | `SpecialR` | up to two specials, or `CMNNONE2` |
 
-The port has no shipyard capacity per planet, so it shows the empire's
-largest hull.
+The most people is the sum of the regions' limits with the empire's
+modifiers; income is gross product plus trade. The words are black. `PlGrv`'s
+green is the darker one, (0, 123, 0).
 
 The player's own planet also has `SystemSurvey_PlanetEcon_Panel` (root
 `SysEconR` at 486,18, 313 by 313; `0x58bee0`). Its tab reads
@@ -2910,7 +2939,10 @@ with `%.0f%%` of each share in tenths of a percent, six spending
 categories 1 to 6 (`MiltFndR`, `PlntFndR`, `EconFndR`, `EnvrFndR`,
 `RschFndR`, `DebtFndR`; the slider name table at `0x912458` is filled at
 run time, so the order is read from the categories). `BuildAIR` is
-Planet Econ AI.
+Planet Econ AI. The shares are cut, not rounded, to whole percents, and
+the last is what the others leave of the budget. A queue's ground unit
+shows its technology's small picture (`0x574110`). Drawn and clicked by
+`planet_screen::system_panel`.
 
 **FORCES (`0x58b6e0`).** Hides the economics panel and lays
 `SystemForces_TaskForces_Panel` (root `SysTFrcR` at 579,1, 211 by 454)
@@ -2961,7 +2993,13 @@ as the holder's orbital-hull ships at the star.
 
 `SystemOperational_*` (FORCES IN SYSTEM, BOMBARD, INVADE, COLONIZE,
 CHANGE COMBAT LOCATION) are the view's panels during a battle; the port
-does not draw them.
+does not draw them. Nothing in `moo3.exe` opens
+`SystemOperational_SelectPlanet_Message_BS`,
+`SystemOperational_TaskForce_List` or the `SystemSurvey_BuildQueue_Panel`,
+and `SystemOperational_SelectPlanet_Message` and
+`SystemOperational_TFList_Template` are named but never used. Still to
+read: `SystemOperational_PlanetInformation_Panel` (`0x495027`) and FORCES'
+prompt `SystemForces_SelectionPrompt_Text` (`0x58aef3`, `SYSSLCT0` to `3`).
 
 ## Not done
 
@@ -3087,10 +3125,9 @@ the main menu and `OPTCNCL2`, BACK TO GAME, from the game menu.
 ### System and planet screens (plan 7.14, E part 1)
 
 The system screen's survey panels (`SystemSurvey_PlanetInfo_Panel` and
-the others) and `SystemSurvey_PlanetEcon_Panel` give their words colour 0
-in the layout, but cthis's screenshot of the original shows them all in
-(235, 235, 220), the screens' light text: the game sets them at run time
-(not traced). The port's `View::light` draws a panel's black words light.
+the others) and `SystemSurvey_PlanetEcon_Panel` have black words, as their
+layouts say. (This once said light: the audit's `StarSystemScreen_New` and
+`_Original` pictures have each other's names. Undone with 9.26.)
 The planet's name (`PlntInfo`, flags `0xa2`, 15 down) sits in the middle
 of the panel's black bar.
 

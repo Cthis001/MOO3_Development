@@ -322,11 +322,9 @@ pub struct View {
     /// original draws Start New Game's Chosen Race box over the options
     /// panel listed after it (plan 7.14, B4).
     pub raise: Vec<String>,
-    /// The game writes this panel's black words in the screens' light
-    /// text: the system screen's survey and economics panels, whose
-    /// layouts say 0 (black) but show (235, 235, 220) on cthis's
-    /// screenshot of the original (plan 7.14, E1).
-    pub light: bool,
+    /// How full the bars (`UISLDRBR`) of these rects are, and their
+    /// colour.
+    pub bars: std::collections::BTreeMap<String, (f32, [u8; 3])>,
     /// How opaque the game makes a rect's pictures (`BINFODSP`, `+0x40`)
     /// at run time, by its name or as `parent/name`: the highlight of a
     /// list's row, 0 unless it is picked.
@@ -1019,8 +1017,9 @@ fn place(
             // stretches its middle, as the original's DEVELOPMENT PLANS
             // tab (cthis's screenshot): stretched whole, its end cut the
             // words off.
-            let side_tab = class == "SMRTAPTR"
-                && (matches!(file, "but_lefttab" | "but_righttab") || file.starts_with("but_acdn"));
+            // The star system screen's two are plain buttons.
+            let side_tab = matches!(file, "but_lefttab" | "but_righttab")
+                || class == "SMRTAPTR" && file.starts_with("but_acdn");
             if (heading || side_tab) && (image.width as f32) < size[0] {
                 out.extend(Placed::nine_slice(&image, at, size));
             } else {
@@ -1139,6 +1138,21 @@ fn place(
                 at: p,
                 size: sz,
             });
+        } else if class == "UISLDRBR" {
+            // How full a bar is, under the outline listed after it.
+            let Some(&(part, [r, g, b])) = view.bars.get(&name) else {
+                continue;
+            };
+            let long = (size[0] * part.clamp(0.0, 1.0)).round();
+            if long > 0.0 {
+                let mut dot = Image::new(1, 1);
+                dot.rgba.copy_from_slice(&[r, g, b, 255]);
+                out.push(Placed {
+                    image: dot,
+                    at,
+                    size: [long, size[1]],
+                });
+            }
         } else if class == "DDMENUTX" {
             // A drop-down's box: its picture stacks seven rows, the box
             // (a fill and a down arrow at the right) up, lit, pressed and
@@ -1323,9 +1337,6 @@ fn place(
             let Some(mut style) = TextStyle::of(hook) else {
                 continue;
             };
-            if view.light && style.colour == Some([0, 0, 0]) {
-                style.colour = None;
-            }
             let in_parent = format!("{parent}/{name}@{},{}", pos[0], pos[1]);
             let dark = view.dark.contains(&name) || view.dark.contains(&in_parent);
             if class == "SRTXTEDT" || dark {

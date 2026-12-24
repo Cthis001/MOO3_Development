@@ -11169,6 +11169,45 @@ fn a_planet_takes_the_name_its_owner_gives() {
     assert!(refused(&mut s, home, orbit, "Mine"));
 }
 
+/// The star system screen's RENAME (order 98) names a star where the
+/// issuer has a planet; no two stars have one name.
+#[test]
+fn a_star_takes_the_name_a_colonist_gives() {
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let (mut s, human, _, _, _) = settlers_at_home();
+    let e = s.empires.iter().find(|e| e.id == human).unwrap();
+    let (at, cap) = (e.home.unwrap(), e.capital.unwrap());
+    let refused = |s: &mut moo3_sim::GameState, star, name: &str| {
+        let mut b = CommandBuffer::new(Issuer::Empire(human), s.turn);
+        b.push(Command::SetStarName {
+            star,
+            name: name.into(),
+        });
+        let turn = s.advance(&[b]);
+        let mine = turn.rejected.iter();
+        mine.filter(|r| r.issuer == Issuer::Empire(human)).count() == 1
+    };
+    let other = (0..s.galaxy.names.len() as u32)
+        .map(moo3_core::StarId)
+        .find(|o| {
+            let there = s.galaxy.systems[o.0 as usize].as_ref();
+            !there.is_some_and(|x| x.planets.iter().any(|p| p.owner == Some(human)))
+        })
+        .unwrap();
+    assert!(!refused(&mut s, at, " New Sol "));
+    assert_eq!(s.galaxy.names[at.0 as usize], "New Sol");
+    // A star's name again, none, one too long, and a star with no planet
+    // of the issuer's.
+    assert!(refused(&mut s, at, "New Sol"));
+    let taken = s.galaxy.names[other.0 as usize].clone();
+    assert!(refused(&mut s, at, &taken));
+    assert!(refused(&mut s, at, "  "));
+    assert!(refused(&mut s, at, "123456789012345678901"));
+    assert!(refused(&mut s, other, "Mine"));
+    // It leaves the planets' own names alone.
+    assert!(planet_at(&mut s, at, cap).name.is_empty());
+}
+
 /// The planet screen's figures: the turn's growth and people sent away,
 /// and what the regions' unrest comes from.
 #[test]

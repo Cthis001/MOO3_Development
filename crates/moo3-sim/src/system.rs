@@ -146,14 +146,27 @@ pub struct Body {
     pub destroyed: bool,
     /// One per size step.
     pub regions: Vec<Region>,
+    /// How an original save says it looks. Only for drawing, so it is not
+    /// in the state's hash.
+    pub look: Option<std::sync::Arc<Look>>,
+}
+
+/// How a planet or moon looks (body `+0x04`, `+0x08` and `+0x3c`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Look {
+    /// The pictures of its surface and of its clouds (`x` for none).
+    pub pictures: [String; 2],
+    /// Where on its map its left edge is, in pixels.
+    pub turned: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Planet {
     /// 1..=8.
     pub orbit: u8,
-    /// Rolled in `0..500` when the planet is made; probably picks its
-    /// picture (not confirmed).
+    /// Rolled in `0..500` when the planet is made: where on its map the
+    /// planet's left edge is (`0x48e3b0`). It also picks the pictures of
+    /// a planet that has no [`Look`].
     pub variant: u16,
     pub body: Body,
     /// Earth years.
@@ -403,6 +416,7 @@ fn roll_body(
         atmosphere,
         temperature: Fixed::ZERO,
         temperature_index: 0,
+        look: None,
         terraformed: None,
         destroyed: false,
         regions: Vec::new(),
@@ -905,6 +919,7 @@ impl Planet {
             atmosphere: small(hab.atmosphere_factor + da, 255),
             temperature: kelvin_for_index(index),
             temperature_index: small(index, 255),
+            look: None,
             terraformed: None,
             destroyed: false,
             regions: template
@@ -968,6 +983,7 @@ impl Planet {
                 atmosphere: small(m.atmosphere, 255),
                 temperature: kelvin_for_index(m.temperature),
                 temperature_index: small(m.temperature, 255),
+                look: None,
                 terraformed: None,
                 destroyed: false,
                 regions: m

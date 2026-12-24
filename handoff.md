@@ -99,6 +99,13 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
   original's reason, which changes the state hash of games where a capital is conquered.
   Computer empires are named from their race's lists: setups leave their names empty.
   Race Picks from GAME MENU only shows the picks, as the original's does.
+* 9.26: the star system screen looks as the original's (planets with their saved
+  surfaces and clouds, moons, moving sun, markers, star RENAME, both SURVEY panels).
+  The audit's `StarSystemScreen_New` and `_Original` pictures have swapped names, so
+  7.14 had made its words light by mistake. The top bar shortens its amounts and
+  shows next turn's research. Loaded saves keep the research points agreements brought.
+* The Technology screen's schools show the levels an original save holds (Energy
+  showed 1 for 18).
 * 9.7: single buildings can be pulled down and queued improvements taken back from
   the planet screen; queues drop what has no place; terraforming suits the most
   numerous people; planets keep their first leader; each orbital belongs to its

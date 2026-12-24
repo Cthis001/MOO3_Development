@@ -170,6 +170,12 @@ These original faults are corrected:
   nothing: its check (`0x445140`) runs before the screen is up. The port greys it from the start
   ([ui-layouts.md](reverse-engineering/ui-layouts.md), "Personnel: leaders and spies").
 
+* The top bar's forecast of next turn's research, the number in brackets, comes out too high. The
+  additional research money is priced as if only the last planet had bought research: each planet's
+  purchase clears the counts of what was sold before it (`0x6a1490`, called for each by
+  `0x6774c0`). The port shows the same number (`spending::research_estimate`)
+  ([ui-layouts.md](reverse-engineering/ui-layouts.md)).
+
 ## Dead code, not a fault
 
 Code the game never runs is noted where it was found, and is not listed

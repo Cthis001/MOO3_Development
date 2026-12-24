@@ -326,6 +326,10 @@ fn body(b: &gam::Body, regions: Vec<Region>) -> Body {
         // `+0x78`, -1 once the planet is destroyed.
         destroyed: b.field_18[0] == 0xff,
         regions,
+        look: Some(std::sync::Arc::new(crate::system::Look {
+            pictures: b.pictures.clone(),
+            turned: b.field_3c,
+        })),
     }
 }
 
@@ -1189,6 +1193,8 @@ pub fn empires(
         m.shared_stars = stars(0);
         m.near_stars = stars(4);
         m.research = i64::from(e.field_108[2]);
+        // What diplomacy brought, spent with the next turn's points.
+        m.research_carry = i64::from(e.field_13c[0] as i32);
         m.war_footing = u8::try_from(e.field_13c[4]).unwrap_or(0);
         m.spending_policy = u8::try_from(e.field_13c[5]).unwrap_or(crate::empire::BALANCED);
         m.oppression = i64::from(e.field_1fc[1]);
