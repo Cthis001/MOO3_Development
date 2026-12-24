@@ -415,7 +415,8 @@ at 0).
 
 The empire's update after the orders (slot 78) pays item 2 (additional
 research) and item 1 (military grants) out of the treasury with the
-others. Computer empires also spend item 1 (`0x633990`). Item 0 (grants
+others. Item 1 is then spent on the planets' military queues (`0x633990`,
+[`economy-turn.md`](economy-turn.md), "Military grants"). Item 0 (grants
 to planets) is handed out last (`0x65d830`, pass 121, below), by every
 empire with a territorial administration, a person's too.
 

@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs
-before are `git show 0cf7f1a:handoff.md` (the Orion Senate over turns),
+before are `git show e79e711:handoff.md` (military grants build),
+`git show 0cf7f1a:handoff.md` (the Orion Senate over turns),
 `git show 1beb248:handoff.md` (the SitRep's links finished),
 `git show 3d571bc:handoff.md` (the Finance ledger),
 `git show 33fa0da:handoff.md` (SitRep events and the High Council),
