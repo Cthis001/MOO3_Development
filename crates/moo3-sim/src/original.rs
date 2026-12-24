@@ -1001,6 +1001,8 @@ pub fn relations(
             side.casus_belli_change = i16_of(v[1]);
             side.base_core = i16_of(v[2]);
             side.government = i16_of(v[3]);
+            side.planet_goodwill = i16_of(v[4]);
+            side.planet_goodwill_turns = i16_of(v[5]);
             for (t, &x) in side.proposal_turns.iter_mut().zip(&v[6..10]) {
                 *t = i16_of(x);
             }

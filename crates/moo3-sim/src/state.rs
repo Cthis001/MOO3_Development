@@ -4515,6 +4515,10 @@ impl GameState {
             };
             for m in moved {
                 for item in &m.items {
+                    if m.goodwill {
+                        let research = &rules.research;
+                        crate::exchange::warm(host.state, research, m.from, m.to, item.goods);
+                    }
                     match item.goods {
                         crate::exchange::Goods::Tech(app) => {
                             host.learn_at_once(m.to, usize::from(app), true, &mut rng);

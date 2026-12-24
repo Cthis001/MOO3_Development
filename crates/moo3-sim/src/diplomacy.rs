@@ -99,6 +99,12 @@ pub struct Side {
     pub casus_belli_change: i32,
     /// `BaseCore` modifiers received (`+4`).
     pub base_core: i32,
+    /// What the last planet the other empire gave earned it (`+8`,
+    /// [`Side::planet_given`]), 0 before any.
+    pub planet_goodwill: i32,
+    /// Turns since then (`+0xa`); it only counts while `planet_goodwill`
+    /// is above 0.
+    pub planet_goodwill_turns: i32,
     /// What the two governments think of each other (`+6`): `GovBaseRel`
     /// less the square of the difference in their slavery policy, at most
     /// 40. Set again every turn.
@@ -159,6 +165,8 @@ impl Default for Side {
             casus_belli: 0,
             casus_belli_change: 0,
             base_core: 0,
+            planet_goodwill: 0,
+            planet_goodwill_turns: 0,
             government: 0,
             reactions: [0; 6],
             means_war: 0,
@@ -176,6 +184,32 @@ impl Default for Side {
             border_policy: DEFENSIVE_FRONT,
             seen_stance: -1,
         }
+    }
+}
+
+impl Side {
+    /// The other empire gives this one a planet (`0x5b5200`), with this
+    /// many people and regions: lasting goodwill of the people per region
+    /// plus the regions, less what is left of the last planet's, which
+    /// wears off by 1 a turn. So a poor planet soon after a rich one costs
+    /// goodwill.
+    pub fn planet_given(&mut self, people: Fixed, regions: usize) {
+        let n = regions as i64;
+        if n == 0 {
+            return;
+        }
+        let worth = (people.div_int(n) + Fixed::from_int(n)).trunc() as i32;
+        let left = (self.planet_goodwill - self.planet_goodwill_turns).max(0);
+        self.base_core += worth - left;
+        self.planet_goodwill = worth;
+        self.planet_goodwill_turns = 0;
+    }
+
+    /// The other empire gives this one a technology (`0x5b5320`), whose
+    /// first requirement is this many levels above this empire's field:
+    /// lasting goodwill of 2 a level, or 1 when it is not above.
+    pub fn technology_given(&mut self, short: i32) {
+        self.base_core += if short > 0 { 2 * short } else { 1 };
     }
 }
 
@@ -796,6 +830,8 @@ impl StableHash for Side {
             self.casus_belli,
             self.casus_belli_change,
             self.base_core,
+            self.planet_goodwill,
+            self.planet_goodwill_turns,
             self.government,
         ]
         .iter()
@@ -2332,10 +2368,16 @@ pub fn settle_replies(
                 let accepted = m.status == status::ACCEPTED;
                 if m.kind == GIFT || (accepted && matches!(m.kind, DEMAND | EXCHANGE)) {
                     let [given, asked] = &m.items;
+                    // An exchange names no relation to warm (`0x5bd550`).
+                    let goodwill = m.kind != EXCHANGE;
                     for (from, to, items) in [(m.from, m.to, given), (m.to, m.from, asked)] {
                         if !items.is_empty() {
-                            let items = items.clone();
-                            moved.push(crate::exchange::HandOver { from, to, items });
+                            moved.push(crate::exchange::HandOver {
+                                from,
+                                to,
+                                items: items.clone(),
+                                goodwill,
+                            });
                         }
                     }
                 }
@@ -2344,6 +2386,8 @@ pub fn settle_replies(
                         from: m.from,
                         to: m.to,
                         items: m.counter.clone(),
+                        // Nor does a counter-offer (`0x5bc8a0`).
+                        goodwill: false,
                     });
                 }
                 if accepted {
@@ -2383,6 +2427,9 @@ fn count_proposals(s: &mut Side) {
     }
     if let Some(group) = proposal_group(s.last_sent) {
         s.proposal_turns[group] = 0;
+    }
+    if s.planet_goodwill > 0 {
+        s.planet_goodwill_turns += 1;
     }
 }
 
@@ -3187,6 +3234,7 @@ mod tests {
         let moved = settle_replies(&mut d, &r, &parties, &mut GameRng::new(0));
         assert_eq!(moved.len(), 1);
         assert_eq!((moved[0].from, moved[0].to), (a.id, b.id));
+        assert!(moved[0].goodwill);
         assert!(d.relations[0].sides[1].read.is_empty());
         assert!(settle_replies(&mut d, &r, &parties, &mut GameRng::new(0)).is_empty());
 
@@ -3203,6 +3251,7 @@ mod tests {
                 read(&mut d);
                 d.reply(b.id, a.id, 0, answer, 3).unwrap();
                 let moved = settle_replies(&mut d, &r, &parties, &mut GameRng::new(0));
+                assert!(moved.iter().all(|m| m.goodwill == (kind == DEMAND)));
                 let ways: Vec<_> = moved.iter().map(|m| (m.from, m.to)).collect();
                 match (answer, kind) {
                     (status::REFUSED, _) => assert!(ways.is_empty()),
@@ -3211,6 +3260,41 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_given_planet_or_technology_is_remembered() {
+        let f = |v: f64| crate::modifiers::fixed_from_f64(v);
+        let mut s = Side::default();
+        // 31.5 people in 4 regions: 7.875 + 4.
+        s.planet_given(f(31.5), 4);
+        assert_eq!((s.base_core, s.planet_goodwill), (11, 11));
+        // Another the same turn adds only what it is worth more.
+        s.planet_given(f(40.0), 4);
+        assert_eq!((s.base_core, s.planet_goodwill), (14, 14));
+        // Three turns on 11 of the 14 are left: a poor planet costs.
+        for _ in 0..3 {
+            count_proposals(&mut s);
+        }
+        assert_eq!(s.planet_goodwill_turns, 3);
+        s.planet_given(Fixed::ZERO, 2);
+        assert_eq!((s.base_core, s.planet_goodwill), (5, 2));
+        assert_eq!(s.planet_goodwill_turns, 0);
+        // Once it has worn off the next counts in full.
+        for _ in 0..5 {
+            count_proposals(&mut s);
+        }
+        s.planet_given(f(9.0), 3);
+        assert_eq!(s.base_core, 11);
+        // Technologies: 2 a level short, else 1; no wearing off.
+        s.technology_given(4);
+        s.technology_given(0);
+        s.technology_given(-3);
+        assert_eq!((s.base_core, s.planet_goodwill), (21, 6));
+        // Without a planet given nothing is counted.
+        let mut none = Side::default();
+        count_proposals(&mut none);
+        assert_eq!(none.planet_goodwill_turns, 0);
     }
 
     #[test]
