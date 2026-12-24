@@ -1,39 +1,44 @@
-# Handoff: computer empires' offers as often as the original's (row 8.4), 2026-12-24
+# Handoff: the Exchange Items lists (row 8.4), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before is
-`git show 7e5f1bd:handoff.md`. What it and the ones it names list as left, next
-or for the next QA still stands.
+[`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
+`git show 7e5f1bd:handoff.md` (original-save tests),
+`git show 940d67d:handoff.md` (Planets tab filters and order buttons),
+`git show 9925c4f:handoff.md` (research shares),
+`git show d37e99c:handoff.md` (Regional Zoning),
+`git show 1d001b0:handoff.md` (dragged scroll bar thumbs),
+`git show 18385fa:handoff.md` (chance after a reload) and
+`git show d360771:handoff.md` (Escape and the right button on drop-down
+lists); what they and the ones they name left still stands.
 
 ## What this thread did
 
-Plan and numbers: [`docs/plans/computer-offer-rate.md`](docs/plans/computer-offer-rate.md).
-Rules: [`diplomacy.md`](docs/reverse-engineering/diplomacy.md), "What a turn
-forgets".
+Plan: [`docs/plans/exchange-items-lists.md`](docs/plans/exchange-items-lists.md).
+What the original does: `docs/reverse-engineering/diplomacy.md`, "The order of
+the lists" and "The AI's side".
 
-* `Diplomacy::start_turn`, after the computers choose and before any order:
-  the last kind sent is forgotten, and flags above the low four go. So the
-  penalty for declaring war is charged once, not every turn.
-* A new relation's four waits start at 5. A demand reads two turns' losses.
-* Computers send exchanges: the blank weight is listed as 1. That the original
-  reads leftover memory there is inferred, not proven (original-bugs 147).
-* Turns 31 to 100, messages per pair in contact a turn: original 0.098, port
-  0.075 before, 0.114 now. Played one turn from each original save: 0.102.
-* `offer_rates` (`crates/moo3-sim/tests/`) measures this again from any save.
+* SELECT ITEMS TO TRADE lists planets as the empire came to have them
+  (`GameState::planet_order`) and technologies by id from the last letter back
+  (`research::map_order`), and shows the other empire's planets whether seen
+  or not, all but its capital.
+* Computer empires draw items from the same lists, so a die can land on
+  another item than before.
+* How an offer is worded no longer changes a computer empire's answer: the
+  original finds no column in `EmphasisModifiers` and `MissedByModifier`.
 
-State hashes from before this do not hold, and port saves made by older builds
-stop at their first turn.
+## What QA should check
 
-## For the next QA
+The turn 200 KLACKON save, Exchange Items with the New Orions: both sides from
+top to bottom, not only the first names, and the two Pronouncements lists,
+whose order was traced but not held against the original's screen.
 
-* Computers now offer exchanges to the player, and write again a turn after
-  their last message. QA's 6 of 7 turns against 3 of 7 is worth a recount.
-* A war the player declares no longer drags the relation down every turn.
+## Not done
 
-## What is next
-
-* Over 70 turns wars run high (0.017 a peaceful pair a turn against 0.0123, 14
-  wars in the original), though not from one turn. Relations drift: at turn 60
-  the port's average is 12.8, the original's -0.6; level by turn 100.
-* A failed war roll's relation penalty (`FailMods`) is not ported.
+* The sim's `research::map_key` still sorts schools, fields and technologies
+  in an order the saves do not bear out (row 7.11): it reads each half of the
+  id forwards. Research's spare points and what computer empires build go by
+  it. `map_order` is the right one; changing over moves technologies'
+  numbers, so orders and golden hashes need care.
+* `sharing::hold` puts a system lost and won back at the end; the original
+  keeps its old place, as `planet_order` does.

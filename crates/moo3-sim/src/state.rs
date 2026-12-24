@@ -3728,6 +3728,26 @@ impl GameState {
         out
     }
 
+    /// The planets an empire has, by system, in the order it came to have
+    /// them (empire slot 181, `0x6763b0`: its sectors, their systems, their
+    /// planets). A system lost and won back keeps its place
+    /// ([`crate::Empire::systems`]); a planet does not.
+    pub fn planet_order(&self, id: EmpireId) -> Vec<(moo3_core::StarId, Vec<u8>)> {
+        let Some(e) = self.empire(id) else {
+            return Vec::new();
+        };
+        let mut held = e.holdings.clone();
+        crate::sharing::hold(&mut held, id, &self.galaxy.systems);
+        let mut out: Vec<_> = held
+            .into_iter()
+            .map(|(star, orbits)| (moo3_core::StarId(star), orbits))
+            .collect();
+        // Stable: systems newer than that list stay as they were gained.
+        let place = |star| e.systems.iter().position(|s| *s == star);
+        out.sort_by_key(|(star, _)| place(*star).unwrap_or(usize::MAX));
+        out
+    }
+
     /// The rest of slot 78's payments: military maintenance (item 9),
     /// additional research and military grants (items 2 and 1; the grants
     /// are spent once the planets have spent their own money,
