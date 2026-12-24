@@ -10222,6 +10222,7 @@ pub(crate) mod tests {
                 gone: false,
                 regroup: 0,
                 settle: None,
+                people: None,
                 orbit: (design == 1).then_some(2),
             });
         }

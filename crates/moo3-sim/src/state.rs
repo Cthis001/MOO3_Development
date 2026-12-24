@@ -362,7 +362,7 @@ impl GameState {
             }
         }
         let (mut fleets, expeditions) =
-            crate::original::fleets(&players, &g, &mut e, &rules.weapons).map_err(err)?;
+            crate::original::fleets(&players, &g, &mut e, &rules.weapons, &races).map_err(err)?;
         crate::original::guardian(&players, &g, &mut galaxy, &mut fleets);
         fleets.combat_timer = config.combat_timer;
         for (empire, &slot) in e.empires.iter_mut().zip(&e.slots) {
@@ -1561,6 +1561,16 @@ impl GameState {
                     .map(move |p| (moo3_core::StarId(i as u32), p.orbit))
             })
             .collect();
+        // Those of them where nobody lives.
+        let mut bare = unowned.clone();
+        bare.retain(|&(star, orbit)| {
+            let system = self.galaxy.systems[star.0 as usize].as_ref();
+            let mut planets = system.iter().flat_map(|s| &s.planets);
+            planets.any(|p| {
+                let mut regions = p.body.regions.iter();
+                p.orbit == orbit && regions.all(|r| r.population == Fixed::ZERO)
+            })
+        });
         let races = self.races.clone();
         if let Some(rules) = &races {
             if !self.senate.ignored.is_empty() {
@@ -1770,7 +1780,7 @@ impl GameState {
                 built.extend(
                     i.built
                         .into_iter()
-                        .map(|(s, orbit, item)| (e.id, s, orbit, item)),
+                        .map(|(s, orbit, item, crew)| (e.id, s, orbit, item, crew)),
                 );
                 repeats.extend(i.repeats.into_iter().map(|c| (e.id, c)));
                 for (star, orbit, item, military) in i.finished {
@@ -1898,7 +1908,7 @@ impl GameState {
             }
             // Finished ship queue items become ships at their star, or in
             // the reserve.
-            for (owner, star, orbit, item) in built {
+            for (owner, star, orbit, item, crew) in built {
                 let kind = self.design(owner, item.design).map(|d| d.kind);
                 let home = self.empire(owner).and_then(|e| e.home);
                 let star = match home {
@@ -1907,7 +1917,7 @@ impl GameState {
                 };
                 let orbital = kind == Some(crate::fleet::HullKind::Orbital);
                 let orbit = orbital.then_some(orbit);
-                crate::fleet::launch(&mut self.fleets, owner, (star, orbit), &item);
+                crate::fleet::launch(&mut self.fleets, owner, (star, orbit), &item, crew);
             }
             // A repeating queue orders what it finished again, as its
             // owner (order 61, posted for the next orders): a design
@@ -1984,20 +1994,27 @@ impl GameState {
             }
             self.keep_dice(rng);
         }
+        // Each empire's turn (slot 44) ends with its pool's units training,
+        // after its planets' new recruits joined.
+        for e in self.empires.iter_mut().filter(|e| e.alive) {
+            crate::ground::train_pool(&mut e.troop_pool);
+        }
         // After the treasury, every star's turn (`0x403a10`): its planets'
-        // specials count down, their people grow, their ownership check (a
-        // planet in revolt breaks away), then growth spills over on each
-        // planet and task forces explore the systems they are in.
+        // specials count down, their people grow, then growth spills over
+        // on each planet and task forces explore the systems they are in.
         crate::specials::end_of_turn(&mut self.galaxy.systems);
         self.lose_labourers();
-        let growth = self.grow_planets(&unowned);
+        let growth = self.grow_planets(&unowned, &bare);
         let unrest = crate::reports::unrest(&self.galaxy.systems);
         self.reports.extend(unrest);
-        self.drop_full_targets(&unowned);
-        self.revolts();
         // Then people migrate (`0x6b6260`), once every star has had its
         // turn.
-        self.move_people(&growth, &unowned);
+        self.move_people(&growth, &unowned, &bare);
+        // Only then the planets' ownership check (`0x403a50`, star slot 63,
+        // `0x69c8b0`): full ones stop being migration targets, those in
+        // revolt break away, and settlers take the planet they are on.
+        self.drop_full_targets(&unowned);
+        self.revolts();
         self.drop_settled();
         // A planet its people settle becomes the empire's colony at the
         // ownership check, which tells it (`NewColony`).
@@ -2135,9 +2152,14 @@ impl GameState {
 
     /// Every planet's growth (planet slot 358, `0x699150`, from its
     /// star's turn): worked out and added to the regions. `fresh` is the
-    /// planets nobody owned when the turn's lists were built. Returns
+    /// planets nobody owned when the turn's lists were built, `bare` those
+    /// where nobody lived either. Returns
     /// each region's change, for the steps that move people.
-    fn grow_planets(&mut self, fresh: &[(moo3_core::StarId, u8)]) -> Vec<Vec<Fixed>> {
+    fn grow_planets(
+        &mut self,
+        fresh: &[(moo3_core::StarId, u8)],
+        bare: &[(moo3_core::StarId, u8)],
+    ) -> Vec<Vec<Fixed>> {
         let Some(rules) = self.races.clone() else {
             return Vec::new();
         };
@@ -2149,7 +2171,7 @@ impl GameState {
             .zip(&effects)
             .map(|(e, fx)| (e.race, fx.as_slice()))
             .collect();
-        let growth = crate::homeworld::grow(&rules, &self.galaxy.systems, &owners, fresh);
+        let growth = crate::homeworld::grow(&rules, &self.galaxy.systems, &owners, fresh, bare);
         // Each planet's turn starts by counting this down (`0x699100`).
         for p in self.galaxy.systems.iter_mut().flatten() {
             for p in &mut p.planets {
@@ -2269,7 +2291,12 @@ impl GameState {
     /// An empire is told of the people who came to a planet it made a
     /// migration target (`TargetedMigration`, empire slot 223; the
     /// original tells only the player at the machine).
-    fn move_people(&mut self, growth: &[Vec<Fixed>], fresh: &[(moo3_core::StarId, u8)]) {
+    fn move_people(
+        &mut self,
+        growth: &[Vec<Fixed>],
+        fresh: &[(moo3_core::StarId, u8)],
+        bare: &[(moo3_core::StarId, u8)],
+    ) {
         let Some(rules) = self.races.clone() else {
             return;
         };
@@ -2289,6 +2316,7 @@ impl GameState {
             tables,
             empires: &owners,
             fresh,
+            bare,
         };
         let (seed, key) = (self.seed, self.turn_key());
         crate::migration::spill(&cx, &mut self.galaxy.systems, growth, |star| {
