@@ -3,7 +3,7 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before is
-`git show f0c4a69:handoff.md` (new games' seeds, autosaves); what it and the ones
+`git show e7e80f9:handoff.md` (the planet build list); what it and the ones
 it names, and `git show a49804a:handoff.md` (drop-down lists), list as left or for
 the next QA still stands.
 
