@@ -3,6 +3,7 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
+`git show 6422592:handoff.md` (the Spies screen),
 `git show 66ad965:handoff.md` (Pinell's Enemy Strength, five failing save tests),
 `git show b883b68:handoff.md` (SitRep technology links and save lists),
 `git show acfa810:handoff.md` (FLEETS tab counts),
@@ -39,6 +40,10 @@ part of the widget notes.
   thread that keeps the design (`set_design_box`).
 * Not matched: the original scrolls a long list while the pointer rests within 9
   pixels of its top or bottom edge, and by pixels; the port by whole lines.
+* Not compared side by side with the original: QA should look at the lists on the
+  next build, and at the ground battle plan's box, which no picture shows yet.
+* Nine tests of `crates/moo3-sim/tests/original.rs` fail with the autosaves 196 to
+  198 now in the install; they fail on main without this work too.
 * The planets screen's PRIMARY and SECONDARY entries are still the port's own.
 * CURRENT DESIGNS' Stealth filter lists ALL, ON and OFF, but no design carries a
   stealth mark in the port, so ON shows none.

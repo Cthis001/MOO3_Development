@@ -3694,8 +3694,7 @@ builds the list again. The list marks obsolete designs with `SDSCSLOB`.
   the port's scroll thumb for text that needs no scrolling. A thumb of no
   length is no longer drawn on any screen.
 - With no spy, the original shows 0 for the figures and greys AGENT
-  INSERTION and the retire button. The port leaves the figures blank and the
-  buttons lit.
+  INSERTION and the retire button. The port does too.
 
 ## Planets list's order and words (QA round 15)
 
@@ -3862,7 +3861,8 @@ the leader's job (`0x443cb0`), and `0x68f9b0` empties the place, with no report.
 port's is `Command::DismissLeader`. The leader is not hired again.
 
 **SPY TRAINING** (`0x4457a0`, `0x445680`). A row (`Leaders_Esp_Train`) shows the circle,
-what is left to pay (cost x turns left / turns in all, `0x6cd8c0`) and the turns till it
+what is left to pay (cost x turns left / turns in all, `0x6cd8c0`, without `SpyCost`, also
+for one just taken on) and the turns till it
 is done, with those of the rows above. DELETE SELECTED marks a row, dark red, and becomes
 RESUME TRAINING; a recruit taken on the same turn leaves at once (`0x6ce7d0`). RECRUIT
 THIS SPY TYPE is meant to be grey on a full line (`0x446610`, `0x445140`), but the check
@@ -3871,11 +3871,15 @@ runs too early as the screen opens, so it is lit until the first press.
 **AGENTS IN THE FIELD, AGENT INSERTION** (`0x446000`). A row (`Leaders_Esp_Empire`) has
 the empire's flag in its colour, its name and the number of agents. The name is red while
 agents there are called home; RECALL AGENTS then says CANCEL RECALL (`LDRSECRE`).
+AGENT INSERTION lists every empire slot the viewer has had contact with (`0x445fb0`,
+`0x5bdf80`) but its own, in slot order, so the New Orions come first.
 
 **LIST OF SPIES** (`0x445990`). Spies abroad come first, then those at home, each from the
 office's last to its first (`0x448e30`). The last column is the spy's order, if it has
 one, else what it is doing. AGENT INSERTION is grey unless the spy is at home. With no
-spy the figures are 0. Unticking the retire box gives the spy back its orders.
+spy the figures are 0. Cloak, dagger, luck and loyalty are shown with the owner's
+modifiers (`0x6ccd10`, `0x6cce70`, 1 to 10; `0x6ccba0`, no limit; `0x6ccb00`, at most 100).
+Unticking the retire box gives the spy back its orders.
 
 A double click on a row presses its list's button. A list that fits has a bar with no
 thumb and grey arrows; an empty one has lit arrows and no thumb.
