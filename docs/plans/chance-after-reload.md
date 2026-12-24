@@ -59,3 +59,8 @@ new-game seeds and autosave (their own thread).
    answer such calls too. Muror stayed out in 13 of 21 seeds, as it did in both
    of QA's runs of the original. The original's own turns after 200 are too few
    to compare with. No rule was changed.
+
+4. "Protests against ..." (asked by QA) is the only wording of `TechOverrun`.
+   The port reports it: 16 times to the player by turn 60 in 9 games from a turn
+   1 save, 1 to 3 a game, none before turn 38. QA's two in the original (turns
+   41 and 61) fit; why QA saw none in the port is not known.
