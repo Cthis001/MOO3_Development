@@ -705,11 +705,17 @@ impl Panel {
         out
     }
 
+    /// Closes the open list; whether one was.
+    pub fn close_list(&mut self) -> bool {
+        self.open.take().is_some()
+    }
+
     /// A click at `q` on the panel at `at`: `None` when it is beside it.
     #[allow(clippy::too_many_arguments)]
     fn click(
         &mut self,
         q: [f32; 2],
+        right: bool,
         all: &Layouts,
         at: [f32; 2],
         catalog: &Catalog,
@@ -774,7 +780,8 @@ impl Panel {
             .iter()
             .position(|b| b.in_tab == in_tab && near(spot, b.at));
         if let Some(k) = listed {
-            if !boxes[k].greyed && !boxes[k].lines.is_empty() {
+            // The box takes the left button alone.
+            if !right && !boxes[k].greyed && !boxes[k].lines.is_empty() {
                 self.open = Some(k);
             }
             return Some(Act::Nothing);
@@ -977,6 +984,7 @@ fn greyed(a: &Area) -> bool {
 #[allow(clippy::too_many_arguments)]
 pub fn click(
     q: [f32; 2],
+    right: bool,
     all: &Layouts,
     (design, origin): (&Layout, [f32; 2]),
     state: &GameState,
@@ -992,7 +1000,7 @@ pub fn click(
     };
     if let (Some(panel), Some(d)) = (&mut nd.panel, &mut nd.draft) {
         let options = &mut nd.chassis_options;
-        match panel.click(q, all, at, &catalog, &d.design, options, names) {
+        match panel.click(q, right, all, at, &catalog, &d.design, options, names) {
             Some(Act::Nothing) => return true,
             Some(Act::Cancel) => {
                 nd.panel = None;
