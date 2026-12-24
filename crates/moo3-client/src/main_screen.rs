@@ -193,22 +193,35 @@ pub const INFO_LIST: &str = "UpInfLst";
 /// UPCOMING POSSIBILITIES' three boxes.
 pub const UPCOMING: [&str; 3] = ["UpPossb0", "UpPossb1", "UpPossb2"];
 
+/// How many of them the original fills (`0x457ebe`); the third stays empty.
+const UPCOMING_SHOWN: usize = 2;
+
 /// The technologies the RESEARCH tab offers as upcoming possibilities for
-/// `school`: shown but not yet open to research (`0x457b20` lists the
-/// school's, skipping `HIDETHIS` ones, at most three), by technology.
+/// `school` (`0x457a00`): those shown but not yet open to research that need
+/// a field of the school, less the hidden ones; the first two in the
+/// original's map order ([`map_order`]).
 pub fn upcoming(state: &GameState, e: &moo3_sim::Empire, school: usize) -> Vec<usize> {
-    let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
-        return Vec::new();
-    };
-    rules
+    match &state.races {
+        Some(r) => possibilities(&r.research, &e.tech, school),
+        None => Vec::new(),
+    }
+}
+
+/// [`upcoming`] by the rules and the empire's research alone.
+fn possibilities(
+    rules: &moo3_sim::research::ResearchRules,
+    tech: &moo3_sim::research::Research,
+    school: usize,
+) -> Vec<usize> {
+    let mut found: Vec<usize> = rules
         .applications
         .iter()
-        .zip(&e.tech.apps)
+        .zip(&tech.apps)
         .enumerate()
         .filter(|(_, (rule, app))| {
             app.project
                 .is_some_and(|p| p.state == moo3_sim::projects::state::VISIBLE)
-                && !rule.id.contains("HIDETHIS")
+                && !rule.hidden
                 && rule.requires.iter().any(|r| {
                     r.field
                         .and_then(|f| rules.fields.get(f))
@@ -216,8 +229,10 @@ pub fn upcoming(state: &GameState, e: &moo3_sim::Empire, school: usize) -> Vec<u
                 })
         })
         .map(|(i, _)| i)
-        .take(UPCOMING.len())
-        .collect()
+        .collect();
+    found.sort_by_key(|&i| map_order(&rules.applications[i].id));
+    found.truncate(UPCOMING_SHOWN);
+    found
 }
 
 /// The RESEARCH tab's school line template (`SchlFndR`, 284 by 25,
@@ -248,10 +263,12 @@ pub fn school_order(state: &GameState) -> Vec<usize> {
     order
 }
 
-/// What sorts ids as the original's maps do (`0x45bf70`): they sit
-/// right-aligned in eight bytes and compare from the last letter back.
+/// What sorts ids as the original's maps do (`0x45bf70`, `0x45bff0`): their
+/// first eight letters sit right-aligned in eight bytes and compare from the
+/// last one back.
 pub(crate) fn map_order(id: &str) -> Vec<u8> {
     let mut padded = format!("{id:>8}").into_bytes();
+    padded.truncate(8);
     padded.reverse();
     padded
 }
@@ -554,7 +571,7 @@ pub fn matrix_rows(
         .enumerate()
         .filter_map(|(i, (rule, app))| {
             let p = app.project?;
-            if !(VISIBLE..=COMPLETE).contains(&p.state) || rule.id.contains("HIDETHIS") {
+            if !(VISIBLE..=COMPLETE).contains(&p.state) || rule.hidden {
                 return None;
             }
             let first = rule.requires.first()?;
@@ -9843,6 +9860,123 @@ pub(crate) mod tests {
         );
     }
 
+    /// The schools' possibilities go by the ids' last letters, two at
+    /// most, and leave out what is hidden, already open or another
+    /// school's.
+    #[test]
+    fn upcoming_possibilities_are_the_first_two_by_the_ids_last_letters() {
+        use moo3_sim::projects::{state, App, AppRule, Project, Requirement};
+        use moo3_sim::research::{FieldRule, Research, ResearchRules, SchoolRule};
+        let field = |school| FieldRule {
+            id: format!("F{school}"),
+            school: Some(school),
+            multiplier: moo3_core::Fixed::ONE,
+            base: moo3_core::Fixed::ONE,
+        };
+        let app = |id: &str, fields: &[usize]| AppRule {
+            id: id.into(),
+            keep: true,
+            hidden: false,
+            antaran_x: false,
+            requires: fields
+                .iter()
+                .map(|&f| Requirement {
+                    field: Some(f),
+                    antaran: false,
+                    level: 3,
+                })
+                .collect(),
+            effects: Vec::new(),
+            cost: None,
+            min_turns: None,
+            hull_bld: 0,
+            class: String::new(),
+            weapon: None,
+            named: Vec::new(),
+            gear: Default::default(),
+            values: Vec::new(),
+            building: Default::default(),
+        };
+        let mut rules = ResearchRules {
+            schools: vec![
+                SchoolRule { id: "AA".into() },
+                SchoolRule { id: "BB".into() },
+            ],
+            fields: vec![field(0), field(1)],
+            applications: vec![
+                app("AlphaXyD", &[0]),
+                app("Hid", &[0]),
+                app("GammaA", &[1, 0]),
+                app("BetaZzC", &[0]),
+                app("OpenA", &[0]),
+                app("OtherB", &[1]),
+            ],
+            ..ResearchRules::default()
+        };
+        rules.applications[1].hidden = true;
+        rules.applications[1].id = "SecretA".into();
+        let mut tech = Research::new(&rules);
+        let at = |state| App {
+            in_tree: true,
+            first_level: 3,
+            project: Some(Project {
+                state,
+                ..Project::default()
+            }),
+        };
+        tech.apps = vec![at(state::VISIBLE); 6];
+        tech.apps[4] = at(state::AVAILABLE);
+        // GammaA (its second field is the school's), then BetaZzC;
+        // AlphaXyD is a third.
+        assert_eq!(possibilities(&rules, &tech, 0), [2, 3]);
+        assert_eq!(possibilities(&rules, &tech, 1), [2, 5]);
+        // One nobody has a project for yet is not listed.
+        tech.apps[2].project = None;
+        assert_eq!(possibilities(&rules, &tech, 0), [3, 0]);
+        // The maps' keys hold eight letters; a ninth does not count.
+        assert_eq!(map_order("CloneCplx"), map_order("CloneCpl"));
+    }
+
+    /// The turn-200 KLACKON save lists what the original's screen lists.
+    #[test]
+    fn upcoming_possibilities_match_the_original_on_the_turn_200_save() {
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let path = install.root().join("SaveGameFiles/KLACKON  Turn 0200.gam");
+        let Ok(data) = std::fs::read(path) else {
+            eprintln!("skipped: no turn-200 KLACKON save in the install");
+            return;
+        };
+        let g = install.rules().unwrap().game_rules().unwrap();
+        let designs = install.ship_designs().unwrap();
+        let config = moo3_sim::GalaxyConfig {
+            races: Some(moo3_sim::RaceRules::new(&g, 2)),
+            fleet: Some(std::sync::Arc::new(moo3_sim::FleetRules::new(&g, &designs))),
+            ..Default::default()
+        };
+        let state = GameState::from_original(&data, "turn 200", &config).unwrap();
+        let e = state.empires.iter().find(|e| e.name == "KLACKON").unwrap();
+        let rules = &state.races.as_ref().unwrap().research;
+        let lists: Vec<Vec<&str>> = school_order(&state)
+            .into_iter()
+            .map(|k| {
+                let shown = upcoming(&state, e, k).into_iter();
+                shown.map(|i| rules.applications[i].id.trim()).collect()
+            })
+            .collect();
+        let want: [&[&str]; 6] = [
+            &["StockExc", "HonyWare"],
+            &["Plas15M2", "ECCM_3"],
+            &["FtrWpn03", "FrcFld04"],
+            &["RecycleM", "CloneCplx"],
+            &["ImMass10", "APWrHd03"],
+            &["NonLinTh"],
+        ];
+        assert_eq!(lists, want);
+    }
+
     #[test]
     fn the_research_tab_names_its_picks() {
         let Some(state) = crate::orders::tests::real_game() else {
@@ -9909,7 +10043,7 @@ pub(crate) mod tests {
         // Every school's upcoming list is short, and empty boxes go.
         for school in 0..6 {
             let up = upcoming(&state, e, school);
-            assert!(up.len() <= UPCOMING.len());
+            assert!(up.len() <= UPCOMING_SHOWN);
         }
         let shown = upcoming(&state, e, 1).len();
         let hidden = UPCOMING
