@@ -13696,9 +13696,7 @@ impl ApplicationHandler for App {
                     if self.hud.front_drag(now) {
                         self.refresh();
                     }
-                } else if self.front_held && self.hud.ship_drag(now) {
-                    self.refresh();
-                } else if self.front_held && self.planet_drag(now) {
+                } else if self.front_held && (self.hud.ship_drag(now) || self.planet_drag(now)) {
                     self.refresh();
                 } else {
                     self.roll_over(now);
