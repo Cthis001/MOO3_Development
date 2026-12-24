@@ -196,21 +196,10 @@ pub const UPCOMING: [&str; 3] = ["UpPossb0", "UpPossb1", "UpPossb2"];
 /// How many of them the original fills (`0x457ebe`); the third stays empty.
 const UPCOMING_SHOWN: usize = 2;
 
-/// Where an id comes in the original's maps (`0x45bff0`): its first eight
-/// letters, right-aligned in eight bytes, compared from the last one back.
-fn id_order(id: &str) -> [u8; 8] {
-    let mut key = [b' '; 8];
-    let b = id.as_bytes();
-    for (k, c) in key.iter_mut().zip(b[..b.len().min(8)].iter().rev()) {
-        *k = *c;
-    }
-    key
-}
-
 /// The technologies the RESEARCH tab offers as upcoming possibilities for
 /// `school` (`0x457a00`): those shown but not yet open to research that need
 /// a field of the school, less the hidden ones; the first two in the
-/// original's map order ([`id_order`]).
+/// original's map order ([`map_order`]).
 pub fn upcoming(state: &GameState, e: &moo3_sim::Empire, school: usize) -> Vec<usize> {
     match &state.races {
         Some(r) => possibilities(&r.research, &e.tech, school),
@@ -241,7 +230,7 @@ fn possibilities(
         })
         .map(|(i, _)| i)
         .collect();
-    found.sort_by_key(|&i| id_order(&rules.applications[i].id));
+    found.sort_by_key(|&i| map_order(&rules.applications[i].id));
     found.truncate(UPCOMING_SHOWN);
     found
 }
@@ -270,18 +259,16 @@ pub fn school_order(state: &GameState) -> Vec<usize> {
         return Vec::new();
     };
     let mut order: Vec<usize> = (0..rules.schools.len()).collect();
-<<<<<<< HEAD
-    order.sort_by_key(|&k| id_order(&rules.schools[k].id));
-=======
     order.sort_by_key(|&k| map_order(&rules.schools[k].id));
->>>>>>> origin/main
     order
 }
 
-/// What sorts ids as the original's maps do (`0x45bf70`): they sit
-/// right-aligned in eight bytes and compare from the last letter back.
+/// What sorts ids as the original's maps do (`0x45bf70`, `0x45bff0`): their
+/// first eight letters sit right-aligned in eight bytes and compare from the
+/// last one back.
 pub(crate) fn map_order(id: &str) -> Vec<u8> {
     let mut padded = format!("{id:>8}").into_bytes();
+    padded.truncate(8);
     padded.reverse();
     padded
 }
@@ -10044,6 +10031,8 @@ pub(crate) mod tests {
         // One nobody has a project for yet is not listed.
         tech.apps[2].project = None;
         assert_eq!(possibilities(&rules, &tech, 0), [3, 0]);
+        // The maps' keys hold eight letters; a ninth does not count.
+        assert_eq!(map_order("CloneCplx"), map_order("CloneCpl"));
     }
 
     /// The turn-200 KLACKON save lists what the original's screen lists.
