@@ -59,7 +59,8 @@ write-ups: `ui-layouts.md`, "The AU, Unrest and Build Queue lines", and
 
 ## For the next QA
 
-* In the original at turn 200, what turns do the military queue lines of
-  Achird I to IV show? The port now shows 4, 5, 2 and 18.
+* Answered: at turn 200 the original's military queue lines of Achird I to IV
+  say 4, 5, 2 and 19 turns; the port says 4, 5, 2 and 18. Achird IV's one turn
+  is not explained.
 * At turn 201 the port now gives gifts of 34,590 (the original 24,347) and an
   Imperial Tax of 46,791 (47,306).
