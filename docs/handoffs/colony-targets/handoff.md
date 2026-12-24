@@ -19,7 +19,7 @@ All of it was read in the original's code; none was watched in play.
 * The Planets tab shows picks: the button pressed and a mark on the line, for
   migration too. The star system screen's SEND COLONY and SEND OUTPOST use the
   same lists, or send the picked ship.
-* Original faults kept: rows 146 to 148 of `docs/original-bugs.md`. Row 149 is
+* Original faults kept: rows 147 to 149 of `docs/original-bugs.md`. Row 150 is
   not kept, because it would differ between machines.
 
 ## Left
@@ -28,6 +28,9 @@ All of it was read in the original's code; none was watched in play.
 * The pressed button's words do not move 2 right and 2 down.
 * An idle task force that still has stars on its route is left alone; what the
   original does there is not traced.
+* A ship's share of a colony goes by its owner's own species. Since PR 531 a
+  ship may carry another people (`Ship::people`), who are the ones that settle;
+  whose climate the original counts (`0x6257e0`) is to be checked.
 
 ## For the next QA
 

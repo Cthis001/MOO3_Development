@@ -125,6 +125,7 @@ impl Game {
             regroup: 0,
             settle: None,
             orbit: None,
+            people: None,
         });
         id
     }
