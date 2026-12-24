@@ -872,7 +872,7 @@ the port counted planets. On turns 196 to 200 of the KLACKON game (plan
 197 the New Orions are 0.011 off); before, for none (KLACKON 1.3281, now
 1.7965 as saved). Two
 things were wrong: `n`, and the senate's laws, whose `HFofGovt *= 0.95`
-the original never applies (original bug 123).
+the original never applies (original bug 125).
 
 **Open:** Variaiale, an empire that broke away, is saved at 1.3741 and the
 port gives 1.3214. Its own modifier list in the save has none of the

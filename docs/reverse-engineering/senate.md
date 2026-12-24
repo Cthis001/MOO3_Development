@@ -215,7 +215,7 @@ random events' step calls (`0x6baf20`). The saves agree: on turns 196 to
 200 of the KLACKON game Orion Database Standardization is in force
 (`HFofGovt *= 0.95, ManufEff *= 0.98, SPortEff *= 1.05`), and only without
 it do the members' Heavy Foot and planets' industry match (original bug
-123).
+125).
 
 ### The election (`0x5c34c0`)
 

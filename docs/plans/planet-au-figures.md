@@ -38,7 +38,7 @@ save; computers' gifts were right on all but one planet, before and after):
 
 1. The top bar's estimate leaves the gifts out, as empire slot `0x468` does.
 2. The Heavy Foot of Government counts the systems in the empire's list, and
-   the senate's laws give nothing (original bug 123).
+   the senate's laws give nothing (original bug 125).
 3. Forced labourers count in the government, military and recreation areas'
    pushes, and are those of before the turn's forced labour.
 4. The spending figures clean up at the planet's own modifiers.

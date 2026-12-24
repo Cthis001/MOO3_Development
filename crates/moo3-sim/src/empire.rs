@@ -501,7 +501,7 @@ impl Empire {
             research_carry: 0,
             tech: Default::default(),
             designs: Vec::new(),
-            entourage: [None; crate::leaders::PLACES],
+            entourage: Default::default(),
             leader_effects: Vec::new(),
             government_effects: Vec::new(),
             event_effects: Vec::new(),
@@ -517,7 +517,7 @@ impl Empire {
 
     /// The modifiers the empire's technologies, leaders, government and
     /// random events add to its race's. The senate's laws add none
-    /// (original bug 123).
+    /// (original bug 125).
     ///
     /// The Heavy Foot of Government ([`Empire::heavy_foot`]) comes with
     /// them, as a multiplier on `mBuildAU` and `mMaintAU`: the original

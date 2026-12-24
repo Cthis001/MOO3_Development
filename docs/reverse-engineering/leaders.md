@@ -25,8 +25,10 @@ weights and the entourage list; it seeds its own random stream
   picture, modifiers (`0x418960`), three icons with their text, species
   (col 10) and race (col 11), `0xff` when empty, and `MinLuck` and
   `MaxLuck` (cols 12 and 13; 50 and `MinLuck + 50` when empty). The
-  sheet's note calls the luck the leader's lifespan. Species and race are
-  not read when hiring. One shipped item has no operator
+  sheet's note calls the luck the leader's lifespan. The picture and the
+  icons are file names without their size (`EvonLeader04_`, then `LRG` or
+  `SML`; `leader_space_`, then `lg` or `sm`). Species and race do not
+  weigh in the hiring; the leader's name is drawn for them (step 3). One shipped item has no operator
   (`gTaxColl*.98`, `Cynoid 4`); the port skips it.
 - `EntourageLeaderProbabilities`: four chances, by how many entourage
   places are taken (0.1, 0.03, 0.02, 0.01 shipped).
@@ -50,11 +52,43 @@ random stream and hire if the roll is below `round(chance × 1000)` (slot
    if it has none.
 3. `0x691af0`, `0x691b40`: make the leader, with luck rolled in
    `MinLuck..MaxLuck` and the row's modifiers, and put it in the job.
-   A person is told (`EntourageLeader`).
+   `0x691b40` also names it (`0x640030`, see Names below). A person is
+   told (`EntourageLeader`, `ENTLD001` to `ENTLD003`, with the leader as
+   a link). The random event that sends a leader hires the same way
+   (slot 342) and tells the same.
 
 **Effects.** An entourage leader's modifiers apply to its empire (leader
 slot 24, `0x68e9e0`, through `tEntourageLeaderEffect`). The port adds them
 to the empire's technology modifiers wherever those are read.
+
+**How often.** 200 games of the port from one turn-2 save of the
+original's, by seed, to turn 27: 10 with no leader hired, 116 with one, 60
+with two, 14 with three. The first came on turn 3 in 22 of them. The
+chances alone predict about 186 games of 200 with a leader; there were 190.
+So the offers seen in the original on turns 3 and 22 are ordinary luck.
+
+**The LEADERS tab** (`Leaders_Screen`, filled by `0x444da0`). Its list
+`leaInfSR` holds a `Leader_Record` (165 by 154) for each entourage place
+with a leader, in order, two to a row, 13 apart across and 9 down
+(`AUTOSTCK`: the byte at `+0x30` sets across first, `+0x32` is the gap
+down and `+0x34` the gap across; `0x711f30`). The first is picked
+(`0x444ef0`). The header is `LDRSCOUN` with the count, or `LDRSPHCO`.
+
+- A record (`0x444290`): the small portrait (`leaRePic`), the name
+  (`leaReNam`) and up to three small icons (`leaReIc0` to `2`). Its tile
+  (`leaRecIB`) is `c4iii_wb_1pb` when picked, `c4vii_wb_1pb` when not;
+  with a dismissal ordered `c4x2_1pb` and `c4black_wb_2pb`.
+- SELECTED LEADER INFO (`0x4444f0`): the large portrait, the name, each
+  bonus's large icon and words (columns 4 to 9), with the box
+  `c4black_wb_2pb` round the words only where there are some, and the
+  description (column 1) with the name as `%Value1%`.
+- DISMISS SELECTED LEADER, or a double click, marks the picked leader to
+  be dismissed or takes the mark back (`0x4440e0`, `0x443ae0`; the button
+  reads `LDRSDISL` or `LDRSDISC`), and is greyed with an empty council.
+
+The port draws all of this (`personnel::council`, `leader_record`,
+`leader_details`) but the dismissal: the game rules have no such order
+yet, so the button does nothing.
 
 ## Jobs
 
@@ -189,7 +223,8 @@ the family), `VOWELS`, `CONSONTS`, `DIGITS`, `HYPHEN`, `APSTRPHE`, which
 keys force a vowel in the first two letters, a hyphen or an apostrophe
 (`FRCEVOW1/2`, `FRCEHYP1/2`, `FRCEAPO1/2`, first and last names),
 `TITLENAM`, `NICKNAME` and `MONIKER` (split on commas but not trimmed),
-and `MAXCHARS` (20; nothing read here uses it). Items are split on commas
+and `MAXCHARS` (20, kept at the generator's `+0x38`; -1 is no limit; only
+entourage leaders are held to it). Items are split on commas
 and trimmed of spaces.
 
 **Learning.** For each key, `0x63f300` (first names) and `0x63f720` (last
@@ -236,6 +271,14 @@ Then a nickname (`0x63ecc0`: a roll over `NICKNAME`, in quotes) and a
 title (`0x63ef20`: a roll over `TITLENAM`). `0x6908f0` draws all four on
 the ruler's stream between the clout roll and the four stats, so the
 names change the stats that follow.
+
+**Entourage leaders** (`0x640030`, `0x63ef70`): a first and a last name
+of the leader's own species and race with a space between, drawn again
+until it is no longer than `MAXCHARS`. A race with no last names (Meklar)
+leaves the space at the end. The draws are on the leaders' own random
+stream (`0x95f908`), not the game's. The port (`leaders::christen`) uses a
+stream of its own too, so names do not move the game's dice, and does not
+hash the name. A leader from a save keeps its saved name.
 
 The port is `moo3_sim::names` (`NameRules::learn`, `NameRules::leader`),
 with the lists from `Install::leader_names`. The original tries until a

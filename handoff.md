@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs
-before are `git show 65d445e:handoff.md` (the Victory screen),
+before are `git show 33fa0da:handoff.md` (SitRep events and the High Council),
+`git show 65d445e:handoff.md` (the Victory screen),
 `git show 201aa30:handoff.md` (the ORION SENATE tab) and
 `git show 8a1ec29:handoff.md` (QA round 15 screens): their "Left" and "For
 the next QA" still stand, as do the older ones they name.
@@ -27,7 +28,9 @@ write-ups: `ui-layouts.md`, "The AU, Unrest and Build Queue lines", and
 * The top bar's estimate leaves the planets' gifts out (+9587 at turn 200, the
   original's +9.6k); the LEDGER tab's net counts them.
 * The Heavy Foot of Government counts an empire's systems, those it lost too,
-  and the senate's laws give an empire nothing (original bug 123).
+  and the senate's laws give an empire nothing (original bug 125).
+  PR 503 (ignoring a law) still builds on `Senate::law_effects`, which this
+  removes: ignoring then only brings the other members' resentment.
 * Forced labourers count in government, military and recreation areas, so
   infrastructure, unrest and tax collection are closer everywhere.
 * `spending::funding`, `planet_spending` and `military_points` clean up at the
