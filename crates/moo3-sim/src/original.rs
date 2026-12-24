@@ -1490,8 +1490,7 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
 /// not yet placed. They are held in four places:
 ///
 /// * a system's ships (system ships), at the system's star;
-/// * a planet's orbitals, in the galaxy section (the port keeps only
-///   their star);
+/// * a planet's orbitals, in the galaxy section;
 /// * the empire's free star ships (empire `+0x2a0`), waiting for a task
 ///   force: the save does not say where, so they are put at the capital;
 /// * task forces (`tFlotilla`, `0x5fd730`, in each sector), whose job
@@ -1552,6 +1551,7 @@ pub fn fleets(
                 // The turns it still waits in the reserve (`+8`).
                 regroup: slot.field_08[0],
                 settle: None,
+                orbit: None,
             });
             Some(ship)
         };
@@ -1563,9 +1563,15 @@ pub fn fleets(
             }
         }
         for (star, s) in galaxy.stars.iter().enumerate() {
-            for (_, slot) in s.planets.iter().flat_map(|p| &p.used_slots) {
-                if slot.field_04 == p.slot {
-                    add(&mut fleets, slot, StarId(star as u32), None);
+            for planet in &s.planets {
+                for (_, slot) in &planet.used_slots {
+                    if slot.field_04 != p.slot {
+                        continue;
+                    }
+                    let ship = add(&mut fleets, slot, StarId(star as u32), None);
+                    if let Some(s) = ship.and_then(|s| fleets.ships.get_mut(s.0 as usize)) {
+                        s.orbit = Some(planet.body.field_0c[1]);
+                    }
                 }
             }
         }
@@ -1710,6 +1716,7 @@ pub fn guardian(players: &[Player], g: &gam::Galaxy, galaxy: &mut Galaxy, fleets
             gone: false,
             regroup: 0,
             settle: None,
+            orbit: None,
         });
     };
     for (_, star, system) in p.empire.sectors.iter().flat_map(|(_, s)| &s.systems) {

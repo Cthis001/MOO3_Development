@@ -502,6 +502,9 @@ pub struct Ship {
     /// own system of the planet it is to settle at the end of the turn
     /// (system `+0x12c`, a map by ship; order `0x41`).
     pub settle: Option<u8>,
+    /// For an orbital ship, the orbit of the planet it is at (the planet
+    /// keeps it, planet slot `0x280`); `None` for any other.
+    pub orbit: Option<u8>,
 }
 
 /// The turns a ship waits after its task force disbands (`0x462490`):
@@ -548,6 +551,10 @@ impl StableHash for Ship {
         }
         if let Some(orbit) = self.settle {
             h.u8(0x53);
+            h.u8(orbit);
+        }
+        if let Some(orbit) = self.orbit {
+            h.u8(0x4f);
             h.u8(orbit);
         }
     }
@@ -1295,6 +1302,8 @@ pub fn give_starting_ships(
             return;
         };
         empire.designs.push(design.clone());
+        // Orbital ships are the home planet's.
+        let orbit = empire.capital.filter(|_| design.kind == HullKind::Orbital);
         for _ in 0..row.count.max(0) {
             fleets.ships.push(Ship {
                 id: ShipId(fleets.ships.len() as u32),
@@ -1305,6 +1314,7 @@ pub fn give_starting_ships(
                 gone: false,
                 regroup: 0,
                 settle: None,
+                orbit,
             });
         }
     }
@@ -1313,11 +1323,13 @@ pub fn give_starting_ships(
 /// The ships a finished queue item makes (`0x666e70`): `count` ships of
 /// the design at `star`. System and orbital ships stay where they were
 /// built; star ships join the empire's reserve, which is at no star
-/// (`+0x29c`, `0x673140`), and the port's caller gives its home star.
+/// (`+0x29c`, `0x673140`), and the port's caller gives its home star. An
+/// orbital ship's `orbit` is that of the planet that built it.
 pub fn launch(
     fleets: &mut Fleets,
     owner: EmpireId,
     star: StarId,
+    orbit: Option<u8>,
     item: &crate::shipyard::BuildItem,
 ) {
     for _ in 0..item.count.max(1) {
@@ -1330,6 +1342,7 @@ pub fn launch(
             gone: false,
             regroup: 0,
             settle: None,
+            orbit,
         });
     }
 }
@@ -1845,6 +1858,7 @@ mod tests {
                 gone: false,
                 regroup: 0,
                 settle: None,
+                orbit: None,
             })
             .collect()
     }

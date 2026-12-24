@@ -2054,9 +2054,9 @@ pub(crate) struct EmpireIncome {
     /// and `+0x118`), for the empire's additional research.
     pub research_tiers: [i64; crate::spending::TIERS],
     pub research_capacity: Fixed,
-    /// Ship queue items finished this turn, with the star they were built
-    /// at.
-    pub built: Vec<(moo3_core::StarId, crate::shipyard::BuildItem)>,
+    /// Ship queue items finished this turn, with the star and the orbit
+    /// they were built at.
+    pub built: Vec<(moo3_core::StarId, u8, crate::shipyard::BuildItem)>,
     /// Every queue item finished this turn, for its report: the planet's
     /// star and orbit, the item, and whether the military queue made it.
     pub finished: Vec<(moo3_core::StarId, u8, crate::shipyard::BuildItem, bool)>,
@@ -2566,7 +2566,7 @@ fn military_done(
     } else if item.building.is_some() {
         return Some(item);
     } else {
-        income.built.push((star, item));
+        income.built.push((star, planet.orbit, item));
     }
     None
 }
@@ -2675,7 +2675,7 @@ pub(crate) fn produce(
     // Ships just finished guard their systems against piracy already.
     let mut piracy = turn.piracy.to_vec();
     for (e, got) in empires.iter().zip(&income) {
-        for (star, item) in &got.built {
+        for (star, _, item) in &got.built {
             let guard = (turn.built_guard)(e.id, item);
             if let Some(entry) = piracy
                 .iter_mut()

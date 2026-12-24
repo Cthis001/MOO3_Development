@@ -1631,7 +1631,7 @@ impl GameState {
             let mut built = Vec::new();
             let mut repeats = Vec::new();
             for (e, i) in self.empires.iter_mut().zip(income) {
-                built.extend(i.built.into_iter().map(|(star, item)| (e.id, star, item)));
+                built.extend(i.built.into_iter().map(|(s, o, item)| (e.id, s, o, item)));
                 repeats.extend(i.repeats.into_iter().map(|c| (e.id, c)));
                 for (star, orbit, item, military) in i.finished {
                     let planet = crate::reports::Value::Planet { star, orbit };
@@ -1757,14 +1757,15 @@ impl GameState {
             }
             // Finished ship queue items become ships at their star, or in
             // the reserve.
-            for (owner, star, item) in built {
+            for (owner, star, orbit, item) in built {
                 let kind = self.design(owner, item.design).map(|d| d.kind);
                 let home = self.empire(owner).and_then(|e| e.home);
                 let star = match home {
                     Some(home) if kind == Some(crate::fleet::HullKind::Star) => home,
                     _ => star,
                 };
-                crate::fleet::launch(&mut self.fleets, owner, star, &item);
+                let orbit = (kind == Some(crate::fleet::HullKind::Orbital)).then_some(orbit);
+                crate::fleet::launch(&mut self.fleets, owner, star, orbit, &item);
             }
             // A repeating queue orders what it finished again, as its
             // owner (order 61, posted for the next orders): a design

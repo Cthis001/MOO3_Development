@@ -3602,7 +3602,8 @@ impl Default for FleetPicks {
 
 /// A line of the FLEETS tab's task force list (`0x513f70`): the reserve
 /// ships ready to join a task force, those still waiting (the Delay Box),
-/// a system's own ships (system ships and orbitals), or a task force.
+/// a system's own ships (system ships; orbital ships are their planets' and
+/// have no line, `0x512e80`), or a task force.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FleetLine {
     Reserves,
@@ -3760,11 +3761,12 @@ fn line_ships(state: &GameState, me: EmpireId, line: FleetLine) -> Vec<&moo3_sim
         .empire(me)
         .map(|e| e.designs.as_slice())
         .unwrap_or(&[]);
-    let star_ship = |s: &moo3_sim::fleet::Ship| {
-        designs
-            .get(usize::from(s.design))
-            .is_none_or(|d| d.kind == moo3_sim::fleet::HullKind::Star)
+    use moo3_sim::fleet::HullKind;
+    let kind = |s: &moo3_sim::fleet::Ship| {
+        let d = designs.get(usize::from(s.design));
+        d.map_or(HullKind::Star, |d| d.kind)
     };
+    let star_ship = |s: &moo3_sim::fleet::Ship| kind(s) == HullKind::Star;
     state
         .fleets
         .ships
@@ -3774,7 +3776,9 @@ fn line_ships(state: &GameState, me: EmpireId, line: FleetLine) -> Vec<&moo3_sim
             FleetLine::TaskForce(id) => s.task_force == Some(id),
             FleetLine::Reserves => s.task_force.is_none() && star_ship(s) && s.regroup == 0,
             FleetLine::DelayBox => s.task_force.is_none() && star_ship(s) && s.regroup > 0,
-            FleetLine::System(star) => s.task_force.is_none() && !star_ship(s) && s.star == star,
+            FleetLine::System(star) => {
+                s.task_force.is_none() && kind(s) == HullKind::System && s.star == star
+            }
         })
         .collect()
 }
@@ -8990,6 +8994,58 @@ mod tests {
         assert_eq!(short_name(&names, "FLSVS", 0, "?"), "Detach");
         assert_eq!(short_name(&names, "FLSVS", 9, "Armada"), "Armada");
         assert_eq!(short_name(&names, "SHMVS", 0, "Recon"), "Recon");
+    }
+
+    /// A System line holds the system ships there, not the planets' orbital
+    /// ships, and a star with only those has no line (`0x512e80`).
+    #[test]
+    fn a_system_line_leaves_out_orbital_ships() {
+        use moo3_sim::fleet::{Design, HullKind, Ship};
+        let mut s = GameState::new(1, &Default::default());
+        s.fleets = Default::default();
+        let me = EmpireId(1);
+        let person = moo3_sim::Controller::Human;
+        for id in 0..2 {
+            let id = EmpireId(id);
+            let mut e = moo3_sim::empire::Empire::new(id, String::new(), person, 0, None);
+            e.designs = [HullKind::System, HullKind::Orbital]
+                .map(|kind| Design {
+                    data: None,
+                    name: String::new(),
+                    kind,
+                    mission: 0,
+                    warp_speed: moo3_core::Fixed::ZERO,
+                    colony_pods: 0,
+                    outpost_pods: 0,
+                    troop_capacity: 0,
+                    hull_size: 0,
+                    bombard: moo3_core::Fixed::ZERO,
+                    cost: moo3_core::Fixed::ZERO,
+                    deleted: false,
+                    obsolete: false,
+                    combat: Default::default(),
+                })
+                .to_vec();
+            s.empires.push(e);
+        }
+        for (design, star) in [(0, 5), (0, 5), (1, 5), (1, 6)] {
+            s.fleets.ships.push(Ship {
+                id: moo3_core::ShipId(s.fleets.ships.len() as u32),
+                owner: me,
+                design,
+                star: moo3_core::StarId(star),
+                task_force: None,
+                gone: false,
+                regroup: 0,
+                settle: None,
+                orbit: (design == 1).then_some(2),
+            });
+        }
+        let names = Names::default();
+        let line = FleetLine::System(moo3_core::StarId(5));
+        let lines = fleet_lines(&s, me, FleetPicks::default(), &names);
+        assert_eq!(lines, [line]);
+        assert_eq!(line_facts(&s, me, line, &names).ships, 2);
     }
 
     #[test]

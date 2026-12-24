@@ -583,6 +583,7 @@ mod tests {
             gone: false,
             regroup: 0,
             settle: None,
+            orbit: None,
         };
         let mut fleets = Fleets {
             ships: vec![ship(other)],

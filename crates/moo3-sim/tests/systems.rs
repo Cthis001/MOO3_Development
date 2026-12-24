@@ -1998,6 +1998,7 @@ fn a_system_colony_ship_settles_its_own_system() {
         gone: false,
         regroup: 0,
         settle: None,
+        orbit: None,
     });
     let order = |s: &mut moo3_sim::GameState, ship, orbit| {
         let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
@@ -2040,6 +2041,7 @@ fn a_system_colony_ship_settles_its_own_system() {
         gone: false,
         regroup: 0,
         settle: None,
+        orbit: None,
     });
     order(&mut held, ship, Some(orbit));
     assert_eq!(planet_at(&mut held, home, orbit).owner, None);
@@ -4077,6 +4079,7 @@ fn ships_that_meet_fight() {
             gone: false,
             regroup: 0,
             settle: None,
+            orbit: None,
         });
     }
     // The two have met, so the losses count against the winner.
@@ -4227,6 +4230,7 @@ fn real_battles_file_research_requests() {
             gone: false,
             regroup: 0,
             settle: None,
+            orbit: None,
         });
     }
     // The two have met, so the losses count against the winner.
@@ -5337,6 +5341,7 @@ fn real_computer_empires_defend_their_systems() {
             gone: false,
             regroup: 0,
             settle: None,
+            orbit: None,
         });
     }
     // Some of them already form a task force there, with no duty.
@@ -6975,6 +6980,7 @@ fn real_beaten_planets_lose_their_bases() {
         gone: false,
         regroup: 0,
         settle: None,
+        orbit: None,
     });
     let buildings = |s: &GameState| {
         s.galaxy.systems[h].as_ref().unwrap().planets[capital]
@@ -9371,6 +9377,7 @@ fn real_systems_count_their_own_defences() {
             gone: false,
             regroup: 0,
             settle: None,
+            orbit: None,
         });
         guard += hull;
         assert_eq!(system_guard(&s, me, h), guard);
@@ -9432,6 +9439,7 @@ fn real_systems_count_their_own_defences() {
                 gone: false,
                 regroup: 0,
                 settle: None,
+                orbit: None,
             });
         }
     }
@@ -9558,6 +9566,7 @@ fn fleets_gather_at_mobilization_centers() {
             gone,
             regroup: 0,
             settle: None,
+            orbit: None,
         });
     };
     // Two system warships at home count; a lost one, a colony ship, a
@@ -9688,6 +9697,7 @@ fn real_transports_follow_the_attack() {
                 gone: false,
                 regroup: 0,
                 settle: None,
+                orbit: None,
             });
         }
         moo3_sim::fleet::form_task_force(
@@ -10128,6 +10138,7 @@ fn a_task_force_that_gets_away_turns_back() {
             gone: false,
             regroup: 0,
             settle: None,
+            orbit: None,
         });
         s.fleets.task_forces.push(TaskForce {
             id,
@@ -11700,6 +11711,7 @@ fn reinforce_home(s: &mut moo3_sim::GameState, owner: moo3_core::EmpireId, n: us
             gone: false,
             regroup: 0,
             settle: None,
+            orbit: None,
         });
         if let Some(tf) = tf {
             s.fleets.task_forces[tf.0 as usize].rings.escorts.push(id);

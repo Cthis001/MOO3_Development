@@ -1762,8 +1762,7 @@ fn plan(
 /// When the computer's mission for a side (side 0 first) is to assault a
 /// planet, the planet's owner gets one more for the planet and one for
 /// each of its orbital ships (planet slots `0x27c` and `0x280`), which
-/// count nowhere else. The port does not know which planet an orbital ship
-/// is at, so it takes all of the owner's at the star.
+/// count nowhere else; those of the system's other planets do not count.
 fn strengths(
     state: &crate::GameState,
     star: StarId,
@@ -1796,10 +1795,15 @@ fn strengths(
         })
     });
     let at = held.and_then(|(i, o)| Some((i, owners[i].iter().position(|&e| e == o)?, o)));
+    let system = state.galaxy.systems.get(star.0 as usize);
+    let orbit = system
+        .and_then(Option::as_ref)
+        .and_then(|s| Some(s.planets.get(target?)?.orbit));
     if let Some((side, n, owner)) = at {
         out[side][n] += 1 + ships
             .iter()
-            .filter(|s| !s.gone && s.star == star && s.owner == owner && orbital(s))
+            .filter(|s| !s.gone && s.star == star && s.owner == owner)
+            .filter(|s| orbital(s) && s.orbit == orbit)
             .count();
     }
     out
@@ -2976,6 +2980,7 @@ mod tests {
                 gone: false,
                 regroup: 0,
                 settle: None,
+                orbit: None,
             });
         };
         add(2, 5, None);
@@ -3132,6 +3137,7 @@ mod tests {
                     gone: false,
                     regroup: 0,
                     settle: None,
+                    orbit: None,
                 });
             }
         }
@@ -3260,6 +3266,7 @@ mod tests {
                 gone: false,
                 regroup: 0,
                 settle: None,
+                orbit: None,
             });
         }
         let mut sides: [crate::diplomacy::Side; 2] = Default::default();
@@ -3330,20 +3337,51 @@ mod tests {
                 .to_vec();
             s.empires.push(e);
         }
-        // Empire 1 has two ships there; empire 2 three and two orbitals.
-        for (owner, design) in [(1, 0), (1, 0), (2, 0), (2, 0), (2, 0), (2, 1), (2, 1)] {
+        let star = StarId(5);
+        let planet = |orbit| crate::system::Planet {
+            orbit,
+            ..crate::specials::tests::planet(1)
+        };
+        s.galaxy.systems = vec![None; 5];
+        s.galaxy.systems.push(Some(crate::StarSystem {
+            star: crate::system::StarInfo {
+                luminosity_class: "V".into(),
+                spectral: "G2".into(),
+                temperature: 5800,
+                luminosity: Fixed::ONE,
+                mass: Fixed::ONE,
+                radius: Fixed::ONE,
+                first_orbit: 1,
+                age: 1000,
+            },
+            planets: vec![planet(2), planet(4)],
+            blockaded: Vec::new(),
+        }));
+        let (first, second) = (Some(2), Some(4));
+        // Empire 1 has two ships there; empire 2 three, two orbitals at the
+        // first planet and one at the second.
+        for (owner, design, orbit) in [
+            (1, 0, None),
+            (1, 0, None),
+            (2, 0, None),
+            (2, 0, None),
+            (2, 0, None),
+            (2, 1, first),
+            (2, 1, first),
+            (2, 1, second),
+        ] {
             s.fleets.ships.push(Ship {
                 id: moo3_core::ShipId(s.fleets.ships.len() as u32),
                 owner: EmpireId(owner),
                 design,
-                star: StarId(5),
+                star,
                 task_force: None,
                 gone: false,
                 regroup: 0,
                 settle: None,
+                orbit,
             });
         }
-        let star = StarId(5);
         let sides = [1, 2].map(|e| ships_at(&s, star, &[EmpireId(e)]));
         let planets = [vec![], vec![(EmpireId(2), 0)]];
         let owners = [vec![EmpireId(1)], vec![EmpireId(2)]];
@@ -3352,6 +3390,19 @@ mod tests {
         assert_eq!(
             shown([ASSAULT, DEFEND], [Some(0), None]),
             [[2], [3 + 1 + 2]]
+        );
+        let planets = [vec![], vec![(EmpireId(2), 1)]];
+        assert_eq!(
+            strengths(
+                &s,
+                star,
+                &owners,
+                &sides,
+                &planets,
+                [ASSAULT, DEFEND],
+                [Some(1), None]
+            ),
+            [[2], [3 + 1 + 1]]
         );
         // No assault: neither the planet nor its orbital ships count.
         assert_eq!(shown([BLOCKADE, DEFEND], [None, None]), [[2], [3]]);
@@ -3442,6 +3493,7 @@ mod tests {
                 gone: false,
                 regroup: 0,
                 settle: None,
+                orbit: None,
             });
         };
         // Twelve task forces of one ship, and one ship in reserve.

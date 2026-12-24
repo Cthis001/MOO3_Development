@@ -492,6 +492,7 @@ mod tests {
             gone: false,
             regroup: 0,
             settle: None,
+            orbit: None,
         };
         let ships = [ship(0, 0), ship(1, 1), ship(2, 2)];
         let mut tf = task_force(&[]);
