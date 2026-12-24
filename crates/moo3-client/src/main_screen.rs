@@ -7258,10 +7258,9 @@ pub fn planet_queue_under(
     q: [f32; 2],
 ) -> Option<u8> {
     let layout = layout.filter(|_| details == 0)?;
-    let at = [q[0], q[1].rem_euclid(PLANET_LINE_STEP)];
-    let parts = crate::screen::areas(layout, PLANET_DETAILS_AT, &View::default());
-    let arrow = |name: &&str| parts.iter().any(|a| a.name == **name && a.contains(at));
-    let which = TO_BUILD_LISTS.iter().position(arrow)?;
+    let which = TO_BUILD_LISTS
+        .iter()
+        .position(|name| on_details(layout, name, q))?;
     u8::try_from(which).ok()
 }
 
@@ -7306,6 +7305,9 @@ pub const PLANET_DETAIL_TEMPLATES: [&str; 5] = [
     "PlanStat_Det_Military",
 ];
 
+/// The Economic one's place in [`PLANET_DETAIL_TEMPLATES`].
+const ECONOMIC: usize = 2;
+
 /// `0x4c8f70`: where the habitability arrow sits on its bar for a climate
 /// class (0 Paradise to 7 R2).
 pub fn habitability_arrow(class: u8) -> f32 {
@@ -7324,6 +7326,7 @@ const GREEN: [u8; 3] = [0, 255, 0];
 const YELLOW: [u8; 3] = [255, 255, 0];
 const RED: [u8; 3] = [255, 0, 0];
 const CYAN: [u8; 3] = [0, 255, 255];
+const WHITE: [u8; 3] = [255; 3];
 
 /// The colour of a planet's food or minerals in the planets list (planet
 /// slots `0x400` to `0x414`, `0x6a2320` to `0x6a2680`): green when it sent
@@ -7651,41 +7654,7 @@ pub fn planet_line(
                 .collect()
         }
         2 => {
-            use moo3_sim::spending::{IMPROVEMENTS, MILITARY, PLANETARY, RESEARCH, TERRAFORMING};
-            let pct = |k: usize| {
-                ((u32::from(p.budget.shares.get(k).copied().unwrap_or(0)) + 5) / 10).to_string()
-            };
-            let set = |d: &mut View, at: &str, key: &str, or: &str, v: String| {
-                d.texts.insert(
-                    at.into(),
-                    word(key, or).replace("%value%", &v).replace("%%", "%"),
-                );
-            };
-            set(d, "@7,22", "PLSDECMI", "Mil: %value%%%", pct(MILITARY));
-            set(d, "@73,22", "PLSDECPL", "Plt: %value%%%", pct(PLANETARY));
-            set(
-                d,
-                "@139,22",
-                "PLSDECEC",
-                "Econ: %value%%%",
-                pct(IMPROVEMENTS),
-            );
-            set(d, "@7,36", "PLSDECTE", "Terr: %value%%%", pct(TERRAFORMING));
-            set(
-                d,
-                "@73,36",
-                "PLSDECRE",
-                "Research: %value%%%",
-                pct(RESEARCH),
-            );
-            let rate = (p.tax_rate.to_f64() * 100.0).round() as i64;
-            set(
-                d,
-                "@7,52",
-                "PLSDECTR",
-                "Tax Rate: %value%%%",
-                rate.to_string(),
-            );
+            economic_details(p, star, names, &[], d);
             Vec::new()
         }
         3 => {
@@ -7755,6 +7724,88 @@ pub fn planet_line(
             .insert((*at).into(), lines.get(k).cloned().unwrap_or_default());
     }
     Some(line)
+}
+
+/// The Econ AI box of a line's Economic details (`0x4cb270`): the planet's
+/// viceroy, as [`ECON_AI`] on its own screen.
+pub const LINE_ECON_AI: &str = "PEconAIR";
+
+/// A line's Economic details (`0x4cb270`), with this turn's orders.
+fn economic_details(
+    p: &moo3_sim::system::Planet,
+    star: usize,
+    names: &Names,
+    queued: &[Command],
+    d: &mut View,
+) {
+    use moo3_sim::spending::{
+        split, to_split, IMPROVEMENTS, MILITARY, PLANETARY, RESEARCH, TERRAFORMING,
+    };
+    // A share is what its whole AU are of the budget (`0x69b3b0`,
+    // `0x69b2c0`), in thousandths, then cut to per cent (`0x4cb0a0`).
+    let budget = to_split(&p.budget, p.economy.gross_product);
+    let money = split(
+        budget,
+        &std::array::from_fn(|k| spending_share(p, star, k, queued)),
+        1,
+    );
+    let share = |k: usize| moo3_sim::spending_ai::share_for(money[k], budget) / 10;
+    // The rate is rounded to thousandths and then cut, where the planet's
+    // own screen rounds it: 18.9% reads 18% here and 19% there.
+    let rate = i64::from(planet_tax(p, star, queued)) / 10;
+    let rows = [
+        ("@7,22", "PLSDECMI", "Mil: %value%%%", share(MILITARY)),
+        ("@73,22", "PLSDECPL", "Plt: %value%%%", share(PLANETARY)),
+        (
+            "@139,22",
+            "PLSDECEC",
+            "Econ: %value%%%",
+            share(IMPROVEMENTS),
+        ),
+        ("@7,36", "PLSDECTE", "Terr: %value%%%", share(TERRAFORMING)),
+        ("@73,36", "PLSDECRE", "Research: %value%%%", share(RESEARCH)),
+        ("@7,52", "PLSDECTR", "Tax Rate: %value%%%", rate),
+    ];
+    for (at, key, or, value) in rows {
+        let words = names.strings.get(key).unwrap_or(or);
+        let words = words.replace("%value%", &value.to_string());
+        d.texts.insert(at.into(), words.replace("%%", "%"));
+    }
+    d.checks
+        .insert(LINE_ECON_AI.into(), viceroy_on(p, star, queued));
+}
+
+/// Shows on a line's Economic details what this turn's orders change.
+pub fn order_planet_line(
+    line: &mut PlanetLine,
+    state: &GameState,
+    names: &Names,
+    queued: &[Command],
+) {
+    if line.details != PLANET_DETAIL_TEMPLATES[ECONOMIC] {
+        return;
+    }
+    if let Some(p) = planet_at(state, line.star, line.orbit) {
+        economic_details(p, line.star, names, queued, &mut line.details_view);
+    }
+}
+
+/// Whether `q`, from the list's corner, is on the Econ AI box of a line
+/// showing `details`. `layout` is those details' template.
+pub fn planet_econ_ai_under(
+    layout: Option<&moo3_data::layout::Layout>,
+    details: usize,
+    q: [f32; 2],
+) -> bool {
+    details == ECONOMIC && layout.is_some_and(|l| on_details(l, LINE_ECON_AI, q))
+}
+
+/// Whether `q`, from the list's corner, is on a line's rect `name`, part of
+/// its details' template.
+fn on_details(layout: &moo3_data::layout::Layout, name: &str, q: [f32; 2]) -> bool {
+    let at = [q[0], q[1].rem_euclid(PLANET_LINE_STEP)];
+    let parts = crate::screen::areas(layout, PLANET_DETAILS_AT, &View::default());
+    parts.iter().any(|a| a.name == name && a.contains(at))
 }
 
 pub fn planet_rows(state: &GameState, empire: EmpireId) -> Vec<PlanetRow> {
@@ -8156,7 +8207,7 @@ pub(crate) mod tests {
 
     /// The KLACKON turn-200 save in the install, its person and the names;
     /// none without them.
-    fn turn_200() -> Option<(GameState, EmpireId, Names)> {
+    pub(crate) fn turn_200() -> Option<(GameState, EmpireId, Names)> {
         let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
             return None;
@@ -8234,6 +8285,45 @@ pub(crate) mod tests {
             ));
         }
         assert_eq!(seen, want);
+        // Economic, and the figures' colours.
+        let mut seen = Vec::new();
+        let mut want = Vec::new();
+        for (name, military, food, minerals) in [
+            ("Achird I", 4, ("57", GREEN), "287"),
+            ("Achird II", 1, ("33", GREEN), "86"),
+            ("Achird III", 4, ("3", YELLOW), "905"),
+            ("Achird IV", 2, ("2", YELLOW), "175"),
+        ] {
+            let line = planet_line(&state, me, &names, find(name), [2, 0]).unwrap();
+            let words = &line.details_view.texts;
+            let figure = |at: &str| {
+                let m = &line.middle_view;
+                (m.texts[at].clone(), m.colours.get(at).copied())
+            };
+            seen.push((
+                name,
+                ["@7,22", "@73,36", "@7,52"].map(|k| words[k].clone()),
+                line.details_view.checks.get(LINE_ECON_AI).copied(),
+                figure("EUINRect@6,1/@1,24"),
+                figure("EUINRect@40,1/@1,24"),
+            ));
+            want.push((
+                name,
+                [
+                    format!("Mil: {military}%"),
+                    "Research: 0%".to_owned(),
+                    "Tax Rate: 18%".to_owned(),
+                ],
+                Some(true),
+                (food.0.to_owned(), Some(food.1)),
+                (minerals.to_owned(), Some(WHITE)),
+            ));
+            // The planet's own screen rounds the same rate.
+            let (star, orbit) = find(name);
+            let p = planet_at(&state, star, orbit).unwrap();
+            assert_eq!((p.tax_rate.to_f64() * 100.0).round(), 19.0, "{name}");
+        }
+        assert_eq!(seen, want);
         assert_eq!(
             details("Tegmine III", 3)[..2],
             ["Classification 1: Frontier", "Classification 2: Large"]
@@ -8289,6 +8379,109 @@ pub(crate) mod tests {
                 "Tarsin III",
             ];
             assert_eq!(spots, want.map(find), "{filters}");
+        }
+    }
+
+    /// A galaxy of one star with the viewer's planet at orbit 2, changed.
+    fn one_planet(change: &dyn Fn(&mut moo3_sim::system::Planet)) -> GameState {
+        let mut state = GameState::new(7, &moo3_sim::GalaxyConfig::default());
+        let star = moo3_sim::system::StarInfo {
+            luminosity_class: "V".into(),
+            spectral: "G2".into(),
+            temperature: 5800,
+            luminosity: moo3_core::Fixed::ONE,
+            mass: moo3_core::Fixed::ONE,
+            radius: moo3_core::Fixed::ONE,
+            first_orbit: 1,
+            age: 1000,
+        };
+        let mut p = planet(2, Some(EmpireId(1)));
+        change(&mut p);
+        state.galaxy.systems = vec![
+            None,
+            Some(moo3_sim::system::StarSystem {
+                blockaded: Vec::new(),
+                star,
+                planets: vec![p],
+            }),
+        ];
+        state
+    }
+
+    /// `0x4cb270`: shares and the rate are cut, not rounded, and a share is
+    /// what its whole AU come to.
+    #[test]
+    fn economic_details_are_cut_and_tick_the_viceroy() {
+        use moo3_core::Fixed;
+        let state = one_planet(&|p| {
+            p.tax_rate = Fixed::from_ratio(1885, 10_000).unwrap();
+            p.economy.gross_product = 1_000_000;
+            p.budget.income = 100_000;
+            p.budget.shares = [0, 49, 58, 990, 5, 9, 0];
+        });
+        let names = Names::default();
+        let words = |state: &GameState, queued: &[Command]| {
+            let mut line = planet_line(state, EmpireId(1), &names, (1, 2), [2, 0]).unwrap();
+            order_planet_line(&mut line, state, &names, queued);
+            let d = &line.details_view;
+            let at = ["@7,22", "@73,22", "@139,22", "@7,36", "@73,36", "@7,52"];
+            (at.map(|k| d.texts[k].clone()), d.checks[LINE_ECON_AI])
+        };
+        let want = [
+            "Mil: 4%",
+            "Plt: 5%",
+            "Econ: 99%",
+            "Terr: 0%",
+            "Research: 0%",
+            "Tax Rate: 18%",
+        ];
+        assert_eq!(words(&state, &[]), (want.map(String::from), true));
+        // 19.96% rounds up in thousandths first: 200, so 20%.
+        let high = one_planet(&|p| p.tax_rate = Fixed::from_ratio(1996, 10_000).unwrap());
+        assert_eq!(words(&high, &[]).0[5], "Tax Rate: 20%");
+        // With a budget of 30 AU, 4.9% is one AU, and that is 3.4%.
+        let poor = one_planet(&|p| {
+            p.economy.gross_product = 1000;
+            p.budget.income = 30;
+            p.budget.shares = [0, 49, 0, 0, 0, 20, 0];
+        });
+        let shown = words(&poor, &[]).0;
+        assert_eq!([&shown[0], &shown[4]], ["Mil: 3%", "Research: 0%"]);
+        // A click on the box gives order 72, and the line shows it.
+        let order = viceroy_order(&state, (1, 2), &[]).unwrap();
+        assert!(!words(&state, std::slice::from_ref(&order)).1);
+    }
+
+    /// Planet slots `0x400` to `0x414`: green for what shared goods away,
+    /// yellow for what took some, else white, or red while still short.
+    #[test]
+    fn food_and_minerals_go_by_what_was_shared() {
+        use moo3_core::Fixed;
+        let f = Fixed::from_int;
+        for (balance, want) in [(0, GREEN), (2, GREEN), (4, WHITE), (5, YELLOW), (-1, GREEN)] {
+            // It makes 10 and needs 6.
+            let state = one_planet(&|p| {
+                let e = &mut p.economy;
+                (e.bio, e.minerals) = (f(10), f(10));
+                (e.bio_food_needed, e.industry_bio_wanted) = (f(4), f(2));
+                (e.mineral_food_needed, e.industry_minerals_wanted) = (f(1), f(5));
+                (e.bio_balance, e.mineral_balance) = (f(balance), f(balance));
+            });
+            let line = planet_line(&state, EmpireId(1), &Names::default(), (1, 2), [0, 0]);
+            let colours = line.unwrap().middle_view.colours;
+            for at in ["EUINRect@6,1/@1,24", "EUINRect@40,1/@1,24"] {
+                assert_eq!(colours.get(at), Some(&want), "{at} {balance}");
+            }
+        }
+        // Short and nothing shared; short and given some.
+        for (balance, want) in [(-4, RED), (-1, YELLOW), (0, YELLOW)] {
+            let state = one_planet(&|p| {
+                let e = &mut p.economy;
+                (e.bio, e.bio_food_needed, e.bio_balance) = (f(2), f(6), f(balance));
+            });
+            let line = planet_line(&state, EmpireId(1), &Names::default(), (1, 2), [0, 0]);
+            let colours = line.unwrap().middle_view.colours;
+            assert_eq!(colours["EUINRect@6,1/@1,24"], want, "{balance}");
         }
     }
 

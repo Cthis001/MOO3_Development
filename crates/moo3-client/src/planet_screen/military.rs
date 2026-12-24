@@ -25,9 +25,12 @@ pub enum ForcePick {
     Ship(ShipId),
 }
 
-/// Where the panel and its heading go.
+/// Where the panel goes: its foot stays where the small panel's was
+/// (`0x728c60`: 466 + 20 - 454, and 22 for the top bar).
 const AT: [f32; 2] = [206.0, 54.0];
-const HEAD_AT: [f32; 2] = [384.0, 32.0];
+/// The heading's panel (`MilInfo2`) has the same top; the bar itself is 22
+/// above it.
+const HEAD_AT: [f32; 2] = [384.0, AT[1]];
 const DISBAND: &str = "DsbndSlR";
 /// A ground unit's three lists of figures, and the blank before them.
 const FIGURES: [&str; 3] = ["CbtValsR", "PrfValsR", "EqpValsR"];
@@ -294,6 +297,12 @@ impl PlanetScreen {
         self.force.or_else(first)
     }
 
+    /// The line picked in SPACE: the first task force until one is.
+    fn picked_ship(&self, g: &Game) -> Option<ForcePick> {
+        self.force
+            .or_else(|| first_task_force(g.state, g.star_id()))
+    }
+
     /// A ground force's row and its units'.
     fn ground_rows<'a>(
         &self,
@@ -389,8 +398,7 @@ impl PlanetScreen {
     fn space_rows<'a>(&self, g: &Game<'a>, owner: EmpireId, rows: &mut Vec<Row<'a>>) {
         let at = g.star_id();
         let tasks = g.state.fleets.task_forces.iter();
-        let here =
-            tasks.filter(|t| t.active() && t.star == at && t.travel.is_none() && t.owner == owner);
+        let here = tasks.filter(|t| at_star(t, at) && t.owner == owner);
         for t in here {
             let icon = ss::MISSION_ICONS.get(usize::from(t.mission));
             let mission = g.list_or("TFRCM", usize::from(t.mission), "");
@@ -459,7 +467,7 @@ impl PlanetScreen {
             empire.map(|e| e.name.clone()).unwrap_or_default(),
         );
         r.picture("TFrcMsnR", icon);
-        r.lit("TFrcsTmp", self.force == Some(pick));
+        r.lit("TFrcsTmp", self.picked_ship(g) == Some(pick));
         r.act = Some(Act::Force(pick));
         self.fold(&mut r, pick);
         rows.push(r);
@@ -479,7 +487,7 @@ impl PlanetScreen {
                 ship_icon(family(g, owner), d)
             };
             r.picture("ShipIcnR", icon);
-            r.lit("ShipTmpR", self.force == Some(ForcePick::Ship(id)));
+            r.lit("ShipTmpR", self.picked_ship(g) == Some(ForcePick::Ship(id)));
             r.act = Some(Act::Force(ForcePick::Ship(id)));
             if scrapped.contains(&id) {
                 let colours = &mut r.view.colours;
@@ -493,7 +501,7 @@ impl PlanetScreen {
     fn space_details(&self, g: &Game, l: &mut Layer) {
         let mut shown = "";
         let none = || g.word("CMNNONE2", "None");
-        match self.force {
+        match self.picked_ship(g) {
             Some(ForcePick::Task(id)) => {
                 let all = &g.state.fleets.task_forces;
                 if let Some(t) = all.iter().find(|t| t.id == id) {
@@ -602,7 +610,7 @@ impl PlanetScreen {
         let me = g.me()?;
         let p = g.planet()?;
         let force = if self.in_space(p) {
-            self.force
+            self.picked_ship(g)
         } else {
             self.picked_force(p)
         };
@@ -659,6 +667,20 @@ impl PlanetScreen {
             _ => return None,
         })
     }
+}
+
+/// Whether a task force is at the star, not on its way.
+fn at_star(t: &moo3_sim::fleet::TaskForce, star: StarId) -> bool {
+    t.active() && t.star == star && t.travel.is_none()
+}
+
+/// The task force SPACE opens on: the first at the star, whoever's. With
+/// only orbital stations or system ships there, nothing is picked
+/// (`0x57b860`).
+pub(super) fn first_task_force(state: &moo3_sim::GameState, star: StarId) -> Option<ForcePick> {
+    let mut all = state.fleets.task_forces.iter();
+    all.find(|t| at_star(t, star))
+        .map(|t| ForcePick::Task(t.id))
 }
 
 fn design_of<'a>(g: &Game<'a>, ship: ShipId) -> Option<&'a moo3_sim::fleet::Design> {
