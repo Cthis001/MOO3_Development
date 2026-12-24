@@ -138,11 +138,13 @@ scores nothing.
 * **Military.** The system's military areas (system slot `0x17c`) plus
   the planet's: none, `  DEAMil` gains `SysMlDEA`; one, `SysMilD2`.
   Planet slot `0x460` above 124: `MilUni`.
-* **Zones** (level 0 or 2). Over farms, mines, factories and research
-  (codes 1 to 4), the most and fewest built. At level 0, with fewest <
-  most and most > 1, one of the kinds with the most (a draw on the game
-  stream, `rng(1, n)`) gains `SpecZone`. At level 2, with fewest < most,
-  one with the fewest gains `(most − fewest) × BalZone`.
+* **Zones** (`0x648354` to `0x64867e`, level 0 or 2). Over farms, mines,
+  factories and research (codes 1 to 4), the most and fewest built or
+  queued. At level 0, with fewest < most and most > 1, one of the kinds
+  with the most gains `SpecZone` (50). At level 2, with fewest < most, one
+  with the fewest gains `(most − fewest) × BalZone` (50). Either draws the
+  kind on the game stream (`rng(1, n + 1)`, upper end left out), also from
+  a list of one.
 * **Seats.** The system and imperial seat values (`0x64a330`,
   `0x64a7a0`) above 0 add candidate items `SystSeat`/`ImpeSeat` and, with
   no government area, add to `  DEAGov`.
@@ -225,11 +227,13 @@ goals at all (it used to count toward the average there).
 
 Differences:
 
-* Not scored: zones (the empire's level, setting 4, `+0x208`, is taken as
-  1, where every empire starts and no computer moves it), the planet's
-  average factory efficiency (its last five turns' figures, planet
-  `+0x180`, are not kept; at most 5 points on `ManufEff` and `OverProd`
-  once a planet has five turns behind it), and a person's requests.
+* Not scored: the planet's average factory efficiency (its last five
+  turns' figures, planet `+0x180`, are not kept; at most 5 points on
+  `ManufEff` and `OverProd` once a planet has five turns behind it), and a
+  person's requests.
+* The level is the empire's regional zoning (`Empire::zoning`,
+  `governor::zone`, `PlanetFacts::specialized`); see
+  [`ui-layouts.md`](ui-layouts.md), "Empire policies".
 * The draw uses the empire's AI stream, not the game stream.
 * A queued farm or mine counts the best region's yield; the original's
   queued area already has a region, and the port places areas when they
