@@ -29,9 +29,8 @@ write-ups: `ui-layouts.md`, "The AU, Unrest and Build Queue lines", and
 
 * Gifts are still up to twice the original's: incomes are a few percent off
   and the rule multiplies that by 10.
-* Planet upkeep is about a quarter low: the Heavy Foot of Government is worked
-  out too low. Counting systems instead of planets comes close, not exact
-  (`economy-turn.md`, "The Heavy Foot of Government").
+* The Heavy Foot of Government is now exact for every empire but Variaiale,
+  which broke away: the original leaves its technologies' `HFofGovt` out.
 * `spending::funding`, `planet_spending` and `military_points` use the
   empire's modifiers for a planet's pollution; the turn uses the planet's.
   This changes the turns shown on queues and the top bar's production.
@@ -47,5 +46,5 @@ write-ups: `ui-layouts.md`, "The AU, Unrest and Build Queue lines", and
 * In the original at turn 200, what turns do the military queue lines of
   Achird I to IV show? The port now shows 5, 6, 2 and 23 (it showed the turns
   already spent: 6, 2, 3 and 23).
-* The top bar's estimate at turn 200 is now +31331, as it counts the gifts
-  (was +9587). Compare it with the original's.
+* The top bar's estimate at turn 200 is +9587 again (the original's +9.6k):
+  it leaves the planets' gifts out, and the LEDGER tab's net counts them.

@@ -838,7 +838,8 @@ by tests and the decompiled code only.
 Empire slot 352 (`0x6745a0`) works it out in the empire's turn (slot 44)
 and keeps it at `+0x28`; slot 43 copies it to the empire's planets and
 slot 74 to its systems. Saves hold it. With `P` the people on the empire's
-planets (slot 19 with 0) and `n` its planets (slot 53 lists them):
+planets (slot 19 with 0) and `n` the systems in its list (each system's
+slot 53, `0x6dc530`, adds the system itself, not its planets):
 
 ```
 crowd = P / n > 16 ? fourth root(P / n / 16) - 1 : 0
@@ -846,19 +847,14 @@ wide  = n > 4 ? sqrt(n / 4) : 1
 foot  = (crowd * wide + 0.01 * HFofGovt additions) * HFofGovt multipliers + 1
 ```
 
-**Lead, not solved** (plan 9.65): on the saves of turns 196 to 200 the port
-works the foot out too low for every empire (KLACKON 1.3281, saved 1.7965),
-which makes planet upkeep about a quarter too low. The system's slot 53
-(`0x6dc530`) adds the system itself to the list, so `n` may count systems
-and not planets. That comes much closer (KLACKON 1.90) but does not match.
-
-
 held between 0.01 and 50. 16 and 4 are `HFOGDivisors` in
-`GovernModifiers.txt` (`0x95c148`, `0x95c150`); the sheet calls the second
-row `Stars`, but the list it is compared with holds planets. So an empire
-pays more only once its planets are crowded, and size alone costs nothing.
-A last term, -0.01 times empire `+0x80`, is always 0: only the constructor
-writes that field.
+`GovernModifiers.txt` (`0x95c148`, `0x95c150`; the second row is `Stars`).
+So an empire pays more only once its systems are crowded, and size alone
+costs nothing. A system the empire has lost stays in its list, without
+planets, and still counts. A last term, -0.01 times empire `+0x658`
+(accounts `+0x80`), is left out of the port: slot 330 (`0x6744a0`) sets it
+only for an empire of more than 5 planets with something from slot
+`0x41c`, and no save compared needed it.
 
 It multiplies building prices (`0x664a70`, after `mBuildAU`), a planet's
 upkeep (after `mMaintAU`), a spy's upkeep (`0x6ccc50`), the spy office's
@@ -867,9 +863,18 @@ clean-up.
 
 **Ported** as `upkeep::heavy_foot` and `Empire::heavy_foot`.
 `Empire::effects` hands it out as a multiplier on `mBuildAU` and
-`mMaintAU`. Against the autosaves it is exact on 38 of 40 empire turns
-(pass 176). In the other two a new random event struck that the port,
-with its own dice, did not draw.
+`mMaintAU`. In pass 176 it was exact on 38 of 40 early empire turns, but
+nearly all of those are 1 whatever `n` counts, so they did not show that
+the port counted planets. On turns 196 to 200 of the KLACKON game (plan
+9.65) it now matches the save to 0.0002 for ten of eleven empires, on all
+four turns; before, for none (KLACKON 1.3281, now 1.7965 as saved). Two
+things were wrong: `n`, and the senate's laws, whose `HFofGovt *= 0.95`
+the original never applies (original bug 123).
+
+**Open:** Variaiale, an empire that broke away, is saved at 1.3741 and the
+port gives 1.3214. Its own modifier list in the save has none of the
+`HFofGovt` multipliers of the technologies it knows, and the port applies
+them; why the original leaves them out is not traced.
 
 ## What a finished building does in its first turn (pass 176)
 

@@ -204,9 +204,18 @@ by `0x5c1430`).
 Run by `0x4ac140`, after the orders and at the start of ageing. For
 every empire with a seat and every law whose target it is not: if the
 empire does not ignore the law (slot 323, a map at `+0x6b8`), the law's
-`Modifiers` go to the empire through an `EvEmpMod` event; if it ignores
-it, every other empire with a seat takes `CasusBel += -5` (tag
-`IgnorLaw`) against it.
+`Modifiers` are read into an `EvEmpMod` effect; if it ignores it, every
+other empire with a seat takes `CasusBel += -5` (tag `IgnorLaw`) against
+it.
+
+**The modifiers never reach the empire.** The senate calls the effect's
+slot 4 (`0x67ebc0`), which only tells the player, and deletes it. The slot
+that puts the modifiers on the empire is slot 5 (`0x67ecd0`), which the
+random events' step calls (`0x6baf20`). The saves agree: on turns 196 to
+200 of the KLACKON game Orion Database Standardization is in force
+(`HFofGovt *= 0.95, ManufEff *= 0.98, SPortEff *= 1.05`), and only without
+it do the members' Heavy Foot and planets' industry match (original bug
+123).
 
 ### The election (`0x5c34c0`)
 
@@ -223,9 +232,8 @@ victory settings include it, the president wins the game (plan 5.7).
 
 The senate, its seats, votes, trade, bills, laws, punishments, leaders
 and elections as above, run first in the diplomacy turn, with the orders
-`SenatePropose`, `SenateSecond`, `SenateVote` and `SenateBallot`. Laws'
-modifiers are added to every seated empire's (`Empire::law_effects`) at
-the start of the empire phases. Members come from the starting
+`SenatePropose`, `SenateSecond`, `SenateVote` and `SenateBallot`. Laws
+pass, last and lapse, but change nothing, as in the original. Members come from the starting
 positions' inner group and make contact at game start.
 
 Not ported: the New Orions (no empire 0 yet, plan 5.6), so their seat,

@@ -16,7 +16,7 @@ use moo3_data::rules::senate::SenateRules;
 use moo3_data::rules::DiplomacyRules;
 
 use crate::diplomacy::{establish, relation_modifier, roll, Diplomacy, Party};
-use crate::modifiers::{Entry, Tag};
+use crate::modifiers::Tag;
 use moo3_core::hash::{StableHash, StateHasher};
 
 /// Empire slots the senate keeps.
@@ -359,25 +359,6 @@ impl Senate {
         slot(candidate).ok_or("no such candidate")?;
         self.ballots[i] = Some(candidate);
         Ok(())
-    }
-
-    /// What the laws in force do to empire `e` (`0x5c2a70`): every law,
-    /// to everyone in the senate but the law's target. (An empire can
-    /// ignore a law, slot 323, at a casus belli of -5 with every other
-    /// member; nothing in the port ignores laws yet.)
-    pub fn law_effects(&self, rules: &SenateRules, e: EmpireId) -> Vec<Entry> {
-        if !self.sits(e) {
-            return Vec::new();
-        }
-        self.laws
-            .iter()
-            .filter(|l| l.target != Some(e))
-            .filter_map(|l| match l.id {
-                BillId::Law(row) => rules.laws.get(usize::from(row)),
-                BillId::Proposal(_) => None,
-            })
-            .flat_map(|r| r.modifiers.iter().filter_map(Entry::from_data))
-            .collect()
     }
 
     /// `0x5c0ed0`: give `e` a seat. An empire that had none makes contact
@@ -1298,9 +1279,6 @@ mod tests {
         assert_eq!(g.senate.laws.len(), 1);
         let turns = g.senate.laws[0].turns;
         assert!((2..=6).contains(&turns) || turns == 4);
-        if row == 0 {
-            assert_eq!(g.senate.law_effects(&g.rules, EmpireId(0)).len(), 1);
-        }
         for _ in 0..turns {
             g.turn();
         }

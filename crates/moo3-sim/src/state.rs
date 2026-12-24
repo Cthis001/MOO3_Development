@@ -1467,12 +1467,12 @@ impl GameState {
                 &mut self.reports,
             );
             // The events' effects (`0x6baf20`), then it ages its entourage.
-            // The senate's laws were applied just before (`0x4ac140`).
+            // The senate's laws come just before (`0x4ac140`), but never add
+            // their modifiers (original bug 123).
             Self::apply_events(&self.events, &mut self.empires, &mut self.galaxy.systems);
             for e in &mut self.empires {
                 crate::leaders::age(&mut e.entourage);
                 e.leader_effects = crate::leaders::modifiers(&rules.leaders, &e.entourage);
-                e.law_effects = self.senate.law_effects(&rules.senate, e.id);
                 // Then the empire's own (slot 47).
                 e.government_effects = government_effects(rules, e);
                 // Then its main turn starts by counting the turns since
@@ -1488,9 +1488,14 @@ impl GameState {
                     0
                 };
             }
-            // Systems gained or lost since the last turn.
+            // Systems gained since the last turn; the lost ones stay.
             for i in 0..self.empires.len() {
-                self.empires[i].systems = self.system_order(self.empires[i].id);
+                for star in self.system_order(self.empires[i].id) {
+                    let list = &mut self.empires[i].systems;
+                    if !list.contains(&star) {
+                        list.push(star);
+                    }
+                }
             }
             crate::trade_stars::note_near(&mut self.empires, &self.galaxy);
             // Each empire's forced labour (`0x6838d0`) comes before its
@@ -3114,21 +3119,20 @@ impl GameState {
     /// Work out each empire's Heavy Foot of Government for the turn
     /// (empire slot 44).
     fn heavy_feet(rules: &RaceRules, galaxy: &Galaxy, empires: &mut [Empire]) {
-        let mut size = vec![(Fixed::ZERO, 0usize); empires.len()];
+        let mut size = vec![Fixed::ZERO; empires.len()];
         for p in galaxy.systems.iter().flatten().flat_map(|s| &s.planets) {
-            if let Some((people, planets)) = p.owner.and_then(|o| size.get_mut(o.0 as usize)) {
+            if let Some(people) = p.owner.and_then(|o| size.get_mut(o.0 as usize)) {
                 *people += p
                     .body
                     .regions
                     .iter()
                     .fold(Fixed::ZERO, |a, r| a + r.population);
-                *planets += 1;
             }
         }
-        for (e, (people, planets)) in empires.iter_mut().zip(size) {
+        for (e, people) in empires.iter_mut().zip(size) {
             let mods = empire_mods(rules, e);
             let divisors = rules.government.heavy_foot;
-            e.heavy_foot = crate::upkeep::heavy_foot(people, planets, &mods, divisors);
+            e.heavy_foot = crate::upkeep::heavy_foot(people, e.systems.len(), &mods, divisors);
         }
     }
 

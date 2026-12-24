@@ -1718,3 +1718,57 @@ fn saved_tax_collectors_and_ledgers_load() {
     }
     println!("{systems} systems");
 }
+
+/// The Heavy Foot of Government counts the systems in an empire's list,
+/// which keeps those it has lost (`0x6745a0`; slot 53 of a system,
+/// `0x6dc530`, adds the system). One turn of the port against the next
+/// save, for every pair of saves a turn apart.
+#[test]
+fn saved_heavy_feet_count_the_systems() {
+    let paths = saves();
+    if paths.is_empty() {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to an install with saves in SaveGameFiles");
+        return;
+    }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let fleet = std::sync::Arc::new(moo3_sim::FleetRules::new(&rules, &designs));
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(fleet),
+        ..Default::default()
+    };
+    let states: Vec<_> = paths
+        .iter()
+        .map(|path| {
+            let data = std::fs::read(path).unwrap();
+            moo3_sim::GameState::from_original(&data, &path.display().to_string(), &config).unwrap()
+        })
+        .collect();
+    let (mut exact, mut near, mut all) = (0, 0, 0);
+    for a in &states {
+        let next = |b: &&moo3_sim::GameState| {
+            b.turn == a.turn + 1
+                && b.galaxy.stars == a.galaxy.stars
+                && b.galaxy.names == a.galaxy.names
+        };
+        let Some(b) = states.iter().find(next) else {
+            continue;
+        };
+        let mut played = a.clone();
+        played.advance(&[]);
+        for e in &b.empires {
+            let Some(ours) = played.empire(e.id).filter(|x| x.name == e.name) else {
+                continue;
+            };
+            let (x, y) = (ours.heavy_foot.to_f64(), e.heavy_foot.to_f64());
+            println!("{} {}: {x:.4} save {y:.4}", b.turn + 1, e.name);
+            all += 1;
+            exact += u32::from(ours.heavy_foot == e.heavy_foot);
+            near += u32::from((x - y).abs() < 0.01);
+        }
+    }
+    println!("{exact} exact and {near} within 0.01 of {all}");
+    assert!(near * 10 >= all * 9, "{near} of {all}");
+}

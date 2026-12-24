@@ -1133,7 +1133,6 @@ pub fn empires(
         let sectors = p.empire.sectors.iter().map(|(_, s)| s);
         let held = sectors.flat_map(|s| &s.systems);
         m.systems = held
-            .filter(|(_, _, s)| !s.planets.is_empty())
             .map(|&(_, star, _)| moo3_core::StarId(u32::from(star)))
             .collect();
         // The first and fifth of the six star sets at `+0x35c`.

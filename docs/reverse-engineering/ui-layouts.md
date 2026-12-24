@@ -639,8 +639,8 @@ of it in a wider window stay black).
 The top bar (`0x450220`, refreshed by `0x4516b0`): `EmpBudgT` shows the
 treasury (empire slot `0x44c`; green above 0, red below), and `EmpCEstT`
 next to it shows `(+%balanceEst%)`, or `(%balanceEst%)` below 0, with
-empire slot `0x468`, the cycle's net. The port shows the finance
-ledger's net there.
+empire slot `0x468`, the cycle's net without the planets' gifts. The port
+shows the finance ledger's net less the gifts there.
 
 * `FoodPrdT` and `MinrPrdT` are `%s / %s`: summed over the empire's
   planets, the rounded fields `+0x20` and `+0x00` + `+0x10` of the record
@@ -1937,8 +1937,15 @@ turn's 0.667. That alone does not turn the 2 into 1.
 
 The import reads the treasury at the start of the cycle (empire `+0x148`)
 and the gifts from planets (`+0x330`), so the LEDGER tab of a game just
-loaded shows the original's figures, and the top bar's estimate counts
-the gifts.
+loaded shows the original's figures.
+
+The LEDGER tab's NET SURPLUS/DEFICIT counts the gifts; the top bar's
+estimate does not. Empire slot `0x468` (`0x678030`) is the income `0x678050`
+less the expenses `0x678120`, and `0x678050` never reads `+0x330`. In the
+original at turn 200 the ledger's net is 31,331 with gifts of 21,744 and
+the bar shows (+9.6k); at turn 201, 33,466, 24,347 and (+9.1k). The
+computers' finance adviser reads the same slot, and the port's has the
+same terms.
 
 ## Technology screen's RESEARCH tab (QA v4)
 

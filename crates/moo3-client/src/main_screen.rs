@@ -1497,11 +1497,17 @@ pub fn save_name(empire: &str, turn: u32) -> String {
 /// About how wide a digit of the top bar's credits is, in layout pixels.
 const TOP_BAR_DIGIT: f32 = 6.5;
 
-/// The cycle's net for the treasury: the ledger's income less its
-/// expenses, as the finance screen's NET SURPLUS/DEFICIT.
+/// The top bar's estimate (empire slot `0x468`, `0x678030`): the ledger's
+/// income less its expenses, without the planets' gifts, which the finance
+/// screen's NET SURPLUS/DEFICIT counts.
 pub fn balance_estimate(state: &GameState, empire: EmpireId) -> i64 {
     let (income, expenses) = ledger(state, empire);
-    let total_in: i64 = income.iter().filter(|v| **v >= 0).sum();
+    net_estimate(&income, &expenses)
+}
+
+fn net_estimate(income: &[i64; 7], expenses: &[i64; 9]) -> i64 {
+    // The last line of income is the gifts.
+    let total_in: i64 = income[..6].iter().filter(|v| **v >= 0).sum();
     let total_out: i64 = expenses.iter().filter(|v| **v >= 0).sum();
     total_in - total_out
 }
@@ -1525,8 +1531,7 @@ pub fn view(state: &GameState, player: Option<EmpireId>) -> View {
     let [food_need, minerals_need] = needs(state, empire.id);
     let treasury = empire.treasury.to_string();
     // The estimate beside the treasury (`0x4516b0`: empire slot `0x468`,
-    // the cycle's net, as `(+%balanceEst%)`, or `(%balanceEst%)` below 0):
-    // the finance ledger's net, as the original's ledger shows it.
+    // the cycle's net, as `(+%balanceEst%)`, or `(%balanceEst%)` below 0).
     let net = balance_estimate(state, empire.id);
     let est = if net < 0 {
         format!("({net})")
@@ -6908,6 +6913,20 @@ pub fn fit(window: [f32; 2]) -> (f32, [f32; 2]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The KLACKON game's turns 200 and 201 in the original: the ledger's
+    /// net is 31,331 and 33,466, and the top bar shows (+9.6k) and (+9.1k).
+    #[test]
+    fn the_estimate_leaves_the_planets_gifts_out() {
+        for (total_in, total_out, gifts, shown) in [
+            (73_311, 41_980, 21_744, 9_587),
+            (76_076, 42_610, 24_347, 9_119),
+        ] {
+            let income = [total_in - gifts, 0, 0, 0, 0, 0, gifts];
+            let expenses = [total_out, 0, 0, 0, 0, 0, 0, 0, 0];
+            assert_eq!(net_estimate(&income, &expenses), shown);
+        }
+    }
 
     #[test]
     fn the_new_orions_have_the_antarans_pictures() {
