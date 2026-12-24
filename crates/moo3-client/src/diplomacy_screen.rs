@@ -1684,7 +1684,7 @@ fn style_of(layout: &Layout, rect: &str, n: usize) -> Option<TextStyle> {
 }
 
 /// An empire's flag (`pflagNN_g`) in its colour, in the middle of a box.
-fn flag(
+pub(crate) fn flag(
     state: &GameState,
     id: EmpireId,
     at: [f32; 2],

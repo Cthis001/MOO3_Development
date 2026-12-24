@@ -25,6 +25,7 @@ pub mod diplomacy_screen;
 pub mod dropdown;
 pub mod dust;
 pub mod encyclopedia;
+pub mod foreign_matrix;
 pub mod formation_window;
 pub mod ground_window;
 pub mod help_text;

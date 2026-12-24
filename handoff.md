@@ -87,6 +87,8 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
 * 9.27 and `b` of 9.22: the map zooms only as far as the original's (1 to 6 pixels
   a parsec), `b` shows the empires' borders (flags, frames, coloured lanes), and
   the open department panel is joined to its tab.
+* 9.57: the FOREIGN MATRIX works (`foreign_matrix.rs`): Select Empire, Show Empires
+  That, flags, and the box on what two empires have with each other.
 * 9.7: single buildings can be pulled down and queued improvements taken back from
   the planet screen; queues drop what has no place; terraforming suits the most
   numerous people; planets keep their first leader; each orbital belongs to its

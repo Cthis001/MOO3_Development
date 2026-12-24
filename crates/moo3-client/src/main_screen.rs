@@ -2290,7 +2290,7 @@ pub fn screen_content(
     };
     match screen {
         "BudgetScreen" => finance(state, e, names, &mut c),
-        "ForeignOffice_screen_Matrix" => foreign_office(state, e.id, &mut c.view),
+        "ForeignOffice_screen_Matrix" => foreign_office(state, e.id, names, &mut c.view),
         "ShipDesignScreen" => c.tables.push(design_list(e)),
         "Victory_screen" => {
             let them = analysed_empire(state, e.id);
@@ -5243,7 +5243,7 @@ pub fn naval_forces(state: &GameState, e: EmpireId) -> usize {
 }
 
 /// Item `n` of one of the game's string lists, or `or` without them.
-fn listed(names: &Names, list: &str, n: usize, or: &[&str]) -> String {
+pub(crate) fn listed(names: &Names, list: &str, n: usize, or: &[&str]) -> String {
     crate::system_screen::list_word(names, list, n)
         .unwrap_or_else(|| or.get(n).copied().unwrap_or("-").to_owned())
         .trim()
@@ -5251,7 +5251,7 @@ fn listed(names: &Names, list: &str, n: usize, or: &[&str]) -> String {
 }
 
 /// A string of the game's, or `or` without it.
-fn worded(names: &Names, key: &str, or: &str) -> String {
+pub(crate) fn worded(names: &Names, key: &str, or: &str) -> String {
     names.strings.get(key).unwrap_or(or).trim().to_owned()
 }
 
@@ -6114,67 +6114,10 @@ pub fn stance_label(r: &moo3_sim::diplomacy::Relation) -> &'static str {
     }
 }
 
-/// The foreign office matrix (`0x4368f0`): the player's empire in the
-/// middle with its race's large picture and, in the cells around it,
-/// each empire it is in contact with, by its race's small picture and
-/// its name, joined to the middle by a line in its relation's colour.
-/// Unused cells and their lines are left out.
-fn foreign_office(state: &GameState, me: EmpireId, view: &mut View) {
-    const CELLS: usize = 16;
-    if !senate_tab_open(state, me) {
-        view.buttons.insert(SENATE_BUTTON.into(), 3);
-    }
-    if let Some(e) = state.empires.get(me.0 as usize) {
-        view.texts.insert("EmpNameR".into(), e.name.clone());
-    }
-    if let Some(c) = race_code(state, me) {
-        view.pictures
-            .insert("RacePicR".into(), format!("pic_mtx_{c}_lg"));
-    }
-    // The legend's lines in their relations' colours (`0x43745c`).
-    for level in 0..6 {
-        view.tints
-            .insert(format!("FoMtrxL{level}"), relation_colour(level));
-    }
-    let known = state.empires.iter().filter(|o| o.id != me).filter_map(|o| {
-        let r = state.diplomacy.relation(me, o.id)?;
-        (r.contact > 0).then_some((o, r))
-    });
-    // The drop-downs show the empire in the middle and the first way to
-    // pick the list (`FODRCS00`, "I have an alliance with"), as cthis's
-    // screenshot of the original; with no more empires than cells, next
-    // and previous are greyed.
-    if let Some(e) = state.empires.get(me.0 as usize) {
-        view.texts.insert("MatrxCnR".into(), e.name.clone());
-    }
-    view.texts
-        .insert("ShowCvDR".into(), "I have an alliance with".into());
-    let known: Vec<_> = known.collect();
-    view.buttons.insert("PrvRcesR".into(), 3);
-    if known.len() <= CELLS {
-        view.buttons.insert("NxtRcesR".into(), 3);
-    }
-    let mut used = 0;
-    for (cell, (other, r)) in known.into_iter().take(CELLS).enumerate() {
-        // The cell names the empire (`EmpNameT`); its relation shows in
-        // its line's colour.
-        view.texts
-            .insert(format!("MtrxRc{cell:02}"), other.name.clone());
-        if let Some(c) = race_code(state, other.id) {
-            view.pictures
-                .insert(format!("MtrxRc{cell:02}"), format!("pic_mtx_{c}_sm"));
-        }
-        view.tints.insert(
-            format!("RelLineR#{}", cell + 1),
-            relation_colour(relation_level(r)),
-        );
-        used = cell + 1;
-    }
-    // The n-th line runs from the middle to the n-th cell.
-    for cell in used..CELLS {
-        view.hide.push(format!("MtrxRc{cell:02}"));
-        view.hide.push(format!("RelLineR#{}", cell + 1));
-    }
+/// The foreign office matrix as it opens, the player in the middle.
+fn foreign_office(state: &GameState, me: EmpireId, names: &Names, view: &mut View) {
+    let game = crate::foreign_matrix::Game { state, names, me };
+    crate::foreign_matrix::Matrix::default().fill(&game, view);
 }
 
 /// The finance ledger's figures for `empire` (`0x420b50`, `0x420c40`):
@@ -7686,7 +7629,7 @@ pub(crate) mod tests {
         // With no contacts every cell and line is left out.
         let state = GameState::new(3, &moo3_sim::GalaxyConfig::default());
         let mut view = View::default();
-        foreign_office(&state, EmpireId(1), &mut view);
+        foreign_office(&state, EmpireId(1), &Names::default(), &mut view);
         assert_eq!(view.hide.len(), 32);
     }
 
@@ -9446,7 +9389,7 @@ pub(crate) mod tests {
         // (`0x43bb50`), and opens for an observer or a member.
         let greyed = |state: &GameState| {
             let mut view = View::default();
-            foreign_office(state, me, &mut view);
+            foreign_office(state, me, &Names::default(), &mut view);
             view.buttons.get(SENATE_BUTTON) == Some(&3)
         };
         assert!(!greyed(&state));

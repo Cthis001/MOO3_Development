@@ -1200,6 +1200,8 @@ struct Hud {
     /// scrolled there.
     fo_senate: bool,
     fo_bills: moo3_client::senate_screen::Tab,
+    /// The FOREIGN MATRIX tab: the empire in its middle and what is open.
+    fo_matrix: moo3_client::foreign_matrix::Matrix,
     /// The Personnel screen's tabs and picks.
     personnel: moo3_client::personnel::Picks,
     /// PROPOSE NEW BILL is open, with the proposal and the empire picked.
@@ -2194,6 +2196,7 @@ impl Hud {
             double: false,
             fo_theme: None,
             fo_senate: false,
+            fo_matrix: Default::default(),
             personnel: moo3_client::personnel::Picks::first(),
             fo_bills: Default::default(),
             fo_propose: false,
@@ -3483,6 +3486,11 @@ impl Hud {
         if screen.name == main_screen::FOREIGN_OFFICE && (self.fo_diplomacy || self.fo_senate) {
             content.view.hide.push(main_screen::FOREIGN_MATRIX.into());
             content.tables.clear();
+        } else if screen.name == main_screen::FOREIGN_OFFICE {
+            if let Some(game) = self.matrix_game(state, player) {
+                content.view = View::default();
+                self.fo_matrix.fill(&game, &mut content.view);
+            }
         }
         if screen.name == main_screen::TECH_SCREEN && self.tech_matrix {
             content
@@ -4853,6 +4861,22 @@ impl Hud {
             .is_some_and(|o| o.eq_ignore_ascii_case(main_screen::FOREIGN_OFFICE_FRAME))
     }
 
+    /// The game as the FOREIGN MATRIX tab shows it, while it is chosen.
+    fn matrix_game<'a>(
+        &'a self,
+        state: &'a GameState,
+        player: Option<EmpireId>,
+    ) -> Option<moo3_client::foreign_matrix::Game<'a>> {
+        if !self.foreign_office_open() || self.fo_senate || self.fo_diplomacy {
+            return None;
+        }
+        Some(moo3_client::foreign_matrix::Game {
+            state,
+            names: &self.names,
+            me: main_screen::shown_empire(state, player)?,
+        })
+    }
+
     /// Where the foreign office's ORION SENATE panel goes, while that tab
     /// is chosen.
     fn senate_at(&self, screen: &moo3_data::layout::Layout, origin: [f32; 2]) -> Option<[f32; 2]> {
@@ -4863,6 +4887,26 @@ impl Hud {
             .into_iter()
             .find(|a| a.name == main_screen::FOREIGN_PANEL_AT)
             .map(|a| a.at)
+    }
+
+    /// The mouse wheel over the FOREIGN MATRIX's list at window point `p`:
+    /// whether it was over it.
+    fn matrix_wheel(
+        &mut self,
+        p: [f32; 2],
+        by: isize,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> bool {
+        let (scale, at) = self.fit;
+        let q = [(p[0] - at[0]) / scale, (p[1] - at[1]) / scale];
+        let areas = self
+            .open_content(state, player, queued)
+            .map(|(screen, origin, _)| {
+                moo3_client::screen::areas(screen, origin, &View::default())
+            });
+        areas.is_some_and(|a| self.fo_matrix.wheel(&a, q, by))
     }
 
     /// The mouse wheel over a list of the ORION SENATE tab at window point
@@ -5502,6 +5546,17 @@ impl Hud {
                 return (true, self.planet_done(done, state, player, queued));
             }
         }
+        let pressed = self.matrix_game(state, player).and_then(|game| {
+            let (screen, origin, _) = self.open_content(state, player, queued)?;
+            let mut matrix = self.fo_matrix.clone();
+            matrix
+                .press(&game, &self.all, (screen, origin), q)
+                .then_some(matrix)
+        });
+        if let Some(matrix) = pressed {
+            self.fo_matrix = matrix;
+            return (true, None);
+        }
         if let Some((screen, origin, content)) = self.open_content(state, player, queued) {
             let victory = screen.name == main_screen::VICTORY_SCREEN;
             let tables = moo3_client::screen::areas(screen, origin, &View::default());
@@ -5817,6 +5872,7 @@ impl Hud {
                     Some(main_screen::MATRIX_TAB) => {
                         self.fo_senate = false;
                         self.fo_diplomacy = false;
+                        self.fo_matrix.chosen();
                         return (true, None);
                     }
                     _ => {}
@@ -6382,6 +6438,7 @@ impl Hud {
         } else {
             moo3_client::screen::PANEL_OPENS
         });
+        self.fo_matrix.open();
         if self.fo_diplomacy && self.foreign_office_open() {
             self.open_diplomacy();
         }
@@ -7560,6 +7617,10 @@ impl Hud {
             }
             // The rows, and an open drop-down's list, over the rest.
             out.extend(self.fleet_items(panel, at, &content.view, state, player, queued, painter));
+        }
+        if let Some(game) = self.matrix_game(state, player) {
+            let place = (screen, origin);
+            out.extend(self.fo_matrix.pieces(&game, &self.all, place, painter));
         }
         if let Some(at) = self.diplomacy_at(screen, origin) {
             let game = moo3_client::diplomacy_screen::Game {
@@ -12116,6 +12177,18 @@ impl ApplicationHandler for App {
                         self.refresh();
                     }
                     return;
+                }
+                if self.hud.foreign_office_open() && !self.hud.fo_senate && !self.hud.fo_diplomacy {
+                    let by = (-steps * 3.0).round() as isize;
+                    let (state, player) = (&self.session.state, self.session.player);
+                    let queued = self.session.queued();
+                    if self
+                        .hud
+                        .matrix_wheel(self.cursor, by, state, player, queued)
+                    {
+                        self.refresh();
+                        return;
+                    }
                 }
                 if self.hud.foreign_office_open() && self.hud.fo_senate {
                     let by = (-steps * 3.0).round() as isize;

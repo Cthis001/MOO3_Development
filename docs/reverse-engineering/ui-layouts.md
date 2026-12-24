@@ -915,8 +915,39 @@ unanswered message shows, else the in-box.
 **The ambassador's words** (`MsgTranR`) are in [diplomacy.md](diplomacy.md),
 "The ambassador's words".
 
-Left out: the tooltips (`SRMOVRTX`), which the port has nowhere yet;
-`FO_DiplomaticInfo` (plan 9.57).
+### The foreign matrix
+
+`0x437380` fills the FOREIGN MATRIX tab, `0x4368f0` its cells; port
+`foreign_matrix.rs`.
+
+* **The middle.** Select Empire (`MatrxCnB`) lists the player and the
+  empires it is in contact with, by id. Picking one (`0x436f00`) puts it in
+  the middle, and the cells then show whom *it* has met, known to the player
+  or not. The pick (`0x8f5a88`) outlives a change of tab; opening the
+  office sets it back to the player (`0x43bb50`).
+* **The cells.** Sixteen, by id. SHOW NEXT and SHOW PREVIOUS turn to the
+  empires from the seventeenth and back. A flag of 26 by 26 on black
+  (`FlagRect`, made at run time) goes at 76,0 of a cell and 88,4 of the
+  middle. The names stand 4 higher than the layout has them.
+* **Show Empires That** (`0x436d00`, `0x42f350`) lists names under it by the
+  *player's* relations, whoever is in the middle. "I have enforced peace
+  with" looks for an agreement of a kind that does not exist, so it is always
+  empty in the original; the port lists them.
+* **`FO_DiplomaticInfo`** (`0x435d90`) opens from a cell, at the cell's right
+  edge less a pixel and no lower than the black panel's foot. The cell is held
+  down, its name white, and both drop-downs are greyed. Pressing the cell
+  again or CLOSE closes it. Its rows are At War (`MTXRL`) with the middle empire's
+  rules of engagement (`BRDRP`), Trade Agreement with each (`MTXTA`), and
+  Non-Aggression Pact with the treaty (`MTXTR`): an alliance stands under that
+  heading too. With none, Diplomatic Channels. A row is 19 high and its
+  lines, with 5 between rows.
+* **Its meters.** Casus Belli gives the middle empire's, then the other's; the
+  arrow's middle is at (value + 200) / 400 of the bar. Then the relation.
+
+Checked against a capture of the tab (`foreign_matrix_help.jpg`); there is no
+capture of the box, which is from the code and the layout alone. The port
+goes back to the first sixteen when another empire is picked; the original
+stays on the second page, which can be blank.
 
 ## Foreign office: Orion Senate
 

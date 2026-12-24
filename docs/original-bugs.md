@@ -162,6 +162,9 @@ These original faults are corrected:
   Defense's copied `RSTFR*` where `RSTSDW01`, `02`, `RSTSDL01`, `02` exist) are silent in the original. cthis decided
   (2026-12-22), and the port plays the files that exist (plan row 9.47;
   [ground-combat.md](reverse-engineering/ground-combat.md), "Tags the tables misname"; U-04).
+* "I have enforced peace with" in the FOREIGN MATRIX (`0x42f350`) looks for a kind of agreement that
+  does not exist and never names anyone. The port names them
+  ([ui-layouts.md](reverse-engineering/ui-layouts.md), "The foreign matrix").
 
 ## Dead code, not a fault
 
