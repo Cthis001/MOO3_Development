@@ -820,8 +820,8 @@ and its group's box are both checked (`0x5881b0`): `TECH_BRKTHRU` `0x20`,
 only by colour. Events are never filtered (original-bugs row 89).
 
 The port keeps the word in the client, all boxes checked at the start as
-in the original's captures; the wheel and the scroll bar move the list a
-report (four by the bar's track). Links in the text are underlined and
+in the original's captures; the wheel and the scroll bar move the list by
+pixels, the reports cut at its edges ("Lists that scroll by pixels"). Links in the text are underlined and
 clickable (sitreps.md, Links).
 
 Behind it: opening the SitRep (`0x44b160`) keeps a picture of the star
@@ -2442,9 +2442,31 @@ SAVE GAME and LOAD GAME (`LoadSave.dat`) list their saves in `GListRct`, 587 by
 176, whose bar's thumb is `GListShk`. The row builder (`0x44a160`) stacks one
 `LoadSave_SaveGameEntry` (572 by 30: `NameRect`, `TurnRect`, `RaceRect`) for each
 save with no gap, so five whole rows show and most of a sixth. The picked row is
-lit across and the arrows are greyed while every row fits. The development plans'
+lit across and the arrows are greyed while every row fits.
+
+As the original's pictures have them (QA, 2026-12-24): the player's own saves by
+name, then the autosaves, named without their folder; the race as the save's
+header names it (Klackon), the player being the header's first. Nothing is
+picked as a panel opens, not even the save whose name SAVE GAME suggests.
+DELETE GAME (DELETE PLAN) and LOAD are grey until something is. The whole
+screen behind, the bars at the top and the bottom too, shows at a quarter of its
+light. The port also keeps DELETE grey on the original's own saves, and marks
+one "(original)" when a save of the port's has the same name.
+ The development plans'
 panels are the same with `Empire_SavePlanEntry`, a name only. In the port:
 `moo3_client::saves::Panel::rows_drawn`.
+
+## Lists that scroll by pixels
+
+`scroll_bar::Bar` is the bar traced for the Senate (`0x706c10`, `0x706950`): an
+arrow or a notch of the wheel moves the thumb five pixels, the track moves the
+list by its box's height, and rows are cut at the box's edges. The Senate's
+lists, the save and load panels, the SitRep, the Planets list and the three
+lists of an exchange use it. The others still move by whole rows
+(`screen::bar_step`).
+
+In an exchange's lists a name that takes two lines makes its row 36 pixels
+high, not 16: a text of more than one line asks for a line more (`0x72bb00`).
 
 ## Race picks (CUSTOMIZE)
 
@@ -4414,7 +4436,8 @@ for one just taken on) and the turns till it
 is done, with those of the rows above. DELETE SELECTED marks a row, dark red, and becomes
 RESUME TRAINING; a recruit taken on the same turn leaves at once (`0x6ce7d0`). RECRUIT
 THIS SPY TYPE is meant to be grey on a full line (`0x446610`, `0x445140`), but the check
-runs too early as the screen opens, so it is lit until the first press.
+runs too early as the screen opens, so it is lit until the first press. The port
+does the same (`personnel::Picks::checked`).
 
 **AGENTS IN THE FIELD, AGENT INSERTION** (`0x446000`). A row (`Leaders_Esp_Empire`) has
 the empire's flag in its colour, its name and the number of agents. The name is red while

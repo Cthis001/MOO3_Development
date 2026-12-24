@@ -164,6 +164,7 @@ finds another one.
 | 150 | **Unemployment and Employment are rounded up twice.** The panel adds a half and then rounds to a whole percent, so 18.37% reads 19% and 42.39% reads 43%, and the two can pass 100% together. | `0x57d7f5`: `x 100 + 0.5`, then `%.0f` | Kept (`planet_screen::info`) | The same |
 | 151 | **The planet screen's shield line does not say what the shield does.** It reads the generator's ` StpPow` (which it does not have, so 100%) and the planet's `PlanShld` (0), so a working generator shows "Stopping Power: 100% / Strength: 0". | `0x57c750`; `0x6a8fe0` | Kept (`moo3_sim::battle::shield_shown`); battles use the real figures (`planet_shield`) | The same |
 | 152 | **The Planets list gives away a hidden owner.** Send Colony Ship is greyed on any planet somebody owns, even one whose owner the player has not found. | `0x4cd6c0` asks for the owner without asking what the player knows | Kept (`main_screen::planet_order_shows`) | The same |
+| 158 | **RECRUIT THIS SPY TYPE is lit on a full training line until something is pressed,** and does nothing then. Its check runs before the screen is up. | `0x445140`, `0x446610` | Kept (`personnel::Picks::checked`) | [ui-layouts.md](reverse-engineering/ui-layouts.md), "Personnel: leaders and spies" |
 
 ## Fixed rather than kept
 
@@ -195,10 +196,6 @@ These original faults are corrected:
 * "I have enforced peace with" in the FOREIGN MATRIX (`0x42f350`) looks for a kind of agreement that
   does not exist and never names anyone. The port names them
   ([ui-layouts.md](reverse-engineering/ui-layouts.md), "The foreign matrix").
-
-* RECRUIT THIS SPY TYPE is lit on a full training line until something is pressed, and then does
-  nothing: its check (`0x445140`) runs before the screen is up. The port greys it from the start
-  ([ui-layouts.md](reverse-engineering/ui-layouts.md), "Personnel: leaders and spies").
 
 * A spy taken out of training on a later turn is refunded at its full price (`0x6cd8c0`), though
   `SpyCost` changed what was paid (`0x6cda80`): with a cheaper `SpyCost` the empire gains. The port
