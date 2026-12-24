@@ -392,5 +392,5 @@ times, so they always read the same.
 ## Still to report
 
 The senate's members, leaders, the delay box's disbands, and the rest of
-the 291. A battle where no ship has a weapon still tells nothing in the
-port; the original lets its time run out and says `SBDraw`.
+the 291. (A battle where no ship has a weapon lasts until its time runs out
+and says `SBDraw`, as in the original, since 2026-12-24.)

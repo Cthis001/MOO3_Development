@@ -53,8 +53,14 @@ Labourers live in three places:
 It runs only when empire setting 3 (`+0x1fc`, "no slaves") is 0. The
 setting is 1 when the empire's `SlaveOppress` value for its species and
 government is -1; the shipped table has none, so every empire may hold
-labourers. When it changes to 1, `0x67d320` frees them all, which adds
-`PopulationPerEmancipatedFLU` people each: none.
+labourers. After the start only the player changes it, with the Empire
+screen's Allowed and Disallowed (order 22 with setting 3, `0x678d80`); a new
+government leaves it, and no computer empire sends it. When it changes to 1,
+`0x67d320` frees them all, which adds `PopulationPerEmancipatedFLU` people
+each: none. A region taken by an empire that forbids it is freed as well
+(`0x6bcb28`). The setting also counts, as 1 point at most, in how the two
+empires' governments take to each other (`0x5b1da0`). In the port:
+`Empire::no_labourers`, `labour::free`.
 
 Just before, `0x673550` runs each of the empire's own labourers' survival
 check (slot 5) and deletes those that fail (counted at `+0x624`).

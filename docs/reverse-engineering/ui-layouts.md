@@ -346,9 +346,12 @@ or the empire's (`policy_panel`).
   after the slave oppression (`Empire::field_1fc[3]`). In the port:
   `Empire::zoning`, `Command::SetZoning` (tag 125), queued at the click.
 * **Forced labour's Allowed and Disallowed** is empire setting 3, field
-  `+0x1fc` (0 allowed, 1 not; copy `0x8f448c`, clicks `0x42b830`). It is
-  not in the sim: the radio only shows Allowed. Going to 1 also calls
-  `0x67d320` and keeps its result at `+0x638`, not traced.
+  `+0x1fc` (0 allowed, 1 not; copy `0x8f448c`, clicks `0x42b830`), sent
+  with order 22 as the screen closes (`0x42d9d0`). Going to 1 frees every
+  labourer of the empire ([`forced-labour.md`](forced-labour.md)). In the
+  port (2026-12-24): `Empire::no_labourers`, `Command::SetForcedLabour`
+  (tag 129), queued at the click. FOREIGN INFO shows an empire's own
+  (`SLAVE`, `0x45d679`).
 
 ## Finance ledger
 
@@ -4043,8 +4046,6 @@ layout) follows the worst region's state as the top bar's does.
   one line, reading "/p" as a space.
 - A rect's `SMSTTILE`/`TRISTILE` goes under its other hooks: the forced
   labour radio group lists its buttons before its tile.
-- Forced labour's Allowed/Disallowed is not in the sim; its panel shows the
-  original's start (Allowed).
 
 ### Screenshot audit F part 2 (Personnel, Foreign Matrix)
 

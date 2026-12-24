@@ -565,6 +565,10 @@ pub enum Command {
     /// 2 balanced (empire `+0x208`), which its planets' governors follow
     /// when they choose areas ([`crate::governor`]).
     SetZoning { policy: u8 },
+    /// Allow or forbid forced labour in the issuer's empire (order 22 with
+    /// setting 3, empire `+0x1fc`). Forbidding it lets every labourer go at
+    /// once ([`crate::labour::free`]).
+    SetForcedLabour { allowed: bool },
     /// Form a task force of `mission` and `size` from the issuer's free
     /// starships at `star` and send it on an Antaran expedition at once
     /// (the AI's `0x62d0a0`: the task force builder, then order 86).
@@ -833,6 +837,7 @@ impl Command {
             Self::SpyRisk { .. } => 60,
             Self::SetPressFreedom { .. } => 61,
             Self::SetZoning { .. } => 125,
+            Self::SetForcedLabour { .. } => 129,
             Self::FormExpedition { .. } => 62,
             Self::AddCasusBelli { .. } => 63,
             Self::SetFightTarget { .. } => 64,
@@ -1062,6 +1067,7 @@ impl CommandBuffer {
                 Command::SpyFocus { focus } => w.push(*focus),
                 Command::SetPressFreedom { level } => w.push(*level),
                 Command::SetZoning { policy } => w.push(*policy),
+                Command::SetForcedLabour { allowed } => w.push(u8::from(*allowed)),
                 Command::AddCasusBelli { toward, value } => {
                     w.extend(toward.0.to_le_bytes());
                     w.extend(value.to_le_bytes());
@@ -1791,6 +1797,9 @@ impl CommandBuffer {
                 57 => Command::SpyFocus { focus: r.u8()? },
                 61 => Command::SetPressFreedom { level: r.u8()? },
                 125 => Command::SetZoning { policy: r.u8()? },
+                129 => Command::SetForcedLabour {
+                    allowed: r.u8()? != 0,
+                },
                 63 => Command::AddCasusBelli {
                     toward: EmpireId(r.u32()?),
                     value: r.u32()? as i32,
@@ -2843,6 +2852,7 @@ mod tests {
         })
         .push(Command::SetPressFreedom { level: 4 })
         .push(Command::SetZoning { policy: 2 })
+        .push(Command::SetForcedLabour { allowed: false })
         .push(Command::FormExpedition {
             star: StarId(5),
             mission: 1,

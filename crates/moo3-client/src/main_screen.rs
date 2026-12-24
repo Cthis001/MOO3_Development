@@ -6293,11 +6293,12 @@ fn victory_overview(
         let gov = t.government as usize;
         let gov = listed(names, "GVTYP", gov, &moo3_sim::government::NAMES);
         texts.push(("GovTypeR#2", gov));
-        // Forced labour is not in the sim: the original's start, Allowed.
         let footing = usize::from(t.war_footing);
         let footing = listed(names, "MECNP", footing, &WAR_FOOTINGS);
         texts.push(("M-PEconR#2", footing));
-        texts.push(("FLUPolcR#2", listed(names, "SLAVE", 0, &["Allowed"])));
+        let labour = usize::from(t.no_labourers);
+        let labour = listed(names, "SLAVE", labour, &["Allowed", "Disallowed"]);
+        texts.push(("FLUPolcR#2", labour));
         texts.push(("HFOGLvlR#2", format!("{:.1}", t.heavy_foot.to_f64())));
         let (allies, enemies) = friends_and_foes(state, them);
         // The layout's three name texts share one place, so the first
@@ -11535,6 +11536,19 @@ fn queued_colonization(queued: &[Command], now: bool) -> bool {
 pub const COLONIZATION_GROUP: &str = "Choices";
 pub const COLONIZATION_BUTTONS: [&str; 2] = ["RBtnR001", "RBtnR002"];
 
+/// The labour panel's radio group; its buttons, Allowed and Disallowed, are
+/// called as the colonization panel's.
+pub const LABOUR_GROUP: &str = "FLUChces";
+
+/// Whether forced labour is forbidden, by the player's last order or now.
+fn queued_labour(queued: &[Command], now: bool) -> bool {
+    let order = queued.iter().rev().find_map(|c| match c {
+        Command::SetForcedLabour { allowed } => Some(!allowed),
+        _ => None,
+    });
+    order.unwrap_or(now)
+}
+
 /// The regional zoning policy the player last queued, or the empire's.
 fn queued_zoning(queued: &[Command], now: u8) -> usize {
     let policy = queued.iter().rev().find_map(|c| match c {
@@ -11681,10 +11695,9 @@ pub fn policy_panel(
                 moo3_sim::government::slave_oppression(t, species, e.government)
             });
             let [low, high] = slider(&mut view, level, expected);
-            // Forced labour's own Allowed or Disallowed is not in the sim:
-            // the panel shows the original's start, Allowed (cthis's
-            // screenshot).
-            view.radio.insert("FLUChces".into(), 0);
+            let forbidden = queued_labour(queued, e.no_labourers);
+            view.radio
+                .insert(LABOUR_GROUP.into(), usize::from(forbidden));
             level_words(&mut view, strings, "EUINRect@447,91", "EMPL5", [low, high]);
         }
         Some("Emp_Policies_RegionalZoning_Panel") => {
@@ -11722,8 +11735,9 @@ pub fn government_list(
 /// slider by one (order 48 or 49), Change orders the government shown
 /// (order 47; its box opens [`government_choices`]' list), and
 /// the colonization panel's On and Off order the policy (order 80), as do
-/// the zoning panel's three buttons (the original sends both when the
-/// screen closes, `0x42d9d0`).
+/// the zoning panel's three buttons and the labour panel's Allowed and
+/// Disallowed (order 22 with setting 3; the original sends all three when
+/// the screen closes, `0x42d9d0`).
 /// Returns the order and the government now shown.
 pub fn policy_click(
     panel: usize,
@@ -11758,6 +11772,11 @@ pub fn policy_click(
         Some("Emp_Policies_Labor_Panel") if step != 0 => {
             let level = (queued_level(queued, true, e.slave_oppression) + step).clamp(0, 10) as u8;
             (Some(Command::SetSlaveOppression { level }), pick)
+        }
+        Some("Emp_Policies_Labor_Panel") => {
+            let button = COLONIZATION_BUTTONS.iter().position(|b| *b == rect);
+            let order = button.map(|i| Command::SetForcedLabour { allowed: i == 0 });
+            (order, pick)
         }
         Some("Emp_Policies_GovernmentType_Panel") => {
             let now = pick.unwrap_or_else(|| queued_government(queued, e.government));
@@ -12170,6 +12189,29 @@ mod policy_tests {
         let id = shown_empire(&s, None).unwrap();
         s.empires.iter_mut().find(|e| e.id == id).unwrap().zoning = 0;
         assert_eq!(shown(&s, &[]), (0, "EMPL3DE1".to_owned()));
+    }
+
+    #[test]
+    fn the_labour_panel_allows_and_forbids() {
+        let mut s = state();
+        let at = POLICIES
+            .iter()
+            .position(|p| p.1 == "Emp_Policies_Labor_Panel")
+            .unwrap();
+        let shown = |s: &GameState, queued: &[Command]| {
+            policy_panel(at, s, None, queued, None, None).radio[LABOUR_GROUP]
+        };
+        assert_eq!(shown(&s, &[]), 0);
+        for (i, button) in COLONIZATION_BUTTONS.iter().enumerate() {
+            let order = policy_click(at, button, &s, None, &[], None).0;
+            let allowed = i == 0;
+            assert_eq!(order, Some(Command::SetForcedLabour { allowed }));
+            assert_eq!(shown(&s, &[order.unwrap()]), i);
+        }
+        let id = shown_empire(&s, None).unwrap();
+        let e = s.empires.iter_mut().find(|e| e.id == id).unwrap();
+        e.no_labourers = true;
+        assert_eq!(shown(&s, &[]), 1);
     }
 
     #[test]

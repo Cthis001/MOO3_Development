@@ -2231,6 +2231,7 @@ fn governor_goals(
         jobs,
         food,
         minerals,
+        asked: crate::zoning::asked(planet),
         usual_yield: planet.budget.usual_yield(),
         industry: l.industry.trunc(),
         mess: planet.budget.pollution.mess,

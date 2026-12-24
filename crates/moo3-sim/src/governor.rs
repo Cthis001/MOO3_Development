@@ -7,8 +7,8 @@
 //!
 //! The goals the eight areas serve are scored, and the system and
 //! imperial seats' own goals ([`system_seat`], [`imperial_seat`], pass
-//! 102), and the empire's regional zoning ([`zone`], plan 9.32). Not
-//! ported: a person's area requests. Buildings are
+//! 102), and the empire's regional zoning ([`zone`], plan 9.32) and a
+//! person's area requests ([`PlanetFacts::asked`]). Buildings are
 //! priced by [`building_priority`] (pass 93).
 
 // Original functions this module covers (checked for plan section 8, see
@@ -345,6 +345,9 @@ pub struct PlanetFacts {
     pub counts: [u8; 9],
     /// Areas of each kind (by code) in the improvement queue.
     pub queued: [u8; 9],
+    /// The area kinds (by code) its owner asked for that wait for their
+    /// place ([`crate::zoning::asked`]).
+    pub asked: [bool; 9],
     /// What the queued farms and mines would give, and the queued
     /// factories would make.
     pub queued_food: Fixed,
@@ -558,6 +561,7 @@ pub fn score_from(base: Goals, v: &PlanetAiValues, f: &PlanetFacts) -> Goals {
     g.add(goal::EMPLOYEE, u * val("UnemPri"));
     // Areas already queued.
     let any_queued = f.queued.iter().any(|&n| n > 0);
+    let any_asked = f.asked.contains(&true);
     for code in 1..=8 {
         let Some(kind) = AreaKind::from_code(code) else {
             continue;
@@ -566,6 +570,12 @@ pub fn score_from(base: Goals, v: &PlanetAiValues, f: &PlanetFacts) -> Goals {
         // An area's own goal starts over at 0: what `Modifiers.txt` and the
         // development plans gave it is lost (`0x644c70`).
         g.set(goal::dea(kind), Fixed::ZERO);
+        // What a person asked for comes before every other area.
+        if f.asked[code as usize] {
+            g.add(goal::dea(kind), val("PlayDEAI"));
+        } else if any_asked {
+            g.add(goal::dea(kind), -val("PlayDEAD"));
+        }
         g.add(goal::dea(kind), -(val("DEARedNB") * Fixed::from_int(n)));
         if any_queued {
             g.add(goal::dea(kind), -val("DEARedAB"));
@@ -1420,6 +1430,27 @@ mod tests {
         let g = score_from(g, &values(&[("PopCap", 0)]), &f);
         assert_eq!(g.get(goal::DEA_FARM), Fixed::ZERO);
         assert_eq!(g.get(goal::MAX_POP), Fixed::from_int(3));
+    }
+
+    /// A kind the owner asked for gains `PlayDEAI`; every other kind loses
+    /// `PlayDEAD`, and with nothing asked for none does.
+    #[test]
+    fn a_persons_requests_come_before_other_areas() {
+        let v = values(&[("PlayDEAI", 500), ("PlayDEAD", 2000)]);
+        let mut f = PlanetFacts {
+            population: Fixed::ONE,
+            jobs: Fixed::ONE,
+            food_regions: true,
+            mineral_regions: true,
+            ..PlanetFacts::default()
+        };
+        let plain = score(&v, &f);
+        f.asked[usize::from(AreaKind::Research.code())] = true;
+        let asked = score(&v, &f);
+        let gain = |g: Tag| asked.get(g) - plain.get(g);
+        assert_eq!(gain(goal::DEA_RESEARCH), Fixed::from_int(500));
+        assert_eq!(gain(goal::DEA_FARM), Fixed::from_int(-2000));
+        assert_eq!(gain(goal::DEA_MINE), Fixed::from_int(-2000));
     }
 
     #[test]

@@ -52,7 +52,8 @@ pub use turn::{
 /// the news of who left or came back, the last turn's orders to a new host,
 /// and the order that dismisses a leader; 19 the order that sets the
 /// regional zoning; 20 the orders for colony and outpost targets; 21 the
-/// order that takes a design's ships out of the build queues.
+/// order that takes a design's ships out of the build queues and the one that
+/// forbids forced labour.
 pub const PROTOCOL: u16 = 21;
 
 /// The original game's port, so existing firewall rules keep working.

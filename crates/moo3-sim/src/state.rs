@@ -4176,6 +4176,17 @@ impl GameState {
             .collect()
     }
 
+    /// Lets the forced labourers of an empire that forbids them go.
+    fn free_labourers(&mut self, id: EmpireId) {
+        let mut empires = self.empires.iter_mut();
+        if let Some(e) = empires.find(|e| e.id == id && e.no_labourers) {
+            let systems = self.galaxy.systems.iter_mut().flatten();
+            let planets = systems.flat_map(|s| s.planets.iter_mut());
+            let own = planets.filter(|p| p.owner == Some(id));
+            crate::labour::free(&mut e.labourers, own);
+        }
+    }
+
     /// Every empire's forced labour step ([`crate::labour`]), with the
     /// planets' values and areas' room worked out first. Planets nobody
     /// owns let their labourers go.
@@ -4235,7 +4246,8 @@ impl GameState {
                     },
                     crate::migration::people_of,
                 ),
-                allowed: crate::labour::allowed(&rules.government, species, e.government),
+                allowed: !e.no_labourers
+                    && crate::labour::allowed(&rules.government, species, e.government),
                 slave_oppression: e.slave_oppression,
             };
             let mut planets: Vec<(&mut crate::system::Planet, crate::labour::Facts)> = systems
@@ -4274,12 +4286,8 @@ impl GameState {
             .as_ref()
             .map(|i| i.modifiers(&e.effects()))
             .unwrap_or_default();
-        let no_slaves = rules
-            .government
-            .slave_oppression
-            .get(usize::try_from(species.clamp(0, 20)).unwrap_or(0))
-            .and_then(|r| r.get(usize::from(e.government)))
-            .is_some_and(|&v| v == -1);
+        let no_slaves =
+            e.no_labourers || !crate::labour::allowed(&rules.government, species, e.government);
         let gross_product = self
             .galaxy
             .systems
@@ -4455,6 +4463,8 @@ impl GameState {
                 )
             };
             let scraps = b.commands.iter().any(scraps);
+            let forbids = |c: &Command| matches!(c, Command::SetForcedLabour { allowed: false });
+            let forbids = b.commands.iter().any(forbids);
             for (i, c) in b.commands.into_iter().enumerate() {
                 match self.apply(b.issuer, &c) {
                     Ok(()) => report.applied.push((b.issuer, c)),
@@ -4469,6 +4479,9 @@ impl GameState {
                 let systems = self.galaxy.systems.iter_mut().flatten();
                 let planets = systems.flat_map(|s| &mut s.planets);
                 planets.for_each(crate::zoning::drop_scrapped);
+            }
+            if let (true, Issuer::Empire(id)) = (forbids, b.issuer) {
+                self.free_labourers(id);
             }
         }
         // Answers to messages take effect right after the orders
@@ -4697,6 +4710,7 @@ impl GameState {
                 | Command::SpyRisk { .. }
                 | Command::SetPressFreedom { .. }
                 | Command::SetZoning { .. }
+                | Command::SetForcedLabour { .. }
                 | Command::SendExpedition { .. }
                 | Command::BuildShips { .. }
                 | Command::AddDesign { .. }
@@ -5036,6 +5050,14 @@ impl GameState {
                     return Err(Rejection::Invalid(format!("no zoning policy {policy}")));
                 }
                 self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?.zoning = *policy;
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetForcedLabour { allowed }) => {
+                // The labourers go once every order is in, for the last
+                // one counts (the original's screen sends only that).
+                self.empire_mut(id)
+                    .ok_or(Rejection::NoSuchIssuer)?
+                    .no_labourers = !allowed;
                 Ok(())
             }
             (Issuer::Empire(id), Command::SetPressFreedom { level }) => {

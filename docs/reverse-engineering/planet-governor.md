@@ -59,6 +59,8 @@ scores nothing.
   area kind the tag is set to 0 (so what the table and the development
   plans gave it is lost, original-bugs row 110), gains `PlayDEAI` when the player asked
   for that kind, or loses `PlayDEAD` when the player asked for another.
+  A request counts while its place is open (state 0) and has a kind. In
+  the port (2026-12-24): `zoning::asked`, `PlanetFacts::asked`.
   It loses `DEARedNB` per area of that kind in the queue
   (`0x6676a0(kind, 2)`), and every kind loses `DEARedAB` when any area is
   queued.

@@ -3821,6 +3821,86 @@ fn real_kept_shares_hold_the_viceroy() {
     assert!(free, "the viceroy never took over");
 }
 
+/// The viceroy builds the area a person asked for before any other
+/// (`PlayDEAI` and `PlayDEAD`), in the region they asked for it in.
+#[test]
+fn real_viceroy_builds_the_area_asked_for() {
+    use moo3_sim::zoning::{self, OPEN};
+    use moo3_sim::{
+        Command, CommandBuffer, Controller, EmpireSetup, GalaxyConfig, GameState, Issuer, RaceRules,
+    };
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    // Every kind a person may ask for but the first: the places start open.
+    for kind in 1..=7u8 {
+        let config = GalaxyConfig {
+            star_count: 40,
+            systems: Some(std::sync::Arc::new(g.stars.clone())),
+            races: Some(RaceRules::new(&g, 2)),
+            ..GalaxyConfig::default()
+        };
+        let setups = [EmpireSetup {
+            name: "E0".into(),
+            controller: Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        }];
+        let mut s = GameState::with_empires(7, &config, &setups);
+        let me = s.empires[1].id;
+        let home = s.empires[1].home.unwrap();
+        let planet = |s: &GameState| {
+            let system = s.galaxy.systems[home.0 as usize].as_ref().unwrap();
+            let own = system.planets.iter().find(|p| p.owner == Some(me));
+            own.unwrap().clone()
+        };
+        let p = planet(&s);
+        let place = (0..zoning::places(&p))
+            .find(|&i| zoning::get(&p, i).state == OPEN && zoning::get(&p, i).kind == 0)
+            .unwrap();
+        let region = (0..p.body.regions.len() as u8)
+            .find(|&r| {
+                p.zones
+                    .iter()
+                    .filter(|z| z.region == r && z.kind != 0)
+                    .count()
+                    < 2
+            })
+            .unwrap();
+        let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+        b.push(Command::SetZone {
+            star: home,
+            orbit: p.orbit,
+            place: place as u8,
+            action: 0,
+            value: kind,
+            region,
+        });
+        let before = p.zones.clone();
+        let report = s.advance(&[b]);
+        assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+        let mut first = None;
+        for _ in 0..12 {
+            // The first place that is queued since.
+            let p = planet(&s);
+            first = (0..zoning::places(&p))
+                .filter(|&i| before.get(i).is_none_or(|b| b.state == OPEN))
+                .find(|&i| zoning::get(&p, i).state != OPEN);
+            if let Some(i) = first {
+                let z = zoning::get(&p, i);
+                assert_eq!((i, z.kind, z.region), (place, kind, region));
+                break;
+            }
+            s.advance_turn();
+        }
+        assert!(first.is_some(), "kind {kind} was never queued");
+    }
+}
+
 #[test]
 fn real_viceroy_switch() {
     use moo3_sim::{
@@ -6031,13 +6111,14 @@ fn real_computer_empires_defend_their_systems() {
     assert!(sent + formed > 0, "nothing defends its home");
     let r = s.advance(&[]);
     assert!(r.rejected.is_empty(), "{:?}", r.rejected);
-    let defenders = s
-        .fleets
-        .task_forces
-        .iter()
-        .filter(|t| t.owner == me && t.duty.is_some_and(|d| d.kind == 3 && d.target == home))
-        .count();
-    assert!(defenders > 0, "no task force took the duty");
+    // Those that took the duty may be lost in the turn's battle there, and
+    // lost task forces leave the list, so the orders carried out tell.
+    let defended = r.applied.iter().any(|(by, c)| {
+        *by == moo3_sim::Issuer::Empire(me)
+            && matches!(c, Command::SetDuty { kind: 3, target, .. }
+                | Command::FormTaskForceFor { kind: 3, target, .. } if *target == home)
+    });
+    assert!(defended, "no task force took the duty");
 }
 
 /// Whether an empire that would garrison planets sends nobody once its
@@ -9228,6 +9309,62 @@ fn the_regional_zoning_is_ordered() {
     assert_ne!(natural.2, special.2);
     assert_ne!(balanced.2, special.2);
     assert_eq!((run(3).0, run(3).1), (1, 1), "there is no fourth policy");
+}
+
+/// Forbidding forced labour frees the empire's labourers at once, on its
+/// planets and off, and only its own; allowing it again brings none back.
+#[test]
+fn forbidding_forced_labour_frees_the_labourers() {
+    use moo3_sim::labour::Labourer;
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let one = |kind| Labourer {
+        kind,
+        race: 0,
+        species: 1,
+    };
+    let start = {
+        let mut s = calm_world(|_| {});
+        for e in &mut s.empires {
+            e.labourers = vec![one(5); 3];
+        }
+        for p in s
+            .galaxy
+            .systems
+            .iter_mut()
+            .flatten()
+            .flat_map(|y| &mut y.planets)
+        {
+            if p.owner.is_some() {
+                p.labourers = vec![one(7)];
+                p.body.regions[0].labourers[0] = vec![one(1)];
+            }
+        }
+        s
+    };
+    let (me, other) = (start.empires[1].id, start.empires[2].id);
+    let held = |s: &moo3_sim::GameState, id| {
+        let planets = s.galaxy.systems.iter().flatten().flat_map(|y| &y.planets);
+        let on: usize = planets
+            .filter(|p| p.owner == Some(id))
+            .map(|p| p.labourers.len() + p.body.regions[0].labourers[0].len())
+            .sum();
+        s.empire(id).unwrap().labourers.len() + on
+    };
+    assert!(held(&start, me) >= 5 && held(&start, other) >= 5);
+    let run = |s: &mut moo3_sim::GameState, allowed: bool| {
+        let r = s.advance(&[CommandBuffer {
+            issuer: Issuer::Empire(me),
+            turn: s.turn,
+            commands: vec![Command::SetForcedLabour { allowed }],
+        }]);
+        assert!(r.rejected.is_empty());
+    };
+    let (mut yes, mut no) = (start.clone(), start.clone());
+    run(&mut yes, true);
+    run(&mut no, false);
+    assert!(no.empire(me).unwrap().no_labourers && held(&no, me) == 0);
+    assert!(held(&no, other) > 0 && held(&yes, me) > 0);
+    assert_ne!(yes.state_hash(), no.state_hash());
 }
 
 /// A planet nobody owns has room for the viewer's people; an owned one

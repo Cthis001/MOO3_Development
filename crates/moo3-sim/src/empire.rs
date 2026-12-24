@@ -174,6 +174,11 @@ pub struct Empire {
     pub oppression: i64,
     /// Slave oppression (empire `+0x204`), which feeds research overruns.
     pub slave_oppression: i64,
+    /// Forced labour is forbidden (empire `+0x1fc`, order 22 with setting
+    /// 3): the empire takes no labourers and holds none. Every empire
+    /// starts with it allowed, for no species or government of the shipped
+    /// table forbids it.
+    pub no_labourers: bool,
     /// The war footing (empire `+0x14c`, set by order 22 with setting 0):
     /// 0 peace and prosperity, 1 peace through strength, 2 limited war,
     /// 3 total war, 4 holy war. It starts at 0.
@@ -511,6 +516,7 @@ impl Empire {
             taxes: TaxRates::default(),
             oppression: 0,
             slave_oppression: 0,
+            no_labourers: false,
             war_footing: 0,
             spending_policy: BALANCED,
             zoning: ZONING_NATURAL,
@@ -652,6 +658,10 @@ impl StableHash for Empire {
         if self.press != 0 {
             h.u8(0x50);
             h.u8(self.press);
+        }
+        // Only forbidden labour is hashed, so games hash as before.
+        if self.no_labourers {
+            h.u8(0x4c);
         }
         // Only a zoning that is not natural is hashed, so games hash as before.
         if self.zoning != ZONING_NATURAL {

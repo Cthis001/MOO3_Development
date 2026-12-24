@@ -1316,6 +1316,7 @@ pub fn empires(
             .unwrap_or(crate::empire::ZONING_NATURAL);
         m.press = u8::try_from(e.field_1fc[4]).unwrap_or(0);
         m.slave_oppression = i64::from(e.field_1fc[2]);
+        m.no_labourers = e.field_1fc[0] != 0;
         out.empires.push(m);
         out.slots.push(p.slot);
     }

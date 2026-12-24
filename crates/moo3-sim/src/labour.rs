@@ -115,7 +115,7 @@ pub fn allowed(gov: &moo3_data::rules::GovernmentTables, species: i64, governmen
 pub struct Owner {
     /// Its own people (empire `+0x80`, `+0x81`).
     pub people: crate::system::People,
-    /// Setting 3 is 0: see [`allowed`].
+    /// Setting 3 is 0: see [`allowed`] and `Empire::no_labourers`.
     pub allowed: bool,
     /// Empire `+0x204`.
     pub slave_oppression: i64,
@@ -392,6 +392,19 @@ fn hand_out(
     }
 }
 
+/// Emancipation (`0x67d320`): an empire's own labourers and those on its
+/// `planets` are let go. `PopulationPerEmancipatedFlu` is 0 in the shipped
+/// data, so they join nobody.
+pub fn free<'a>(pool: &mut Vec<Labourer>, planets: impl Iterator<Item = &'a mut Planet>) {
+    pool.clear();
+    for planet in planets {
+        planet.labourers.clear();
+        for region in &mut planet.body.regions {
+            region.labourers = Default::default();
+        }
+    }
+}
+
 /// One empire's forced labour step. `pool` is the empire's own list;
 /// `planets` its planets in order, with what the step reads about each.
 pub fn empire_turn(
@@ -402,17 +415,8 @@ pub fn empire_turn(
     rng: &mut GameRng,
 ) {
     if !owner.allowed {
-        // Emancipation (`0x67d320`): `PopulationPerEmancipatedFlu` is 0
-        // in the shipped data, so they simply go.
-        pool.clear();
-        for (planet, _) in planets.iter_mut() {
-            planet.labourers.clear();
-            for region in &mut planet.body.regions {
-                for list in &mut region.labourers {
-                    list.clear();
-                }
-            }
-        }
+        // A planet taken since is freed as well (`0x6bcb28`).
+        free(pool, planets.iter_mut().map(|(p, _)| &mut **p));
         return;
     }
     // The empire's own labourers may be lost here (`0x673550`); an area's
