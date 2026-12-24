@@ -106,7 +106,9 @@ case $cmd in
     pick; shift 2; [ -d "$WINEPREFIX" ] || die "no $WINEPREFIX: run setup first"
     mkdir -p "$RUN"; screen; wineserver -k; wineserver -w
     if [ "$kind" = orig ]; then
-      cd "$PO/$GAME" || exit 1; setsid wine moo3.exe "$@" >"$RUN/orig.log" 2>&1 </dev/null &
+      # its own name, so kill commands meant for the first copy's moo3.exe leave it alone
+      cd "$PO/$GAME" && cp -u moo3.exe "moo3orig$COPY.exe" || exit 1
+      setsid wine "./moo3orig$COPY.exe" "$@" >"$RUN/orig.log" 2>&1 </dev/null &
     else
       exe=${PORT_EXE:-$(ls -t "$HOME"/moo3-port-test/build-*/moo3-client.exe | head -1)}
       # its own name, so the first copy's `pkill -f moo3-client.exe` leaves it alone

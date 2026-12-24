@@ -48,6 +48,10 @@ $Q stop                               # or: stop orig, stop port
 
 * `reload_orig.sh`, `reload_clone.sh`, `guard.sh` and `hc.sh` are copy A's (`:0`): do not
   use them for copy B. `guard.sh` has no use here, as nothing else is on the screen.
+* The original of copy B runs as `moo3origb.exe` (a copy of `moo3.exe` that `start` makes
+  beside it), so a kill by name meant for copy A's `moo3.exe` cannot match it.
+* Close copy A's original only with `WINEPREFIX=~/.wine-moo3 wineserver -k`, never by
+  process or window name.
 * The port of a copy runs as `moo3-port-b.exe`, so `pkill -f moo3-client.exe` in copy A's
   script leaves it alone.
 * The invisible screen has no DRI3, so the port draws on the processor (Mesa's lavapipe).
