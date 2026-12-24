@@ -89,24 +89,15 @@ impl GameState {
     /// ([`GameState::found_empire`]); with all 32 slots taken it is left
     /// with no owner. Returns its new owner.
     ///
-    /// Leaving (`0x6a2c40`) empties its build queues; a capital that
-    /// leaves is no longer its empire's capital. `why` is kept for the
+    /// Leaving (`0x6a2c40`) empties its build queues and breaks up the
+    /// ground forces there but the heir's; a capital that leaves is no
+    /// longer its empire's capital. `why` is kept for the
     /// reports the port does not make yet (only a conquest, which goes
     /// through ground combat, records a war loss).
     pub fn break_away(&mut self, star: StarId, orbit: u8, why: u8) -> Option<EmpireId> {
         let owner = self.planet_mut(star, orbit)?.owner?;
         let heir = heir(self, star, owner);
-        // `0x6a2c40` with the heir: an owner losing its capital, its last
-        // planet but this, is destroyed by the heir (empire slot 86).
-        if let Some(h) = heir {
-            let last_capital = self.empire(owner).is_some_and(|e| {
-                e.home == Some(star) && e.capital == Some(orbit) && self.planets_of(owner).len() < 2
-            });
-            if last_capital {
-                self.capital_taken(owner, h);
-            }
-        }
-        self.leave(star, orbit, owner, why);
+        self.leave(star, orbit, owner, why, heir);
         let to = match heir {
             Some(h) => Some(h),
             None => self.found_empire(owner, star, orbit),
@@ -117,8 +108,19 @@ impl GameState {
         to
     }
 
-    /// The planet leaves `owner` (`0x6a2c40`).
-    fn leave(&mut self, star: StarId, orbit: u8, owner: EmpireId, why: u8) {
+    /// The planet leaves `owner` for `heir`, if one is named (`0x6a2c40`):
+    /// the forces there break up, and an owner losing its capital, its
+    /// last planet, is destroyed by the heir (empire slot 86).
+    fn leave(&mut self, star: StarId, orbit: u8, owner: EmpireId, why: u8, heir: Option<EmpireId>) {
+        self.break_up_forces(star, orbit, heir);
+        if let Some(h) = heir {
+            let last_capital = self.empire(owner).is_some_and(|e| {
+                e.home == Some(star) && e.capital == Some(orbit) && self.planets_of(owner).len() < 2
+            });
+            if last_capital {
+                self.capital_taken(owner, h);
+            }
+        }
         let own = self.own_people(owner);
         if let Some(p) = self.planet_mut(star, orbit) {
             p.owner = None;
@@ -132,6 +134,25 @@ impl GameState {
             if e.home == Some(star) && e.capital == Some(orbit) {
                 e.capital = None;
                 e.capital_lost = why;
+            }
+        }
+    }
+
+    /// The ground forces on a planet leaving its owner break up, whatever
+    /// the reason, all but its heir's (in `0x6a2c40`): first listed first,
+    /// each into its own empire's pool, which is told
+    /// ([`crate::ground::disband_force`]).
+    fn break_up_forces(&mut self, star: StarId, orbit: u8, heir: Option<EmpireId>) {
+        let Some(planet) = self.planet_mut(star, orbit) else {
+            return;
+        };
+        let (kept, broken): (Vec<_>, Vec<_>) = std::mem::take(&mut planet.troops)
+            .into_iter()
+            .partition(|f| Some(f.empire) == heir);
+        planet.troops = kept;
+        for force in broken {
+            if let Some(e) = self.empires.iter_mut().find(|e| e.id == force.empire) {
+                crate::ground::disband_force(&mut e.troop_pool, force, &mut self.reports);
             }
         }
     }
@@ -153,16 +174,17 @@ impl GameState {
 
     /// `from` hands a planet to `to` (planet slot 139, `0x69d840`), as a
     /// gift or in an exchange. Nothing happens when it no longer owns it.
-    /// Forced labourers there are let go. (The original also asks that
-    /// every region be one of the two empires'; in the port an owned
-    /// planet's regions are all its owner's.)
+    /// Forced labourers there are let go, and every ground force there
+    /// breaks up, the taker's too: a gift names no heir. (The original
+    /// also asks that every region be one of the two empires'; in the port
+    /// an owned planet's regions are all its owner's.)
     pub fn hand_over(&mut self, star: StarId, orbit: u8, from: EmpireId, to: EmpireId) -> bool {
         let alive = self.empire(to).is_some_and(|e| e.alive);
         let owner = self.planet_mut(star, orbit).and_then(|p| p.owner);
         if from == to || !alive || owner != Some(from) {
             return false;
         }
-        self.leave(star, orbit, from, reason::CONQUERED);
+        self.leave(star, orbit, from, reason::CONQUERED, None);
         if let Some(p) = self.planet_mut(star, orbit) {
             p.labourers.clear();
             for r in &mut p.body.regions {
@@ -368,29 +390,24 @@ impl GameState {
     }
 
     /// The planet at `star`, `orbit` is left with no owner for `why`
-    /// (`0x6a2c40` with no new owner): its build queues empty, and a
-    /// capital is no longer its empire's capital. Its people stay.
+    /// (`0x6a2c40` with no new owner): its build queues empty, the ground
+    /// forces there break up, and a capital is no longer its empire's
+    /// capital. Its people stay.
     pub fn abandon(&mut self, star: StarId, orbit: u8, why: u8) {
+        self.lose(star, orbit, why, None);
+    }
+
+    /// [`GameState::abandon`] with an heir named (`0x6a2c40`), who does
+    /// not get the planet here: the empire that destroys it.
+    pub(crate) fn lose(&mut self, star: StarId, orbit: u8, why: u8, heir: Option<EmpireId>) {
         let Some(owner) = self.planet_mut(star, orbit).and_then(|p| p.owner) else {
             return;
         };
-        let own = self.own_people(owner);
+        self.leave(star, orbit, owner, why, heir);
         if let Some(p) = self.planet_mut(star, orbit) {
-            p.owner = None;
-            crate::migration::rename(&mut p.body.regions, own, None);
             // Its regions with people stay their empire's (`0x69c8b0`).
             for r in &mut p.body.regions {
                 r.holder = (r.population > moo3_core::Fixed::ZERO).then_some(owner);
-            }
-            p.ship_queue.clear();
-            p.improvement_queue.clear();
-            p.planet_queue.clear();
-            leave_targets(p, why);
-        }
-        if let Some(e) = self.empire_mut_by_id(owner) {
-            if e.home == Some(star) && e.capital == Some(orbit) {
-                e.capital = None;
-                e.capital_lost = why;
             }
         }
     }

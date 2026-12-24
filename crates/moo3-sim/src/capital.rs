@@ -186,7 +186,7 @@ pub fn moves(state: &GameState) -> Vec<(usize, StarId, u8)> {
         let values = crate::planet_value::Valuer::new(state);
         for (star, system) in state.galaxy.systems.iter().enumerate() {
             let Some(system) = system else { continue };
-            let main = crate::ai::main_planet(system, e.id);
+            let main = crate::ai::main_planet(e, star, system);
             for p in system.planets.iter().filter(|p| p.owner == Some(e.id)) {
                 list.push(candidate(state, &values, e.id, e.home, star, main, p));
             }

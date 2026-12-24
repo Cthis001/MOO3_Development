@@ -776,28 +776,66 @@ impl StableHash for Region {
 /// The planet that collects `empire`'s system tax in `system` (its place
 /// among the planets), marked on the way ([`Planet::budget`]'s
 /// `collects_for`). An empire's first planet in a system collects (system
-/// slot 74, `0x6d9d60`) and goes on until the empire loses it (slot 15);
-/// then its next planet does. Of planets that came in the same turn the
-/// port takes the innermost.
-pub fn collector(system: &mut StarSystem, empire: EmpireId) -> Option<usize> {
+/// slot 74, `0x6d9d60`) and goes on until the empire loses it (slot 15,
+/// `0x6d9d00`) or another gets the system seat ([`set_main`]). It is the
+/// system's main planet (`+0x1c`). `held` is the empire's holdings and
+/// `star` the system's place in the galaxy.
+pub fn collector(
+    system: &mut StarSystem,
+    empire: EmpireId,
+    star: u32,
+    held: &crate::sharing::Holdings,
+) -> Option<usize> {
     for p in system.planets.iter_mut() {
         if p.budget.collects_for.is_some() && p.budget.collects_for != p.owner {
             p.budget.collects_for = None;
         }
     }
-    let at = collects(system, empire)?;
+    let at = collects(system, empire, star, held)?;
     system.planets[at].budget.collects_for = Some(empire);
     Some(at)
 }
 
-/// Which planet [`collector`] would pick, marking nothing.
-pub fn collects(system: &StarSystem, empire: EmpireId) -> Option<usize> {
+/// Which planet [`collector`] would pick, marking nothing: the one marked,
+/// else the first the empire gained there of those it still has. One
+/// gained since the holdings were last brought up to date comes after
+/// those, the innermost first.
+pub fn collects(
+    system: &StarSystem,
+    empire: EmpireId,
+    star: u32,
+    held: &crate::sharing::Holdings,
+) -> Option<usize> {
     let owned = |p: &Planet| p.owner == Some(empire);
     let planets = &system.planets;
     planets
         .iter()
         .position(|p| owned(p) && p.budget.collects_for == Some(empire))
+        .or_else(|| {
+            let (_, orbits) = held.iter().find(|(s, _)| *s == star)?;
+            orbits
+                .iter()
+                .find_map(|o| planets.iter().position(|p| p.orbit == *o && owned(p)))
+        })
         .or_else(|| planets.iter().position(owned))
+}
+
+/// Makes planet `index` its owner's main planet in `system` (system slot
+/// 14, `0x6d9d30`): a system seat finished there does (planet slot 262,
+/// `0x6a26e0`). The original also takes the old one's system seat and
+/// `System` buildings away for their cost (slot 320, `0x6a53e0`); not
+/// ported.
+pub fn set_main(system: &mut StarSystem, index: usize) {
+    let Some(owner) = system.planets.get(index).and_then(|p| p.owner) else {
+        return;
+    };
+    for (i, p) in system.planets.iter_mut().enumerate() {
+        if i == index {
+            p.budget.collects_for = Some(owner);
+        } else if p.budget.collects_for == Some(owner) {
+            p.budget.collects_for = None;
+        }
+    }
 }
 
 impl StableHash for Planet {

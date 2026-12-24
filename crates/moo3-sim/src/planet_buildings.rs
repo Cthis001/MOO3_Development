@@ -502,7 +502,7 @@ impl Rank {
     /// `me`'s planet at `orbit` of `star`.
     pub fn of(state: &crate::GameState, me: moo3_core::EmpireId, star: usize, orbit: u8) -> Rank {
         let system = state.galaxy.systems.get(star).and_then(Option::as_ref);
-        let main = system.and_then(|s| crate::ai::main_planet(s, me));
+        let main = system.and_then(|s| crate::ai::main_planet(state.empire(me)?, star, s));
         let capital = state.empire(me).and_then(|e| e.home.zip(e.capital));
         Rank {
             main: main == Some(orbit),

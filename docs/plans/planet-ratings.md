@@ -40,11 +40,9 @@ original.
   (`ratings_match_the_original_on_the_turn_200_save`, with the install).
 * Planet pictures were not looked at: QA gave no pair to compare.
 
-**Research expected next turn** has another cause. The estimate now takes the
-planets in the order the empire gained them, as `0x6774c0` does: 7,919, of
-which the planets 3,896, additional research 3,363 and carried points 660. The
-original's 7,931 is 12 more. The last planet's place can make 2 at most. Best
-lead, not proven: the additional research money. The save holds 3,882, the port
-sets 3,942 again after loading, and 3,966 would give 7,931, that is about
-12,000 AU more available (slot 349, `0x677d10`, by its first term, slot 272).
-The original's Finance screen on this save would settle it: 3,966 or 3,942.
+**Research expected next turn** had another cause. The estimate now takes the
+planets in the order the empire gained them, as `0x6774c0` does, which was
+right but not enough. The lead given here at first, more additional research
+money, was wrong: both games set 3,942 AU. The governors set other spending
+shares as the save opened; fixed, it reads 7,931
+([`research-estimate-attacks.md`](research-estimate-attacks.md)).

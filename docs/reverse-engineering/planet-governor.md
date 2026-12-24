@@ -221,7 +221,7 @@ from the front, so both end up with the weight the new item's place had
 `crates/moo3-sim/src/governor.rs` scores the goals the eight areas
 serve, prices each area the planet has room for (an area whose kind no
 region would take, by [`economy-turn.md`](economy-turn.md)'s region
-score, or that the queued areas already fill, is left out), draws a goal
+score, or that `zoning::offered` turns down, is left out), draws a goal
 and an area, and places it among the improvement queue's first three
 standings. `crate::ai` orders it with `BuildArea`, which now names the
 queue place (`at`). One area at most per planet and turn, as in the
@@ -611,15 +611,37 @@ The main planet is set to the first of the system's planets when the old
 one leaves (`tSystemImp` slot 15, `0x6d9d00`) and moved by slot 14
 (`0x6d9d30`).
 
+It is set to the first planet the empire gains there (slot 74, `0x6d9d60`).
+Slot 14's caller is planet slot 262 (`0x6a26e0`, a building added): a
+finished `SystSeat` makes the planet its system's main one (an `ImpeSeat`
+its empire's capital, by the empire's slot 14). Slot 14 also has the old
+main planet give up its `SystSeat` and `System` buildings for their cost
+(planet slot 320, `0x6a53e0`). It is the same field that names whom the
+system's tax goes to, so a save says it: on the turn-200 save it is the
+planet with the seat in all 97 systems with one.
+
+**Which areas** (`0x665b60`, case 2). Kinds 2 to 7, and farms when slot
+`0x450` (`0x6a3530`) allows, while some region has a general slot free
+(planet slot `0x438`, region slot `0x7c`: two, less those built in and
+those planned for it and not yet built) and fewer areas are queued (slot
+`0x428`) than twice the regions less those built (slot `0x48c`). Else only
+the kinds with an open place the owner asked for (slot `0x380`). So a place
+the governor planned and lost (`docs/original-bugs.md`) stops it offering
+areas there, and it takes a building instead. Offering them all the same,
+the port drew a Mine on Achird VI each turn and queued nothing.
+
 **In the port** (`governor::system_seat`, `imperial_seat`, `SeatFacts`,
 the `ImpeSeat` and `SystSeat` goals; `planet_buildings::has`,
 `allowance`, `regions_with`, `BuildingRule::special`; the whole filter is
 `planet_buildings::takes`, which the governor, the local defence and the
-planet screen's build list share). The main planet is the one with a seat, else the
-first in orbit order (the port keeps no order of settling), and the
-capital the home system's planet with the imperial seat, else its first.
-Kind-5 buildings (slot 226) are not counted; room for an area is any
-region with a general slot free.
+planet screen's build list share; `zoning::offered` for the areas). The main
+planet is the one the system's tax goes to (`ai::main_planet`,
+`system::collects`, `system::set_main`): the one the save names, else the first
+in the empire's holdings. The old one keeps its seat and `System` buildings
+when it moves (slot 320 is not ported). The
+capital is the home system's planet with the imperial seat, else its first.
+Kind-5 buildings (slot 226) are not counted; a seat's room for an area is
+any region with a general slot free.
 
 ## Classifications and development plans (5.10)
 
