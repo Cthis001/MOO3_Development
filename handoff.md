@@ -26,6 +26,8 @@ Plan and figures: [`docs/plans/9.8-unrest-turn-202.md`](docs/plans/9.8-unrest-tu
 * The original's saves of turns 200 to 205 are `unrest_t200_t205.zip` in the
   project's files. Measure with `planet_unrest` in
   `autosave_compare.rs` (`MOO3_COMPARE_DIR`).
+* The counts above were taken before the original-save rules (row 9.92) were
+  merged in, and those tests were not run on real saves with this change.
 * The two figures on DEMOGRAPHIC INFO were not looked at in the window.
 
 ## Left
