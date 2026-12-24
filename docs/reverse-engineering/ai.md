@@ -225,8 +225,8 @@ requests (`0x6296c0`, empty in the shipped game), deploys ships
 then the sector admirals.
 
 **Three lists.** The player's colony targets (military `+0x1dc`, orders
-66 and 68, filled from the galaxy map) and outpost targets (`+0x1e8`) are
-a person's. The AI's own list is a vector of `tColonyRequest`s (vtable
+66 to 68) and outpost targets (`+0x1e8`, orders 69 to 71) are a person's,
+switched from the Planets tab ("Colony and outpost targets" below). The AI's own list is a vector of `tColonyRequest`s (vtable
 `0x9228a8`; military `+0x1d0` count, `+0x1d4` items): the planet (`+4`
 star, `+5` orbit, `+6` moon), an id (`+0x10`), the empire (`+0x14`),
 species and race filters (`+0x15`, `+0x16`, both `0xff`) and a state
@@ -1302,6 +1302,84 @@ turn at every enemy planet the empire's fleets stood at. Each force
 counts with its empire's ground equipment (pass 197). Planet destroyers
 came in pass 187 ("Destroying a planet" there).
 
+## Colony and outpost targets (plan 8.10)
+
+Send Colony Ship and Send Outpost Ship on the Planets tab send nothing.
+They switch the planet on and off two lists the empire's military keeps,
+and the military sends ships to the listed planets each turn, whenever it
+has some. This is read in the exe, not watched in play.
+
+**The lists.** Colony targets at military `+0x1dc`, outpost targets at
+`+0x1e8`. An entry is a planet and a byte; a new one goes at the end. The
+orders (`0x674c30`):
+
+| Order | Does |
+|---|---|
+| 66, 69 | Add a colony target (`0x624f50`), an outpost target (`0x625e10`) |
+| 67 | Set a colony target's percent (`0x625980`) |
+| 70 | Set an outpost target's state (`0x6260d0`) |
+| 68, 71 | Take one off (`0x6250b0`, `0x625f40`). Calls no ship back |
+
+* The colony byte is how much of a colony is there or on its way, in
+  percent; below 100 the planet wants more. It starts (`0x6252e0`) from the
+  empire's own people there, its system ships aimed at it and its task
+  forces aimed at it. A ship brings its colony pods times
+  `StartingPopulation` for the planet's climate class (`0x625710`,
+  `0x6257e0`).
+* The outpost byte is 0 while a ship is wanted and 1 once one goes. It
+  starts at 1 when any empire's outpost is there or a task force with
+  outpost pods is on its way (`0x6265b0`).
+
+**Each turn** (`0x626900`, slot 9 of the military), in this order:
+
+1. `0x626980` drops planets with an owner from both lists, and planets with
+   the empire's own outpost from the outposts.
+2. `0x626ad0` (colony), then `0x626fa0` (outposts): at each listed planet's
+   star that wants ships, each star once, the system ships there with the
+   right pods and no target, from the last (order 65), then the task forces
+   there with no mission and the right pods, from the last (order 73).
+3. `0x6272e0`: the military's own choice for its system ships, for computers
+   and under the Colonization policy.
+4. `0x6274c0`: new colony task forces, for the list's planets while there are
+   any, then for the military's own choice if it may.
+5. `0x627e30`: new outpost task forces, for the list only.
+
+Each planet is drawn (`0x625a70`, `0x626210`) by its worth among the listed
+ones that want ships and are at that star or can be reached: from the stars
+where the empire has no planet while there are any, else from its own. The
+worth is the military's own (`0x6a81e0`) in mode 1: without the division by
+climate, and without asking that the star be in reach of a colony. Each
+ship sent adds its share (order 67, or 70 for an outpost). A person's lists
+work with the Colonization policy off and before the empire may settle; the
+military's own draw leaves the colony list's planets alone (`0x625240`).
+
+**What a task force gives back** (`0x49bfa0`). When its mission to settle
+ends without a landing (it is disbanded or given other orders) its share
+comes off the colony byte, or the outpost byte goes back to 0. A destroyed
+one has lost its ships by then and gives back nothing for a colony, but an
+outpost target does open again. System ships never give anything back.
+
+**A landing** (`0x49aef0`) that finds the planet taken, or a colony ship
+that finds no room, takes the planet off both lists; an outpost ship that
+fails takes it off the outposts. One that works leaves that to step 1.
+
+A saved game has both lists after the AI's own targets, colony first
+(`0x5ce630`, `0x5ce690`). They are empty in all 100 saves at hand.
+
+**In the port.** The lists and what changes them are `moo3_sim::targets`,
+the sending is `ai::send_settlers`, run by a computer empire's orders and by
+a person's advisers, and the buttons are `main_screen::planet_order`. The
+lists count in the state's hash only when they hold something, and nothing
+is drawn from the AI's stream for them when both are empty. The differences:
+
+* The orders that set a byte (67, 70) are not commands. The sim counts a
+  share itself when it carries out the military's order for a ship.
+* A task force at a listed star with stars still to go to is left alone;
+  what the original does with one was not traced.
+* A ship with both kinds of pods is sent as a colony ship.
+* Outpost task forces on their way are looked for each time (row 147 of
+  [`original-bugs.md`](../original-bugs.md)).
+
 ## Colony task forces (pass 67)
 
 `0x6274c0` (military slot 9, for computer empires) turns free colony
@@ -1328,12 +1406,10 @@ task forces are made the same way, with these differences:
   `+0x1e4` count, `+0x1e8` items; `0x626210` picks one);
 * the message is `OutpostTFChristened`.
 
-`0x626fa0` re-aims outpost task forces at that list. Only orders 66 and
-68 add to the list (`0x625e10`, from the empire's order handler), and
-only the galaxy map issues them (`0x4cc0f0`); the military only drops
-entries with order 68 (`0x626980`). So a computer empire's list is always
-empty: it never sends outposts. Nothing to port until a person's targets
-exist.
+`0x626fa0` re-aims outpost task forces at that list. Only a person's
+screens add to it (order 69, from `0x4cc0f0`), so a computer empire's list
+is empty unless it took over from a person: it never sends outposts of its
+own accord.
 
 **In the port.** The new `FormTaskForce` order makes a task force of a
 mission and size from the issuer's free starships at a star (`fleet::form_task_force`,

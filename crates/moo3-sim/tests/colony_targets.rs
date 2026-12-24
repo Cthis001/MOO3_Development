@@ -317,10 +317,8 @@ fn each_list_takes_only_its_own_kind_of_ship() {
     g.turn(&[outpost(b, true)]);
     assert!(g.sent().is_empty());
     g.turn(&[outpost(b, false)]);
-    g.s.fleets.ships[0].gone = true;
-    let mine: Vec<_> = g.s.fleets.ships.iter().map(|s| s.id).collect();
-    for id in mine {
-        g.s.fleets.ships[id.0 as usize].gone = true;
+    for s in &mut g.s.fleets.ships {
+        s.gone = true;
     }
     g.ship(OUTPOST);
     g.turn(&[colony(a, true)]);
