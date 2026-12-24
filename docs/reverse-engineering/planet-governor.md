@@ -726,7 +726,7 @@ and slot `0x404` or `0x410` (balance plus needs above what is made) false.
   than `KeepFPct` (30) percent of the food balance.
 * **Mines** may go from regions with a mineral level below 3, when they made
   less than `KeepMPct` (50) percent of the *food* balance (`+0x170`; the
-  mineral one is `+0x178`): [`original-bugs.md`](../original-bugs.md), 145.
+  mineral one is `+0x178`): [`original-bugs.md`](../original-bugs.md), 147.
 
 Each starts at minus its output, rounded; double that when the region is good
 for the other thing (minerals above 3 for a farm, fertility above 7 for a

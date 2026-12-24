@@ -1395,6 +1395,11 @@ struct Hud {
     tech_items_scroll: usize,
     /// The first line the picked research item's overview shows.
     tech_overview_scroll: usize,
+    /// The RESEARCH tab's own copy of the schools' shares, once an arrow
+    /// has moved one: orders go out as the screen closes.
+    tech_shares: Option<Vec<u8>>,
+    /// The line whose arrow is held down, and whether it is the up one.
+    tech_arrow: Option<(usize, bool)>,
     /// The empire whose technology the MATRIX shows (VIEW BY), the
     /// player's own at first.
     matrix_empire: Option<EmpireId>,
@@ -2588,6 +2593,8 @@ impl Hud {
             tech_info_scroll: 0,
             tech_items_scroll: 0,
             tech_overview_scroll: 0,
+            tech_shares: None,
+            tech_arrow: None,
             matrix_empire: None,
             matrix_info_scroll: 0,
             matrix_pick: None,
@@ -4092,6 +4099,9 @@ impl Hud {
 
     /// Ends the session's turn and keeps what changed for the sitrep.
     fn end_turn(&mut self, session: &mut Session) {
+        for order in self.school_orders(&session.state, true) {
+            session.queue(order);
+        }
         let before = session.state.clone();
         let report = session.end_turn();
         self.turn_done(&before, session, &report);
@@ -4394,11 +4404,17 @@ impl Hud {
                 let first = self.planet_scroll.min(table.rows.len().saturating_sub(1));
                 table.rows.drain(..first);
                 // The order buttons show (the original's
-                // `but_radio02_2pb`), greyed until a planet is picked.
-                let key = "PlsOrder/EUINRect".to_owned();
-                view.checks.insert(key.clone(), false);
-                if self.planet_pick.is_none() {
-                    view.buttons.insert(key, 3);
+                // `but_radio02_2pb`), each greyed when the picked planet
+                // does not allow it, all with none picked.
+                view.checks.insert("PlsOrder/EUINRect".into(), false);
+                for (k, rect) in main_screen::PLANET_ORDER_RECTS.iter().enumerate() {
+                    let active = self
+                        .planet_pick
+                        .zip(player)
+                        .is_some_and(|(at, me)| main_screen::planet_order_active(state, me, k, at));
+                    if !active {
+                        view.buttons.insert((*rect).into(), 3);
+                    }
                 }
                 content.view = view;
                 content.tables = if self
@@ -4698,6 +4714,30 @@ impl Hud {
         self.matrix_pick = None;
         self.matrix_scroll = None;
         self.matrix_info_scroll = 0;
+    }
+
+    /// Moves the share whose arrow is held a point, in the RESEARCH tab's
+    /// own copy.
+    fn step_school(&mut self, state: &GameState, player: Option<EmpireId>, queued: &[Command]) {
+        let e = main_screen::shown_empire(state, player).and_then(|id| state.empire(id));
+        if let (Some(e), Some((row, up))) = (e, self.tech_arrow) {
+            let shares = self
+                .tech_shares
+                .get_or_insert_with(|| main_screen::school_shares(state, e, queued));
+            main_screen::move_school(state, e, shares, row, up);
+        }
+    }
+
+    /// The Technology screen's orders for the shares moved on it, once it
+    /// has closed or as the turn `ends` with it open.
+    fn school_orders(&mut self, state: &GameState, ends: bool) -> Vec<Command> {
+        let open = self.open.as_deref() == Some("MainUI_TechPanel_Frame");
+        if open && !ends {
+            return Vec::new();
+        }
+        self.tech_arrow = None;
+        let shares = self.tech_shares.take();
+        shares.map_or_else(Vec::new, |s| main_screen::school_orders(state, &s))
     }
 
     /// The technology matrix's rows for the picked school and the first
@@ -6906,8 +6946,9 @@ impl Hud {
                     .iter()
                     .position(|f| tables.iter().any(|a| a.contains(q) && a.label == *f));
                 if let (Some(b), Some(at), Some(me)) = (button, self.planet_pick, player) {
-                    let order = main_screen::planet_order(state, me, b, at, queued);
-                    return (true, order);
+                    let order = main_screen::planet_order_active(state, me, b, at)
+                        .then(|| main_screen::planet_order(state, me, b, at, queued));
+                    return (true, order.flatten());
                 }
                 // A planet's line opens its information screen; a right
                 // click picks its star on the map and closes the screen,
@@ -7203,8 +7244,7 @@ impl Hud {
                 if let (Some(list), Some(e), true) = (lines, me, templated) {
                     let row = ((q[1] - list.at[1]) / main_screen::SCHOOL_LINE_STEP) as usize;
                     let x = q[0] - list.at[0];
-                    let orders = main_screen::school_orders(state, e, queued);
-                    if let Some((up, down)) = orders.get(row) {
+                    if row < e.tech.schools.len() {
                         let within = |r: [f32; 2]| x >= r[0] && x < r[1];
                         if x < main_screen::SCHOOL_NAME_END {
                             self.tech_school = main_screen::school_order(state)
@@ -7214,11 +7254,14 @@ impl Hud {
                             self.tech_upcoming = None;
                             return (true, None);
                         }
-                        if within(main_screen::SCHOOL_DOWN) {
-                            return (true, Some(down.clone()));
-                        }
-                        if within(main_screen::SCHOOL_UP) {
-                            return (true, Some(up.clone()));
+                        let (down, up) = (
+                            within(main_screen::SCHOOL_DOWN),
+                            within(main_screen::SCHOOL_UP),
+                        );
+                        if (down || up) && !right {
+                            self.tech_arrow = Some((row, up));
+                            self.step_school(state, player, queued);
+                            return (true, None);
                         }
                     }
                 }
@@ -8663,7 +8706,11 @@ impl Hud {
         let Some(list) = areas.iter().find(|a| a.name == "SchoolsR") else {
             return out;
         };
-        let lines = main_screen::school_lines(state, e, &self.names, queued);
+        let shares = match &self.tech_shares {
+            Some(shares) => shares.clone(),
+            None => main_screen::school_shares(state, e, queued),
+        };
+        let lines = main_screen::school_lines(state, e, &self.names, &shares);
         let order = main_screen::school_order(state);
         for (k, mut v) in lines.into_iter().enumerate() {
             if order.get(k) == Some(&self.tech_school) {
@@ -10943,6 +10990,8 @@ struct App {
     /// The map's keys held down, and when they last moved it.
     held: Vec<(winit::keyboard::PhysicalKey, moo3_client::hotkeys::MapMove)>,
     held_step: Option<std::time::Instant>,
+    /// When the held arrow of a research slider moves it on.
+    arrow_step: Option<std::time::Instant>,
     /// When the 3D models on the screen last turned a step.
     model_step: Option<std::time::Instant>,
     /// When the nebulae started turning, and whether the map shows them
@@ -11008,6 +11057,10 @@ impl App {
     }
 
     fn refresh(&mut self) {
+        // The Technology screen gives its orders as it closes.
+        for order in self.hud.school_orders(&self.session.state, false) {
+            self.session.queue(order);
+        }
         self.hud.networked = self.net.is_some();
         if self.movie.is_some() {
             let pictures = self.movie_pictures();
@@ -11291,6 +11344,27 @@ impl App {
             }
         }
         wake_by(event_loop, self.held_step.unwrap_or(now) + STEP);
+    }
+
+    /// Moves a research slider on while its arrow is held down: a second
+    /// after the press, then a point a frame (the layout's repeat gap is 0).
+    fn hold_arrow(&mut self, event_loop: &ActiveEventLoop) {
+        const FIRST: std::time::Duration = std::time::Duration::from_secs(1);
+        const STEP: std::time::Duration = std::time::Duration::from_millis(33);
+        if self.hud.tech_arrow.is_none() {
+            self.arrow_step = None;
+            return;
+        }
+        let now = std::time::Instant::now();
+        let mut next = *self.arrow_step.get_or_insert(now + FIRST);
+        if now >= next {
+            let (state, queued) = (&self.session.state, self.session.queued());
+            self.hud.step_school(state, self.session.player, queued);
+            self.refresh();
+            next = now + STEP;
+            self.arrow_step = Some(next);
+        }
+        wake_by(event_loop, next);
     }
 
     /// Scrolls the map while the pointer is at the window's edge.
@@ -12181,6 +12255,8 @@ impl App {
     /// A game is being played: remember the person's race for the main
     /// menu.
     fn played(&mut self) {
+        // Shares moved in the game before are not this one's.
+        self.hud.tech_shares = None;
         let race = self
             .session
             .player
@@ -12614,12 +12690,15 @@ impl App {
         if self.session.playing() {
             return;
         }
+        if self.net.as_ref().is_some_and(|net| net.busy) {
+            return;
+        }
+        for order in self.hud.school_orders(&self.session.state, true) {
+            self.session.queue(order);
+        }
         self.queue_turn_time();
         match &mut self.net {
             Some(net) => {
-                if net.busy {
-                    return;
-                }
                 let state = self.session.state.clone();
                 if let Some(mine) = self.session.take_orders() {
                     net.end_turn(state, mine);
@@ -13287,6 +13366,7 @@ impl ApplicationHandler for App {
         self.tick_help(event_loop);
         self.scroll_at_edge(event_loop);
         self.hold_keys(event_loop);
+        self.hold_arrow(event_loop);
         self.show_pointer(event_loop);
     }
 
@@ -13348,6 +13428,7 @@ impl ApplicationHandler for App {
             WindowEvent::KeyboardInput { .. } => moo3_client::thumb::release(),
             WindowEvent::Focused(false) => {
                 self.held.clear();
+                self.hud.tech_arrow = None;
                 moo3_client::thumb::release();
             }
             _ => {}
@@ -13453,6 +13534,8 @@ impl ApplicationHandler for App {
                     self.refresh();
                 }
                 self.front_held = pressed && button == MouseButton::Left;
+                self.hud.tech_arrow = None;
+                self.arrow_step = None;
                 moo3_client::screen::take_pressed();
                 if pressed {
                     let now = std::time::Instant::now();
@@ -14421,7 +14504,9 @@ fn main() -> ExitCode {
                 eprintln!("taken back: {order:?}");
                 session.withdraw(&order);
             }
-            for order in order.into_iter().chain(hud.ground_orders.drain(..)) {
+            let closing = hud.school_orders(&session.state, false);
+            let more = hud.ground_orders.drain(..).chain(closing);
+            for order in order.into_iter().chain(more) {
                 eprintln!("order: {order:?}");
                 session.queue(order);
             }
@@ -14729,6 +14814,7 @@ fn main() -> ExitCode {
         edge_step: None,
         held: Vec::new(),
         held_step: None,
+        arrow_step: None,
         cursor: [0.0; 2],
         front_held: false,
         hovered: None,
@@ -16059,6 +16145,46 @@ mod tests {
 
     /// "Spies have stolen the Sub-Light Drives technologies from us!" in
     /// the KLACKON save of turn 200, followed: as the original shows it.
+    #[test]
+    fn the_technology_screen_orders_shares_as_it_closes() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../moo3-data/tests/fixtures/spreadsheets");
+        let rules = moo3_data::rules::RuleSet::from_dir(&dir).unwrap();
+        let g = rules.game_rules().unwrap();
+        let config = moo3_sim::GalaxyConfig {
+            star_count: 40,
+            systems: Some(std::sync::Arc::new(g.stars.clone())),
+            races: Some(moo3_sim::RaceRules::new(&g, 1)),
+            ..Default::default()
+        };
+        let setup = moo3_sim::EmpireSetup {
+            name: "E".into(),
+            controller: moo3_sim::Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        };
+        let state = GameState::with_empires(5, &config, &[setup]);
+        let schools = state.empires[1].tech.schools.len();
+        assert!(schools > 0);
+        let me = Some(state.empires[1].id);
+        let mut hud = Hud::load(None, 1, None);
+        hud.open = Some("MainUI_TechPanel_Frame".into());
+        assert!(hud.school_orders(&state, true).is_empty(), "none was moved");
+        hud.tech_arrow = Some((0, true));
+        hud.step_school(&state, me, &[]);
+        assert!(hud.school_orders(&state, false).is_empty(), "still open");
+        hud.open = None;
+        assert_eq!(hud.school_orders(&state, false).len(), schools);
+        assert!(hud.school_orders(&state, false).is_empty(), "only once");
+        // The turn ending under the open screen sends them too.
+        hud.open = Some("MainUI_TechPanel_Frame".into());
+        hud.tech_arrow = Some((0, true));
+        hud.step_school(&state, me, &[]);
+        assert_eq!(hud.school_orders(&state, true).len(), schools);
+    }
+
     #[test]
     fn a_stolen_technologys_link_shows_as_in_the_original() {
         let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {

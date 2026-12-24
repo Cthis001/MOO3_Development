@@ -1014,7 +1014,7 @@ then by system `+0x88`, the empire's planets there with their values times
 their regions added up (`0x6a79e0` passes it on; it is in the saves, and
 matches the planets' own values in all of them), the largest first. The
 second and third tests are written so that of two systems that differ,
-*each* goes before the other (original bug 144). The sort of up to 20
+*each* goes before the other (original bug 146). The sort of up to 20
 systems (`0x63b920`) swaps the last one that goes before the best so far
 into each place, so a deployment centre is looked after first only when
 its star comes later in the list. The port does the same

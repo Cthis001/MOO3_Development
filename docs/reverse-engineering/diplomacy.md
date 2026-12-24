@@ -349,7 +349,7 @@ emphasis's `EmphasisModifiers` value (both tables are read a row late: their
 `RowHeadingsStart` lines carry text, which the reader takes for row 0, so
 Beg and an exact hit count 0, Plead has Beg's 60, a miss by one has the
 full share, and the last rows are never read;
-[`original-bugs.md`](../original-bugs.md), 146); a roll of 1 to 100 plus that plus
+[`original-bugs.md`](../original-bugs.md), 148); a roll of 1 to 100 plus that plus
 slot 5 is compared with `MaxRefuse` (refuse, 0), `MaxNoAns` (no answer,
 1), `MaxStall` (stall, 2) and `MaxCounter` (counter, 3), and above that
 the offer is accepted (4). The AI's turn `0x6210b0` builds its possible
