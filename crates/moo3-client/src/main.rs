@@ -445,7 +445,7 @@ fn hosted_save(
     install: Option<&str>,
 ) -> Result<moo3_net::SaveGame, String> {
     use moo3_client::saves;
-    let path = saves::path_for(&saves::dir(), name);
+    let path = saves::path_of(&saves::dir(), name);
     if path.exists() {
         return saves::read(&path);
     }
@@ -467,6 +467,39 @@ fn hosted_save(
     Ok(save)
 }
 
+/// Saves the turn the game is at by itself in `dir`
+/// ([`moo3_client::saves::autosave`]), with the Master's `notes` seen; a
+/// staged battle is not saved, as its save would not play it again. When it
+/// fails the game goes on.
+fn autosave(
+    dir: Option<&std::path::Path>,
+    session: &Session,
+    notes: &moo3_sim::masters_notes::MastersNotes,
+) {
+    let (Some(dir), Some(record), false) = (dir, &session.record, session.staged) else {
+        return;
+    };
+    let mut record = record.clone();
+    record.notes = notes.saved();
+    // The original counts turns from 1.
+    let turn = session.state.turn.saturating_add(1);
+    if let Err(e) = moo3_client::saves::autosave(dir, turn, &record) {
+        eprintln!("error: autosaving: {e}");
+    }
+}
+
+/// Whether a run saves its turns by itself: every one with a window, and
+/// one without (`--screenshot`) only from the menu or when told where
+/// saves go, so scripted runs leave the player's autosaves alone.
+fn autosaves(window: bool, menu: bool, told: bool) -> bool {
+    window || menu || told
+}
+
+/// Whether `record` is a game just made, not one loaded.
+fn new_game(record: &moo3_net::SaveGame) -> bool {
+    record.turns.is_empty() && record.original.is_none()
+}
+
 /// A saved game, by its name in the saves folder or its path, played
 /// again to where it was saved: the state, the player's empire, and the
 /// record to go on from.
@@ -480,7 +513,7 @@ fn load_game(
     let path = if path.exists() {
         path.to_path_buf()
     } else {
-        saves::path_for(&saves::dir(), wanted)
+        saves::path_of(&saves::dir(), wanted)
     };
     if path
         .extension()
@@ -10718,6 +10751,9 @@ type MadePointer = (
 
 struct App {
     session: Session,
+    /// The saves folder, where each turn is saved by itself
+    /// ([`autosave`]); `None` for a run that does not.
+    autosaves: Option<std::path::PathBuf>,
     /// The speakers, once the window is open (`None` when muted or with
     /// no install or no output).
     audio: Option<audio::Audio>,
@@ -11462,6 +11498,7 @@ impl App {
         let Some((before, report)) = self.session.replay_turn(orders) else {
             return;
         };
+        self.autosave();
         self.show_turn(&before, &report);
     }
 
@@ -11480,6 +11517,7 @@ impl App {
             return;
         }
         if let Some((before, report)) = self.session.replay_turn(missions) {
+            self.autosave();
             self.show_turn(&before, &report);
         }
     }
@@ -11882,6 +11920,7 @@ impl App {
         self.played();
         self.hud.new_game_notes(Some(&record));
         self.session.record = Some(record);
+        self.autosave();
         // Auto-run: the computer plays the player's empire up to that turn.
         self.session.auto_run = (choices.auto_run > 1).then_some(choices.auto_run);
         self.net = None;
@@ -11897,6 +11936,11 @@ impl App {
         hud.sitrep.clear();
         self.scene = Scene::build_for(&self.session.state, self.session.player);
         self.open_view();
+    }
+
+    /// Saves the turn the game is at by itself.
+    fn autosave(&self) {
+        autosave(self.autosaves.as_deref(), &self.session, &self.hud.notes);
     }
 
     /// A game is being played: remember the person's race for the main
@@ -11948,8 +11992,10 @@ impl App {
             match action {
                 Action::ListSaves => {
                     let originals = self.hud.originals.as_deref();
-                    let saves = moo3_client::saves::list(&moo3_client::saves::dir())
+                    let dir = moo3_client::saves::dir();
+                    let saves = moo3_client::saves::list(&dir)
                         .into_iter()
+                        .chain(moo3_client::saves::list_autosaves(&dir))
                         .chain(
                             originals
                                 .into_iter()
@@ -12179,7 +12225,11 @@ impl App {
                             self.session = Session::new(state, Some(me));
                             self.played();
                             self.hud.new_game_notes(Some(&record));
+                            let new = new_game(&record);
                             self.session.record = Some(record);
+                            if new {
+                                self.autosave();
+                            }
                             self.scene = Scene::build_for(&self.session.state, Some(me));
                             self.open_view();
                         }
@@ -12369,6 +12419,7 @@ impl App {
             event_loop.set_control_flow(ControlFlow::WaitUntil(at));
             return;
         };
+        self.autosave();
         self.hud.waiting = false;
         self.hud.playing = false;
         self.hud.turn_done(&before, &self.session, &report);
@@ -12694,6 +12745,8 @@ impl App {
                 // While its battles were fought the turn showed already.
                 let before = self.fight.take().map_or(before, |f| f.before);
                 self.session.recorded(&orders, &report);
+                // Every machine keeps its own.
+                self.autosave();
                 // A player who left: the computer plays their empire now.
                 let left = moo3_client::chat::left(&before, &self.session.state);
                 let back = moo3_client::chat::rejoined(&before, &self.session.state);
@@ -13927,8 +13980,17 @@ fn main() -> ExitCode {
     if args.open.is_none() {
         hud.open_election(&session.state, session.player);
     }
+    let new = record.as_ref().is_some_and(new_game);
     session.record = record;
     session.staged = staged.is_some();
+    let told = std::env::var_os("MOO3_SAVE_DIR").is_some();
+    let auto_dir =
+        autosaves(args.screenshot.is_none(), args.menu, told).then(moo3_client::saves::dir);
+    let auto_dir = auto_dir.as_deref();
+    // The game behind the main menu is nobody's.
+    if new && !args.menu && !args.multiplayer {
+        autosave(auto_dir, &session, &hud.notes);
+    }
     let mut net = net;
     for _ in 0..args.turns {
         match &mut net {
@@ -13944,6 +14006,7 @@ fn main() -> ExitCode {
                     Some(Ok((after, report, orders))) => {
                         session.state = after;
                         session.recorded(&orders, &report);
+                        autosave(auto_dir, &session, &hud.notes);
                         hud.turn_done(&before, &session, &report);
                     }
                     Some(Err(e)) => {
@@ -13953,7 +14016,10 @@ fn main() -> ExitCode {
                     None => break,
                 }
             }
-            None => hud.end_turn(&mut session),
+            None => {
+                hud.end_turn(&mut session);
+                autosave(auto_dir, &session, &hud.notes);
+            }
         }
     }
     if let (Some(moo3_client::end_game::LAYOUT), Some(me)) = (args.open.as_deref(), player) {
@@ -14012,6 +14078,7 @@ fn main() -> ExitCode {
             let missions = std::mem::take(&mut hud.mission_out);
             if !missions.is_empty() {
                 if let Some((before, report)) = session.replay_turn(missions) {
+                    autosave(auto_dir, &session, &hud.notes);
                     hud.turn_again(&before, &session, &report);
                 }
             }
@@ -14104,6 +14171,7 @@ fn main() -> ExitCode {
                         session = Session::new(state, me);
                         hud.new_game_notes(Some(&record));
                         session.record = Some(record);
+                        autosave(auto_dir, &session, &hud.notes);
                         player = me;
                         scene = draw_scene(&session.state, player);
                         open_view(&mut camera, &scene, &session.state, player);
@@ -14134,6 +14202,7 @@ fn main() -> ExitCode {
             }
             if std::mem::take(&mut hud.end_turn) {
                 hud.end_turn(&mut session);
+                autosave(auto_dir, &session, &hud.notes);
             }
             let star = moo3_client::scene::star_at(&session.state, &camera, at, 12.0);
             let sent = star
@@ -14232,6 +14301,7 @@ fn main() -> ExitCode {
         .and_then(|i| moo3_client::clips::Clips::open(&i.movies_mob()).ok());
     let mut app = App {
         session,
+        autosaves: auto_dir.map(std::path::Path::to_path_buf),
         audio: None,
         sound_from,
         movies: Default::default(),
@@ -14981,6 +15051,84 @@ mod tests {
             let sitrep = news.then_some(main_screen::SITREP);
             assert_eq!(hud.open.as_deref(), sitrep);
         }
+    }
+
+    /// A folder of a test's own, for saves.
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("moo3-main-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    /// A game of the player's, made as the menu makes one: with the
+    /// original's rules when the install is there.
+    fn a_game(seed: u64) -> (GameState, Option<EmpireId>, moo3_net::SaveGame) {
+        let races = moo3_client::choose_race::Races::default();
+        let choices = moo3_client::new_game::Choices::default();
+        let me = (0, "Me", Default::default());
+        menu_game(None, seed, &races, me, None, &choices).unwrap()
+    }
+
+    #[test]
+    fn two_games_from_the_menu_have_different_galaxies() {
+        let galaxies = |mut seeds: moo3_client::seeds::Seeds| {
+            [(); 2].map(|()| {
+                let (state, _, record) = a_game(seeds.next_game());
+                assert_eq!(record.start.seed, state.seed);
+                state.state_hash().full
+            })
+        };
+        let [a, b] = galaxies(moo3_client::seeds::Seeds::new(None));
+        assert_ne!(a, b);
+        let [a, b] = galaxies(moo3_client::seeds::Seeds::new(Some(9)));
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn each_turn_is_saved_and_loads_again() {
+        let d = scratch("auto");
+        let (state, me, record) = a_game(4);
+        assert!(new_game(&record));
+        let mut session = Session::new(state, me);
+        session.record = Some(record);
+        let notes = moo3_sim::masters_notes::MastersNotes::new(vec![note(1, 0, 0)]);
+        autosave(Some(&d), &session, &notes);
+        for _ in 0..3 {
+            session.end_turn();
+            autosave(Some(&d), &session, &notes);
+        }
+        // Played again with an order in its battle: the turn's own
+        // autosave is written over.
+        session.replay_turn(Vec::new()).unwrap();
+        autosave(Some(&d), &session, &notes);
+        let list = moo3_client::saves::list_autosaves(&d);
+        assert_eq!(list.len(), 4);
+        let last = list.iter().find(|s| s.turns == 3).unwrap();
+        assert_eq!(last.name, "AutoSaveHistory:AutoSave_00004");
+        let (loaded, player, record) = load_game(&last.path.to_string_lossy(), None, None).unwrap();
+        assert_eq!(loaded.state_hash(), session.state.state_hash());
+        assert_eq!(player, me);
+        assert_eq!(record.notes, [(1, false)]);
+        assert!(!new_game(&record));
+        // Neither a staged battle nor a game with no record is saved, nor
+        // one in a run that does not.
+        let none = scratch("auto-none");
+        session.staged = true;
+        autosave(Some(&none), &session, &notes);
+        session.staged = false;
+        autosave(None, &session, &notes);
+        session.record = None;
+        autosave(Some(&none), &session, &notes);
+        assert!(!none.exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn scripted_runs_leave_the_players_autosaves_alone() {
+        assert!(!autosaves(false, false, false));
+        assert!(autosaves(true, false, false));
+        assert!(autosaves(false, true, false));
+        assert!(autosaves(false, false, true));
     }
 
     /// An election opens the office at the senate by itself, and the

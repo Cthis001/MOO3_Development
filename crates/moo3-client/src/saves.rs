@@ -7,6 +7,9 @@
 //! that comes out different (another build or other rules). The files go
 //! in one folder, named after the save, with [`EXTENSION`].
 //!
+//! Each turn is saved by itself too, in [`AUTO_DIR`] in that folder
+//! ([`autosave`]), and LOAD GAME lists those after the player's own.
+//!
 //! LOAD GAME also lists the original game's own saves (`.gam`, plan 7.5)
 //! from its install, after the port's: loading one goes on from it.
 //!
@@ -107,6 +110,95 @@ pub fn write(path: &Path, save: &SaveGame) -> Result<(), String> {
 pub fn read(path: &Path) -> Result<SaveGame, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     SaveGame::decode(&bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The autosaves' folder in the saves folder, and what LOAD GAME puts
+/// before their names (the original's network load reads its autosaves by
+/// `AutoSaveHistory:` too, `0x4a97b0`).
+pub const AUTO_DIR: &str = "AutoSaveHistory";
+/// What the autosaves' folder keeps besides them: the last turn saved, how
+/// many turns apart they are, and how many are kept.
+const HISTORY: &str = "history.dat";
+/// What a new [`HISTORY`] says (`0x4b0140`): every turn, the last five.
+const NEW_HISTORY: [i64; 3] = [0, 1, 5];
+
+/// The turn an autosave is of, from its file's name.
+fn auto_turn(path: &Path) -> Option<i64> {
+    path.extension().filter(|x| *x == EXTENSION)?;
+    let digits = path.file_stem()?.to_str()?.strip_prefix("AutoSave_")?;
+    let all = !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
+    all.then(|| digits.parse().ok()).flatten()
+}
+
+/// Saves `turn` (counted from 1) of the game by itself, as the original
+/// does when a game is made and as each turn ends (`0x4b1390`): to
+/// `AutoSaveHistory/AutoSave_<turn>` in the saves folder `dir`, when its
+/// `history.dat` says so (`0x4b0410`: a file with fewer than three numbers
+/// or an interval of 0 turns it off). Then those of later turns, another
+/// game's or this one's before it was loaded, and those too old to keep
+/// are deleted (`0x4b1190`). Returns whether it saved.
+pub fn autosave(dir: &Path, turn: u32, save: &SaveGame) -> Result<bool, String> {
+    let folder = dir.join(AUTO_DIR);
+    let history = folder.join(HISTORY);
+    let numbers = |[last, every, keep]: [i64; 3]| format!("{last}, {every}, {keep}");
+    let failed = |e: std::io::Error| format!("{}: {e}", history.display());
+    let [_, every, keep] = if history.exists() {
+        let text = std::fs::read_to_string(&history).map_err(failed)?;
+        let read: Vec<i64> = text
+            .split(',')
+            .map_while(|n| n.trim().parse().ok())
+            .collect();
+        match read[..] {
+            [last, every, keep, ..] => [last, every, keep],
+            _ => return Ok(false),
+        }
+    } else {
+        std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        std::fs::write(&history, numbers(NEW_HISTORY)).map_err(failed)?;
+        NEW_HISTORY
+    };
+    let last = i64::from(turn);
+    if every == 0 || last % every != 0 {
+        return Ok(false);
+    }
+    write(
+        &folder.join(format!("AutoSave_{turn:05}.{EXTENSION}")),
+        save,
+    )?;
+    // Through a temporary file: one cut short would turn autosaves off.
+    let tmp = history.with_extension("dat.tmp");
+    std::fs::write(&tmp, numbers([last, every, keep])).map_err(failed)?;
+    std::fs::rename(&tmp, &history).map_err(failed)?;
+    let oldest = last.saturating_sub(every.saturating_mul(keep));
+    let files = std::fs::read_dir(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    for path in files.flatten().map(|e| e.path()) {
+        if auto_turn(&path).is_some_and(|n| n > last || n <= oldest) {
+            std::fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+    }
+    Ok(true)
+}
+
+/// The autosaves in the saves folder `dir`, newest first, each named with
+/// its folder.
+pub fn list_autosaves(dir: &Path) -> Vec<Saved> {
+    let mut found = list(&dir.join(AUTO_DIR));
+    for s in &mut found {
+        s.name = format!("{AUTO_DIR}:{}", s.name);
+    }
+    found
+}
+
+/// The file of the port's own save the lists call `name`: one of the
+/// player's in `dir`, or an autosave ([`list_autosaves`]).
+pub fn path_of(dir: &Path, name: &str) -> PathBuf {
+    match name
+        .strip_prefix(AUTO_DIR)
+        .and_then(|n| n.strip_prefix(':'))
+    {
+        Some(auto) => path_for(&dir.join(AUTO_DIR), auto),
+        None => path_for(dir, name),
+    }
 }
 
 /// A save as the panels list it.
@@ -287,18 +379,18 @@ pub struct Panel {
 
 impl Panel {
     pub fn open(mode: Mode, dir: PathBuf, suggested: &str) -> Panel {
-        let saves = list(&dir);
         let mut p = Panel {
             mode,
             plans: false,
             dir,
-            saves,
+            saves: Vec::new(),
             picked: None,
             name: TextField::with(suggested, NAME_MAX),
             ask: None,
             problem: None,
             originals: None,
         };
+        p.refresh();
         if mode == Mode::Load && !p.saves.is_empty() {
             p.pick(0);
         }
@@ -362,6 +454,11 @@ impl Panel {
         } else {
             list(&self.dir)
         };
+        // The original's SAVE GAME lists its autosaves too, to be saved
+        // over; here a save always goes to the player's own.
+        if self.mode == Mode::Load && !self.plans {
+            self.saves.extend(list_autosaves(&self.dir));
+        }
         if let Some(d) = &self.originals {
             self.saves.extend(list_originals(d));
         }
@@ -628,6 +725,96 @@ mod tests {
         assert_eq!(p.click(DELETE_PLANS), None);
         assert_eq!(p.click(CONFIRM), Some(Act::Delete(path)));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The autosaves' names in `dir`, in order.
+    fn autos(dir: &Path) -> Vec<String> {
+        let mut names: Vec<_> = list_autosaves(dir).into_iter().map(|s| s.name).collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn autosaves_keep_the_last_five_turns() {
+        let d = scratch("auto");
+        for turn in 1..=12 {
+            assert_eq!(autosave(&d, turn, &save(turn as usize - 1)), Ok(true));
+        }
+        let names: Vec<_> = (8..=12)
+            .map(|t| format!("AutoSaveHistory:AutoSave_{t:05}"))
+            .collect();
+        assert_eq!(autos(&d), names);
+        let history = d.join(AUTO_DIR).join(HISTORY);
+        assert_eq!(std::fs::read_to_string(&history).unwrap(), "12, 1, 5");
+        // A turn played again takes the place of its autosave.
+        let mut again = save(11);
+        again.turns[10].hash = 99;
+        assert_eq!(autosave(&d, 12, &again), Ok(true));
+        assert_eq!(autos(&d), names);
+        assert_eq!(read(&path_of(&d, &names[4])).unwrap(), again);
+        // What is not an autosave stays; a new game's first clears the
+        // old game's.
+        let other = d.join(AUTO_DIR).join("AutoSave_mine.moo3save");
+        write(&other, &save(1)).unwrap();
+        assert_eq!(autosave(&d, 1, &save(0)), Ok(true));
+        assert_eq!(
+            autos(&d),
+            [
+                "AutoSaveHistory:AutoSave_00001",
+                "AutoSaveHistory:AutoSave_mine"
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn history_dat_says_how_often_to_autosave() {
+        let d = scratch("history");
+        let folder = d.join(AUTO_DIR);
+        std::fs::create_dir_all(&folder).unwrap();
+        let run = |text: &str, turns: std::ops::RangeInclusive<u32>| {
+            std::fs::write(folder.join(HISTORY), text).unwrap();
+            for t in turns {
+                autosave(&d, t, &save(0)).unwrap();
+            }
+            let found = autos(&d);
+            for p in std::fs::read_dir(&folder).unwrap().flatten() {
+                std::fs::remove_file(p.path()).unwrap();
+            }
+            found
+        };
+        // Every third turn, the last two.
+        assert_eq!(
+            run("0, 3, 2", 1..=10),
+            [
+                "AutoSaveHistory:AutoSave_00006",
+                "AutoSaveHistory:AutoSave_00009"
+            ]
+        );
+        assert!(run("0, 0, 5", 1..=3).is_empty());
+        assert!(run("0, 1", 1..=3).is_empty());
+        assert!(run("off", 1..=3).is_empty());
+        // One that cannot be written says so.
+        let file = d.join("a file");
+        std::fs::write(&file, b"").unwrap();
+        assert!(autosave(&file, 1, &save(0)).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn load_game_lists_the_autosaves_after_the_players_own() {
+        let d = scratch("autolist");
+        write(&path_for(&d, "mine"), &save(1)).unwrap();
+        autosave(&d, 3, &save(2)).unwrap();
+        let names = |p: &Panel| p.saves.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+        let mut p = Panel::open(Mode::Load, d.clone(), "");
+        assert_eq!(names(&p), ["mine", "AutoSaveHistory:AutoSave_00003"]);
+        p.pick(1);
+        let path = d.join(AUTO_DIR).join("AutoSave_00003.moo3save");
+        assert_eq!(p.click(CONFIRM), Some(Act::Load(path.clone())));
+        assert_eq!(path_of(&d, &p.saves[1].name), path);
+        assert_eq!(names(&Panel::open(Mode::Save, d.clone(), "")), ["mine"]);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
