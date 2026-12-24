@@ -35,8 +35,6 @@ pub(crate) enum ListBox {
     Plan(&'static str),
     /// The empire the chat goes to.
     ChatEmpire,
-    /// The empire PROPOSE NEW BILL is about.
-    Propose,
     /// The plan of the ground battle that waits for its orders.
     BattlePlan,
     /// The saved empire of the hosted game's player with this place.
@@ -87,7 +85,8 @@ impl Hud {
     }
 
     /// Closes the open list, those that PERSONNEL, the planet window, the
-    /// foreign office and Ship Design's item panels keep themselves too; whether one was open.
+    /// foreign office and Ship Design's item panels keep themselves too;
+    /// whether one was open.
     pub(crate) fn close_list(&mut self) -> bool {
         let up = self.list_up().is_some();
         self.list_open = None;
@@ -96,6 +95,7 @@ impl Hud {
             self.planet.close_list(),
             self.fo_exchange.close_list(),
             self.fo_matrix.close_list(),
+            self.fo_bills.close_menu(),
             self.new_design
                 .panel
                 .as_mut()
@@ -204,7 +204,6 @@ impl Hud {
                 let lines = others.into_iter().map(|(_, name)| name).collect();
                 (lines, self.chat.empire)
             }
-            ListBox::Propose => empires(main_screen::propose_targets(state, me()?), self.fo_target),
             ListBox::BattlePlan => {
                 let window = self.ground.as_ref()?;
                 window.plan_list(state, &self.names.strings)?
@@ -289,10 +288,6 @@ impl Hud {
             }
             ListBox::Plan(rect) => dev_plans::pick(rect, line, &mut self.plan_picks),
             ListBox::ChatEmpire => self.chat.pick_empire(line),
-            ListBox::Propose => {
-                let all = main_screen::propose_targets(state, me?);
-                self.fo_target = all.get(line).copied();
-            }
             ListBox::BattlePlan => self.ground.as_mut()?.pick_plan(state, line),
             ListBox::Seat(player) => {
                 let person = line;
@@ -327,26 +322,6 @@ impl Hud {
                 };
                 Some((ListBox::Fleets(menu), a))
             })
-    }
-
-    /// PROPOSE NEW BILL's empire box at `q`.
-    pub(crate) fn propose_box(
-        &self,
-        screen: &moo3_data::layout::Layout,
-        origin: [f32; 2],
-        q: [f32; 2],
-        state: &GameState,
-        player: Option<EmpireId>,
-        queued: &[Command],
-    ) -> Option<Area> {
-        let extras = self.senate_extras(screen, origin, state, player, queued);
-        let (panel, at, content) = extras
-            .iter()
-            .find(|e| e.0.name == main_screen::PROPOSE_PANEL)?;
-        let parts = moo3_client::screen::areas(panel, *at, &content.view);
-        moo3_client::screen::hit(&parts, q)
-            .filter(|a| a.name == main_screen::PROPOSE_EMPIRE)
-            .cloned()
     }
 
     /// The empire box at `q` on a player's row of the hosted game, and

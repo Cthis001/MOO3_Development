@@ -1152,12 +1152,20 @@ The port draws it in `senate_screen.rs`, as traced below (QA row 8.5).
 a load (`0x450220`), and an election runs in which the player sits as a
 member (seat exactly 1) and has cast no ballot, the game sets the foreign
 office's remembered tab to the senate and presses its button (`0x4516b0`).
-The SitRep does not open that turn, whatever its setting: only its button
-blinks (the port has no blink).
+The SitRep does not open that turn, whatever its setting. If it would have
+(it has reports its filters let through and the option `checkSitrepEveryTurn` is on), its button blinks: it
+changes between its normal and its lit frame once a second, the normal one
+first (`0x734c60`), until it is pressed (`0x44dd80`) or the next turn comes.
+
+**A load is no different from a turn.** The same `0x450220` runs, so a loaded
+game shows its SitRep first over the map, after the Master's notes, by the
+same rule. The port rebuilds the SitRep of its own saves from their last turn
+(`SaveGame::replay_to_last`); an original save holds its own (`SITREPSV`).
 
 **The lists** (`0x43b610`). A law's row is `LawTempR` (`0x43b370`), a
 bill's `FO_SenateBill`'s `BillTmpR` (`0x437a30`): 151x24, 12 point, the
-name 26 in from the left. A name that wraps makes its row taller; the icon
+name 26 in from the left. A name that wraps makes its row taller (see "Text
+heights" below); the icon
 (20x20) sits halfway down. There is no header row. After the laws come the
 punishments in force (`0x5c1430`: each empire, each of the seven bits), by
 the title of the proposal that began each; they take no click. The picked
@@ -1182,7 +1190,7 @@ player's vote; `Icon_SenateClosing` at stage 4. A law has
 
 **The bill panel** (`0x438f20`, from the row's click `0x43a4c0`). The
 layout has it at x 355 of `LawPnlsR`; the tab parks it at that rect's
-right edge. A click slides it in over 15 frames to the parent's width less
+right edge. A click slides it in to the parent's width less
 its own, 371 - 333 = 38, over the chamber. It is under the BILLS box, which
 hides its right strut. CLOSE slides it out again and drops the pick.
 
@@ -1227,11 +1235,53 @@ row opens nothing. Its rows stack in `LawDtLst` and scroll in `LawDtRct`:
 | `AppByDat` | `FOABYDAT` "%yays% to %nays% votes" |
 | `YurVtDat` | `FOVTENON`, `FOVTEABS`, `FOVTENAY` or `FOVTEYAY` |
 | `OthVoteR` | a line for each other empire that voted (`FOOTHVTF`, `FOOTHABS`) |
-| `LawDescR` | the row's `Law Description` string. The game has none of the 25 (`LQ01LAW` on), so it shows the key between two `#` (`0x72bba0`; `original-bugs.md`, 122) |
+| `LawDescR` | the row's `Law Description` string. The game has none of the 25 (`LQ01LAW` on), and a text set to a key with no string stays as it was (`0x72b6c0`), so the line is empty (`original-bugs.md`, 127). The key between two `#` (`0x72bba0`) is only for a text's own key as its screen is made |
 
 "Ignore this law?" (`IgnrLawR`: Yes, No) sends order `0x28` at once
-(`0x4380c0`), and the row turns red with its own icon. The port scrolls the
-details by steps of a row's height (20).
+(`0x4380c0`), and the row turns red with its own icon.
+
+**Text heights** (`0x72d240`, `0x72bb00`). A line is as high as its font's
+points, and a text of more than one line asks for one line more. That line is
+the gap between a law's summary and "Proposed By", the blank end under the
+last voter, and the space between wrapped names in the lists
+(`screen::asked_height`).
+
+**Scroll bars** (`0x706c10`, `0x706950`). An arrow and a notch of the wheel
+move the thumb 5 pixels; the list goes the same part of its way, to its last
+pixel. A bar whose `SCRLTHMB` flags have `0x40` (`LawDtRct`, `BlTxtRct`,
+`BlClsRct`, `BlDtlRct`) goes when everything fits; the others (`LawsLstR`,
+`BllsLstR`, `BlVteRct`, `BlLstRct`) grey their arrows. In the port a press on
+the track moves the thumb by its own length (not traced), and a thumb cannot be
+dragged.
+
+**The slides.** A law's and a bill's panel move at a rate of 15.0 a second
+(`0x70af40`), which is the whole way in 1/15 of a second, whatever UI
+ANIMATION SPEED says. PROPOSE NEW BILL grows up from the tab's foot
+(`0x728c60`, `0x729190`) at the rate UI ANIMATION SPEED sets, or 7.0 when it
+sets none. With a panel open, a press on another row of the same list fills it
+where it is; a press for another panel shuts the open one first and counts when
+it is gone (`0x43a4c0`, `0x437eb0`, `0x43a6a0`). PROPOSE NEW BILL takes no
+press on its way.
+
+**PROPOSE NEW BILL** (`FO_ProposeNewBill_P2`, `senate_screen/propose.rs`). Its
+ground is not in its own layout: it is the tile of the tab's `NwBilRct`
+(`b5iii_wb_1pb`), which holds the heading button and grows with it from 20 to
+334 high; the panel's own parts come when it is up.
+
+* The list (`0x43a8f0`) is the `OrionProposals` rows in the sheet's order by
+  their `Proposal Name` string. Senate Membership (Full) is on it only while a
+  living empire has no seat, and a bill that ends a punishment only while an
+  empire bears it: nine rows as a rule. It opens on the first, or on the bill
+  proposed this turn. Black words, a `c4white_semi` bar on the pick, 20 a row.
+* A pick (`0x43a1e0`) sets the details to the row's `Summary` string and
+  REGARDING EMPIRE, a drop-down, to its first empire. The lines are
+  `FODSELCT`, "%race% Empire - %empireName%". Who is on it goes by the bill:
+  the empires without a seat for membership, those that bear the punishment
+  for a bill that ends it, those with a seat for expulsion and reduction, else
+  every living empire; never the player's own.
+* PROPOSE THIS BILL (`0x43a710`) sends the bill and shuts the panel. One a
+  turn (`0x9581d0`, cleared at `0x43bf00`): until the next, the button and the
+  drop-down are greyed.
 
 **The ballot** (`FO_Orion_Senate_Election`, laid over the chamber in
 `OSenateR` while an election runs, `0x43ae20`). Each candidate has a
@@ -1252,10 +1302,9 @@ A ruler's small portrait (`0x6caf50`) is
 pictures the game has: 3 as a rule, 2 for races 0/0 and 4/0, 1 for the
 others with one picture. The port shows the same one all turn.
 
-Left out: the slides; the SitRep's link that opens a bill here
-(`0x456e00`); the tooltips. The row's height adds the font's drop, as the port's other
-stacked rows do, and has not been measured on the original's screen. The
-blue CAST YOUR VOTE tab is drawn inside its rect, not measured either.
+Left out: the tooltips. How the parts of PROPOSE NEW BILL go as it shuts (the
+port moves them down with its top edge) was not traced. The blue CAST YOUR
+VOTE tab is drawn inside its rect, not measured on the original's screen.
 
 ## Game menu
 

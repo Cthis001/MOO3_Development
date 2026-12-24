@@ -1,6 +1,7 @@
 //! The foreign office's ORION SENATE tab: the LAWS and BILLS lists, the
-//! CAST YOUR VOTE panel a click on a bill opens over the chamber, and the
-//! panel a click on a law does.
+//! CAST YOUR VOTE panel a click on a bill opens over the chamber, the
+//! panel a click on a law does, and PROPOSE NEW BILL ([`propose`]). One of
+//! the three is open at a time, and each slides in and out ([`Tab::step`]).
 //!
 //! The original fills the lists at `0x43b610` (a law's row `0x43b370`, the
 //! bills `0x437a30`, a row's icon `0x4377c0`), a bill's panel at
@@ -13,8 +14,8 @@
 //! the tab shows the senate with the orders queued this turn carried out
 //! ([`shown_senate`]).
 
-use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::time::Instant;
 
 use moo3_core::EmpireId;
 use moo3_data::layout::{Kind, Layout, Node};
@@ -23,11 +24,17 @@ use moo3_data::Strings;
 use moo3_sim::senate::{kind, punish, seat, vote, Bill, BillId, Senate, VOTE_TURNS};
 use moo3_sim::{Command, GameState};
 
-use crate::diplomacy_screen::{cut, furthest, named, shown};
+use crate::diplomacy_screen::named;
 use crate::image::Placed;
-use crate::main_screen::{bill_title, shown_empire, ELECTION_AT, PROPOSE_OPEN, SENATE_TAB};
-use crate::screen::{self, colour_15, Area, Painter, TextStyle, View};
+use crate::main_screen::{bill_title, shown_empire, ELECTION_AT, SENATE_TAB};
+use crate::screen::{self, colour_15, Area, Painter, View};
 use crate::system_screen::GREYED;
+
+use bar::Bar;
+use propose::Propose;
+
+mod bar;
+pub mod propose;
 
 type Layouts = HashMap<String, Layout>;
 
@@ -48,10 +55,22 @@ pub const LAW_CLOSE: &str = "LawClseR";
 const LAW_BOX: &str = "LawDtRct";
 const LAW_LIST: &str = "LawDtLst";
 const LAW_GROWS: [(&str, f32); 3] = [("LwSumPnl", 15.0), ("OthVoteR", 0.0), ("LawDescR", 0.0)];
-/// How far a click on its scroll bar moves it: a row.
-const LAW_STEP: f32 = 20.0;
 /// The panel's parent, which parks it at its own right edge.
 const PANELS: &str = "LawPnlsR";
+/// The frames of the two lists, which hide what slides under them.
+const FRAMES: [&str; 2] = ["LawsRect", "BllsRect"];
+/// PROPOSE NEW BILL's ground, a tile that stays while what is in it
+/// changes: the heading button alone (`FO_ProposeNewBill_P1`'s), 20 high
+/// at the tab's foot, or the panel ([`propose::PANEL`]).
+const GROUND: &str = "NwBilRct";
+const HEADING: &str = "NewBllR1";
+pub const PROPOSE_OPEN: &str = "ToNwBll2";
+/// How many times over a law's or bill's panel slides its way in a second
+/// (`0x70af40`, from `0x438220`, `0x438f20` and `0x437fe0`), whatever the
+/// UI ANIMATION SPEED; and PROPOSE NEW BILL when that sets none
+/// (`0x728c60`, the button's own `+0x84`).
+const SLIDE: f32 = 15.0;
+const UNROLL: f32 = 7.0;
 /// The panel's words: its title, the line in the blue box, and its two
 /// scrolling texts (box, list).
 const TITLE: &str = "BillNmeR";
@@ -64,9 +83,6 @@ const VOTES: &str = "BlVteRct";
 const LAW_ROW: (&str, &str, &str) = (SENATE_TAB, "LawTempR", "LawIconR");
 const BILL_ROW: (&str, &str, &str) = ("FO_SenateBill", "BillTmpR", "BllIconR");
 const VOTE_ROW: (&str, &str) = ("FO_BillStatus_Template", "BlStaTmp");
-
-/// A scroll bar's width.
-const BAR: f32 = 15.0;
 
 /// The names' colours, 15-bit RGB (set up at `0x43bb50`).
 const ELECTION: u16 = 0x3def; // (15, 15, 15)
@@ -93,14 +109,6 @@ const PUNISHMENTS: [(u8, u8); 7] = [
     (punish::TOTAL_WAR, kind::TOTAL_WAR),
 ];
 
-thread_local! {
-    /// How tall the laws' and the bills' rows were last drawn: only the
-    /// painter knows how a name wraps, and a click has none.
-    static HEIGHTS: RefCell<[Vec<f32>; 2]> = const { RefCell::new([Vec::new(), Vec::new()]) };
-    /// How tall a law's details were last drawn, likewise.
-    static LAW_TALL: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
-}
-
 /// What the tab reads.
 pub struct Game<'a> {
     pub state: &'a GameState,
@@ -109,22 +117,36 @@ pub struct Game<'a> {
     pub queued: &'a [Command],
 }
 
+/// A row or button of the tab that opens a panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Press {
+    Law(usize),
+    Bill(usize),
+    Propose,
+}
+
 /// What the player has open on the tab.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Tab {
     /// The bill picked, by its place in [`shown_senate`]'s bills.
     pub bill: Option<usize>,
     /// The law picked, likewise by its place in the laws in force. Only
-    /// one of the two panels is open at a time.
+    /// one of the panels is open at a time.
     pub law: Option<usize>,
+    /// PROPOSE NEW BILL is open, and what is picked on it.
+    pub proposing: bool,
+    propose: Propose,
     /// The vote chosen but not cast yet.
     choice: u8,
-    /// The first row shown of the laws, the bills and the vote table, and
-    /// the first line of each of the panel's texts.
-    first: [usize; 3],
-    lines: [usize; 2],
-    /// How many steps a law's details are scrolled.
-    down: usize,
+    /// The boxes' scroll bars.
+    bars: BTreeMap<&'static str, Bar>,
+    /// How much of its way in the open panel has gone, whether it is on
+    /// its way out, and what opens when it is out.
+    way: f32,
+    shut: bool,
+    next: Option<Press>,
+    /// When it last moved.
+    last: Option<Instant>,
 }
 
 /// A row of a list.
@@ -245,14 +267,10 @@ fn string<'a>(game: &Game<'a>, key: &str, english: &'a str) -> &'a str {
     game.strings.get(key).unwrap_or(english)
 }
 
-/// A string as the original's text boxes show it by its key: a key with
-/// no string shows between two `#` (`0x72bba0`).
+/// A string as the original's text boxes take it by its key: a key with
+/// no string leaves the text as it was, here empty (`0x72b6c0`).
 fn shown_string(game: &Game, key: &str) -> String {
-    match game.strings.get(key) {
-        Some(s) => s.trim().to_owned(),
-        None if key.is_empty() => String::new(),
-        None => format!("#{key}#"),
-    }
+    game.strings.get(key).unwrap_or("").trim().to_owned()
 }
 
 /// The words of a law's panel (`0x438220`), by the rects they go in.
@@ -344,31 +362,125 @@ impl Tab {
             .and_then(|i| senate.laws.get(i))
     }
 
-    /// Whether either panel is open.
-    pub fn panel_open(&self) -> bool {
-        self.bill.is_some() || self.law.is_some()
+    /// Whether a panel is open, or on its way.
+    fn panel_open(&self) -> bool {
+        self.bill.is_some() || self.law.is_some() || self.proposing
     }
 
-    /// Shuts the panel.
+    /// Whether a panel is on its way in or out.
+    pub fn moving(&self) -> bool {
+        self.panel_open() && (self.shut || self.way < 1.0)
+    }
+
+    /// Shuts whatever is open at once, as when the turn changes.
     pub fn close(&mut self) {
-        self.pick(None);
+        self.fill(None);
+        (self.way, self.shut, self.next, self.last) = (0.0, false, None, None);
+    }
+
+    /// Whether REGARDING EMPIRE's list is open.
+    pub fn menu_open(&self) -> bool {
+        self.proposing && self.propose.menu_open()
+    }
+
+    /// Closes that list; whether it was open.
+    pub fn close_menu(&mut self) -> bool {
+        self.menu_open() && self.propose.close_menu()
+    }
+
+    /// The panel starts on its way out.
+    fn leave(&mut self) {
+        self.shut = self.panel_open();
     }
 
     /// Opens a bill by its id and the empire it is about, as the SitRep's
     /// link to it does (`0x456e00` leaves it in `0x97f1e8`); nothing for one
     /// no longer before the senate.
     pub fn open_bill(&mut self, senate: &Senate, id: BillId, target: Option<EmpireId>) {
+        self.close();
         let mut bills = senate.bills.iter();
-        self.pick(bills.position(|b| b.id == id && b.target == target));
+        if let Some(n) = bills.position(|b| b.id == id && b.target == target) {
+            self.press(Press::Bill(n));
+        }
     }
 
-    fn pick(&mut self, bill: Option<usize>) {
-        self.bill = bill;
+    /// A row or the heading is pressed (`0x43a4c0`, `0x43a6a0`): another
+    /// row of the open panel's list fills it where it is; with another
+    /// panel open, that one slides out first and the press counts when it
+    /// is gone (`0x437eb0`, `0x43a8f0`).
+    fn press(&mut self, what: Press) {
+        let same = match what {
+            Press::Law(_) => self.law.is_some(),
+            Press::Bill(_) => self.bill.is_some(),
+            Press::Propose => self.proposing,
+        };
+        if !self.panel_open() {
+            self.fill(Some(what));
+            (self.way, self.shut, self.last) = (0.0, false, None);
+        } else if same && !self.shut {
+            self.fill(Some(what));
+        } else {
+            self.shut = true;
+            self.next = Some(what);
+        }
+    }
+
+    /// What the open panel shows, from its top.
+    fn fill(&mut self, what: Option<Press>) {
+        self.bill = None;
         self.law = None;
-        self.down = 0;
+        self.proposing = false;
+        match what {
+            Some(Press::Law(n)) => self.law = Some(n),
+            Some(Press::Bill(n)) => self.bill = Some(n),
+            Some(Press::Propose) => {
+                self.proposing = true;
+                self.propose = Propose::default();
+            }
+            None => {}
+        }
         self.choice = vote::NONE;
-        self.first[2] = 0;
-        self.lines = [0; 2];
+        self.bars.retain(|b, _| [LAWS, BILLS].contains(b));
+    }
+
+    /// Moves whatever is on its way to its end.
+    pub fn settle(&mut self) {
+        while self.moving() {
+            let now = Instant::now();
+            self.step(now, 0.0);
+            self.step(now + std::time::Duration::from_secs(1), 0.0);
+        }
+    }
+
+    /// Moves the panel on to `at`. `speed` is the UI ANIMATION SPEED,
+    /// which only PROPOSE NEW BILL heeds.
+    pub fn step(&mut self, at: Instant, speed: f32) {
+        if self.moving() {
+            let passed = self
+                .last
+                .map_or(0.0, |l| at.duration_since(l).as_secs_f32());
+            let speed = match (self.proposing, speed > 0.0) {
+                (false, _) => SLIDE,
+                (true, true) => speed,
+                (true, false) => UNROLL,
+            };
+            self.last = Some(at);
+            if !self.shut {
+                self.way = (self.way + passed * speed).min(1.0);
+            } else {
+                self.way -= passed * speed;
+                if self.way <= 0.0 {
+                    let next = self.next.take();
+                    self.close();
+                    if let Some(next) = next {
+                        self.press(next);
+                    }
+                }
+            }
+        }
+        if !self.moving() {
+            self.last = None;
+        }
     }
 
     /// The LAWS list: the laws in force, then the punishments in force
@@ -472,16 +584,23 @@ impl Tab {
             let is = |n: &&Node| n.kind == Kind::Rect && n.name.text() == name;
             layout.nodes.iter().find(is)
         };
+        if self.proposing {
+            // Drawn over the chamber, by [`Tab::unrolled`].
+            v.hide.push(GROUND.into());
+        }
         if senate.election {
             // No new bill meanwhile (`0x43b610`).
             v.buttons.insert(PROPOSE_OPEN.into(), 3);
             v.colours.insert(PROPOSE_OPEN.into(), GREYED);
         }
         if let Some(law) = self.open_law(senate) {
-            // Parked off its parent's left edge, it slides in to it.
-            let parked = rect(LAW_PANEL).and_then(Node::position);
-            v.shift
-                .insert(LAW_PANEL.into(), [-parked.unwrap_or_default()[0], 0.0]);
+            // From off its parent's left edge it slides in to it.
+            if let Some(panel) = rect(LAW_PANEL) {
+                let parked = panel.position().unwrap_or_default()[0];
+                let own = panel.size().unwrap_or_default()[0];
+                let x = (own * (self.way - 1.0)).round();
+                v.shift.insert(LAW_PANEL.into(), [x - parked, 0.0]);
+            }
             let words = law_words(game, law, me).into_iter();
             v.texts.extend(words.map(|(r, w)| (r.to_owned(), w)));
             let ignored = matches!(law.id, BillId::Law(n) if senate.ignores(me, n));
@@ -494,12 +613,13 @@ impl Tab {
             v.hide.push(PANEL.into());
             return v;
         };
-        // The layout parks the panel off its parent's right edge; the
-        // original slides it in until the right edges meet (`0x438f20`).
+        // From off its parent's right edge it slides in until the right
+        // edges meet (`0x438f20`).
         if let (Some([w, _]), Some(panel)) = (rect(PANELS).and_then(Node::size), rect(PANEL)) {
             let parked = panel.position().unwrap_or_default()[0];
             let own = panel.size().unwrap_or_default()[0];
-            v.shift.insert(PANEL.into(), [w - own - parked, 0.0]);
+            let x = (w - own * self.way).round();
+            v.shift.insert(PANEL.into(), [x - parked, 0.0]);
         }
         let title = bill_title(game.state, game.strings, bill.id, bill.target);
         v.texts.insert(TITLE.into(), title);
@@ -541,13 +661,9 @@ impl Tab {
             v.radio.insert(VOTE.into(), usize::from(chosen));
         }
         v.texts.insert(STATUS.into(), status);
-        for ((words, (_, list)), first) in bill_words(game, bill)
-            .into_iter()
-            .zip(TEXTS)
-            .zip(self.lines)
-        {
+        for (words, (_, list)) in bill_words(game, bill).into_iter().zip(TEXTS) {
             v.texts.insert(list.into(), words);
-            v.scroll.insert(list.into(), first);
+            v.hide.push(list.into());
         }
         let (second, live) = self.button(bill, me, game.queued);
         let label = if second {
@@ -563,14 +679,13 @@ impl Tab {
         v
     }
 
-    /// The tab at `at`, over the chamber's picture. `proposing` leaves out
-    /// the PROPOSE NEW BILL button, whose panel is open in its place.
+    /// The tab at `at`, over the picture `chamber`.
     pub fn pieces(
         &self,
         game: &Game,
         layouts: &Layouts,
         at: [f32; 2],
-        (chamber, proposing): (String, bool),
+        chamber: String,
         paint: &mut dyn Painter,
     ) -> Vec<Placed> {
         let mut out = Vec::new();
@@ -583,118 +698,165 @@ impl Tab {
         let senate = shown_senate(game.state, me, game.queued);
         let mut view = self.view(game, layout, &senate, me);
         view.pictures.insert(ELECTION_AT.into(), chamber);
-        if proposing {
-            view.hide.push("NwBilRct".into());
-        }
         let areas = screen::areas(layout, at, &view);
-        let room = |name: &str| named(&areas, name).map_or(0.0, |a| a.size[1]);
 
         let lists = [
             (LAWS, LAW_ROW, self.laws(game, &senate, me)),
             (BILLS, BILL_ROW, self.bills(game, &senate, me)),
         ];
-        let heights = lists.each_ref().map(|(_, row, rows)| {
+        for (name, row, rows) in &lists {
             let own = template(layouts, row.0, row.1);
             let least = own.and_then(|(_, n)| n.size()).unwrap_or([151.0, 24.0])[1];
-            rows.iter()
-                .map(|r| {
-                    let words = own.map_or(0.0, |(l, n)| {
-                        let hooks = l.hooks(n);
-                        let style = hooks.iter().find(|h| h.class.text() == "SRTEXT");
-                        let style = style.and_then(|h| TextStyle::of(h));
-                        let down = style.map_or(0.0, |s| paint.sink(&s).0.max(0.0));
-                        screen::text_height(l, row.1, &r.words, paint) + down
-                    });
-                    words.ceil().max(least)
-                })
-                .collect::<Vec<_>>()
-        });
+            let mut high = |r: &Row| {
+                let asked = own.map(|(l, _)| screen::asked_height(l, row.1, &r.words, paint));
+                asked.unwrap_or(0.0).max(least)
+            };
+            bar::keep(name, rows.iter().map(&mut high).collect());
+        }
         let votes = self
             .open(&senate)
             .map(|b| self.votes(game, &senate, b))
             .unwrap_or_default();
-        let vote_row = template(layouts, VOTE_ROW.0, VOTE_ROW.1);
-        let vote_heights = vec![vote_height(layouts); votes.len()];
-
-        // The scroll bars.
-        let bars = [
-            (LAWS, &heights[0], self.first[0]),
-            (BILLS, &heights[1], self.first[1]),
-            (VOTES, &vote_heights, self.first[2]),
-        ];
-        for (rect, heights, first) in bars {
-            let Some(bar) = screen::bar_name(layout, rect) else {
-                continue;
-            };
-            let (room, all) = (room(rect), heights.iter().sum::<f32>());
-            if all <= room {
-                view.still.push(bar);
-                continue;
-            }
-            let first = first.min(furthest(heights, room));
-            let above: f32 = heights[..first].iter().sum();
-            view.thumbs.insert(bar, [above / all, room / all]);
-        }
+        bar::keep(VOTES, vec![vote_height(layouts); votes.len()]);
         for (rect, list) in TEXTS {
-            let words = view.texts.get(list).cloned().unwrap_or_default();
-            if screen::text_height(layout, list, &words, paint) <= room(rect) {
-                view.still.extend(screen::bar_name(layout, rect));
-            }
+            let words = view.texts.get(list).map_or("", String::as_str);
+            let tall = screen::asked_height(layout, list, words, paint);
+            bar::keep(rect, vec![tall]);
+        }
+        let law = self
+            .open_law(&senate)
+            .and_then(|_| law_rows(layout, &view, paint));
+        bar::keep(LAW_BOX, vec![law.as_ref().map_or(0.0, |(_, tall)| *tall)]);
+        for name in self.boxes(&senate) {
+            set_bar(layout, &areas, name, self.bar(name), &mut view);
         }
 
-        let law = self.open_law(&senate).and_then(|_| {
-            let (rows, tall) = law_rows(layout, &view, paint)?;
-            LAW_TALL.with(|t| t.set(tall));
-            let room = room(LAW_BOX);
-            let first = self.law_first(room) as f32 * LAW_STEP;
-            let above = first.min((tall - room).max(0.0));
-            if let Some(bar) = screen::bar_name(layout, LAW_BOX) {
-                if tall <= room {
-                    view.still.push(bar);
-                } else {
-                    view.thumbs.insert(bar, [above / tall, room / tall]);
-                }
-            }
-            Some((rows, above))
-        });
-
+        // The panels, and what they hold, show between the two lists'
+        // frames alone: on their way they reach past them.
+        let mut held = Vec::new();
+        let panels = |n: &&Node| n.kind == Kind::Rect && n.name.text() == PANELS;
+        if let (Some(area), Some(node)) = (named(&areas, PANELS), layout.nodes.iter().find(panels))
+        {
+            held = screen::lay_out_node_at(layout, node, area.at, &view, paint);
+        }
+        view.hide.push(PANELS.into());
         out.extend(screen::lay_out(layout, at, &view, paint));
-        if let (Some((rows, above)), Some(area)) = (law, named(&areas, LAW_BOX)) {
-            let list = [area.at[0], area.at[1] - above];
+        if let (Some((rows, tall)), Some(area)) = (law, named(&areas, LAW_BOX)) {
             let node = |n: &&Node| n.kind == Kind::Rect && n.name.text() == LAW_LIST;
             if let Some(node) = layout.nodes.iter().find(node) {
+                let fit = bar::fit(area, &[tall]);
+                let list = [area.at[0], area.at[1] - self.bar(LAW_BOX).above(fit)];
                 let drawn = screen::lay_out_node_at(layout, node, list, &rows, paint);
-                let (top, bottom) = (area.at[1], area.at[1] + area.size[1]);
-                out.extend(
-                    drawn
-                        .into_iter()
-                        .filter_map(|p| cut(p, bottom))
-                        .filter_map(|p| cut_top(p, top)),
+                held.extend(inside(drawn, area));
+            }
+        }
+        if self.open(&senate).is_some() {
+            for (rect, list) in TEXTS {
+                let Some(area) = named(&areas, rect) else {
+                    continue;
+                };
+                let words = view.texts.get(list).cloned().unwrap_or_default();
+                let tall = bar::kept(rect).iter().sum();
+                let list = (list, words.as_str(), tall);
+                held.extend(lay_out_list(layout, area, list, self.bar(rect), paint));
+            }
+        }
+        if let (Some(area), Some((l, node))) = (
+            named(&areas, VOTES),
+            template(layouts, VOTE_ROW.0, VOTE_ROW.1),
+        ) {
+            let heights = bar::kept(VOTES);
+            let mut y = area.at[1] - self.bar(VOTES).above(bar::fit(area, &heights));
+            for (vote, high) in votes.iter().zip(heights) {
+                let mut v = View::default();
+                for (rect, words) in ["EmpireR", "NumVoteR", "VteStatR"].iter().zip(vote) {
+                    v.texts.insert((*rect).into(), words.clone());
+                }
+                let drawn = screen::lay_out_node_at(l, node, [area.at[0], y], &v, paint);
+                held.extend(inside(drawn, area));
+                y += high;
+            }
+        }
+        let [from, to] = FRAMES.map(|f| named(&areas, f));
+        let from = from.map_or(f32::MIN, |a| a.at[0] + a.size[0]);
+        let to = to.map_or(f32::MAX, |a| a.at[0]);
+        let between = [[from, f32::MIN], [to, f32::MAX]];
+        out.extend(held.into_iter().filter_map(|p| bar::clip(p, between)));
+
+        for (name, row, rows) in &lists {
+            if let (Some(area), Some(own)) = (named(&areas, name), template(layouts, row.0, row.1))
+            {
+                draw_rows(
+                    rows,
+                    self.bar(name),
+                    (name, area),
+                    own,
+                    row.2,
+                    paint,
+                    &mut out,
                 );
             }
         }
-        for (((rect, row, rows), heights), first) in lists.iter().zip(&heights).zip(self.first) {
-            if let (Some(area), Some(own)) = (named(&areas, rect), template(layouts, row.0, row.1))
-            {
-                draw_rows(rows, heights, first, area, own, row.2, paint, &mut out);
-            }
-        }
-        if let (Some(area), Some((l, node))) = (named(&areas, VOTES), vote_row) {
-            let first = self.first[2].min(furthest(&vote_heights, area.size[1]));
-            let mut rows = Vec::new();
-            for (i, y) in shown(&vote_heights, first, area.size[1]) {
-                let mut v = View::default();
-                for (rect, words) in ["EmpireR", "NumVoteR", "VteStatR"].iter().zip(&votes[i]) {
-                    v.texts.insert((*rect).into(), words.clone());
-                }
-                let at = [area.at[0], area.at[1] + y];
-                rows.extend(screen::lay_out_node_at(l, node, at, &v, paint));
-            }
-            let bottom = area.at[1] + area.size[1];
-            out.extend(rows.into_iter().filter_map(|p| cut(p, bottom)));
-        }
-        HEIGHTS.with(|h| *h.borrow_mut() = heights);
+        out.extend(self.unrolled(game, layouts, at, paint));
         out
+    }
+
+    /// PROPOSE NEW BILL, as far up from the tab's foot as it has come. The
+    /// ground grows with the heading button riding on it; the panel's own
+    /// parts come when it is there, and go down with it as it shuts.
+    fn unrolled(
+        &self,
+        game: &Game,
+        layouts: &Layouts,
+        at: [f32; 2],
+        paint: &mut dyn Painter,
+    ) -> Vec<Placed> {
+        let mut out = Vec::new();
+        let (Some((tab, ground)), Some(panel)) = (
+            template(layouts, SENATE_TAB, GROUND).filter(|_| self.proposing),
+            layouts.get(&propose::PANEL.to_ascii_lowercase()),
+        ) else {
+            return out;
+        };
+        let place = unrolled_at(tab, ground, panel, self.way);
+        let Some(([x, y], [wide, high], origin)) = place else {
+            return out;
+        };
+        let corner = [at[0] + x, at[1] + y];
+        let growing = !self.shut && self.way < 1.0;
+        let mut v = View::default();
+        v.sizes.insert(GROUND.into(), [wide, high]);
+        if !growing {
+            v.hide.push(HEADING.into());
+        }
+        out.extend(screen::lay_out_node_at(tab, ground, corner, &v, paint));
+        if !growing {
+            let origin = [at[0] + origin[0], at[1] + origin[1]];
+            let drawn = self.propose.pieces(game, layouts, origin, paint);
+            if self.shut {
+                let foot = corner[1] + high;
+                let above = [[f32::MIN; 2], [f32::MAX, foot]];
+                out.extend(drawn.into_iter().filter_map(|p| bar::clip(p, above)));
+            } else {
+                out.extend(drawn);
+            }
+        }
+        out
+    }
+
+    /// The boxes that scroll on what is open.
+    fn boxes(&self, senate: &Senate) -> Vec<&'static str> {
+        let mut out = vec![LAWS, BILLS];
+        if self.open_law(senate).is_some() {
+            out.push(LAW_BOX);
+        } else if self.open(senate).is_some() {
+            out.extend([VOTES, TEXTS[0].0, TEXTS[1].0]);
+        }
+        out
+    }
+
+    fn bar(&self, name: &str) -> Bar {
+        self.bars.get(name).copied().unwrap_or_default()
     }
 
     /// Takes a click at `q`: `None` when it hit nothing of the tab's own,
@@ -709,33 +871,52 @@ impl Tab {
         let layout = layouts.get(&SENATE_TAB.to_ascii_lowercase())?;
         let me = shown_empire(game.state, game.player)?;
         let senate = shown_senate(game.state, me, game.queued);
+        if self.proposing {
+            if let Some(done) = self.propose_click(game, layouts, at, q) {
+                return Some(done);
+            }
+        }
         let areas = screen::areas(layout, at, &self.view(game, layout, &senate, me));
         let inside = |name: &str| named(&areas, name).filter(|a| a.contains(q));
-        for (i, name) in [LAWS, BILLS].into_iter().enumerate() {
+        for name in self.boxes(&senate) {
+            if let Some(a) = inside(name).filter(|a| on_bar(a, q)) {
+                let fit = bar::fit(a, &bar::kept(name));
+                let bar = self.bar(name).press(q[1] - a.at[1], fit);
+                self.bars.insert(name, bar);
+                return Some(None);
+            }
+        }
+        if inside(PROPOSE_OPEN).is_some() {
+            // Greyed while an election runs (`0x43b610`).
+            if !senate.election {
+                screen::hit(&areas, q);
+                self.press(Press::Propose);
+            }
+            return Some(None);
+        }
+        for name in [LAWS, BILLS] {
             let Some(area) = inside(name) else {
                 continue;
             };
-            let heights = HEIGHTS.with(|h| h.borrow()[i].clone());
-            let first = self.first[i].min(furthest(&heights, area.size[1]));
-            if on_bar(area, q) {
-                self.first[i] = bar_click(&heights, first, area, q);
-                return Some(None);
-            }
-            let y = q[1] - area.at[1];
-            let row = shown(&heights, first, area.size[1])
-                .into_iter()
-                .find(|(n, top)| y >= *top && y < top + heights[*n]);
+            let heights = bar::kept(name);
+            let above = self.bar(name).above(bar::fit(area, &heights));
+            let row = bar::row_at(&heights, q[1] - area.at[1] + above);
             // The punishments after the laws take no click, nor does
-            // anything while an election runs.
-            if let Some((n, _)) = row.filter(|_| !senate.election) {
-                if name == BILLS && n < senate.bills.len() {
-                    screen::set_pressed(screen::LIST_PICK);
-                    self.pick(Some(n));
-                } else if name == LAWS && n < senate.laws.len() {
-                    screen::set_pressed(screen::LIST_PICK);
-                    self.pick(None);
-                    self.law = Some(n);
-                }
+            // anything while an election runs. The picked row stays so.
+            let row = row.filter(|_| !senate.election);
+            let press = match row {
+                Some(n) if name == BILLS && n < senate.bills.len() => Some(Press::Bill(n)),
+                Some(n) if name == LAWS && n < senate.laws.len() => Some(Press::Law(n)),
+                _ => None,
+            };
+            let there = match press {
+                Some(Press::Law(n)) => self.law == Some(n),
+                Some(Press::Bill(n)) => self.bill == Some(n),
+                _ => true,
+            };
+            if let Some(press) = press.filter(|_| !there || self.shut) {
+                screen::set_pressed(screen::LIST_PICK);
+                self.press(press);
             }
             return Some(None);
         }
@@ -743,7 +924,7 @@ impl Tab {
             inside(LAW_PANEL)?;
             let name = screen::hit(&areas, q).map(|a| a.name.as_str());
             if name == Some(LAW_CLOSE) {
-                self.close();
+                self.leave();
                 return Some(None);
             }
             // Yes, then No; the order goes at once (`0x4380c0`).
@@ -756,18 +937,12 @@ impl Tab {
                 let new = senate.ignores(me, law) != on;
                 return Some(new.then_some(Command::IgnoreLaw { law, on }));
             }
-            if let Some(a) = inside(LAW_BOX).filter(|a| on_bar(a, q)) {
-                self.down = bar_click(&law_steps(), self.law_first(a.size[1]), a, q);
-            }
             return Some(None);
         }
         let bill = self.open(&senate)?;
         inside(PANEL)?;
         match screen::hit(&areas, q).map(|a| a.name.as_str()) {
-            Some(CLOSE) => {
-                self.close();
-                return Some(None);
-            }
+            Some(CLOSE) => self.leave(),
             Some(CAST) => {
                 let (second, live) = self.button(bill, me, game.queued);
                 if !live {
@@ -785,7 +960,7 @@ impl Tab {
                     }
                 };
                 // Either way the original presses CLOSE next (`0x438cf0`).
-                self.close();
+                self.leave();
                 return Some(Some(order));
             }
             Some(b) => {
@@ -794,23 +969,49 @@ impl Tab {
                     if my_vote(bill, me) == vote::NONE {
                         self.choice = v;
                     }
-                    return Some(None);
                 }
             }
             None => {}
         }
-        if let Some(area) = inside(VOTES).filter(|a| on_bar(a, q)) {
-            let n = self.votes(game, &senate, bill).len();
-            let heights = vec![vote_height(layouts); n];
-            self.first[2] = bar_click(&heights, self.first[2], area, q);
+        Some(None)
+    }
+
+    /// Where PROPOSE NEW BILL's own layout is laid out from when it is up.
+    fn propose_at<'a>(&self, layouts: &'a Layouts, at: [f32; 2]) -> Option<(&'a Layout, [f32; 2])> {
+        let panel = layouts.get(&propose::PANEL.to_ascii_lowercase())?;
+        let (tab, ground) = template(layouts, SENATE_TAB, GROUND)?;
+        let (_, _, origin) = unrolled_at(tab, ground, panel, 1.0)?;
+        Some((panel, [at[0] + origin[0], at[1] + origin[1]]))
+    }
+
+    /// A click on PROPOSE NEW BILL: `None` off it. On its way it takes
+    /// none (`0x729190`).
+    fn propose_click(
+        &mut self,
+        game: &Game,
+        layouts: &Layouts,
+        at: [f32; 2],
+        q: [f32; 2],
+    ) -> Option<Option<Command>> {
+        let (panel, at) = self.propose_at(layouts, at)?;
+        if self.moving() {
+            let areas = screen::areas(panel, at, &View::default());
+            let on = [propose::ROOT, propose::SHUT];
+            let on = on.iter().filter_map(|n| named(&areas, n));
+            return on.into_iter().any(|a| a.contains(q)).then_some(None);
         }
-        for (i, (rect, list)) in TEXTS.into_iter().enumerate() {
-            if let Some(a) = inside(rect).filter(|a| on_bar(a, q)) {
-                let by = screen::scroll_by(q[1] - a.at[1], a.size[1], list, self.lines[i]);
-                self.lines[i] = screen::scroll_step(list, self.lines[i], by);
+        match self.propose.click(game, panel, at, q) {
+            propose::Press::Off => None,
+            propose::Press::Done => Some(None),
+            propose::Press::Shut => {
+                self.leave();
+                Some(None)
+            }
+            propose::Press::Send(order) => {
+                self.leave();
+                Some(Some(order))
             }
         }
-        Some(None)
     }
 
     /// Turns the wheel over a list at `q`: whether it was over one.
@@ -828,48 +1029,94 @@ impl Tab {
         ) else {
             return false;
         };
-        let senate = shown_senate(game.state, me, game.queued);
-        let areas = screen::areas(layout, at, &self.view(game, layout, &senate, me));
-        let over = |name: &str| named(&areas, name).filter(|a| a.contains(q));
-        if let Some(area) = over(LAW_BOX).filter(|_| self.open_law(&senate).is_some()) {
-            let last = furthest(&law_steps(), area.size[1]);
-            let first = self.law_first(area.size[1]);
-            self.down = first.saturating_add_signed(by).min(last);
-            return true;
-        }
-        for (i, (rect, list)) in TEXTS.into_iter().enumerate() {
-            if over(rect).is_some() {
-                self.lines[i] = screen::scroll_step(list, self.lines[i], by);
-                return true;
+        if self.proposing && !self.moving() {
+            if let Some((panel, at)) = self.propose_at(layouts, at) {
+                if self.propose.wheel(game, panel, (at, q), by) {
+                    return true;
+                }
             }
         }
-        for (i, name) in [LAWS, BILLS, VOTES].into_iter().enumerate() {
-            let Some(area) = over(name) else {
-                continue;
-            };
-            let heights = match self.open(&senate).filter(|_| name == VOTES) {
-                Some(b) => vec![vote_height(layouts); self.votes(game, &senate, b).len()],
-                None => HEIGHTS.with(|h| h.borrow().get(i).cloned().unwrap_or_default()),
-            };
-            let last = furthest(&heights, area.size[1]);
-            self.first[i] = self.first[i].min(last).saturating_add_signed(by).min(last);
-            return true;
+        let senate = shown_senate(game.state, me, game.queued);
+        let areas = screen::areas(layout, at, &self.view(game, layout, &senate, me));
+        // The panels' boxes are over the lists'.
+        for name in self.boxes(&senate).into_iter().rev() {
+            if let Some(a) = named(&areas, name).filter(|a| a.contains(q)) {
+                let fit = bar::fit(a, &bar::kept(name));
+                self.bars.insert(name, self.bar(name).step(by, fit));
+                return true;
+            }
         }
         false
     }
 }
 
-impl Tab {
-    /// The step a law's details start at in a box `room` high.
-    fn law_first(&self, room: f32) -> usize {
-        self.down.min(furthest(&law_steps(), room))
-    }
+/// Where PROPOSE NEW BILL is, `way` of its way up, in the tab: its
+/// ground's corner and size, and where its own layout is laid out from.
+/// Its foot stays where the ground's is (`0x728c60`).
+#[allow(clippy::type_complexity)]
+fn unrolled_at(
+    tab: &Layout,
+    ground: &Node,
+    panel: &Layout,
+    way: f32,
+) -> Option<([f32; 2], [f32; 2], [f32; 2])> {
+    let parent = tab.roots().next()?.position().unwrap_or_default();
+    let at = ground.position()?;
+    let at = [parent[0] + at[0], parent[1] + at[1]];
+    let [wide, low] = ground.size()?;
+    let root = panel.roots().next()?;
+    let (own, full) = (root.position()?, root.size()?);
+    let high = (low + (full[1] - low) * way.clamp(0.0, 1.0)).round();
+    let corner = [at[0], at[1] + low - high];
+    let origin = [corner[0] - own[0], corner[1] - own[1]];
+    Some((corner, [wide, high], origin))
 }
 
-/// A law's details as the steps they scroll by.
-fn law_steps() -> Vec<f32> {
-    let tall = LAW_TALL.with(std::cell::Cell::get);
-    vec![LAW_STEP; (tall / LAW_STEP).ceil() as usize]
+/// What of `drawn` shows in the box `area`.
+fn inside(drawn: Vec<Placed>, area: &Area) -> impl Iterator<Item = Placed> {
+    let end = [area.at[0] + area.size[0], area.at[1] + area.size[1]];
+    let within = [area.at, end];
+    drawn.into_iter().filter_map(move |p| bar::clip(p, within))
+}
+
+/// The text of a scrolling box (its rect, words and height), where its
+/// bar has it.
+fn lay_out_list(
+    layout: &Layout,
+    area: &Area,
+    (list, words, tall): (&str, &str, f32),
+    bar: Bar,
+    paint: &mut dyn Painter,
+) -> Vec<Placed> {
+    let is = |n: &&Node| n.kind == Kind::Rect && n.name.text() == list;
+    let Some(node) = layout.nodes.iter().find(is) else {
+        return Vec::new();
+    };
+    let mut v = View::default();
+    v.texts.insert(list.to_owned(), words.to_owned());
+    let wide = node.size().unwrap_or_default()[0];
+    v.sizes.insert(list.to_owned(), [wide, tall]);
+    let at = [area.at[0], area.at[1] - bar.above(bar::fit(area, &[tall]))];
+    let drawn = screen::lay_out_node_at(layout, node, at, &v, paint);
+    inside(drawn, area).collect()
+}
+
+/// Sets the scroll bar of the box `name`, whose rows are kept. With
+/// nothing to scroll a bar greys its arrows, or goes altogether where its
+/// thumb's flag `0x40` says so (`0x706c10`): then the box, which holds only
+/// the bar and the list drawn apart from it, is hidden.
+fn set_bar(layout: &Layout, areas: &[Area], name: &str, bar: Bar, view: &mut View) {
+    let (Some(area), Some(thumb)) = (named(areas, name), screen::bar_name(layout, name)) else {
+        return;
+    };
+    let fit = bar::fit(area, &bar::kept(name));
+    if !fit.fits() {
+        view.thumbs.insert(thumb, bar.thumb(fit));
+    } else if screen::bar_goes(layout, &thumb) {
+        view.hide.push(name.to_owned());
+    } else {
+        view.still.push(thumb);
+    }
 }
 
 /// A law's details as a stack: the view that puts each row under the one
@@ -889,35 +1136,13 @@ fn law_rows(layout: &Layout, view: &View, paint: &mut dyn Painter) -> Option<(Vi
         let [wide, mut high] = row.size().unwrap_or_default();
         if let Some((_, least)) = LAW_GROWS.iter().find(|(n, _)| *n == name) {
             let words = view.texts.get(&name).map_or("", String::as_str);
-            let own = if words.is_empty() {
-                0.0
-            } else {
-                screen::text_height(layout, &name, words, paint).ceil()
-            };
-            high = own.max(*least);
+            high = screen::asked_height(layout, &name, words, paint).max(*least);
             v.sizes.insert(name.clone(), [wide, high]);
         }
         v.shift.insert(name, [0.0, down - y]);
         down += high;
     }
     Some((v, down))
-}
-
-/// Cuts what of a picture is above `top`; `None` when nothing is left.
-fn cut_top(mut p: Placed, top: f32) -> Option<Placed> {
-    let over = top - p.at[1];
-    if over <= 0.0 {
-        return Some(p);
-    }
-    let gone = (p.image.height as f32 * over / p.size[1]).ceil() as u32;
-    if over >= p.size[1] || gone >= p.image.height {
-        return None;
-    }
-    let rows = p.image.height - gone;
-    p.size[1] *= rows as f32 / p.image.height as f32;
-    p.at[1] = top;
-    p.image = p.image.crop(0, gone, p.image.width, rows);
-    Some(p)
 }
 
 /// How tall a row of the vote table is.
@@ -928,27 +1153,16 @@ fn vote_height(layouts: &Layouts) -> f32 {
 }
 
 fn on_bar(area: &Area, q: [f32; 2]) -> bool {
-    q[0] >= area.at[0] + area.size[0] - BAR
+    q[0] >= area.at[0] + area.size[0] - bar::WIDE
 }
 
-/// The first row shown after a click on a list's scroll bar.
-fn bar_click(heights: &[f32], first: usize, area: &Area, q: [f32; 2]) -> usize {
-    let last = furthest(heights, area.size[1]);
-    let first = first.min(last);
-    let whole = heights.len() - last;
-    let y = q[1] - area.at[1];
-    let by = screen::bar_step(y, area.size[1], first, heights.len(), whole);
-    first.saturating_add_signed(by).min(last)
-}
-
-/// Draws the rows of a list that show in `area`: the picked one's white
-/// bar, the icon halfway down, and the name, which may take two lines.
-#[allow(clippy::too_many_arguments)]
+/// Draws the rows of the list `name` that show in `area`: the picked one's
+/// white bar, the icon halfway down, and the name, which may take more than
+/// one line.
 fn draw_rows(
     rows: &[Row],
-    heights: &[f32],
-    first: usize,
-    area: &Area,
+    bar: Bar,
+    (box_name, area): (&str, &Area),
     (layout, node): (&Layout, &Node),
     icon: &str,
     paint: &mut dyn Painter,
@@ -957,10 +1171,14 @@ fn draw_rows(
     let name = node.name.text();
     let wide = node.size().unwrap_or([151.0, 24.0])[0];
     let icon_rect = screen::child_named(layout, &name, icon);
-    let mut drawn = Vec::new();
-    let first = first.min(furthest(heights, area.size[1]));
-    for (i, y) in shown(heights, first, area.size[1]) {
-        let (row, high) = (&rows[i], heights[i]);
+    let heights = bar::kept(box_name);
+    let mut y = -bar.above(bar::fit(area, &heights));
+    for (row, high) in rows.iter().zip(heights) {
+        let top = y;
+        y += high;
+        if y <= 0.0 || top >= area.size[1] {
+            continue;
+        }
         let mut v = View::default();
         v.texts.insert(name.clone(), row.words.clone());
         v.colours.insert(name.clone(), row.colour);
@@ -980,11 +1198,12 @@ fn draw_rows(
             let down = ((high - size[1]) / 2.0).floor() - pos[1];
             v.shift.insert(icon.into(), [0.0, down]);
         }
-        let at = [area.at[0], area.at[1] + y];
-        drawn.extend(screen::lay_out_node_at(layout, node, at, &v, paint));
+        let at = [area.at[0], area.at[1] + top];
+        out.extend(inside(
+            screen::lay_out_node_at(layout, node, at, &v, paint),
+            area,
+        ));
     }
-    let bottom = area.at[1] + area.size[1];
-    out.extend(drawn.into_iter().filter_map(|p| cut(p, bottom)));
 }
 
 #[cfg(test)]
