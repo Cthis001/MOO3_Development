@@ -3628,14 +3628,14 @@ impl Hud {
     /// climate and number pick.
     fn skin(
         &self,
-        [warmth, air]: [i64; 2],
+        climate: [i64; 2],
         number: usize,
         look: Option<&moo3_sim::system::Look>,
     ) -> Option<Skin> {
         let pictures = self.planet_pictures.as_ref()?;
         let kept = |i: usize| look.map(|l| l.pictures[i].as_str());
-        let surface = pictures.pick(warmth, air, number, kept(0))?;
-        let clouds = pictures.clouds(warmth, air, number, kept(1));
+        let surface = pictures.pick(climate, number, kept(0))?;
+        let clouds = pictures.clouds(climate, number, kept(1));
         Some((surface.to_owned(), clouds.map(str::to_owned)))
     }
 

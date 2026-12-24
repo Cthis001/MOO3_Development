@@ -3680,12 +3680,29 @@ star (`SunButnR`) shows `SystemLevel_SunInfo_Panel`.
 * A planet or moon is a ball with two maps (`0x48e3b0`): its surface and
   its clouds, by the names in body `+0x04` and `+0x08`, each with `_s`
   added. Body `+0x3c` is the map's column at the ball's left edge. The
-  names are rolled when the climate moves to another cell of
-  `terrainmaps.txt` (`0x6b0d50`, `0x6b0e60`) and kept in the save; the port
-  reads them (`system::Look`) and picks its own by the planet's number when
-  there are none. A cloud's pixel is as solid as the stronger of its red
-  and blue. The planets list draws the same ball; its light and shape are in
-  "The lists' planet pictures".
+  names are kept in the save and drawn as they are, whatever the climate is
+  now; the port reads them (`system::Look`) and picks its own by the climate
+  and the planet's number when there are none. They are rolled again ("When a
+  planet's pictures change" below). A cloud's
+  pixel is as solid as the stronger of its red and blue. The planets list
+  draws the same ball; its light and shape are in "The lists' planet
+  pictures".
+* **When a planet's pictures change** (body slot 2, `0x6b0d50`; the roll is
+  `0x6b0e60`). As a body is made, and at each move of the climate
+  (`0x694c60`; a turn can make several, the drift back and then the paid
+  ones). The old climate **cut** to whole numbers and the new one **rounded**
+  are looked up in `TerrainMaps` (the first step not below, else the last);
+  only when the cells differ is a row of `TerrainFiles` rolled, then one of
+  `AtmosphereFiles` for the clouds, on the turn's dice. So a slow change
+  can pass an edge unseen (77.6 rounds to 78, then is cut to 77) and leave a
+  planet with its old climate's pictures: 49 of the 1,456 bodies of the
+  turn-200 KLACKON save, Chi Caneri III and Klystron III among them. The rule
+  gives what the original's autosaves show: over turns 30 to 100 all 248
+  moves, over turns 196 to 200 all but 10 or so of 344, whose turns' separate
+  moves were not replayed. Five of the 49 have never moved; why their names do
+  not fit is not known. The port does the same (`terraform::repaint`) on dice
+  of its own, so that pictures change no other roll. The original also keeps
+  each drawn ball until that system's screen is opened; the port redraws.
 * Moons go on the planet's ring, each past the last (`moon_places`).
 * Left of a planet, from its corner down (`0x48de80`): special, seat of the
   government, colony or outpost ship sent, migration target (`orbit_marks`).

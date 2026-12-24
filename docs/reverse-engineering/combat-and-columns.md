@@ -970,7 +970,8 @@ These are the port's own, not traced:
   whatever they fire at (shots are drawn from the weapons' own rows, see
   "Weapons' pictures" below, and a shot with none as a 0.3-second line);
 * every missile is drawn as `mis01`, with a short trail behind it;
-* the planet's own number picks its row of `TerrainFiles`;
+* a planet without a picture of its own gets the row of `TerrainFiles` its
+  number picks ("When a planet's pictures change" in `ui-layouts.md`);
 * every enemy's health bar shows, as the port's battles have no detection;
 * a planet's outline is a quarter wider than the port's own planet, and its
   health bar is just under it;
