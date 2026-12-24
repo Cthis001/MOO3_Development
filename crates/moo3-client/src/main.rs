@@ -58,7 +58,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use moo3_client::screen::{lay_out, transform, TextStyle, View};
-use moo3_client::{battle_panel, choose_race, main_screen, personnel};
+use moo3_client::{battle_panel, choose_race, design_panels, main_screen, personnel};
 use moo3_client::{Assets, Camera, Image, Placed, Scene, Session, Spacing};
 use moo3_core::EmpireId;
 use moo3_data::rules::galaxy::GalaxyMenu;
@@ -6362,6 +6362,16 @@ impl Hud {
         }
         if let Some((screen, origin, content)) = self.open_content(state, player, queued) {
             let tables = moo3_client::screen::areas(screen, origin, &View::default());
+            // The shipyards' item panels, their lists and their buttons.
+            if self.new_design_open() && screen.name == main_screen::SHIPYARDS {
+                let mut nd = self.new_design.clone();
+                let (all, names) = (&self.all, &self.names);
+                let at = (screen, origin);
+                if design_panels::click(q, all, at, state, player, names, &mut nd) {
+                    self.new_design = nd;
+                    return (true, None);
+                }
+            }
             // The screen's own CLOSE button.
             let close = moo3_client::screen::hit(&tables, q)
                 .is_some_and(|a| a.label.eq_ignore_ascii_case("close"));
@@ -7031,11 +7041,8 @@ impl Hud {
                                 .then_some(4)
                         })
                 });
-                // The parts box: a list's button, a line, the quantity
-                // buttons and REMOVE ITEM.
-                let list = opens
-                    .as_deref()
-                    .and_then(|o| main_screen::ADD_PARTS.iter().position(|p| *p == o));
+                // The parts box: a line, the quantity buttons and REMOVE
+                // ITEM.
                 let line = || {
                     content.tables.iter().find_map(|t| {
                         let area = tables.iter().find(|a| a.name == t.rect && a.contains(q))?;
@@ -7052,9 +7059,7 @@ impl Hud {
                     .filter(|a| a.name == "EUINRect" && a.size == [21.0, 21.0])
                     .map(|a| a.at[0])
                     .fold(f32::MAX, f32::min);
-                let part = if let Some(k) = list {
-                    Some(main_screen::PartClick::List(k))
-                } else if let Some(x) = button {
+                let part = if let Some(x) = button {
                     Some(if x <= more_x {
                         main_screen::PartClick::More
                     } else {
@@ -7078,13 +7083,8 @@ impl Hud {
                     return (true, None);
                 }
                 if let Some(t) = target {
-                    let order = main_screen::new_design_click(
-                        t,
-                        right,
-                        state,
-                        player,
-                        &mut self.new_design,
-                    );
+                    let order =
+                        main_screen::new_design_click(t, state, player, &mut self.new_design);
                     return (true, order);
                 }
             }
@@ -8496,6 +8496,13 @@ impl Hud {
         if screen.name == main_screen::SHIPYARDS && !self.ship_fleets {
             out.extend(self.bucket_pick(screen, origin, &content, state, player));
             out.extend(self.item_info_lines(screen, origin, state, player, painter));
+            if !self.design_current {
+                let (names, nd) = (&self.names, &self.new_design);
+                let at = (screen, origin);
+                out.extend(design_panels::pieces(
+                    &self.all, at, state, player, names, nd, painter,
+                ));
+            }
         }
         if screen.name == main_screen::PLANETS_SCREEN {
             out.extend(self.planet_lines(screen, origin, state, player, painter));
@@ -8811,6 +8818,13 @@ impl Hud {
         Some((tab, at))
     }
 
+    /// Whether the shipyards show NEW DESIGN.
+    fn new_design_open(&self) -> bool {
+        self.open.as_deref() == Some(main_screen::SHIPYARDS_FRAME)
+            && !self.ship_fleets
+            && !self.design_current
+    }
+
     /// SELECTED ITEM INFORMATION's lines and the first one shown.
     fn item_info(
         &self,
@@ -8902,7 +8916,7 @@ impl Hud {
 
     /// The parts box's picked line, lit with `c4white_semi` as the
     /// original's (`0x516630`): CURRENT DESIGNS' picked part, or NEW
-    /// DESIGN's while no part list is open.
+    /// DESIGN's.
     fn bucket_pick(
         &self,
         screen: &moo3_data::layout::Layout,
@@ -8913,8 +8927,6 @@ impl Hud {
     ) -> Option<Placed> {
         let row = if self.design_current {
             main_screen::current_design_view(state, player, &self.names, self.current_picks)?.5?
-        } else if self.new_design.adding.is_some() {
-            return None;
         } else if self.new_design.started {
             self.new_design.draft.as_ref()?;
             self.new_design.part_pick?
@@ -13891,6 +13903,22 @@ impl ApplicationHandler for App {
                 if let (Some(w), Some(book)) = (&mut self.hud.encyclopedia, &self.hud.book) {
                     w.key(key.as_ref(), book);
                 }
+                self.refresh();
+            }
+            // So does the shipyards' speed box.
+            WindowEvent::KeyboardInput { event, .. }
+                if self.hud.new_design_open()
+                    && self.hud.new_design.panel.as_ref().is_some_and(|p| p.typing)
+                    && !self.session.playing()
+                    && event.state == ElementState::Pressed =>
+            {
+                let key = typed(&event);
+                if key.is_none() && !is_escape(&event) {
+                    // Shift, Num Lock and the like: not Escape.
+                    return;
+                }
+                let (state, player) = (&self.session.state, self.session.player);
+                design_panels::key(key.as_ref(), state, player, &mut self.hud.new_design);
                 self.refresh();
             }
             // The planet screen's RENAME box takes the keys while it is

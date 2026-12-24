@@ -95,7 +95,7 @@ const MISSIONS: [[&str; 4]; 8] = [
     ["TASKOUTP", "Outpost", "TSKNOUTP", "Out"],
 ];
 /// The ship missions (`MissionShipRules`).
-const SHIP_MISSIONS: [[&str; 2]; 10] = [
+pub(crate) const SHIP_MISSIONS: [[&str; 2]; 10] = [
     ["SHPMLRSS", "Long Range Attack"],
     ["SHPMSRSS", "Short Range Attack"],
     ["SHPMPLDS", "Planet Destroyer"],
