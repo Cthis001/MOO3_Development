@@ -1198,7 +1198,8 @@ pub struct GroundForce {
     pub kind: u8,
     /// The unit type it was formed around (`+0x1d`) and its experience row
     /// (`+0x1f`), which the screens show whatever its units are now. Not
-    /// known of the forces the port forms itself.
+    /// known of the forces the port forms itself. Only shown, so not hashed:
+    /// older saves of loaded games go on working.
     pub formed: Option<[u8; 2]>,
     /// It fought on the ground this turn (`+0x44`, set by `0x59ddd0`).
     pub fought: bool,
@@ -1307,11 +1308,6 @@ impl moo3_core::StableHash for GroundForce {
         if self.kind != 0 {
             h.u8(0x4b);
             h.u8(self.kind);
-        }
-        if let Some([unit, level]) = self.formed {
-            h.u8(0x46);
-            h.u8(unit);
-            h.u8(level);
         }
         if self.fought {
             h.u8(0x4c);

@@ -93,7 +93,11 @@ labels use that to clear their arrows (QUIT 33, OPTIONS 18, LOAD GAME
 inside their rect's edge. The low three bits are tested in the order 4
 (left), 1 (right), 2 (centred); no layout has none of them. Upright,
 `0x80` is the top, then `0x40` the middle and `0x100` the bottom, and
-with none the top. The client used to put a rect's only text in the
+with none the top. For the middle and the bottom a line counts as high as its
+point size, whatever the font (`0x72d700` adds up `+0x3e`; `0x72d807`,
+`0x72d837`): "- Immigration" on the population changes panel, and the second
+lines of the GROUND list. The client counted the font's height and drew them
+4 high. The client used to put a rect's only text in the
 middle whatever its flags; it now follows them and adds the y offset.
 For about 3,280 of the 3,580 top texts that lands within 3 pixels of the
 middle anyway (the offset was set by eye to centre them); where it does

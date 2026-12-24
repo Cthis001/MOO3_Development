@@ -602,7 +602,7 @@ impl Tab {
                         let hooks = l.hooks(n);
                         let style = hooks.iter().find(|h| h.class.text() == "SRTEXT");
                         let style = style.and_then(|h| TextStyle::of(h));
-                        let down = style.map_or(0.0, |s| paint.sink(&s).0.max(0.0));
+                        let down = style.map_or(0.0, |s| paint.sink(&s).max(0.0));
                         screen::text_height(l, row.1, &r.words, paint) + down
                     });
                     words.ceil().max(least)

@@ -1401,20 +1401,16 @@ impl moo3_client::screen::Painter for InstallPainter<'_> {
         ))
     }
 
-    fn sink(&mut self, style: &TextStyle) -> (f32, f32) {
+    fn sink(&mut self, style: &TextStyle) -> f32 {
         use ab_glyph::{Font, ScaleFont};
         let file = font_file(&self.assets.font_table, style.font);
         let spacing = spacing(&file, style.size);
         let laid = style.size * 4.0 / 3.0;
         let Some(font) = self.font(&file) else {
-            return (0.0, 0.0);
+            return 0.0;
         };
         let drawn = spacing.height(font);
-        let (a, b) = (font.as_scaled(laid), font.as_scaled(drawn));
-        (
-            a.ascent() - b.ascent(),
-            (a.ascent() - a.descent()) - (b.ascent() - b.descent()),
-        )
+        font.as_scaled(laid).ascent() - font.as_scaled(drawn).ascent()
     }
 
     fn line_step(&mut self, style: &TextStyle) -> Option<f32> {
@@ -9190,7 +9186,11 @@ impl Hud {
             }
         }
         let k = painter.scale;
-        let row = over_system.then(|| ps::row_spots(g)).unwrap_or_default();
+        let row = if over_system {
+            ps::row_spots(g)
+        } else {
+            Vec::new()
+        };
         for s in row {
             let Some(p) = system.planets.iter().find(|p| p.orbit == s.orbit) else {
                 continue;
