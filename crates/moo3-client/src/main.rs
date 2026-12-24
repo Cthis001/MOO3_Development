@@ -9506,17 +9506,16 @@ impl Hud {
         scroll_bar::within(out, list)
     }
 
-    /// How far each shown report's top is from the next one's: its
-    /// template's height and the gap under it.
+    /// How far each shown report's top is from the next one's
+    /// ([`moo3_client::sitrep::stacked`]).
     fn sitrep_heights(&self) -> Vec<f32> {
         use moo3_client::sitrep;
         let high = |item: &sitrep::Item| {
             let template = sitrep::template(item.severity).to_ascii_lowercase();
             let root = self.all.get(&template).and_then(|l| l.roots().next());
-            root.and_then(|r| r.size())
-                .map_or(0.0, |s| s[1] + sitrep::ITEM_GAP)
+            root.and_then(|r| r.size()).map_or(0.0, |s| s[1])
         };
-        self.shown_sitrep().iter().map(high).collect()
+        sitrep::stacked(self.shown_sitrep().iter().map(high).collect())
     }
 
     /// Turns the wheel `by` notches over the SitRep or the Planets screen.
