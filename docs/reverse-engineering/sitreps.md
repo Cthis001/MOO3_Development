@@ -32,7 +32,13 @@ filters use.
 1, event 2, red 3, else 4), with the type, the class and its category.
 The report is filed (`0x5879a0`) as a `0x80`-byte entry on the list at
 `+0x44`/`+0x48`: the name, two numbers, four strings and a flag (`+0x78`).
-The report is also kept on a second list whether or not it has a row.
+A report is not filed when that priority's list already holds one of the same
+name with the same finished text: three colony ships that land on one planet
+make one line, as `ColonyShipLanded` has one wording (QA 134). A row with
+several wordings can still repeat when the picks differ. The port does this as
+it writes the list out (`sitrep::file`).
+The report is also kept on a second list whether or not it has a row (who reads
+that one is not traced).
 The text is one of the row's three, picked with C `rand()` (`0x7bc1f0`)
 by the statement generator: `tSitrepReporter` slot 8 (`0x5cc4c0`) picks
 the `%REPORT` column as `rand() % (columns - 4) + 4` (the row's seven

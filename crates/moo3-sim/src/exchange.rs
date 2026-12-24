@@ -798,6 +798,38 @@ pub fn message(
     Ok(m)
 }
 
+/// A planet given is worth to its taker what it is when the gift is read,
+/// not when it was sent: `0x5bce20` asks the message for its worth again
+/// (slot 26) before it reckons the points.
+pub fn revalue_gifts(state: &mut GameState) {
+    let mut now = Vec::new();
+    for (r, relation) in state.diplomacy.relations.iter().enumerate() {
+        for (s, side) in relation.sides.iter().enumerate() {
+            for (m, message) in side.inbox.iter().enumerate() {
+                if message.kind != d::GIFT || message.status != d::status::NEW {
+                    continue;
+                }
+                for (i, item) in message.items[0].iter().enumerate() {
+                    let Goods::Planet { star, orbit } = item.goods else {
+                        continue;
+                    };
+                    let star = star.0 as usize;
+                    let system = state.galaxy.systems.get(star).and_then(Option::as_ref);
+                    let planet = system.and_then(|s| s.planets.iter().find(|p| p.orbit == orbit));
+                    if let Some(p) = planet {
+                        let worth = crate::planet_value::worth_to(state, star, p, message.to);
+                        let worth = worth.round().clamp(0, i64::from(i32::MAX)) as i32;
+                        now.push(((r, s, m, i), worth));
+                    }
+                }
+            }
+        }
+    }
+    for ((r, s, m, i), worth) in now {
+        state.diplomacy.relations[r].sides[s].inbox[m].items[0][i].worth[1] = worth;
+    }
+}
+
 /// Goods are worth nothing to an empire that has them by the time the
 /// message is read (item slots 7 and 8).
 pub fn revalue(

@@ -595,7 +595,7 @@ fn shaded() -> Placed {
 }
 
 /// Two clicks on a star closer together than this are a double click.
-const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(450);
+const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// A single-player game's empires: eight, the first the player's (with
 /// their race and empire name) when there is a player.
@@ -10310,6 +10310,13 @@ impl Hud {
             out.extend(lay_out(bar, sys::AREA_AT, &view, painter));
         }
         let names = &self.names;
+        let renaming = |out: &mut Vec<Placed>, painter: &mut InstallPainter<'_>| {
+            if let (Some(field), Some((l, at))) = (&v.rename, self.star_rename_box()) {
+                let mut view = View::default();
+                view.texts.insert("EUINRect/@2,3".into(), field.shown(true));
+                out.extend(lay_out(l, at, &view, painter));
+            }
+        };
         if !v.forces {
             let survey = sys::survey_content(state, player, names, v, queued, self.networked);
             if let Some((name, content)) = survey {
@@ -10317,11 +10324,7 @@ impl Hud {
                     out.extend(content_pictures(panel, sys::AREA_AT, &content, painter));
                 }
             }
-            if let (Some(field), Some((l, at))) = (&v.rename, self.star_rename_box()) {
-                let mut view = View::default();
-                view.texts.insert("EUINRect/@2,3".into(), field.shown(true));
-                out.extend(lay_out(l, at, &view, painter));
-            }
+            renaming(&mut out, painter);
             if let Some(g) = self.system_game(v, state, player, queued) {
                 if let Some(panel) = system_economics(&g) {
                     out.extend(panel.pieces(painter));
@@ -10406,6 +10409,8 @@ impl Hud {
         {
             let mut view = View::default();
             view.texts.insert(sys::PROMPT_TEXT.into(), words);
+            // The longest question is cut off at the rect's edge.
+            view.clip.push(sys::PROMPT_TEXT.into());
             out.extend(lay_out(panel, sys::AREA_AT, &view, painter));
         }
         if let Some(content) = sys::planet_forces_content(state, player, v) {
@@ -10413,6 +10418,13 @@ impl Hud {
                 out.extend(content_pictures(panel, sys::AREA_AT, &content, painter));
             }
         }
+        // With no planet picked the star's box is here too (`0x490db0`).
+        if let Some(content) = sys::star_content(state, player, names, v, queued, self.networked) {
+            if let Some(panel) = self.layout_named(sys::SUN_INFO) {
+                out.extend(content_pictures(panel, sys::AREA_AT, &content, painter));
+            }
+        }
+        renaming(&mut out, painter);
         out
     }
 
@@ -10449,16 +10461,16 @@ impl Hud {
         let mut order = None;
         let mut done = false;
         if on(&bar, sys::SURVEY_TAB) {
-            (v.forces, v.asks) = (false, None);
+            v.show_forces(false);
             done = true;
         } else if on(&bar, sys::FORCES_TAB) {
-            v.forces = true;
+            v.show_forces(true);
             done = true;
         }
         if done || (v.planet.is_some() && v.rename.is_some()) {
             v.rename = None;
         }
-        if !done && !v.forces && v.planet.is_none() {
+        if !done && v.planet.is_none() {
             let boxed = v.rename.as_ref().and_then(|_| self.star_rename_box());
             let parts = boxed.map_or_else(Vec::new, |(l, at)| named(Some(l), at));
             let panel = named(self.layout_named(sys::SUN_INFO), sys::AREA_AT);
@@ -10469,11 +10481,11 @@ impl Hud {
                 v.rename = None;
                 done = true;
             } else if v.rename.is_none() && on(&panel, sys::RENAME) {
-                let survey =
-                    sys::survey_content(state, player, &self.names, &v, queued, self.networked);
+                let shown =
+                    sys::star_content(state, player, &self.names, &v, queued, self.networked);
                 let hidden =
                     |c: &main_screen::ScreenContent| c.view.hide.iter().any(|h| h == sys::RENAME);
-                if survey.is_some_and(|(_, c)| !hidden(&c)) {
+                if shown.is_some_and(|c| !hidden(&c)) {
                     let now = sys::star_name(state, v.star, queued);
                     let max = moo3_sim::system::MAX_PLANET_NAME;
                     v.rename = Some(moo3_client::setup::TextField::with(&now, max));
@@ -10505,8 +10517,12 @@ impl Hud {
         }
         if !done && v.forces {
             let panel = named(self.layout_named(sys::TASK_FORCES), sys::AREA_AT);
-            let present = sys::present(state, v.star, player);
+            let gathers = sys::makes_forces(state, v.star, player);
             if on(&panel, sys::MY_TAB) {
+                if v.others {
+                    // MY FORCES is laid anew (`0x58b060`).
+                    v.kept = None;
+                }
                 (v.others, v.first) = (false, 0);
                 v.picked = None;
                 done = true;
@@ -10518,12 +10534,12 @@ impl Hud {
                 done = true;
             } else if on(&panel, sys::TO_CREATION) {
                 // `0x44d9b0`.
-                if let (true, Some(me)) = (present, player) {
+                if let (true, Some(me)) = (gathers, player) {
                     self.open_task_force(state, me, queued, v.star, None);
                 }
                 done = true;
             } else if on(&panel, sys::GROUND_TRANSPORT) {
-                if let (true, Some(me)) = (present, player) {
+                if let (true, Some(me)) = (gathers, player) {
                     use moo3_client::formation_window::Goes;
                     self.form_force(state, me, queued, v.star, Goes::Transport);
                 }
@@ -10574,8 +10590,9 @@ impl Hud {
                                 .any(|p| p.orbit == orbit && p.owner == Some(me))
                         })
                 });
-                // A second click on the player's own picked planet opens its
-                // information screen (`0x491bc0`).
+                // A double click on the player's own planet opens its
+                // information screen (`0x48fb00`, `0x491bc0`); a slow
+                // second click does not.
                 // (The port's orders for a planet are clicks here too. The
                 // second press of a double click gives none: it would send
                 // colonists or troops down unasked.)
@@ -10590,13 +10607,18 @@ impl Hud {
                     let at = (v.star, orbit);
                     order = self.planet_orders(at, right, state, me, queued);
                 }
-                if again && own && !right && self.ground.is_none() {
+                if again && own && !right && self.double && self.ground.is_none() {
                     self.open_planet((v.star, orbit), Opener::System);
                 }
                 v.planet = Some(orbit);
                 v.rename = None;
             } else if sys::on_star(q) {
-                (v.planet, v.asks) = (None, None);
+                if self.double && !right {
+                    // Back to the map (`0x490db0`, `0x491cb0`).
+                    self.system_view = None;
+                    return Some((true, None));
+                }
+                v.pick_star(state, player, &self.names, queued);
             }
             done = true;
         }
@@ -14089,11 +14111,10 @@ impl ApplicationHandler for App {
                             self.last_star_click = at.map(|s| (s, now));
                             if let (true, Some(star)) = (double, at) {
                                 self.last_star_click = None;
-                                self.hud.open_system(
-                                    &self.session.state,
-                                    star,
-                                    self.session.player,
-                                );
+                                let (state, player) = (&self.session.state, self.session.player);
+                                if moo3_client::system_screen::enters(state, star, player) {
+                                    self.hud.open_system(state, star, player);
+                                }
                             }
                         } else if let (Some(from), Some(to), Some(me)) =
                             (self.hud.selected, at, self.session.player)
@@ -15079,7 +15100,10 @@ fn main() -> ExitCode {
             } else if !used && !right && !fleet {
                 hud.fleet_panel = None;
                 hud.selected = star;
-                if let (true, Some(star)) = (double, star) {
+                let enters = |s: &moo3_core::StarId| {
+                    moo3_client::system_screen::enters(&session.state, *s, player)
+                };
+                if let (true, Some(star)) = (double, star.filter(enters)) {
                     hud.open_system(&session.state, star, player);
                 }
             } else if let (false, Some(from), Some(to), Some(me)) =
@@ -16708,6 +16732,44 @@ mod tests {
         // A screen over it takes its clicks.
         hud.open = Some(main_screen::PLANET_INFO.to_owned());
         assert_eq!(hud.system_click(last.centre, false, &state, me, &[]), None);
+    }
+
+    /// A slow second click on the player's own planet does nothing, a double
+    /// click opens its screen, and one on the star goes back to the map.
+    #[test]
+    fn double_clicks_open_a_planet_and_leave_the_system() {
+        use moo3_client::system_screen as sys;
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let originals = moo3_client::saves::list_originals(&install.root().join("SaveGameFiles"));
+        let Some(first) = originals.first() else {
+            eprintln!("skipped: no .gam files in the install");
+            return;
+        };
+        let (state, me, _, _) = load_game(&first.path.to_string_lossy(), None, None).unwrap();
+        let home = state.empire(me.unwrap()).unwrap().home.unwrap();
+        assert!(sys::enters(&state, home, me));
+        let (mut hud, _) = notes_game();
+        hud.open_system(&state, home, me);
+        let picked = hud.system_view.as_ref().unwrap().planet.unwrap();
+        let spots = sys::orbit_spots(&state, home.0 as usize, me);
+        let at = spots.iter().find(|s| s.orbit == picked).unwrap().centre;
+        hud.double = false;
+        hud.system_click(at, false, &state, me, &[]);
+        assert_eq!(hud.open, None);
+        hud.double = true;
+        hud.system_click(at, false, &state, me, &[]);
+        assert_eq!(hud.open.as_deref(), Some(main_screen::PLANET_INFO));
+        hud.open = None;
+        let corner = [sys::STAR_AT[0] + 5.0, sys::STAR_AT[1] + 5.0];
+        hud.double = false;
+        hud.system_click(corner, false, &state, me, &[]);
+        assert_eq!(hud.system_view.as_ref().unwrap().planet, None);
+        hud.double = true;
+        hud.system_click(corner, false, &state, me, &[]);
+        assert!(hud.system_view.is_none());
     }
 
     /// The FORCES list goes on past its box's foot, as the original's; its

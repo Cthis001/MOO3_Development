@@ -878,7 +878,12 @@ So money offered in a trade or gift never moves.
 * A gift, read (slot 2): `DiploPts` of round(2000 × what the receiver
   gets / the receiver's slot 37) plus the receiver's `CRLarges`, if
   above 0, to the receiver's view of the sender (through `0x5b1fa0`);
-  `CRLarges` of -2 times that on the giver's side through `0x5b4b50`.
+  `CRLarges` of -2 times that on the receiver's own side through `0x5b4b50`
+  (not the giver's, as read until 2026-12-24). The side's turn then takes what
+  is below -200 off the receiver's casus belli, so a large gift brings it to
+  -200 at once: Voross IV given to the Devin on KLACKON's turn 200 leaves their
+  `CRLarges` at -664 and their casus belli at -200 in the save of turn 201, in
+  all of the original's runs, and the player's side untouched.
   Slot 4 hands the items over.
 * A demand: slot 26 sets `+0x64` to how much of the receiver's slot 37
   the demand is (100 when 400 × the value is above 100 × slot 37);
@@ -1043,7 +1048,10 @@ still to come: with `n` regions and `s` = 13 - n,
   `+0x130`)) times a factor by the star lanes to the nearest system with a
   planet of the empire's (slot 330, `0x6a7dd0`; wormholes and off-road
   links do not count): 1.5 for the same system, 1.25 for the next, then
-  1 - 0.1 for each lane past the second, 0.1 at least.
+  1 - 0.1 for each lane past the second, 0.1 at least. The nearest system is
+  the first where star slot 29 finds a system object of the empire's. One it
+  lost stays in its list and counts too (the Devin at Hapi on turn 200, where
+  every planet is another empire's).
 
 The message's slot 26 then gives the owner 3 times the planet's value more
 when that is above 200, and doubles the lot when most people there are the
@@ -1083,15 +1091,17 @@ nothing asks whether it then does: a planet the giver no longer owns and a
 technology the taker knows by now earn it too. A gift (`0x5bcff0`) and an
 accepted demand (`0x5bd240`) earn it. An exchange (`0x5bd550`) and a
 counter-offer's items (`0x5bc8a0`) pass no relation, so they do not. No die is
-drawn. All of this was read in the exe; none of the original's saves at hand
-holds a planet gift to check it on (`+8` is 0 in all of about 190).
+drawn. Read in the exe, and confirmed by the original's saves of Voross IV
+given on turn 200: the Devin's `BaseCore` is -6 on turn 201 and 3 on turn 202,
+with `+8` = 9 and `+0xa` = 1, which then counts up a turn at a time.
 
 In the port: `Side::planet_given`, `Side::technology_given`, `exchange::warm`.
 
 **In the port**: `exchange::Goods`, `exchange::planets`,
 `planet_value::worth_to` and `GameState::hand_over`. The worth to the
-receiver is worked out when the message is sent, not when it is read. The
-computer empires' own draws (which the shipped rules never reach) leave
+receiver is worked out when the message is sent; a given planet's is worked
+out again when the gift is read, as `0x5bce20` does
+(`exchange::revalue_gifts`). The computer empires' own draws (which the shipped rules never reach) leave
 planets out. On the diplomacy screen all of the other empire's planets but
 its capital are listed, seen or not ("The order of the lists").
 

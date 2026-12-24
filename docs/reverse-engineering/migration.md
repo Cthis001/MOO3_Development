@@ -395,3 +395,28 @@ the planet at once to whoever arrived first, with however few people.
 Colony ships and splinter colonies still give the planet as they land,
 which is the same turn as the check. The port does not weigh them against
 another empire's people who are already there.
+
+## A new colony's first turns are luck (QA 135)
+
+QA saw Drakka I grow from 1068 to 1739 people in three turns in the port, and
+from 1067 to 1134 in the original. Growth is the same in both, about 2 percent
+a turn; the rest is people arriving. Read again, the original's migration has
+no rule the port lacks (`0x6b7000` to `0x6b85b0`; the helpers for blockades,
+explored stars and lanes were not read again). With one region settled the
+colony's pull is 163 to 228, and the draw leaves out whatever is under a fifth
+of the best planet's, about 166 here. So most games send nobody, and one early
+arrival, which settles another region and adds about 80, brings more.
+
+* 32 games of the port from the turn 200 save, with other dice: nobody comes by
+  turn 205 in 20 of them (1068, 1090, 1112, 1135). One has arrivals on all
+  three turns, as QA's.
+* One turn from each original save, planets under three units of people: over
+  246 planet turns of the computers people arrive on 151 in the port and 144
+  in the original (19.8 and 18.2 units).
+
+A migration mark near three quarters full goes the same way: Tarsin II fills
+0.7492 of its room at the check of the turn ending on 201, and its mark goes a
+turn earlier when a little more people arrive (turn 201 in 15 of 32 games,
+turn 202 in 16, turn 203 in one).
+
+Measured with `crates/moo3-sim/tests/new_colony.rs`.
