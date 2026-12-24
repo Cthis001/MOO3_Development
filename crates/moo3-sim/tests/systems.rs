@@ -11852,6 +11852,68 @@ fn military_grants_speed_up_the_military_queues() {
     assert_eq!(turn(None, 40).1, turn(None, 0).1);
 }
 
+/// A fighter base finished this turn already guards its system against
+/// piracy, as the ships do: it takes the same unrest off as one that
+/// stood before.
+#[test]
+fn a_base_calms_its_system_the_turn_it_is_finished() {
+    use moo3_sim::modifiers::{Combine, Entry, Tag};
+    let mut base = Tag::new("");
+    let mut s = calm_world(|r| {
+        r.government.unrest_bad = [0, 0, 3].map(Fixed::from_int).to_vec();
+        let app = &mut r.research.applications[0];
+        base = Tag::new(&app.id);
+        app.building.place = Some(moo3_sim::planet_buildings::Place::Planet);
+        app.values = vec![Entry {
+            tag: Tag::new("FightBas"),
+            op: Combine::Add,
+            value: Fixed::ONE,
+        }];
+    });
+    s.advance(&[]);
+    s.advance(&[]);
+    let (star, orbit) = home_planet(&s, 1);
+    // Nothing else guards it.
+    let me = s.empires[1].id;
+    for ship in s.fleets.ships.iter_mut().filter(|x| x.owner == me) {
+        ship.gone = true;
+    }
+    let item = moo3_sim::shipyard::BuildItem {
+        design: 0,
+        count: 1,
+        cost: 1,
+        min_turns: 0,
+        turns: 1,
+        progress: 0,
+        building: Some((base, 0x0300_0000)),
+        troop: false,
+        governor: false,
+        region: None,
+        scrap: false,
+    };
+    let unrest = |edit: &dyn Fn(&mut moo3_sim::system::Planet)| {
+        let mut s = s.clone();
+        s.empires[1].budget_items[moo3_sim::empire::MILITARY_GRANTS] = 40;
+        edit(planet_at(&mut s, star, orbit));
+        s.advance(&[]);
+        let p = planet_at(&mut s, star, orbit);
+        let stands = p.buildings.contains(&base);
+        (
+            stands,
+            moo3_sim::government::unrest_count(&p.body.regions).0,
+        )
+    };
+    let none = unrest(&|_| {});
+    let stood = unrest(&|p| p.buildings.push(base));
+    let built = unrest(&|p| p.ship_queue = vec![item.clone()]);
+    assert!(
+        !none.0 && stood.0 && built.0,
+        "{none:?} {stood:?} {built:?}"
+    );
+    assert!(none.1 > stood.1, "{none:?} {stood:?}");
+    assert_eq!(built, stood);
+}
+
 /// The system's tax goes to one of the empire's planets there: the first
 /// it had, until it loses it.
 #[test]

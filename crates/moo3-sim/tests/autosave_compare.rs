@@ -260,6 +260,8 @@ fn planet_unrest() {
         loaded.push((path.parent().map(Path::to_path_buf), file, state));
     }
     let (mut exact, mut of, mut taxes, mut gap) = (0u32, 0u32, 0u32, 0i64);
+    // The regions' infrastructure (to a thousandth) goes by the same areas.
+    let mut built = 0u32;
     for pair in loaded.windows(2) {
         let (dir, file, a) = &pair[0];
         let (next_dir, next_file, b) = &pair[1];
@@ -301,7 +303,13 @@ fn planet_unrest() {
                 exact += u32::from(u(p) == u(q));
                 taxes += u32::from(t(p) == t(q));
                 gap += (u(p) - u(q)).abs();
-                if u(p) != u(q) || t(p) != t(q) {
+                let infra = |p: &moo3_sim::system::Planet| {
+                    let first = p.body.regions.first().map(|r| r.infrastructure);
+                    first.unwrap_or_default().to_f64()
+                };
+                let same = (infra(p) - infra(q)).abs() < 0.001;
+                built += u32::from(same);
+                if u(p) != u(q) || t(p) != t(q) || !same {
                     let regions = |p: &moo3_sim::system::Planet| -> Vec<String> {
                         p.body
                             .regions
@@ -310,13 +318,15 @@ fn planet_unrest() {
                             .collect()
                     };
                     println!(
-                        "  star {si} orbit {} owner {:?}: unrest {}/{} tax {}/{} regions {:?} / {:?}",
+                        "  star {si} orbit {} owner {:?}: unrest {}/{} tax {}/{} infrastructure {:.3}/{:.3} regions {:?} / {:?}",
                         p.orbit,
                         p.owner,
                         u(p),
                         u(q),
                         t(p),
                         t(q),
+                        infra(p),
+                        infra(q),
                         regions(p),
                         regions(q)
                     );
@@ -324,7 +334,7 @@ fn planet_unrest() {
             }
         }
     }
-    println!("planet unrest exact {exact} of {of} (gap {gap}), tax rates exact {taxes} of {of}");
+    println!("planet unrest exact {exact} of {of} (gap {gap}), tax rates exact {taxes}, infrastructure {built} of {of}");
 }
 
 /// The sizes of the trade agreements proposed in a turn against what the
