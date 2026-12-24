@@ -2824,11 +2824,8 @@ pub fn planet_info_content(
 ) -> Option<ScreenContent> {
     let me = shown_empire(state, player)?;
     let system = state.galaxy.systems.get(star)?.as_ref()?;
-    let (index, p) = system
-        .planets
-        .iter()
-        .enumerate()
-        .find(|(_, p)| p.orbit == orbit && p.owner == Some(me))?;
+    let index = system.planets.iter().position(|p| p.orbit == orbit)?;
+    let p = &*ordered_planet(state, me, (star, orbit), queued)?;
     let mut c = ScreenContent::default();
     c.view.hide = PLANET_INFO_HIDDEN.map(String::from).to_vec();
     // The planet's name is the panel's title, above its lines.
@@ -3000,6 +2997,121 @@ pub fn revenue(state: &GameState, star: usize, p: &moo3_sim::system::Planet) -> 
     }
 }
 
+/// The planet of `me` as this turn's orders leave it: how it spends its
+/// money, its tax rate, its gift and its two build queues. In the original
+/// an order counts at once (`0x6faf70`), so what a planet's screens show of
+/// its money goes by this.
+pub fn ordered_planet<'a>(
+    state: &'a GameState,
+    me: EmpireId,
+    (star, orbit): (usize, u8),
+    queued: &[Command],
+) -> Option<std::borrow::Cow<'a, moo3_sim::system::Planet>> {
+    use moo3_sim::planet_buildings::Queue;
+    use std::borrow::Cow;
+    let old = planet_at(state, star, orbit).filter(|p| p.owner == Some(me))?;
+    if queued.is_empty() {
+        return Some(Cow::Borrowed(old));
+    }
+    let mut p = old.clone();
+    let e = state.empire(me)?;
+    let here = |s: &moo3_core::StarId, o: &u8| s.0 as usize == star && *o == orbit;
+    for c in queued {
+        match c {
+            Command::SetSpendingShare {
+                star,
+                orbit,
+                category,
+                share,
+            } if here(star, orbit) => {
+                if let Some(s) = p.budget.shares.get_mut(usize::from(*category)) {
+                    *s = *share;
+                }
+            }
+            Command::SetPlanetTax { star, orbit, rate } if here(star, orbit) => {
+                p.tax_rate = moo3_core::Fixed::from_int(i64::from(*rate)).div_int(1000);
+            }
+            Command::SetGift { star, orbit, on } if here(star, orbit) => p.budget.gift_on = *on,
+            Command::BuildShips {
+                star,
+                orbit,
+                design,
+                count,
+            } if here(star, orbit) => {
+                p.ship_queue
+                    .extend(state.ship_item(me, *design, *count).ok());
+            }
+            Command::RecruitTroops {
+                star,
+                orbit,
+                kind,
+                count,
+            } if here(star, orbit) => {
+                let item = unit_item(state, e, usize::from(*kind), *count);
+                p.ship_queue.extend(item);
+            }
+            Command::BuildBuilding {
+                star, orbit, tech, ..
+            } if here(star, orbit) => {
+                if let Ok((item, to)) = state.building_item(me, *star, *orbit, *tech) {
+                    match to {
+                        Queue::Military => p.ship_queue.push(item),
+                        Queue::Planetary => p.planet_queue.push(item),
+                        Queue::Improvements => p.improvement_queue.push(item),
+                    }
+                }
+            }
+            Command::MoveBuild {
+                star,
+                orbit,
+                queue,
+                from,
+                to,
+            } if here(star, orbit) => {
+                let (from, to) = (usize::from(*from), usize::from(*to));
+                moo3_sim::shipyard::move_item(build_queue_mut(&mut p, *queue), from, to);
+            }
+            Command::RemoveBuild {
+                star,
+                orbit,
+                queue,
+                at,
+            } if here(star, orbit) => {
+                let q = build_queue_mut(&mut p, *queue);
+                if usize::from(*at) < q.len() {
+                    q.remove(usize::from(*at));
+                }
+            }
+            Command::ScrapBuild {
+                star,
+                orbit,
+                queue,
+                at,
+                on,
+            } if here(star, orbit) => {
+                if let Some(i) = build_queue_mut(&mut p, *queue).get_mut(usize::from(*at)) {
+                    i.scrap = *on;
+                }
+            }
+            _ => {}
+        }
+    }
+    Some(Cow::Owned(p))
+}
+
+/// A planet's build queue by its number in the orders: 0 the military one,
+/// else the planetary one.
+pub(crate) fn build_queue_mut(
+    p: &mut moo3_sim::system::Planet,
+    which: u8,
+) -> &mut Vec<moo3_sim::shipyard::BuildItem> {
+    if which == 0 {
+        &mut p.ship_queue
+    } else {
+        &mut p.planet_queue
+    }
+}
+
 /// A planet's economy areas by kind: those built, and those in its
 /// improvement queue.
 pub fn area_counts(p: &moo3_sim::system::Planet) -> ([usize; 9], [usize; 9]) {
@@ -3066,9 +3178,6 @@ pub const FUNDING: [(&str, usize, &str); 5] = [
     ("PlntSldR", moo3_sim::spending::PLANETARY, "PlntFndR"),
 ];
 
-/// A slider's arrows step its share by this many thousandths.
-pub const FUNDING_STEP: u16 = 50;
-
 /// A planet's spending share in `category`, with the player's orders this
 /// turn.
 pub fn spending_share(
@@ -3092,33 +3201,6 @@ pub fn spending_share(
             _ => None,
         })
         .unwrap_or_else(|| p.budget.shares.get(category).copied().unwrap_or(0))
-}
-
-/// The order a click on one of a funding slider's arrows gives: `up` for
-/// the right one.
-pub fn funding_order(
-    state: &GameState,
-    (star, orbit): (usize, u8),
-    slider: usize,
-    up: bool,
-    queued: &[Command],
-) -> Option<Command> {
-    let p = planet_at(state, star, orbit)?;
-    let (_, category, _) = FUNDING.get(slider)?;
-    let now = spending_share(p, star, *category, queued);
-    let share = if up {
-        now.saturating_add(FUNDING_STEP).min(1000)
-    } else {
-        now.saturating_sub(FUNDING_STEP)
-    };
-    let at = moo3_core::StarId(u32::try_from(star).ok()?);
-    let category = u8::try_from(*category).ok()?;
-    (share != now).then_some(Command::SetSpendingShare {
-        star: at,
-        orbit,
-        category,
-        share,
-    })
 }
 
 /// The foreign office screen, its DIPLOMACY and FOREIGN MATRIX tabs (the
@@ -7414,7 +7496,6 @@ pub fn planet_line(
     let status = planet_status(p, me);
     let b = &p.body;
     let rules = state.races.as_deref();
-    let empire = state.empire(me);
     let shown = shown_species(state, me, p, view);
     let class = shown.and_then(|s| crate::system_screen::class_for(state, p, s));
     let people: f64 = b.regions.iter().map(|r| r.population.to_f64()).sum();
@@ -7612,32 +7693,8 @@ pub fn planet_line(
     let item = |s: String| word("PLSRDETI", "- %value%").replace("%value%", &s);
     let lines: Vec<String> = match choice {
         0 => {
-            use moo3_sim::spending::{MILITARY, PLANETARY};
-            // Each queue's first item and the turns it still takes at the
-            // planet's shares (`0x4ca950`, slot 198).
-            let funding = moo3_sim::spending::funding(state, p, &p.budget.shares);
-            let first = |queue: &[moo3_sim::shipyard::BuildItem], k: usize, points: i64| {
-                let turns = queue_turns(queue, funding.money[k], points);
-                queue.first().map(|it| {
-                    word("PLSRBLDQ", "- %buildItem%, %numTurns% trn.")
-                        .replace("%buildItem%", &build_item_name(empire, names, it))
-                        .replace("%numTurns%", &turns.to_string())
-                })
-            };
-            let military = first(&p.ship_queue, MILITARY, funding.points[0])
-                .unwrap_or_else(|| word("PLSRBQME", "- Military Queue Empty"));
-            let planetary = first(&p.planet_queue, PLANETARY, funding.points[1])
-                .unwrap_or_else(|| word("PLSRBQPE", "- Planetary Queue Empty"));
-            // A repeating military queue's line is cyan.
-            if p.repeat && !p.ship_queue.is_empty() {
-                d.colours.insert("@7,22".into(), CYAN);
-            }
-            // The largest hull its yards can build (`0x4ca950`).
-            d.texts.insert(
-                "@7,50#2".into(),
-                crate::system_screen::shipyard_word(state, p, names),
-            );
-            vec![military, planetary]
+            production_details(state, p, names, d);
+            Vec::new()
         }
         1 => {
             // The planet's two name slots (`0x4ca660`): its regions' come
@@ -7714,7 +7771,7 @@ pub fn planet_line(
         }
     };
     let spots: &[&str] = match choice {
-        0 => &["@7,22", "@7,36"],
+        0 => &[],
         4 => &["@7,22", "@7,36", "@7,50"],
         2 => &[],
         _ => &["@7,22", "@7,36"],
@@ -7775,13 +7832,60 @@ fn economic_details(
         .insert(LINE_ECON_AI.into(), viceroy_on(p, star, queued));
 }
 
-/// Shows on a line's Economic details what this turn's orders change.
+/// The Production details of a planets list line (`0x4ca950`).
+fn production_details(
+    state: &GameState,
+    p: &moo3_sim::system::Planet,
+    names: &Names,
+    d: &mut View,
+) {
+    let word = |k: &str, or: &str| names.strings.get(k).unwrap_or(or).to_owned();
+    use moo3_sim::spending::{MILITARY, PLANETARY};
+    let empire = p.owner.and_then(|e| state.empire(e));
+    // Each queue's first item and the turns it still takes at the
+    // planet's shares (`0x4ca950`, slot 198).
+    let funding = moo3_sim::spending::funding(state, p, &p.budget.shares);
+    let first = |queue: &[moo3_sim::shipyard::BuildItem], k: usize, points: i64| {
+        let turns = queue_turns(queue, funding.money[k], points);
+        queue.first().map(|it| {
+            word("PLSRBLDQ", "- %buildItem%, %numTurns% trn.")
+                .replace("%buildItem%", &build_item_name(empire, names, it))
+                .replace("%numTurns%", &turns.to_string())
+        })
+    };
+    let military = first(&p.ship_queue, MILITARY, funding.points[0])
+        .unwrap_or_else(|| word("PLSRBQME", "- Military Queue Empty"));
+    let planetary = first(&p.planet_queue, PLANETARY, funding.points[1])
+        .unwrap_or_else(|| word("PLSRBQPE", "- Planetary Queue Empty"));
+    // A repeating military queue's line is cyan.
+    d.colours.remove("@7,22");
+    if p.repeat && !p.ship_queue.is_empty() {
+        d.colours.insert("@7,22".into(), CYAN);
+    }
+    // The largest hull its yards can build (`0x4ca950`).
+    d.texts.insert(
+        "@7,50#2".into(),
+        crate::system_screen::shipyard_word(state, p, names),
+    );
+    d.texts.insert("@7,22".into(), military);
+    d.texts.insert("@7,36".into(), planetary);
+}
+
+/// Shows on a line's Production or Economic details what this turn's
+/// orders change.
 pub fn order_planet_line(
     line: &mut PlanetLine,
     state: &GameState,
     names: &Names,
     queued: &[Command],
 ) {
+    if line.details == PLANET_DETAIL_TEMPLATES[0] {
+        let at = (line.star, line.orbit);
+        let owner = planet_at(state, at.0, at.1).and_then(|p| p.owner);
+        if let Some(p) = owner.and_then(|o| ordered_planet(state, o, at, queued)) {
+            production_details(state, &p, names, &mut line.details_view);
+        }
+    }
     if line.details != PLANET_DETAIL_TEMPLATES[ECONOMIC] {
         return;
     }
@@ -8702,19 +8806,6 @@ pub(crate) mod tests {
         // Not a planet an empire holds.
         assert_eq!(planet_order(&state, me, 0, (1, 2), &[]), None);
         assert_eq!(planet_order(&state, me, 1, (1, 2), &[]), None);
-        // A funding slider's arrows step its share, counting this turn's
-        // orders.
-        let now = spending_share(planet_at(&state, 1, 2).unwrap(), 1, 5, &[]);
-        let up = funding_order(&state, (1, 2), 2, true, &[]).unwrap();
-        let share = |c: &Command| match c {
-            Command::SetSpendingShare {
-                category: 5, share, ..
-            } => *share,
-            other => panic!("{other:?}"),
-        };
-        assert_eq!(share(&up), (now + FUNDING_STEP).min(1000));
-        let again = funding_order(&state, (1, 2), 2, false, std::slice::from_ref(&up)).unwrap();
-        assert_eq!(share(&again), now.max(share(&up)) - FUNDING_STEP);
         assert_eq!(production(&state, me), [24, 0, 14]);
     }
 
