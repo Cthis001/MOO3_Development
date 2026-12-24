@@ -628,6 +628,27 @@ fn turn_200() -> Option<moo3_sim::GameState> {
     Some(moo3_sim::GameState::from_original(&data, "turn 200", &config).unwrap())
 }
 
+/// The turn-200 save opens with the original's research points expected
+/// next turn, 7,931: its governors then set the spending shares the
+/// original's do (Achird VI offers no area it has no place for, and
+/// Bleoberis I, not its system's main planet, no System University).
+#[test]
+fn turn_200_expects_the_originals_research() {
+    let Some(state) = turn_200() else {
+        return;
+    };
+    let me = state.empires.iter().find(|e| e.name == "KLACKON").unwrap();
+    let share = |star: &str, orbit: u8| {
+        let at = state.galaxy.names.iter().position(|n| n == star).unwrap();
+        let system = state.galaxy.systems[at].as_ref().unwrap();
+        let p = system.planets.iter().find(|p| p.orbit == orbit).unwrap();
+        p.budget.shares[moo3_sim::spending::RESEARCH]
+    };
+    assert_eq!((share("Achird", 6), share("Bleoberis", 1)), (4, 11));
+    let next = moo3_sim::spending::research_estimate(&state, me.id);
+    assert_eq!(next, 7931);
+}
+
 /// Designs keep their obsolete mark (`+0xba`). In every save past the
 /// opening the starting Scout Ship is one its empire has replaced, as the
 /// original's FLEETS tab shows it (cthis's turn 26, the turn-200 save).

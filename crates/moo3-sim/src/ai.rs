@@ -1621,9 +1621,6 @@ fn planets(
         return;
     };
     let effects = e.effects();
-    // The main planet of a system the empire holds (its system `+0x1c`):
-    // the one with a seat, else the first.
-    let main_of = |system: &crate::system::StarSystem| main_planet(system, empire);
     let capital = e.home.zip(e.capital).filter(|&(home, orbit)| {
         state
             .galaxy
@@ -1667,7 +1664,8 @@ fn planets(
         let Some(system) = system else {
             continue;
         };
-        let main = main_of(system).and_then(|o| system.planets.iter().find(|p| p.orbit == o));
+        let main =
+            main_planet(e, star, system).and_then(|o| system.planets.iter().find(|p| p.orbit == o));
         for planet in system.planets.iter().filter(|p| p.owner == Some(empire)) {
             let mut mods = info.modifiers(&effects);
             mods.0.extend_from_slice(&planet.event_effects);
@@ -1940,18 +1938,17 @@ fn spending_split(
     })
 }
 
-/// A system's main planet for `empire` (system `+0x1c`): the one with
-/// its imperial or system seat, else the first it owns. (The original
-/// keeps it on the system; the port finds it from the seats.)
-pub(crate) fn main_planet(system: &crate::system::StarSystem, empire: EmpireId) -> Option<u8> {
-    let owned = || system.planets.iter().filter(|p| p.owner == Some(empire));
-    owned()
-        .find(|p| {
-            crate::planet_buildings::has(p, crate::planet_buildings::IMPERIAL_SEAT)
-                || crate::planet_buildings::has(p, crate::planet_buildings::SYSTEM_SEAT)
-        })
-        .or_else(|| owned().next())
-        .map(|p| p.orbit)
+/// The orbit of `empire`'s main planet in the system at `star` (system
+/// `+0x1c`), which is also the one its system tax goes to
+/// ([`crate::system::collects`]): the first it gained there (`0x6d9d60`),
+/// until that is lost or a system seat is finished on another.
+pub(crate) fn main_planet(
+    empire: &crate::Empire,
+    star: usize,
+    system: &crate::system::StarSystem,
+) -> Option<u8> {
+    let at = crate::system::collects(system, empire.id, star as u32, &empire.holdings)?;
+    system.planets.get(at).map(|p| p.orbit)
 }
 
 /// A computer player's systems make each planet nobody owns where it
@@ -2164,19 +2161,12 @@ fn governor_pick(
     // planet's classes add (`0x643c80`).
     let mut goals = governor::score_from(plans, &rules.planet_ai, &f);
     governor::zone(&mut goals, &rules.planet_ai, &f, zoning, rng);
-    // Room left once the queued areas are placed.
-    let general_room = sites
-        .regions
-        .iter()
-        .map(|r| 2 - general(&r.areas).count())
-        .sum::<usize>();
     let port_room = sites
         .regions
         .iter()
         .filter(|r| r.areas.0[2].is_none())
         .count();
     let queued_ports = queued.iter().filter(|&&k| k == AreaKind::Spaceport).count();
-    let queued_general = queued.len() - queued_ports;
     let tag = Tag::new("mBuildAU");
     let building_priority =
         |goals: &governor::Goals, planet: &crate::system::Planet, a: &crate::projects::AppRule| {
@@ -2234,7 +2224,7 @@ fn governor_pick(
                 let room = if k == AreaKind::Spaceport {
                     port_room > queued_ports
                 } else {
-                    general_room > queued_general
+                    crate::zoning::offered(planet, k.code())
                 };
                 room && crate::improvements::pick_region(
                     &rules.placement,

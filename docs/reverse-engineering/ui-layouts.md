@@ -3315,8 +3315,9 @@ Compared with a picture of the original at turn 200
 * A technology's description has its own column in `TechTables.txt`
   (`kUnicodD`). It is not always the name's code with another letter:
   ground forces' Titanium is `GCAMTitn` and `GDAMTitn`.
-* RESEARCH POINTS EXPECTED NEXT TURN is 7,902 in the port and 7,931 in the
-  original on that save. Not explained.
+* RESEARCH POINTS EXPECTED NEXT TURN is 7,931 on that save, in both games. It
+  depends on the spending shares the governors set as the save opens
+  ([`planet-governor.md`](planet-governor.md), "The queue's limits").
 
 `Technology_screen2`, `Victory_screen2` and `Victory_screen3` are the same
 screens with another tab open first; the port remembers the tab instead.

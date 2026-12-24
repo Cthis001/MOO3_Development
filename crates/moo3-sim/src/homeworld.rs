@@ -1433,19 +1433,29 @@ pub(crate) fn colony_regions(
 
 /// Put finished economy areas into `planet`'s regions (`0x651f90`, then
 /// `0x6517e0`): each goes where [`crate::improvements::pick_region`]
-/// says, or is lost when no region takes it.
+/// says, or is lost when no region takes it. True when a system seat was
+/// among them: the planet is then its system's main one
+/// ([`crate::system::set_main`]).
 fn place_areas(
     rules: &RaceRules,
     info: &RaceInfo<'_>,
     mods: &Modifiers,
     planet: &mut Planet,
     items: &[crate::shipyard::BuildItem],
-) {
+) -> bool {
+    let mut seated = false;
     for item in items {
         if let Some((tech, code)) = item.building {
             if let Some(a) = crate::planet_buildings::rule(&rules.research, tech) {
                 let sites = area_sites(rules, info, mods, planet);
-                crate::planet_buildings::finish(a, code, planet, &rules.placement, &sites.regions);
+                let stands = crate::planet_buildings::finish(
+                    a,
+                    code,
+                    planet,
+                    &rules.placement,
+                    &sites.regions,
+                );
+                seated |= stands && tech == crate::planet_buildings::SYSTEM_SEAT;
             }
             continue;
         }
@@ -1479,6 +1489,7 @@ fn place_areas(
             crate::zoning::mark_built(planet, kind.code(), item.governor, item.region);
         }
     }
+    seated
 }
 
 /// What the economy turn needs to know about each empire, by slot.
@@ -1620,7 +1631,7 @@ pub fn tax_income(state: &crate::GameState, star: usize, planet: &Planet) -> i64
     };
     let l = &planet.economy;
     let own = planet_taxes(l.gross_product, l.trade, planet.tax_rate, mods);
-    if crate::system::collects(system, empire.id) != Some(index) {
+    if crate::system::collects(system, empire.id, star as u32, &empire.holdings) != Some(index) {
         return own;
     }
     let held = system.planets.iter().filter(|p| p.owner == planet.owner);
@@ -2707,6 +2718,8 @@ fn spend_budgets(
         &FreshAreas::new(),
     );
     let mut granted: Vec<Vec<_>> = empires.iter().map(|_| Vec::new()).collect();
+    // The planets that finish a system seat.
+    let mut seated = Vec::new();
     let planets = systems.iter_mut().enumerate().flat_map(|(i, s)| {
         s.iter_mut().flat_map(move |s| {
             s.planets
@@ -2889,7 +2902,9 @@ fn spend_budgets(
         let told = done[defences..].iter().cloned();
         let told = told.map(|item| (here, planet.orbit, item, false));
         income[slot].finished.extend(told);
-        place_areas(rules, &info, &mods, planet, &done);
+        if place_areas(rules, &info, &mods, planet, &done) {
+            seated.push((star, index));
+        }
         // What is still to build is listed for the empire's military
         // grants.
         let industry = planet.economy.industry.trunc();
@@ -2962,7 +2977,14 @@ fn spend_budgets(
                     &mut income[slot],
                 ));
             }
-            place_areas(rules, &info, &mods, planet, &done);
+            if place_areas(rules, &info, &mods, planet, &done) {
+                seated.push(at);
+            }
+        }
+    }
+    for (star, index) in seated {
+        if let Some(system) = systems.get_mut(star).and_then(Option::as_mut) {
+            crate::system::set_main(system, index);
         }
     }
 }
@@ -3315,7 +3337,9 @@ pub(crate) fn produce(
         let Some(&(product, trade)) = by_system.get(&(work.star, work.slot)) else {
             continue;
         };
-        if crate::system::collector(system, empire.id) != Some(work.index) {
+        if crate::system::collector(system, empire.id, work.star as u32, empire.holdings)
+            != Some(work.index)
+        {
             continue;
         }
         let tax = system_taxes(product, trade, empire.taxes.system, &work.mods);

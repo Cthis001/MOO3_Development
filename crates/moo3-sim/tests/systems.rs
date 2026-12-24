@@ -11918,6 +11918,60 @@ fn a_base_calms_its_system_the_turn_it_is_finished() {
     assert_eq!(built, stood);
 }
 
+/// With no seat in a system, its main planet is the one its tax goes to:
+/// the first the empire gained, not the innermost. Only there may a
+/// `System` building go (`0x6d9d60`, `0x666680`).
+#[test]
+fn the_first_planet_gained_is_the_main_one() {
+    use moo3_sim::planet_buildings::Rank;
+    let mut s = calm_world(|_| {});
+    let (star, orbit) = home_planet(&s, 1);
+    let me = s.empires[1].id;
+    let at = star.0 as usize;
+    let system = s.galaxy.systems[at].as_mut().unwrap();
+    let home = system
+        .planets
+        .iter()
+        .position(|p| p.orbit == orbit)
+        .unwrap();
+    let copy = |new: u8| {
+        let mut p = system.planets[home].clone();
+        p.orbit = new;
+        p.budget = Default::default();
+        for r in &mut p.body.regions {
+            r.area_buildings = Default::default();
+        }
+        p
+    };
+    system.planets = vec![copy(1), copy(2), copy(3)];
+    let main = |s: &moo3_sim::GameState| -> Vec<u8> {
+        (1..=3).filter(|&o| Rank::of(s, me, at, o).main).collect()
+    };
+    s.empires[1].holdings = vec![(star.0, vec![3, 2, 1])];
+    assert_eq!(main(&s), [3]);
+    // The planet a save names collects, whatever the order.
+    let planets = |s: &mut moo3_sim::GameState| s.galaxy.systems[at].take().unwrap();
+    let mut system = planets(&mut s);
+    system.planets[1].budget.collects_for = Some(me);
+    s.galaxy.systems[at] = Some(system);
+    assert_eq!(main(&s), [2]);
+    // A system seat finished on another planet makes that one the main
+    // one (`0x6a26e0`, `0x6d9d30`), and it stays the only one.
+    let mut system = planets(&mut s);
+    moo3_sim::system::set_main(&mut system, 0);
+    s.galaxy.systems[at] = Some(system);
+    assert_eq!(main(&s), [1]);
+    let mut system = planets(&mut s);
+    moo3_sim::system::set_main(&mut system, 1);
+    s.galaxy.systems[at] = Some(system);
+    assert_eq!(main(&s), [2]);
+    // Lost, it hands on to the first left in that order.
+    let mut system = planets(&mut s);
+    system.planets[1].owner = None;
+    s.galaxy.systems[at] = Some(system);
+    assert_eq!(main(&s), [3]);
+}
+
 /// The system's tax goes to one of the empire's planets there: the first
 /// it had, until it loses it.
 #[test]
@@ -11933,17 +11987,18 @@ fn one_planet_collects_its_systems_tax() {
         .iter()
         .position(|p| p.orbit == orbit)
         .unwrap();
-    assert_eq!(collector(system, me), Some(home));
-    assert_eq!(collector(system, other), None);
+    let held = [(star.0, vec![orbit])];
+    assert_eq!(collector(system, me, star.0, &held), Some(home));
+    assert_eq!(collector(system, other, star.0, &[]), None);
     // A planet further in, gained later, does not take over.
     let mut inner = system.planets[home].clone();
     inner.budget = Default::default();
     system.planets.insert(0, inner);
-    assert_eq!(collector(system, me), Some(home + 1));
+    assert_eq!(collector(system, me, star.0, &held), Some(home + 1));
     // Losing the first hands it on, and the new owner collects there.
     system.planets[home + 1].owner = Some(other);
-    assert_eq!(collector(system, me), Some(0));
-    assert_eq!(collector(system, other), Some(home + 1));
+    assert_eq!(collector(system, me, star.0, &held), Some(0));
+    assert_eq!(collector(system, other, star.0, &[]), Some(home + 1));
 
     // The home planet's income has both taxes.
     let mut s = calm_world(|_| {});
