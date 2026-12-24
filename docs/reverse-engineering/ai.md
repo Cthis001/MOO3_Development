@@ -64,7 +64,7 @@ slot `0x2b4(1)` job goes to administration's research (`+0x30`), slot
 `0x2c4` is set) to the foreign office. A research request's `+0x10` is
 its weight in the research goal lottery. The base's slot 2 (`0x61b190`)
 queues order 83 (or 82) for a job with nobody in it; slot 14
-(`0x61b310`) queues order 21 with a value times 1000; slot 15
+(`0x61b310`) queues order 21 with a value times 1000 (nothing calls it); slot 15
 (`0x61b3e0`) counts down each kept plan entry (`+0x59`).
 
 ## When the AI runs

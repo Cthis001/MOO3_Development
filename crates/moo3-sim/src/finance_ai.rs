@@ -8,8 +8,8 @@
 //! Not ported: the ministries' requests that pin an item in a band (the
 //! port's ministries make none, and with none every band is open; a
 //! person's adviser reads them every turn, `0x61e6d0`'s type 2 branch,
-//! and after turn 1 still sends the person's own sliders) and the robots
-//! (item 5).
+//! but after turn 1 it sends the person's own sliders whatever they say)
+//! and the robots (item 5).
 
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):

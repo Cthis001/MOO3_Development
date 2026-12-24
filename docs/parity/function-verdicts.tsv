@@ -38,8 +38,8 @@ addr	row	verdict	port	note
 0x6744a0	8.9	N/A		Empire slot 330: the last term of Heavy Foot of Government (+0x658), only with robot labourers, which the shipped game never makes (forced-labour.md, economy-turn.md).
 0x674aa0	8.9	Covered	moo3-sim/src/command.rs	Empire slot 270: builds order 59, a budget item's slider (the finance adviser and the person).
 0x674b70	8.9	Covered	moo3-sim/src/command.rs	Empire slot 271: order 60, a budget slider's share.
-0x675840	8.9	Gap		Empire slot 19: sector value by kind; kind 8 adds labourers (PopulationPerFLU). Not matched in the port.
-0x675940	8.9	Gap		Empire slot 20: adds labourers to the population tallies (PopulationPerFLU, 1 each). Not matched in the port.
+0x675840	8.9	N/A		Empire slot 19: a population figure by kind; kind 8 adds labourers (PopulationPerFLU). No call asks an empire for kind 8.
+0x675940	8.9	N/A		Empire slot 20: the empire tallies at +0x580. Its labourers (+0x5a8, +0x5b0) are read only by slot 331 (0x674300), which nothing calls.
 0x675c00	8.9	Covered	moo3-sim/src/breakaway.rs	Empire slot 341: makes a planet the capital and moves the seat of government.
 0x675d10	8.9	Covered	moo3-sim/src/capital.rs	Empire slot 14: on a new seat of government, sums the old capital's ImpeSeat and moves it (slot 341).
 0x6761d0	8.9	Covered	moo3-sim/src/breakaway.rs	Empire slot 90: takes a planet (breakaway, Guardian).
@@ -50,7 +50,7 @@ addr	row	verdict	port	note
 0x6774c0	8.9	Covered	moo3-sim/src/spending.rs	Empire slot 208: research points (planets' sum, less the research share, plus 0x6775c0 and AddReseE). The share (+0x678) is not ported, as economy-turn.md says.
 0x6777c0	8.9	Covered	moo3-sim/src/state.rs	Empire slot 78: the empire's update after the orders.
 0x678210	8.9	Covered	moo3-sim/src/gov_areas.rs	Empire slot 47: every planet's slot 48 (government areas, tax unrest), step 4 of aging.
-0x678400	8.9	Gap		Empire slot 234: order 84 for each pool ground unit with a mark, order 56 for each marked reserve ship, then every sector's slot 91. Orders 56, 84 not traced or ported.
+0x678400	8.9	N/A		Empire slot 234: scraps the marked pool ground units (order 84) and reserve ships (order 56). Nothing calls it: the calls at +0x3a8 are planets'.
 0x678660	8.9	N/A		Empire slot 333: nothing calls it; the one call at this offset (0x6dc40d) is on planets.
 0x6788e0	8.9	N/A		Empire slot 336: robots' upkeep (Maintenance per robotic labourer); robots never exist in a shipped game.
 0x678a70	8.9	N/A		Empire slot 254: the robotic labourers' level (RoboTech); robots never exist in a shipped game (forced-labour.md).
@@ -114,7 +114,7 @@ addr	row	verdict	port	note
 0x4ac3c0	8.10	Covered	moo3-sim/src/state.rs	Turn step 2: computer empires give their orders.
 0x4c4ce0	8.10	Covered	moo3-sim/src/state.rs	The AI runs the same way while a player is waited for.
 0x4cb270	8.10	N/A		The planet screen's viceroy button (order 72 is ported).
-0x4cc0f0	8.10	Gap		The galaxy map's orders 66 and 68 (a person's colony and outpost targets). Not in the sim; a computer never sends them.
+0x4cc0f0	8.10	Covered	moo3-sim/src/targets.rs	A person's colony and outpost targets, on and off (orders 66 and 68, 69 and 71).
 0x559f20	8.10	Covered	moo3-sim/src/local_defence.rs	The empire's known technologies with a value.
 0x55bc50	8.10	Covered	moo3-sim/src/research_requests.rs	Technologies by state (another list).
 0x55bfe0	8.10	Covered	moo3-sim/src/research_requests.rs	Technologies by state (known, available, ...).
@@ -124,16 +124,16 @@ addr	row	verdict	port	note
 0x5b5500	8.10	Covered	moo3-sim/src/diplomacy.rs	A new relations record starts both sides at 1.
 0x61afc0	8.10	N/A		Starts the AI on its own thread (engine).
 0x61b190	8.10	Covered	moo3-sim/src/leaders.rs	AI slot 2: order 83 for a job with nobody in it.
-0x61b310	8.10	Gap		AI slot 14: order 21 with a value times 1000 (tAICommerce). Order 21 not traced or ported.
+0x61b310	8.10	N/A		AI slot 14: order 21, which sets the weight of an item in the empire AI's list. Nothing calls slot 14, so the order is never sent.
 0x61b7e0	8.10	Covered	moo3-data/src/rules/ai_tables.rs	Reads AITables.
 0x61c3c0	8.10	N/A		Constructor of an AI bureau.
-0x61ca30	8.10	Gap		Order sorting: by type, queue orders (0x2a to 0x50) by their second argument. The port runs orders in the order sent.
-0x61cb90	8.10	Gap		Order equality (slot 13): the same type, target and key arguments make the same order, so a re-issued order replaces the old one. The port applies every order it is sent.
+0x61ca30	8.10	Gap		Order sorting: all empires' orders by type, types 0x2a to 0x50 by their second argument. Not followed on purpose: the port carries out each empire's orders as sent, so a turn does what the screens showed (orders-espionage-aging.md, "Order of execution").
+0x61cb90	8.10	Covered	moo3-sim/src/government.rs	Order equality (slot 13; its twin 0x642440 compares kept orders): a new kept order replaces the one for the same thing (government::keep_order).
 0x61ce10	8.10	Covered	moo3-sim/src/state.rs	Runs an order: finds its target, hands it over, logs it on the alternate path.
 0x61da10	8.10	N/A		Makes the empire's tAIEmpire object.
 0x61e230	8.10	Covered	moo3-sim/src/ai.rs	tAIEmpire slot 9: the empire's AI turn.
 0x620010	8.10	Covered	moo3-sim/src/finance_ai.rs	tAIEmpire slot 12: the military's band.
-0x620530	8.10	Gap		The foreign office's leader jobs (one per known empire); the port keeps none (leaders.md).
+0x620530	8.10	N/A		The foreign office's leader jobs (its own two and one per known empire). Their ids address orders and messages; no reader of their leaders' abilities was found.
 0x623980	8.10	Covered	moo3-sim/src/military_ai.rs	tAIMilitary constructor: its border policy table (+0x1f0) at -1.
 0x624120	8.10	Covered	moo3-sim/src/leaders.rs	The military's leader jobs: asks for a leader for each empty one.
 0x624380	8.10	Covered	moo3-sim/src/ai.rs	tAIMilitary slot 10: deployments and build requests.
@@ -223,7 +223,7 @@ addr	row	verdict	port	note
 0x4d2390	8.12	Covered	moo3-sim/src/state.rs	The turn state machine: one step a frame, through orders, empire phases, battles, ground combat, ageing and the autosave. The port runs the same order in State::advance.
 0x4eb150	8.12	N/A		tPlayerConfigChoices destructor.
 0x6004b0	8.12	Covered	moo3-net/src/message.rs	Builds an event object from its 8-character tag when reading a buffer or socket. The port has its own numbered messages; it is not wire compatible with the original on purpose (turn-and-multiplayer.md).
-0x61d270	8.12	Gap		Fills the 104-entry order type table (0x9c5300): how many arguments make two orders the same, and an order group (0, 10, 12, 20). The port neither replaces a re-issued order nor sorts queue orders; the same gap as 8.10's 0x61cb90 and 0x61ca30.
+0x61d270	8.12	Covered	moo3-sim/src/government.rs	Fills the order type table (0x9c5300): how many arguments make two kept orders the same, and for how many turns a person's order is kept (KEPT_TAX_TURNS, KEPT_SHARE_TURNS; the others have no reader that changes a person's game).
 0x688fd0	8.12	N/A		tFunnelTables destructor.
 0x68fea0	8.12	Covered	moo3-sim/src/state.rs	Resolves a 32-bit object id and returns nothing if the object's id changed, so a stale order fails; the port's orders name their target and are rejected when it is gone.
 0x6eb550	8.12	Covered	moo3-net/src/wire.rs	Copies 1, 2, 4 or 8 bytes big-endian; the port's own format is little-endian on purpose.

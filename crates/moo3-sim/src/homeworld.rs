@@ -1516,9 +1516,9 @@ pub(crate) struct EmpireEconomy<'a> {
     pub effects: &'a [Entry],
     /// Its systems and planets in the order it gained them.
     pub holdings: &'a crate::sharing::Holdings,
-    /// The person's tax orders its AI keeps, which hold the viceroy back
-    /// ([`crate::government::KeptTax`]).
-    pub kept_taxes: &'a [crate::government::KeptTax],
+    /// The person's orders its AI keeps, which hold the viceroy back
+    /// ([`crate::government::KeptOrder`]).
+    pub kept_orders: &'a [crate::government::KeptOrder],
 }
 
 /// The modifiers a planet's economy starts from: the race's and the
@@ -1579,7 +1579,7 @@ fn standing_modifiers(
             slave_oppression: e.slave_oppression,
             effects: fx,
             holdings: &e.holdings,
-            kept_taxes: &e.kept_taxes,
+            kept_orders: &e.kept_orders,
             military_grants: 0,
         })
         .collect();
@@ -3167,7 +3167,7 @@ pub(crate) fn produce(
                 planet.tax_rate,
                 planet_unrest(&planet.body.regions).trunc(),
                 crate::government::kept_step(
-                    empire.kept_taxes,
+                    empire.kept_orders,
                     moo3_core::StarId(star as u32),
                     planet.orbit,
                 ),

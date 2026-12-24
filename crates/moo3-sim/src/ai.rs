@@ -1782,6 +1782,10 @@ fn planets(
         .add(crate::modifiers::Tag::new("OverRsch"));
     let research_use = governor::research_use(e.research, capacity, over);
     let values = crate::planet_value::Valuer::new(state);
+    // A person's kept orders as this turn finds them. The turn itself ages
+    // them only once it is played, after the advisers have run.
+    let mut kept = e.kept_orders.clone();
+    crate::government::age_kept_orders(&mut kept);
     for (star, system) in state.galaxy.systems.iter().enumerate() {
         let Some(system) = system else {
             continue;
@@ -1970,6 +1974,7 @@ fn planets(
                 &filled,
                 (e.war_footing, e.spending_policy),
                 &weights,
+                crate::government::kept_shares(&kept, star, planet.orbit),
             );
             asks.extend(crate::research_requests::capacity_asks(
                 split.research,
@@ -2011,6 +2016,7 @@ fn spending_split(
     planet: &crate::system::Planet,
     (footing, policy): (u8, u8),
     weights: &[[i64; 3]; 3],
+    requests: Vec<crate::spending_ai::Request>,
 ) -> crate::spending_ai::Split {
     use crate::spending_ai::{QueueItem, SplitInput};
     let level =
@@ -2091,6 +2097,7 @@ fn spending_split(
         ),
         terraform_want,
         factory_first,
+        requests,
     })
 }
 
@@ -2500,8 +2507,9 @@ const MAX_ROUNDS: u32 = 10_001;
 /// of pushed up by 10, and their schools with them, before the nudges.
 /// The goal's tag and weight go out last, every turn (order 19).
 ///
-/// Not ported: the bands that keep a slider within 10 of a person's own
-/// slider order this turn (a computer empire gives none).
+/// The original also keeps a slider within 10 of a person's own order. It
+/// changes nothing: a computer empire has none, and a person's ministry
+/// sends no sliders after turn 1.
 fn research(
     state: &GameState,
     empire: EmpireId,

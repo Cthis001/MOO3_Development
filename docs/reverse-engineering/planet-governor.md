@@ -328,11 +328,17 @@ and every share becomes 0. So does a budget under 1 (or under 1 after
 pollution clean-up, slot 244). An income under 1000 also asks the empire
 for `1000 - income` (`0x64c780`, an AI command of type 20).
 
-**Requests.** `0x61b720(owner, 6, planet)` gathers the ministries'
-requests for this planet. Each has a category, a share (capped at 1000)
-and a priority `p`; it sets that category's band to `share x B / 1000`
-(at most `B`), widened by `10(10 - p)` thousandths either way. A band
-holds its amount (`0x61bb00`, unsigned). When categories 1 to 5 all have
+**Requests.** `0x61b720(owner, 6, planet)` gathers the orders a person
+gave for this planet's shares (order 6) that the empire's AI still keeps:
+12 turns each, one per category
+([`orders-espionage-aging.md`](orders-espionage-aging.md), "Kept orders").
+Each has a category, a share (capped at 1000)
+and a weight `p`, rounded up; it sets that category's band to `share x B /
+1000` (at most `B`), widened by `10(10 - p)` thousandths either way. With a
+weight of 10 or more, so for about the first ten turns with a good ruler,
+the share does not move at all. A band
+holds its amount (`0x61bb00`, unsigned). The amounts of categories 1 to 6
+start at their bands' middles, 0 without one. When categories 1 to 5 all have
 bands of no width, the amounts are those and the split is done (cut, if
 they pass `B`, by `0x64f140`: in the order 4, 5, 2, 1, 3, down to each
 band's floor, then to nothing).
@@ -365,7 +371,8 @@ most 100. As shares, `lo' = lo + (hi - lo) / 4` (at least 0.05) and
 `hi' = lo + 3(hi - lo) / 4`; `S x lo'` and `S x hi'`, truncated, less
 category 1's fixed amount (slot 251 with category 1, `0x64d870`: the
 planet's military upkeep, colony `+0xa0`), at least 0, make the band
-(created, or narrowed if a request set one). The port left the upkeep
+(created; or, if a person's order set one, that one narrowed to
+where they overlap, or to its nearest end where they do not). The port left the upkeep
 out until pass 212; with it, the New Orions' capital splits its money as
 in autosaves 8 to 10 to within a thousandth. `a[1]` starts at the band's
 floor. If the amounts now equal `B` the split is done; above `B` they
@@ -433,8 +440,11 @@ the split after them, ordering the shares that change. Since pass 170 it
 works on the queues with this turn's new items in them, counts last
 turn's grants (planet `+0x3c`) in the target's income, and sends the
 money asked of the empire (`Command::AskMoney`, tag 72; see "Asking for
-money"). The requests `0x61b720` gathers are orders a person gave the
-planet this turn, so a computer empire's planets have none. The race for
+money"). A person's kept shares are
+`spending_ai::Request`s from `government::kept_shares` (`KeptOrder`, tests
+`a_persons_shares_hold_the_split`, `real_kept_shares_hold_the_viceroy`);
+a computer empire's planets have none. Until 2026-12-24 the viceroy moved
+a person's shares the next turn. The race for
 terraforming's class test is the owner's.
 
 ### Asking for research (`0x643190`)

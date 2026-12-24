@@ -1092,6 +1092,33 @@ impl GameState {
                 .is_some_and(|e| e.controller == crate::empire::Controller::Ai)
     }
 
+    /// The empire's AI keeps a person's order for a planet's tax rate or
+    /// spending share for some turns, which holds the viceroy back
+    /// (`0x61ce10`).
+    fn keep_order(
+        &mut self,
+        id: EmpireId,
+        (star, orbit): (moo3_core::StarId, u8),
+        category: Option<u8>,
+        value: i64,
+        turns: i8,
+    ) {
+        if let Some(e) = self.empire_mut(id) {
+            let ability = e.ruler.as_ref().map(|r| r.ability);
+            crate::government::keep_order(
+                &mut e.kept_orders,
+                crate::government::KeptOrder {
+                    star,
+                    orbit,
+                    category,
+                    value,
+                    weight: crate::government::kept_weight(ability),
+                    turns,
+                },
+            );
+        }
+    }
+
     /// A random stream of this turn's diplomacy, the same for everyone who
     /// asks with the same key.
     pub(crate) fn diplomacy_rng(&self, key: &[u64]) -> GameRng {
@@ -1767,7 +1794,7 @@ impl GameState {
                     slave_oppression: e.slave_oppression,
                     effects: fx,
                     holdings: &e.holdings,
-                    kept_taxes: &e.kept_taxes,
+                    kept_orders: &e.kept_orders,
                     // Paid with the orders (`pay_budget_items`), which do
                     // not come while a game is made.
                     military_grants: if e.alive && !self.opening {
@@ -4294,7 +4321,7 @@ impl GameState {
         // (`tAICommerce` slot 15), before this turn's orders are carried
         // out.
         for e in &mut self.empires {
-            crate::government::age_kept_taxes(&mut e.kept_taxes);
+            crate::government::age_kept_orders(&mut e.kept_orders);
         }
         // What each empire's units cost as the turn finds them (`+0x2bc`
         // and `+0x2c0`, kept by the economy turn): what the finance
@@ -4884,6 +4911,15 @@ impl GameState {
                         ))
                     })?;
                 planet.budget.shares[usize::from(*category)] = *share;
+                if !self.governs(id) {
+                    self.keep_order(
+                        id,
+                        (*star, *orbit),
+                        Some(*category),
+                        i64::from(*share),
+                        crate::government::KEPT_SHARE_TURNS,
+                    );
+                }
                 Ok(())
             }
             (Issuer::Empire(id), Command::SetGovernment { government }) => {
@@ -6016,22 +6052,15 @@ impl GameState {
                 // 1000).
                 self.own_planet_mut(id, *star, *orbit)?.tax_rate =
                     Fixed::from_int(i64::from(*rate)).div_int(1000);
-                // The empire's AI keeps it, which holds the viceroy back
-                // (`0x61ce10`; the viceroy's own changes are not orders
-                // here, so every order 4 is a person's).
-                if let Some(e) = self.empires.iter_mut().find(|e| e.id == id) {
-                    let ability = e.ruler.as_ref().map(|r| r.ability);
-                    crate::government::keep_tax_order(
-                        &mut e.kept_taxes,
-                        crate::government::KeptTax {
-                            star: *star,
-                            orbit: *orbit,
-                            rate: i64::from(*rate),
-                            weight: crate::government::kept_tax_weight(ability),
-                            turns: crate::government::KEPT_TAX_TURNS,
-                        },
-                    );
-                }
+                // The viceroy's own changes are not orders here, so every
+                // order 4 is a person's.
+                self.keep_order(
+                    id,
+                    (*star, *orbit),
+                    None,
+                    i64::from(*rate),
+                    crate::government::KEPT_TAX_TURNS,
+                );
                 Ok(())
             }
             (

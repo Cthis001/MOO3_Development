@@ -3744,6 +3744,84 @@ fn real_planets_send_gifts_and_pull_areas_down() {
 /// order 4 then stays, and their military orders nothing for the planet;
 /// switched back on, the viceroy moves the rate again (5.10).
 #[test]
+fn real_kept_shares_hold_the_viceroy() {
+    use moo3_sim::{
+        Command, CommandBuffer, Controller, EmpireSetup, GalaxyConfig, GameState, Issuer, RaceRules,
+    };
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        ..GalaxyConfig::default()
+    };
+    let setups = [EmpireSetup {
+        name: "E0".into(),
+        controller: Controller::Human,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    }];
+    let mut s = GameState::with_empires(7, &config, &setups);
+    let me = s.empires[1].id;
+    let home = s.empires[1].home.unwrap();
+    let planet = |s: &GameState| {
+        s.galaxy.systems[home.0 as usize]
+            .as_ref()
+            .unwrap()
+            .planets
+            .iter()
+            .find(|p| p.owner == Some(me))
+            .unwrap()
+            .clone()
+    };
+    let orbit = planet(&s).orbit;
+    s.advance_turn();
+    // The viceroy's own shares are not kept.
+    assert!(s.empires[1].kept_orders.is_empty());
+    let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+    let category = moo3_sim::spending::PLANETARY as u8;
+    let share = 321;
+    b.push(Command::SetSpendingShare {
+        star: home,
+        orbit,
+        category,
+        share,
+    });
+    let report = s.advance(&[b]);
+    assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+    let kept = &s.empires[1].kept_orders;
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(kept[0].category, Some(category));
+    let mut still = 0;
+    let mut free = false;
+    for _ in 0..15 {
+        let mut aged = s.empires[1].kept_orders.clone();
+        moo3_sim::government::age_kept_orders(&mut aged);
+        let requests = moo3_sim::government::kept_shares(&aged, home, orbit);
+        let now = i64::from(planet(&s).budget.shares[usize::from(category)]);
+        match requests.first() {
+            // Held to the AU (the share is the least that pays it), unless
+            // the budget could not pay.
+            Some(r) => {
+                let room = (10 - r.weight).max(0) * 10;
+                assert!((now - 321).abs() <= room + 2, "{now} {r:?}");
+                still += 1;
+            }
+            None => free |= (now - 321).abs() > 2,
+        }
+        s.advance_turn();
+    }
+    assert_eq!(still, 12);
+    assert!(free, "the viceroy never took over");
+}
+
+#[test]
 fn real_viceroy_switch() {
     use moo3_sim::{
         Command, CommandBuffer, Controller, EmpireSetup, GalaxyConfig, GameState, Issuer, RaceRules,
@@ -3805,10 +3883,11 @@ fn real_viceroy_switch() {
     assert!(report.rejected.is_empty(), "{:?}", report.rejected);
     let rate = moo3_core::Fixed::from_int(50).div_int(1000);
     // The empire keeps the person's order for ten turns (9.8).
-    let kept = &s.empires[1].kept_taxes;
+    let kept = &s.empires[1].kept_orders;
     assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(kept[0].category, None);
     assert_eq!(
-        (kept[0].star, kept[0].orbit, kept[0].rate),
+        (kept[0].star, kept[0].orbit, kept[0].value),
         (home, orbit, 50)
     );
     for _ in 0..3 {
@@ -3839,8 +3918,8 @@ fn real_viceroy_switch() {
     // turns after the order.
     for _ in 0..7 {
         // The turn ages the record before the viceroy reads it.
-        let mut aged = s.empires[1].kept_taxes.clone();
-        moo3_sim::government::age_kept_taxes(&mut aged);
+        let mut aged = s.empires[1].kept_orders.clone();
+        moo3_sim::government::age_kept_orders(&mut aged);
         let step = moo3_sim::government::kept_step(&aged, home, orbit);
         s.advance_turn();
         let p = planet(&s);
@@ -3850,7 +3929,7 @@ fn real_viceroy_switch() {
             assert!((now - kept).abs() <= step.max(1), "{now} {kept} {step}");
         }
     }
-    assert!(s.empires[1].kept_taxes.is_empty());
+    assert!(s.empires[1].kept_orders.is_empty());
     s.advance_turn();
     let p = planet(&s);
     assert!(!p.viceroy_off);
