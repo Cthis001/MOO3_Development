@@ -29,6 +29,7 @@ use crate::command::Command;
 use crate::economy::AreaKind;
 use crate::governor;
 use crate::planet_buildings::Queue;
+use crate::research_requests::ResearchRequest;
 use crate::state::GameState;
 
 /// This turn's orders for an AI empire. Grows with the systems it can act
@@ -37,9 +38,8 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     let mut out = Vec::new();
     let mut rng = state.rng(crate::state::streams::AI, u64::from(empire.0));
     answer_messages(state, empire, &mut rng, &mut out);
-    research(state, empire, true, &mut rng, &mut out);
     mark_held(state, empire, &mut out);
-    planets(state, empire, true, &mut rng, &mut out);
+    let asks = planets(state, empire, true, &mut rng, &mut out);
     border_policies(state, empire, &mut rng, &mut out);
     // The original carries these out at once, so the rest of the turn's
     // orders know the new designs and the places left in the queues: in
@@ -86,6 +86,9 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
         out.extend(crate::military_ai::smackdown_arrival(state, empire, None));
     }
     foreign_office(state, empire, &mut rng, &mut out);
+    // The administration's ministries send theirs last (`0x620100`), so
+    // research knows what every planet asked for.
+    research(state, empire, true, &asks, &mut rng, &mut out);
     // A computer empire's last steps (`0x654780`): an Antaran
     // expedition, an enemy, the senate, then for the New Orions their
     // punishment.
@@ -128,8 +131,7 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
 pub fn advisers(state: &GameState, empire: EmpireId) -> Vec<Command> {
     let mut out = Vec::new();
     let mut rng = state.rng(crate::state::streams::AI, u64::from(empire.0));
-    research(state, empire, state.turn == 0, &mut rng, &mut out);
-    planets(state, empire, false, &mut rng, &mut out);
+    let asks = planets(state, empire, false, &mut rng, &mut out);
     let budget = crate::finance_ai::orders(state, empire, false, &out, &mut rng);
     out.extend(budget);
     let auto = state.empire(empire).is_some_and(|e| e.auto_colonize);
@@ -137,6 +139,7 @@ pub fn advisers(state: &GameState, empire: EmpireId) -> Vec<Command> {
         settle(state, empire, &mut rng, &mut out);
     }
     ships(state, empire, &mut rng, &mut out);
+    research(state, empire, state.turn == 0, &asks, &mut rng, &mut out);
     out
 }
 
@@ -1407,21 +1410,26 @@ fn scrap_areas(
 ///
 /// A `computer` also chooses its migration targets here
 /// ([`migration_mark`]); a person sets their own.
+///
+/// Returns what the planets ask research for, planet by planet: better
+/// research when they put more money into it than its capacity, then what
+/// their governors want and cannot build ([`crate::research_requests`]).
 fn planets(
     state: &GameState,
     empire: EmpireId,
     computer: bool,
     rng: &mut GameRng,
     out: &mut Vec<Command>,
-) {
+) -> Vec<ResearchRequest> {
+    let mut asks = Vec::new();
     let Some(rules) = state.races.as_deref() else {
-        return;
+        return asks;
     };
     let Some(e) = state.empire(empire) else {
-        return;
+        return asks;
     };
     let Some(info) = rules.race_for(e.id, e.race) else {
-        return;
+        return asks;
     };
     let effects = e.effects();
     // The main planet of a system the empire holds (its system `+0x1c`):
@@ -1487,6 +1495,11 @@ fn planets(
                 .filter(|&k| k == AreaKind::Military)
                 .count();
             let star = moo3_core::StarId(star as u32);
+            // How far it is from the capital, in whole parsecs, comes off
+            // what it asks research for.
+            let distance = capital
+                .and_then(|(home, _)| crate::travel::distance(&state.galaxy, home, star))
+                .map_or(1, Fixed::trunc);
             let seats = seat_facts(planet, main, capital, star);
             // The improvement queue, then the planetary queue and the
             // spending split only while the viceroy is on (planet slot
@@ -1530,16 +1543,28 @@ fn planets(
             if viceroy && !system.blockaded.contains(&empire) {
                 scrap_areas(rules, e, star, planet, rng, out);
             }
+            let general_facts = (research_use, defence, e.zoning);
+            let goals = governor_goals(
+                rules,
+                plan_goals,
+                (&sites, population, jobs),
+                general_facts,
+                &mods,
+                planet,
+                military,
+                &seats,
+                rng,
+            );
+            // How many things the two queues could take serve each goal.
+            let mut serving = std::collections::BTreeMap::new();
             for &queue in queues {
                 let row = if queue == Queue::Planetary { 1 } else { 2 };
                 let pick = governor_pick(
                     rules,
-                    plan_goals.clone(),
-                    (&sites, population, jobs),
-                    (research_use, defence, e.zoning),
+                    &goals,
+                    &sites,
                     &mods,
                     planet,
-                    military,
                     &seats,
                     if queue == Queue::Planetary {
                         &planetary
@@ -1548,7 +1573,7 @@ fn planets(
                     },
                     queue,
                     rng,
-                    &mut weights[row],
+                    (&mut weights[row], &mut serving),
                 );
                 let Some(Pick {
                     item,
@@ -1618,11 +1643,19 @@ fn planets(
                 governor::push_weight(&mut weights[row], place, priority);
                 out.push(command);
             }
+            let wants = |asks: &mut Vec<ResearchRequest>| {
+                let list: Vec<_> = goals
+                    .iter()
+                    .map(|(t, p)| (t, p, serving.get(&t).copied().unwrap_or(0)))
+                    .collect();
+                asks.extend(crate::research_requests::governor_asks(&list, distance));
+            };
             if !viceroy {
+                wants(&mut asks);
                 continue;
             }
             // Then the spending split (`0x64c910`).
-            let (shares, ask) = spending_split(
+            let split = spending_split(
                 rules,
                 &info,
                 &mods,
@@ -1630,7 +1663,13 @@ fn planets(
                 (e.war_footing, e.spending_policy),
                 &weights,
             );
-            for (k, &share) in shares.iter().enumerate() {
+            asks.extend(crate::research_requests::capacity_asks(
+                split.research,
+                split.capacity,
+                distance,
+            ));
+            wants(&mut asks);
+            for (k, &share) in split.shares.iter().enumerate() {
                 let share = u16::try_from(share.clamp(0, 1000)).unwrap_or(0);
                 if planet.budget.shares[k] != share {
                     out.push(Command::SetSpendingShare {
@@ -1641,15 +1680,16 @@ fn planets(
                     });
                 }
             }
-            if ask > 0 {
+            if split.ask > 0 {
                 out.push(Command::AskMoney {
                     star,
                     orbit: planet.orbit,
-                    amount: u32::try_from(ask).unwrap_or(u32::MAX),
+                    amount: u32::try_from(split.ask).unwrap_or(u32::MAX),
                 });
             }
         }
     }
+    asks
 }
 
 /// A computer planet's spending shares for categories 0 to 5 (see
@@ -1663,7 +1703,7 @@ fn spending_split(
     planet: &crate::system::Planet,
     (footing, policy): (u8, u8),
     weights: &[[i64; 3]; 3],
-) -> ([i64; crate::spending_ai::SET], i64) {
+) -> crate::spending_ai::Split {
     use crate::spending_ai::{QueueItem, SplitInput};
     let level =
         |tag: &str| usize::try_from(mods.add(crate::modifiers::Tag::new(tag)).round()).unwrap_or(0);
@@ -1847,11 +1887,9 @@ struct Pick {
     priority: Fixed,
 }
 
-/// What the governor adds to one of `planet`'s queues (`0x643280`), and
-/// where: the improvement queue draws from its buildings and the areas,
-/// the planetary queue from its buildings alone.
+/// A planet's goals for the turn (`0x644c70`), once for both queues.
 #[allow(clippy::too_many_arguments)]
-fn governor_pick(
+fn governor_goals(
     rules: &crate::homeworld::RaceRules,
     plans: governor::Goals,
     (sites, population, jobs): (&crate::homeworld::AreaSites, Fixed, Fixed),
@@ -1860,15 +1898,19 @@ fn governor_pick(
     planet: &crate::system::Planet,
     system_military: usize,
     seats: &governor::SeatFacts,
-    offers: &[&crate::projects::AppRule],
-    queue: Queue,
     rng: &mut GameRng,
-    weights: &mut [i64; 3],
-) -> Option<Pick> {
-    use crate::governor::{Candidate, PlanetFacts};
+) -> governor::Goals {
+    use crate::governor::PlanetFacts;
     use crate::modifiers::Tag;
     let l = &planet.economy;
     let (food, minerals) = supplies(l);
+    // The regions an area could still go to (region slot `0x7c`).
+    let roomy = || {
+        sites
+            .regions
+            .iter()
+            .filter(|r| general(&r.areas).count() < 2)
+    };
     let mut f = PlanetFacts {
         population,
         jobs,
@@ -1877,8 +1919,8 @@ fn governor_pick(
         usual_yield: planet.budget.usual_yield(),
         industry: l.industry.trunc(),
         mess: planet.budget.pollution.mess,
-        food_regions: sites.regions.iter().any(|r| r.food > Fixed::ZERO),
-        mineral_regions: sites.regions.iter().any(|r| r.minerals > Fixed::ZERO),
+        food_regions: roomy().any(|r| r.food > Fixed::ZERO),
+        mineral_regions: roomy().any(|r| r.minerals > Fixed::ZERO),
         unrest: sites
             .regions
             .iter()
@@ -1930,12 +1972,7 @@ fn governor_pick(
         .regions
         .iter()
         .fold(Fixed::ZERO, |a, r| a.max(r.minerals));
-    let queued: Vec<AreaKind> = planet
-        .improvement_queue
-        .iter()
-        .filter_map(|i| AreaKind::from_code(i64::from(i.design)))
-        .collect();
-    for &k in &queued {
+    for k in queued_areas(planet) {
         let c = usize::from(k.code());
         f.counts[c] = f.counts[c].saturating_add(1);
         f.queued[c] = f.queued[c].saturating_add(1);
@@ -1962,6 +1999,43 @@ fn governor_pick(
     // planet's classes add (`0x643c80`).
     let mut goals = governor::score_from(plans, &rules.planet_ai, &f);
     governor::zone(&mut goals, &rules.planet_ai, &f, zoning, rng);
+    goals
+}
+
+/// The areas in a planet's improvement queue.
+fn queued_areas(planet: &crate::system::Planet) -> impl Iterator<Item = AreaKind> + '_ {
+    planet
+        .improvement_queue
+        .iter()
+        .filter_map(|i| AreaKind::from_code(i64::from(i.design)))
+}
+
+/// What the governor adds to one of `planet`'s queues (`0x643280`), and
+/// where: the improvement queue draws from its buildings and the areas,
+/// the planetary queue from its buildings alone.
+///
+/// `weights` gets the priorities of the queue's first three items, and
+/// `serving` counts what could be added for each goal (the governor asks
+/// research for the goals that fewer than two serve).
+#[allow(clippy::too_many_arguments)]
+fn governor_pick(
+    rules: &crate::homeworld::RaceRules,
+    goals: &governor::Goals,
+    sites: &crate::homeworld::AreaSites,
+    mods: &crate::modifiers::Modifiers,
+    planet: &crate::system::Planet,
+    seats: &governor::SeatFacts,
+    offers: &[&crate::projects::AppRule],
+    queue: Queue,
+    rng: &mut GameRng,
+    (weights, serving): (
+        &mut [i64; 3],
+        &mut std::collections::BTreeMap<crate::modifiers::Tag, u32>,
+    ),
+) -> Option<Pick> {
+    use crate::governor::Candidate;
+    use crate::modifiers::Tag;
+    let queued: Vec<AreaKind> = queued_areas(planet).collect();
     // Room left once the queued areas are placed.
     let general_room = sites
         .regions
@@ -2016,7 +2090,7 @@ fn governor_pick(
         .copied()
         .filter(|a| crate::planet_buildings::takes(&rules.research, planet, queue, rank, a, placed))
         .map(|a| {
-            let (priority, serves) = building_priority(&goals, planet, a);
+            let (priority, serves) = building_priority(goals, planet, a);
             Candidate {
                 item: governor::Item::Building(Tag::new(&a.id)),
                 priority,
@@ -2045,7 +2119,7 @@ fn governor_pick(
             })
             .map(|k| {
                 let jobs = crate::economy::jobs(&rules.dea, k);
-                governor::area_candidate(&goals, k, jobs, cost(k))
+                governor::area_candidate(goals, k, jobs, cost(k))
             }),
     );
     // The priorities of the queue's first three items (`0x643280`),
@@ -2055,9 +2129,9 @@ fn governor_pick(
         .take(3)
         .map(|item| match item.building {
             Some((id, _)) => crate::planet_buildings::rule(&rules.research, id)
-                .map_or(Fixed::ZERO, |a| building_priority(&goals, planet, a).0),
+                .map_or(Fixed::ZERO, |a| building_priority(goals, planet, a).0),
             None => AreaKind::from_code(i64::from(item.design)).map_or(Fixed::ZERO, |k| {
-                governor::area_priority(&goals, k, crate::economy::jobs(&rules.dea, k), item.cost)
+                governor::area_priority(goals, k, crate::economy::jobs(&rules.dea, k), item.cost)
             }),
         })
         .collect();
@@ -2067,10 +2141,13 @@ fn governor_pick(
     if candidates.is_empty() {
         return None;
     }
+    for &goal in candidates.iter().flat_map(|c| &c.serves) {
+        *serving.entry(goal).or_default() += 1;
+    }
     for (w, p) in weights.iter_mut().zip(&base) {
         *w = p.round().max(0);
     }
-    let item = governor::draw(&goals, &candidates, rng)?;
+    let item = governor::draw(goals, &candidates, rng)?;
     let priority = candidates.iter().find(|c| c.item == item)?.priority;
     let standings: Vec<Fixed> = items
         .iter()
@@ -2111,7 +2188,7 @@ const MAX_ROUNDS: u32 = 10_001;
 ///
 /// Before the sliders it settles its goal
 /// ([`crate::research_requests::plan`]): a lottery over what last turn's
-/// battles asked for. A project the goal picks has the fields it is short
+/// battles and this turn's planets asked for. A project the goal picks has the fields it is short
 /// of pushed up by 10, and their schools with them, before the nudges.
 /// The goal's tag and weight go out last, every turn (order 19).
 ///
@@ -2121,6 +2198,7 @@ fn research(
     state: &GameState,
     empire: EmpireId,
     sliders: bool,
+    asks: &[ResearchRequest],
     rng: &mut GameRng,
     out: &mut Vec<Command>,
 ) {
@@ -2134,13 +2212,30 @@ fn research(
     if r.schools.is_empty() || e.tech.schools.len() != r.schools.len() {
         return;
     }
-    let plan = crate::research_requests::plan(
-        r,
-        &e.tech,
-        &e.research_requests,
-        e.home.is_some() && e.capital.is_some(),
-        rng,
-    );
+    // Last turn's battles asked first, then this turn's planets. The job
+    // the battles' requests come from has a leader; the distance to its
+    // seat is 0, or 1 without a capital.
+    let seat = e.home.is_some() && e.capital.is_some();
+    let bonus = crate::research_requests::REQUESTER_BONUS - i64::from(!seat);
+    let requests: Vec<ResearchRequest> = e
+        .research_requests
+        .iter()
+        .map(|q| ResearchRequest {
+            weight: q.weight + bonus,
+            ..*q
+        })
+        .chain(asks.iter().copied())
+        .collect();
+    // Whether the empire got a technology from an Antaran artifact (its
+    // research record's list, `+0x30`). One taken with an empire brings no
+    // project, and the New Orions' own five are not on the list.
+    let artifact = state.antarans.holders.iter().enumerate().any(|(k, list)| {
+        let id = crate::antarans::tech_id(k);
+        let app = r.applications.iter().position(|a| a.id == id);
+        let project = app.and_then(|app| e.tech.apps.get(app)?.project);
+        list.contains(&empire) && project.is_some()
+    });
+    let plan = crate::research_requests::plan(r, &e.tech, &requests, artifact, rng);
     let points = e.research.clamp(0, i64::from(u32::MAX));
     let mut tech = e.tech.clone();
     tech.allocate(r, points, false);

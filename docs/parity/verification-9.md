@@ -207,6 +207,15 @@ threatened stars (`0x631e10`); all 53 attacks the original started in
 turns 50 to 99 are. The port took any system. It now starts 60 in the same
 single turns.
 
+**Research goals (2026-12-24).** The governors' requests to research were
+missing, so a computer empire never had a research goal in the port. Over 132
+draws (14 saves, one turn on) the original has none in 85, factory efficiency in
+27 and other tags in 20; the port now has 82, 38 and 12. A ticket in the draw
+was also twice as heavy for empires that know any technology; in the original
+that is for holders of an Antaran artifact. Rule:
+[`planet-governor.md`](../reverse-engineering/planet-governor.md), "Asking for
+research".
+
 ## 9.4 Settling, scouting and defence
 
 Colony task forces under way 61/12, 67/21 and 87/25 (30+30, 60+30, 70+30); all

@@ -150,7 +150,7 @@ addr	row	verdict	port	note
 0x639640	8.10	N/A		The New Orions' cap on blocked colony ships: they only have starting designs, so it never scraps (new-orions.md).
 0x6427e0	8.10	Covered	moo3-sim/src/governor.rs	Seeds the planet governor's goal map from the global list: Goals::start (plan 9.3).
 0x643050	8.10	Covered	moo3-sim/src/spending.rs	The planet's usual build yield for the governor's ManufEff and OverProd: Budget::usual_yield, 2026-12-24 (plan 9.3).
-0x643190	8.10	Covered	moo3-sim/src/governor.rs	Governor's finish: request bookkeeping and the empire's planet-defence value.
+0x643190	8.10	Covered	moo3-sim/src/research_requests.rs	Governor's finish: asks research for the goals fewer than two items serve.
 0x643af0	8.10	Covered	moo3-sim/src/governor.rs	Sets each goal's starting value from the list's column for the empire's focus: Goals::start (plan 9.3).
 0x643e30	8.10	Covered	moo3-sim/src/governor.rs	Planet governor: with the viceroy on, scraps farms and mines the planet no longer needs (ScrpFPct, ScrpFAmt, KeepFPct, mineral rows). Ported 2026-12-24 (governor::scrap, plan 9.3).
 0x651af0	8.10	Covered	moo3-sim/src/planet_buildings.rs	AI planet slot 19: puts a building of a technology in a region's area.
@@ -331,7 +331,7 @@ addr	row	verdict	port	note
 0x61b550	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
 0x61b5d0	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
 0x61b650	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
-0x61b680	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x61b680	8.10	Covered	moo3-sim/src/ai.rs	Files a request with another ministry; the planets' go to research.
 0x61b6c0	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
 0x61c260	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
 0x61c570	8.10	N/A		Deletes the object (its C++ destructor).

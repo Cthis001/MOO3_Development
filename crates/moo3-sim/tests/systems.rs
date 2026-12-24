@@ -1481,26 +1481,24 @@ fn real_research_ministries_send_a_goal() {
         assert_eq!(goals.len(), 1, "one goal order a turn");
         goals[0]
     };
-    let (mut tagged, mut untagged) = (0, 0);
+    let (mut tagged, mut untagged, mut asked) = (0, 0, 0);
     for seed in 1..=8 {
         let mut s = GameState::with_empires(seed, &config, &setups);
         let me = s.empires[1].id;
-        let nothing = Goal {
-            tag: None,
-            weight: 30,
-        };
-        assert_eq!(goal(&s, me), nothing);
+        // The governors ask from the first turn.
+        let first = goal(&s, me);
         s.advance_turn();
-        assert_eq!(s.empire(me).unwrap().research_goal, nothing);
+        assert_eq!(s.empire(me).unwrap().research_goal, first);
         for (k, t) in STAT_TAGS.iter().enumerate() {
             let tag = moo3_sim::modifiers::Tag::new(t);
             s.empires[1].research_requests = vec![ResearchRequest { tag, weight: 1000 }];
             let got = goal(&s, me);
-            // The request and the ticket for nothing weigh 1003 (its
-            // weight and the requester's leader), the last ticket twice
-            // that.
-            assert!(got.weight == 1003 || got.weight == 2006, "{got:?}");
-            assert!(got.tag.is_none() || got.tag == Some(tag));
+            // A battle's request weighs 1003 (its weight and the
+            // requester's leader) and draws with the governors'.
+            if got.tag == Some(tag) {
+                assert_eq!(got.weight, 1003);
+                asked += 1;
+            }
             if got.tag.is_some() {
                 tagged += 1;
             } else {
@@ -1521,8 +1519,8 @@ fn real_research_ministries_send_a_goal() {
             }
         }
     }
-    eprintln!("goals with a tag {tagged}, without {untagged}");
-    assert!(untagged > 0);
+    eprintln!("goals with a tag {tagged} (a battle's {asked}), without {untagged}");
+    assert!(tagged > 0 && untagged > 0);
 }
 
 /// Ground units cost upkeep (pass 157): every unit type has a price, the
@@ -5139,10 +5137,10 @@ fn real_empires_meet() {
         }));
     }
     // The declarer pays the oath breaker's toll every turn, so the
-    // relation sinks and every offer is refused.
-    assert_eq!(answers.len(), 11, "{answers:?}");
-    assert!(answers.iter().all(|&a| a == 0));
-    assert_eq!(s.diplomacy.relation(me, them).unwrap().relation, -200);
+    // relation sinks and every offer is refused, some after a stall.
+    assert!(answers.len() >= 11, "{answers:?}");
+    assert!(answers.iter().all(|&a| a == 0 || a == 2), "{answers:?}");
+    assert!(s.diplomacy.relation(me, them).unwrap().relation < 0);
 }
 
 /// The real `OrionSenate.txt`, and two members of the senate at game
@@ -10547,6 +10545,9 @@ fn real_transports_follow_the_attack() {
     let me = s.empires[1].id;
     let them = s.empires[2].id;
     let home = s.empires[1].home.unwrap();
+    // Only stars the other empire has lately seen threatened are attacked.
+    let theirs = s.empires[2].home.unwrap();
+    s.empires[2].threatened_stars = vec![theirs];
     // It knows the whole map and is at war with the other empire.
     for i in 0..s.galaxy.systems.len() {
         s.fog

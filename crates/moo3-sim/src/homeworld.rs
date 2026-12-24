@@ -1319,7 +1319,8 @@ pub(crate) struct AreaSites {
     pub farms_reach: bool,
     /// What one fully staffed factory would make here.
     pub factory: Fixed,
-    /// A region with fertility above 7, and one with minerals above 3.
+    /// A region with room for an area and fertility above 7, and one with
+    /// room and minerals above 3.
     pub lush: bool,
     pub rich: bool,
     /// The planet's climate class for its owner's race.
@@ -1396,7 +1397,10 @@ pub(crate) fn area_sites(
             terraform.estimate(&planet.body),
         )
     });
-    let any = |f: &dyn Fn(&crate::system::Region) -> bool| planet.body.regions.iter().any(f);
+    let any = |f: &dyn Fn(&crate::system::Region) -> bool| {
+        let room = |r: &&crate::system::Region| r.areas.0[..2].iter().any(Option::is_none);
+        planet.body.regions.iter().filter(room).any(f)
+    };
     AreaSites {
         regions,
         lush: any(&|r| crate::economy::fertility(&cx, r) > 7),

@@ -35,8 +35,9 @@ style below are rows of `AIPlanet.txt`'s `PlanetAIValues` table, read by
    then `0x643280` may add one item to it.
 6. With slot `0x3c4` set, the same is done for the queue of planet slot
    `0x474`, then `0x64c910` (terraforming, keyed `TFormValtAIEmpire`).
-7. `0x643190` and `0x64f240` finish (request bookkeeping and the
-   empire's planet-defence value).
+7. `0x643190` asks research for the goals nothing serves ("Asking for
+   research" below) and `0x64f240` keeps the empire's planet-defence
+   value.
 
 ## Scoring (`0x644c70`)
 
@@ -63,7 +64,7 @@ scores nothing.
   queued.
 * **Food.** Queued farms add their region's food potential (`0x66b0c0`),
   queued mines their mineral potential, queued factories their
-  `0x648a90` value. When no farm exists and no region has any food
+  `0x648a90` value. When no region with room for an area has any food
   potential, ` DEAFarm` loses `PlayDEAD`; the same for mines. The food
   ratio is `r = max(slot 0x3fc(queued food), k)`, where slot `0x3fc`
   (`0x6a21c0`) is `(extra + balance + D) / D` with `D = max(1, needed)`.
@@ -432,10 +433,36 @@ the split after them, ordering the shares that change. Since pass 170 it
 works on the queues with this turn's new items in them, counts last
 turn's grants (planet `+0x3c`) in the target's income, and sends the
 money asked of the empire (`Command::AskMoney`, tag 72; see "Asking for
-money"). Left out: the ministries' requests (the port has none for
-planets, so only the military's band exists) and the research building
-requests. The race for
+money"). The requests `0x61b720` gathers are orders a person gave the
+planet this turn, so a computer empire's planets have none. The race for
 terraforming's class test is the owner's.
+
+### Asking for research (`0x643190`)
+
+Both steps file requests with the empire's research ministry (`0x61b680`),
+which draws its goal from them the same turn, after every ministry's slot
+9 ([`ai.md`](ai.md), "The research goal").
+
+* **Research money past the capacity** (end of `0x64c910`): with money `a`
+  and capacity `c`, `ReseaCap` and `ReseaEff` are asked for at
+  `min(1000, (a - c) x 10 / c)`, or 1000 when `c` is 0.
+* **Goals hardly served** (`0x643190`): while the queues are filled, each
+  candidate item counts once for every goal it serves. A goal with a count
+  below 2 and a priority above 1 is asked for at `priority / (count + 1)`.
+  The priority is read as unsigned, so a goal below 0 asks at about 4
+  billion ([bug 156](../original-bugs.md)). `PlayDEAD` makes one of ` DEAFarm`
+  and ` DEAMine` on every planet where no region with room for an area
+  (slot `0x7c`) could grow food or mine; farms and mines already there make
+  no difference (`0x645a6d`).
+
+The jump lanes between the capital and the planet come off the weight. The
+job has no leader, so no bonus.
+
+**Against the saves** (one turn from each of 14 of the long game's, 132
+empires' draws): the original has no goal but a weight in 85, the port in
+82; `ManufEff` in 27 against 38; no other tag in more than 5. Before, the
+port never had a goal. The New Orions' weight is the same number in 10 of
+the 14 (58,040,080 and the like) and within 14 in two more.
 
 ### Short queues and empty governors (pass 217)
 

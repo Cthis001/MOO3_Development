@@ -2055,8 +2055,9 @@ On the empire's next AI turn, slot 9 ends with `0x620180`, which hands
 each request whose `+0xc` is the research job to research (`+0x14`
 list). The research ministry runs in slot 10, uses the requests in its
 lottery, and clears them at the end (`0x61c260` on `+0x10`). A request
-lasts one turn. The base's slot 12 (`0x61b680`) also adds to `+0x40`;
-nothing calling it was found.
+lasts one turn. The base's slot 12 (`0x61b680`) also adds to `+0x40`: the
+planets' governors file theirs with it in the same turn
+([`planet-governor.md`](planet-governor.md), "Asking for research").
 
 **In the port** (`research_requests.rs`; `GameState::file_research_requests`
 after the space battles). Each empire's `research_requests` are cleared,
@@ -2076,7 +2077,8 @@ Step 3 of the research ministry, in full.
   1)`);
 * the **slow** projects: the same, funded below level 2 (`0x55bfe0(…,
   0)`). A computer empire funds every project in full, so it has none;
-* the technologies the empire knows (its record's `+0x30`).
+* the technologies the empire got from Antaran artifacts (its record's
+  `+0x30`, which only `0x55d5a0` adds to).
 
 `0x654ca0` also notes the funding level of each project under way in a
 shared map. Only the project start reads it, and that never runs (below).
@@ -2095,6 +2097,8 @@ the job that filed it, minus a distance:
 * The distance is from the empire's seat (`+0x1c`, a planet) to the seat
   of the job's owner. The owner is the empire, so it is 0. With no seat
   the ministry's `+0x34` stands instead, which is 1.
+* A planet's request has no leader (0), and its distance is from the
+  capital's star to the planet's.
 
 With `n` requests, `avg` is their average weight and `range` the heaviest
 less the lightest; with none, `avg` is 10 and `range` 100. Four more
@@ -2106,7 +2110,7 @@ the weight.
 | `n` | `2 x range / 10 + avg` (the 2 is 7 less `0x658b10`, which always returns 5) |
 | `n + 1` | `avg / 2`, plus `range` or `avg` (below) |
 | `n + 2` | `avg / 2`, plus `avg` or `range` (below) |
-| `n + 3` | twice the heaviest request; `avg / 2` for an empire that knows nothing |
+| `n + 3` | `avg / 2`; twice the heaviest request for an empire with a technology from an artifact |
 
 Tickets `n + 1` and `n + 2` come from the slow projects. For each, over
 the fields the empire has, the levels it holds less the levels needed are
@@ -2125,8 +2129,8 @@ of any field.
 The picked projects are stored at `+0x88` and `+0x90`, and nothing reads
 them. The arithmetic is unsigned 32-bit. A ticket weighing 0 is not added
 (`0x4201c0` returns at once), which is what happens to ticket `n + 3` with
-no requests: the heaviest of none is the lowest number there is, and twice
-that wraps to 0.
+no requests and an artifact: the heaviest of none is the lowest number there
+is, and twice that wraps to 0.
 
 **The draw** (`0x420760`, on the AI stream): by weight squared, leaving
 out tickets under a fifth of the average square (the list's `"0.2"`). The

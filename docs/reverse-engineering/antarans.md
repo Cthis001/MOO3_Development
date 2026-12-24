@@ -59,11 +59,25 @@ gone (`+0x50`). The expedition:
 | `+0x18` | its empire |
 
 The countdown is 1 when the empire's `TransDim` equals 1. Otherwise it is
-the smaller of two travel estimates (`0x49e090`) along paths from the path
-finder (`0x6d4340`, `0x6d3520`, mode `0x15`), which are not traced. The
-port uses the turns the task force needs to reach the nearest Antaran X
-system in a straight line (that leg's cost over its speed, rounded up), at
-least 1.
+the smaller of the turns to two stars (`0x463110`, plan 9.35):
+
+* the nearest **black hole** to the task force's star (star slot `0x5c`,
+  true only for `tBlackHole`), if the galaxy has one;
+* the star **farthest from Orion** (star 0).
+
+Nearest and farthest go by the route tree (`0x6d4340` lists every star by
+cost; `0x6d3520` with flags `0x15`): every lane, wormhole and off-road link,
+known or not. A star none of them reaches stays at 1,000,000,000 and is
+listed after the rest, by number. Black holes seldom have lanes, so the
+"nearest" is usually the one with the lowest number and the farthest star the
+last one without lanes. The turns (`0x49e090`, `0x6d4050`, flags 0) are at the task
+force's speed, rounded up, by the lanes the empire knows or off them: a lane
+it does not know costs what leaving the lanes costs, and where the links do no
+better than the straight way, links and then a straight last leg are tried
+(`0x6d32a0`). From a black hole's own system the countdown is 0, goes to -1
+and never comes to 0 ([bug 158](../original-bugs.md)). In the port
+`travel::expedition_turns`: the countdown is the save's for 23 of 25
+expeditions sent in turns 30 to 99 of the long game.
 
 In the long game's saves a computer empire has up to three out at once, with
 countdowns that start as high as 90 or more turns.
@@ -131,7 +145,6 @@ score = round(tech x AntarMod x 2 / (active + 1) + ships + leader)
 
 ## Not ported
 
-* The path finder's countdown (see above).
 * The Guardian's troops. Its planets hold and give artifacts since
   plan 5.6's planet specials, as Antaran X specials do (though no
   shipped row makes one of those), and its ship fights as any ship

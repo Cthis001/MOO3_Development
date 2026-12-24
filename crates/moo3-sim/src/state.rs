@@ -3172,10 +3172,10 @@ impl GameState {
 
     /// Order 86 (`tFlotilla` case `0x56`): the task force's ships leave
     /// the map on an expedition (`0x463040`). Its countdown is 1 for an
-    /// empire whose `TransDim` is 1; otherwise the original asks its path
-    /// finder (`0x463110`, not traced), and the port takes the turns the
-    /// task force needs to reach the nearest Antaran X system in a
-    /// straight line, at least 1.
+    /// empire whose `TransDim` is 1; otherwise the turns to the nearest
+    /// black hole or to the star farthest from Orion
+    /// ([`crate::travel::expedition_turns`]). At a black hole it is 0 and
+    /// the expedition never arrives ([`crate`]'s bug 158).
     fn send_expedition(
         &mut self,
         id: EmpireId,
@@ -3205,14 +3205,8 @@ impl GameState {
                 .as_ref()
                 .map(|r| r.travel)
                 .unwrap_or_default();
-            self.galaxy
-                .antaran_x
-                .iter()
-                .filter_map(|&x| crate::travel::leg_cost(&costs, &self.galaxy, tf.star, x))
-                .map(|c| crate::projects::ceil(c.checked_div(speed).unwrap_or(c)))
-                .min()
-                .unwrap_or(1)
-                .max(1)
+            let knows = |s: usize| self.fog.is_explored(id, moo3_core::StarId(s as u32));
+            crate::travel::expedition_turns(&self.galaxy, &costs, &knows, tf.star, speed)
         };
         let tf = &mut self.fleets.task_forces[i];
         tf.expedition = true;

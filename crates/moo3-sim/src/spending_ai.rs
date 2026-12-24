@@ -5,10 +5,8 @@
 //! rounds. The result is the planet's spending shares (order 6). See
 //! `docs/reverse-engineering/planet-governor.md`, "The spending split".
 //!
-//! Left out, since the port has none of them: the ministries' requests for
-//! a planet (`0x61b720`, type 6), fixed amounts and pollution clean-up
-//! (all 0 here), and the requests for research buildings when research
-//! money outruns the capacity.
+//! Not here: a person's own orders to the planet this turn (`0x61b720`,
+//! type 6), fixed amounts and pollution clean-up (all 0 here).
 
 use moo3_core::Fixed;
 
@@ -263,16 +261,30 @@ fn cut(amounts: &mut [i64; CATEGORIES], bands: &[Option<Band>; CATEGORIES], budg
 /// (AU a turn).
 const ASK_INCOME: i64 = 1000;
 
+/// What the split comes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Split {
+    /// The shares, in thousandths, of categories 0 to 5.
+    pub shares: [i64; SET],
+    /// The money the planet asks its empire for.
+    pub ask: i64,
+    /// The money that goes to research, and the capacity it was set
+    /// against: above it the planet asks for better research
+    /// ([`crate::research_requests::capacity_asks`]).
+    pub research: i64,
+    pub capacity: i64,
+}
+
 /// The spending shares, in thousandths, for categories 0 to 5.
 pub fn split(i: &SplitInput) -> [i64; SET] {
-    split_and_ask(i).0
+    split_and_ask(i).shares
 }
 
 /// The shares, and the money the planet asks its empire for (`0x64c780`,
 /// 0 for none): what its income lacks of [`ASK_INCOME`]; 1000 more than
 /// its debt when that is over twice its gross product; and when its money
 /// pays for all it wants, instead of those, twice that less its balance.
-pub fn split_and_ask(i: &SplitInput) -> ([i64; SET], i64) {
+pub fn split_and_ask(i: &SplitInput) -> Split {
     let mut ask = (ASK_INCOME - i.income).max(0);
     let mut amounts = [0i64; CATEGORIES];
     let mut bands: [Option<Band>; CATEGORIES] = [None; CATEGORIES];
@@ -285,7 +297,12 @@ pub fn split_and_ask(i: &SplitInput) -> ([i64; SET], i64) {
             ask = (2 * wants - i.balance).max(0);
         }
     }
-    (shares(&amounts, &bands, b.max(1)), ask)
+    Split {
+        shares: shares(&amounts, &bands, b.max(1)),
+        ask,
+        research: amounts[RESEARCH],
+        capacity: i.research_capacity,
+    }
 }
 
 fn total(amounts: &[i64; CATEGORIES]) -> i64 {
@@ -667,7 +684,7 @@ mod tests {
         // left too, research gets only what it wants.
         assert_eq!(s, [0, 116, 63, 133, 0, 200]);
         // The whole want is 513.
-        assert_eq!(split_and_ask(&i).1, 2 * 513 - 400);
+        assert_eq!(split_and_ask(&i).ask, 2 * 513 - 400);
     }
 
     #[test]
@@ -707,7 +724,7 @@ mod tests {
         i.research_want = 5000;
         let mut plain = input();
         plain.research_want = 5000;
-        assert_eq!(split_and_ask(&i).1, split_and_ask(&plain).1);
+        assert_eq!(split_and_ask(&i).ask, split_and_ask(&plain).ask);
     }
 
     #[test]
@@ -715,22 +732,23 @@ mod tests {
         // It cannot pay for all it wants: up to an income of 1000.
         let mut i = input();
         i.research_want = 5000;
-        assert_eq!(split_and_ask(&i).1, 400);
+        assert_eq!(split_and_ask(&i).ask, 400);
         i.income = 1200;
-        assert_eq!(split_and_ask(&i).1, 0);
+        assert_eq!(split_and_ask(&i).ask, 0);
         // It can: twice its wants, less its balance.
         let mut i = input();
         i.queue_costs = [[50, 0, 0], [30, 0, 0], [100, 0, 0]];
         i.research_want = 200;
         // Military 83 (its floor), 30, 100 and 200.
-        assert_eq!(split_and_ask(&i).1, 2 * 413 - 400);
+        assert_eq!(split_and_ask(&i).ask, 2 * 413 - 400);
         i.balance = 5000;
         i.budget = 5600;
-        assert_eq!(split_and_ask(&i).1, 0);
+        assert_eq!(split_and_ask(&i).ask, 0);
         // Deep in debt: 1000 more than the debt.
         let mut i = input();
         i.balance = -2000;
-        assert_eq!(split_and_ask(&i), ([0; SET], 3000));
+        let s = split_and_ask(&i);
+        assert_eq!((s.shares, s.ask), ([0; SET], 3000));
     }
 
     #[test]

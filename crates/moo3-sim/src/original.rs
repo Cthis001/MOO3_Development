@@ -1207,6 +1207,11 @@ pub fn empires(
             .collect();
         m.government = u8::try_from(e.government).unwrap_or(0);
         m.government_turns = e.government_turns;
+        // What its research ministry settled on last turn.
+        m.research_goal = crate::research_requests::Goal {
+            tag: (e.field_350 != 0).then(|| Tag(e.field_350.to_le_bytes())),
+            weight: e.field_358 as i32,
+        };
         // The development plans (`+0x214`): each class's three slots, a
         // plan's tag or 0 for none.
         m.plans = crate::classes::Plans(

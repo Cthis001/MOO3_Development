@@ -13,7 +13,7 @@
 
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):
-// - 0x643190: Governor's finish: request bookkeeping and the empire's planet-defence value.
+// - 0x643190: Governor's finish: which goals to ask research for (crate::research_requests).
 
 use moo3_core::{Fixed, GameRng};
 use moo3_data::rules::PlanetAiValues;
@@ -131,6 +131,11 @@ impl Goals {
                 .map(|(&t, v)| (t, Fixed::from_int(v[col])))
                 .collect(),
         )
+    }
+
+    /// Every goal with its priority, in the map's order.
+    pub fn iter(&self) -> impl Iterator<Item = (Tag, Fixed)> + '_ {
+        self.0.iter().copied()
     }
 
     /// The goal's priority, 0 for one not in the map.
@@ -345,7 +350,8 @@ pub struct PlanetFacts {
     pub queued_food: Fixed,
     pub queued_minerals: Fixed,
     pub queued_industry: Fixed,
-    /// Some region could grow food, or mine minerals.
+    /// Some region with room for an area could grow food, or mine minerals
+    /// (`0x645a6d` on: farms or mines there already make no difference).
     pub food_regions: bool,
     pub mineral_regions: bool,
     /// The worst region unrest, at least 0 (slot `0x2cc`).
@@ -565,10 +571,10 @@ pub fn score_from(base: Goals, v: &PlanetAiValues, f: &PlanetFacts) -> Goals {
             g.add(goal::dea(kind), -val("DEARedAB"));
         }
     }
-    if count(f, AreaKind::Farm) == 0 && !f.food_regions {
+    if !f.food_regions {
         g.add(goal::DEA_FARM, -val("PlayDEAD"));
     }
-    if count(f, AreaKind::Mine) == 0 && !f.mineral_regions {
+    if !f.mineral_regions {
         g.add(goal::DEA_MINE, -val("PlayDEAD"));
     }
     // Food.
