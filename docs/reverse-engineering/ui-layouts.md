@@ -845,8 +845,8 @@ and its group's box are both checked (`0x5881b0`): `TECH_BRKTHRU` `0x20`,
 only by colour. Events are never filtered (original-bugs row 89).
 
 The port keeps the word in the client, all boxes checked at the start as
-in the original's captures; the wheel and the scroll bar move the list a
-report (four by the bar's track). Links in the text are underlined and
+in the original's captures; the wheel and the scroll bar move the list by
+pixels, and it ends at its last report ("Lists that scroll by pixels"). Links in the text are underlined and
 clickable (sitreps.md, Links).
 
 Behind it: opening the SitRep (`0x44b160`) keeps a picture of the star
@@ -2489,7 +2489,7 @@ panels are the same with `Empire_SavePlanEntry`, a name only. In the port:
 `scroll_bar::Bar` is the bar traced for the Senate (`0x706c10`, `0x706950`): an
 arrow or a notch of the wheel moves the thumb five pixels, the track moves the
 list by its box's height, and rows are cut at the box's edges. The Senate's
-lists, the save and load panels and the three
+lists, the save and load panels, the SitRep and the three
 lists of an exchange use it.
 
 A list the layout makes with `SDYNHOOK` moves by whole lines instead, and the

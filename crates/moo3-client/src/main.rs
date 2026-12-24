@@ -58,7 +58,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use moo3_client::screen::{lay_out, transform, TextStyle, View};
-use moo3_client::scroll_bar;
+use moo3_client::scroll_bar::{self, Bar};
 use moo3_client::{battle_panel, choose_race, design_panels, main_screen, personnel};
 use moo3_client::{Assets, Camera, Image, Placed, Scene, Session, Spacing};
 use moo3_core::EmpireId;
@@ -1297,10 +1297,10 @@ struct Hud {
     quit: bool,
     /// What changed in the last turn.
     sitrep: Vec<moo3_client::sitrep::Item>,
-    /// The SitRep's filter boxes (`sitrep::FILTERS`), and the first
-    /// report its list shows.
+    /// The SitRep's filter boxes (`sitrep::FILTERS`), and how far its list
+    /// is scrolled.
     sitrep_filters: u16,
-    sitrep_scroll: usize,
+    sitrep_bar: Bar,
     /// The links of the reports as last drawn, and where they lead.
     sitrep_links: std::cell::RefCell<Vec<(moo3_client::screen::Area, SitrepLink)>>,
     /// The empire screen's open policy panel, by index into
@@ -2555,7 +2555,7 @@ impl Hud {
             quit: false,
             sitrep: Vec::new(),
             sitrep_filters: moo3_client::sitrep::ALL_FILTERS,
-            sitrep_scroll: 0,
+            sitrep_bar: Bar::default(),
             sitrep_links: Default::default(),
             policy: None,
             government_pick: None,
@@ -4118,7 +4118,7 @@ impl Hud {
     /// What the player hears after a turn, from the state before it.
     fn turn_done(&mut self, before: &GameState, session: &Session, report: &TurnReport) {
         moo3_client::thumb::release();
-        self.sitrep_scroll = 0;
+        self.sitrep_bar = Bar::default();
         self.sitrep = match session.player {
             Some(me) => {
                 moo3_client::sitrep::changes(before, &session.state, report, me, &self.names)
@@ -4231,7 +4231,7 @@ impl Hud {
         self.fo_bills = Default::default();
         self.fo_exchange = Default::default();
         self.sitrep.clear();
-        self.sitrep_scroll = 0;
+        self.sitrep_bar = Bar::default();
     }
 
     /// Whether the turn's SitRep opens by itself.
@@ -4516,6 +4516,12 @@ impl Hud {
                     .view
                     .checks
                     .insert(name.into(), self.sitrep_filters & bit != 0);
+            }
+            let list = moo3_client::screen::areas(screen, [0.0; 2], &View::default());
+            if let Some(list) = list.iter().find(|a| a.name == "ReprtRct") {
+                let fit = scroll_bar::fit(list, &self.sitrep_heights());
+                self.sitrep_bar
+                    .show(screen, &list.name, fit, &mut content.view);
             }
             // The reports are drawn from their templates
             // ([`Hud::sitrep_items`]); a plain list only without them.
@@ -5990,7 +5996,7 @@ impl Hud {
         player: Option<EmpireId>,
     ) {
         self.sitrep.clear();
-        self.sitrep_scroll = 0;
+        self.sitrep_bar = Bar::default();
         if let (Some(last), Some(me)) = (last, player) {
             let (before, report) = (&last.before, &last.report);
             self.sitrep = moo3_client::sitrep::changes(before, state, report, me, &self.names);
@@ -6498,27 +6504,15 @@ impl Hud {
                     .find(|(n, _)| Some(*n) == hit);
                 if let Some((_, bit)) = filter {
                     self.sitrep_filters ^= bit;
-                    self.sitrep_scroll = 0;
+                    self.sitrep_bar = Bar::default();
                     return (true, None);
                 }
-                // Its scroll bar, down the list's right edge: a report
-                // by the arrows, four by the track.
+                // Its scroll bar, down the list's right edge.
                 let list = tables.iter().find(|a| a.name == "ReprtRct");
                 if let Some(list) = list.filter(|a| a.contains(q)) {
-                    let bar = moo3_client::screen::SCROLL_ARROW;
-                    if q[0] >= list.at[0] + list.size[0] - bar {
-                        let y = q[1] - list.at[1];
-                        let by: isize = if y < bar {
-                            -1
-                        } else if y >= list.size[1] - bar {
-                            1
-                        } else if y < list.size[1] / 2.0 {
-                            -4
-                        } else {
-                            4
-                        };
-                        let most = self.shown_sitrep().len().saturating_sub(1);
-                        self.sitrep_scroll = self.sitrep_scroll.saturating_add_signed(by).min(most);
+                    if scroll_bar::over(list, q) {
+                        let fit = scroll_bar::fit(list, &self.sitrep_heights());
+                        self.sitrep_bar = self.sitrep_bar.press(q[1] - list.at[1], fit);
                         return (true, None);
                     }
                     // Only the linked words take a click.
@@ -8740,8 +8734,7 @@ impl Hud {
     }
 
     /// The SitRep's reports, each in its colour's template
-    /// (`0x457190`), stacked down the report list from `sitrep_scroll`,
-    /// as many as fit.
+    /// (`0x457190`), stacked down the report list and cut at its edges.
     /// The planets screen's lines, each drawn from the original's line
     /// template with its middle and details templates in it, the picked
     /// one highlighted.
@@ -9499,7 +9492,11 @@ impl Hud {
         let Some(list) = areas.iter().find(|a| a.name == "ReprtRct") else {
             return out;
         };
-        for (item, y, _) in self.sitrep_rows(list) {
+        let heights = self.sitrep_heights();
+        let above = self.sitrep_bar.above(scroll_bar::fit(list, &heights));
+        let items = self.shown_sitrep();
+        for (i, y) in scroll_bar::showing(&heights, above, list.size[1]) {
+            let (item, y) = (items[i].clone(), list.at[1] + y);
             let template = sitrep::template(item.severity).to_ascii_lowercase();
             let Some(l) = self.all.get(&template) else {
                 continue;
@@ -9525,34 +9522,31 @@ impl Hud {
             let live = shown.zip(leads).filter_map(|(a, to)| Some((a, to?)));
             self.sitrep_links.borrow_mut().extend(live);
         }
-        out
+        scroll_bar::within(out, list)
     }
 
-    /// The reports that fit the SitRep's list, from the scrolled one down:
-    /// each with its top and its height.
-    fn sitrep_rows(
-        &self,
-        list: &moo3_client::screen::Area,
-    ) -> Vec<(moo3_client::sitrep::Item, f32, f32)> {
+    /// How far each shown report's top is from the next one's
+    /// ([`moo3_client::sitrep::stacked`]).
+    fn sitrep_heights(&self) -> Vec<f32> {
         use moo3_client::sitrep;
-        let items = self.shown_sitrep();
-        let first = self.sitrep_scroll.min(items.len().saturating_sub(1));
-        let mut y = list.at[1];
-        let bottom = list.at[1] + list.size[1];
-        let mut out = Vec::new();
-        for item in items.into_iter().skip(first) {
+        let high = |item: &sitrep::Item| {
             let template = sitrep::template(item.severity).to_ascii_lowercase();
-            let Some(root) = self.all.get(&template).and_then(|l| l.roots().next()) else {
-                continue;
-            };
-            let h = root.size().unwrap_or_default()[1];
-            if y + h > bottom && y > list.at[1] {
-                break;
-            }
-            out.push((item, y, h));
-            y += h + sitrep::ITEM_GAP;
+            let root = self.all.get(&template).and_then(|l| l.roots().next());
+            root.and_then(|r| r.size()).map_or(0.0, |s| s[1])
+        };
+        sitrep::stacked(self.shown_sitrep().iter().map(high).collect())
+    }
+
+    /// Turns the wheel `by` notches over the SitRep.
+    fn sitrep_wheel(&mut self, by: isize) {
+        let Some(screen) = self.all.get("sitrep_screen") else {
+            return;
+        };
+        let areas = moo3_client::screen::areas(screen, [0.0; 2], &View::default());
+        if let Some(list) = areas.iter().find(|a| a.name == "ReprtRct") {
+            let fit = scroll_bar::fit(list, &self.sitrep_heights());
+            self.sitrep_bar = self.sitrep_bar.step(by, fit);
         }
-        out
     }
 
     /// The planets list goes to its top as its order or its planets change,
@@ -13859,10 +13853,7 @@ impl ApplicationHandler for App {
                     return;
                 }
                 if self.hud.open.as_deref() == Some(main_screen::SITREP) {
-                    let by = (-steps).round() as i64;
-                    let now = self.hud.sitrep_scroll as i64;
-                    let most = self.hud.shown_sitrep().len().saturating_sub(1) as i64;
-                    self.hud.sitrep_scroll = (now + by).clamp(0, most.max(0)) as usize;
+                    self.hud.sitrep_wheel((-steps).round() as isize);
                     self.refresh();
                     return;
                 }

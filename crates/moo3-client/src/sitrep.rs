@@ -322,6 +322,16 @@ pub fn template(s: Severity) -> &'static str {
 /// The gap between the listed reports (`ReprtLst`'s `AUTOSTCK`).
 pub const ITEM_GAP: f32 = 5.0;
 
+/// The listed reports' heights with the gap under each but the last
+/// (`0x457190`): the list ends at its last report.
+pub fn stacked(mut heights: Vec<f32>) -> Vec<f32> {
+    let gaps = heights.len().saturating_sub(1);
+    for h in &mut heights[..gaps] {
+        *h += ITEM_GAP;
+    }
+    heights
+}
+
 /// The header texts (`0x457690`): `SITRGCYC` with the galactic cycle to
 /// one place (`%s %.1f`), and `SITRGTRN` with the turn (`%s %d`).
 pub fn header(state: &GameState, strings: Option<&moo3_data::Strings>) -> (String, String) {
@@ -1083,6 +1093,27 @@ mod tests {
             (&got[1].text[planet.at.clone()], &planet.to),
             ("Urna III", &None)
         );
+    }
+
+    /// Turn 204 of the original's KLACKON game: a red report and three
+    /// events in a box 402 high. The third event is cut at its foot, and at
+    /// the end the last report ends with the box.
+    #[test]
+    fn the_list_is_cut_at_its_box_and_stops_at_its_last_report() {
+        use crate::scroll_bar::{showing, Bar, Fit};
+        let rows = stacked(vec![77.0, 112.0, 112.0, 112.0]);
+        assert_eq!(rows, [82.0, 117.0, 117.0, 112.0]);
+        assert!(stacked(Vec::new()).is_empty());
+        let fit = Fit {
+            room: 402.0,
+            tall: rows.iter().sum(),
+        };
+        assert!(!fit.fits());
+        let top = showing(&rows, Bar::default().above(fit), fit.room);
+        assert_eq!(top, [(0, 0.0), (1, 82.0), (2, 199.0), (3, 316.0)]);
+        let end = Bar::default().step(1000, fit).above(fit);
+        let last = showing(&rows, end, fit.room).pop().unwrap();
+        assert_eq!((last.0, last.1 + 112.0), (3, fit.room));
     }
 
     /// Each value is a link where the original makes one, and leads where
