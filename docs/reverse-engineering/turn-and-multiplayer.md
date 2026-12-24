@@ -137,13 +137,26 @@ Besides the per-call Wichmann-Hill generator described in `exe-first-pass.md`:
 
 ### After a reload
 
-Traced 2026-12-24 (plan 9.91), from the code and the saves above; not
-replayed in the game.
+Traced 2026-12-24 (plan 9.91), from the code and the saves above.
 
 * Saves are written from the snapshot (`0x4afe90`), and loading keeps the
   saved seeds (`0x602950`, `0x4ac6c0`). Every turn is played from a snapshot
-  anyway. So **the same save with the same orders gives the same turn**,
-  unless a space battle is fought by hand, which depends on timing.
+  anyway. So **the same save with the same orders gives the same turn**
+  after a fresh start of the game, unless a space battle is fought by hand,
+  which depends on timing. QA saw both halves in the original (2026-12-24):
+  the same first SitRep page after two fresh starts, another one when the save
+  was loaded again from the GAME MENU.
+* **Loaded again without closing the game, a turn can differ** (bug 150). The
+  dice start the same, but the list sorts choose their pivots for 21 items or
+  more by a counter of their own that starts at -4 with the program and that no
+  load resets (30 sorts; for example military build orders `0x639e80` with
+  `0x959578`, warship deployment `0x63a140` with `0x959570`, the reserve
+  `0x5a4650` with `0x9592cc`). Equal items then come out in another order,
+  which can change a computer player's choices and so the later dice. That the
+  counters survive is read from the code; that they cause what QA saw is
+  inferred, not tested. **The port leaves this out:** a load from any menu
+  plays the same, since machines in a network game must agree whatever each
+  one played before.
 * **Other orders shift most other dice**, everybody's: these steps draw one
   after another on the shared stream, so a roll more or less in one moves
   all that follow: answers to messages (`0x5bea10`), military scrapping
