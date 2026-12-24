@@ -1764,11 +1764,20 @@ whose last character is `v` says "Version Mismatch" and ACCEPT is off;
 ACCEPT (`0x4f1520`) gives the player, when their empire is already taken,
 the first of the saved game's empires that nobody has; DENY (`0x4f15c0`)
 turns them away. START is off while two players have the same empire
-(`0x4a85b0`, only in a saved game). The port lists the players in the
-same box with the empire each will take in a saved game; a click on a
-line gives that player the next one, and LAUNCH says so and waits while
-two have the same. Players are admitted at once (no ACCEPT), and the
-save is part of the start message, so no copy is needed.
+(`0x4a85b0`, only in a saved game). `0x4efbf0` picks the line's icon by its
+last letter, which `0x4a8050` writes: `a` accepted (`icon_accept`), `r`
+turned away (`icon_reject`); `icon_forming`, `icon_progress`,
+`icon_serverIsPlayer` and `icon_serverNotPlayer` were for GameSpy's game
+list.
+
+The port draws the games found, the saved games and the players in the
+original's rows (`txtGmEnt`, `txtEntry`, `txtSrvEn`, 20 pixels each; the
+picked one on `c4white_semi`), and the box scrolls (`Setup::rows`). A
+guest has the accepted mark at once, so ACCEPT and DENY are left out. In
+a saved game the menu shows the empire each will take; a click on a line
+gives that player the next one, and LAUNCH says so and waits while two
+have the same. The save is part of the start message, so no copy is
+needed.
 
 ## Game options
 
@@ -2797,11 +2806,29 @@ The window has TABLE OF CONTENTS and SUBJECT INDEX radio buttons
 picture (`TopicImg`), See Also (`AlsoRect`), and DETAILED DESCRIPTION
 (`SR000000`, scrolling).
 
-The port browses it (`encyclopedia.rs`). The table of contents lists the
-headings, each chapter, and under a chapter with more than one topic its
-topics. The subject index lists every topic by title. A row opens its
-topic, and clicking See Also opens the first related topic. Keyword search
-is not ported.
+The port has all of it (`encyclopedia.rs`, plan 9.30), checked beside
+the original's screen:
+
+* **The list** (`0x4b7c90`). Every `EGH_` line's title is a row in the wide
+  bold font (font 2), its leading blanks kept ("Getting Started" stands in
+  the middle by them), and opens nothing. Its topics follow, even a single
+  one, 10 from the left (`0x4b7110`; a heading stands at the layout's 5).
+  The subject index leaves out the topics whose title starts with "*" (the
+  team's jokes, `0x497cd0`), sorts by `UNI_SORT` (`0x6eace0`: letter by
+  letter, "Aa" alike, any other character first) and puts a heading at each
+  new first letter. The picked row lies on `c4white_semi` (`0x4b7bd0`).
+* **Keyword search** (`0x4b7890`, FIND IT or Enter in `TEXTKEYW`, at most 28
+  letters). An empty box does nothing. The articles (`UNI_ARTS`: a, an,
+  and, is, of, or, the) are taken out of the words, and the topics with
+  that very keyword (`0x498860`, `0x498b10`: the whole of a word between two
+  commas of `EGK_KEY`, in any letters) are listed, set in like headings,
+  jokes too. Neither radio button is pressed then.
+* **See Also** (`0x4b7240`): the related topics by title, each a link
+  (`0x4b7a10`).
+* The screen behind is dimmed, and a text that fits greys its bar's arrows.
+* The texts hold the line ends of their files (643 of the strings do); the
+  original shows none of them, and the port draws them as a blank
+  (`screen::broken_lines`).
 
 Opening it (QA v10, `0x4b7fa0`) sets the table of contents and calls
 `0x4b7b60` with the last topic read, kept in the game state at `+0x30`

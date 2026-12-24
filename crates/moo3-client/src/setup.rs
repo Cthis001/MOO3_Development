@@ -19,6 +19,11 @@ pub const PANEL_AT: &str = "GamePrmR";
 /// The status and chat lines, and the games found.
 pub const MESSAGES: &str = "ChatRect";
 pub const GAMES: &str = "GamesRct";
+/// The games box's rows: how tall each is, how many fit whole, and the
+/// box's scroll bar thumb.
+pub const GAME_ROW: f32 = 20.0;
+pub const GAME_ROWS: usize = 10;
+const GAMES_THUMB: &str = "SH000000";
 /// The boxes for a room's code and the relay's address, which the port adds
 /// beside the third button ([`add_room_boxes`]).
 pub const ROOM_BOX: &str = "RoomCode";
@@ -273,6 +278,8 @@ pub struct Setup {
     /// Games found on the network, and the one picked.
     pub games: Vec<Listed>,
     pub picked: Option<usize>,
+    /// The first row the games box shows.
+    pub games_first: usize,
     /// Saved games (name and turns played), listed in place of the games
     /// found while `Some`, and the one picked to resume.
     pub saves: Option<Vec<(String, u32)>>,
@@ -311,6 +318,7 @@ impl Setup {
             lines: Vec::new(),
             games: Vec::new(),
             picked: None,
+            games_first: 0,
             saves: None,
             resume: None,
             hosting: false,
@@ -700,7 +708,7 @@ impl Setup {
         // CONNECTION sits on a white bar.
         view.dark.push("Header".into());
         let start = self.lines.len().saturating_sub(SHOWN_LINES);
-        let mut tables = vec![Table {
+        let tables = vec![Table {
             gap: 0,
             rect: MESSAGES,
             columns: vec![0],
@@ -711,59 +719,79 @@ impl Setup {
                 .collect(),
             clicks: Vec::new(),
         }];
-        if self.hosting {
-            let saved = self.players.iter().any(|p| p.empire.is_some());
-            tables.push(Table {
-                gap: 0,
-                rect: GAMES,
-                columns: vec![0, 380],
-                headings: vec!["PLAYER".into(), if saved { "EMPIRE" } else { "" }.into()],
-                rows: self
-                    .players
-                    .iter()
-                    .map(|p| vec![p.name.clone(), p.empire.clone().unwrap_or_default()])
-                    .collect(),
-                clicks: Vec::new(),
-            });
-        } else if let Some(saves) = &self.saves {
-            tables.push(Table {
-                gap: 0,
-                rect: GAMES,
-                columns: vec![0, 700],
-                headings: vec!["SAVED GAME".into(), "TURN".into()],
-                rows: saves
-                    .iter()
-                    .map(|(name, turns)| {
-                        let mark = if self.resume.as_ref() == Some(name) {
-                            "> "
-                        } else {
-                            ""
-                        };
-                        // Turns are shown from 1, as the game counts them.
-                        vec![format!("{mark}{name}"), (turns + 1).to_string()]
-                    })
-                    .collect(),
-                clicks: Vec::new(),
-            });
-        } else if self.connect == Connect::Lan {
-            tables.push(Table {
-                gap: 0,
-                rect: GAMES,
-                columns: vec![0, 700],
-                headings: vec!["GAME".into(), "PLAYERS".into()],
-                rows: self
-                    .games
-                    .iter()
-                    .enumerate()
-                    .map(|(i, g)| {
-                        let mark = if self.picked == Some(i) { "> " } else { "" };
-                        vec![format!("{mark}{}", g.name), g.players.clone()]
-                    })
-                    .collect(),
-                clicks: Vec::new(),
-            });
+        let rows = self.rows().len();
+        if rows > GAME_ROWS {
+            let first = self.games_first.min(rows - GAME_ROWS);
+            let part = [first, GAME_ROWS].map(|n| n as f32 / rows as f32);
+            view.thumbs.insert(GAMES_THUMB.into(), part);
+        } else {
+            view.still.push(GAMES_THUMB.into());
         }
         ScreenContent { view, tables }
+    }
+
+    /// The games box's rows, each its template (in the same file) and what
+    /// it shows: while hosting the players, the host first (`0x4f0d30`);
+    /// else the saved games or the games found (`0x4f08d0`).
+    pub fn rows(&self) -> Vec<(&'static str, View)> {
+        let row = |words: String, lit: bool| {
+            let mut v = View::default();
+            v.texts.insert("name".into(), words);
+            if lit {
+                v.tiles.insert("txtEntry".into(), "c4white_semi".into());
+            }
+            v
+        };
+        if self.hosting {
+            let player = |(i, p): (usize, &SeatShown)| {
+                let mut v = row(p.name.clone(), false);
+                // Players come in at once: each guest is accepted
+                // (`0x4efbf0`), and there is nothing to answer.
+                if i > 0 {
+                    v.pictures.insert("iconRect".into(), "icon_accept".into());
+                }
+                v.hide
+                    .extend(["EUINRect@254,2".into(), "EUINRect@272,2".into()]);
+                match &p.empire {
+                    Some(empire) => {
+                        v.texts.insert("PlyrEmpR".into(), empire.clone());
+                    }
+                    None => v.hide.push("PlyrEmpR".into()),
+                }
+                ("txtSrvEn", v)
+            };
+            return self.players.iter().enumerate().map(player).collect();
+        }
+        if let Some(saves) = &self.saves {
+            // Turns are shown from 1, as the game counts them.
+            let save = |(name, turns): &(String, u32)| {
+                let words = format!("{name}, turn {}", turns + 1);
+                ("txtEntry", row(words, self.resume.as_ref() == Some(name)))
+            };
+            return saves.iter().map(save).collect();
+        }
+        if self.connect != Connect::Lan {
+            return Vec::new();
+        }
+        let game = |(i, g): (usize, &Listed)| {
+            let words = format!("{} ({})", g.name, g.players);
+            ("txtGmEnt", row(words, self.picked == Some(i)))
+        };
+        self.games.iter().enumerate().map(game).collect()
+    }
+
+    /// A click `at` in the games box, `size` big: its bar scrolls it, and
+    /// a row is picked.
+    pub fn games_click(&mut self, at: [f32; 2], size: [f32; 2]) -> Option<Action> {
+        let rows = self.rows().len();
+        let last = rows.saturating_sub(GAME_ROWS);
+        let first = self.games_first.min(last);
+        if at[0] >= size[0] - 15.0 {
+            let by = crate::screen::bar_step(at[1], size[1], first, rows, GAME_ROWS);
+            self.games_first = first.saturating_add_signed(by).min(last);
+            return None;
+        }
+        self.pick_game(first + (at[1] / GAME_ROW) as usize)
     }
 
     /// What the top-right panel shows: its layout and its view; none
@@ -952,15 +980,19 @@ mod tests {
         assert!(s.saves.is_none());
         assert_eq!(s.lines.last().unwrap(), "There are no saved games.");
         s.show_saves(vec![("Ours".into(), 4), ("Old".into(), 0)]);
-        let c = s.content();
-        let games = c.tables.iter().find(|t| t.rect == GAMES).unwrap();
-        assert_eq!(games.rows[0], ["Ours", "5"]);
+        assert_eq!(s.rows()[0].1.texts["name"], "Ours, turn 5");
+        assert!(s.rows()[0].1.tiles.is_empty());
         s.pick_game(0);
         assert_eq!(s.resume.as_deref(), Some("Ours"));
         assert_eq!(s.panel, Some(Panel::Create));
-        let c = s.content();
-        let games = c.tables.iter().find(|t| t.rect == GAMES).unwrap();
-        assert_eq!(games.rows[0][0], "> Ours");
+        assert_eq!(s.rows()[0].1.tiles["txtEntry"], "c4white_semi");
+        // A long list scrolls by its bar.
+        s.saves = Some((0..12).map(|n| (format!("{n}"), n)).collect());
+        assert_eq!(s.games_click([295.0, 205.0], [304.0, 210.0]), None);
+        assert_eq!(s.games_first, 1);
+        s.games_click([20.0, 25.0], [304.0, 210.0]);
+        assert_eq!(s.resume.as_deref(), Some("2"));
+        s.resume = Some("Ours".into());
         assert_eq!(
             s.click("createR", "CREATE", Some(Panel::Create)),
             Some(Action::Create {
@@ -1001,7 +1033,9 @@ mod tests {
             players: "1 of 4".into(),
         });
         s.pick_game(0);
-        assert_eq!(s.content().tables[1].rows[0][0], "> Bo's game");
+        let (_, v) = &s.rows()[0];
+        assert_eq!(v.texts["name"], "Bo's game (1 of 4)");
+        assert_eq!(v.tiles["txtEntry"], "c4white_semi");
         assert_eq!(
             s.click("joinR", "REQUEST JOIN", Some(Panel::Join)),
             Some(Action::Join {
@@ -1047,9 +1081,11 @@ mod tests {
                 empire: Some("Quan".into()),
             },
         ];
-        let games = s.content().tables.remove(1);
-        assert_eq!(games.headings, ["PLAYER", "EMPIRE"]);
-        assert_eq!(games.rows[1], ["Di", "Quan"]);
+        let rows = s.rows();
+        assert!(!rows[0].1.pictures.contains_key("iconRect"));
+        let di = &rows[1].1;
+        assert_eq!((&*di.texts["name"], &*di.texts["PlyrEmpR"]), ("Di", "Quan"));
+        assert_eq!(di.pictures["iconRect"], "icon_accept");
         assert_eq!(s.pick_game(1), Some(Action::NextEmpire(1)));
         assert_eq!(s.pick_game(2), None);
         // A new game has no saved empires to give.

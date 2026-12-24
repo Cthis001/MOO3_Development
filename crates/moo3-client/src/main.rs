@@ -515,6 +515,19 @@ const DIFFICULTY: u8 = 2;
 /// battle has resolved (`0x4b6483`), a moment on one machine.
 const RESOLVING_SHOWN: std::time::Duration = std::time::Duration::from_millis(800);
 
+/// The black over the game's screen, but for the bars at the top and the
+/// bottom, behind a screen that covers it.
+fn dimmed() -> Placed {
+    let (top, foot) = main_screen::DIMMED;
+    let mut dim = Image::new(1, 1);
+    dim.rgba = vec![0, 0, 0, main_screen::DIM];
+    Placed {
+        image: dim,
+        at: [0.0, top],
+        size: [main_screen::WIDTH, foot - top],
+    }
+}
+
 /// Two clicks on a star closer together than this are a double click.
 const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(450);
 
@@ -1092,6 +1105,8 @@ struct Hud {
     /// The Galactic Encyclopedia, while it is open, and its words (read
     /// from the display strings when it first opens).
     encyclopedia: Option<moo3_client::encyclopedia::Window>,
+    /// Where its See Also links are, and the topic each opens.
+    encyclopedia_links: std::cell::RefCell<Vec<(moo3_client::screen::Area, usize)>>,
     book: Option<moo3_client::encyclopedia::Book>,
     /// The last topic the encyclopedia showed, which it opens on again.
     encyclopedia_topic: Option<usize>,
@@ -2055,7 +2070,6 @@ fn table(
             colour: matches!(
                 t.rect,
                 moo3_client::setup::MESSAGES
-                    | moo3_client::setup::GAMES
                     | moo3_client::saves::LIST
                     | main_screen::FLEET_SHIPS
                     | main_screen::CURRENT_DESIGN_LIST
@@ -2268,6 +2282,7 @@ impl Hud {
             task_force_last: (0, 0),
             menu: false,
             encyclopedia: None,
+            encyclopedia_links: Default::default(),
             book: None,
             encyclopedia_topic: None,
             help: Default::default(),
@@ -3424,8 +3439,30 @@ impl Hud {
             fonts: &mut fonts,
             scale,
         };
+        use moo3_client::setup;
         let content = setup.content();
         let mut out = content_pictures(&screen, [0.0, 0.0], &content, &mut painter);
+        let boxed = moo3_client::screen::areas(&screen, [0.0, 0.0], &content.view);
+        if let Some(list) = boxed.iter().find(|a| a.name == setup::GAMES) {
+            let rows = setup.rows();
+            let last = rows.len().saturating_sub(setup::GAME_ROWS);
+            let end = [0, 1].map(|k| list.at[k] + list.size[k]);
+            let shown = rows.iter().skip(setup.games_first.min(last));
+            for (n, (name, v)) in shown.take(setup::GAME_ROWS + 1).enumerate() {
+                let Some(l) = self.all.get(&name.to_ascii_lowercase()) else {
+                    continue;
+                };
+                let Some(root) = l.roots().next() else {
+                    continue;
+                };
+                let at = [list.at[0], list.at[1] + n as f32 * setup::GAME_ROW];
+                let row = moo3_client::screen::lay_out_node_at(l, root, at, v, &mut painter);
+                out.extend(
+                    row.into_iter()
+                        .filter_map(|p| moo3_client::image::clipped(p, list.at, end)),
+                );
+            }
+        }
         let panel = panel.zip(setup.panel_content());
         if let Some(((panel, _), (_, view))) = &panel {
             out.extend(lay_out(panel, panel_at, view, &mut painter));
@@ -3511,18 +3548,12 @@ impl Hud {
             {
                 setup.click(&a.name, "", None)
             } else {
-                let games = content
-                    .tables
-                    .iter()
-                    .find(|t| t.rect == moo3_client::setup::GAMES);
                 let area = parts
                     .iter()
                     .find(|a| a.name == moo3_client::setup::GAMES && a.contains(q));
                 let mut picked = None;
-                if let (Some(t), Some(a)) = (games, area) {
-                    if let Some(row) = t.row_at(a.at[1], q[1]) {
-                        picked = setup.pick_game(row);
-                    }
+                if let Some(a) = area {
+                    picked = setup.games_click([q[0] - a.at[0], q[1] - a.at[1]], a.size);
                 }
                 if setup.focus.is_none() {
                     setup.focus_on(Field::Chat);
@@ -5638,9 +5669,13 @@ impl Hud {
         use moo3_client::masters_box::{screen_of, Showing};
         screen_of(&Showing {
             open: self.open.as_deref(),
-            system: self.selected.is_some(),
+            system: self.system_view.as_ref().map(|v| v.forces),
+            fleet: self.fleet_panel.is_some(),
+            encyclopedia: self.encyclopedia.is_some(),
             tech_matrix: self.tech_matrix,
             finance_ledger: self.finance_tab == 1,
+            development_plans: self.empire_tab == 1,
+            planets_location: self.planets_location,
             espionage: self.personnel.espionage,
             senate: self.fo_senate,
             diplomacy: self.fo_diplomacy,
@@ -7110,16 +7145,16 @@ impl Hud {
         }
         // It opens on the table of contents and the last topic read
         // (`0x4b7fa0`, game state `+0x30`), or its welcome before any.
-        self.encyclopedia = Some(moo3_client::encyclopedia::Window {
-            picked: self.encyclopedia_topic,
-            ..Default::default()
-        });
+        self.encyclopedia = Some(moo3_client::encyclopedia::Window::open(
+            self.encyclopedia_topic,
+        ));
         self.sounds.push(moo3_client::screen::PANEL_OPENS);
     }
 
     /// A click in the Galactic Encyclopedia: its radio buttons switch the
     /// list, a row opens its topic, the scroll bars move the list and the
-    /// text, See Also opens the first related topic, and CLOSE closes it.
+    /// text, a See Also link opens its topic, the keyword box takes the
+    /// keys, FIND IT searches, and CLOSE closes it.
     fn encyclopedia_click(&mut self, q: [f32; 2]) {
         use moo3_client::encyclopedia as ency;
         let (Some(w), Some(book), Some(layout)) = (
@@ -7138,9 +7173,20 @@ impl Hud {
             self.sounds.push(moo3_client::screen::PANEL_CLOSES);
             return;
         }
-        if find(ency::CONTENTS_BUTTON).is_some() || find(ency::INDEX_BUTTON).is_some() {
-            w.index = find(ency::INDEX_BUTTON).is_some();
-            w.first = 0;
+        w.typing = find(ency::FIND_BOX).is_some();
+        if w.typing {
+            return;
+        }
+        if find(ency::FIND).is_some() {
+            w.find(book);
+            return;
+        }
+        if find(ency::CONTENTS_BUTTON).is_some() {
+            w.list(ency::Listed::Contents);
+            return;
+        }
+        if find(ency::INDEX_BUTTON).is_some() {
+            w.list(ency::Listed::Index);
             return;
         }
         if let Some(a) = find(ency::LIST) {
@@ -7175,14 +7221,9 @@ impl Hud {
             }
             return;
         }
-        if find(ency::ALSO).is_some() {
-            let first = w
-                .picked
-                .and_then(|i| book.topics.get(i))
-                .and_then(|t| t.also.first().copied());
-            if let Some(i) = first {
-                w.pick(i);
-            }
+        let links = self.encyclopedia_links.borrow();
+        if let Some(&(_, i)) = links.iter().find(|(a, _)| a.contains(q)) {
+            w.pick(i);
         }
     }
 
@@ -7197,7 +7238,14 @@ impl Hud {
             return Vec::new();
         };
         let view = w.view(book);
-        let mut out = lay_out(layout, ency::AT, &view, painter);
+        moo3_client::screen::links_shown();
+        // The original's dims what it covers, as GROUND FORCES does.
+        let mut out = vec![dimmed()];
+        out.extend(lay_out(layout, ency::AT, &view, painter));
+        let also = w.picked.and_then(|i| book.topics.get(i));
+        let also = also.map_or(&[][..], |t| &t.also);
+        let links = moo3_client::screen::links_shown().into_iter();
+        *self.encyclopedia_links.borrow_mut() = links.zip(also.iter().copied()).collect();
         let list = moo3_client::screen::areas(layout, ency::AT, &view)
             .into_iter()
             .find(|a| a.name == ency::LIST);
@@ -7578,14 +7626,7 @@ impl Hud {
     ) -> Vec<Placed> {
         // The game's screen shows through, dimmed but for the bars at the
         // top and the bottom.
-        let (top, foot) = main_screen::DIMMED;
-        let mut dim = Image::new(1, 1);
-        dim.rgba = vec![0, 0, 0, main_screen::DIM];
-        let mut out = vec![Placed {
-            image: dim,
-            at: [0.0, top],
-            size: [main_screen::WIDTH, foot - top],
-        }];
+        let mut out = vec![dimmed()];
         out.extend(content_pictures(l, at, content, painter));
         for piece in pieces {
             let Some(l) = self.layout_named(piece.layout) else {
@@ -13269,6 +13310,21 @@ impl ApplicationHandler for App {
                         .star_key(key.as_ref(), &self.session.state, self.session.queued());
                 if let Some(order) = order {
                     self.session.queue(order);
+                }
+                self.refresh();
+            }
+            // So does the encyclopedia's keyword box.
+            WindowEvent::KeyboardInput { event, .. }
+                if self.hud.encyclopedia.as_ref().is_some_and(|w| w.typing)
+                    && event.state == ElementState::Pressed =>
+            {
+                let key = typed(&event);
+                if key.is_none() && !is_escape(&event) {
+                    // Shift, Num Lock and the like: not Escape.
+                    return;
+                }
+                if let (Some(w), Some(book)) = (&mut self.hud.encyclopedia, &self.hud.book) {
+                    w.key(key.as_ref(), book);
                 }
                 self.refresh();
             }

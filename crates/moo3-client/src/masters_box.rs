@@ -197,11 +197,16 @@ pub fn click(shape: &Shape, q: [f32; 2], (first, total, shown): (usize, usize, u
 pub struct Showing<'a> {
     /// The open screen's frame, if any.
     pub open: Option<&'a str>,
-    /// A star is picked on the map: its system panel is up.
-    pub system: bool,
+    /// The star system screen is up, on its FORCES list or not.
+    pub system: Option<bool>,
+    /// The galaxy map's fleet panel is up.
+    pub fleet: bool,
+    pub encyclopedia: bool,
     /// The tabs of the screens that have them.
     pub tech_matrix: bool,
     pub finance_ledger: bool,
+    pub development_plans: bool,
+    pub planets_location: bool,
     pub espionage: bool,
     pub senate: bool,
     pub diplomacy: bool,
@@ -245,15 +250,21 @@ pub fn screen_of(s: &Showing<'_>) -> Option<u8> {
     if s.bombardment {
         return Some(25);
     }
+    if s.encyclopedia {
+        return Some(8);
+    }
     let Some(open) = s.open else {
-        return Some(if s.system { 2 } else { 0 });
+        return Some(match s.system {
+            Some(forces) => 2 + u8::from(forces),
+            None => u8::from(s.fleet),
+        });
     };
     Some(match open {
         "MainUI_TechPanel_Frame" if s.tech_matrix => 10,
         "MainUI_TechPanel_Frame" => 9,
         "MainUI_FinancePanel_Frame" if s.finance_ledger => 12,
         "MainUI_FinancePanel_Frame" => 11,
-        "MainUI_EmpirePanel_Frame" => 13,
+        "MainUI_EmpirePanel_Frame" => 13 + u8::from(s.development_plans),
         "MainUI_LeadersPanel_Frame" if s.espionage => 16,
         "MainUI_LeadersPanel_Frame" => 15,
         "MainUI_ForeignOfficePanel_Frame" if s.senate => 18,
@@ -267,7 +278,7 @@ pub fn screen_of(s: &Showing<'_>) -> Option<u8> {
             2 => 23,
             _ => return None,
         },
-        f if f == PLANETS_FRAME => 6,
+        f if f == PLANETS_FRAME => 6 + u8::from(s.planets_location),
         f if f == SITREP => 5,
         f if f == PLANET_INFO => 4,
         _ => return None,
@@ -352,7 +363,7 @@ mod tests {
         let name = |s: &Showing<'_>| screen_of(s).map(|n| SCREENS[usize::from(n)]);
         assert_eq!(name(&Showing::default()), Some("kMNGalaxyMap"));
         let system = Showing {
-            system: true,
+            system: Some(false),
             ..Default::default()
         };
         assert_eq!(name(&system), Some("kMNSystemScreen_Survey"));
@@ -384,5 +395,32 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(name(&battle), Some("kMNSpaceCombat"));
+        let forces = Showing {
+            system: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(name(&forces), Some("kMNSystemScreen_Forces"));
+        let fleet = Showing {
+            fleet: true,
+            ..Default::default()
+        };
+        assert_eq!(name(&fleet), Some("kMNGalaxyMap_TaskForce"));
+        let plans = Showing {
+            open: Some("MainUI_EmpirePanel_Frame"),
+            development_plans: true,
+            ..Default::default()
+        };
+        assert_eq!(name(&plans), Some("kMNEmpire_DevPlans"));
+        let location = Showing {
+            open: Some(crate::main_screen::PLANETS_FRAME),
+            planets_location: true,
+            ..Default::default()
+        };
+        assert_eq!(name(&location), Some("kMNPlanetsScreen_Loc"));
+        let book = Showing {
+            encyclopedia: true,
+            ..location
+        };
+        assert_eq!(name(&book), Some("kMNEncyclopedia"));
     }
 }

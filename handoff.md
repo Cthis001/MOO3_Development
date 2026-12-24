@@ -111,6 +111,9 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
 * 9.32: the Technology screen as the original's (green sliders, pictured research
   items, VIEW BY, school descriptions, project events, scrolling), and development
   plans saved and loaded (`dev_plans.rs`, `saves::Panel::open_plans`).
+* 9.30: the encyclopedia looks as the original's and has its keyword search and See
+  Also links (`encyclopedia.rs`); the multi-player lists use the original's rows
+  (`Setup::rows`); every screen but the ground scheduler asks for its Master's note.
 * 9.7: single buildings can be pulled down and queued improvements taken back from
   the planet screen; queues drop what has no place; terraforming suits the most
   numerous people; planets keep their first leader; each orbital belongs to its

@@ -311,6 +311,9 @@ pub struct View {
     /// Scrolling texts, by the name their box's `SCRRHOOK` gives them,
     /// whose bar shows only while there is more than fits.
     pub bare: Vec<String>,
+    /// Scrolling texts, by the same names, whose bar loses its thumb and
+    /// has its arrows greyed while there is no more than fits.
+    pub greyed: Vec<String>,
     /// Rects (by name) whose tiles stored at opacity 0 stay unseen: the
     /// game shows them at run time (the technology matrix's lit and
     /// ghosted boxes, `TechApp%d`, `GhostedR`).
@@ -582,6 +585,17 @@ fn broken_lines(
     let words = if style.one_line {
         joined = words.replace("/p", " ");
         joined.as_str()
+    } else {
+        words
+    };
+    // The strings' own line ends, where their files wrap, are no more than
+    // the blank between two words.
+    let unwrapped;
+    let words = if words.contains(['\n', '\r']) {
+        let parts = words.split(['\n', '\r']).map(str::trim);
+        let parts: Vec<&str> = parts.filter(|p| !p.is_empty()).collect();
+        unwrapped = parts.join(" ");
+        unwrapped.as_str()
     } else {
         words
     };
@@ -1736,6 +1750,9 @@ fn scroll_box(
             let n = scrolled.total as f32;
             [scrolled.first as f32 / n, scrolled.shown as f32 / n]
         };
+        if scrolled.last == 0 && view.greyed.contains(&name) {
+            v.still.push(thumb.clone());
+        }
         v.thumbs.entry(thumb).or_insert(t);
         if scrolled.last == 0 && view.bare.contains(&name) {
             // The bar's parts are the box's children but the list.
