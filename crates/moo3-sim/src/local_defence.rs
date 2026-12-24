@@ -164,7 +164,7 @@ pub fn planetary_defence(
     // on the way (`0x6f4960`), so it never finds one. What is left: the
     // drawn shield, or of the codes the planet has none of the one with the
     // highest value (the later on a tie), unless the building with no code
-    // is worth as much (original bug 150).
+    // is worth as much (original bug 155).
     if drawn.is_some() {
         return drawn;
     }

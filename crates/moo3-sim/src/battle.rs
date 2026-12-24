@@ -2174,6 +2174,25 @@ pub fn planet_shield(
     ship.defenses.shield.map(|s| [s.block, s.strength])
 }
 
+/// What the planet screen says of `planet`'s shield (`0x57c750`): how much
+/// it stops, the generator's own ` StpPow` or all, and the `PlanShld` on
+/// the planet's list (slot `0xe4`, `0x6a8fe0`). Neither is what it fights
+/// with ([`planet_shield`]): the generator keeps its figures under other
+/// tags (`docs/original-bugs.md`). `None` without its generator.
+pub fn shield_shown(
+    state: &crate::GameState,
+    planet: &crate::system::Planet,
+) -> Option<[Fixed; 2]> {
+    use crate::modifiers::{Modifiers, Tag};
+    let races = state.races.as_ref()?;
+    let generator = Tag::new("PlnShd01");
+    planet.buildings.contains(&generator).then_some(())?;
+    let own = Modifiers(crate::planet_buildings::values(&races.research, generator).to_vec());
+    let stops = own.apply(Tag::new("StpPow"), Fixed::ONE);
+    let strength = crate::homeworld::own_modifiers(state, planet).add(Tag::new("PlanShld"));
+    Some([stops, strength])
+}
+
 /// Space combat: each conflict, in order, fought out with
 /// [`resolve_with_retreats`] between the two empires' ships at the star
 /// and their planets there ([`crate::planet_combat`], after the ships).

@@ -44,7 +44,9 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// one that names a star (122) and the one that dismisses a leader (123).
 /// Version 17 added the order that sets the regional zoning (125). That build
 /// also reads the policy from an original save, so an older save of a game
-/// begun from one that is not Natural stops at its first turn.
+/// begun from one that is not Natural stops at its first turn. It rounds what
+/// government areas give in the original's order and prices a loaded original
+/// save's clean-up before its first turn too, so older saves can stop at a turn.
 /// Version 18 added the order that takes a design's ships out of the build
 /// queues (126).
 pub(crate) const VERSION: u16 = 18;

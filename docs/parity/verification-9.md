@@ -197,7 +197,7 @@ turns from the original's saves of turns 70 to 99, original / port:
 | System warships | 100 | 66 | 94 |
 | Deployment centres | 25 | 20 | 22 |
 
-Three causes: the choice of the building (original bug 150), the
+Three causes: the choice of the building (original bug 155), the
 threatened stars ([`ai.md`](../reverse-engineering/ai.md), "Border and
 threatened stars"), and which colonies count as the least defended fifth
 (the newest, not those with the highest star numbers).
