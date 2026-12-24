@@ -1320,6 +1320,8 @@ struct Hud {
     planet_sort: [usize; 2],
     /// The planets screen's ticked filters, a bit each ([`main_screen::PLANET_FILTERS`]).
     planet_filters: u8,
+    /// The planets screen's VIEW BY choice ([`main_screen::planet_view_words`]).
+    planet_view: usize,
     /// Lines of the planets list scrolled past.
     planet_scroll: usize,
     /// The planets list's picked line, for its buttons: star and orbit.
@@ -1630,6 +1632,7 @@ fn personnel_press(
     hit: &PersonnelHit,
     q: [f32; 2],
     double: bool,
+    right: bool,
 ) -> Option<Vec<personnel::Act>> {
     use personnel::{List, Pressed};
     if p.menu {
@@ -1691,7 +1694,7 @@ fn personnel_press(
         (personnel::CANCEL, _) => p.inserting = false,
         (personnel::DISMISS, _) => return Some(office.dismiss(p)),
         (personnel::RETIRE, _) => return Some(office.retire(p)),
-        (personnel::CIRCLE_BOX, _) => p.menu = true,
+        (personnel::CIRCLE_BOX, _) => p.menu = !right,
         (personnel::RECRUIT, _) => return Some(office.recruit(p)),
         (personnel::DELETE, _) => return Some(office.delete(p)),
         (personnel::RECALL, _) => return Some(office.recall(p)),
@@ -2548,6 +2551,7 @@ impl Hud {
             item_info_scroll: ((false, 0, 0), 0),
             planet_sort: [0, 0],
             planet_filters: 0,
+            planet_view: 0,
             planet_scroll: 0,
             planet_pick: None,
             planets_location: false,
@@ -3209,6 +3213,33 @@ impl Hud {
     fn resolve(&mut self, what: (&'static str, &'static str)) {
         self.resolving = Some(std::time::Instant::now() + RESOLVING_SHOWN);
         self.resolving_what = what;
+    }
+
+    /// Whether the pointer at window point `p` is on an open list or its box.
+    fn list_holds(&self, p: [f32; 2]) -> bool {
+        let (scale, at) = self.fit;
+        moo3_client::dropdown::holds([0, 1].map(|i| (p[i] - at[i]) / scale))
+    }
+
+    /// Escape in the game: closes what is on top, with its open list; the
+    /// original's never closes a list alone (`0x452160`). Whether there was
+    /// anything to close.
+    fn escape(&mut self) -> bool {
+        self.close_list();
+        std::mem::take(&mut self.phase.asking)
+            || std::mem::take(&mut self.orbital.asking)
+            || std::mem::take(&mut self.invasion.asking)
+            || self.in_phase()
+            || self.ground.take().is_some()
+            || self.formation.take().is_some()
+            || self.task_force.as_mut().is_some_and(|f| f.escape())
+            || self.task_force.take().is_some()
+            || std::mem::take(&mut self.confirm_new)
+            || std::mem::take(&mut self.hot_list)
+            || std::mem::take(&mut self.menu)
+            || self.open.take().is_some()
+            || self.system_view.take().is_some()
+            || self.selected.take().is_some()
     }
 
     /// The scheduler is up, in one of its three phases.
@@ -4345,14 +4376,12 @@ impl Hud {
         if screen.name == main_screen::PLANETS_SCREEN {
             if let Some(id) = main_screen::shown_empire(state, player) {
                 let (mut view, mut table, _) =
-                    main_screen::planets_list(state, id, self.planet_sort, self.planet_filters);
-                let shown = main_screen::PLANET_DETAILS.get(self.planet_details);
+                    main_screen::planets_list(state, id, &self.names, self.planet_picks());
+                let shown = main_screen::planet_detail_words(&self.names);
                 view.texts.insert(
                     main_screen::PLANET_DETAILS_BOX.into(),
-                    shown.copied().unwrap_or_default().into(),
+                    shown.get(self.planet_details).cloned().unwrap_or_default(),
                 );
-                view.texts
-                    .insert(main_screen::PLANET_VIEW_BOX.into(), "Dominant".into());
                 // The lines are drawn from their templates
                 // ([`Hud::planet_lines`]); a plain table only without them.
                 let first = self.planet_scroll.min(table.rows.len().saturating_sub(1));
@@ -4544,7 +4573,7 @@ impl Hud {
         let mut p = std::mem::take(&mut self.personnel);
         let office = self.office(state, player, queued);
         let double = self.double && !right;
-        let acts = personnel_press(&office, &mut p, &self.all, &hit, q, double);
+        let acts = personnel_press(&office, &mut p, &self.all, &hit, q, double, right);
         self.personnel = p;
         let mut orders = Vec::new();
         for act in acts? {
@@ -5495,7 +5524,7 @@ impl Hud {
             queued,
         };
         let mut exchange = self.fo_exchange.clone();
-        let done = exchange.click(&game, &self.all, at, q, self.double && !right)?;
+        let done = exchange.click(&game, &self.all, at, q, self.double && !right, right)?;
         Some((exchange, done))
     }
 
@@ -6316,7 +6345,7 @@ impl Hud {
             let (screen, origin, _) = self.open_content(state, player, queued)?;
             let mut matrix = self.fo_matrix.clone();
             matrix
-                .press(&game, &self.all, (screen, origin), q)
+                .press(&game, &self.all, (screen, origin), q, right)
                 .then_some(matrix)
         });
         if let Some(matrix) = pressed {
@@ -6330,7 +6359,7 @@ impl Hud {
                 let mut nd = self.new_design.clone();
                 let (all, names) = (&self.all, &self.names);
                 let at = (screen, origin);
-                if design_panels::click(q, all, at, state, player, names, &mut nd) {
+                if design_panels::click(q, right, all, at, state, player, names, &mut nd) {
                     self.new_design = nd;
                     return (true, None);
                 }
@@ -6681,6 +6710,8 @@ impl Hud {
                     queued,
                 };
                 if right && self.fo_bills.proposing {
+                    // Off an open list it closes that.
+                    self.fo_bills.close_menu();
                     return (true, None);
                 }
                 let mut bills = self.fo_bills.clone();
@@ -6858,7 +6889,7 @@ impl Hud {
                 let id = main_screen::shown_empire(state, player);
                 if let (Some(list), Some(id)) = (list, id) {
                     let (_, _, mut spots) =
-                        main_screen::planets_list(state, id, self.planet_sort, self.planet_filters);
+                        main_screen::planets_list(state, id, &self.names, self.planet_picks());
                     spots.drain(..self.planet_scroll.min(spots.len().saturating_sub(1)));
                     // The arrows of a line's Build Queue open the planet's
                     // screen on that build list (`0x4ca4e0`).
@@ -7605,9 +7636,8 @@ impl Hud {
             queued,
             strings: &self.names.strings,
         };
-        let moves = right || self.double;
         let star = window.star;
-        let answer = window.click(game, &parts, q, moves);
+        let answer = window.click(game, &parts, q, self.double, right);
         if answer == Answer::Stay {
             return None;
         }
@@ -8689,9 +8719,8 @@ impl Hud {
             if y + main_screen::PLANET_LINE_STEP > bottom + 2.0 {
                 break;
             }
-            let Some(line) =
-                main_screen::planet_line(state, me, &self.names, spot, self.planet_details)
-            else {
+            let shows = [self.planet_details, self.planet_view];
+            let Some(line) = main_screen::planet_line(state, me, &self.names, spot, shows) else {
                 continue;
             };
             let at = [list.at[0], y];
@@ -9154,6 +9183,15 @@ impl Hud {
         out
     }
 
+    /// What the planets screen's boxes have picked for its list.
+    fn planet_picks(&self) -> main_screen::PlanetPicks {
+        main_screen::PlanetPicks {
+            sort: self.planet_sort,
+            view: self.planet_view,
+            filters: self.planet_filters,
+        }
+    }
+
     /// The planets the planets screen lists, in its order, by star and
     /// orbit.
     fn planet_spots(
@@ -9162,8 +9200,7 @@ impl Hud {
         player: Option<EmpireId>,
     ) -> Option<Vec<(usize, u8)>> {
         let id = main_screen::shown_empire(state, player)?;
-        let (_, _, spots) =
-            main_screen::planets_list(state, id, self.planet_sort, self.planet_filters);
+        let (_, _, spots) = main_screen::planets_list(state, id, &self.names, self.planet_picks());
         Some(spots)
     }
 
@@ -13327,14 +13364,21 @@ impl ApplicationHandler for App {
                 self.next_movie();
             }
             WindowEvent::MouseInput { .. } if self.movie.is_some() => {}
-            // Escape closes an open list before anything else.
+            // Escape closes an open list before anything else on the screens
+            // out of the game; in it the list only goes with its screen.
             WindowEvent::KeyboardInput { event, .. }
                 if event.state == ElementState::Pressed
                     && is_escape(&event)
-                    && self.hud.close_list() =>
+                    && self.hud.escape_list() =>
             {
                 self.refresh();
             }
+            // A right press on an open list or its box does nothing.
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Right,
+                ..
+            } if self.hud.list_holds(self.cursor) => {}
             WindowEvent::MouseInput {
                 state,
                 button: button @ (MouseButton::Left | MouseButton::Right),
@@ -13788,7 +13832,10 @@ impl ApplicationHandler for App {
                         self.hud.chat.open = !self.hud.chat.open;
                         self.hud.close_list();
                     }
-                    None => self.hud.chat.open = false,
+                    None => {
+                        self.hud.close_list();
+                        self.hud.chat.open = false;
+                    }
                     Some(k) => {
                         let (me, others) = chat_people(&self.session.state, self.session.player);
                         let sent = self.hud.chat.key(&k, &me, &others);
@@ -13929,22 +13976,7 @@ impl ApplicationHandler for App {
                         self.refresh();
                     }
                     Key::Named(NamedKey::Escape) => {
-                        if std::mem::take(&mut self.hud.phase.asking)
-                            || std::mem::take(&mut self.hud.orbital.asking)
-                            || std::mem::take(&mut self.hud.invasion.asking)
-                            || self.hud.in_phase()
-                            || self.hud.ground.take().is_some()
-                            || self.hud.formation.as_mut().is_some_and(|f| f.escape())
-                            || self.hud.formation.take().is_some()
-                            || self.hud.task_force.as_mut().is_some_and(|f| f.escape())
-                            || self.hud.task_force.take().is_some()
-                            || std::mem::take(&mut self.hud.confirm_new)
-                            || std::mem::take(&mut self.hud.hot_list)
-                            || std::mem::take(&mut self.hud.menu)
-                            || self.hud.open.take().is_some()
-                            || self.hud.system_view.take().is_some()
-                            || self.hud.selected.take().is_some()
-                        {
+                        if self.hud.escape() {
                             self.refresh();
                         } else if self.hud.main {
                             // Ask first, as GAME MENU's Quit Game does; a
@@ -15341,9 +15373,9 @@ mod tests {
                 ListBox::Matrix,
                 0,
             ),
-            (planets, None, [180.0, 442.0], ListBox::PlanetSort(0), 7),
-            (planets, None, [180.0, 461.0], ListBox::PlanetSort(1), 7),
-            (planets, None, [180.0, 479.0], ListBox::PlanetView, 1),
+            (planets, None, [180.0, 442.0], ListBox::PlanetSort(0), 17),
+            (planets, None, [180.0, 461.0], ListBox::PlanetSort(1), 17),
+            (planets, None, [180.0, 479.0], ListBox::PlanetView, 20),
             (planets, None, [180.0, 498.0], ListBox::PlanetDetails, 5),
         ] {
             hud.open = None;
@@ -15367,6 +15399,9 @@ mod tests {
             let n = list.items.len();
             assert!(n > 0 && (lines == 0 || n == lines), "{of:?}: {n} lines");
             assert!(list.items.iter().all(|i| !i.words.is_empty()), "{of:?}");
+            // Only the planets screen's lists stand on their boxes here.
+            let foot = list.at[1] + list.size[1] * n.min(moo3_client::dropdown::SHOWN) as f32;
+            assert_eq!(foot == list.of[1], screen == planets, "{of:?}");
             // Off the list: it closes, and the screen stays up.
             click(&mut hud, [799.0, 599.0], false);
             assert!(hud.list(&state, me, &[]).is_none(), "{of:?}");
@@ -15381,8 +15416,102 @@ mod tests {
             let again = hud.list(&state, me, &[]).unwrap();
             assert_eq!(again.picked, line, "{of:?}");
             assert!(hud.close_list());
-            assert!(!hud.close_list(), "Escape has nothing left to close");
+            assert!(!hud.close_list(), "nothing is left to close");
         }
+    }
+
+    /// The lists the planet window, PERSONNEL and the foreign office keep
+    /// themselves: the left button opens one, the right one does not, and
+    /// Escape closes the screen with it, as the original's does.
+    #[test]
+    fn escape_closes_a_screen_with_its_open_list() {
+        use moo3_client::diplomacy_screen::{diplomacy_empires, Panel, EMPHASIS, EXCHANGE};
+        use moo3_client::planet_screen::PlanetScreen;
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let originals = moo3_client::saves::list_originals(&install.root().join("SaveGameFiles"));
+        let loaded = originals.iter().find_map(|save| {
+            let (state, me, ..) = load_game(&save.path.to_string_lossy(), None, None).ok()?;
+            let them = *diplomacy_empires(&state, me?).first()?;
+            Some((state, me, them))
+        });
+        let Some((state, me, them)) = loaded else {
+            eprintln!("skipped: no .gam file with a met empire in the install");
+            return;
+        };
+        let mut hud = Hud::load(Some(&install), 1, None);
+        hud.main = true;
+        hud.settings.masters_notes = false;
+        hud.fit = (1.0, [0.0, 0.0]);
+        let check = |hud: &mut Hud, at: [f32; 2], what: &str| {
+            let screen = hud.open.clone();
+            hud.click(at, true, &state, me, &[]);
+            assert!(!hud.close_list(), "{what}: a right click opens no list");
+            assert_eq!(hud.open, screen, "{what}");
+            hud.click(at, false, &state, me, &[]);
+            assert!(hud.close_list(), "{what}: a click opens the list");
+            hud.click(at, false, &state, me, &[]);
+            assert!(hud.escape() && hud.open.is_none(), "{what}: Escape");
+            assert!(!hud.close_list(), "{what}: the list went too");
+            hud.open = screen;
+        };
+        // PLANETARY INFRASTRUCTURE's kinds of area.
+        let mut systems = state.galaxy.systems.iter().enumerate();
+        let own = systems.find_map(|(star, s)| {
+            let mut planets = s.as_ref()?.planets.iter();
+            Some((star, planets.find(|p| p.owner == me)?.orbit))
+        });
+        hud.open_planet(own.unwrap(), false);
+        hud.planet = PlanetScreen::open_at(moo3_client::sitrep::Shows::Infrastructure);
+        let opens = |hud: &Hud, q: [f32; 2]| {
+            let game = hud.planet_game(&state, me, &[]).unwrap();
+            let mut planet = hud.planet.clone();
+            planet.press(&game, q, false, false).is_some() && planet.close_list()
+        };
+        // Each try lays the screen out again; the box is over 100 wide and
+        // over 8 high.
+        let mut spots =
+            (0..75).flat_map(|y| (0..9).map(move |x| [x as f32 * 90.0, y as f32 * 8.0]));
+        let at = spots.find(|q| opens(&hud, *q)).unwrap();
+        check(&mut hud, at, "the planet window");
+
+        // The foreign matrix's two boxes.
+        hud.open = Some(main_screen::FOREIGN_OFFICE_FRAME.to_owned());
+        (hud.fo_senate, hud.fo_diplomacy) = (false, false);
+        for name in ["MatrxCnR", "ShowCvDR"] {
+            let (screen, origin, _) = hud.open_content(&state, me, &[]).unwrap();
+            let parts = moo3_client::screen::areas(screen, origin, &View::default());
+            let b = parts.iter().find(|a| a.name == name).unwrap().at;
+            check(&mut hud, [b[0] + 3.0, b[1] + 3.0], name);
+        }
+
+        // A new exchange's emphasis; the first click is this turn's.
+        hud.open_diplomacy();
+        let (screen, origin, _) = hud.open_content(&state, me, &[]).unwrap();
+        let spot = hud.diplomacy_at(screen, origin).unwrap();
+        let panel = hud.layout_named(EXCHANGE).unwrap();
+        let parts = moo3_client::screen::areas(panel, spot, &View::default());
+        let b = parts.iter().find(|a| a.name == EMPHASIS).unwrap().at;
+        hud.click([spot[0] + 1.0, spot[1] + 1.0], false, &state, me, &[]);
+        (hud.fo_exchange.panel, hud.fo_exchange.them) = (Panel::New, Some(them));
+        check(&mut hud, [b[0] + 3.0, b[1] + 3.0], "the exchange");
+
+        // PERSONNEL's mission circles.
+        hud.open = Some("MainUI_LeadersPanel_Frame".to_owned());
+        hud.personnel.espionage = true;
+        let (screen, origin, content) = hud.open_content(&state, me, &[]).unwrap();
+        let mut all = hud.personnel_panels(screen, origin, &state, me, &[]);
+        all.push((screen, origin, content));
+        let mut parts = all
+            .iter()
+            .flat_map(|(l, at, c)| moo3_client::screen::areas(l, *at, &c.view));
+        let b = parts.find(|a| a.name == personnel::CIRCLE_BOX).unwrap().at;
+        let at = [b[0] + 3.0, b[1] + 3.0];
+        drop(parts);
+        drop(all);
+        check(&mut hud, at, "PERSONNEL");
     }
 
     /// The empire box of the senate's PROPOSE NEW BILL, and those on the
@@ -15418,7 +15547,11 @@ mod tests {
         assert!(!hud.fo_bills.menu_open(), "a right click");
         hud.click(p, false, &state, me, &[]);
         assert!(hud.fo_bills.menu_open());
-        assert!(hud.close_list() && !hud.fo_bills.menu_open(), "Escape");
+        hud.click([790.0, 300.0], true, &state, me, &[]);
+        assert!(!hud.fo_bills.menu_open(), "a right click off it");
+        hud.click(p, false, &state, me, &[]);
+        assert!(hud.escape() && hud.open.is_none(), "Escape");
+        assert!(!hud.fo_bills.menu_open());
 
         hud.open = None;
         let mut setup = Setup::new("Cy");

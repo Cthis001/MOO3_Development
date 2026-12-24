@@ -30,9 +30,22 @@ struct Desk<'a> {
 
 impl Desk<'_> {
     fn press_at(&mut self, q: [f32; 2]) -> bool {
+        self.press_with(q, false)
+    }
+
+    fn press_with(&mut self, q: [f32; 2], right: bool) -> bool {
         let design = find(self.all, SHIPYARDS).unwrap();
         let at = (design, [0.0, 0.0]);
-        click(q, self.all, at, self.state, ME, &self.names, &mut self.nd)
+        click(
+            q,
+            right,
+            self.all,
+            at,
+            self.state,
+            ME,
+            &self.names,
+            &mut self.nd,
+        )
     }
 
     fn corner(&self) -> [f32; 2] {
@@ -168,6 +181,10 @@ fn direct_fire_goes_in_with_its_options() {
     // A click beside an open list only closes it.
     d.press_tab([7.0, 30.0]);
     assert!(d.press_at([1.0, 1.0]));
+    assert_eq!(d.panel().open, None);
+    // The right button opens none.
+    let at = d.corner();
+    d.press_with([at[0] + TAB_AT[0] + 12.0, at[1] + TAB_AT[1] + 35.0], true);
     assert_eq!(d.panel().open, None);
 }
 

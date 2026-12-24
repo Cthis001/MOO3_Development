@@ -1,43 +1,32 @@
-# Handoff: the Senate's PROPOSE NEW BILL, slides and first screen after a load (8.5), 2026-12-24
+# Handoff: Escape and the right button on drop-down lists (row 7.14), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
-`git show 04dbc9c:handoff.md` (upcoming possibilities),
-`git show df74a18:handoff.md` (Ship Design's item panels),
-`git show f0c4a698:handoff.md` (new games' seeds, autosaves; its "after a load"
-item is done here),
-`git show f0f155c:handoff.md` (task forces away on expeditions),
-`git show 8e7162c:handoff.md` (star system screen),
-`git show a49804a:handoff.md` (drop-down lists),
-`git show 6422592:handoff.md` (spies' names and figures),
-`git show 66ad965:handoff.md` (computer fleets that stayed home),
-`git show b883b68:handoff.md` (SitRep technology links) and
-`git show 7375793:handoff.md` (section 9 discovery: what is next, its probes and
-leads); what they left still stands.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before is
+`git show 212a569:handoff.md` (the Planets tab's drop-down lists); what it and the ones
+it names, and `git show a49804a:handoff.md` (drop-down lists), list as left or for
+the next QA still stands.
 
 ## What this thread did
 
-Branch `claude/project-thread-rm1g9p`, on main after PR 508. Plan:
-[`docs/plans/8.5-senate-propose-and-load.md`](docs/plans/8.5-senate-propose-and-load.md);
-what the original does: `docs/reverse-engineering/ui-layouts.md`, "Foreign
-office: Orion Senate".
+Plan: [`docs/plans/dropdown-escape-right-click.md`](docs/plans/dropdown-escape-right-click.md).
+What the original does: `docs/reverse-engineering/ui-layouts.md`, the DDMENUTX
+notes. Traced in the exe, not watched in the running game.
 
-* PROPOSE NEW BILL is `senate_screen/propose.rs`; the tab's pixel scroll bars
-  are `senate_screen/bar.rs`; the slides are `Tab::step`.
-* A text's height is its lines times its points, plus a line when it has more
-  than one (`screen::asked_height`). Only the senate uses it so far: the other
-  stacked rows (`screen::stack_rows`) still add the font's drop, and probably
-  should not.
-* A loaded game shows its SitRep first (`Hud::galaxy_opens`), as after a turn.
-  So `--load SAVE --screenshot` with no `--open` now shows the SitRep, not the
-  bare map.
-* `MOO3_SCREEN_AT=SECONDS` makes a screenshot show a slide or the SITREP
-  button's blink that long after the last click.
+* Escape in the game closes the screen with its open list, as the original does
+  (`Hud::escape`). It is kept as a fault, row 143 of `docs/original-bugs.md`; the
+  screens where the port closed only the list were changed to match.
+* A right press opens no drop-down on any screen. With a list open it does
+  nothing on the list or its box (`dropdown::holds`) and closes it elsewhere.
 
-## Not done
+## What is next
 
-* A scroll bar's thumb cannot be dragged, and what a press on its track does
-  was not traced.
-* How PROPOSE NEW BILL's parts go while it shuts was not traced.
-* None of this has been watched beside the original in motion.
+* In the original a press that closes a list also reaches what is under it; the
+  port uses the press up.
+* The original's Escape on the planet window presses BACK, which returns to where
+  the window was opened from; the port goes to the map.
+* Escape with a list open on START NEW GAME, the lobby and the end's HISTORY still
+  closes the list first; the original's is not traced there.
+* The original's Escape closes Ship Design's item panel before the screen
+  (`0x9d9368`); the port closes the screen.
+* QA should try both buttons and Escape on a list beside the original.
