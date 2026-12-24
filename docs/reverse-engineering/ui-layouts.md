@@ -700,8 +700,8 @@ of it in a wider window stay black).
 The top bar (`0x450220`, refreshed by `0x4516b0`): `EmpBudgT` shows the
 treasury (empire slot `0x44c`; green above 0, red below), and `EmpCEstT`
 next to it shows `(+%balanceEst%)`, or `(%balanceEst%)` below 0, with
-empire slot `0x468`, the cycle's net. The port shows the finance
-ledger's net there.
+empire slot `0x468`, the cycle's net without the planets' gifts. The port
+shows the finance ledger's net less the gifts there.
 
 Every figure of the bar goes through the short number writer ("The short
 number writer" above) with one decimal: the treasury, the estimate, food
@@ -2022,10 +2022,50 @@ order and words (QA round 15)".
 
 Not ported yet: the
 planet classes (Classification shows the first `PLCLS` word), the
-planetary queue's item names, the food and minerals
-colours' exact rule (the port: green above need, yellow at it, red
-below), and the AU line's colour rule (the port: cyan when the planet
-has AU).
+food and minerals colours' exact rule (the port: green above need, yellow
+at it, red below). The original's (planet slots `0x400` to `0x414`), read
+but not ported: with v = the resource's balance + its need + what industry
+wants, v below what the planet makes is green, above it yellow, else white
+at balance 0 and red otherwise.
+
+### The AU, Unrest and Build Queue lines (plan 9.65)
+
+* **AU** (`0x4c9e70`) is planet slot 33 (`0x420c30`), planet `+0x30`: the
+  tax income that came to the planet last turn (`Budget::income`), not the
+  AU its economy made (`Ledger::au`, colony ledger `+0x68`), which the port
+  showed before. The line is cyan when slot 184 (`0x6995a0`) is not 0: the
+  planet sends a gift to the empire (`Budget::transfer`).
+* **Unrest** (`0x4c9a70`) is slot 179 (`0x699a20`): the highest of the
+  regions' unrest, starting from 0, rounded. The port showed their mean.
+* **Build Queue** (`0x4ca950`): both lines are `PLSRBLDQ` with the first
+  item's name (`0x665270`: a design's, a ground unit's or a building's,
+  and ` x n` for more than one) and its turns, or `PLSRBQME` / `PLSRBQPE`
+  for an empty queue. The turns come from slot 198 (`0x69b570`): the
+  categories' money (slot `0x3f4`), what it buys (`0x69a2f0`, `0x69b930`)
+  and `0x6651a0`, the greater of what the points take and what the item
+  must still wait. They are 0 when the category has no money, and
+  2147483647 when its money buys no point. The military line is cyan when
+  the queue repeats (`+0x18`).
+
+At turn 200 of the KLACKON game the four Achird planets show the
+original's AU (11838, 1582, 10447, 1795) and unrest (0). Achird
+II's Mass Synthesizer says 1 turn, as the original's: a queue asks for no
+more points than it has money for (`economy-turn.md`, "Money for the build
+queues").
+
+### Last turn's ledger from a save (plan 9.65)
+
+The import reads the treasury at the start of the cycle (empire `+0x148`)
+and the gifts from planets (`+0x330`), so the LEDGER tab of a game just
+loaded shows the original's figures.
+
+The LEDGER tab's NET SURPLUS/DEFICIT counts the gifts; the top bar's
+estimate does not. Empire slot `0x468` (`0x678030`) is the income `0x678050`
+less the expenses `0x678120`, and `0x678050` never reads `+0x330`. In the
+original at turn 200 the ledger's net is 31,331 with gifts of 21,744 and
+the bar shows (+9.6k); at turn 201, 33,466, 24,347 and (+9.1k). The
+computers' finance adviser reads the same slot, and the port's has the
+same terms.
 
 ## Technology screen's RESEARCH tab (QA v4)
 

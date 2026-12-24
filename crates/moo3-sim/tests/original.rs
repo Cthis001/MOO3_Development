@@ -1681,3 +1681,252 @@ fn artifacts_and_expeditions_are_read() {
     assert_eq!(a.holders[1], [EmpireId(4)]);
     assert_eq!(a.expeditions, [sent]);
 }
+
+/// Each system's political unit names the planet its tax goes to
+/// (`+0x1c`, a reference), and the empire keeps last turn's ledger: the
+/// treasury at the start of its turn (`+0x148`) and its planets' gifts
+/// (`+0x330`).
+#[test]
+fn saved_tax_collectors_and_ledgers_load() {
+    let paths = saves();
+    if paths.is_empty() {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to an install with saves in SaveGameFiles");
+        return;
+    }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let fleet = std::sync::Arc::new(moo3_sim::FleetRules::new(&rules, &designs));
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(fleet),
+        ..Default::default()
+    };
+    let mut systems = 0;
+    for path in paths {
+        let data = std::fs::read(&path).unwrap();
+        let file = path.display().to_string();
+        let state = moo3_sim::GameState::from_original(&data, &file, &config).unwrap();
+        let players = Save::parse(&file, &data).unwrap().players(&file).unwrap();
+        for p in players.iter().filter(|p| p.slot < 32) {
+            let Some(e) = state.empires.iter().find(|e| e.name == p.empire.name) else {
+                continue;
+            };
+            assert_eq!(
+                e.ledger.start_treasury,
+                i64::from(p.empire.field_13c[3] as i32)
+            );
+            assert_eq!(
+                e.ledger.planet_gifts,
+                i64::from(p.empire.field_328[2] as i32)
+            );
+            for (_, star, s) in p.empire.sectors.iter().flat_map(|(_, s)| &s.systems) {
+                let [_, at, orbit, moon] = s.unit.reference.to_be_bytes();
+                if moon != 0 || at != *star {
+                    continue;
+                }
+                let planets = &state.galaxy.systems[usize::from(*star)]
+                    .as_ref()
+                    .unwrap()
+                    .planets;
+                let ours: Vec<u8> = planets
+                    .iter()
+                    .filter(|x| x.budget.collects_for == Some(e.id))
+                    .map(|x| x.orbit)
+                    .collect();
+                assert_eq!(ours, [orbit], "{file}: {} at star {star}", e.name);
+                systems += 1;
+            }
+        }
+    }
+    println!("{systems} systems");
+}
+
+/// Each save a turn before another of the same game, played one turn with
+/// no orders, and that other save.
+fn played_pairs() -> Vec<(moo3_sim::GameState, moo3_sim::GameState)> {
+    let paths = saves();
+    if paths.is_empty() {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to an install with saves in SaveGameFiles");
+        return Vec::new();
+    }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let fleet = std::sync::Arc::new(moo3_sim::FleetRules::new(&rules, &designs));
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(fleet),
+        ..Default::default()
+    };
+    let states: Vec<_> = paths
+        .iter()
+        .map(|path| {
+            let data = std::fs::read(path).unwrap();
+            moo3_sim::GameState::from_original(&data, &path.display().to_string(), &config).unwrap()
+        })
+        .collect();
+    let next = |a: &moo3_sim::GameState| {
+        let mut later = states.iter().filter(|b| b.turn == a.turn + 1);
+        later
+            .find(|b| b.galaxy.stars == a.galaxy.stars && b.galaxy.names == a.galaxy.names)
+            .cloned()
+    };
+    states
+        .iter()
+        .filter_map(|a| {
+            let b = next(a)?;
+            let mut played = a.clone();
+            played.advance(&[]);
+            Some((played, b))
+        })
+        .collect()
+}
+
+/// The Heavy Foot of Government counts the systems in an empire's list,
+/// which keeps those it has lost (`0x6745a0`; slot 53 of a system,
+/// `0x6dc530`, adds the system), and takes nothing from the senate's laws.
+#[test]
+fn saved_heavy_feet_count_the_systems() {
+    let (mut near, mut all) = (0, 0);
+    for (played, b) in played_pairs() {
+        for e in &b.empires {
+            let Some(ours) = played.empire(e.id).filter(|x| x.name == e.name) else {
+                continue;
+            };
+            let (x, y) = (ours.heavy_foot.to_f64(), e.heavy_foot.to_f64());
+            all += 1;
+            if (x - y).abs() < 0.001 {
+                near += 1;
+            } else {
+                println!("turn {} {}: {x:.4} save {y:.4}", b.turn + 1, e.name);
+            }
+        }
+    }
+    println!("{near} of {all}");
+    assert!(near * 10 >= all * 9, "{near} of {all}");
+}
+
+/// The government areas' pushes go by the labourers who were there before
+/// the turn's forced labour: empire slot 47 runs for every empire before
+/// any empire's turn (`0x4ac190`). The labourers count by the empire's slave
+/// oppression.
+#[test]
+fn saved_infrastructure_goes_by_last_turns_labourers() {
+    let (mut near, mut all) = (0, 0);
+    for (played, b) in played_pairs() {
+        for (x, y) in played.galaxy.systems.iter().zip(&b.galaxy.systems) {
+            let (Some(x), Some(y)) = (x, y) else { continue };
+            for q in y.planets.iter().filter(|q| q.owner.is_some()) {
+                let same = |p: &&moo3_sim::system::Planet| p.orbit == q.orbit && p.owner == q.owner;
+                let Some(p) = x.planets.iter().find(same) else {
+                    continue;
+                };
+                for (r, s) in p.body.regions.iter().zip(&q.body.regions) {
+                    all += 1;
+                    let gap = (r.infrastructure.to_f64() - s.infrastructure.to_f64()).abs();
+                    near += u32::from(gap < 0.01);
+                }
+            }
+        }
+    }
+    println!("{near} of {all} regions");
+    assert!(near * 100 >= all * 96, "{near} of {all}");
+}
+
+/// The empires' military grants (`0x633990`) reach the military queues:
+/// without them these fell 5% behind the save's in a turn.
+#[test]
+fn saved_military_queues_get_their_grants() {
+    let (mut port, mut save) = (0, 0);
+    for (played, b) in played_pairs() {
+        for (x, y) in played.galaxy.systems.iter().zip(&b.galaxy.systems) {
+            let (Some(x), Some(y)) = (x, y) else { continue };
+            for q in y.planets.iter().filter(|q| q.owner.is_some()) {
+                let same = |p: &&moo3_sim::system::Planet| p.orbit == q.orbit && p.owner == q.owner;
+                let Some(p) = x.planets.iter().find(same) else {
+                    continue;
+                };
+                let (Some(u), Some(v)) = (p.ship_queue.first(), q.ship_queue.first()) else {
+                    continue;
+                };
+                if (u.cost, u.design, u.building) == (v.cost, v.design, v.building) {
+                    port += u.progress;
+                    save += v.progress;
+                }
+            }
+        }
+    }
+    println!("{port} points, {save} in the saves");
+    assert!((port - save).abs() * 50 <= save, "{port} {save}");
+}
+
+/// The finance adviser counts the building orders the governors gave
+/// earlier in the turn (`0x69a260` reads the queues as they then stand).
+#[test]
+fn saved_budgets_count_this_turns_building_orders() {
+    let (mut exact, mut all) = (0, 0);
+    for (played, b) in played_pairs() {
+        for v in &b.empires {
+            let Some(u) = played.empires.iter().find(|u| u.name == v.name) else {
+                continue;
+            };
+            exact += u32::from(u.budget_items[..3] == v.budget_items[..3]);
+            all += 1;
+        }
+    }
+    println!("{exact} of {all} budgets");
+    assert!(exact * 100 >= all * 45, "{exact} of {all}");
+}
+
+/// An empire that broke away knows its parent's technologies, but its
+/// saved list has none of their effects (original bug 130).
+#[test]
+fn saved_technology_effects_are_the_saves() {
+    let Some(install) = moo3_data::install::Install::from_env() else {
+        return;
+    };
+    let install = install.unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let fleet = std::sync::Arc::new(moo3_sim::FleetRules::new(&rules, &designs));
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(fleet),
+        ..Default::default()
+    };
+    for path in saves() {
+        let data = std::fs::read(&path).unwrap();
+        let name = path.display().to_string();
+        let state = moo3_sim::GameState::from_original(&data, &name, &config).unwrap();
+        let save = moo3_data::gam::Save::parse(&name, &data).unwrap();
+        for p in save.players(&name).unwrap() {
+            let Some(e) = state.empires.iter().find(|e| e.name == p.empire.name) else {
+                continue;
+            };
+            let (port, saved) = (e.tech.effects.0.len(), p.empire.modifiers.len());
+            assert!(port <= saved, "{name} {}: {port} of {saved}", e.name);
+        }
+    }
+}
+
+/// The spending figures clean pollution up at the planet's own modifiers
+/// (its buildings, events and specials too), as the turn does
+/// (`0x6a0570`, `0x6a02c0`).
+#[test]
+fn saved_planets_clean_up_at_their_own_price() {
+    let (mut same, mut all) = (0, 0);
+    for (played, _) in played_pairs() {
+        let planets = played.galaxy.systems.iter().flatten();
+        for p in planets.flat_map(|s| &s.planets) {
+            if p.owner.is_none() || p.economy.industry.trunc() == 0 {
+                continue;
+            }
+            let (spent, _) = moo3_sim::spending::planet_spending(&played, p);
+            all += 1;
+            same += u32::from(spent.pollution == p.budget.pollution.cost(spent.production));
+        }
+    }
+    println!("{same} of {all} planets");
+    assert!(same * 100 >= all * 95, "{same} of {all}");
+}

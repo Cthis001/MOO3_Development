@@ -475,7 +475,22 @@ through slot 186.
 `spending::to_split`; `homeworld::plan_gifts` runs at the end of
 `homeworld::produce`, and the treasury takes the gifts with the taxes.
 `Command::SetGift` (tag 86) is order 101. The save import reads `+0xac` and
-`+0xb0`. None of the saves in hand has a gift.
+`+0xb0`.
+
+**Checked** (plan 9.65) on the KLACKON game's saves of turns 196 to 200.
+The original's own saved figures satisfy the rule on all 172 KLACKON planet
+turns and on all but 1 of 1,608 of the computers'. The port's gifts there
+were still about six times too high (147,849 against 22,896 at turn 199 to
+200), because the system tax went to the wrong planet: see "The system's
+recipient" in [`government-unrest-research.md`](government-unrest-research.md).
+A planet that lost it had less income, and the rule leaves a planet 10
+turns of income, so its gift jumped. With that fixed the sums are 38,818,
+24,810, 31,464 and 42,414 against the saves' 23,614, 20,148, 20,523 and
+22,896. With the Heavy Foot, the senate's laws and the labourers in
+government areas put right they are 36,097, 25,974, 31,808 and 30,468, and
+with the capital's push along off-road links 27,130, 19,085, 22,910 and
+24,917. What is left comes from incomes still off, mostly by the forced
+labour's dice, which the rule multiplies by 10.
 
 ## Pulling areas down (5.10)
 
@@ -550,6 +565,13 @@ A queue is given its plain cost only; the clean-up part is left for slot
 for each queue.
 
 **Ported** as `spending::build_money`.
+
+**What a queue needs is capped at its money** (plan 9.65, `0x69a72f` to
+`0x69a78d`). Before the first tier each queue's need is made the lesser of
+its points and its AU. The port left this out, so a queue with a big need
+and little money drew points paid for by the others: a planetary queue
+beside a warship got about half its points. With it KLACKON's planetary
+queues agree with the save in 46 of 78 cases (37 before).
 
 ## Pollution (pass 173)
 
@@ -884,7 +906,8 @@ by tests and the decompiled code only.
 Empire slot 352 (`0x6745a0`) works it out in the empire's turn (slot 44)
 and keeps it at `+0x28`; slot 43 copies it to the empire's planets and
 slot 74 to its systems. Saves hold it. With `P` the people on the empire's
-planets (slot 19 with 0) and `n` its planets (slot 53 lists them):
+planets (slot 19 with 0) and `n` the systems in its list (each system's
+slot 53, `0x6dc530`, adds the system itself, not its planets):
 
 ```
 crowd = P / n > 16 ? fourth root(P / n / 16) - 1 : 0
@@ -893,11 +916,13 @@ foot  = (crowd * wide + 0.01 * HFofGovt additions) * HFofGovt multipliers + 1
 ```
 
 held between 0.01 and 50. 16 and 4 are `HFOGDivisors` in
-`GovernModifiers.txt` (`0x95c148`, `0x95c150`); the sheet calls the second
-row `Stars`, but the list it is compared with holds planets. So an empire
-pays more only once its planets are crowded, and size alone costs nothing.
-A last term, -0.01 times empire `+0x80`, is always 0: only the constructor
-writes that field.
+`GovernModifiers.txt` (`0x95c148`, `0x95c150`; the second row is `Stars`).
+So an empire pays more only once its systems are crowded, and size alone
+costs nothing. A system the empire has lost stays in its list, without
+planets, and still counts. A last term, -0.01 times empire `+0x658`
+(accounts `+0x80`), is left out of the port: slot 330 (`0x6744a0`) sets it
+only for an empire of more than 5 planets with something from slot
+`0x41c`, and no save compared needed it.
 
 It multiplies building prices (`0x664a70`, after `mBuildAU`), a planet's
 upkeep (after `mMaintAU`), a spy's upkeep (`0x6ccc50`), the spy office's
@@ -906,9 +931,22 @@ clean-up.
 
 **Ported** as `upkeep::heavy_foot` and `Empire::heavy_foot`.
 `Empire::effects` hands it out as a multiplier on `mBuildAU` and
-`mMaintAU`. Against the autosaves it is exact on 38 of 40 empire turns
-(pass 176). In the other two a new random event struck that the port,
-with its own dice, did not draw.
+`mMaintAU`. In pass 176 it was exact on 38 of 40 early empire turns, but
+nearly all of those are 1 whatever `n` counts, so they did not show that
+the port counted planets. On turns 196 to 200 of the KLACKON game (plan
+9.65) it now matches the save to 0.0002 for ten of eleven empires (on turn
+197 the New Orions are 0.011 off); before, for none (KLACKON 1.3281, now
+1.7965 as saved). Two
+things were wrong: `n`, and the senate's laws, whose `HFofGovt *= 0.95`
+the original never applies (original bug 125).
+
+Variaiale, an empire that broke away, was the eleventh (saved at 1.3741, the
+port gave 1.3214). A breakaway copies the old empire's research records
+(`0x4af090`, `0x4af3a0`) but never runs the end of `0x55ec90`, which puts a
+finished technology's effects on the empire's list. So it knows its
+technologies and has none of their effects: its saved list is empty
+(original bug 130). The port does the same, and the import keeps only the
+effects on the saved list.
 
 ## What a finished building does in its first turn (pass 176)
 
