@@ -1,49 +1,47 @@
-# Handoff: drop-down lists open like the original's (row 7.14), 2026-12-23
+# Handoff: the star system screen beside the original at Achird (9.26), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
-`git show 6422592:handoff.md` (the Spies screen),
-`git show 66ad965:handoff.md` (Pinell's Enemy Strength, five failing save tests),
-`git show b883b68:handoff.md` (SitRep technology links and save lists),
-`git show acfa810:handoff.md` (FLEETS tab counts),
-`git show a80fba9:handoff.md` (the galaxy map's drawing) and
-`git show 7375793:handoff.md` (section 9, PR 508); what they list as next still
-stands.
+[`docs/project-plan.md`](docs/project-plan.md).
+
+The handoff before is `git show a49804a:handoff.md` (drop-down lists, 7.14),
+before it `git show 6422592:handoff.md` (the Spies screen) and
+`git show 66ad965:handoff.md` (saved troops aboard their task forces, 8.1). What they and the ones they name
+list as left, next or for the next QA still stands.
 
 ## What this thread did
 
-Plan: [`docs/plans/dropdown-lists.md`](docs/plans/dropdown-lists.md). How the
-original's list works: `docs/reverse-engineering/ui-layouts.md`, the DDMENUTX
-part of the widget notes.
+Checked the star system screen against the 21 rows of
+[`docs/plans/9.26-star-system-screen.md`](docs/plans/9.26-star-system-screen.md)
+on cthis's turn-200 save at Achird. Most were done by PR #508 already. Fixed:
 
-* No drop-down box steps any more. A click opens its list, a line picks, any
-  other click closes it. The boxes this thread moved ignore a right click.
-* `dropdown.rs` draws every list from its box's own picture and type, ten lines
-  at most, then a scroll bar (thumb, track, wheel).
-* `open_list.rs` (client binary) holds the one open list of the department
-  screens, the chat panel, the HISTORY graph, PROPOSE NEW BILL, the ground
-  battle's plan and the lobby's empire boxes: `ListBox` names the box,
-  `Hud::list_lines` its lines and `Hud::list_pick` what a line does. A new box
-  needs a `ListBox` entry and those two arms.
-* START NEW GAME's five lists open too (`new_game::Screen::open`).
-* DEVELOPMENT POLICY's entries go in the original's order (`dev_plans::plan_ids`).
+* The green mark and the Specials line leave out a special that has lost its
+  name (Achird V's splinter colony), and name a region's special before the
+  planet's own (`system_screen::named_specials`).
+* The FORCES list shows every system ship, two to a row, and scrolls by its
+  bar and the wheel (`system_screen::ForceRows`). A planet's orbitals are no
+  longer in it.
+* The mission's badge has its own size (32 by 32); an entry has a backing only
+  when it is picked.
+* Buttons that cannot be pressed show the original's greyed picture.
+* The bar of the empire's figures is off the screen in the original too, on
+  both tabs (`0x4516b0`); the port already did that.
 
-## What is next
+What was traced is in
+[`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md), "Star system
+screen", and [`planet-specials.md`](docs/reverse-engineering/planet-specials.md).
 
-* Escape with a list open on the planet window, the foreign matrix or the
-  diplomacy exchange closes the whole screen; a right click still opens the lists
-  of those and of PERSONNEL and the formation window.
-* NEW DESIGN's boxes pick through `main_screen::pick_design_box`, which still
-  drops the design made. `new_design_click` keeps its old stepping for its first
-  three targets, which nothing calls now but a test: take it out with the
-  thread that keeps the design (`set_design_box`).
-* Not matched: the original scrolls a long list while the pointer rests within 9
-  pixels of its top or bottom edge, and by pixels; the port by whole lines.
-* Not compared side by side with the original: QA should look at the lists on the
-  next build, and at the ground battle plan's box, which no picture shows yet.
-* Nine tests of `crates/moo3-sim/tests/original.rs` fail with the autosaves 196 to
-  198 now in the install; they fail on main without this work too.
-* The planets screen's PRIMARY and SECONDARY entries are still the port's own.
-* CURRENT DESIGNS' Stealth filter lists ALL, ON and OFF, but no design carries a
-  stealth mark in the port, so ON shows none.
+## Left
+
+* The `SystemOperational_*` battle-time panels (with 8.1), and the rest of row
+  9.26's "Left".
+* The original goes on naming a ruin after it is gone, since the planet keeps
+  its name in `+0x138`. The port does not read those two slots (row 136 of
+  [`original-bugs.md`](docs/original-bugs.md)).
+* A planet's name still gets `(Battle)`, `(Invade)`, `(Bomb)` or `(Destroy)`.
+  The original adds no word; no other sign of those orders was found in its view.
+* The list's thumb cannot be dragged, only pressed beside.
+* With row 9.24's thread: Average Fertility, and the ending bank (109.2k here,
+  108.4k in the original).
+* `saved_troops_are_aboard_their_own_task_force` (PR #516) fails on the backup saves,
+  which have no troops aboard; it passes on the install's saves. It should skip there.
