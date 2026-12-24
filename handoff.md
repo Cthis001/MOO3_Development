@@ -4,9 +4,9 @@ This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md).
 
-This branch, `claude/project-thread-p02op6`, stands on main with PR #508 (the
-section 9 work), whose own notes still count and are not repeated here:
-`git show 7375793:handoff.md`.
+The handoff before is `git show acfa810:handoff.md` (the FLEETS tab). Its "Next"
+(Pinell's Enemy Strength, row 8.1) and "Left" still stand, as do the older ones
+it names, among them PR #508's (`git show 7375793:handoff.md`).
 
 ## What this thread did
 
