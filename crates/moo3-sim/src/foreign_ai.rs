@@ -65,7 +65,7 @@ fn sides(r: &Relation, empire: EmpireId) -> (&Side, &Side) {
 /// the table from `+0x910` and `+0x8cc`, one past where `0x5bf110`
 /// loads `CasusBelli` and `RelationBar`), so the first bar is never
 /// read and a value above the last is band 16.
-pub(crate) fn band(bars: &[i64], v: i32) -> usize {
+pub fn band(bars: &[i64], v: i32) -> usize {
     let v = i64::from(v);
     let mut i = 0;
     while i + 1 < bars.len() && bars[i + 1] < v {

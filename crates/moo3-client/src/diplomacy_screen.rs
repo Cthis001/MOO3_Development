@@ -21,8 +21,7 @@ use moo3_sim::{Command, GameState};
 use crate::ambassador::{self, Dice, People};
 use crate::image::{Image, Placed};
 use crate::main_screen::{
-    analysable_empires, planet_name, race_code, relation_colour, relation_level, shown_empire,
-    Names, RACE_CODES,
+    planet_name, race_code, relation_colour, relation_level, shown_empire, Names, RACE_CODES,
 };
 use crate::screen::{self, Area, Painter, TextStyle, View};
 
@@ -315,9 +314,15 @@ const KIND_NAMES: [&str; 34] = [
 
 /// The empires the viewer is in contact with, in empire order.
 pub fn diplomacy_empires(state: &GameState, viewer: EmpireId) -> Vec<EmpireId> {
-    analysable_empires(state, viewer)
-        .into_iter()
-        .filter(|e| *e != viewer)
+    let met = |e: EmpireId| {
+        let relation = state.diplomacy.relation(viewer, e);
+        relation.is_some_and(|r| r.contact > 0)
+    };
+    state
+        .empires
+        .iter()
+        .map(|e| e.id)
+        .filter(|&e| e != viewer && met(e))
         .collect()
 }
 
