@@ -209,6 +209,14 @@ These original faults are corrected:
   `0x6774c0`). The port shows the same number (`spending::research_estimate`)
   ([ui-layouts.md](reverse-engineering/ui-layouts.md)).
 
+* **How an offer is worded never changes the answer.** The tables that say so (`EmphasisModifiers`,
+  `MissedByModifier` in `ForeignRelations.txt`) have their column's heading a line too low, so the game
+  finds no column in them and every value stays 0 (`0x6f5670`, `0x6f63b0`, `0x5bf110`). Begging and
+  demanding do as well as stating. The port does the same
+  ([diplomacy.md](reverse-engineering/diplomacy.md), "The AI's side").
+* **Exchange Items lists planets the player has never seen**, by name, all but the other empire's
+  capital (`0x430850`, `0x5b9630`). The port does the same (same page, "The order of the lists").
+
 ## Dead code, not a fault
 
 Code the game never runs is noted where it was found, and is not listed
