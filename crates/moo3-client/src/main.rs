@@ -3149,10 +3149,9 @@ impl Hud {
         }
     }
 
-    /// The last turn as it now turns out (`before` is the state it started
-    /// from), without closing what is open: the battle watched goes on from
-    /// where it was in the battle as it now goes.
-    fn turn_again(&mut self, before: &GameState, session: &Session, report: &TurnReport) {
+    /// The last turn as it now turns out, without closing what is open: the
+    /// battle watched goes on from where it was in the battle as it now goes.
+    fn turn_again(&mut self, session: &Session, report: &TurnReport) {
         let (open, waits, news) = (self.open.clone(), self.sitrep_waits, self.sitrep_news());
         let blink = self.sitrep_blink;
         let (scheduling, phase) = (self.scheduling, self.phase.clone());
@@ -3160,7 +3159,7 @@ impl Hud {
         let orbital = std::mem::take(&mut self.orbital);
         let invasion = std::mem::take(&mut self.invasion);
         let ground = self.ground.take();
-        self.turn_done(before, session, report);
+        self.turn_done(session, report);
         if let Some(me) = session.player {
             self.orbital = moo3_client::orbital::Orbital::new(&report.attacks, me, &orbital);
             self.invasion = moo3_client::invasion::Invasion::new(&report.ground, me, &invasion);
@@ -4117,19 +4116,16 @@ impl Hud {
         for order in self.school_orders(&session.state, true) {
             session.queue(order);
         }
-        let before = session.state.clone();
         let report = session.end_turn();
-        self.turn_done(&before, session, &report);
+        self.turn_done(session, &report);
     }
 
-    /// What the player hears after a turn, from the state before it.
-    fn turn_done(&mut self, before: &GameState, session: &Session, report: &TurnReport) {
+    /// What the player hears after a turn.
+    fn turn_done(&mut self, session: &Session, report: &TurnReport) {
         moo3_client::thumb::release();
         self.sitrep_bar = Bar::default();
         self.sitrep = match session.player {
-            Some(me) => {
-                moo3_client::sitrep::changes(before, &session.state, report, me, &self.names)
-            }
+            Some(me) => moo3_client::sitrep::changes(&session.state, report, me, &self.names),
             None => Vec::new(),
         };
         self.ground = None;
@@ -6032,8 +6028,7 @@ impl Hud {
         self.sitrep.clear();
         self.sitrep_bar = Bar::default();
         if let (Some(last), Some(me)) = (last, player) {
-            let (before, report) = (&last.before, &last.report);
-            self.sitrep = moo3_client::sitrep::changes(before, state, report, me, &self.names);
+            self.sitrep = moo3_client::sitrep::changes(state, &last.report, me, &self.names);
             return;
         }
         let Some((bytes, me)) = record
@@ -11953,11 +11948,11 @@ impl App {
             }
             return;
         }
-        let Some((before, report)) = self.session.replay_turn(orders) else {
+        let Some((_, report)) = self.session.replay_turn(orders) else {
             return;
         };
         self.autosave();
-        self.show_turn(&before, &report);
+        self.show_turn(&report);
     }
 
     /// A mission chosen in the scheduler: the turn played again with it,
@@ -11974,17 +11969,17 @@ impl App {
             }
             return;
         }
-        if let Some((before, report)) = self.session.replay_turn(missions) {
+        if let Some((_, report)) = self.session.replay_turn(missions) {
             self.autosave();
-            self.show_turn(&before, &report);
+            self.show_turn(&report);
         }
     }
 
-    /// The turn as it now turns out, from the state before it, without
-    /// closing what is open: the battle watched goes on from where it was
-    /// in the battle as it now goes.
-    fn show_turn(&mut self, before: &GameState, report: &TurnReport) {
-        self.hud.turn_again(before, &self.session, report);
+    /// The turn as it now turns out, without closing what is open: the
+    /// battle watched goes on from where it was in the battle as it now
+    /// goes.
+    fn show_turn(&mut self, report: &TurnReport) {
+        self.hud.turn_again(&self.session, report);
     }
 
     /// A network turn's battles (plan 4.8): show each new outcome, open the
@@ -11995,7 +11990,7 @@ impl App {
         if let Some(f) = fought {
             let (before, after, report) = *f;
             self.session.state = after;
-            self.show_turn(&before, &report);
+            self.show_turn(&report);
             if self.fight.is_none() {
                 // The scheduler comes first when the player has a battle
                 // to schedule; COMMIT there opens the battles.
@@ -12868,7 +12863,7 @@ impl App {
         self.autosave();
         self.hud.waiting = false;
         self.hud.playing = false;
-        self.hud.turn_done(&before, &self.session, &report);
+        self.hud.turn_done(&self.session, &report);
         // With no battle of the player's to schedule, the scheduler only
         // says the others' battles are resolving.
         if !self.hud.scheduling && self.hud.battle.is_none() {
@@ -13236,7 +13231,7 @@ impl App {
                 }
                 self.hud.waiting = false;
                 self.hud.ended.clear();
-                self.hud.turn_done(&before, &self.session, &report);
+                self.hud.turn_done(&self.session, &report);
                 self.refresh();
                 self.ending_movie(&before);
             }
@@ -14546,7 +14541,7 @@ fn main() -> ExitCode {
                 let Some(mine) = session.take_orders() else {
                     break;
                 };
-                turns.end_turn(before.clone(), mine);
+                turns.end_turn(before, mine);
                 // Nobody watches the battles here.
                 turns.battle_done();
                 match turns.wait() {
@@ -14554,7 +14549,7 @@ fn main() -> ExitCode {
                         session.state = after;
                         session.recorded(&orders, &report);
                         autosave(auto_dir, &session, &hud.notes);
-                        hud.turn_done(&before, &session, &report);
+                        hud.turn_done(&session, &report);
                     }
                     Some(Err(e)) => {
                         eprintln!("error: network game: {e}");
@@ -14646,9 +14641,9 @@ fn main() -> ExitCode {
             moo3_client::thumb::release();
             let missions = std::mem::take(&mut hud.mission_out);
             if !missions.is_empty() {
-                if let Some((before, report)) = session.replay_turn(missions) {
+                if let Some((_, report)) = session.replay_turn(missions) {
                     autosave(auto_dir, &session, &hud.notes);
-                    hud.turn_again(&before, &session, &report);
+                    hud.turn_again(&session, &report);
                 }
             }
             // The front screens lead on to each other here too.
@@ -16205,24 +16200,24 @@ mod tests {
         hud.settings.sitrep_every_turn = true;
         let sitrep = Some(main_screen::SITREP);
         let (session, quiet) = told(&state, &[]);
-        hud.turn_done(&state, &session, &quiet);
+        hud.turn_done(&session, &quiet);
         assert_eq!((hud.open.as_deref(), hud.sitrep_waits), (None, false));
         let (session, news) = told(&state, &[SPECIAL_DISCOVERED]);
-        hud.turn_done(&state, &session, &news);
+        hud.turn_done(&session, &news);
         assert_eq!(hud.open.as_deref(), sitrep);
         // Left open, it goes when the next turn has nothing.
-        hud.turn_done(&state, &session, &quiet);
+        hud.turn_done(&session, &quiet);
         assert_eq!(hud.open, None);
         // Filtered out, or with the option off, it stays shut.
         hud.sitrep_filters = 0;
-        hud.turn_done(&state, &session, &news);
+        hud.turn_done(&session, &news);
         let shown = moo3_client::sitrep::opens(&hud.sitrep, 0);
         assert_eq!(hud.open.is_some(), shown);
         assert_eq!(hud.sitrep[0].severity == Severity::Event, shown);
         hud.sitrep_filters = moo3_client::sitrep::ALL_FILTERS;
         hud.open = None;
         hud.settings.sitrep_every_turn = false;
-        hud.turn_done(&state, &session, &news);
+        hud.turn_done(&session, &news);
         assert_eq!(hud.open, None);
         // The port's own lines are listed but are no news.
         let mut own: Item = hud.sitrep[0].clone();
@@ -16242,7 +16237,7 @@ mod tests {
             hud.settings.sitrep_every_turn = true;
             let kinds: &[&str] = if news { &[SPECIAL_DISCOVERED] } else { &[] };
             let (session, report) = told(&state, kinds);
-            hud.turn_done(&state, &session, &report);
+            hud.turn_done(&session, &report);
             assert_eq!((hud.open.as_deref(), hud.sitrep_waits), (None, news));
             // The map shows its note either way.
             hud.ask_notes(&session.state, session.player);

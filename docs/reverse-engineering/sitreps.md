@@ -247,7 +247,10 @@ planet's specials) are dropped. They are not part of the state hash.
   `TaskForceDisband` (`0x49c460`) with the longest wait of its ships, its
   name and its ships; a ground force broken up, on a planet, aboard or
   after a lost battle, `GroundForceDisband` (`0x59d920`) with the same for
-  its units. One formed on a planet tells `GroundForceFormed` (`0x591970`),
+  its units. So does every force on a planet that leaves its owner, by gift,
+  revolt, bankruptcy, conquest or for want of people, but the heir's or
+  conqueror's own ([breakaway.md](breakaway.md), "The forces there"). That
+  is all a giver hears of a planet given away. One formed on a planet tells `GroundForceFormed` (`0x591970`),
   and a colony or outpost ship sent by a person's own ministry
   `ColonyTFChristened` or `OutpostTFChristened` (`0x6274c0`, `0x627e30`).
 * **Leaders** (9.10): `EntourageLeader` (`0x673340`) and `LeaderDied`
@@ -284,8 +287,7 @@ show (`0x5880b0`: red, events, yellow and green, each through the filters of
 
 So a turn with nothing to show stays on the map, and no report waits behind
 its note. The port does the same (`sitrep::opens`, `Hud::turn_done`). The
-lines it adds of its own (`Item::own`: a refused order, a task force
-arrived, a debt) are listed but do not open the screen, since the original
+lines it adds of its own (`Item::own`: a refused order, a debt) are listed but do not open the screen, since the original
 tells none of them. When a turn is played again with orders in its battle
 and the news comes or goes with it, the screen follows. Left: after a load
 the original opens a saved SitRep too; the port shows it only when its button
@@ -300,9 +302,8 @@ its string, a technology by its name, a species by its race name and an
 empire by its name. The client picks the text by the turn and the
 report's place instead of `rand()`, so a report reads the same each time
 the screen is drawn. Green, yellow and red show as such; events show
-yellow. What the sim does not report yet is still found by comparing
-the state before and after the turn (refused orders, planets won and
-lost some other way, task forces arrived, research levels, debt).
+yellow. Refused orders and a treasury in debt are added by the client
+itself.
 
 ### "You have pending Diplomacy messages." (8.4)
 
@@ -343,15 +344,14 @@ built. The port does the same (from the captures; not traced in the exe).
 Every report the sim raises is written from its `ReportType` row's own
 `wStrings` texts (`crates/moo3-data/examples/sitrep_ls.rs` prints all 291
 rows with their three texts). The client picks one of the three by the
-turn and the report's place, not by `rand()`. The client's own lines,
-from comparing the state before and after a turn, have no row in the
-original, which tells none of them:
+turn and the report's place, not by `rand()`. The client's own lines have
+no row in the original, which tells none of them:
 
 | Port line | Original |
 |---|---|
 | "An order was refused: ..." | none (the original refuses orders as they are given) |
-| "X is now ours", "X has been lost" | none; a colony landing is `NewColony`, a planet lost for want of people `LostPlanetPopDown`, a revolt `RevoltPlanetLeft` (all raised by the sim already) |
-| "<task force> arrived at X" | none |
+| "X is now ours", "X has been lost" (gone since the KLACKON gift of Voross IV) | none; a colony landing is `NewColony`, a planet lost for want of people `LostPlanetPopDown`, a revolt `RevoltPlanetLeft` (all raised by the sim already) |
+| "<task force> arrived at X" (gone with them) | none |
 | "The treasury is in debt: N AU" | none; `EmpireBankrupt` warns with fewer than 11 turns of money left |
 | "Field reached level N" | `TechTheoreticalComplete` (SITRF008); the line is dropped as it told the same thing twice |
 

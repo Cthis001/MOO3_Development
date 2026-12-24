@@ -46,3 +46,34 @@ in both games; the reports of that turn differ.
    and compare the lines, the pool and the planet's forces with the table.
    Run the original-save tests, as a sim rule changed.
 5. Notes, plan rows, `handoff.md`, PR, merge once Windows and Linux pass.
+
+## Outcome (2026-12-24)
+
+| Question | Answer | Address |
+|---|---|---|
+| Which forces break up | every force on the planet whose empire is not the heir's, first listed first, each into its own empire's pool with a wait of 5 and a `GroundForceDisband` | `0x6a2c40`, `0x59d920` |
+| Does the reason matter | no, only the heir the caller names. A gift names none (`0xff`), so the taker's own forces would go too | `0x69d840`, `0x69c8b0`, `0x69d5b0`, `0x6a27a0`, `0x6c6150` |
+| A ground battle listed there | not touched; the next set-up drops an entry with no other empire's force | `0x59c270` |
+| `0x5b3410` | not a report: lasting goodwill, `BaseCore` on the taker's view of the giver. The notes had read it as naming nobody (original-bugs row 59, corrected) | `0x5b5200`, `0x5b4b50` |
+
+1. `GameState::leave` breaks the forces up for a gift, an exchange, a
+   breakaway, a planet lost to no one and a destroyed one (which did it for
+   itself before). A conquest does the same in `ground.rs`, where a third
+   empire's forces used to stay.
+2. The client's "X has been lost", "X is now ours" and "arrived at" lines are
+   gone. The refused order and debt lines stay.
+
+KLACKON turn 200, Voross IV given to the Devin, who have it with turn 202:
+
+| | Before | After | Original |
+|---|---|---|---|
+| Disbands told | none | 10 Infantry Division 2, 23 Mobile Division 3, 45 Marine Division 3 | the same three, in this order |
+| Forces left on Voross IV | those three | none | not seen |
+| The giver's pool | 209 units, none waiting | 217 units, 8 of them waiting 3 more turns | not seen |
+
+The wait is 3 rather than 5 because the pool counts down twice a turn
+(original-bugs row 146). Nothing else in the giver's reports of either turn
+changed. The golden hashes did not change.
+
+Left: the goodwill is not in the port. `diplomacy.md`, "Handing one over",
+says what is traced and what is not.

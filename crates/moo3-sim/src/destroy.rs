@@ -133,13 +133,8 @@ impl GameState {
         }
 
         if let Some(owner) = owner {
-            let last_capital = self.empire(owner).is_some_and(|e| {
-                e.home == Some(star) && e.capital == Some(orbit) && self.planets_of(owner).len() < 2
-            });
-            if last_capital {
-                self.capital_taken(owner, by);
-            }
-            self.abandon(star, orbit, crate::breakaway::reason::CONQUERED);
+            // Every force but the destroyer's breaks up into its pool.
+            self.lose(star, orbit, crate::breakaway::reason::CONQUERED, Some(by));
             self.diplomacy.record_loss(owner, by, |l| {
                 let value = i32::try_from(value).unwrap_or(i32::MAX);
                 l.planet_value = l.planet_value.saturating_add(value);
@@ -192,20 +187,13 @@ impl GameState {
                 l.population += people;
             });
         }
-        // The other empires' forces break up into their pools (`0x6a2c40`);
-        // the destroyer's own go with the planet, and so do any on a
-        // planet nobody owns.
-        for force in troops {
-            if force.empire == by || owner.is_none() {
-                if force.empire != by {
-                    let units = count(force.units.len());
-                    self.diplomacy.record_loss(force.empire, by, |l| {
-                        l.hulls = l.hulls.saturating_add(units)
-                    });
-                }
-            } else if let Some(e) = self.empires.iter_mut().find(|e| e.id == force.empire) {
-                crate::ground::disband_force(&mut e.troop_pool, force, &mut self.reports);
-            }
+        // The destroyer's own forces go with the planet, and so do any on
+        // a planet nobody owns, a loss to their empires.
+        for force in troops.iter().filter(|f| f.empire != by) {
+            let units = count(force.units.len());
+            self.diplomacy.record_loss(force.empire, by, |l| {
+                l.hulls = l.hulls.saturating_add(units)
+            });
         }
         self.ground
             .sieges

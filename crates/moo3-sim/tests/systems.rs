@@ -8347,6 +8347,10 @@ fn real_conquest_records_the_planets_value() {
     let (mut s, tf, _, target, orbit) = invasion_setup(vec![elite; 40]);
     std::sync::Arc::make_mut(s.races.as_mut().unwrap()).ground = g.ground.clone();
     let (me, them) = (s.empires[1].id, s.empires[2].id);
+    // A third empire's force, listed first, looks on.
+    let third = s.empires[0].id;
+    lay_troops(&mut s, (target, orbit), &[("Onlookers", third, 2)]);
+    let mut broken = Vec::new();
     let party = |id| moo3_sim::diplomacy::Party {
         id,
         species: 0,
@@ -8375,7 +8379,9 @@ fn real_conquest_records_the_planets_value() {
         star: target,
         orbit,
     });
-    assert!(s.advance(&[b]).rejected.is_empty());
+    let r = s.advance(&[b]);
+    assert!(r.rejected.is_empty());
+    broken.extend(disbands(&r.reports));
     for _ in 0..5 {
         let owner = s.galaxy.systems[target.0 as usize]
             .as_ref()
@@ -8388,8 +8394,14 @@ fn real_conquest_records_the_planets_value() {
         if owner == Some(me) {
             break;
         }
-        s.advance_turn();
+        broken.extend(disbands(&s.advance_turn().reports));
     }
+    // It breaks up as the planet falls (`0x6a2c40` with the conqueror for
+    // heir); the conqueror's own stay.
+    let onlookers = ("Onlookers".to_string(), third, 2);
+    assert_eq!(broken.iter().filter(|f| **f == onlookers).count(), 1);
+    let left = troops_on(&s, (target, orbit));
+    assert!(!left.is_empty() && left.iter().all(|f| f.empire == me));
     let losses = s
         .diplomacy
         .relation(me, them)
@@ -8525,6 +8537,115 @@ fn a_planet_that_breaks_away_founds_an_empire_with_what_its_old_one_knew() {
     assert!(s.empires[to.0 as usize].alive);
 }
 
+/// Puts forces of recruits on a planet, in place of those there: each a
+/// name, an empire and a number of units.
+fn lay_troops(
+    s: &mut moo3_sim::GameState,
+    (star, orbit): (moo3_core::StarId, u8),
+    forces: &[(&str, moo3_core::EmpireId, usize)],
+) {
+    use moo3_sim::ground::{GroundForce, Trooper};
+    let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+    let planet = system.planets.iter_mut().find(|p| p.orbit == orbit);
+    planet.unwrap().troops = forces
+        .iter()
+        .map(|&(name, empire, units)| GroundForce {
+            empire,
+            units: vec![Trooper::default(); units],
+            breaking: false,
+            kind: 0,
+            formed: None,
+            fought: false,
+            name: name.into(),
+        })
+        .collect();
+}
+
+fn troops_on(
+    s: &moo3_sim::GameState,
+    (star, orbit): (moo3_core::StarId, u8),
+) -> Vec<moo3_sim::ground::GroundForce> {
+    let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
+    let planet = system.planets.iter().find(|p| p.orbit == orbit);
+    planet.unwrap().troops.clone()
+}
+
+/// The ground forces told to be broken up: name, empire and units.
+fn disbands(reports: &[moo3_sim::reports::Report]) -> Vec<(String, moo3_core::EmpireId, i64)> {
+    use moo3_sim::reports::{kind, Value};
+    let told = reports
+        .iter()
+        .filter(|r| r.kind == kind::GROUND_FORCE_DISBAND);
+    told.map(|r| match (&r.value2, &r.value3) {
+        (Some(Value::Text(name)), Some(Value::Number(n))) => (name.clone(), r.empire, *n),
+        other => panic!("{other:?}"),
+    })
+    .collect()
+}
+
+/// A planet that leaves its owner, whatever the reason, breaks up every
+/// force on it but its heir's, in the order they stand there (`0x6a2c40`).
+/// A gift names no heir, so the taker's own go too.
+#[test]
+fn forces_on_a_planet_that_leaves_its_owner_break_up() {
+    use moo3_sim::breakaway::reason;
+    let mut s = two_races();
+    let at = home_planet(&s, 1);
+    let (star, orbit) = at;
+    let (other, owner) = (s.empires[0].id, s.empires[1].id);
+    lay_troops(
+        &mut s,
+        at,
+        &[("A", owner, 2), ("B", other, 3), ("C", owner, 1)],
+    );
+    s.reports.clear();
+    let count =
+        |s: &moo3_sim::GameState, i: usize| s.empires[i].troop_pool.iter().flatten().count();
+    let pools = [count(&s, 0), count(&s, 1)];
+    let all = [
+        ("A".to_string(), owner, 2),
+        ("B".to_string(), other, 3),
+        ("C".to_string(), owner, 1),
+    ];
+    let gone = |s: &moo3_sim::GameState, how: &str| {
+        assert!(troops_on(s, at).is_empty(), "{how}");
+        assert_eq!(disbands(&s.reports), all, "{how}");
+        assert_eq!(
+            [count(s, 0), count(s, 1)],
+            [pools[0] + 3, pools[1] + 3],
+            "{how}"
+        );
+        for i in [0, 1] {
+            let pool = s.empires[i].troop_pool.iter().flatten();
+            assert_eq!(pool.filter(|u| u.regroup == 5).count(), 3, "{how}");
+        }
+    };
+    let mut given = s.clone();
+    assert!(given.hand_over(star, orbit, owner, other));
+    gone(&given, "given away");
+    for why in [reason::CONQUERED, reason::REVOLT, reason::DEPOPULATED] {
+        let mut empty = s.clone();
+        empty.abandon(star, orbit, why);
+        gone(&empty, "lost to no one");
+    }
+    let mut free = s.clone();
+    assert!(free.break_away(star, orbit, reason::REVOLT).is_some());
+    gone(&free, "founds an empire");
+
+    // It joins the other empire, now of its race and with a planet beside
+    // it: that one's force stays.
+    s.empires[0].race = s.empires[1].race;
+    let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+    let beside = system.planets.iter_mut().find(|p| p.orbit != orbit);
+    beside.unwrap().owner = Some(other);
+    assert_eq!(s.break_away(star, orbit, reason::REVOLT), Some(other));
+    let left = troops_on(&s, at);
+    assert_eq!(left.len(), 1);
+    assert_eq!((left[0].name.as_str(), left[0].units.len()), ("B", 3));
+    assert_eq!(disbands(&s.reports), [all[0].clone(), all[2].clone()]);
+    assert_eq!([count(&s, 0), count(&s, 1)], [pools[0], pools[1] + 3]);
+}
+
 #[test]
 fn a_planet_is_given_away() {
     use moo3_sim::diplomacy::GIFT;
@@ -8577,8 +8698,17 @@ fn a_planet_is_given_away() {
         planet.unwrap().owner
     };
     assert_eq!(owner(&s), Some(from), "read, not settled yet");
-    s.advance(&[]);
+    // The forces there go back to their pools, and their empires hear of
+    // it; a wait of 5 is 3 once the turn is over.
+    lay_troops(&mut s, (star, orbit), &[("23 Mobile", from, 3)]);
+    let pool = s.empires[1].troop_pool.iter().flatten().count();
+    let r = s.advance(&[]);
     assert_eq!(owner(&s), Some(to));
+    assert_eq!(disbands(&r.reports), [("23 Mobile".into(), from, 3)]);
+    assert!(troops_on(&s, (star, orbit)).iter().all(|f| f.empire == to));
+    let back: Vec<_> = s.empires[1].troop_pool.iter().flatten().collect();
+    assert!(back.len() >= pool + 3);
+    assert_eq!(back.iter().filter(|u| u.regroup == 3).count(), 3);
     assert!(s.fog.is_explored(to, star));
     // It is no longer the giver's to give.
     assert!(!s.hand_over(star, orbit, from, to));
@@ -12286,6 +12416,7 @@ fn a_planet_is_destroyed() {
     assert!(!direct.destroy_planet(star, orbit, me, &mut rng));
     let back = direct.empires[2].troop_pool.iter().flatten().count();
     assert_eq!(back, pool + 2);
+    assert_eq!(disbands(&direct.reports).len(), 1, "told once");
     assert_eq!(direct.empires[2].capital, None);
 
     let b = order(&s);

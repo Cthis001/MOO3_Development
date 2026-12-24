@@ -868,7 +868,7 @@ picks the list for an empire). The item classes:
 |---|---|---|
 | `tMoneyExchangeItem` | nothing: returns 0 (`0x5b9500`) | nothing |
 | `tTechnologyExchangeItem` | `0x5b3450` (a report), then a project at state 3, so the taker knows it at once (`0x55d3c0(taker, tech, 3, 1)`); the five Antaran `rX01` to `rX05` technologies also call `0x464ba0` | 0 when the empire already knows it (`0x55be00`) |
-| `tPlanetExchangeItem` | `0x5b3410` (a report), then the planet's slot 139 gives it to the taker | the planet's value to the empire (planet slot 282), plus 3 times its slot 279 when that is above 200 for the owner, doubled when most people there are the owner's own (pass 183) |
+| `tPlanetExchangeItem` | `0x5b3410` (goodwill, not a report: "Handing one over"), then the planet's slot 139 gives it to the taker | the planet's value to the empire (planet slot 282), plus 3 times its slot 279 when that is above 200 for the owner, doubled when most people there are the owner's own (pass 183) |
 | `tPronouncementExchangeItem`, `tThirdPartyPronouncementExchangeItem` | keep the promised message | |
 
 So money offered in a trade or gift never moves.
@@ -997,9 +997,9 @@ the exchange is dropped (original-bugs.md, 58).
 
 **When they change hands** (slot 4, right after the next orders): a gift's
 items always, a demand's and an exchange's when accepted. The taker knows
-the technology at once. `0x5b5320` (through `0x5b3450`) means to warm `BaseCore` by twice
-the levels the taker was short, but names no empires (original-bugs.md,
-59). A demand means to cost relation by its size, and always finds a size
+the technology at once. `0x5b5320` (through `0x5b3450`) warms `BaseCore` by twice
+the levels the taker was short, on the taker's side ("Handing one over";
+not in the port). A demand means to cost relation by its size, and always finds a size
 of 0 (57).
 
 **In the port**: `exchange.rs`, `Message::items`, the `SendOffer` order
@@ -1055,11 +1055,22 @@ owner's own. Asked for a planet, the receiver's side (item slot 8,
 **Handing one over** (slot 139, `0x69d840`). Only while the giver still
 owns it and every region is one of the two empires'. The planet leaves its
 owner as a conquered one does (`0x6a2c40` with reason 0 and nobody taking
-it: queues emptied, forced labourers let go, no longer a migration target),
-and the taker gets it as an heir does ([`breakaway.md`](breakaway.md)): a
+it: queues emptied, every ground force there broken up, forced labourers let
+go, no longer a migration target), and the taker gets it as an heir does ([`breakaway.md`](breakaway.md)): a
 full view, and the system explored. The people stay who they are.
-`0x5b5200` means to add lasting goodwill, but names no empires, as for
-technologies (59).
+
+`0x5b3410` posts nothing to the SitRep, for either side: it is lasting
+goodwill. It picks the side of the relation that is not the giver's (`+0xd0`
+when the giver's id is the relation's `+4`, else `+0x40`), so the taker's
+view of the giver, and calls `0x5b5200` on it. That makes a `BaseCore`
+modifier, tagged `PlanGift`, from the planet's people (slot 19) and a count
+of the planet's (its `+0x60` object's slot 1), keeps the whole part at the
+side's `+8`, takes off what `+8` held before less `+0xa`, and clears `+0xa`.
+`0x5b4b50` adds it to the side's `+4`. The two `0xff`s passed with it were
+once read here as "nobody", but the `BaseCore` branch does not look at them
+and works on the side in `ecx`. The same goes for technologies (`0x5b3450`
+picks the side alike). **Not in the port**; left to settle: what the count is
+and what else writes `+8` and `+0xa`.
 
 **In the port**: `exchange::Goods`, `exchange::planets`,
 `planet_value::worth_to` and `GameState::hand_over`. The worth to the

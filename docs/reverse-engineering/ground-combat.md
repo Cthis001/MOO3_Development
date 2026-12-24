@@ -1102,7 +1102,8 @@ troops and bombarding"): its first task force with such a ship.
 2. The owner loses the planet (`0x6a2c40`): its capital and so perhaps
    the empire, its queues, one planet and the planet's value as a war
    loss. Every force there but the destroyer's breaks up into its
-   empire's pool.
+   empire's pool, as on any planet that leaves its owner
+   ([breakaway.md](breakaway.md), "The forces there").
 3. What is left is counted as a loss and removed: the colony's buildings,
    the destroyer's own forces, and in each region (slot 73, `0x6c1810`)
    the buildings, areas, people and specials. The region belongs to

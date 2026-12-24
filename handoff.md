@@ -1,40 +1,42 @@
-# Handoff: Planets Economic details and the Space tab (rows 7.14, 9.24), 2026-12-24
+# Handoff: the SitRep after giving a planet away (rows 8.8, 9.65), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
-`git show f542b92:handoff.md` (five small drawing gaps) and the ones it names;
-their "Not done", "Next" and "Left" still stand.
+`git show 16d8caf:handoff.md` (Planets Economic details and the Space tab) and
+the ones it names; their "Not done", "Next" and "Left" still stand.
 
 ## What this thread did
 
 Plan and outcome:
-[`docs/plans/planets-economic-space-tab.md`](docs/plans/planets-economic-space-tab.md);
-write-ups in `ui-layouts.md`: "Food and minerals colours", "Filters, details
-and order buttons" (Economic) and "What the planet screen's figures are".
+[`docs/plans/gifted-planet-sitrep.md`](docs/plans/gifted-planet-sitrep.md);
+write-ups in `breakaway.md` ("The forces there"), `sitreps.md` and
+`diplomacy.md` ("Handing one over").
 
-* Planets list, Economic: shares and tax rate are cut as the original's (the
-  planet's own screen rounds the rate, original-bugs row 160), and the Econ AI
-  box shows and switches the viceroy (order 72).
-* Food and minerals are green for goods shared away, yellow for goods
-  received, white when none moved, red when short with nothing shared.
-* SPACE opens on the star's first task force, and a click on a picked row
-  leaves it picked.
-* MILITARY INFO's heading stands over its panel; PLANET CLASSIFICATIONS was a
-  pixel low.
+* A planet that leaves its owner, whatever the way, breaks up every ground
+  force on it but the heir's or conqueror's (`0x6a2c40`). The units go back to
+  their pools to wait, and their empires are told. Before, a giver's forces
+  stayed on the taker's planet.
+* The SitRep no longer says "X has been lost", "X is now ours" or "<task
+  force> arrived at X", which the original never does.
+* On the KLACKON save the three disband lines for Voross IV match the
+  original's, in order and in units.
 
 ## Left
 
-* The original can scrap one orbital or system ship picked in SPACE; the port
-  has no order for it from there and greys the button. It also shows a picture
-  for a picked "Orbital stations" or "System ships" row.
-* A task force or ship already marked: the original's button takes the mark
-  back, the port's is grey.
-* Which force is first is the order of the port's task force list, not the
-  star's own list as the original keeps it. They agree at Achird.
+* Giving a planet or a technology should also warm the taker's view of the
+  giver for good (`BaseCore`, `0x5b5200`, `0x5b5320`). The notes used to call
+  that a bug of the original that does nothing; it was misread. The port does
+  not do it. Traced but for what a planet's `+0x60` object counts and what
+  else writes the side's `+8` and `+0xa`.
+* Two install tests fail, on main before this change too: `real_empires_meet`
+  (the install's emphasis table reads as zeros), and
+  `saved_events_rates_and_labourers_carry_on` on the turn 196 to 198
+  autosaves (its count of matching minerals is under 95%).
 
 ## For the next QA
 
-* Click the Econ AI box in the list, end the turn, and look again.
-* SPACE at a star with another empire's task force first in the list: the
-  original picks that one.
+* Give a planet with ground forces away again and compare the SitRep of the
+  turn it changes hands, then the forces on it and the reserve.
+* Land on a planet where a third empire has forces and take it: theirs should
+  leave.
