@@ -15,7 +15,8 @@ Steps:
    (`scroll_bar::Bar`, `0x706c10`, `0x706950`), cut at its box.
 3. End it at its last report: 5 pixels between reports, none after the last
    (`0x457190`). A failing test first.
-4. Look at it with the real files on turns 202 and 204, then merge.
+4. Look at it with the real files on turns 202 and 204 (done: thumb, cut
+   reports, an arrow, the track and the end are as the original's), then merge.
 
 ## Outcome (2026-12-24)
 
