@@ -65,5 +65,10 @@ original's; the same on every machine of a network game.
 6. **Record.** `ai.md` (its claim that 66 and 68 fill both lists is wrong),
    `function-verdicts.tsv`, `original-bugs.md`, the plan row, `handoff.md`.
 
-Not here: the star system screen, which in the original sends the same orders
-when no ship is picked.
+## Changed on the way
+
+* The percent has no working cap: it wraps past 255 (original-bugs).
+* The star system screen's two buttons share the lists, so they were done too,
+  as were the marks on the Planets tab's lines.
+* Nothing was compared with the running original; the saves at hand have no
+  target to compare with.

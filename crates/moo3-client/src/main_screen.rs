@@ -7002,19 +7002,24 @@ pub fn planet_order(
         1 => List::Outpost,
         _ => return None,
     };
+    Some(target_order(state, viewer, list, (star, orbit), queued))
+}
+
+/// The order that puts a planet on one of the viewer's lists of targets, or
+/// takes it off.
+pub fn target_order(
+    state: &GameState,
+    viewer: EmpireId,
+    list: List,
+    (star, orbit): (usize, u8),
+    queued: &[Command],
+) -> Command {
     let on = !targeted(state, viewer, list, (star, orbit), queued);
-    Some(match list {
-        List::Colony => Command::SetColonyTarget {
-            star: at,
-            orbit,
-            on,
-        },
-        List::Outpost => Command::SetOutpostTarget {
-            star: at,
-            orbit,
-            on,
-        },
-    })
+    let star = moo3_core::StarId(star as u32);
+    match list {
+        List::Colony => Command::SetColonyTarget { star, orbit, on },
+        List::Outpost => Command::SetOutpostTarget { star, orbit, on },
+    }
 }
 
 /// What the viewer has picked a planet for, by the order buttons: a colony,
@@ -7049,8 +7054,6 @@ pub fn mark_planet_line(line: &mut PlanetLine, picked: [bool; 3]) {
     for ((rect, picture), on) in PLANET_MARKS.iter().zip(picked) {
         if on {
             line.view.pictures.insert((*rect).into(), (*picture).into());
-        } else {
-            line.view.hide.push((*rect).into());
         }
     }
 }
@@ -8242,6 +8245,36 @@ pub(crate) mod tests {
         assert_eq!(press(&listed, 0, &[]), Some(colony(false)));
         assert_eq!(press(&listed, 0, &[colony(false)]), Some(colony(true)));
         assert_eq!(press(&listed, 1, &[]), Some(outpost(true)));
+        // Its line shows what it is picked for, this turn's clicks included.
+        let marks = |queued: &[Command]| {
+            let mut line = planet_line(&listed, me, &names, (1, 3), [0, 0]).unwrap();
+            mark_planet_line(&mut line, planet_picked_for(&listed, me, (1, 3), queued));
+            PLANET_MARKS.map(|(rect, _)| line.view.pictures.contains_key(rect))
+        };
+        assert_eq!(marks(&[]), [true, false, false]);
+        let migrate = Command::SetMigrationTarget {
+            star: star1,
+            orbit: 3,
+            on: true,
+        };
+        let clicks = [colony(false), outpost(true), migrate];
+        assert_eq!(marks(&clicks), [false, true, true]);
+        // The star system screen's buttons go by the same lists.
+        use crate::system_screen::{button_order, force_buttons, SystemView, SEND_COLONY};
+        let mut view = SystemView::open(&listed, 1, Some(me));
+        (view.planet, view.picked) = (Some(3), None);
+        let words = |queued: &[Command]| {
+            let b = force_buttons(&listed, Some(me), &names, &view, queued);
+            [b.colony, b.outpost]
+        };
+        let says = |a: &str, b: &str| [(a.to_owned(), true), (b.to_owned(), true)];
+        assert_eq!(words(&[]), says("CANCEL COLONY", "SEND OUTPOST"));
+        assert_eq!(words(&clicks), says("SEND COLONY", "CANCEL OUTPOST"));
+        let click = |queued: &[Command]| {
+            button_order(&listed, Some(me), &names, &view, queued, SEND_COLONY)
+        };
+        assert_eq!(click(&[]), Some(colony(false)));
+        assert_eq!(click(&clicks), Some(colony(true)));
         // Not a planet an empire holds.
         assert_eq!(planet_order(&state, me, 0, (1, 2), &[]), None);
         assert_eq!(planet_order(&state, me, 1, (1, 2), &[]), None);

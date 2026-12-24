@@ -761,9 +761,34 @@ A press is kept as a pick (`0x4cc020`) and the picks go out together
 ([`ai.md`](ai.md), "Three lists").
 
 The port: `planet_passes`, `planet_line`, `planet_bases` and
-`planet_order_active` in `main_screen.rs`. Its two ship buttons still send
-the first idle ship at once and do nothing without one, and a button is not
-drawn pressed.
+`planet_order_active` in `main_screen.rs`; `planet_order` switches the lists
+(orders of the turn, `Command::SetColonyTarget` and `SetOutpostTarget`).
+
+**What shows a pick** (traced, not watched; `0x4cbfa0` answers for a planet
+and a button, clicks not yet sent first).
+
+* The button: `but_radio02_2pb` is 90 by 30, four frames: raised, sunk, and
+  both at half opacity. Active is frame 0, active and picked frame 1; greyed
+  adds 2. The port does the same (a check box). While picked, the original also
+  moves the words 2 right and 2 down (`0x4cc800`); the port does not. A greyed
+  button there keeps the value of the planet picked before, so it can stay
+  sunk; the port's goes by the planet.
+* The line (`0x4c9180`): three 15 by 15 pictures right of the habitability
+  bar, at 95, 19 (`_colony`, `ico_plnts_colshipSent`), 95, 39 (`_outpost`,
+  `ico_plnts_outshipSent`) and 95, 59 (`_migrat`, `ico_plnts_policset`);
+  nothing where the planet is not picked. `mark_planet_line` in the port.
+
+**The star system screen's SEND COLONY and SEND OUTPOST** (`0x589100`,
+`0x58a7f0`, traced). With no force picked, or one without the right pods, a
+click switches the planet on the list at once, and the button reads CANCEL
+COLONY or CANCEL OUTPOST for a listed planet. Ships on their way do not count.
+Both are grey on the viewer's own planet, and SEND OUTPOST where anyone has an
+outpost; another empire's planet does not grey SEND COLONY. With a force picked
+that has the pods, the button reads CREATE COLONY or CREATE OUTPOST and sends
+that force itself, or CANCEL and calls it back. The port (`settle_button` in
+`system_screen.rs`) does this, but has no order that calls a task force back,
+so its button is grey then. The port's marks beside a planet show for listed
+planets, and for ships on their way too.
 
 ## SitRep (QA v4)
 

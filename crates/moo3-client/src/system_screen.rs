@@ -20,6 +20,7 @@
 use crate::main_screen::{planet_name, Names, ScreenContent};
 use crate::setup::TextField;
 use moo3_core::{EmpireId, ShipId, StarId, TaskForceId};
+use moo3_sim::targets::List;
 use moo3_sim::{Command, GameState};
 
 /// The map's rect (`StarDspR` of `MainUI_Screen`): the system screen's
@@ -385,7 +386,7 @@ pub enum OrbitMark {
 
 /// The marks left of a planet, from the top down (`0x48de80`): it has a
 /// special, it is a seat of the viewer's government, a colony or outpost
-/// ship of theirs is sent there, and it is their migration target.
+/// ship of theirs is sent there or the planet is on that list of targets, and it is their migration target.
 pub fn orbit_marks(
     state: &GameState,
     star: usize,
@@ -414,10 +415,11 @@ pub fn orbit_marks(
         out.push(OrbitMark::Flag(me));
     }
     let [colony, outpost] = crate::main_screen::settlers_sent(state, star, orbit, me, queued);
-    if colony {
+    let listed = |list| crate::main_screen::targeted(state, me, list, (star, orbit), queued);
+    if colony || listed(List::Colony) {
         out.push(OrbitMark::Picture("ico_sys_colshipSent"));
     }
-    if outpost {
+    if outpost || listed(List::Outpost) {
         out.push(OrbitMark::Picture("ico_sys_outshipSent"));
     }
     if crate::main_screen::migration_target(p, star, me, queued) {
@@ -1002,11 +1004,106 @@ pub struct ForceButtons {
     pub migration: (String, bool),
 }
 
+/// What SEND COLONY or SEND OUTPOST does with a planet (`0x58a7f0`).
+struct SettleButton {
+    /// The picked force goes itself, rather than the planet onto a list.
+    itself: bool,
+    /// It is sent there already, or the planet is on the list.
+    sent: bool,
+    order: Option<Command>,
+}
+
+/// A picked task force or system ship of the viewer's with the right pods is
+/// sent to the planet, a ship called back when it was; otherwise the planet
+/// goes on the viewer's list of targets, or off it. The port has no order
+/// that calls a task force back.
+fn settle_button(
+    state: &GameState,
+    me: EmpireId,
+    view: &SystemView,
+    list: List,
+    (star, orbit): (usize, u8),
+    queued: &[Command],
+) -> SettleButton {
+    let carries = |id: ShipId| {
+        let s = state.fleets.ships.get(id.0 as usize);
+        let s = s.filter(|s| s.owner == me && !s.gone);
+        let design = s.and_then(|s| state.empire(me)?.designs.get(usize::from(s.design)));
+        design.is_some_and(|d| match list {
+            List::Colony => d.colony_pods > 0,
+            List::Outpost => d.outpost_pods > 0,
+        })
+    };
+    let at = star_id(star);
+    match view.picked {
+        Some(Force::TaskForce(id)) => {
+            let mut all = state.fleets.task_forces.iter();
+            let mine = all.find(|t| t.id == id && t.owner == me && t.active());
+            let mine = mine.filter(|t| {
+                let rings = t.rings.core.iter().chain(&t.rings.escorts);
+                rings.chain(&t.rings.pickets).any(|&s| carries(s))
+            });
+            if let Some(t) = mine {
+                let ordered = queued.iter().rev().find_map(|c| match c {
+                    Command::Colonize {
+                        task_force,
+                        star,
+                        orbit,
+                    } if *task_force == id => Some((*star, *orbit)),
+                    _ => None,
+                });
+                let sent = ordered.or(t.colonize) == Some((at, orbit));
+                let order = Command::Colonize {
+                    task_force: id,
+                    star: at,
+                    orbit,
+                };
+                return SettleButton {
+                    itself: true,
+                    sent,
+                    order: (!sent).then_some(order),
+                };
+            }
+        }
+        Some(Force::Ship(ship)) if carries(ship) => {
+            let ordered = queued.iter().rev().find_map(|c| match c {
+                Command::SettleInSystem { ship: s, orbit } if *s == ship => Some(*orbit),
+                _ => None,
+            });
+            let now = state.fleets.ships.get(ship.0 as usize);
+            let now = ordered.or(now.map(|s| s.settle)).flatten();
+            let sent = now == Some(orbit);
+            return SettleButton {
+                itself: true,
+                sent,
+                order: Some(Command::SettleInSystem {
+                    ship,
+                    orbit: (!sent).then_some(orbit),
+                }),
+            };
+        }
+        _ => {}
+    }
+    SettleButton {
+        itself: false,
+        sent: crate::main_screen::targeted(state, me, list, (star, orbit), queued),
+        order: Some(crate::main_screen::target_order(
+            state,
+            me,
+            list,
+            (star, orbit),
+            queued,
+        )),
+    }
+}
+
 /// The buttons' state: DISBAND SELECTED TASK FORCE needs one of the
 /// viewer's task forces picked and not yet to break up; SEND COLONY and
-/// SEND OUTPOST a picked planet that is not the viewer's (each says
-/// CANCEL ... once one is on its way, `0x625240`), and SEND OUTPOST one
-/// with no outpost on it either; SET MIGRATION a planet
+/// SEND OUTPOST a picked planet that is not the viewer's, and SEND OUTPOST
+/// one with no outpost on it either (`0x589100`). Each says CANCEL ... when
+/// the planet is on the viewer's list of such targets (`0x625240`,
+/// `0x626170`), and CREATE ... when the picked force carries the pods and
+/// would be sent itself; SET MIGRATION a planet
 /// the viewer may make a migration target (CANCEL MIGRATION once it is).
 pub fn force_buttons(
     state: &GameState,
@@ -1034,13 +1131,19 @@ pub fn force_buttons(
     );
     if let (Some((_, p)), Some(v)) = (planet, viewer) {
         let mine = p.owner == Some(v);
-        let sent = crate::main_screen::settling(state, view.star, p.orbit, v, queued);
-        if sent {
-            colony.0 = word(names, "SYSCNCLY", "CANCEL COLONY");
-            outpost.0 = word(names, "SYSCNOUT", "CANCEL OUTPOST");
-        }
-        colony.1 = !mine && !sent;
-        outpost.1 = !mine && !sent && p.outpost_of().is_none();
+        let at = (view.star, p.orbit);
+        let button = |list| settle_button(state, v, view, list, at, queued);
+        let words = |b: &SettleButton, cancel, create, send: String| match b {
+            b if b.sent => word(names, cancel, send.replace("SEND", "CANCEL").as_str()),
+            b if b.itself => word(names, create, send.replace("SEND", "CREATE").as_str()),
+            _ => send,
+        };
+        let b = button(List::Colony);
+        colony.0 = words(&b, "SYSCNCLY", "SYSCOLON", colony.0);
+        colony.1 = !mine && b.order.is_some();
+        let b = button(List::Outpost);
+        outpost.0 = words(&b, "SYSCNOUT", "SYSOUTPS", outpost.0);
+        outpost.1 = !mine && b.order.is_some() && p.outpost_of().is_none();
         let at = star_id(view.star);
         if state.may_target(at, p.orbit, v) {
             migration.1 = true;
@@ -1077,7 +1180,9 @@ pub fn button_order(
             let k = usize::from(button == SEND_OUTPOST);
             let on = if k == 0 { b.colony.1 } else { b.outpost.1 };
             let orbit = view.planet?;
-            on.then(|| crate::main_screen::planet_order(state, me, k, (view.star, orbit), queued))
+            let list = [List::Colony, List::Outpost][k];
+            let at = (view.star, orbit);
+            on.then(|| settle_button(state, me, view, list, at, queued).order)
                 .flatten()
         }
         SET_MIGRATION if b.migration.1 => {
