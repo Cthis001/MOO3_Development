@@ -731,9 +731,19 @@ climate class (`0x6b1430` over `0x6ca7d0`;
 
 Ported on the region itself (`Region::holder`, `held_by`), loaded from the
 original's saves too. The port gives a conquered planet over in the ground
-combat step, not at the later check of the same turn. Not looked at: what each
-economy sum does with a region an invader holds; the port counts it as the
-owner's, under the Subjugated penalties.
+combat step, not at the later check of the same turn.
+
+**What such a region earns.** The planet's sums take every region: none of
+them asks whose it is (region slot 25 is asked only by the scrapping step
+`0x6a4580`, the growth spill `0x6b6340`, the claims `0x6ad7d0` and the
+scanners). A region's modifiers are its own, its people's and then the
+planet's and its owner's (`0x6c0160`), never the invader's. So it counts as
+the owner's, under the Subjugated penalties, as in the port. The invader's
+own technologies count in two places, which the port gives the owner's: the
+climate class in what the region can hold (`0x6bccc0` asks slot 15 for the
+region's empire, whose `TFormRin` and moons' share that is) and how far its
+farms reach (`0x6c04e0`, `BioHRing`). Both are a class or two for the few turns
+until the planet falls or is won back.
 
 ## Forming forces and the unit pool (pass 41)
 
