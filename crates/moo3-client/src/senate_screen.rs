@@ -354,6 +354,14 @@ impl Tab {
         self.pick(None);
     }
 
+    /// Opens a bill by its id and the empire it is about, as the SitRep's
+    /// link to it does (`0x456e00` leaves it in `0x97f1e8`); nothing for one
+    /// no longer before the senate.
+    pub fn open_bill(&mut self, senate: &Senate, id: BillId, target: Option<EmpireId>) {
+        let mut bills = senate.bills.iter();
+        self.pick(bills.position(|b| b.id == id && b.target == target));
+    }
+
     fn pick(&mut self, bill: Option<usize>) {
         self.bill = bill;
         self.law = None;

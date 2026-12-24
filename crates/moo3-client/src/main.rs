@@ -870,6 +870,8 @@ const FLEET_DISBAND: &str = "DsbndTFR";
 /// list's 5 between (`AUTOSTCK` spacing).
 const FLEET_ROW: f32 = 37.0;
 
+use moo3_client::sitrep::Link as SitrepLink;
+
 struct Hud {
     /// The original game's saves folder, which LOAD GAME lists too.
     originals: Option<std::path::PathBuf>,
@@ -1042,6 +1044,8 @@ struct Hud {
     /// report its list shows.
     sitrep_filters: u16,
     sitrep_scroll: usize,
+    /// The links of the reports as last drawn, and where they lead.
+    sitrep_links: std::cell::RefCell<Vec<(moo3_client::screen::Area, SitrepLink)>>,
     /// The empire screen's open policy panel, by index into
     /// `main_screen::POLICIES`, and the government shown in its box.
     policy: Option<usize>,
@@ -2042,6 +2046,7 @@ impl Hud {
             sitrep: Vec::new(),
             sitrep_filters: moo3_client::sitrep::ALL_FILTERS,
             sitrep_scroll: 0,
+            sitrep_links: Default::default(),
             policy: None,
             government_pick: None,
             empire_tab: 0,
@@ -3542,6 +3547,13 @@ impl Hud {
                 let area = parts.iter().find(|a| a.name == t.rect && a.contains(q))?;
                 Some((t.rect, t.row_at(area.at[1], q[1])?))
             });
+            let row = row.or_else(|| {
+                let list = parts.iter().find(|a| a.name == personnel::COUNCIL)?;
+                let q = [q[0] - list.at[0], q[1] - list.at[1]];
+                let count = personnel::council(state, player).len();
+                let i = personnel::record_under(q, count)?;
+                Some((personnel::COUNCIL, i))
+            });
             found = Some(PersonnelHit {
                 panel: layout.name.clone(),
                 name: rect.map(|a| a.name.clone()).unwrap_or_default(),
@@ -3550,6 +3562,43 @@ impl Hud {
             });
         }
         found
+    }
+
+    /// The LEADERS tab's list of the High Council.
+    fn council_pictures(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        let mut out = Vec::new();
+        let areas = moo3_client::screen::areas(screen, origin, &View::default());
+        let list = areas.iter().find(|a| a.name == personnel::COUNCIL);
+        let (Some(list), Some(record)) =
+            (list, self.all.get(&personnel::RECORD.to_ascii_lowercase()))
+        else {
+            return out;
+        };
+        let council = personnel::council(state, player);
+        for (i, (leader, rule)) in council.into_iter().enumerate() {
+            let picked = i == self.personnel.leader;
+            let record = personnel::leader_record(record, leader, rule, picked);
+            let at = personnel::record_at(i);
+            let at = [list.at[0] + at[0], list.at[1] + at[1]];
+            let root = record.roots().next();
+            if let Some(root) = root {
+                out.extend(moo3_client::screen::lay_out_node_at(
+                    &record,
+                    root,
+                    at,
+                    &View::default(),
+                    painter,
+                ));
+            }
+        }
+        out
     }
 
     /// A click on the Personnel screen: its tabs, the espionage tab's
@@ -3564,6 +3613,23 @@ impl Hud {
         queued: &[Command],
     ) -> Option<Option<Command>> {
         let hit = self.personnel_hit(q, state, player, queued)?;
+        // The scroll bar beside what the picked leader does.
+        if hit.panel == personnel::SCREEN {
+            let (screen, origin, _) = self.open_content(state, player, queued)?;
+            let parts = moo3_client::screen::areas(screen, origin, &View::default());
+            let (at, size) = personnel::WORDS_BOX;
+            let words = personnel::LEADER_WORDS;
+            if let Some(a) = parts.iter().find(|a| a.name == personnel::LEADER_BOX) {
+                let q = [q[0] - a.at[0] - at[0], q[1] - a.at[1] - at[1]];
+                let bar = size[0] - moo3_client::screen::SCROLL_ARROW - 1.0;
+                if (bar..size[0]).contains(&q[0]) && (0.0..size[1]).contains(&q[1]) {
+                    let first = &mut self.personnel.leader_scroll;
+                    let by = moo3_client::screen::scroll_by(q[1], size[1], words, *first);
+                    *first = moo3_client::screen::scroll_step(words, *first, by);
+                    return Some(None);
+                }
+            }
+        }
         let p = &mut self.personnel;
         let opens = hit.opens.as_deref();
         if hit.panel == personnel::INSERTION {
@@ -3583,7 +3649,11 @@ impl Hud {
             return Some(None);
         }
         match (hit.name.as_str(), opens) {
-            (_, Some(personnel::LEADERS_TAB)) => p.espionage = false,
+            // The tab opens on its first leader (`0x444ef0`).
+            (_, Some(personnel::LEADERS_TAB)) => {
+                p.espionage = false;
+                (p.leader, p.leader_scroll) = (0, 0);
+            }
             (_, Some(personnel::ESPIONAGE_TAB)) => p.espionage = true,
             (_, Some(personnel::SPIES_TAB)) => p.spy_list = true,
             (_, Some(personnel::AGENTS_TAB)) => {
@@ -3620,7 +3690,10 @@ impl Hud {
             _ => match hit.row {
                 Some((personnel::TRAINING, r)) => p.training = Some(r),
                 Some((personnel::AGENTS, r)) => p.field = personnel::field_row(state, player, r),
-                Some((personnel::COUNCIL, r)) => p.leader = r,
+                Some((personnel::COUNCIL, r)) => {
+                    p.leader = r;
+                    p.leader_scroll = 0;
+                }
                 Some((personnel::SPIES, r)) => {
                     p.spy = personnel::spy_row(state, player, r);
                     p.inserting = false;
@@ -4708,11 +4781,118 @@ impl Hud {
         self.fo_theme = None;
     }
 
-    /// The SitRep's link to the messages, followed.
-    fn follow_to_diplomacy(&mut self) {
-        self.open = Some(main_screen::FOREIGN_OFFICE_FRAME.to_owned());
-        self.open_diplomacy();
+    /// A SitRep link, followed (`0x456740`): it presses the main screen's
+    /// tab with what to show there set, and the SitRep closes.
+    fn follow(
+        &mut self,
+        link: &SitrepLink,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) {
+        use moo3_client::sitrep::Link;
+        let me = main_screen::shown_empire(state, player);
+        let star_id = |star: usize| moo3_core::StarId(u32::try_from(star).unwrap_or(u32::MAX));
+        match *link {
+            Link::Planet { star, orbit, shows } => {
+                let system = state.galaxy.systems.get(star).and_then(|s| s.as_ref());
+                let mut planets = system.into_iter().flat_map(|s| &s.planets);
+                let owner = planets.find(|p| p.orbit == orbit).and_then(|p| p.owner);
+                if me.is_some() && owner == me {
+                    self.open_planet((star, orbit), false);
+                    self.planet = moo3_client::planet_screen::PlanetScreen::open_at(shows);
+                    self.sounds.push(moo3_client::screen::PANEL_OPENS);
+                } else {
+                    self.open_system(state, star_id(star), player);
+                    if let Some(v) = &mut self.system_view {
+                        v.planet = Some(orbit);
+                    }
+                }
+                return;
+            }
+            Link::System(star) if self.keys.shift_key() => {
+                self.open_system(state, star_id(star), player);
+                return;
+            }
+            Link::System(star) => {
+                self.selected = Some(star_id(star));
+                self.open = None;
+                return;
+            }
+            Link::Research(ref app) if app.starts_with("AntarX") => {
+                self.open = Some("MainUI_VictoryPanel_Frame".to_owned());
+                self.victory_tab = main_screen::VICTORY_TABS.len();
+            }
+            Link::Research(ref app) => {
+                self.open = Some("MainUI_TechPanel_Frame".to_owned());
+                self.tech_matrix = true;
+                self.matrix_scroll = None;
+                let rules = state.races.as_ref().map(|r| &r.research);
+                let found = rules.and_then(|r| {
+                    let i = r.applications.iter().position(|a| a.id == *app)?;
+                    let field = r.applications[i].requires.first()?.field?;
+                    Some((i, r.fields.get(field)?.school))
+                });
+                self.matrix_pick = found.map(|(i, _)| i);
+                if let Some(school) = found.and_then(|(_, school)| school) {
+                    self.tech_school = school;
+                }
+                self.scroll_matrix_to_pick(state, player);
+            }
+            Link::Diplomacy => {
+                self.open = Some(main_screen::FOREIGN_OFFICE_FRAME.to_owned());
+                self.open_diplomacy();
+            }
+            Link::Senate | Link::Bill { .. } => {
+                self.open = Some(main_screen::FOREIGN_OFFICE_FRAME.to_owned());
+                // Without a seat the tab is greyed and DIPLOMACY shows
+                // (`0x43bb50`).
+                match me.filter(|me| main_screen::senate_tab_open(state, *me)) {
+                    None => self.open_diplomacy(),
+                    Some(me) => {
+                        self.fo_senate = true;
+                        self.fo_diplomacy = false;
+                        if let Link::Bill { id, target } = *link {
+                            let senate =
+                                moo3_client::senate_screen::shown_senate(state, me, queued);
+                            self.fo_propose = false;
+                            self.fo_bills.open_bill(&senate, id, target);
+                        }
+                    }
+                }
+            }
+            Link::Leaders => {
+                self.open = Some("MainUI_LeadersPanel_Frame".to_owned());
+                self.personnel.espionage = false;
+                self.personnel.leader = 0;
+                self.personnel.leader_scroll = 0;
+            }
+            Link::Spy(name) => {
+                self.open = Some("MainUI_LeadersPanel_Frame".to_owned());
+                self.personnel.espionage = true;
+                let slot = moo3_client::personnel::spy_named(state, player, name);
+                if slot.is_some() {
+                    self.personnel.spy_list = true;
+                    self.personnel.spy = slot;
+                }
+            }
+        }
         self.sounds.push(moo3_client::screen::PANEL_OPENS);
+    }
+
+    /// Scrolls the technology matrix so the picked technology shows.
+    fn scroll_matrix_to_pick(&mut self, state: &GameState, player: Option<EmpireId>) {
+        let Some((pick, (rows, first))) = self.matrix_pick.zip(self.matrix_rows(state, player))
+        else {
+            return;
+        };
+        let shown = main_screen::MATRIX_ROWS_SHOWN;
+        let Some(at) = rows.iter().position(|r| r.apps.contains(&pick)) else {
+            return;
+        };
+        if !(first..first + shown).contains(&at) {
+            self.matrix_scroll = Some(at.min(rows.len().saturating_sub(shown)));
+        }
     }
 
     /// Whether the foreign office is the screen open.
@@ -4971,7 +5151,7 @@ impl Hud {
             .map(|s| s.sit_rep);
         if let Ok(saved) = saved {
             if u32::from(saved.field_global) == me.0 {
-                self.sitrep = moo3_client::sitrep::from_save(&self.names, &saved.items, state.turn);
+                self.sitrep = moo3_client::sitrep::from_save(state, &self.names, &saved.items);
             }
         }
     }
@@ -5399,17 +5579,13 @@ impl Hud {
                         self.sitrep_scroll = self.sitrep_scroll.saturating_add_signed(by).min(most);
                         return (true, None);
                     }
-                    // A report about messages leads to them: the original
-                    // presses the foreign office's button with the DIPLOMACY
-                    // tab set (`0x456740`), and the SitRep closes. There
-                    // only the linked word takes the click.
-                    let link = self
-                        .sitrep_rows(list)
-                        .into_iter()
-                        .find(|(_, y, h)| q[1] >= *y && q[1] < y + h)
-                        .and_then(|(item, ..)| item.link);
-                    if link == Some(moo3_client::sitrep::Link::Diplomacy) && !right {
-                        self.follow_to_diplomacy();
+                    // Only the linked words take a click.
+                    let links = self.sitrep_links.borrow();
+                    let link = links.iter().find(|(a, _)| a.contains(q));
+                    let link = link.filter(|_| !right).map(|(_, to)| to.clone());
+                    drop(links);
+                    if let Some(link) = link {
+                        self.follow(&link, state, player, queued);
                     }
                     return (true, None);
                 }
@@ -7145,6 +7321,19 @@ impl Hud {
         // The map stops at the screen's edge, as in the original; the
         // SitRep lies over the map, which shows through its backing.
         let over_map = frame.as_str() == main_screen::SITREP;
+        // Under it the original freezes a snapshot of the star display, the
+        // bar of empire figures included, at 8 of 32 of its light
+        // (`0x44b160`, `tSnapshotUINodeRect`, `0x7770a0`).
+        if over_map {
+            if let Some(mut black) = painter.assets.picture_named("c4black_1pb") {
+                black.fade(1.0 - 8.0 / 32.0);
+                out.push(Placed {
+                    image: black,
+                    at: main_screen::STAR_DISPLAY.0,
+                    size: main_screen::STAR_DISPLAY.1,
+                });
+            }
+        }
         if let Some(black) = (!over_map)
             .then(|| painter.assets.picture_named("c4black_1pb"))
             .flatten()
@@ -7169,6 +7358,13 @@ impl Hud {
         if let Some(g) = self.planet_game(state, player, queued) {
             out.extend(self.planet_backdrop(&g, painter));
             out.extend(self.planet.pieces(&g, painter));
+            return out;
+        }
+        if screen.name == personnel::SCREEN {
+            let (p, words) = (&self.personnel, self.strings.as_ref());
+            let screen = personnel::leader_details(screen, state, player, p, words);
+            out.extend(content_pictures(&screen, origin, &content, painter));
+            out.extend(self.council_pictures(&screen, origin, state, player, painter));
             return out;
         }
         out.extend(content_pictures(screen, origin, &content, painter));
@@ -7987,6 +8183,7 @@ impl Hud {
     ) -> Vec<Placed> {
         use moo3_client::sitrep;
         let mut out = Vec::new();
+        self.sitrep_links.borrow_mut().clear();
         let areas = moo3_client::screen::areas(screen, origin, &View::default());
         let Some(list) = areas.iter().find(|a| a.name == "ReprtRct") else {
             return out;
@@ -8000,10 +8197,11 @@ impl Hud {
                 continue;
             };
             let mut v = View::default();
-            v.texts.insert("EvntTxtR".into(), item.text.clone());
+            v.texts.insert("EvntTxtR".into(), item.marked());
             if !item.icon.is_empty() {
                 v.pictures.insert("EvntIcnR".into(), item.icon.clone());
             }
+            moo3_client::screen::links_shown();
             out.extend(moo3_client::screen::lay_out_node_at(
                 l,
                 root,
@@ -8011,6 +8209,10 @@ impl Hud {
                 &v,
                 painter,
             ));
+            let shown = moo3_client::screen::links_shown().into_iter();
+            let leads = item.links.into_iter().map(|l| l.to);
+            let live = shown.zip(leads).filter_map(|(a, to)| Some((a, to?)));
+            self.sitrep_links.borrow_mut().extend(live);
         }
         out
     }
@@ -12377,13 +12579,13 @@ mod tests {
     /// tabs showed last, with nobody picked.
     #[test]
     fn the_sitreps_link_opens_the_diplomacy_tab() {
-        let (mut hud, _) = notes_game();
+        let (mut hud, state) = notes_game();
         hud.open = Some(main_screen::SITREP.to_owned());
         assert!(!hud.foreign_office_open());
         (hud.fo_senate, hud.fo_diplomacy) = (true, false);
         hud.fo_exchange.them = Some(EmpireId(2));
         hud.fo_theme = Some(EmpireId(2));
-        hud.follow_to_diplomacy();
+        hud.follow(&SitrepLink::Diplomacy, &state, None, &[]);
         assert!(hud.foreign_office_open());
         assert_eq!((hud.fo_senate, hud.fo_diplomacy), (false, true));
         assert_eq!((hud.fo_exchange.them, hud.fo_theme), (None, None));
@@ -12411,6 +12613,84 @@ mod tests {
         hud.open = None;
         hud.open_election(&state, me);
         assert_eq!(hud.open, None);
+    }
+
+    /// Where each SitRep link leads (`0x456740`).
+    #[test]
+    fn the_sitreps_links_lead_where_the_originals_do() {
+        use moo3_client::sitrep::{Link, Shows};
+        let (mut hud, _) = notes_game();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../moo3-data/tests/fixtures/spreadsheets");
+        let rules = moo3_data::rules::RuleSet::from_dir(&dir).unwrap();
+        let config = GalaxyConfig {
+            star_count: 12,
+            systems: Some(std::sync::Arc::new(rules.game_rules().unwrap().stars)),
+            ..GalaxyConfig::default()
+        };
+        let mut state = GameState::new(3, &config);
+        let me = Some(EmpireId(1));
+        let open = |hud: &Hud| hud.open.clone().unwrap_or_default();
+        let mut planets = state.galaxy.systems.iter().enumerate();
+        let (star, orbit) = planets
+            .find_map(|(i, s)| Some((i, s.as_ref()?.planets.first()?.orbit)))
+            .unwrap();
+        let planet = Link::Planet {
+            star,
+            orbit,
+            shows: Shows::Queue(0),
+        };
+        let owned = |state: &mut GameState, by| {
+            let system = state.galaxy.systems[star].as_mut().unwrap();
+            system
+                .planets
+                .iter_mut()
+                .find(|p| p.orbit == orbit)
+                .unwrap()
+                .owner = by;
+        };
+        // The player's own planet: its screen.
+        owned(&mut state, me);
+        hud.open = Some(main_screen::SITREP.to_owned());
+        hud.follow(&planet, &state, me, &[]);
+        assert_eq!(open(&hud), main_screen::PLANET_INFO);
+        assert_eq!(hud.info_at, Some((star, orbit)));
+        // Another's: the star system screen, with it picked.
+        owned(&mut state, Some(EmpireId(2)));
+        hud.open = Some(main_screen::SITREP.to_owned());
+        hud.follow(&planet, &state, me, &[]);
+        assert_eq!(hud.open, None);
+        let view = hud.system_view.take().unwrap();
+        assert_eq!((view.star, view.planet), (star, Some(orbit)));
+        // A star: picked on the map, or with Shift its system screen.
+        hud.open = Some(main_screen::SITREP.to_owned());
+        hud.follow(&Link::System(star), &state, me, &[]);
+        assert_eq!((hud.open.clone(), hud.system_view.is_none()), (None, true));
+        assert_eq!(hud.selected.map(|s| s.0 as usize), Some(star));
+        hud.keys = winit::keyboard::ModifiersState::SHIFT;
+        hud.follow(&Link::System(star), &state, me, &[]);
+        assert_eq!(hud.system_view.take().map(|v| v.star), Some(star));
+        hud.keys = Default::default();
+        // The leaders and the spies.
+        hud.follow(&Link::Leaders, &state, me, &[]);
+        assert_eq!(open(&hud), "MainUI_LeadersPanel_Frame");
+        assert!(!hud.personnel.espionage);
+        hud.follow(&Link::Spy(3), &state, me, &[]);
+        assert!(hud.personnel.espionage);
+        // An Antaran X on the Victory screen's last tab, and any other
+        // technology in the matrix.
+        hud.follow(&Link::Research("AntarX02".into()), &state, me, &[]);
+        assert_eq!(open(&hud), "MainUI_VictoryPanel_Frame");
+        assert_eq!(hud.victory_tab, 2);
+        hud.follow(&Link::Research("Netizens".into()), &state, me, &[]);
+        assert_eq!(open(&hud), "MainUI_TechPanel_Frame");
+        assert!(hud.tech_matrix);
+        // The senate for a member, else DIPLOMACY.
+        hud.follow(&Link::Senate, &state, None, &[]);
+        assert!(hud.foreign_office_open());
+        let member = main_screen::shown_empire(&state, None)
+            .is_some_and(|me| main_screen::senate_tab_open(&state, me));
+        assert_eq!((hud.fo_senate, hud.fo_diplomacy), (member, !member));
     }
 
     #[test]

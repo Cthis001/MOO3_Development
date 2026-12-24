@@ -3,6 +3,7 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
+`git show 33fa0da:handoff.md` (SitRep events and links),
 `git show 65d445e:handoff.md` (the Victory screen) and
 `git show 201aa30:handoff.md` (the ORION SENATE tab, part 1): their "Left" and
 "For the next QA" still stand, and so do the older ones they name.
@@ -34,8 +35,7 @@ write-ups: `docs/reverse-engineering/senate.md` ("The AI's proposals",
 
 ## Left
 
-* The panels' 15-frame slides, the SitRep's link that opens a bill, and the
-  SitRep button's blink when an election keeps it shut.
+* The panels' 15-frame slides, and the SitRep button's blink when an election keeps it shut.
 * `ground::weighted_draw`, which other parts of the AI share, still counts
   entries of weight 0 in its average. The original drops them. Not changed,
   since it reaches far beyond the senate.
