@@ -5582,6 +5582,7 @@ impl Hud {
                 self.withdrawn.push(old);
                 return Some(new);
             }
+            Done::Not(old) => self.withdrawn.push(old),
             Done::To(star, orbit) => self.info_at = Some((star, orbit)),
             Done::Form => {
                 use moo3_client::formation_window::Goes;
@@ -8012,6 +8013,44 @@ impl Hud {
         let q = [0, 1].map(|i| (p[i] - at[i]) / scale);
         self.task_force_act(TaskForceAct::Drop(q), state, player, queued);
         true
+    }
+
+    /// The pointer at `p` (in the window) with the left button held: on the
+    /// planet screen it drags a spending bar or an entry of a build queue.
+    fn planet_drag(
+        &mut self,
+        p: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> bool {
+        let (scale, at) = self.fit;
+        let q = [0, 1].map(|i| (p[i] - at[i]) / scale);
+        let mut planet = self.planet.clone();
+        let game = self.planet_game(state, player, queued);
+        let used = game.is_some_and(|g| planet.drag(&g, q));
+        self.planet = planet;
+        used
+    }
+
+    /// The left button let go at `p` (in the window): whether the planet
+    /// screen had something dragged, and the order that gives.
+    fn planet_drop(
+        &mut self,
+        p: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> (bool, Option<Command>) {
+        let (scale, at) = self.fit;
+        let q = [0, 1].map(|i| (p[i] - at[i]) / scale);
+        let mut planet = self.planet.clone();
+        let game = self.planet_game(state, player, queued);
+        let done = game.and_then(|g| planet.drop(&g, q));
+        self.planet = planet;
+        let used = done.is_some();
+        let order = done.and_then(|d| self.planet_done(d, state, player, queued));
+        (used, order)
     }
 
     /// The SHIP TASK FORCE screen, in layout coordinates.
@@ -13165,6 +13204,12 @@ impl App {
 
     /// The pointer at `q`, in the layout's pixels, with a scroll bar's thumb
     /// held: the thumb follows it.
+    /// Drags what the planet screen has held to `p` in the window.
+    fn planet_drag(&mut self, p: [f32; 2]) -> bool {
+        let (state, queued) = (&self.session.state, self.session.queued());
+        self.hud.planet_drag(p, state, self.session.player, queued)
+    }
+
     fn drag_thumb(&mut self, q: [f32; 2]) {
         let (state, queued) = (&self.session.state, self.session.queued());
         self.hud.drag_thumb(q, state, self.session.player, queued);
@@ -13618,6 +13663,8 @@ impl ApplicationHandler for App {
                     }
                 } else if self.front_held && self.hud.ship_drag(now) {
                     self.refresh();
+                } else if self.front_held && self.planet_drag(now) {
+                    self.refresh();
                 } else {
                     self.roll_over(now);
                     self.point_at(now);
@@ -13700,6 +13747,20 @@ impl ApplicationHandler for App {
                     if dropped {
                         self.refresh();
                         return;
+                    }
+                    if left {
+                        let p = self.cursor;
+                        let (used, order) = self.hud.planet_drop(p, state, player, queued);
+                        if used {
+                            for old in self.hud.withdrawn.drain(..) {
+                                self.session.withdraw(&old);
+                            }
+                            if let Some(order) = order {
+                                self.session.queue(order);
+                            }
+                            self.refresh();
+                            return;
+                        }
                     }
                     (false, None)
                 };
@@ -14647,6 +14708,16 @@ fn main() -> ExitCode {
                     hud.drag_thumb(q, &session.state, player, session.queued());
                 } else {
                     hud.ship_drop(*to, &session.state, player, session.queued());
+                    let (state, queued) = (&session.state, session.queued());
+                    let (_, order) = hud.planet_drop(*to, state, player, queued);
+                    for old in hud.withdrawn.drain(..) {
+                        eprintln!("taken back: {old:?}");
+                        session.withdraw(&old);
+                    }
+                    if let Some(order) = order {
+                        eprintln!("order: {order:?}");
+                        session.queue(order);
+                    }
                 }
             }
             moo3_client::thumb::release();

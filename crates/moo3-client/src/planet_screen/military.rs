@@ -400,8 +400,8 @@ impl PlanetScreen {
                 .flatten()
                 .copied()
                 .collect();
-            // How much of it is left (`0x49ad30`): the port does not keep
-            // what it was formed with.
+            // How much of it is left (`0x49ad30`): compared with 1 ship
+            // whatever it was formed with (original bug 165).
             let state = if ships.is_empty() { 6 } else { 0 };
             let words = [t.name.clone(), g.list_or("TFRCH", state, ""), mission];
             let icon = icon.unwrap_or(&ss::SYSTEM_SHIP_ICON);

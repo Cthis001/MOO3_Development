@@ -73,15 +73,38 @@ impl<'a> Desk<'a> {
         let mut screen = self.screen.clone();
         let done = screen.press(&self.game(), q, false, double).unwrap();
         self.screen = screen;
-        match &done {
+        self.give(&done);
+        done
+    }
+
+    /// The orders as the click leaves them.
+    fn give(&mut self, done: &Done) {
+        match done {
             Done::Order(c) => self.orders.push(c.clone()),
             Done::Instead(old, new) => {
                 let at = self.orders.iter().rposition(|c| c == old).unwrap();
                 self.orders.remove(at);
                 self.orders.push(new.clone());
             }
+            Done::Not(old) => {
+                let at = self.orders.iter().rposition(|c| c == old).unwrap();
+                self.orders.remove(at);
+            }
             _ => {}
         }
+    }
+
+    /// Presses what `from` picks and lets go over what `to` picks.
+    fn drag(&mut self, from: impl Fn(Act) -> bool, to: impl Fn(Act) -> bool) -> Done {
+        let layers = self.screen.layers(&self.game());
+        let mut spots = layers.iter().rev().flat_map(|l| &l.spots);
+        let &(_, at, size) = spots.find(|(act, ..)| to(*act)).unwrap();
+        self.row(from);
+        let q = [at[0] + size[0] / 2.0, at[1] + size[1] / 2.0];
+        let mut screen = self.screen.clone();
+        let done = screen.drop(&self.game(), q).unwrap();
+        self.screen = screen;
+        self.give(&done);
         done
     }
 
@@ -308,9 +331,8 @@ fn the_build_list_orders_moves_and_scraps() {
     d.row(|a| matches!(a, Act::Build(_, 1)));
     d.press(ms::BUILD_ITEM);
     // The second goes to the front, then out of the queue.
-    d.row(|a| a == Act::Entry(1));
     assert!(matches!(
-        d.row(|a| a == Act::Entry(0)),
+        d.drag(|a| a == Act::Entry(1), |a| a == Act::Entry(0)),
         Done::Order(Command::MoveBuild { from: 1, to: 0, .. })
     ));
     assert!(d.view(2).texts["BldItem1"].ends_with(" x 5"));
@@ -386,18 +408,16 @@ fn a_double_click_takes_an_entry_out() {
     assert_eq!(d.screen.entry, None);
     play(&state, d.orders.clone());
 
-    // With another entry picked the first click moves that one here; the
-    // second takes the move back, so only the entry clicked on goes.
+    // Another entry being picked makes no difference.
     let mut d = Desk::new(&state, at, &layouts);
     d.screen.show_queue(0);
     d.row(|a| a == Act::Entry(0));
     let [first, second] = d.double(2);
+    assert_eq!(first, Done::Stay);
     assert!(matches!(
-        first,
-        Done::Order(Command::MoveBuild { from: 0, to: 2, .. })
+        second,
+        Done::Order(Command::RemoveBuild { at: 2, .. })
     ));
-    assert!(matches!(second, Done::Instead(..)));
-    assert_eq!(d.orders.len(), 1);
     assert_eq!(d.entries(), [a, b, String::new()]);
     play(&state, d.orders);
 
@@ -575,6 +595,23 @@ fn the_economics_panel_sets_funding_and_the_gift() {
     let research = moo3_sim::spending::RESEARCH as u8;
     d.row(|a| a == Act::Share(research, 1000));
     assert_eq!(d.view(1).texts["RschFndR"], "100%");
+    // Dragged on, the bar gives one order, the last; back where it was,
+    // none.
+    let given = d.orders.len();
+    let shares = d.acts().into_iter().filter_map(|a| match a {
+        Act::Share(k, share) if k == research && (100..900).contains(&share) => Some(share),
+        _ => None,
+    });
+    let shares: Vec<u16> = shares.collect();
+    let (first, last) = (shares[0], shares[shares.len() - 1]);
+    let on = |share| move |a| a == Act::Share(research, share);
+    let done = d.drag(on(first), on(last));
+    let to = |c: &Command| matches!(c, Command::SetSpendingShare { share, .. } if *share == last);
+    assert!(matches!(&done, Done::Instead(_, c) if to(c)), "{done:?}");
+    assert_eq!(d.orders.len(), given + 1);
+    assert!(matches!(d.drag(on(first), on(last)), Done::Not(_)));
+    assert_eq!(d.orders.len(), given + 1);
+    d.orders.truncate(given);
     d.row(|a| a == Act::Funding(2, false));
     assert_eq!(d.view(1).texts["RschFndR"], "95%");
     d.press("RBtnR002");

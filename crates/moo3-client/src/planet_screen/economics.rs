@@ -725,65 +725,19 @@ impl PlanetScreen {
         }
     }
 
-    /// A press on a queue's entry: it is picked, or the picked one goes to
-    /// its place (the original drags it there, `0x575b40`). A right one
-    /// does what SCRAP ITEM does to it (`0x575a80`). The second press of a double click (`last` is
-    /// what the first did) does what SCRAP ITEM does (`0x5756d0` presses
-    /// the button), and a move the first made is taken back.
-    pub(super) fn entry(&mut self, g: &Game, k: u8, right: bool, last: Option<Clicked>) -> Done {
+    /// A press on a queue's entry: it is picked. A right one does what
+    /// SCRAP ITEM does to it (`0x575a80`), and so does the second press of
+    /// a double click (`last` is what the first was on; `0x5756d0` presses
+    /// the button).
+    pub(super) fn entry(&mut self, g: &Game, k: u8, right: bool, last: Option<Act>) -> Done {
         self.build = None;
         self.scroll.remove(TEXT_LIST);
-        if let Some(last) = last.filter(|l| l.on == Act::Entry(k)) {
-            self.entry = Some(k);
-            let Some(moved) = last.moved else {
-                return self.build_or_scrap(g);
-            };
-            // The queue as it was before the move.
-            let Some(at) = g.queued.iter().rposition(|c| *c == moved) else {
-                return Done::Stay;
-            };
-            let queued = [&g.queued[..at], &g.queued[at + 1..]].concat();
-            let done = self.build_or_scrap(&Game {
-                queued: &queued,
-                ..*g
-            });
-            return match done {
-                Done::Order(order) => Done::Instead(moved, order),
-                done => done,
-            };
-        }
-        if right {
-            self.entry = Some(k);
+        self.entry = Some(k);
+        if right || last == Some(Act::Entry(k)) {
             return self.build_or_scrap(g);
         }
-        let done = self.pick_or_move(g, k);
-        let moved = match &done {
-            Done::Order(order) => Some(order.clone()),
-            _ => None,
-        };
-        self.clicked = Some(Clicked {
-            on: Act::Entry(k),
-            moved,
-        });
-        done
-    }
-
-    fn pick_or_move(&mut self, g: &Game, k: u8) -> Done {
-        let held = self.entry.take();
-        let (Some(from), Some(queue)) = (held, self.queue) else {
-            self.entry = Some(k);
-            return Done::Stay;
-        };
-        if from == k {
-            return Done::Stay;
-        }
-        Done::Order(Command::MoveBuild {
-            star: g.star_id(),
-            orbit: g.orbit,
-            queue,
-            from,
-            to: k,
-        })
+        self.clicked = Some(Act::Entry(k));
+        Done::Stay
     }
 
     pub(super) fn share(&self, g: &Game, category: u8, share: u16) -> Done {

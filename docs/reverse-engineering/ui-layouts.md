@@ -1804,12 +1804,18 @@ The larger ECONOMICS panel (`0x576ac0`, `0x577470`):
 - The side buttons' picture `but_acdn-lg2_2pb` has five frames of 32, not
   four; the guide column's first mark gives the frame's height.
 
-Where the port differs: a queue's entries move with a click on one and then
-on another where the original drags (`0x575b40`); a slider is set by a click
-on its bar or arrows, not a drag; a ground force formed in the port keeps no
-type or level of its own, so its most common unit's show; a task force shows Full Strength or
-Cadre only, as the port does not keep the strength it was formed at
-(`0x49ad30`).
+- **A task force's strength** (`TFRCH`, `0x49ad30`) compares its ships with the
+  number at `+0x70`, which is only ever set to 1, as it is made (`0x499d20`,
+  `0x499e90`). So one with ships always reads Full Strength and an empty one
+  Cadre; the port says the same (bug 165 in
+  [`original-bugs.md`](../original-bugs.md)).
+- **Dragging.** A queue's entry is dropped on another to take its place
+  (`0x575b40`), and a spending bar follows the pointer. In the port the bar
+  gives one order as the button is let go (`PlanetScreen::drag`, `drop`); the
+  dragged entry is not drawn under the pointer.
+
+Where the port differs: a ground force formed in the port keeps no type or
+level of its own, so its most common unit's show.
 
 ## Technology screen
 
@@ -1858,9 +1864,7 @@ What the controls do (traced 2026-12-21, panel setup at `0x5766a0`):
   for that click, and `0x5756d0` then presses `BQItmBtn`: on an entry it is
   SCRAP ITEM, points or not, as below; on an available item BUILD ITEM; on a
   ground unit's or ship's own line it opens or folds the branch of numbers
-  instead. The port does the same; on an entry its
-  own first click may have moved another entry there, and the second then
-  takes that move back.
+  instead. The port does the same.
 - Picking an entry or an available item (`0x5756d0`) fills
   SELECTED ITEM DETAILS (`0x5754b0`: name, description, picture,
   `PLTBQCST` cost and turns) and names the button: BUILD ITEM
@@ -1889,10 +1893,9 @@ neither deleted nor obsolete, then the ground units it can recruit (it
 knows the unit's technology and the technology has a cost, so not
 militia), priced with the empire's `mBuildAU`. A click picks one, and
 BUILD ITEM orders one ship of it (`BuildShips`) or one unit
-(`RecruitTroops`), both order 61. A click on an entry picks it ("> "),
-a second click on it drops the pick, and a click on another entry moves
-the picked one there (`MoveBuild`, the same move as the original's
-drop); with an entry picked the button reads SCRAP ITEM and takes it out
+(`RecruitTroops`), both order 61. A click on an entry picks it, and
+one dragged onto another takes its place (`MoveBuild`, the same move as the
+original's drop); with an entry picked the button reads SCRAP ITEM and takes it out
 (`RemoveBuild`), or marks it (`ScrapBuild`, tag 124: `BuildItem::scrap`,
 which `zoning::drop_scrapped` acts on once the empire's orders are done).
 A right click on an entry scraps it at once. The lock sends `SetRepeat` and shows the planet's
