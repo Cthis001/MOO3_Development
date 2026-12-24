@@ -38,7 +38,7 @@ A side block:
 | `+2` | Every change to the casus belli is added here too |
 | `+4` | `BaseCore` modifiers received |
 | `+6` | The governments' view of each other (below) |
-| `+0xc` to `+0x12` | Four counters, probably turns since the last proposal of each kind (peace, treaty, trade, exchange) |
+| `+0xc` to `+0x12` | Four counters, turns since the last proposal of each kind (peace, treaty, trade, exchange); a new record starts at 5 (`0x5b55ad`) |
 | `+0x14` to `+0x1e` | Core reactions `CRTreaty`, `CRPeaceT`, `CRTradeM`, `CRExchng`, `CRDipGon`, `CRLarges` |
 | `+0x20` | Diplomacy has broken down (below) |
 | `+0x30` | Border policy: 0 quiet front, 1 defensive front, 2 total war, 3 holy war (starts at 1; read as 4 when there is no record; see `ai.md`, "Border policy") |
@@ -46,10 +46,33 @@ A side block:
 | `+0x2e` | The count at which the empire is ready to declare war |
 | `+0x3a` on | War losses: troops, hulls, population, planet value, planets (`WarLossValues`) |
 | `+0x24` | Set to -1 when the empire sends a pronouncement |
-| `+0x28` | Flags: `0x20` declared war without cause, `0x10` with cause (both cleared only when contact is lost, or on loading a game) |
+| `+0x28` | Flags: `0x20` declared war without cause, `0x10` with cause. Only the low four (sanctions, embargo, tribute) outlive the turn ("What a turn forgets", below) |
 | `+0x50`/`+0x54` | Messages already read, which orders 88 and 89 answer by index |
 | `+0x5c`/`+0x60` | Messages from the other empire, read in this side's next turn |
-| `+0x64` | The kind of message this empire last sent the other |
+| `+0x64` | The kind of message this empire sent the other this turn, -1 for none; cleared every turn ("What a turn forgets", below) |
+
+### What a turn forgets (plan row 8.4)
+
+The computers choose their messages (`0x6210b0`) and answers (`0x620a70`) in
+step 2 of the turn. Step 4 (`0x4ac0a0`) then builds every relation again from
+the snapshot taken at the end of the last turn, and calls `0x5bebf0` ->
+`0x5b1be0` -> `0x5b4b00` for both sides of every relation, whatever its state.
+Orders run in step 5, the side turns in step 14, and the snapshot and autosave
+follow. So:
+
+* `+0x64` goes back to -1 (`0x5b4b06`). A computer sees the kind it sent last
+  turn, and only that: it never sends one kind two turns running, but may after
+  a turn's pause. In the original's saves it was set 252 times with a save
+  following: 224 times empty the turn after, 28 times another kind, never the
+  same. The counters (`+0xc` on) rise again from the turn after an offer.
+* The loader keeps only the low four flags of `+0x28` (`0x5b54f3`,
+  `and 0xf`). Declared war (`0x10`, `0x20`), and what answers and threats leave
+  (`0x100` to `0x400`), hold for one turn's choices. So `OathBreaker` is paid
+  once, and a demand gives one roll for war or a gift. In the saves none of
+  these outlived its turn (22 of 22).
+
+Port: `Diplomacy::start_turn`, after the computers' orders are worked out and
+before any order is applied.
 
 ### Hostility
 
@@ -203,9 +226,9 @@ during the systems' and empires' own turns.
       left) or has expired.
    3. The side reads the messages the other empire sent it (below).
    4. If this empire declared war, `OathBreaker` applies: `Standard`
-      (flag `0x20`) or `Justified` (`0x10`), rolled again and applied
-      every turn through `0x5b1fa0` (this empire first), until contact is
-      lost.
+      (flag `0x20`) or `Justified` (`0x10`), rolled and applied
+      through `0x5b1fa0` (this empire first). The flag is gone the turn
+      after, so it is paid once.
    5. War losses: troops x 2, hulls x 1, population x 4, planet value x
       0.01 and planets x 4 (`WarLossValues`), summed; when above 0 its
       square root, times `VictimMult` 1.5, raises the side's casus belli
@@ -468,10 +491,9 @@ state at the start of the turn, which is when the original's AI has
 read them; since pass 185 it also accepts a treaty it proposed itself,
 uses the rank chance and counters.
 
-A declaration of war marks the declarer for good (until contact is
-lost), so `OathBreaker` costs it relation every turn: with the shipped
-tables a war the player declares sinks the relation to -200 within a few
-turns, and the AI refuses every peace offer after that.
+A declaration of war marks the declarer until the next turn's orders, so
+`OathBreaker` costs it relation once ("What a turn forgets"; the port charged
+it every turn until row 8.4's offer-rate pass).
 
 ## Pass 47: war losses
 
@@ -872,8 +894,8 @@ exchange (`0x9170b4`, kind 33, only below stance 3). Their interest
 (slot 6): a gift's is 0, so it is never drawn there; a demand's
 (`0x5bd2a0`) is its `LottryWt` (rules `+0x81c`) when, over the empires
 in contact with both that are at war (state 3) with both, this empire's
-summed casus belli and relation beat the other's and a roll of 1 to 100
-is below half the gap; an exchange's is the usual roll (`0x5b74e0`).
+summed war losses beat the other's both this turn (`+0x38`) and the last
+(`+0x40`) and a roll of 1 to 100 is below half of last turn's gap; an exchange's is the usual roll (`0x5b74e0`).
 
 The items are added in the pick (`0x6210b0`) once a message is drawn:
 

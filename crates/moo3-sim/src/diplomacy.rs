@@ -117,7 +117,8 @@ pub struct Side {
     /// `CRDipGon` reaction plus the attitude is below -100.
     pub gave_up: bool,
     /// Flags (`+0x28`): [`DECLARED_WAR`], [`DECLARED_JUSTIFIED_WAR`] and
-    /// others not ported yet. Cleared when contact is lost.
+    /// others. Those above the low four last until the next turn's
+    /// orders ([`Diplomacy::start_turn`]); all go when contact is lost.
     pub flags: u32,
     /// Messages from the other empire waiting to be read (`+0x5c`).
     pub inbox: Vec<Message>,
@@ -169,7 +170,8 @@ impl Default for Side {
             losses: Losses::default(),
             war_score: Fixed::ZERO,
             last_war_score: Fixed::ZERO,
-            proposal_turns: [0; 4],
+            // `0x5b55ad`: a new record starts with a wait behind it.
+            proposal_turns: [5; 4],
             last_sent: 0,
             border_policy: DEFENSIVE_FRONT,
             seen_stance: -1,
@@ -219,14 +221,14 @@ pub const PAYS_TRIBUTE: u32 = 4;
 /// [`Side::flags`]: this empire receives tribute from the other.
 pub const GETS_TRIBUTE: u32 = 8;
 /// [`Side::flags`]: this empire declared war without cause; `OathBreaker`
-/// `Standard` applies to it every turn.
+/// `Standard` applies to it, in the turn the declaration is read.
 pub const DECLARED_WAR: u32 = 0x20;
 /// [`Side::flags`]: this empire declared war with cause; `OathBreaker`
-/// `Justified` applies to it every turn.
+/// `Justified` applies to it, in the turn the declaration is read.
 pub const DECLARED_JUSTIFIED_WAR: u32 = 0x10;
 
 /// [`Side::flags`]: the other empire answered with a demand, or sent a
-/// threat. A war between the two is justified for it from then on.
+/// threat. A war between the two is justified for it the turn after.
 pub const DEMANDED: u32 = 0x400;
 
 /// `ForeignRelations` rows.
@@ -611,11 +613,14 @@ impl Diplomacy {
         self.counters.fill([0; 3]);
     }
 
-    /// Step 4 of the turn (`0x5b4b00`): the kind each side last sent is
-    /// forgotten before this turn's orders send anything.
-    pub fn forget_last_sent(&mut self) {
+    /// Step 4 of the turn, after the computers have chosen and before any
+    /// order is carried out: the kind each side last sent is forgotten
+    /// (`0x5b4b06`), and as the original builds every relation again from
+    /// its snapshot, only the low four flags are left (`0x5b54f3`).
+    pub fn start_turn(&mut self) {
         for s in self.relations.iter_mut().flat_map(|r| &mut r.sides) {
             s.last_sent = 0;
+            s.flags &= SANCTIONS | EMBARGO | PAYS_TRIBUTE | GETS_TRIBUTE;
         }
     }
 
@@ -2370,7 +2375,7 @@ pub fn settle_replies(
 /// go up, and the one for the kind the empire last sent (peace offers 16
 /// to 20, treaties 21 to 24, trade agreements 25 to 30, exchanges 31 to
 /// 33) goes back to 0. The last kind is this turn's
-/// ([`Diplomacy::forget_last_sent`]), so the counter goes up again from
+/// ([`Diplomacy::start_turn`]), so the counter goes up again from
 /// the next turn on.
 fn count_proposals(s: &mut Side) {
     for v in &mut s.proposal_turns {
@@ -3926,14 +3931,14 @@ mod tests {
     fn proposal_counters_rest_on_the_last_kind_sent() {
         let mut s = Side::default();
         count_proposals(&mut s);
-        assert_eq!(s.proposal_turns, [1, 1, 1, 1]);
+        assert_eq!(s.proposal_turns, [6, 6, 6, 6]);
         s.last_sent = NON_AGGRESSION_PACT;
         count_proposals(&mut s);
         count_proposals(&mut s);
-        assert_eq!(s.proposal_turns, [3, 0, 3, 3]);
+        assert_eq!(s.proposal_turns, [8, 0, 8, 8]);
         s.last_sent = ATTABOY;
         count_proposals(&mut s);
-        assert_eq!(s.proposal_turns, [4, 1, 4, 4]);
+        assert_eq!(s.proposal_turns, [9, 1, 9, 9]);
     }
 
     #[test]
@@ -3946,13 +3951,25 @@ mod tests {
             .unwrap();
         count_proposals(&mut d.relations[0].sides[0]);
         assert_eq!(d.relations[0].sides[0].last_sent, NON_AGGRESSION_PACT);
-        assert_eq!(d.relations[0].sides[0].proposal_turns, [1, 0, 1, 1]);
+        assert_eq!(d.relations[0].sides[0].proposal_turns, [6, 0, 6, 6]);
         for turns in 1..4 {
-            d.forget_last_sent();
+            d.start_turn();
             count_proposals(&mut d.relations[0].sides[0]);
             assert_eq!(d.relations[0].sides[0].last_sent, 0);
             assert_eq!(d.relations[0].sides[0].proposal_turns[1], turns);
         }
+    }
+
+    #[test]
+    fn only_the_low_flags_outlive_the_turn() {
+        let r = rules();
+        let (a, b) = (party(0, 0, 0), party(1, 0, 0));
+        let mut d = Diplomacy::default();
+        establish(&mut d, &r, &a, &b, 1);
+        let side = &mut d.relations[0].sides[0];
+        side.flags = SANCTIONS | GETS_TRIBUTE | DEMANDED | 0x200 | DECLARED_WAR;
+        d.start_turn();
+        assert_eq!(d.relations[0].sides[0].flags, SANCTIONS | GETS_TRIBUTE);
     }
 
     /// A seed whose first roll of 1 to 100 is (or is not) 1.

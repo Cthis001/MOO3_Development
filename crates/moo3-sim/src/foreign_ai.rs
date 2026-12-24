@@ -403,9 +403,8 @@ impl View<'_> {
 
     /// A demand's interest (`0x5bd2a0`), only of an empire it has a
     /// treaty with: its `LottryWt` when this empire lost more than
-    /// the other in the wars both are in, and a roll of 1 to 100 is below
-    /// half the gap. (The original asks that of last turn's losses too,
-    /// and takes the gap from those; the port keeps only this turn's.)
+    /// the other in the wars both are in, both this turn and the last,
+    /// and a roll of 1 to 100 is below half of last turn's gap.
     fn demand_interest(
         &self,
         r: &Relation,
@@ -418,14 +417,17 @@ impl View<'_> {
         }
         let losses = |a: EmpireId, b: EmpireId| {
             let r = self.diplomacy.relation(a, b)?;
-            let at_war = r.stance == Stance::War;
-            r.side(a).filter(|_| at_war).map(|s| s.war_score.round())
+            let s = r.side(a).filter(|_| r.stance == Stance::War)?;
+            Some([s.war_score.round(), s.last_war_score.round()])
         };
-        let gap: i64 = known_to_both(self.diplomacy, me, other)
-            .into_iter()
-            .filter_map(|x| Some(losses(me, x)? - losses(other, x)?))
-            .sum();
-        if gap > 0 && roll100(rng) < gap / 2 {
+        let (mut now, mut before) = (0, 0);
+        for x in known_to_both(self.diplomacy, me, other) {
+            if let (Some(m), Some(o)) = (losses(me, x), losses(other, x)) {
+                now += m[0] - o[0];
+                before += m[1] - o[1];
+            }
+        }
+        if now > 0 && before > 0 && roll100(rng) < before / 2 {
             self.lottery(d::DEMAND)
         } else {
             0

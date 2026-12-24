@@ -4237,9 +4237,9 @@ impl GameState {
         self.fleets.empty_lists();
         // Slot 9 also clears the war counters (`+0x5c8` to `+0x5d0`).
         self.diplomacy.clear_counters();
-        // The computers saw what they sent last turn; it is forgotten
-        // before this turn's orders send anything (`0x5b4b00`).
-        self.diplomacy.forget_last_sent();
+        // The computers saw what they sent last turn and what was said to
+        // them; both are forgotten before this turn's orders.
+        self.diplomacy.start_turn();
         // The AI's last step checks the treasury (order 96).
         let computers: Vec<EmpireId> = buffers
             .iter()
