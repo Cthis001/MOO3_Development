@@ -6585,6 +6585,35 @@ fn outdated_ships_leave_the_queues() {
     assert!(left.len() < 4);
 }
 
+/// CLEAR QUEUED takes the unbegun ships of one design out of the first
+/// three places of the queues; Shift with MARK OBSOLETE the begun too.
+#[test]
+fn a_designs_ships_leave_the_queues() {
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    for started in [false, true] {
+        let (mut s, me, home, _, _) = settlers_at_home();
+        let at = s.empires.iter().position(|e| e.id == me).unwrap();
+        s.empires[at].controller = moo3_sim::Controller::Human;
+        let cap = s.empires[at].capital.unwrap();
+        // Dear enough that none is finished this turn.
+        let mut item = s.ship_item(me, 0, 1).unwrap();
+        item.cost = 1_000_000;
+        let mut other = s.ship_item(me, 1, 1).unwrap();
+        other.cost = 1_000_000;
+        let mut begun = item.clone();
+        begun.progress = 1;
+        planet_at(&mut s, home, cap).ship_queue = vec![begun, item.clone(), other, item];
+        let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+        b.push(Command::ClearDesignBuilds { design: 0, started });
+        let r = s.advance(&[b]);
+        assert!(r.rejected.is_empty());
+        let queue = &planet_at(&mut s, home, cap).ship_queue;
+        let left: Vec<_> = queue.iter().map(|q| q.design).collect();
+        let want: &[u16] = if started { &[1, 0] } else { &[0, 1, 0] };
+        assert_eq!(left, want);
+    }
+}
+
 /// Every homeworld has a value: its people, its land and its defences.
 #[test]
 fn real_homeworlds_have_a_value() {
@@ -10291,8 +10320,13 @@ fn real_transports_follow_the_attack() {
         .position(|d| !d.deleted && d.kind == moo3_sim::fleet::HullKind::Star && d.mission < 2)
         .expect("a starship warship design") as u16;
     let fleet = s.fleet_rules.clone().unwrap();
+    // The transports are the same ships with room for troops.
+    let mut transport = s.empires[1].designs[usize::from(design)].clone();
+    transport.troop_capacity = 2;
+    let transports = s.empires[1].designs.len() as u16;
+    s.empires[1].designs.push(transport);
     let designs = s.empires[1].designs.clone();
-    let squadron = |s: &mut GameState| {
+    let squadron = |s: &mut GameState, design: u16| {
         for _ in 0..6 {
             let id = moo3_core::ShipId(s.fleets.ships.len() as u32);
             s.fleets.ships.push(moo3_sim::fleet::Ship {
@@ -10320,9 +10354,9 @@ fn real_transports_follow_the_attack() {
         )
         .expect("a squadron forms")
     };
-    let free = squadron(&mut s);
-    let carrier = squadron(&mut s);
-    let stray = squadron(&mut s);
+    let free = squadron(&mut s, design);
+    let carrier = squadron(&mut s, transports);
+    let stray = squadron(&mut s, transports);
     let aboard = || {
         vec![GroundForce {
             empire: me,

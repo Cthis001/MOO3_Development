@@ -7016,10 +7016,25 @@ impl Hud {
                         return (true, None);
                     }
                     if on(main_screen::MARK_OBSOLETE) {
-                        let order =
-                            main_screen::mark_obsolete_order(state, player, self.current_picks);
+                        let picks = self.current_picks;
+                        let order = main_screen::mark_obsolete_order(state, player, picks);
+                        let marks = matches!(
+                            order,
+                            Some(Command::SetDesignObsolete { obsolete: true, .. })
+                        );
+                        if marks && self.keys.shift_key() {
+                            let clear = main_screen::clear_queued_order(state, player, picks, true);
+                            self.ground_orders.extend(clear);
+                        }
                         return (true, order);
                     }
+                }
+                let clear = |a: &moo3_client::screen::Area| a.name == main_screen::CLEAR_QUEUED;
+                if tables.iter().any(|a| clear(a) && a.contains(q)) {
+                    let started = self.keys.shift_key();
+                    let picks = self.current_picks;
+                    let order = main_screen::clear_queued_order(state, player, picks, started);
+                    return (true, order);
                 }
                 // A line of the parts box picks that part (`0x516630`).
                 let line = content.tables.iter().find_map(|t| {

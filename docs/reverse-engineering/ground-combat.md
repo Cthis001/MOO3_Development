@@ -865,6 +865,9 @@ points at the end of each turn, and its level follows from them (0, 10,
 | In a force (sector slot 44, `0x6c2fc0`, over `0x59db60`) | 3 | 3 | 0 |
 | In a force that fought (`+0x44`, set after a battle by `0x59ddd0`) | 9 | 9 | 9 |
 
+Units are paid for and made before the empires' turns, so a new one learns
+at once: every new unit in the original's saves has 5 points.
+
 **Healing.** `0x59e560` also takes a turn off the wait and clears the
 unit's wounds. It would heal one wound only for a force on a planet whose
 colony has a mark at `+0x200` (planet slot 313, `0x6a56d0`). The mark's

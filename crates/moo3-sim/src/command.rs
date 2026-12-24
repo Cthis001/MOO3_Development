@@ -426,6 +426,11 @@ pub enum Command {
     /// (`0x6a9510`, which sends an order 61 for each): of the first three
     /// items of each queue, those nothing was put into yet.
     DropOldBuilds,
+    /// Take the ships of one design out of all the issuer's military
+    /// queues (empire slot 69, `0x6a9430`): of the first three items of
+    /// each queue, those nothing was put into yet go; with `started` the
+    /// others are marked to be scrapped.
+    ClearDesignBuilds { design: u16, started: bool },
     /// The military AI's garrison lists as its turn leaves them (no order
     /// in the original, which writes its own lists): the entries it added,
     /// each with its list, then the troops sent, as the list, the entry and
@@ -787,6 +792,7 @@ impl Command {
             Self::Redesign { .. } => 39,
             Self::ForgetRefits => 40,
             Self::DropOldBuilds => 104,
+            Self::ClearDesignBuilds { .. } => 125,
             Self::MarkBuilding { .. } => 105,
             Self::BreakUpForce { .. } => 41,
             Self::DisbandTaskForce { .. } => 42,
@@ -1216,6 +1222,10 @@ impl CommandBuffer {
                     w.extend(share.to_le_bytes());
                 }
                 Command::ForgetRefits | Command::DropOldBuilds => {}
+                Command::ClearDesignBuilds { design, started } => {
+                    w.extend(design.to_le_bytes());
+                    w.push(u8::from(*started));
+                }
                 Command::KeepPosts { new, sent } => {
                     w.extend((new.len() as u32).to_le_bytes());
                     for (list, p) in new {
@@ -1691,6 +1701,10 @@ impl CommandBuffer {
                 39 => Command::Redesign { mission: r.u8()? },
                 40 => Command::ForgetRefits,
                 104 => Command::DropOldBuilds,
+                125 => Command::ClearDesignBuilds {
+                    design: r.u16()?,
+                    started: r.u8()? != 0,
+                },
                 105 => Command::MarkBuilding {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
@@ -2662,6 +2676,10 @@ mod tests {
         .push(Command::Redesign { mission: 4 })
         .push(Command::ForgetRefits)
         .push(Command::DropOldBuilds)
+        .push(Command::ClearDesignBuilds {
+            design: 513,
+            started: true,
+        })
         .push(Command::KeepPosts {
             new: vec![(
                 2,

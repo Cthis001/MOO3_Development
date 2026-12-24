@@ -84,7 +84,7 @@ addr	row	verdict	port	note
 0x699bb0	8.9	Covered	moo3-sim/src/gov_areas.rs	Planet slot 48: adds the tax unrest, then the areas' slot 5.
 0x6a8ef0	8.9	Covered	moo3-sim/src/military_ai.rs	Planet slot 56: its PlanShld (same value).
 0x6a91d0	8.9	Covered	moo3-sim/src/military_ai.rs	Planet slot 59: MisBase, FireBase, FightBas over its buildings (New Orions' target value).
-0x6a9430	8.9	Gap		Planet slot 69: takes queue items of a deleted ship design off the planet's three queues (order 61 to clear). Check the port's DeleteDesign leaves no queued ships of it.
+0x6a9430	8.9	Covered	moo3-sim/src/state.rs	Planet slot 69: takes one design's ships off the first three places of the military queue. Command::ClearDesignBuilds (CLEAR QUEUED, Shift with MARK OBSOLETE), 2026-12-24.
 0x6a9510	8.9	Gap		Planet slot 68: takes queue items of obsolete designs (+0xba) off the queues. Not seen in the port.
 0x6aa060	8.9	Covered	moo3-sim/src/scrapping.rs	Unpaid upkeep, category 3: areas by kind, u from BaseCost.
 0x6b1200	8.9	N/A		Moon slot 17: the moon's display name (star name, Roman numeral, letter).
@@ -152,7 +152,7 @@ addr	row	verdict	port	note
 0x643050	8.10	Gap		The planet's average factory efficiency for the governor's ManufEff and OverProd terms; not ported (governor.rs).
 0x643190	8.10	Covered	moo3-sim/src/governor.rs	Governor's finish: request bookkeeping and the empire's planet-defence value.
 0x643af0	8.10	Gap		Sets each goal's starting value from the list's column for the empire's focus; not ported (governor.rs).
-0x643e30	8.10	Covered	governor.rs	Planet governor: with the viceroy on, scraps farms and mines the planet no longer needs (ScrpFPct, ScrpFAmt, KeepFPct, mineral rows). Ported 2026-12-24 (governor::scrap, plan 9.3).
+0x643e30	8.10	Covered	moo3-sim/src/governor.rs	Planet governor: with the viceroy on, scraps farms and mines the planet no longer needs (ScrpFPct, ScrpFAmt, KeepFPct, mineral rows). Ported 2026-12-24 (governor::scrap, plan 9.3).
 0x651af0	8.10	Covered	moo3-sim/src/planet_buildings.rs	AI planet slot 19: puts a building of a technology in a region's area.
 0x651c10	8.10	N/A		AI planet slot 21: FLUBot items become robots; none in a shipped game (forced-labour.md).
 0x654ac0	8.10	N/A		Constructor of tAIResearch.

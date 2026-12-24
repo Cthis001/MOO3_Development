@@ -5510,14 +5510,38 @@ pub fn mark_obsolete_order(
     player: Option<EmpireId>,
     picks: CurrentPicks,
 ) -> Option<Command> {
+    let (design, d) = picked_design(state, player, picks)?;
+    Some(Command::SetDesignObsolete {
+        design,
+        obsolete: !d.obsolete,
+    })
+}
+
+/// The design picked on CURRENT DESIGNS, with its place in the empire's
+/// list.
+fn picked_design(
+    state: &GameState,
+    player: Option<EmpireId>,
+    picks: CurrentPicks,
+) -> Option<(u16, &moo3_sim::fleet::Design)> {
     let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
     let shown = current_designs(state, e, picks);
     let i = *shown.get(picks.design.min(shown.len().checked_sub(1)?))?;
-    let d = e.designs.get(i)?;
-    Some(Command::SetDesignObsolete {
-        design: u16::try_from(i).ok()?,
-        obsolete: !d.obsolete,
-    })
+    Some((u16::try_from(i).ok()?, e.designs.get(i)?))
+}
+
+/// CLEAR QUEUED (`0x516ac0`): the order that takes the picked design's
+/// ships out of every planet's queue, those already begun too with Shift
+/// held. MARK OBSOLETE with Shift gives it as well (`started`), when it
+/// sets the mark (`0x51819c`).
+pub fn clear_queued_order(
+    state: &GameState,
+    player: Option<EmpireId>,
+    picks: CurrentPicks,
+    started: bool,
+) -> Option<Command> {
+    let (design, _) = picked_design(state, player, picks)?;
+    Some(Command::ClearDesignBuilds { design, started })
 }
 
 /// The CURRENT DESIGNS tab for `picks` (the last design when its line is
@@ -8663,10 +8687,18 @@ pub(crate) mod tests {
         // follows the size picked.
         assert_eq!(
             v.models[DESIGN_MODEL],
-            (moo3_data::qsm::orbital_file(1, nd.hull), String::new())
+            (moo3_data::qsm::orbital_file(0, nd.hull), String::new())
         );
         nd.started = true;
-        nd.style = 0;
+        let (catalog, _) = design_catalog(&state, e).unwrap();
+        nd.style = catalog
+            .styles
+            .iter()
+            .position(|c| {
+                moo3_sim::designer::base_of(&c.item)
+                    .is_some_and(|b| b.application.0 != *b"TAORBITL")
+            })
+            .unwrap();
         nd.hull = 4;
         let (v, _) = new_design_view(&state, me, &names, &nd).unwrap();
         assert!(v.models[DESIGN_MODEL].0.ends_with("_all50.vsx"));

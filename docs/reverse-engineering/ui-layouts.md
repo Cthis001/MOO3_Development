@@ -3710,8 +3710,12 @@ has that list, so in NEW DESIGN it returns at once.
 
 `0x518140` flips the picked design's obsolete flag through `0x50a760`:
 an AI command of type `0x51` (design index, on or off), which drops any
-earlier one for the same design this turn. With Shift held it also calls
-the empire's `+0x114` with the design (not traced). The list is then
+earlier one for the same design this turn. With Shift held, setting the
+mark also calls the empire's slot 69 (`+0x114`, `0x6b5970`, each planet's
+`0x6a9430`): of the first three items of every military queue, the design's
+ships nothing was put into go, and those begun are marked to be scrapped.
+CLEAR QUEUED (`ClrQuedB`, `0x516ac0`) does the same without the mark, the
+begun ones only with Shift (`Command::ClearDesignBuilds`). The list is then
 built again (`0x517cd0`). Hide Obsolete (`0x518110`) sets `0x90b088` and
 builds the list again. The list marks obsolete designs with `SDSCSLOB`.
 

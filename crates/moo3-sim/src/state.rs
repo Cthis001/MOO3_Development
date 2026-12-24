@@ -1725,8 +1725,11 @@ impl GameState {
                     let done = crate::reports::built(e.id, planet, &item, military, &e.designs);
                     self.reports.push(done);
                 }
-                // New ground units join the pool (empire slot 231).
-                for unit in i.recruits {
+                // New ground units join the pool (empire slot 231). The
+                // original pays for them before the empires' turns, so
+                // they train with the pool the turn they are made.
+                for mut unit in i.recruits {
+                    unit.train(crate::ground::Duty::Pool);
                     crate::ground::return_to_pool(&mut e.troop_pool, unit);
                 }
                 // What its planets could not keep up.
@@ -3769,6 +3772,27 @@ impl GameState {
         grants.iter().map(|g| g.lost).sum()
     }
 
+    /// Take ships of the designs `which` picks out of an empire's military
+    /// queues (`0x6a9510`, `0x6a9430`): of the first three items of each,
+    /// those nothing was put into yet. With `started` the others of those
+    /// three are marked to be scrapped.
+    fn drop_builds(&mut self, id: EmpireId, which: impl Fn(u16) -> bool, started: bool) {
+        let planets = self.galaxy.systems.iter_mut().flatten();
+        let planets = planets.flat_map(|s| &mut s.planets);
+        for p in planets.filter(|p| p.owner == Some(id)) {
+            let mut place = 0;
+            p.ship_queue.retain_mut(|item| {
+                place += 1;
+                let ship = !item.troop && item.building.is_none() && item.region.is_none();
+                if place > 3 || !ship || !which(item.design) {
+                    return true;
+                }
+                item.scrap |= started && item.progress != 0;
+                item.progress != 0
+            });
+        }
+    }
+
     /// Scrap the marked ships that are in reserve (`reserve`), or those of
     /// the systems, and pay their owners ([`crate::force_cuts::scrap_ship`]).
     fn scrap_marked(
@@ -4235,7 +4259,12 @@ impl GameState {
         buffers.sort_by_key(|b| b.issuer);
 
         for b in buffers {
-            let scraps = |c: &Command| matches!(c, Command::ScrapBuild { .. });
+            let scraps = |c: &Command| {
+                matches!(
+                    c,
+                    Command::ScrapBuild { .. } | Command::ClearDesignBuilds { started: true, .. }
+                )
+            };
             let scraps = b.commands.iter().any(scraps);
             for (i, c) in b.commands.into_iter().enumerate() {
                 match self.apply(b.issuer, &c) {
@@ -4461,6 +4490,7 @@ impl GameState {
                 | Command::Redesign { .. }
                 | Command::ForgetRefits
                 | Command::DropOldBuilds
+                | Command::ClearDesignBuilds { .. }
                 | Command::KeepPosts { .. }
                 | Command::BreakUpForce { .. }
                 | Command::DisbandTaskForce { .. }
@@ -6063,17 +6093,15 @@ impl GameState {
             (Issuer::Empire(id), Command::DropOldBuilds) => {
                 let empire = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
                 let old: Vec<bool> = empire.designs.iter().map(|d| d.obsolete).collect();
-                let planets = self.galaxy.systems.iter_mut().flatten();
-                let planets = planets.flat_map(|s| &mut s.planets);
-                for p in planets.filter(|p| p.owner == Some(id)) {
-                    let mut place = 0;
-                    p.ship_queue.retain(|item| {
-                        place += 1;
-                        let ship = !item.troop && item.building.is_none() && item.region.is_none();
-                        let old = old.get(usize::from(item.design)) == Some(&true);
-                        !(place <= 3 && ship && old && item.progress == 0)
-                    });
+                self.drop_builds(id, |d| old.get(usize::from(d)) == Some(&true), false);
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::ClearDesignBuilds { design, started }) => {
+                let empire = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
+                if usize::from(*design) >= empire.designs.len() {
+                    return Err(Rejection::Invalid(format!("no design {design}")));
                 }
+                self.drop_builds(id, |d| d == *design, *started);
                 Ok(())
             }
             (Issuer::Empire(id), Command::DeleteDesign { design }) => {
