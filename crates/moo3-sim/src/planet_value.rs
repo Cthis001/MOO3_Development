@@ -218,7 +218,7 @@ pub fn planet_value(state: &GameState, star: usize, planet: &Planet) -> PlanetVa
 /// * the `Cost` of the planet's own buildings, times its owner's Heavy
 ///   Foot of Government;
 /// * 3 times its gross product and 10 times the research and industry it
-///   makes, times 1.5 with a planet of the empire's in the same system,
+///   makes, times 1.5 with a system of the empire's at the same star,
 ///   1.25 with one a star lane away, and a tenth less for each lane past
 ///   the second, a tenth at least.
 pub fn worth_to(state: &GameState, star: usize, planet: &Planet, empire: EmpireId) -> Fixed {
@@ -234,7 +234,7 @@ pub fn worth_to(state: &GameState, star: usize, planet: &Planet, empire: EmpireI
     let l = &planet.economy;
     let makes =
         Fixed::from_int(3 * l.gross_product) + (l.research + l.industry) * Fixed::from_int(10);
-    sum + makes * nearness(lanes_to(state, star, empire))
+    sum + makes * nearness(lanes_to(&state.galaxy, star, empire))
 }
 
 /// What the regions are worth to `e` (region slot 88, `0x6bd690`). A
@@ -308,22 +308,23 @@ fn region_worth(
     sum
 }
 
-/// How many star lanes it is from a star to the nearest with a planet of
-/// the empire's (`0x6a7dd0`), 255 when there is no way.
-fn lanes_to(state: &GameState, star: usize, empire: EmpireId) -> i64 {
-    let systems = &state.galaxy.systems;
-    let mut steps: Vec<Option<i64>> = vec![None; systems.len()];
+/// How many star lanes it is from a star to the nearest with a system of
+/// the empire's (`0x6a7dd0`, star slot 29), 255 when there is no way: a
+/// planet of its own, or its people on one nobody owns
+/// ([`crate::trade_stars::systems_of`]).
+fn lanes_to(galaxy: &crate::galaxy::Galaxy, star: usize, empire: EmpireId) -> i64 {
+    let own = crate::trade_stars::systems_of(galaxy, empire);
+    let mut steps: Vec<Option<i64>> = vec![None; galaxy.systems.len()];
     let mut queue = std::collections::VecDeque::from([star]);
     if let Some(s) = steps.get_mut(star) {
         *s = Some(0);
     }
     while let Some(at) = queue.pop_front() {
         let d = steps.get(at).copied().flatten().unwrap_or(0);
-        let system = systems.get(at).and_then(Option::as_ref);
-        if system.is_some_and(|s| s.planets.iter().any(|p| p.owner == Some(empire))) {
+        if own.iter().any(|s| s.0 as usize == at) {
             return d;
         }
-        for l in &state.galaxy.lanes {
+        for l in &galaxy.lanes {
             let (a, b) = (l.from.0 as usize, l.to.0 as usize);
             let to = match at {
                 _ if a == at => b,
@@ -553,6 +554,31 @@ mod tests {
         assert_eq!(people_score(f(85), f(100)), 0);
         assert_eq!(people_score(f(100), f(100)), 70);
         assert_eq!(people_score(f(150), f(100)), 70);
+    }
+
+    /// Hapi on KLACKON's turn 200: the Devin own nothing there, but their
+    /// people live on a planet nobody owns, and that is near enough.
+    #[test]
+    fn people_on_an_unowned_planet_count_as_near() {
+        let mut g = GameState::new(7, &Default::default()).galaxy;
+        let (a, b) = (EmpireId(0), EmpireId(1));
+        for (sys, owner) in g.systems.iter_mut().zip([Some(a), None, Some(b)]) {
+            let mut planet = crate::zoning::tests::planet(1);
+            planet.owner = owner;
+            *sys = crate::specials::tests::system(planet);
+        }
+        let lane = |from, to| crate::lanes::Lane {
+            from: moo3_core::StarId(from),
+            to: moo3_core::StarId(to),
+            level: 0,
+        };
+        g.lanes = vec![lane(0, 1), lane(1, 2)];
+        assert_eq!(lanes_to(&g, 0, a), 0);
+        assert_eq!(lanes_to(&g, 0, b), 2);
+        if let Some(s) = g.systems[1].as_mut() {
+            s.planets[0].body.regions[0].holder = Some(b);
+        }
+        assert_eq!(lanes_to(&g, 0, b), 1);
     }
 
     #[test]

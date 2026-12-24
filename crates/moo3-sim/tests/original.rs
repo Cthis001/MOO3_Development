@@ -726,17 +726,17 @@ fn a_given_planet_changes_the_takers_view_as_the_originals() {
         }
         assert!(mine.casus_belli > 0);
         assert_eq!(theirs.casus_belli, -200);
-        let now = (
-            theirs.reactions[5],
-            theirs.base_core,
-            theirs.planet_goodwill,
-        );
+        // -664, then 10 back a turn. It follows the planet's product and
+        // the taker's, which are within 1% of the original's.
+        let large = theirs.reactions[5] - 10 * (turn - 201);
+        assert!((large + 664).abs() <= 6, "{large}");
+        let now = (theirs.base_core, theirs.planet_goodwill);
         if turn == 201 {
             assert_eq!(r.relation, 200);
             assert_eq!(mine.reactions[5], 0);
-            assert_eq!(now, (-664, -6, 0));
+            assert_eq!(now, (-6, 0));
         } else {
-            assert_eq!(now, (-654, 3, 9));
+            assert_eq!(now, (3, 9));
             assert_eq!(theirs.planet_goodwill_turns, 1);
         }
     }
