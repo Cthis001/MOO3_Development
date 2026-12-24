@@ -468,8 +468,13 @@ pub(super) fn income<'a>(l: &mut Layer<'a>, planet: &Planet, large: bool) {
 
 /// A people's name.
 pub(super) fn people_name(g: &Game, who: People) -> String {
-    crate::system_screen::race_name(g.names, who.species.into(), who.race.into())
-        .unwrap_or_else(|| "People".into())
+    let rules = g.state.races.as_deref();
+    let key = rules
+        .and_then(|r| r.people(who))
+        .map_or((who.species.into(), who.race.into()), |i| {
+            (i.race.species, i.race.race)
+        });
+    crate::system_screen::race_name(g.names, key.0, key.1).unwrap_or_else(|| "People".into())
 }
 
 /// The viewer's own people.

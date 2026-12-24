@@ -759,6 +759,7 @@ mod tests {
             specials: Vec::new(),
             marked: Default::default(),
             eco_raised: Default::default(),
+            eco_new: 0,
         };
         // An empty region counts for nothing, however restless.
         let one = [region(3, 6), region(0, 90), region(1, 3)];
@@ -797,6 +798,7 @@ mod tests {
             area_buildings: Default::default(),
             labourers: Default::default(),
             eco_raised: 0,
+            eco_new: 0,
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
             marked: Default::default(),

@@ -211,9 +211,13 @@ impl RaceRules {
         self.info(&self.races[index], series)
     }
 
-    /// The rules of a people that is not an empire's own, such as
-    /// natives: its row of the race table.
+    /// The rules of a people wherever it lives: its row of the race table,
+    /// or for the people of an empire changed with CUSTOMIZE its picks
+    /// ([`CustomRace::people`]).
     pub fn people(&self, people: crate::system::People) -> Option<RaceInfo<'_>> {
+        if let Some(c) = self.custom.iter().find(|c| c.people() == people) {
+            return self.custom_info(c);
+        }
         let race = self
             .races
             .iter()
@@ -225,7 +229,7 @@ impl RaceRules {
     /// CUSTOMIZE, otherwise its race choice's.
     pub fn race_for(&self, empire: EmpireId, choice: u8) -> Option<RaceInfo<'_>> {
         match self.custom.iter().find(|c| c.empire == empire) {
-            Some(c) => self.info(&c.race, c.series),
+            Some(c) => self.custom_info(c),
             None => self.race(choice),
         }
     }
@@ -337,6 +341,13 @@ impl RaceRules {
         })
     }
 
+    fn custom_info<'a>(&'a self, c: &'a CustomRace) -> Option<RaceInfo<'a>> {
+        Some(RaceInfo {
+            people_race: Some(c.people().race),
+            ..self.info(&c.race, c.series)?
+        })
+    }
+
     /// What the simulation knows of a race and its government series.
     fn info<'a>(&'a self, race: &'a Race, series: Option<u8>) -> Option<RaceInfo<'a>> {
         let habitability = self
@@ -354,6 +365,7 @@ impl RaceRules {
             lifestyle: Lifestyle::from_environ(race.environment),
             gravity,
             series,
+            people_race: None,
         })
     }
 }
@@ -368,6 +380,20 @@ pub struct CustomRace {
     /// The homeworld's minerals and biodiversity picked
     /// ([`CustomPicks::homeworld`]).
     pub homeworld: [Option<u8>; 2],
+}
+
+impl CustomRace {
+    /// Its people, apart from any other empire's of the race. The original
+    /// numbers every player's own race record by the player's slot plus 4
+    /// (`0x6cb3a0`), so its picks go wherever its people do. The port does
+    /// so for races with picks of their own; without them, two empires of
+    /// one race are one people.
+    pub fn people(&self) -> People {
+        People {
+            species: u8::try_from(self.race.species).unwrap_or(u8::MAX),
+            race: u8::try_from(self.empire.0 + 4).unwrap_or(u8::MAX),
+        }
+    }
 }
 
 /// What a race's picks make of it ([`RaceRules::customised`]).
@@ -409,6 +435,9 @@ pub struct RaceInfo<'a> {
     /// Government series the race starts in (see
     /// [`GovernmentTables::race_series`]).
     pub series: Option<u8>,
+    /// What its people go by, when that is not its race's number
+    /// ([`CustomRace::people`]).
+    pub people_race: Option<u8>,
 }
 
 impl RaceInfo<'_> {
@@ -512,7 +541,8 @@ impl RaceInfo<'_> {
                     caps.max_pop_mult = caps.max_pop_mult * own.mul(max_pop);
                 }
                 if owned {
-                    caps.max_pop_mult = caps.max_pop_mult * ecosystem_mult(tables, r.ecosystem);
+                    caps.max_pop_mult =
+                        caps.max_pop_mult * ecosystem_mult(tables, r.listed_ecosystem());
                 }
                 planet_share(
                     tables,
@@ -1038,7 +1068,8 @@ impl PlanetLists {
                     caps.max_pop_mult = caps.max_pop_mult * own.mul(max_pop);
                 }
                 if self.owned {
-                    caps.max_pop_mult = caps.max_pop_mult * ecosystem_mult(tables, r.ecosystem);
+                    caps.max_pop_mult =
+                        caps.max_pop_mult * ecosystem_mult(tables, r.listed_ecosystem());
                 }
                 crate::population::empty_limit(tables, &planet.body, &planet.moons, caps)
             })
@@ -3274,6 +3305,7 @@ mod tests {
             area_buildings: Default::default(),
             labourers: Default::default(),
             eco_raised: 0,
+            eco_new: 0,
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
             marked: Default::default(),

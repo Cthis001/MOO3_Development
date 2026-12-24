@@ -653,7 +653,11 @@ pub fn dominant(state: &GameState, p: &moo3_sim::system::Planet) -> Option<((i64
         }
         // A region's own people, or its holder's race.
         let key = match r.people {
-            Some(people) => (i64::from(people.species), i64::from(people.race)),
+            Some(people) => rules
+                .people(people)
+                .map_or((i64::from(people.species), i64::from(people.race)), |i| {
+                    (i.race.species, i.race.race)
+                }),
             None => {
                 let e = p.owner.and_then(|o| state.empire(o))?;
                 let race = rules.race_for(e.id, e.race)?.race;

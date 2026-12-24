@@ -1535,6 +1535,18 @@ impl GameState {
         {
             e.smackdowns += 1;
         }
+        // The turn's modifier lists take the ecosystems as they are.
+        for p in self
+            .galaxy
+            .systems
+            .iter_mut()
+            .flatten()
+            .flat_map(|s| &mut s.planets)
+        {
+            for r in &mut p.body.regions {
+                r.eco_new = 0;
+            }
+        }
         // The planets nobody owns as the turn's modifier lists are built
         // (`0x4ac140`): one settled later in the turn keeps those lists
         // until the next.

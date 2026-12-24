@@ -172,6 +172,7 @@ impl GameState {
             r.holder = None;
             r.ecosystem = NO_ECOSYSTEM;
             r.eco_raised = 0;
+            r.eco_new = 0;
             r.infrastructure = Fixed::ZERO;
             r.unrest = Fixed::ZERO;
             r.unrest_state = 0;

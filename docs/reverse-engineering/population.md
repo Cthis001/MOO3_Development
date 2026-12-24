@@ -291,8 +291,5 @@ from turn 31 to 98.
 - The port reads the modifiers from one list for the planet's figure
   and its moons' (the original reads the moons' `MaxPop` from the
   empire's own lists only).
-- A region's limit uses the ecosystem as it is now. The original puts the
-  ecosystem's share on the region's list at the start of the turn, so
-  there a new ecology building raises the limit one turn later.
 - Migration and its target planets are ported
   ([`migration.md`](migration.md)).

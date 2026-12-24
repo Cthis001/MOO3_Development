@@ -532,6 +532,24 @@ fn custom_race_picks() {
     );
     assert_eq!(races.customised(0, &[1]), Err(PickError::Count));
 
+    // Its people take the picks along wherever they live, and are not
+    // those of the race's other empires.
+    let mut mixed = (*races).clone();
+    let c = races.customised(0, &[1, 0, 1]).unwrap();
+    mixed.custom.push(moo3_sim::homeworld::CustomRace {
+        empire: EmpireId(3),
+        race: c.race.clone(),
+        series: c.series,
+        homeworld: c.homeworld,
+    });
+    let people = |id| moo3_sim::migration::people_of(&mixed.race_for(EmpireId(id), 0).unwrap());
+    let (changed, plain) = (people(3), people(1));
+    assert_eq!((changed.species, plain.species), (0, 0));
+    assert_eq!((changed.race, plain.race), (7, 0));
+    assert_eq!(plain, people(2));
+    assert_eq!(mixed.people(changed).unwrap().race, &c.race);
+    assert_eq!(mixed.people(plain).unwrap().race, &races.races[0]);
+
     // In a game the custom race is the player's own; the others keep
     // theirs.
     let config = GalaxyConfig {

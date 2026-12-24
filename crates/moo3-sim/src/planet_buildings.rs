@@ -597,6 +597,7 @@ pub fn refresh_ecosystem(research: &ResearchRules, region: &mut Region) {
         .fold(Fixed::ZERO, |a, e| a + e.value)
         .trunc();
     let now = (i64::from(natural) + raise).clamp(-2, 2) as i8;
+    region.eco_new += now - region.ecosystem;
     region.ecosystem = now;
     region.eco_raised = now - natural;
 }
@@ -971,6 +972,13 @@ pub(crate) mod tests {
         r.buildings.clear();
         refresh_ecosystem(&rules, &mut r);
         assert_eq!((r.ecosystem, r.eco_raised), (1, 0));
+        // What it holds follows once the next turn's lists are built.
+        r.buildings = vec![Tag::new("EcoA")];
+        refresh_ecosystem(&rules, &mut r);
+        assert_eq!((r.ecosystem, r.listed_ecosystem()), (2, 1));
+        r.eco_new = 0;
+        refresh_ecosystem(&rules, &mut r);
+        assert_eq!(r.listed_ecosystem(), 2);
         // Nothing grows on a destroyed planet.
         r.buildings = vec![Tag::new("EcoA")];
         r.ecosystem = crate::destroy::NO_ECOSYSTEM;
@@ -1009,6 +1017,7 @@ pub(crate) mod tests {
             area_buildings: Default::default(),
             labourers: Default::default(),
             eco_raised: 0,
+            eco_new: 0,
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
             marked: Default::default(),

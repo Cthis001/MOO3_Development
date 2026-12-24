@@ -49,7 +49,9 @@ impl<'a> Cx<'a> {
 pub fn people_of(info: &RaceInfo<'_>) -> People {
     People {
         species: u8::try_from(info.race.species).unwrap_or(u8::MAX),
-        race: u8::try_from(info.race.race).unwrap_or(u8::MAX),
+        race: info
+            .people_race
+            .unwrap_or_else(|| u8::try_from(info.race.race).unwrap_or(u8::MAX)),
     }
 }
 
@@ -742,6 +744,47 @@ fn pull_base<'a>(cx: &Cx<'a>, site: &mut Site<'a>, planet: &Planet, who: People)
     (score, immigration)
 }
 
+/// The species that eats others.
+const ITHKUL: u8 = 5;
+
+/// Whether the Ithkul can feed on a people: its `FoodVal` is above 0
+/// (`0x6cadb0`), and it is not one of the machines past the race table's
+/// species (22 on).
+fn edible(rules: &RaceRules, who: People) -> bool {
+    let worth = |i: RaceInfo<'_>| i.race.food_value.unwrap_or(0.0) > 0.0;
+    who.species < 22 && rules.people(who).is_some_and(worth)
+}
+
+/// How many regions of a planet hold people like `who`, by species and by
+/// race, given who lives in each; `None` when there is no room, every
+/// region being another people's. For the Ithkul the first counts the
+/// regions of peoples they can eat too, and not those of their own race.
+fn alike(
+    live: impl Iterator<Item = Option<People>>,
+    who: People,
+    edible: impl Fn(People) -> bool,
+) -> Option<(i64, i64)> {
+    let (mut species, mut race, mut hosts, mut room) = (0, 0, 0, false);
+    for people in live {
+        match people {
+            Some(p) if p.species == who.species => {
+                species += 1;
+                if p.race == who.race {
+                    race += 1;
+                    room = true;
+                }
+            }
+            Some(p) if who.species == ITHKUL && edible(p) => hosts += 1,
+            Some(_) => {}
+            None => room = true,
+        }
+    }
+    if who.species == ITHKUL {
+        species += hosts - race;
+    }
+    room.then_some((species, race))
+}
+
 /// `0x6b7b50`: how strongly a planet pulls migrants of `who`, who are
 /// `asker`'s and `jumps` lanes away.
 ///
@@ -749,7 +792,8 @@ fn pull_base<'a>(cx: &Cx<'a>, site: &mut Site<'a>, planet: &Planet, who: People)
 /// or destroyed is out (-999), and so is one that has already taken more
 /// than its cap this turn. `PushPullPlanet` row 0 counts for each jump, then
 /// [`pull_base`]. On a planet with people, row 4 counts for each region
-/// of the migrants' species and row 5 for each of their own race; with
+/// of the migrants' species and row 5 for each of their own race (for the
+/// Ithkul, row 4 counts the regions of [`edible`] peoples too); with
 /// no region of their own people and none empty, the planet is out. Row
 /// 8 is for a planet the empire made a migration target. The whole is
 /// multiplied by the planet's `mImmgrat`.
@@ -793,30 +837,10 @@ fn planet_pull<'a>(
     let regions = &planet.body.regions;
     if regions.iter().any(|r| r.population > Fixed::ZERO) {
         let own = cx.empire(planet.owner).map(|(i, _)| people_of(&i));
-        let (mut species, mut race, mut room) = (0, 0, false);
-        for r in regions {
-            match living(r, own) {
-                Some(p) if p.species == who.species => {
-                    species += 1;
-                    if p.race == who.race {
-                        race += 1;
-                        room = true;
-                    }
-                }
-                Some(_) => {}
-                None => room = true,
-            }
-        }
-        // Species 5 counts differently: regions of its own race do not
-        // count as its species', and regions of certain other races do
-        // (`0x6cadb0`; that part is not ported).
-        if who.species == 5 {
-            species -= race;
-        }
-        if !room {
-            score = -999;
-        } else {
-            score += pp[4] * species + pp[5] * race;
+        let live = regions.iter().map(|r| living(r, own));
+        match alike(live, who, |p| edible(cx.rules, p)) {
+            None => score = -999,
+            Some((species, race)) => score += pp[4] * species + pp[5] * race,
         }
     }
     if targeted(planet, asker) {
@@ -1429,6 +1453,7 @@ mod tests {
             area_buildings: Default::default(),
             labourers: Default::default(),
             eco_raised: 0,
+            eco_new: 0,
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
             marked: Default::default(),
@@ -1449,6 +1474,21 @@ mod tests {
         assert_eq!(names(&r), [who(4), who(5), who(11), None]);
         rename(&mut r, None, who(4));
         assert_eq!(names(&r), [None, who(5), who(11), None]);
+    }
+
+    #[test]
+    fn the_ithkul_count_the_regions_of_those_they_can_eat() {
+        let who = |species, race| Some(People { species, race });
+        let meat = |p: People| p.species != 9;
+        // Own race, own species, food, no food, nobody.
+        let live = [who(5, 1), who(5, 2), who(3, 1), who(9, 1), None];
+        let at = |w: Option<People>| alike(live.into_iter(), w.unwrap(), meat);
+        assert_eq!(at(who(5, 1)), Some((2, 1)));
+        assert_eq!(at(who(3, 1)), Some((1, 1)));
+        assert_eq!(at(who(3, 2)), Some((1, 0)));
+        // Other peoples everywhere leave no room.
+        let full = [who(9, 1), who(3, 1)].into_iter();
+        assert_eq!(alike(full, who(5, 1).unwrap(), meat), None);
     }
 
     use super::*;

@@ -214,6 +214,7 @@ fn region(r: &gam::Region) -> Region {
         labourers: working,
         // Region `+0x40`.
         eco_raised: eco(1) - eco(0),
+        eco_new: 0,
         infrastructure: fixed(r.field_38[1]),
         specials: r.specials.iter().filter_map(special).collect(),
         marked,
@@ -364,6 +365,7 @@ fn moon(m: &gam::Moon) -> Body {
             area_buildings: Default::default(),
             labourers: Default::default(),
             eco_raised: 0,
+            eco_new: 0,
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
             marked: Default::default(),
