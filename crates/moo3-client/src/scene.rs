@@ -445,7 +445,10 @@ pub fn star_at(
 /// The task forces the map shows `viewer`: its own, and those its scan
 /// reached as the turn ended (`0x5667b0` asks for the empire's bit in the
 /// task force's `+0x1c`, `0x49e4f0`; see [`moo3_sim::sight`]). All of them
-/// with no viewer.
+/// with no viewer. One away on an Antaran expedition is no task force any
+/// more (order 86 moves its ships to the empire's list at `+0x274`, and the
+/// turn's clean-up, `0x6c3060`, deletes it from its sector's list, which is
+/// what the map goes through), so it has no place on the map.
 pub fn seen_task_forces(
     state: &GameState,
     viewer: Option<EmpireId>,
@@ -457,7 +460,7 @@ pub fn seen_task_forces(
             .is_none_or(|(v, s)| t.owner == *v || s.sees(t, sight::cloaked(state, t)))
     };
     let forces = state.fleets.task_forces.iter();
-    forces.filter(|t| !t.disbanded && sees(t)).collect()
+    forces.filter(|t| t.active() && sees(t)).collect()
 }
 
 /// The contested-system grey, `(15, 15, 15)` of 31 (`0x769330`).

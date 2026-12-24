@@ -3,8 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before is
-`git show 66ad965:handoff.md` (saved troops, Pinell's Enemy Strength); it and
-the ones it names still stand.
+`git show f0f155c:handoff.md` (the galaxy map's drawing); what it and the ones
+it names list as left, next or for the next QA still stands.
 
 ## What this thread did
 
@@ -22,7 +22,23 @@ Rules: `ui-layouts.md`, "Empire policies"; `planet-governor.md`, "Zones";
   as before.
 * Development Plans LOAD and SAVE and the research forecast came with PR 508.
 
+## Checked with the original's data
+
+* The KLACKON turn-200 save opens on Specialized; clicks on the buttons and
+  their labels change it.
+* Four unowned planets of a turn-1 game (Unuk I to IV: 48, 24, 29, 36) show the
+  figures of the original's own picture of that save.
+* `driver.sh compare` on autosaves 196 to 200: no count got worse, a few got
+  better, but the player's balance is up to 8% further off in total. Not traced.
+* Not tried: a turn played after changing the zoning, and saving and loading a
+  development plan in the window.
+
 ## Left
+
+* 9 of the 25 install-gated `original` tests fail on the turn 196 to 198
+  autosaves now in the install, on main as here. Cause unknown.
+* A planet special shows as "-" without a name (Yhe II, seed 2, turn 1), seen
+  before PR 520, which may have mended it.
 
 * Forced labour's Allowed and Disallowed (empire setting 3, `+0x1fc`) is not in
   the sim; the radio only shows Allowed.
