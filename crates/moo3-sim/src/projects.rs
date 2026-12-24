@@ -41,6 +41,9 @@ pub struct AppRule {
     pub id: String,
     /// `KEEPTHIS` in its sort tags: in every empire's tree.
     pub keep: bool,
+    /// `HIDETHIS` in its sort tags: the Technology screen never lists it
+    /// (`0x457cfe`, `0x45af06`).
+    pub hidden: bool,
     /// One of the five Antaran technologies `AntarX01` to `AntarX05`, which
     /// gain a third of the usual share a turn.
     pub antaran_x: bool,
@@ -915,6 +918,7 @@ mod tests {
                     weapon: None,
                     id: "Start".into(),
                     keep: true,
+                    hidden: false,
                     antaran_x: false,
                     requires: vec![req(0, 0)],
                     effects: Vec::new(),
@@ -931,6 +935,7 @@ mod tests {
                     weapon: None,
                     id: "Next".into(),
                     keep: true,
+                    hidden: false,
                     antaran_x: false,
                     requires: vec![req(0, 2)],
                     effects: Vec::new(),
@@ -947,6 +952,7 @@ mod tests {
                     weapon: None,
                     id: "Far".into(),
                     keep: true,
+                    hidden: false,
                     antaran_x: false,
                     requires: vec![req(0, 9)],
                     effects: Vec::new(),

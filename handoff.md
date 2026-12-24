@@ -3,7 +3,7 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before is
-`git show df74a18:handoff.md` (Ship Design's item panels, 8.7). What it and the
+`git show 04dbc9c3:handoff.md` (upcoming possibilities). What it and the
 ones it names list as left, next or for the next QA still stands.
 
 ## What this thread did

@@ -2467,7 +2467,8 @@ same terms.
   line shows the last such field's level. `but_lock` stacks six frames of
   18 (off, on, their lit and greyed frames), not the four most check boxes
   have.
-* **Upcoming possibilities.** Up to three `UpPossb%d` boxes, each a
+* **Upcoming possibilities.** Three `UpPossb%d` boxes, of which the original
+  fills two at most (see "What the list holds" below), each a
   technology's small picture (`TechIcnR`) and name. The pictures are the
   `TechApplications` sheet's `IconName` column in `Graphics/UI/Tech`: the
   big one 130 by 82, the small one `<name>_SM` 32 by 32 (`Wonder-SM`, 28
@@ -2507,6 +2508,27 @@ lines in that order (`main_screen::school_order`), picks the first line
 when the screen opens, and shows a school's first possibility until
 another is picked. The sim's own `research::map_key` puts BS before EB,
 which the saves' order does not bear out; see the plan's row 7.11.
+
+**What the list holds (7.14).** The school press asks `0x55be80` for the
+technologies at status 1 with an allowance of 5. It walks the technology map
+in its key order and adds each one at the end of a list, so the list is in key
+order too: ids compared from the last letter back, as for the schools (every
+save read keeps its technologies in that order). Of those the press takes, in
+turn, each one that
+
+* has no `HIDETHIS` among its sort tags (`+0x44`/`+0x48`, `0x457cd3` to
+  `0x457d06`), and
+* has a field of the school in the empire's own requirement list, in any
+  place, not only first (`0x5599a0`, `0x457d40` to `0x457d78`),
+
+and stops after **two** (`0x457ebe`), though it clears three boxes
+(`0x457b5c`). `0x55b800` also gives 2 (open) for a technology on the empire's
+list at `+0x34` (`0x55d5a0` puts it there when an artifact gives it); its
+project is then at 2 as well, so the port needs no list of its own.
+The port took the first three in the sim's `research::map_key` order, which
+puts the last four letters first but reads them forwards, and looked for
+`HIDETHIS` in the id. On the turn-200 KLACKON save the original's rules give
+all six lists as its screen shows them (`main_screen::upcoming`).
 
 The port draws the school lines from `SchlFndR` (`Hud::school_lines`):
 the name picks the school, the arrows move its slider a step (order 57).
