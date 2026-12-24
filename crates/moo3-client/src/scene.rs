@@ -446,8 +446,9 @@ pub fn star_at(
 /// reached as the turn ended (`0x5667b0` asks for the empire's bit in the
 /// task force's `+0x1c`, `0x49e4f0`; see [`moo3_sim::sight`]). All of them
 /// with no viewer. One away on an Antaran expedition is no task force any
-/// more (order 86 marks it gone and moves its ships to the empire's list at
-/// `+0x274`), so it has no place on the map.
+/// more (order 86 moves its ships to the empire's list at `+0x274`, and the
+/// turn's clean-up, `0x6c3060`, deletes it from its sector's list, which is
+/// what the map goes through), so it has no place on the map.
 pub fn seen_task_forces(
     state: &GameState,
     viewer: Option<EmpireId>,
