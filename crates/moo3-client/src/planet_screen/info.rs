@@ -397,10 +397,13 @@ impl PlanetScreen {
         l.text("FLUsCntR#2", units.to_string());
         // The port has no robotic workers.
         l.text("RbtsCntR#2", "0");
-        let employed = share(planet.economy.employed, total) * 100.0;
-        let idle = share(planet.economy.idle, total) * 100.0;
-        l.text("Unemploy/@20,8#2", format!("{idle:.0}%"));
-        l.text("Unemploy/@180,8#2", format!("{employed:.0}%"));
+        // The idle are a share already. The original adds a half and then
+        // rounds, so both come out rounded up (`0x57d7f5`).
+        let percent = |part: f64| format!("{:.0}%", part * 100.0 + 0.5);
+        let idle = planet.economy.idle.to_f64();
+        l.text("Unemploy/@20,8#2", percent(idle));
+        let employed = f64::from(share(planet.economy.employed, total));
+        l.text("Unemploy/@180,8#2", percent(employed));
         l.hide(&["PopuChng"]);
         let name = if self.unrest {
             "Planet_DemographicsUnrest_Panel"
@@ -410,14 +413,17 @@ impl PlanetScreen {
         l.view.open = Some(name.into());
         let mut tab = Layer::seated(g, name, l.area("DemogDst")?.at)?;
         if self.unrest {
-            let points = planet.unrest_causes.iter();
-            let points = points.fold(0.0, |a, (_, v)| a + v.to_f64());
+            // The unrest of the regions with people, at least 0
+            // (planet slot `0x2c8`, `0x699ae0`).
+            let lived = || regions.iter().filter(|r| r.population > Fixed::ZERO);
+            let points = lived().fold(Fixed::ZERO, |a, r| a + r.unrest);
+            let points = points.max(Fixed::ZERO).to_f64();
             let count = g.fill(
                 "URSTCNTF",
                 "%unrestCount% across %numRegions% regions",
                 &[
                     ("unrestCount", format!("{points:.1}")),
-                    ("numRegions", regions.len().to_string()),
+                    ("numRegions", lived().count().to_string()),
                 ],
             );
             tab.text("UnrstCtR/EUINRect@76,0", count);
