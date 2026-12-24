@@ -2900,7 +2900,7 @@ impl Hud {
     /// from), without closing what is open: the battle watched goes on from
     /// where it was in the battle as it now goes.
     fn turn_again(&mut self, before: &GameState, session: &Session, report: &TurnReport) {
-        let open = self.open.clone();
+        let (open, waits, news) = (self.open.clone(), self.sitrep_waits, self.sitrep_news());
         let (scheduling, phase) = (self.scheduling, self.phase.clone());
         let resolving = self.resolving;
         let orbital = std::mem::take(&mut self.orbital);
@@ -2913,7 +2913,12 @@ impl Hud {
             self.ground = ground;
             self.ground_fought(me);
         }
-        self.open = open;
+        // The SitRep is as it was left, unless its news came or went with
+        // the battle.
+        if news == self.sitrep_news() {
+            self.open = open;
+            self.sitrep_waits = waits;
+        }
         self.scheduling = scheduling;
         self.phase = phase;
         self.resolving = resolving;
@@ -3815,7 +3820,21 @@ impl Hud {
         // The galaxy map asks for its notes as the turn starts; the
         // sitrep waits for them (`0x450220`, manager `+8`).
         self.notes_asked = None;
-        if self.settings.sitrep_every_turn && session.player.is_some() {
+        self.sitrep_scroll = 0;
+        self.sitrep = match session.player {
+            Some(me) => {
+                moo3_client::sitrep::changes(before, &session.state, report, me, &self.names)
+            }
+            None => Vec::new(),
+        };
+        // It comes up only with something to show; a turn without news
+        // stays on the map.
+        self.sitrep_waits = false;
+        let news = self.sitrep_news();
+        if !news && self.open.as_deref() == Some(main_screen::SITREP) {
+            self.open = None;
+        }
+        if self.settings.sitrep_every_turn && news {
             let turn = i64::from(session.state.turn) + 1;
             self.notes.off = !self.settings.masters_notes;
             if self.notes.open(0, turn).is_some() {
@@ -3861,13 +3880,6 @@ impl Hud {
         } else if session.can_replay() && !session.auto_running() {
             self.ground_phase_up();
         }
-        self.sitrep_scroll = 0;
-        self.sitrep = match session.player {
-            Some(me) => {
-                moo3_client::sitrep::changes(before, &session.state, report, me, &self.names)
-            }
-            None => Vec::new(),
-        };
         // The bills have moved on, so none is picked.
         self.fo_bills = Default::default();
         // An empire that lost its seat is shown DIPLOMACY in place of the
@@ -3878,6 +3890,11 @@ impl Hud {
             self.open_diplomacy();
         }
         self.open_election(&session.state, session.player);
+    }
+
+    /// Whether the turn told the player anything the SitRep now shows.
+    fn sitrep_news(&self) -> bool {
+        moo3_client::sitrep::opens(&self.sitrep, self.sitrep_filters)
     }
 
     /// An election that waits for the player's vote opens the foreign
@@ -14894,6 +14911,76 @@ mod tests {
         assert!(hud.foreign_office_open());
         assert_eq!((hud.fo_senate, hud.fo_diplomacy), (false, true));
         assert_eq!((hud.fo_exchange.them, hud.fo_theme), (None, None));
+    }
+
+    /// A session a turn on from `state`, and that turn's report with
+    /// `kinds` told to the player.
+    fn told(state: &GameState, kinds: &[&str]) -> (Session, TurnReport) {
+        let mut session = Session::new(state.clone(), Some(EmpireId(1)));
+        let mut report = session.end_turn();
+        let news = |k: &&str| moo3_sim::reports::Report::new(EmpireId(1), *k);
+        report.reports = kinds.iter().map(news).collect();
+        (session, report)
+    }
+
+    /// The SitRep comes up after a turn only with a report its filters
+    /// show; a turn without news stays on the map (`0x450220`).
+    #[test]
+    fn a_turn_without_news_stays_on_the_map() {
+        use moo3_client::sitrep::{Item, Severity};
+        use moo3_sim::reports::kind::SPECIAL_DISCOVERED;
+        let (mut hud, state) = notes_game();
+        hud.settings.masters_notes = false;
+        hud.settings.sitrep_every_turn = true;
+        let sitrep = Some(main_screen::SITREP);
+        let (session, quiet) = told(&state, &[]);
+        hud.turn_done(&state, &session, &quiet);
+        assert_eq!((hud.open.as_deref(), hud.sitrep_waits), (None, false));
+        let (session, news) = told(&state, &[SPECIAL_DISCOVERED]);
+        hud.turn_done(&state, &session, &news);
+        assert_eq!(hud.open.as_deref(), sitrep);
+        // Left open, it goes when the next turn has nothing.
+        hud.turn_done(&state, &session, &quiet);
+        assert_eq!(hud.open, None);
+        // Filtered out, or with the option off, it stays shut.
+        hud.sitrep_filters = 0;
+        hud.turn_done(&state, &session, &news);
+        let shown = moo3_client::sitrep::opens(&hud.sitrep, 0);
+        assert_eq!(hud.open.is_some(), shown);
+        assert_eq!(hud.sitrep[0].severity == Severity::Event, shown);
+        hud.sitrep_filters = moo3_client::sitrep::ALL_FILTERS;
+        hud.open = None;
+        hud.settings.sitrep_every_turn = false;
+        hud.turn_done(&state, &session, &news);
+        assert_eq!(hud.open, None);
+        // The port's own lines are listed but are no news.
+        let mut own: Item = hud.sitrep[0].clone();
+        own.own = true;
+        assert!(!moo3_client::sitrep::opens(
+            &[own],
+            moo3_client::sitrep::ALL_FILTERS
+        ));
+    }
+
+    /// Behind a Master's note the SitRep waits only when it has news.
+    #[test]
+    fn the_sitrep_waits_behind_a_note_only_with_news() {
+        use moo3_sim::reports::kind::SPECIAL_DISCOVERED;
+        for news in [false, true] {
+            let (mut hud, state) = notes_game();
+            hud.settings.sitrep_every_turn = true;
+            let kinds: &[&str] = if news { &[SPECIAL_DISCOVERED] } else { &[] };
+            let (session, report) = told(&state, kinds);
+            hud.turn_done(&state, &session, &report);
+            assert_eq!((hud.open.as_deref(), hud.sitrep_waits), (None, news));
+            // The map shows its note either way.
+            hud.ask_notes(&session.state, session.player);
+            assert_eq!(hud.notes.showing().map(|n| n.number), Some(1));
+            press_button(&mut hud);
+            assert_eq!(hud.notes.showing(), None);
+            let sitrep = news.then_some(main_screen::SITREP);
+            assert_eq!(hud.open.as_deref(), sitrep);
+        }
     }
 
     /// An election opens the office at the senate by itself, and the
