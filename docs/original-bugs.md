@@ -195,6 +195,17 @@ These original faults are corrected:
   `0x6774c0`). The port shows the same number (`spending::research_estimate`)
   ([ui-layouts.md](reverse-engineering/ui-layouts.md)).
 
+* Ship Design's item panels ([ui-layouts.md](reverse-engineering/ui-layouts.md), "Ship Design: the
+  item panels (8.7)"). The port keeps all of these:
+  * DEFENSE with ADD SHIELDS unticked leaves the design's old shields in (`0x51bd00`).
+  * A new direct fire technology sets the count back to 1 but leaves the old number in HOW MANY?
+    (`0x5070d0`), so CONFIRM adds one.
+  * Chassis options stay on when the WEAPONS panel is opened again, though their boxes come up
+    unticked (`+0x188`, `+0x320`).
+  * Recharge for missiles and fighters is the chassis's factor, not a time (`0x500b80`).
+  * The details lines keep the old size, class and mission until the design is next shown whole
+    (`0x5177e0`, `0x517820`, `0x517860`).
+
 ## Dead code, not a fault
 
 Code the game never runs is noted where it was found, and is not listed
