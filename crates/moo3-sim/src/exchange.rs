@@ -80,6 +80,60 @@ pub struct HandOver {
     pub from: EmpireId,
     pub to: EmpireId,
     pub items: Vec<Item>,
+    /// Whether they earn the giver lasting goodwill ([`warm`]): a gift's
+    /// and a demand's do, an exchange's and a counter-offer's do not.
+    pub goodwill: bool,
+}
+
+/// Something `from` gives `to` warms the taker's view of the giver for
+/// good (`0x5b3410` for a planet, `0x5b3450` for a technology). The
+/// original does it just before the thing changes hands, and does not ask
+/// whether it then does: a planet the giver has lost since and a
+/// technology the taker knows by now count as well.
+pub(crate) fn warm(
+    state: &mut GameState,
+    rules: &ResearchRules,
+    from: EmpireId,
+    to: EmpireId,
+    goods: Goods,
+) {
+    let view = |state: &mut GameState, warm: &dyn Fn(&mut d::Side)| {
+        if let Some(r) = state.diplomacy.relation_mut(to, from) {
+            let i = usize::from(r.empires.0 != to);
+            warm(&mut r.sides[i]);
+        }
+    };
+    match goods {
+        Goods::Planet { star, orbit } => {
+            let system = state.galaxy.systems.get(star.0 as usize);
+            let planets = system.and_then(|s| s.as_ref()).map(|s| &s.planets);
+            let planet = planets.and_then(|l| l.iter().find(|p| p.orbit == orbit));
+            let Some(planet) = planet else {
+                return;
+            };
+            let regions = &planet.body.regions;
+            let people = regions.iter().fold(Fixed::ZERO, |a, r| a + r.population);
+            let count = regions.len();
+            view(state, &|s| s.planet_given(people, count));
+        }
+        Goods::Tech(app) => {
+            let app = usize::from(app);
+            let Some(e) = state.empire(to) else {
+                return;
+            };
+            let first = rules.applications.get(app).and_then(|a| a.requires.first());
+            let field = first
+                .and_then(|r| r.field)
+                .and_then(|f| e.tech.fields.get(f));
+            let need = e.tech.apps.get(app).map(|a| a.first_level);
+            let short = match (field, need) {
+                (Some(f), Some(need)) => i32::from(need) - i32::from(f.level),
+                _ => 0,
+            };
+            view(state, &|s| s.technology_given(short));
+        }
+        Goods::Promise { .. } => {}
+    }
 }
 
 /// What a message's items of one side are worth to its sender (0) or its

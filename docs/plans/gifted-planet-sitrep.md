@@ -75,5 +75,4 @@ The wait is 3 rather than 5 because the pool counts down twice a turn
 (original-bugs row 146). Nothing else in the giver's reports of either turn
 changed. The golden hashes did not change.
 
-Left: the goodwill is not in the port. `diplomacy.md`, "Handing one over",
-says what is traced and what is not.
+The goodwill came after: [`gift-goodwill.md`](gift-goodwill.md).

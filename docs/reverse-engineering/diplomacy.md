@@ -38,6 +38,7 @@ A side block:
 | `+2` | Every change to the casus belli is added here too |
 | `+4` | `BaseCore` modifiers received |
 | `+6` | The governments' view of each other (below) |
+| `+8`, `+0xa` | What the last planet the other gave was worth in goodwill, and the turns since ("Lasting goodwill") |
 | `+0xc` to `+0x12` | Four counters, turns since the last proposal of each kind (peace, treaty, trade, exchange); a new record starts at 5 (`0x5b55ad`) |
 | `+0x14` to `+0x1e` | Core reactions `CRTreaty`, `CRPeaceT`, `CRTradeM`, `CRExchng`, `CRDipGon`, `CRLarges` |
 | `+0x20` | Diplomacy has broken down (below) |
@@ -867,7 +868,7 @@ picks the list for an empire). The item classes:
 |---|---|---|
 | `tMoneyExchangeItem` | nothing: returns 0 (`0x5b9500`) | nothing |
 | `tTechnologyExchangeItem` | `0x5b3450` (a report), then a project at state 3, so the taker knows it at once (`0x55d3c0(taker, tech, 3, 1)`); the five Antaran `rX01` to `rX05` technologies also call `0x464ba0` | 0 when the empire already knows it (`0x55be00`) |
-| `tPlanetExchangeItem` | `0x5b3410` (goodwill, not a report: "Handing one over"), then the planet's slot 139 gives it to the taker | the planet's value to the empire (planet slot 282), plus 3 times its slot 279 when that is above 200 for the owner, doubled when most people there are the owner's own (pass 183) |
+| `tPlanetExchangeItem` | `0x5b3410` (goodwill, not a report: "Lasting goodwill"), then the planet's slot 139 gives it to the taker | the planet's value to the empire (planet slot 282), plus 3 times its slot 279 when that is above 200 for the owner, doubled when most people there are the owner's own (pass 183) |
 | `tPronouncementExchangeItem`, `tThirdPartyPronouncementExchangeItem` | keep the promised message | |
 
 So money offered in a trade or gift never moves.
@@ -996,9 +997,8 @@ the exchange is dropped (original-bugs.md, 58).
 
 **When they change hands** (slot 4, right after the next orders): a gift's
 items always, a demand's and an exchange's when accepted. The taker knows
-the technology at once. `0x5b5320` (through `0x5b3450`) warms `BaseCore` by twice
-the levels the taker was short, on the taker's side ("Handing one over";
-not in the port). A demand means to cost relation by its size, and always finds a size
+the technology at once. Before that a gift or a demand earns its giver
+lasting goodwill ("Lasting goodwill", below). A demand means to cost relation by its size, and always finds a size
 of 0 (57).
 
 **In the port**: `exchange.rs`, `Message::items`, the `SendOffer` order
@@ -1058,18 +1058,35 @@ it: queues emptied, every ground force there broken up, forced labourers let
 go, no longer a migration target), and the taker gets it as an heir does ([`breakaway.md`](breakaway.md)): a
 full view, and the system explored. The people stay who they are.
 
-`0x5b3410` posts nothing to the SitRep, for either side: it is lasting
-goodwill. It picks the side of the relation that is not the giver's (`+0xd0`
-when the giver's id is the relation's `+4`, else `+0x40`), so the taker's
-view of the giver, and calls `0x5b5200` on it. That makes a `BaseCore`
-modifier, tagged `PlanGift`, from the planet's people (slot 19) and a count
-of the planet's (its `+0x60` object's slot 1), keeps the whole part at the
-side's `+8`, takes off what `+8` held before less `+0xa`, and clears `+0xa`.
-`0x5b4b50` adds it to the side's `+4`. The two `0xff`s passed with it were
-once read here as "nobody", but the `BaseCore` branch does not look at them
-and works on the side in `ecx`. The same goes for technologies (`0x5b3450`
-picks the side alike). **Not in the port**; left to settle: what the count is
-and what else writes `+8` and `+0xa`.
+**Lasting goodwill** (plan row 9.65, [plan](../plans/gift-goodwill.md)).
+`0x5b3410` (a planet) and `0x5b3450` (a technology) post nothing to the
+SitRep. They pick the side of the relation that is not the giver's (`+0xd0`
+when the giver's id is the relation's `+4`, else `+0x40`), so the taker's view
+of the giver, and add a `BaseCore` modifier to it through `0x5b4b50`, a plain
+16-bit add to the side's `+4`:
+
+* **a planet** (`0x5b5200`, tag `PlanGift`): `V` = the whole part of its
+  people (slot 19) / its regions + its regions (`0x6a8da0`), less what is left
+  of the last planet's: that one's `V` (side `+8`) minus the turns since
+  (`+0xa`), when above 0. Then `+8` = `V` and `+0xa` = 0. So a second planet
+  the same turn adds only the difference, and a poor one soon after a rich one
+  costs goodwill. Each side's turn adds 1 to `+0xa` while `+8` is above 0
+  (`0x5b3cc4`, after the proposal counters and before the inbox, in contact or
+  not);
+* **a technology** (`0x5b5320`, tag `TechGift`): 2 for each level the taker's
+  field is below the technology's first requirement, or 1 when it is not below
+  or the requirement is no field. Later requirements do not count.
+
+`BaseCore` never fades and has no cap; those who read it count at most 60. The
+goodwill comes before the thing changes hands (`0x5b960a`, `0x5b9c04`), and
+nothing asks whether it then does: a planet the giver no longer owns and a
+technology the taker knows by now earn it too. A gift (`0x5bcff0`) and an
+accepted demand (`0x5bd240`) earn it. An exchange (`0x5bd550`) and a
+counter-offer's items (`0x5bc8a0`) pass no relation, so they do not. No die is
+drawn. All of this was read in the exe; none of the original's saves at hand
+holds a planet gift to check it on (`+8` is 0 in all of about 190).
+
+In the port: `Side::planet_given`, `Side::technology_given`, `exchange::warm`.
 
 **In the port**: `exchange::Goods`, `exchange::planets`,
 `planet_value::worth_to` and `GameState::hand_over`. The worth to the
