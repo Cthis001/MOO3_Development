@@ -940,7 +940,13 @@ of slot `0x448`).
 `FleetIcon_Bogus` for none. `0x566fd0` and `0x570150` place them:
 
 * Every task force the player's scan reached has a picture (`0x5667b0`);
-  free ships and orbitals have none, though the star's panel counts them.
+  free ships and orbitals have none, though the star's panel counts them. Nor
+  has a task force away on an Antaran expedition. The map asks each sector
+  for its task forces (`0x676d00`, `0x6c3b30`) and tests no mark, but order 86
+  marks the task force gone (`+0x50`), its ships go to the empire's own list
+  ([`antarans.md`](antarans.md)), and a clean-up as the turn is worked out
+  (`0x6c3060`) deletes it from the sector's. The port keeps those in
+  `Fleets::task_forces`, so lists of them ask `active()`.
 * At a star there is one for each empire, in the empires' order, its middle
   (25, -25), (28, 0), (25, 25), (0, -28) and (-25, 25) from the star. With
   more than five empires the fifth is `FleetIcon_Extended`, for the rest. The

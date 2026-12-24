@@ -43,6 +43,9 @@ pub struct Item {
     pub icon: String,
     /// The links in the text.
     pub links: Vec<Span>,
+    /// A line of the port's own, which the original does not tell: it does
+    /// not bring the SitRep up ([`opens`]).
+    pub own: bool,
 }
 
 /// A link of a report: the name in the text that shows it, and where a
@@ -299,6 +302,13 @@ pub fn passes(item: &Item, filters: u16) -> bool {
     filters & colour != 0 && (group == 0 || filters & group != 0)
 }
 
+/// Whether the turn's reports bring the SitRep up by themselves
+/// (`0x450220`): it counts those that pass the filters (`0x5880b0`) and
+/// stays on the map when there are none.
+pub fn opens(items: &[Item], filters: u16) -> bool {
+    items.iter().any(|i| !i.own && passes(i, filters))
+}
+
 /// The item template each colour is drawn from (`0x457190`).
 pub fn template(s: Severity) -> &'static str {
     match s {
@@ -553,6 +563,7 @@ pub fn write(state: &GameState, names: &Names, report: &Report, pick: usize) -> 
             class,
             icon,
             links: Vec::new(),
+            own: false,
         };
     };
     let value = |v: &Option<Value>| {
@@ -580,6 +591,7 @@ pub fn write(state: &GameState, names: &Names, report: &Report, pick: usize) -> 
         class,
         icon,
         links: written.links,
+        own: false,
     }
 }
 
@@ -637,6 +649,7 @@ pub fn from_save(
                 class,
                 icon,
                 links: written.links,
+                own: false,
             }
         })
         .collect();
@@ -688,6 +701,7 @@ pub fn changes(
             class: 0,
             icon: String::new(),
             links: Vec::new(),
+            own: true,
         })
     };
     for r in &report.rejected {
@@ -864,6 +878,7 @@ mod tests {
             class,
             icon: String::new(),
             links: Vec::new(),
+            own: false,
         };
         let migrate = item(Severity::Yellow, class_of("Migrate"));
         assert!(passes(&migrate, ALL_FILTERS));

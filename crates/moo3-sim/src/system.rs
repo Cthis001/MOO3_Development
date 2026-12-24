@@ -1055,17 +1055,20 @@ impl Planet {
 
 impl StarSystem {
     /// Put a homeworld in this system at its orbit, replacing any planet
-    /// there, and give it that orbit's year. Where the original chooses the
+    /// there, and give it that orbit's year. Returns the planet it took the
+    /// place of. Where the original chooses the
     /// orbit (the template's `HabRing`?) is not mapped yet.
-    pub fn place_homeworld(&mut self, sheet: &StarSheet, mut planet: Planet) {
+    pub fn place_homeworld(&mut self, sheet: &StarSheet, mut planet: Planet) -> Option<Planet> {
         if let Some(o) = sheet
             .orbits
             .get(usize::from(planet.orbit).saturating_sub(1))
         {
             planet.year = div(o.au * o.au * o.au, self.star.mass).sqrt();
         }
-        self.planets.retain(|p| p.orbit != planet.orbit);
+        let old = self.planets.iter().position(|p| p.orbit == planet.orbit);
+        let old = old.map(|i| self.planets.remove(i));
         let at = self.planets.partition_point(|p| p.orbit < planet.orbit);
         self.planets.insert(at, planet);
+        old
     }
 }

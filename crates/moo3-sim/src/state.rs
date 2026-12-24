@@ -780,6 +780,19 @@ impl GameState {
         }
         galaxy.orion = starts.orion;
         galaxy.antaran_x = starts.antaran_x;
+        // Each planet's specials (`0x6c8240`), before the homeworlds
+        // (`0x405260`): both in `0x404780`, in this order, so a homeworld
+        // has none.
+        let mut artifacts = crate::antarans::Antarans::default();
+        let mut specials_rng = GameRng::stream(seed, &[0, streams::GALAXY, 7]);
+        if let Some(rules) = &config.planet_specials {
+            crate::specials::place(
+                rules,
+                &mut galaxy.systems,
+                &mut artifacts,
+                &mut specials_rng,
+            );
+        }
         if let (Some(races), Some(sheet)) = (&config.races, &config.systems) {
             // Each empire's best system moves to its starting star.
             let effects: Vec<_> = empires.iter().map(Empire::effects).collect();
@@ -799,6 +812,7 @@ impl GameState {
                 &mut galaxy,
                 &seats,
                 empires.first().map(|e| &e.tech),
+                &mut artifacts,
                 seed,
             );
             for (e, home) in empires.iter_mut().zip(homes) {
@@ -819,18 +833,6 @@ impl GameState {
                     p.tax_rate = e.taxes.planet;
                 }
             }
-        }
-        // Then each planet's specials (`0x6c8240`, after the homeworlds
-        // in `0x404780`).
-        let mut artifacts = crate::antarans::Antarans::default();
-        let mut specials_rng = GameRng::stream(seed, &[0, streams::GALAXY, 7]);
-        if let Some(rules) = &config.planet_specials {
-            crate::specials::place(
-                rules,
-                &mut galaxy.systems,
-                &mut artifacts,
-                &mut specials_rng,
-            );
         }
         let mut fleets = crate::fleet::Fleets {
             combat_timer: config.combat_timer,
@@ -947,8 +949,12 @@ impl GameState {
             reports: Vec::new(),
             movies: Vec::new(),
         };
-        // The homeworlds' specials, found as their owners took them.
+        // The home systems' specials, found as their owners took the
+        // homeworlds (`0x406820`) and paid at once. No SitRep tells of
+        // them: it is shut while the game is made (`0x587990`, opened
+        // again by `0x587980` at the end of `0x4c62d0`).
         state.pay_discoveries();
+        state.reports.clear();
         // The senate opens (`0x5c1000`): its members make contact.
         if let Some(rules) = state.races.clone() {
             let parties = state.parties(&rules);
