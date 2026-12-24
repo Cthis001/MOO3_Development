@@ -1,46 +1,37 @@
-# Handoff: SitRep events, links and the High Council (row 8.8), 2026-12-23
+# Handoff: the SitRep's links finished (row 8.8), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs
-before are `git show 65d445e:handoff.md` (the Victory screen),
-`git show 201aa30:handoff.md` (the ORION SENATE tab) and
-`git show 8a1ec29:handoff.md` (QA round 15 screens): their "Left" and "For
+before are `git show 951595f:handoff.md` (SitRep events, links and the High
+Council, PR 500), `git show 65d445e:handoff.md` (the Victory screen) and
+`git show 201aa30:handoff.md` (the ORION SENATE tab): their "Left" and "For
 the next QA" still stand, as do the older ones they name.
 
 ## What this thread did
 
-Plan: [`docs/plans/8.8-sitrep-events.md`](docs/plans/8.8-sitrep-events.md);
-write-ups: `docs/reverse-engineering/leaders.md` ("Entourage", "Names") and
-`sitreps.md` ("Links").
+Plan: [`docs/plans/8.8-sitrep-links-finish.md`](docs/plans/8.8-sitrep-links-finish.md);
+write-up: `docs/reverse-engineering/sitreps.md`, "Links".
 
-* An empire is told of a leader it hires (`EntourageLeader`) and of one who
-  dies (`LeaderDied`). The hiring itself was right; no dice changed.
-* Hired leaders have a generated name of their race (`leaders::christen`,
-  on a stream of its own, not hashed), not their row's heading ("Evon 4").
-* The LEADERS tab lists the High Council and the picked leader's portrait,
-  bonuses and description. It always said the council was empty.
-* Names in a SitRep report are underlined links; `Hud::follow` opens what
-  they name. A bill opens the ORION SENATE tab's vote panel.
-* The star display behind the SitRep is darkened, as the original's is, so
-  the stat icons no longer show over the title.
-* The Combat Scheduler hides the Combat Action buttons with no mission.
+QA asked for underlined names in SitRep lines, from a run on 65d445e. PR 500,
+newer than that build, already underlines and follows them. Set against QA's
+captures of the original, two things still differed, now fixed on top of it:
 
-**"Lost contact" is not a missing rule:** it follows from a senate seat
-lost. The port does it, 5 turns after a bill for total war, in 12 of 200
-games.
+* A bill's name is a link only while the bill is proposed or seconded; in a
+  failed bill's and an adopted law's report it is plain.
+* The underline (and the part that takes a click) runs on under the one
+  character after the name: "Onnahee VII.", "Tania III!", "Diplomacy ".
 
 ## Left
 
-* DISMISS SELECTED LEADER does nothing: it needs an order in the sim
-  (`0x4440e0`, `0x443ae0`), and the marked leader's tile and button text.
-* After a click on a technology's link, SELECTED ITEM INFORMATION was blank
-  for Sub-Light Drives. Not checked whether the matrix does so without the
-  link.
-* `tests/original.rs`: nine tests fail with the install as it is, on main
-  too (see the handoff before).
+* Both rules come from the captures, not from a trace of the exe. A name at
+  the end of a wrapped line has not been seen in the original.
+* The original's underline seems to start a pixel to the right of the name
+  for some letters; not settled, left as it is.
+* Not compared on screen: the container has no install, so the port's own
+  SitRep was not captured with these changes.
 
 ## For the next QA
 
-Compare the LEADERS tab with a leader hired: the original was not run for
-it, so the port follows the code alone.
+On a build with this change, compare a SitRep that has a pending Diplomacy
+line, a finished building and a failed bill.
