@@ -48,7 +48,7 @@ The most population's use of VIEW BY: PR 514 is changing that figure
 
 ## Outcome (2026-12-24)
 
-Steps A to F done. The client's tests pass with the install (381 in the
+Steps A to F done. The client's tests pass with the install (389 in the
 library, 21 in the program), clippy and fmt are clean. On the turn-200
 KLACKON save all four lists open with their foot on the box's top edge and
 start with the lines QA read off the original. Sorting by Size and by

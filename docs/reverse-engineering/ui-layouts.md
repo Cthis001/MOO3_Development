@@ -668,7 +668,7 @@ or the viewer's own where nobody lives. It sets
 
 The Terraform Zone sort and the Similar Environment filter (`0x4ce2c0`:
 climate class 0 to 3) take the picked species too, but `0x4ce910` puts the
-viewer's own in for Dominant before they run (original-bugs row 137).
+viewer's own in for Dominant before they run (original-bugs row 142).
 
 **DETAILS** (`0x4cd5d0`) lists Build Queue, Special, Economic,
 Classification and Military (`PLSSDEBQ`, `SP`, `EC`, `CL`, `MI`).
