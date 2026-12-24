@@ -511,6 +511,7 @@ mod tests {
             gone: false,
             regroup: 0,
             settle: None,
+            people: None,
             orbit: None,
         };
         let ships = [ship(0, 0), ship(1, 1), ship(2, 2)];

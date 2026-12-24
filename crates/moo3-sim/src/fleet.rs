@@ -518,6 +518,11 @@ pub struct Ship {
     /// orbital whose planet is not known, which counts at all of its
     /// owner's there.
     pub orbit: Option<u8>,
+    /// The people aboard, when not its owner's own (`+0xa` the race,
+    /// `+0xb` the species): the most numerous of the planet that built it
+    /// (`0x666e50`, `0x4622e0`). They are who a colony or outpost ship
+    /// settles.
+    pub people: Option<crate::system::People>,
 }
 
 impl Ship {
@@ -593,6 +598,11 @@ impl StableHash for Ship {
         if let Some(orbit) = self.orbit {
             h.u8(0x54);
             h.u8(orbit);
+        }
+        if let Some(p) = self.people {
+            h.u8(0x55);
+            h.u8(p.species);
+            h.u8(p.race);
         }
     }
 }
@@ -1361,6 +1371,7 @@ pub fn give_starting_ships(
                 gone: false,
                 regroup: 0,
                 settle: None,
+                people: None,
                 orbit: empire.capital.filter(|_| design.kind == HullKind::Orbital),
             });
         }
@@ -1371,11 +1382,13 @@ pub fn give_starting_ships(
 /// the design at `star`, an orbital at the planet in `orbit`. System and orbital ships stay where they were
 /// built; star ships join the empire's reserve, which is at no star
 /// (`+0x29c`, `0x673140`), and the port's caller gives its home star.
+/// `people` is [`Ship::people`].
 pub fn launch(
     fleets: &mut Fleets,
     owner: EmpireId,
     (star, orbit): (StarId, Option<u8>),
     item: &crate::shipyard::BuildItem,
+    people: Option<crate::system::People>,
 ) {
     for _ in 0..item.count.max(1) {
         fleets.ships.push(Ship {
@@ -1388,6 +1401,7 @@ pub fn launch(
             regroup: 0,
             settle: None,
             orbit,
+            people,
         });
     }
 }
@@ -1905,6 +1919,7 @@ mod tests {
                 gone: false,
                 regroup: 0,
                 settle: None,
+                people: None,
                 orbit: None,
             })
             .collect()

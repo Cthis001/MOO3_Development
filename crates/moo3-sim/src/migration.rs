@@ -33,6 +33,8 @@ pub(crate) struct Cx<'a> {
     /// built, by star and orbit: one settled since still has those lists
     /// ([`PlanetLists::new`]).
     pub fresh: &'a [(StarId, u8)],
+    /// Those of them where nobody lived ([`PlanetLists::bare`]).
+    pub bare: &'a [(StarId, u8)],
 }
 
 type Owner<'a> = (RaceInfo<'a>, &'a [Entry]);
@@ -172,12 +174,15 @@ impl<'a> Site<'a> {
         } else {
             cx.empire(asker)
         };
-        let lists = PlanetLists::new(
+        let mut lists = PlanetLists::new(
             cx.rules,
             planet,
             reader.as_ref().map(|(i, fx)| (i, *fx)),
             cx.fresh.contains(&(star, planet.orbit)),
         );
+        if cx.bare.contains(&(star, planet.orbit)) {
+            lists = lists.bare();
+        }
         Self {
             lists,
             own: owner.as_ref().map(|(i, _)| people_of(i)),

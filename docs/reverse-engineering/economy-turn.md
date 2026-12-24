@@ -761,6 +761,8 @@ gravity, unrest, pollution, the colony factor), but into a temporary it
 throws away. So `SPortEff`, which governments and buildings change, does
 nothing (`docs/original-bugs.md`, row 52). The saves agree: the New Orions'
 capital has infrastructure 1.11 and its ports an efficiency of exactly 3.
+The efficiency a save keeps (`+0x3c`) is the shrunk one: 0 with nobody left,
+and under 0.495 with too few people for the jobs.
 
 **Local travel** (slot 29, `0x66f280`): `trunc(worth x Commuter Trade)`
 (2) goes into the region's AU value (`+0x68`).

@@ -1336,17 +1336,9 @@ pub fn empires(
     // `+0x10` the number): natives wherever they live, on a planet with
     // an owner or without, and on an owned planet the people of regions
     // that are its owner's. Each empire's people have a race number of
-    // their own in a save (empire `+0x80`, species and race), which says
-    // whose people live on a planet that changed hands.
-    let peoples: Vec<([u8; 2], crate::system::People)> = players
-        .iter()
-        .filter_map(|p| {
-            let id = out.of_slot(p.slot)?;
-            let race = out.empires.get(id.0 as usize)?.race;
-            let info = races.race_for(id, race)?;
-            Some((p.empire.field_80, crate::migration::people_of(&info)))
-        })
-        .collect();
+    // their own in a save ([`peoples`]), which says whose people live on
+    // a planet that changed hands.
+    let peoples = peoples(players, &out, races);
     let people_in = |species: u8, race: u8| {
         let found = peoples.iter().find(|(k, _)| *k == [species, race]);
         found.map(|&(_, p)| p)
@@ -1623,7 +1615,9 @@ pub fn fleets(
     galaxy: &gam::Galaxy,
     empires: &mut Empires,
     weapons: &[WeaponRow],
+    races: &crate::RaceRules,
 ) -> moo3_data::Result<(Fleets, Vec<Expedition>)> {
+    let peoples = peoples(players, empires, races);
     let mut fleets = Fleets::default();
     let mut expeditions = Vec::new();
     for p in players {
@@ -1647,6 +1641,20 @@ pub fn fleets(
             }
         }
         let home = empire.home.unwrap_or(StarId(0));
+        let own = p.empire.field_80;
+        // The people aboard, by the race (`+0xa`) and species (`+0xb`).
+        let crew = |slot: &Slot| {
+            let [_, _, race, species] = slot.field_08;
+            let people = crate::system::People { species, race };
+            if own == [species, race] {
+                None
+            } else if crate::specials::native(people) {
+                Some(people)
+            } else {
+                let found = peoples.iter().find(|(k, _)| *k == [species, race]);
+                found.map(|&(_, p)| p)
+            }
+        };
         let add = |fleets: &mut Fleets, slot: &Slot, star: StarId, tf: Option<TaskForceId>| {
             let design = index.get(&i32::from(slot.field_06))?;
             let ship = ShipId(fleets.ships.len() as u32);
@@ -1660,6 +1668,7 @@ pub fn fleets(
                 // The turns it still waits in the reserve (`+8`).
                 regroup: slot.field_08[0],
                 settle: None,
+                people: crew(slot),
                 orbit: None,
             });
             Some(ship)
@@ -1826,6 +1835,7 @@ pub fn guardian(players: &[Player], g: &gam::Galaxy, galaxy: &mut Galaxy, fleets
             gone: false,
             regroup: 0,
             settle: None,
+            people: None,
             orbit: None,
         });
     };
@@ -1849,6 +1859,22 @@ pub fn guardian(players: &[Player], g: &gam::Galaxy, galaxy: &mut Galaxy, fleets
             }
         }
     }
+}
+
+/// Each empire's own people as a save numbers them (empire `+0x80`,
+/// species and race) and as the port does.
+fn peoples(
+    players: &[Player],
+    empires: &Empires,
+    races: &crate::RaceRules,
+) -> Vec<([u8; 2], crate::system::People)> {
+    let own = |p: &Player| {
+        let id = empires.of_slot(p.slot)?;
+        let race = empires.empires.get(id.0 as usize)?.race;
+        let info = races.race_for(id, race)?;
+        Some((p.empire.field_80, crate::migration::people_of(&info)))
+    };
+    players.iter().filter_map(own).collect()
 }
 
 fn empires_slots(slots: &[u8]) -> impl Fn(u8) -> Option<EmpireId> + '_ {
