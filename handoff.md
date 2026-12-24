@@ -15,7 +15,7 @@ write-ups: `docs/reverse-engineering/senate.md` ("The AI's proposals",
 "Measured over turns") and `ui-layouts.md`, "Foreign office: Orion Senate".
 
 * **Bills.** A computer empire whose candidate bills all weigh 0 proposes the
-  first of them, as the original does (bug 123). That is how isolations come
+  first of them, as the original does (bug 126). That is how isolations come
   up; the port never proposed one before.
 * **Election.** The tab opens by itself, after a turn and on a load, while the
   player still has a vote to give; the SitRep stays shut that turn. The ballot
@@ -56,4 +56,4 @@ On a game at turn 21: the tab opening by itself, the portraits' and flags'
 places, and the greyed ballot after a vote. (ABSTAIN starting pressed is
 settled: QA's shot of the original has the dark top edge.) On a game with a
 law in force: the law panel's place and row heights, and its last line ("#LQ05LAW#" and the
-like, bug 124).
+like, bug 127).
