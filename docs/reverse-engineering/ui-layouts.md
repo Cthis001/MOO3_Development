@@ -691,8 +691,8 @@ for: the picked one; under Dominant the one most of the planet's people are,
 or the viewer's own where nobody lives. It sets
 
 * the habitability arrow (`0x4c8f70`);
-* on planets not the viewer's, the fertility word and the gravity's colour
-  (`0x4c9e70`);
+* on planets not the viewer's, the fertility word, for the regions nobody
+  lives in (below), and the gravity's colour (`0x4c9e70`);
 * the species of the empty regions in the most population (`0x4cbc60`, slot
   171; a region with people keeps its own people's limit, `0x6bc420`);
 * the Fertility sort.
@@ -706,8 +706,32 @@ Classification and Military (`PLSSDEBQ`, `SP`, `EC`, `CL`, `MI`).
 
 The port does all this (`planet_sort_key`, `shown_species` and
 `judged_species` in `main_screen.rs`), but for the most population, which
-does not follow VIEW BY yet. The fertility and minerals words' own colours
-(`0x4c9e20`, `0x4c9dd0`, under a flag at `0x958a58`) are not ported.
+does not follow VIEW BY yet. The fertility and minerals words are white: their
+own colours (`0x4c9e20`, `0x4c9dd0`) wait on a hidden flag (`0x958a58`), off
+unless the player types a certain name, and are not ported.
+
+### Fertility and minerals words (plan `plans/planet-ratings.md`)
+
+Traced in the exe; the words and rows QA read in the original on the turn-200
+KLACKON save come out the same.
+
+* **Fertility** (planet base slot 26, `0x6aed90`): each region's level
+  (`0x6bc3c0`), sorted from the poorest; the average of the lower half of them
+  (half the count, rounded up), a half rounding up. A region someone lives in
+  goes by its own people's climate class. The species asked for, VIEW BY's or
+  the dominant one, counts only for empty regions.
+* **Minerals**, on this list alone (slot 28, `0x6aef00`): the same average of
+  the regions' mineral levels (`0x6694d0`), the planet's rating with
+  `MineralTerrainMod` for the region's people and terrain, 0 to 5; the plain
+  rating in an empty region. So most settled planets read lower than their
+  rating. The Minerals **sort**, the SURVEY panel (`0x48ea50`), the planet
+  screen (`0x572b30`) and ground combat (`0x442050`) use the plain rating.
+* SURVEY asks fertility for the viewer's own species, and on the viewer's own
+  planets for the dominant one; the planet screen always for the dominant one.
+* **Specials** (`0x4ca660`): the planet's two name slots, `+0x138` and
+  `+0x140`, in order; the same name twice is written twice. Galaxy making
+  (`0x6c8240`) fills them from the regions in order, then the planet's own.
+  Taking the first out moves the second up (`0x693ee0`). Saves keep them.
 
 ### Filters, details and order buttons (plan `plans/planets-filters-details.md`)
 
@@ -3641,7 +3665,7 @@ with `CtrldByR` in place of income and shipyard), root `PlntInfo` at
 | `PopulatR` | `%d / %d`: people now and at most for the player's race, each times 1000, rounded; `PIFUNKWN` if not known |
 | `DomPopuR` | `%raceName% - %percent%%`, or `CMNNONE2` |
 | `MinrRchR` | `MINER` word |
-| `AvgFertR` | `PLFRT` word of the average fertility of the better half of the regions, rounded up (`0x6aed90`) |
+| `AvgFertR` | `PLFRT` word of the average fertility of the poorer half of the regions (`0x6aed90`) |
 | `PlntGrvR` | `PlGrv` word, coloured by how well the player's race works there |
 | `PlntSzeR` | regions (`MOONS` format with moons) |
 | `GrosIncR` | the player's own planets: income, `CMNNONE2` at 0; others `Unknown` |
