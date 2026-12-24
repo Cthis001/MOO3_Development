@@ -481,14 +481,18 @@ fn hosted_save(
     Ok(save)
 }
 
+/// A loaded game: the state, the player's empire, the record to go on
+/// from, and the last turn played, if one was.
+type Loaded = (
+    GameState,
+    Option<EmpireId>,
+    moo3_net::SaveGame,
+    Option<moo3_net::LastTurn>,
+);
+
 /// A saved game, by its name in the saves folder or its path, played
-/// again to where it was saved: the state, the player's empire, and the
-/// record to go on from.
-fn load_game(
-    wanted: &str,
-    install: Option<&str>,
-    slot: Option<u32>,
-) -> Result<(GameState, Option<EmpireId>, moo3_net::SaveGame), String> {
+/// again to where it was saved.
+fn load_game(wanted: &str, install: Option<&str>, slot: Option<u32>) -> Result<Loaded, String> {
     use moo3_client::saves;
     let path = std::path::Path::new(wanted);
     let path = if path.exists() {
@@ -500,7 +504,8 @@ fn load_game(
         .extension()
         .is_some_and(|x| x.eq_ignore_ascii_case("gam"))
     {
-        return import_game(&path, install, slot);
+        let (state, player, save) = import_game(&path, install, slot)?;
+        return Ok((state, player, save, None));
     }
     let mut save = saves::read(&path)?;
     // A single-player game loads without its turn timer, as the
@@ -510,11 +515,11 @@ fn load_game(
         save.start.settings.turn_timer = None;
     }
     let first = start_state_from(&save.start, save.original.as_deref(), install)?;
-    let state = save
-        .replay(|_| first)
+    let (state, last) = save
+        .replay_to_last(|_| first)
         .map_err(|e| format!("{}: {e}", path.display()))?;
     let player = saves::player_slot(&save).map(|slot| EmpireId(u32::from(slot)));
-    Ok((state, player, save))
+    Ok((state, player, save, last))
 }
 
 /// The galaxy a game from the main menu is made on, until the START NEW
@@ -1344,10 +1349,6 @@ struct Hud {
     fo_matrix: moo3_client::foreign_matrix::Matrix,
     /// The Personnel screen's tabs and picks.
     personnel: moo3_client::personnel::Picks,
-    /// PROPOSE NEW BILL is open, with the proposal and the empire picked.
-    fo_propose: bool,
-    fo_kind: Option<u8>,
-    fo_target: Option<EmpireId>,
     tech_school: usize,
     /// The RESEARCH tab's picked upcoming possibility and research item,
     /// by technology.
@@ -1382,6 +1383,10 @@ struct Hud {
     notes_turn: i64,
     notes_scroll: usize,
     sitrep_waits: bool,
+    /// Since when the SITREP button blinks, for a SitRep an election kept
+    /// shut, and whether it was last drawn lit.
+    sitrep_blink: Option<std::time::Instant>,
+    sitrep_lit: bool,
     notes_shape: std::cell::Cell<Option<moo3_client::masters_box::Shape>>,
 }
 
@@ -2537,9 +2542,6 @@ impl Hud {
             fo_matrix: Default::default(),
             personnel: moo3_client::personnel::Picks::first(),
             fo_bills: Default::default(),
-            fo_propose: false,
-            fo_kind: None,
-            fo_target: None,
             tech_school: 0,
             tech_upcoming: None,
             tech_info_scroll: 0,
@@ -2560,6 +2562,8 @@ impl Hud {
             notes_turn: 1,
             notes_scroll: 0,
             sitrep_waits: false,
+            sitrep_blink: None,
+            sitrep_lit: false,
             notes_shape: std::cell::Cell::new(None),
             fit: (1.0, [0.0, 0.0]),
             names,
@@ -4018,20 +4022,6 @@ impl Hud {
 
     /// What the player hears after a turn, from the state before it.
     fn turn_done(&mut self, before: &GameState, session: &Session, report: &TurnReport) {
-        // The galaxy map asks for its notes as the turn starts; the
-        // sitrep waits for them (`0x450220`, manager `+8`).
-        self.notes_asked = None;
-        if self.settings.sitrep_every_turn && session.player.is_some() {
-            let turn = i64::from(session.state.turn) + 1;
-            self.notes.off = !self.settings.masters_notes;
-            if self.notes.open(0, turn).is_some() {
-                self.notes_scroll = 0;
-                self.open = None;
-                self.sitrep_waits = true;
-            } else {
-                self.open = Some(main_screen::SITREP.to_owned());
-            }
-        }
         self.ground = None;
         self.formation = None;
         self.task_force = None;
@@ -4083,13 +4073,49 @@ impl Hud {
         {
             self.open_diplomacy();
         }
-        self.open_election(&session.state, session.player);
+        self.galaxy_opens(&session.state, session.player);
+    }
+
+    /// The galaxy map comes up, after a turn and on a load (`0x450220`).
+    /// It asks for its Master's notes, and the SitRep opens when they are
+    /// gone (manager `+8`), if there is anything in it and the option says
+    /// so; but an election comes first.
+    fn galaxy_opens(&mut self, state: &GameState, player: Option<EmpireId>) {
+        self.notes_asked = None;
+        self.sitrep_waits = false;
+        self.sitrep_blink = None;
+        if self.sitrep_due(player) && !main_screen::election_waits(state, player) {
+            let turn = i64::from(state.turn) + 1;
+            self.notes.off = !self.settings.masters_notes;
+            if self.notes.open(0, turn).is_some() {
+                self.notes_scroll = 0;
+                self.open = None;
+                self.sitrep_waits = true;
+            } else {
+                self.open = Some(main_screen::SITREP.to_owned());
+            }
+        }
+        self.open_election(state, player);
+    }
+
+    /// Whether the turn's SitRep opens by itself.
+    fn sitrep_due(&self, player: Option<EmpireId>) -> bool {
+        self.settings.sitrep_every_turn && player.is_some() && !self.sitrep.is_empty()
+    }
+
+    /// The SITREP button or its key: the SitRep opens or closes, and the
+    /// button blinks no more (`0x44dd80`).
+    fn press_sitrep(&mut self) {
+        let same = self.open.as_deref() == Some(main_screen::SITREP);
+        self.open = (!same).then(|| main_screen::SITREP.to_owned());
+        self.sitrep_blink = None;
     }
 
     /// An election that waits for the player's vote opens the foreign
     /// office at the senate by itself as the galaxy map comes up, after a
     /// turn and on a load. The SitRep does not open then, whatever its
-    /// setting (`0x450220`, `0x4516b0`).
+    /// setting; its button blinks if it would have (`0x450220`,
+    /// `0x4516b0`).
     fn open_election(&mut self, state: &GameState, player: Option<EmpireId>) {
         if !main_screen::election_waits(state, player) {
             return;
@@ -4097,8 +4123,10 @@ impl Hud {
         self.open = Some(main_screen::FOREIGN_OFFICE_FRAME.to_owned());
         self.sitrep_waits = false;
         (self.fo_senate, self.fo_diplomacy) = (true, false);
-        self.fo_propose = false;
         self.fo_bills.close();
+        if self.sitrep_due(player) {
+            self.sitrep_blink = Some(std::time::Instant::now());
+        }
     }
 
     /// The open screen's layout, where it goes, and what it shows.
@@ -5544,7 +5572,6 @@ impl Hud {
                         if let Link::Bill { id, target } = *link {
                             let senate =
                                 moo3_client::senate_screen::shown_senate(state, me, queued);
-                            self.fo_propose = false;
                             self.fo_bills.open_bill(&senate, id, target);
                         }
                     }
@@ -5657,67 +5684,31 @@ impl Hud {
         self.fo_bills.wheel(&game, &self.all, spot, q, by)
     }
 
-    /// The panels over the ORION SENATE tab: the presidential ballot
-    /// while an election runs (over the bill box, when no bill is
-    /// picked), and PROPOSE NEW BILL when open.
-    fn senate_extras(
+    /// The presidential ballot over the ORION SENATE tab while an election
+    /// runs, where the bill box is.
+    fn senate_ballot(
         &self,
         screen: &moo3_data::layout::Layout,
         origin: [f32; 2],
         state: &GameState,
         player: Option<EmpireId>,
         queued: &[Command],
-    ) -> Vec<(
+    ) -> Option<(
         &moo3_data::layout::Layout,
         [f32; 2],
         main_screen::ScreenContent,
     )> {
-        let mut out = Vec::new();
         let panel = |name: &str| self.all.get(&name.to_ascii_lowercase());
-        let (Some(at), Some(tab)) = (
-            self.senate_at(screen, origin),
-            panel(main_screen::SENATE_TAB),
-        ) else {
-            return out;
-        };
-        let parts = moo3_client::screen::areas(tab, at, &View::default());
-        if !self.fo_propose {
-            let box_at = parts
-                .iter()
-                .find(|a| a.name == main_screen::ELECTION_AT)
-                .map(|a| a.at);
-            if let (Some(l), Some(b), Some(c)) = (
-                panel(main_screen::ELECTION_PANEL),
-                box_at,
-                main_screen::election_content(state, player, queued, &self.names.strings),
-            ) {
-                out.push((l, b, c));
-            }
-        }
-        if self.fo_propose {
-            // The panel grows up from the tab's foot, where its heading
-            // button was.
-            if let (Some(l), Some(c)) = (
-                panel(main_screen::PROPOSE_PANEL),
-                main_screen::propose_content(
-                    state,
-                    player,
-                    self.fo_kind,
-                    self.fo_target,
-                    queued,
-                    &self.names.strings,
-                ),
-            ) {
-                out.push((l, [at[0] + 65.0, at[1] - 41.0], c));
-            }
-        }
-        out
+        let at = self.senate_at(screen, origin)?;
+        let parts =
+            moo3_client::screen::areas(panel(main_screen::SENATE_TAB)?, at, &View::default());
+        let place = parts.iter().find(|a| a.name == main_screen::ELECTION_AT)?;
+        let content = main_screen::election_content(state, player, queued, &self.names.strings)?;
+        Some((panel(main_screen::ELECTION_PANEL)?, place.at, content))
     }
 
-    /// A click on a panel over the ORION SENATE tab: the order, and the
-    /// panel's picks after it (open, proposal, empire).
-    #[allow(clippy::type_complexity)]
-    fn senate_extras_click(
+    /// A click on the ballot: `None` off it, else the vote it gives.
+    fn senate_ballot_click(
         &self,
         screen: &moo3_data::layout::Layout,
         origin: [f32; 2],
@@ -5725,48 +5716,15 @@ impl Hud {
         state: &GameState,
         player: Option<EmpireId>,
         queued: &[Command],
-    ) -> Option<(Option<Command>, (bool, Option<u8>, Option<EmpireId>))> {
-        let mut picks = (self.fo_propose, self.fo_kind, self.fo_target);
-        let extras = self.senate_extras(screen, origin, state, player, queued);
-        for (panel, at, content) in extras.iter().rev() {
-            let parts = moo3_client::screen::areas(panel, *at, &content.view);
-            if !parts.first().is_some_and(|a| a.contains(q)) {
-                continue;
-            }
-            let name = moo3_client::screen::hit(&parts, q).map(|a| a.name.clone());
-            if panel.name == main_screen::ELECTION_PANEL {
-                let button = name
-                    .as_deref()
-                    .and_then(|n| n.strip_prefix("RBtnR"))
-                    .and_then(|n| n.parse::<usize>().ok())
-                    .and_then(|b| b.checked_sub(1));
-                return Some((
-                    button.and_then(|b| main_screen::ballot_order(state, player, queued, b)),
-                    picks,
-                ));
-            }
-            match name.as_deref() {
-                Some(main_screen::PROPOSE_SHUT) => {
-                    picks.0 = false;
-                    return Some((None, picks));
-                }
-                Some(main_screen::PROPOSE_SEND) => {
-                    let order =
-                        main_screen::propose_order(state, player, self.fo_kind, self.fo_target);
-                    return Some((order, picks));
-                }
-                _ => {}
-            }
-            let row = content.tables.first().and_then(|t| {
-                let area = parts.iter().find(|a| a.name == t.rect && a.contains(q))?;
-                t.row_at(area.at[1], q[1])
-            });
-            if let Some(r) = row.and_then(|r| u8::try_from(r).ok()) {
-                picks.1 = Some(r);
-            }
-            return Some((None, picks));
-        }
-        None
+    ) -> Option<Option<Command>> {
+        let (panel, at, content) = self.senate_ballot(screen, origin, state, player, queued)?;
+        let parts = moo3_client::screen::areas(panel, at, &content.view);
+        parts.first().filter(|a| a.contains(q))?;
+        let button = moo3_client::screen::hit(&parts, q)
+            .and_then(|a| a.name.strip_prefix("RBtnR"))
+            .and_then(|n| n.parse::<usize>().ok())
+            .and_then(|b| b.checked_sub(1));
+        Some(button.and_then(|b| main_screen::ballot_order(state, player, queued, b)))
     }
 
     fn policy_panel(
@@ -5833,16 +5791,23 @@ impl Hud {
         self.sitrep_waits = false;
     }
 
-    /// A loaded original save's SitRep, as it kept it for its player
-    /// (`SITREPSV`); empty for any other game or once a turn is played.
+    /// A loaded game's SitRep: of the last turn played, or the one an
+    /// original save kept for its player (`SITREPSV`); empty for a new
+    /// game.
     fn saved_sitrep(
         &mut self,
         record: Option<&moo3_net::SaveGame>,
+        last: Option<&moo3_net::LastTurn>,
         state: &GameState,
         player: Option<EmpireId>,
     ) {
         self.sitrep.clear();
         self.sitrep_scroll = 0;
+        if let (Some(last), Some(me)) = (last, player) {
+            let (before, report) = (&last.before, &last.report);
+            self.sitrep = moo3_client::sitrep::changes(before, state, report, me, &self.names);
+            return;
+        }
         let Some((bytes, me)) = record
             .filter(|r| r.turns.is_empty())
             .and_then(|r| Some((r.original.as_ref()?, player?)))
@@ -6635,45 +6600,22 @@ impl Hud {
                     _ => {}
                 }
             }
-            if let Some(a) = self.propose_box(screen, origin, q, state, player, queued) {
-                if !right {
-                    self.open_list(ListBox::Propose, &a);
-                }
-                return (true, None);
-            }
-            if let Some((order, picks)) =
-                self.senate_extras_click(screen, origin, q, state, player, queued)
+            if let Some(order) = self.senate_ballot_click(screen, origin, q, state, player, queued)
             {
-                (self.fo_propose, self.fo_kind, self.fo_target) = picks;
                 return (true, order);
             }
             if let Some(at) = self.senate_at(screen, origin) {
-                let tab = self.all.get(&main_screen::SENATE_TAB.to_ascii_lowercase());
-                let open = tab.is_some_and(|tab| {
-                    moo3_client::screen::areas(tab, at, &View::default())
-                        .iter()
-                        .any(|a| a.name == main_screen::PROPOSE_OPEN && a.contains(q))
-                });
-                if open && state.senate.election {
-                    // Greyed meanwhile (`0x43b610`).
-                    return (true, None);
-                }
-                if open {
-                    self.fo_propose = true;
-                    self.fo_bills.close();
-                    return (true, None);
-                }
                 let game = moo3_client::senate_screen::Game {
                     state,
                     strings: &self.names.strings,
                     player,
                     queued,
                 };
+                if right && self.fo_bills.proposing {
+                    return (true, None);
+                }
                 let mut bills = self.fo_bills.clone();
                 if let Some(order) = bills.click(&game, &self.all, at, q) {
-                    // A bill's or law's panel takes the place of a new
-                    // bill's.
-                    self.fo_propose &= !bills.panel_open();
                     self.fo_bills = bills;
                     return (true, order);
                 }
@@ -7214,8 +7156,7 @@ impl Hud {
                     self.open_encyclopedia();
                 }
                 if area.name == main_screen::SITREP {
-                    let same = self.open.as_deref() == Some(main_screen::SITREP);
-                    self.open = (!same).then(|| main_screen::SITREP.to_owned());
+                    self.press_sitrep();
                 }
                 true
             }
@@ -8508,10 +8449,12 @@ impl Hud {
                 queued,
             };
             let chamber = format!("pic_senate{:02}", self.senate_picture);
-            let how = (chamber, self.fo_propose);
-            out.extend(self.fo_bills.pieces(&game, &self.all, at, how, painter));
+            let bills = &self.fo_bills;
+            out.extend(bills.pieces(&game, &self.all, at, chamber, painter));
         }
-        for (panel, at, content) in self.senate_extras(screen, origin, state, player, queued) {
+        if let Some((panel, at, content)) =
+            self.senate_ballot(screen, origin, state, player, queued)
+        {
             out.extend(content_pictures(panel, at, &content, painter));
         }
         if [personnel::SCREEN, personnel::ESPIONAGE_SCREEN].contains(&screen.name.as_str()) {
@@ -10659,6 +10602,13 @@ impl Hud {
             let mut view = if self.main {
                 let mut v = main_screen::view(state, player);
                 v.open = self.open.clone();
+                // Its button's other frame, a second about (`0x734c60`).
+                self.sitrep_lit = self
+                    .sitrep_blink
+                    .is_some_and(|since| since.elapsed().as_secs() % 2 == 1);
+                if self.sitrep_lit {
+                    v.buttons.insert(main_screen::SITREP.into(), 1);
+                }
                 // A star system has no bar of the empire's figures.
                 if self.system_view.is_some() {
                     v.hide.push(main_screen::FIGURES_BAR.into());
@@ -10924,6 +10874,7 @@ impl App {
             let want = open.map(|o| (o, moo3_client::slide::slides(o)));
             slides.step(want, std::time::Instant::now(), speed);
         }
+        self.hud.fo_bills.step(std::time::Instant::now(), speed);
         let fighting = self.fight.as_ref().is_some_and(|f| !f.done);
         self.hud.lead = (self.session.can_replay() && self.net.is_none()) || fighting;
         let pictures = self.hud.pictures(
@@ -11001,12 +10952,13 @@ impl App {
         event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(sooner));
     }
 
-    /// While a department's frame slides open or shut, draw it a little
-    /// further on every sixtieth of a second.
+    /// While a department's frame or a panel of the senate's slides open or
+    /// shut, draw it a little further on every sixtieth of a second.
     fn slide_frames(&mut self, event_loop: &ActiveEventLoop) {
         use winit::event_loop::ControlFlow;
         let moving = |h: &Hud| {
-            h.front.is_none() && h.battle.is_none() && h.slides.as_ref().is_some_and(|s| s.moving())
+            let frame = h.slides.as_ref().is_some_and(|s| s.moving());
+            h.front.is_none() && h.battle.is_none() && (frame || h.fo_bills.moving())
         };
         if self.movie.is_some() || !moving(&self.hud) {
             return;
@@ -11017,6 +10969,28 @@ impl App {
                 std::time::Instant::now() + std::time::Duration::from_millis(16),
             ));
         }
+    }
+
+    /// While the SITREP button blinks, draw it each time it changes.
+    fn blink_sitrep(&mut self, event_loop: &ActiveEventLoop) {
+        use winit::event_loop::ControlFlow;
+        let hud = &self.hud;
+        let Some(since) = hud.sitrep_blink.filter(|_| {
+            hud.main && hud.front.is_none() && hud.battle.is_none() && self.movie.is_none()
+        }) else {
+            return;
+        };
+        let gone = since.elapsed().as_secs();
+        if (gone % 2 == 1) != hud.sitrep_lit {
+            self.refresh();
+        }
+        let next = since + std::time::Duration::from_secs(gone + 1);
+        let sooner = match event_loop.control_flow() {
+            ControlFlow::WaitUntil(t) if t > std::time::Instant::now() => t.min(next),
+            ControlFlow::Poll => return,
+            _ => next,
+        };
+        event_loop.set_control_flow(ControlFlow::WaitUntil(sooner));
     }
 
     /// While a message is viewed, its ambassador talks: each picture as
@@ -12393,7 +12367,7 @@ impl App {
                 Act::Load(path) => {
                     let wanted = path.to_string_lossy().into_owned();
                     match load_game(&wanted, self.host.install.as_deref(), None) {
-                        Ok((state, player, record)) => {
+                        Ok((state, player, record, last)) => {
                             self.session = Session::new(state, player);
                             self.played();
                             self.hud.new_game_notes(Some(&record));
@@ -12412,12 +12386,14 @@ impl App {
                             hud.ground = None;
                             hud.formation = None;
                             hud.task_force = None;
+                            hud.fo_bills = Default::default();
                             hud.saved_sitrep(
                                 self.session.record.as_ref(),
+                                last.as_ref(),
                                 &self.session.state,
                                 self.session.player,
                             );
-                            hud.open_election(&self.session.state, self.session.player);
+                            hud.galaxy_opens(&self.session.state, self.session.player);
                             self.scene = Scene::build_for(&self.session.state, self.session.player);
                             self.open_view();
                             None
@@ -12944,10 +12920,7 @@ impl App {
                 self.hud.press_department(target, state);
             }
             HotKey::Encyclopedia => self.hud.open_encyclopedia(),
-            HotKey::SitRep => {
-                let same = self.hud.open.as_deref() == Some(main_screen::SITREP);
-                self.hud.open = (!same).then(|| main_screen::SITREP.to_owned());
-            }
+            HotKey::SitRep => self.hud.press_sitrep(),
             HotKey::EndTurn => return self.end_turn(),
             HotKey::Tab { back } => self.hud.step_tab(back, state, me),
             HotKey::Home => look = viewer.and_then(|e| state.empire(e)).and_then(|e| e.home),
@@ -13102,6 +13075,7 @@ impl ApplicationHandler for App {
         self.turn_models(event_loop);
         self.move_map(event_loop);
         self.slide_frames(event_loop);
+        self.blink_sitrep(event_loop);
         self.play_battle(event_loop);
         self.play_ground_report(event_loop);
         self.play_siege(event_loop);
@@ -13979,10 +13953,12 @@ fn main() -> ExitCode {
     }
     let networked = !args.multiplayer && (args.host.is_some() || args.join.is_some());
     let record;
+    let mut last = None;
     let (mut state, player, net) = if let Some(wanted) = &args.load {
         match load_game(wanted, args.install.as_deref(), args.slot) {
-            Ok((state, player, save)) => {
+            Ok((state, player, save, played)) => {
                 record = Some(save);
+                last = played;
                 (state, player, None)
             }
             Err(e) => {
@@ -14118,9 +14094,14 @@ fn main() -> ExitCode {
     }
     let mut session = Session::new(state, player);
     hud.new_game_notes(record.as_ref());
-    hud.saved_sitrep(record.as_ref(), &session.state, session.player);
-    if args.open.is_none() {
-        hud.open_election(&session.state, session.player);
+    hud.saved_sitrep(
+        record.as_ref(),
+        last.as_ref(),
+        &session.state,
+        session.player,
+    );
+    if args.open.is_none() && staged.is_none() {
+        hud.galaxy_opens(&session.state, session.player);
     }
     session.record = record;
     session.staged = staged.is_some();
@@ -14171,6 +14152,12 @@ fn main() -> ExitCode {
         let mut scene = draw_scene(&session.state, player);
         let mut camera = Camera::new(args.size);
         open_view(&mut camera, &scene, &session.state, player);
+        // What moves is shown at its end, or `MOO3_SCREEN_AT` seconds after
+        // the last click (or since the game opened).
+        let moved = std::env::var("MOO3_SCREEN_AT").ok();
+        let moved = moved
+            .and_then(|v| v.parse::<f32>().ok())
+            .map(|v| std::time::Duration::from_secs_f32(v.clamp(0.0, 3600.0)));
         for (i, &(at, right, double)) in args.clicks.iter().enumerate() {
             // As the window has it (`App::refresh`): a turn an earlier
             // click ended can be fought again with orders.
@@ -14189,6 +14176,7 @@ fn main() -> ExitCode {
                 continue;
             }
             hud.ready_siege(&session.state);
+            hud.fo_bills.settle();
             // Laying out first places the screens for the click.
             hud.pictures(&session.state, player, session.queued(), &camera);
             hud.double = double;
@@ -14355,6 +14343,17 @@ fn main() -> ExitCode {
                     session.queue(order);
                 }
             }
+        }
+        if let Some(moved) = moved {
+            let speed = moo3_client::slide::speed(hud.settings.lists[2]);
+            let now = std::time::Instant::now();
+            hud.fo_bills.step(now, speed);
+            hud.fo_bills.step(now + moved, speed);
+            hud.sitrep_blink = hud
+                .sitrep_blink
+                .map(|_| now.checked_sub(moved).unwrap_or(now));
+        } else {
+            hud.fo_bills.settle();
         }
         hud.lead = session.can_replay() && net.is_none();
         camera.turn_by(args.turn[0] / 360.0, args.turn[1] / 360.0);
@@ -14988,7 +14987,7 @@ mod tests {
             return;
         };
         let wanted = first.path.to_string_lossy().into_owned();
-        let (mut state, player, mut record) = load_game(&wanted, None, None).unwrap();
+        let (mut state, player, mut record, _) = load_game(&wanted, None, None).unwrap();
         assert_eq!(state.turn, first.turns);
         let me = player.unwrap();
         assert_eq!(state.empires[me.0 as usize].controller, Controller::Human);
@@ -15008,7 +15007,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("moo3-import-{}", std::process::id()));
         let path = moo3_client::saves::path_for(&dir, "imported");
         moo3_client::saves::write(&path, &record).unwrap();
-        let (again, _, back) = load_game(&path.to_string_lossy(), None, None).unwrap();
+        let (again, _, back, _) = load_game(&path.to_string_lossy(), None, None).unwrap();
         assert_eq!(again.state_hash(), state.state_hash());
         assert_eq!(back.original, record.original);
         // A game imported before the timer was read has five minutes in its
@@ -15020,7 +15019,7 @@ mod tests {
         let r = state.advance(&[]);
         old.record(&[], r.hash.full);
         moo3_client::saves::write(&path, &old).unwrap();
-        let (again, _, _) = load_game(&path.to_string_lossy(), None, None).unwrap();
+        let (again, _, _, _) = load_game(&path.to_string_lossy(), None, None).unwrap();
         assert_eq!(again.fleets.combat_timer, Some(5));
         assert_eq!(again.state_hash(), state.state_hash());
         let _ = std::fs::remove_dir_all(&dir);
@@ -15093,7 +15092,7 @@ mod tests {
             eprintln!("skipped: no .gam files in the install");
             return;
         };
-        let (state, me, _) = load_game(&first.path.to_string_lossy(), None, None).unwrap();
+        let (state, me, _, _) = load_game(&first.path.to_string_lossy(), None, None).unwrap();
         let mut hud = Hud::load(Some(&install), 1, None);
         hud.main = true;
         hud.settings.masters_notes = false;
@@ -15253,21 +15252,16 @@ mod tests {
         hud.settings.masters_notes = false;
         hud.fit = (1.0, [0.0, 0.0]);
         hud.open = Some(main_screen::FOREIGN_OFFICE_FRAME.to_owned());
-        (hud.fo_senate, hud.fo_diplomacy, hud.fo_propose) = (true, false, true);
+        (hud.fo_senate, hud.fo_diplomacy) = (true, false);
+        hud.click([390.0, 490.0], false, &state, me, &[]);
+        assert!(hud.fo_bills.proposing);
+        hud.fo_bills.settle();
         let p = [425.0, 358.0];
-        hud.click(p, false, &state, me, &[]);
-        let list = hud.list(&state, me, &[]).unwrap();
-        let all = main_screen::propose_targets(&state, EmpireId(1));
-        assert_eq!((list.items.len(), list.picked), (all.len(), 0));
-        let last = all.len() - 1;
-        let line = [
-            list.at[0] + 5.0,
-            list.at[1] + list.size[1] * last as f32 + 3.0,
-        ];
-        hud.click(line, false, &state, me, &[]);
-        assert_eq!(hud.fo_target, all.last().copied());
         hud.click(p, true, &state, me, &[]);
-        assert!(hud.list(&state, me, &[]).is_none(), "a right click");
+        assert!(!hud.fo_bills.menu_open(), "a right click");
+        hud.click(p, false, &state, me, &[]);
+        assert!(hud.fo_bills.menu_open());
+        assert!(hud.close_list() && !hud.fo_bills.menu_open(), "Escape");
 
         hud.open = None;
         let mut setup = Setup::new("Cy");
@@ -15318,7 +15312,7 @@ mod tests {
             eprintln!("skipped: no .gam files in the install");
             return;
         };
-        let (mut state, me, _) = load_game(&first.path.to_string_lossy(), None, None).unwrap();
+        let (mut state, me, _, _) = load_game(&first.path.to_string_lossy(), None, None).unwrap();
         let me = me.unwrap();
         let (mut hud, _) = notes_game();
         // A planet nobody owns, with a colony task force of ours at it.
@@ -15393,7 +15387,7 @@ mod tests {
             eprintln!("skipped: no .gam files in the install");
             return;
         };
-        let (state, me, _) = load_game(&first.path.to_string_lossy(), None, None).unwrap();
+        let (state, me, _, _) = load_game(&first.path.to_string_lossy(), None, None).unwrap();
         let (mut hud, _) = notes_game();
         let star = state
             .galaxy
@@ -15436,7 +15430,7 @@ mod tests {
             eprintln!("skipped: no .gam files in the install");
             return;
         };
-        let (mut state, me, _) = load_game(&first.path.to_string_lossy(), None, None).unwrap();
+        let (mut state, me, _, _) = load_game(&first.path.to_string_lossy(), None, None).unwrap();
         let me = me.unwrap();
         let kind = |s: &moo3_sim::fleet::Ship| state.design(s.owner, s.design).map(|d| d.kind);
         let mut ships = state.fleets.ships.iter();
@@ -15539,6 +15533,8 @@ mod tests {
         hud.open_election(&state, me);
         assert!(hud.foreign_office_open() && hud.fo_senate && !hud.fo_diplomacy);
         assert!(!hud.sitrep_waits);
+        // With nothing in the SitRep its button stays as it is.
+        assert!(hud.sitrep_blink.is_none());
         state.senate.ballots[1] = Some(EmpireId(2));
         hud.open = None;
         hud.open_election(&state, me);
@@ -15558,7 +15554,7 @@ mod tests {
             return;
         };
         let root = install.root().to_string_lossy().into_owned();
-        let (state, me, _) = load_game(&save.to_string_lossy(), Some(&root), None).unwrap();
+        let (state, me, _, _) = load_game(&save.to_string_lossy(), Some(&root), None).unwrap();
         let mut hud = Hud::load(Some(&install), 1, None);
         hud.main = true;
         // Another school, and rows scrolled away.
@@ -15598,6 +15594,59 @@ mod tests {
             assert!(words.contains(figure), "{figure} in {words}");
         }
         assert_eq!(panel.view.scroll[main_screen::MATRIX_INFO_LIST], 0);
+    }
+
+    /// The galaxy map comes up with the SitRep over it, after the notes,
+    /// if it has anything and the option says so; an election keeps it
+    /// shut and its button blinks until pressed.
+    #[test]
+    fn the_sitrep_opens_first_and_blinks_under_an_election() {
+        use moo3_sim::senate::seat;
+        let (mut hud, mut state) = notes_game();
+        let me = Some(EmpireId(1));
+        let turn = moo3_net::SaveGame::new([0; 32], [0; 32], {
+            moo3_net::StartGame {
+                settings: moo3_net::Settings::new("A", None, DIFFICULTY),
+                seed: 3,
+                empires: Vec::new(),
+                people: Vec::new(),
+            }
+        });
+        // A new game has nothing to tell.
+        hud.saved_sitrep(Some(&turn), None, &state, me);
+        hud.galaxy_opens(&state, me);
+        assert_eq!((hud.open.as_deref(), hud.sitrep_waits), (None, false));
+        // A game loaded tells its last turn.
+        let mut last = moo3_net::LastTurn {
+            before: state.clone(),
+            report: state.clone().advance(&[]),
+        };
+        let told = moo3_sim::reports::Report::new(EmpireId(1), "SpecialDiscovered");
+        last.report.reports = vec![told];
+        hud.saved_sitrep(Some(&turn), Some(&last), &state, me);
+        assert!(!hud.sitrep.is_empty());
+        // The map's note comes first.
+        hud.galaxy_opens(&state, me);
+        assert_eq!((hud.open.as_deref(), hud.sitrep_waits), (None, true));
+        press_button(&mut hud);
+        assert_eq!(hud.open.as_deref(), Some(main_screen::SITREP));
+        hud.open = None;
+        hud.settings.sitrep_every_turn = false;
+        hud.galaxy_opens(&state, me);
+        assert_eq!(hud.open, None);
+        // The election.
+        state.senate.seats[1] = seat::MEMBER;
+        state.senate.election = true;
+        state.senate.leaders = [Some(EmpireId(2)), Some(EmpireId(1))];
+        hud.galaxy_opens(&state, me);
+        assert!(hud.foreign_office_open() && hud.sitrep_blink.is_none());
+        hud.settings.sitrep_every_turn = true;
+        hud.galaxy_opens(&state, me);
+        assert!(hud.foreign_office_open() && !hud.sitrep_waits);
+        assert!(hud.sitrep_blink.is_some());
+        hud.press_sitrep();
+        assert_eq!(hud.open.as_deref(), Some(main_screen::SITREP));
+        assert!(hud.sitrep_blink.is_none());
     }
 
     /// Where each SitRep link leads (`0x456740`).
