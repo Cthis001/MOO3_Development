@@ -3,9 +3,10 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). This work follows the
-section 9 work (PR 508, row 9.32). The handoff before is `git show acfa810:handoff.md`
-(FLEETS counts; next: Pinell's Enemy Strength, row 8.1); its "Next" and "Left" still
-stand, as do the older ones it names.
+section 9 work (PR 508, row 9.32). The handoffs before are
+`git show a83be52:handoff.md` (save lists) and `git show acfa810:handoff.md` (FLEETS
+counts; next: Pinell's Enemy Strength, row 8.1); their "Next" and "Left" still stand,
+as do the older ones they name.
 
 ## What this thread did
 
