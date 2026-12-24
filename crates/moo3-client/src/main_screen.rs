@@ -6986,12 +6986,10 @@ pub fn planet_order(
     let at = moo3_core::StarId(u32::try_from(star).ok()?);
     let p = planet_at(state, star, orbit)?;
     if button == 2 {
-        let bit = 1u32.checked_shl(viewer.0)?;
-        let on = p.migration_targets & bit == 0;
         return Some(Command::SetMigrationTarget {
             star: at,
             orbit,
-            on,
+            on: !migration_target(p, star, viewer, queued),
         });
     }
     if p.owner
@@ -7017,6 +7015,44 @@ pub fn planet_order(
             on,
         },
     })
+}
+
+/// What the viewer has picked a planet for, by the order buttons: a colony,
+/// an outpost, migration, counting this turn's orders (`0x4cbfa0`).
+pub fn planet_picked_for(
+    state: &GameState,
+    viewer: EmpireId,
+    (star, orbit): (usize, u8),
+    queued: &[Command],
+) -> [bool; 3] {
+    let Some(p) = planet_at(state, star, orbit) else {
+        return [false; 3];
+    };
+    let on = |list| targeted(state, viewer, list, (star, orbit), queued);
+    [
+        on(List::Colony),
+        on(List::Outpost),
+        migration_target(p, star, viewer, queued),
+    ]
+}
+
+/// The marks right of a line's habitability bar, one above the other: the
+/// rect each fills and its picture (`0x4c9180`).
+pub const PLANET_MARKS: [(&str, &str); 3] = [
+    ("_colony", "ico_plnts_colshipSent"),
+    ("_outpost", "ico_plnts_outshipSent"),
+    ("_migrat", "ico_plnts_policset"),
+];
+
+/// Shows on a line what its planet is picked for.
+pub fn mark_planet_line(line: &mut PlanetLine, picked: [bool; 3]) {
+    for ((rect, picture), on) in PLANET_MARKS.iter().zip(picked) {
+        if on {
+            line.view.pictures.insert((*rect).into(), (*picture).into());
+        } else {
+            line.view.hide.push((*rect).into());
+        }
+    }
 }
 
 /// Whether a planet is on one of the viewer's lists of colony and outpost

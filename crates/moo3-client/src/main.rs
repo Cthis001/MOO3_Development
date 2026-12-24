@@ -4391,7 +4391,12 @@ impl Hud {
                 // `but_radio02_2pb`), each greyed when the picked planet
                 // does not allow it, all with none picked.
                 view.checks.insert("PlsOrder/EUINRect".into(), false);
+                let picked = self.planet_pick.zip(player).map_or([false; 3], |(at, me)| {
+                    main_screen::planet_picked_for(state, me, at, queued)
+                });
                 for (k, rect) in main_screen::PLANET_ORDER_RECTS.iter().enumerate() {
+                    // Pressed while the planet is picked for it.
+                    view.checks.insert((*rect).into(), picked[k]);
                     let active = self
                         .planet_pick
                         .zip(player)
@@ -8504,7 +8509,7 @@ impl Hud {
             }
         }
         if screen.name == main_screen::PLANETS_SCREEN {
-            out.extend(self.planet_lines(screen, origin, state, player, painter));
+            out.extend(self.planet_lines(screen, origin, state, player, queued, painter));
             if self.planets_location {
                 out.extend(self.planets_map(origin, state, player, painter));
             }
@@ -8716,12 +8721,14 @@ impl Hud {
         out
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn planet_lines(
         &self,
         screen: &moo3_data::layout::Layout,
         origin: [f32; 2],
         state: &GameState,
         player: Option<EmpireId>,
+        queued: &[Command],
         painter: &mut InstallPainter<'_>,
     ) -> Vec<Placed> {
         let mut out = Vec::new();
@@ -8750,9 +8757,12 @@ impl Hud {
                 break;
             }
             let shows = [self.planet_details, self.planet_view];
-            let Some(line) = main_screen::planet_line(state, me, &self.names, spot, shows) else {
+            let Some(mut line) = main_screen::planet_line(state, me, &self.names, spot, shows)
+            else {
                 continue;
             };
+            let picked = main_screen::planet_picked_for(state, me, spot, queued);
+            main_screen::mark_planet_line(&mut line, picked);
             let at = [list.at[0], y];
             let shift = |d: [f32; 2]| [at[0] + d[0], at[1] + d[1]];
             if let Some(g) = self.planet_globe(&line, painter) {

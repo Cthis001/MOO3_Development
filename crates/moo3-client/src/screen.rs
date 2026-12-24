@@ -890,6 +890,10 @@ fn check<'a>(view: &'a View, parent: &str, name: &str, pos: [f32; 2]) -> Option<
     let bare = parent.split('@').next().unwrap_or(parent);
     view.checks
         .get(&format!("{parent}/{name}@{},{}", pos[0], pos[1]))
+        .or_else(|| {
+            let key = format!("{bare}/{name}@{},{}", pos[0], pos[1]);
+            view.checks.get(&key)
+        })
         .or_else(|| view.checks.get(&format!("{bare}/{name}")))
         .or_else(|| view.checks.get(name))
 }
