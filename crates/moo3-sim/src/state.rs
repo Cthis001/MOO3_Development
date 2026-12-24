@@ -4577,6 +4577,7 @@ impl GameState {
                     units,
                     breaking: false,
                     kind: *level,
+                    formed: None,
                     fought: false,
                     name: force_name(name),
                 });
@@ -5972,6 +5973,7 @@ impl GameState {
                         units,
                         breaking: false,
                         kind: army.level,
+                        formed: None,
                         fought: false,
                         name: force_name(&army.name),
                     });
@@ -6213,6 +6215,7 @@ impl GameState {
                         units,
                         breaking: false,
                         kind: *level,
+                        formed: None,
                         fought: false,
                         name: String::new(),
                     });
@@ -6457,6 +6460,7 @@ impl GameState {
                     units,
                     breaking: false,
                     kind: *level,
+                    formed: None,
                     fought: false,
                     name: force_name(name),
                 };

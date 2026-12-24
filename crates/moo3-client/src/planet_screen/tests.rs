@@ -392,6 +392,7 @@ fn a_ground_force_is_listed_and_broken_up() {
         units: unit.into_iter().collect(),
         breaking: false,
         kind: 0,
+        formed: None,
         fought: false,
         name: String::new(),
     };

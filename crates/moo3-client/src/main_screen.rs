@@ -8616,6 +8616,7 @@ pub(crate) mod tests {
             units: Vec::new(),
             breaking: false,
             kind: 0,
+            formed: None,
             fought: false,
             name: String::new(),
         }];

@@ -106,12 +106,13 @@ pub fn ground_forces(
         for (_, sector) in &p.empire.sectors {
             let flotillas: Vec<i32> = sector.ships.items.iter().map(|(i, _)| *i).collect();
             for (_, f) in &sector.task_forces.items {
-                let [_, _, kind, _] = f.field_a;
+                let [_, unit, kind, level] = f.field_a;
                 let force = crate::ground::GroundForce {
                     empire: of_slot(f.field_a[0]).unwrap_or(id),
                     units: f.members.items.iter().map(|(_, u)| trooper(u)).collect(),
                     breaking: f.field_e[1] != 0,
                     kind,
+                    formed: Some([unit, level]),
                     fought: f.field_e[0] != 0,
                     name: f.name.clone(),
                 };

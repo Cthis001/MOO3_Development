@@ -415,6 +415,7 @@ mod tests {
             units: vec![unit(); units],
             breaking: false,
             kind: 0,
+            formed: None,
             fought: false,
             name: String::new(),
         }

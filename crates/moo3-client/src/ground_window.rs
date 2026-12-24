@@ -969,6 +969,7 @@ mod tests {
             units: vec![soldier; n],
             breaking: false,
             kind: 0,
+            formed: None,
             fought: false,
             name: String::new(),
         };
