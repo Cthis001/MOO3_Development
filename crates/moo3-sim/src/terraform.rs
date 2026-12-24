@@ -14,13 +14,14 @@
 // docs/parity/function-verdicts.tsv):
 // - 0x6c9bd0: A climate point's distance table by index.
 
+use moo3_core::rng::GameRng;
 use moo3_core::Fixed;
 use moo3_data::rules::population::{PopulationTables, TerraformCost};
-use moo3_data::rules::SpeciesHabitability;
+use moo3_data::rules::{PlanetPictures, SpeciesHabitability};
 
 use crate::modifiers::{Modifiers, Tag};
 use crate::population::{class_of, climate, distance};
-use crate::system::Body;
+use crate::system::{Body, Look};
 
 /// The terraforming tags.
 pub mod tags {
@@ -229,6 +230,25 @@ impl<'a> Terraform<'a> {
     /// step moves only as far as that first rest (as the original does),
     /// and the money left buys part of a step.
     pub fn spend(&self, body: &mut Body, money: i64, target: [i64; 2]) -> i64 {
+        self.spend_seen(body, money, target, &mut |_, _| {})
+    }
+
+    /// [`Self::spend`], telling `moved` of each move of the climate, with
+    /// the climate before it.
+    fn spend_seen(
+        &self,
+        body: &mut Body,
+        money: i64,
+        target: [i64; 2],
+        moved: &mut Moved<'_>,
+    ) -> i64 {
+        let mut go = |body: &mut Body, x| {
+            let old = climate(body);
+            move_toward(body, x, target);
+            if climate(body) != old {
+                moved(body, old);
+            }
+        };
         let full = self.to_finish(body).trunc();
         let m = money.min(full);
         if m <= 0 {
@@ -245,7 +265,7 @@ impl<'a> Terraform<'a> {
         if m >= cost {
             while m >= cost {
                 m -= cost;
-                move_toward(body, rest, target);
+                go(body, rest);
                 p = p * mult;
                 cost = self.scaled(p);
                 if cost <= Fixed::ZERO {
@@ -253,9 +273,9 @@ impl<'a> Terraform<'a> {
                 }
             }
             let part = m.checked_div(cost).unwrap_or(Fixed::ZERO) * step;
-            move_toward(body, part, target);
+            go(body, part);
         } else if let Some(share) = m.checked_div(cost) {
-            move_toward(body, share * rest, target);
+            go(body, share * rest);
         }
         left
     }
@@ -277,11 +297,12 @@ impl<'a> Terraform<'a> {
     /// original compares it). Returns what was spent.
     /// Also says whether category 4's step changed the climate class
     /// (slot `0x5c` before and after it), when the planet's specials face
-    /// [`crate::specials::terraform_survival`].
-    pub fn turn(&self, body: &mut Body, money: i64) -> (i64, bool) {
+    /// [`crate::specials::terraform_survival`]. `moved` is told of each
+    /// move of the climate, with the climate before it.
+    pub fn turn(&self, body: &mut Body, money: i64, moved: &mut Moved<'_>) -> (i64, bool) {
         let upkeep = self.upkeep(body).trunc();
         if upkeep != 0 {
-            self.spend(body, upkeep, own(body));
+            self.spend_seen(body, upkeep, own(body), moved);
         }
         if money == 0 {
             return (0, false);
@@ -290,9 +311,55 @@ impl<'a> Terraform<'a> {
         if i64::from(now) - i64::from(self.class_before(body)) >= i64::from(self.level) {
             return (0, false);
         }
-        let spent = money - self.spend(body, money, self.ideal());
+        let spent = money - self.spend_seen(body, money, self.ideal(), moved);
         (spent, self.class_now(body) != now)
     }
+}
+
+/// What is told of a move of the climate: the body after it, and the
+/// climate before.
+pub type Moved<'a> = dyn FnMut(&mut Body, [Fixed; 2]) + 'a;
+
+/// A planet's pictures after its climate moved from `old` (body slot 2,
+/// `0x6b0d50`): rolled again when the old climate, cut to a whole number,
+/// and the new one, rounded, are in different cells of the table. So a slow
+/// change can leave a planet with the pictures of its old climate, and one
+/// that hovers at a cell's edge can roll again; the original does both. A
+/// planet with no pictures of its own first gets those it was drawn with, by
+/// its `number`.
+pub fn repaint(
+    pictures: &PlanetPictures,
+    body: &mut Body,
+    old: [Fixed; 2],
+    number: u16,
+    dice: &mut GameRng,
+) {
+    let new = climate(body).map(Fixed::round);
+    let mut die = |n: usize| dice.range_i64(0, n.max(1) as i64) as usize;
+    let rolled = pictures
+        .roll(old.map(Fixed::trunc), new, &mut die)
+        .map(|name| name.map(str::to_owned));
+    let mut look = match body.look.as_deref() {
+        Some(_) if rolled == [None, None] => return,
+        Some(look) => look.clone(),
+        None => {
+            let (was, row) = (old.map(Fixed::round), usize::from(number));
+            let Some(surface) = pictures.pick(was, row, None) else {
+                return;
+            };
+            let clouds = pictures.clouds(was, row, None).unwrap_or("x");
+            Look {
+                pictures: [surface.to_owned(), clouds.to_owned()],
+                turned: number,
+            }
+        }
+    };
+    for (kept, new) in look.pictures.iter_mut().zip(rolled) {
+        if let Some(new) = new {
+            *kept = new;
+        }
+    }
+    body.look = Some(std::sync::Arc::new(look));
 }
 
 /// The `TFormRin` level: its adds, rounded, 0 to 7 (empire slot `0x358`,
@@ -429,6 +496,73 @@ mod tests {
         m
     }
 
+    /// Two kinds, warm above 60, with one picture each.
+    fn pictures() -> PlanetPictures {
+        let table = |maps: &str, files: &str, cold: &str, warm: &str| {
+            format!(
+                "TableStart\t{maps}\nColumnHeadingsStart\t60\t100\nRowHeadingsStart\n\
+                 120\t1\t2\nTableEnd\nTableStart\t{files}\nColumnHeadingsStart\t1\t2\n\
+                 RowHeadingsStart\n1\t{cold}\t{warm}\nTableEnd\n"
+            )
+        };
+        let text = table("TerrainMaps", "TerrainFiles", "Wat1", "Red1")
+            + &table("AtmosphereMaps", "AtmosphereFiles", "Terr1", "x");
+        let mut set = moo3_data::RuleSet::default();
+        set.insert(moo3_data::Spreadsheet::parse_str("terrainmaps.txt", &text).unwrap());
+        PlanetPictures::load(&set).unwrap()
+    }
+
+    /// The old climate is cut and the new one rounded (`0x6b0d50`), so a
+    /// slow change can pass a cell's edge unseen.
+    #[test]
+    fn a_planet_is_repainted_as_its_climate_changes_cell() {
+        let p = pictures();
+        let f = |n: i64| Fixed::from_ratio(n, 10).unwrap();
+        let mut dice = GameRng::new(1);
+        let mut go = |from: i64, to: i64, look: Option<&str>| {
+            let mut b = body(0);
+            b.look = look.map(|name| {
+                std::sync::Arc::new(Look {
+                    pictures: [name.to_owned(), "Own".to_owned()],
+                    turned: 9,
+                })
+            });
+            b.terraformed = Some([f(to), f(500)]);
+            repaint(&p, &mut b, [f(from), f(500)], 7, &mut dice);
+            let look = b.look.unwrap();
+            (look.pictures.clone().join(" "), look.turned)
+        };
+        let kept = ("Mine Own".to_owned(), 9);
+        assert_eq!(go(640, 620, Some("Mine")), kept);
+        assert_eq!(go(640, 600, Some("Mine")), ("Wat1 Terr1".to_owned(), 9));
+        assert_eq!(go(590, 700, Some("Mine")), ("Red1 x".to_owned(), 9));
+        // From 61 to 60.6, which is still 61; then on from there, cut to 60.
+        assert_eq!(go(610, 606, Some("Mine")), kept);
+        assert_eq!(go(606, 598, Some("Mine")), kept);
+        // Still 61 when rounded, but it was cut to 60: rolled again.
+        assert_eq!(go(608, 607, Some("Mine")), ("Red1 x".to_owned(), 9));
+        // With none of its own it gets those of the climate it had.
+        assert_eq!(go(610, 606, None), ("Red1 x".to_owned(), 7));
+        assert_eq!(go(606, 598, None), ("Red1 x".to_owned(), 7));
+        assert_eq!(go(610, 598, None), ("Wat1 Terr1".to_owned(), 7));
+    }
+
+    #[test]
+    fn a_turn_tells_of_each_move() {
+        let (c, t, s) = (cost(), tables(), species());
+        let tf = Terraform::new(&c, &t, &s, &mods(3, false), 1);
+        let mut b = body(35);
+        let mut seen = Vec::new();
+        let mut go = |b: &mut Body, money| {
+            tf.turn(b, money, &mut |b, old| seen.push((old, climate(b))));
+        };
+        go(&mut b, 150);
+        go(&mut b, 150);
+        assert!(seen.len() > 2, "the second turn drifts back first");
+        assert!(seen.windows(2).all(|w| w[0].1 == w[1].0));
+        assert_eq!(seen.last().unwrap().1, climate(&b));
+    }
+
     #[test]
     fn classes_limit_what_can_be_done() {
         let (c, t, s) = (cost(), tables(), species());
@@ -463,7 +597,7 @@ mod tests {
         let tf = Terraform::new(&c, &t, &s, &mods(2, false), 1);
         let mut b = body(35);
         // 50 AU buys half the first step: 4 points of distance.
-        assert_eq!(tf.turn(&mut b, 50).0, 50);
+        assert_eq!(tf.turn(&mut b, 50, &mut |_, _| {}).0, 50);
         assert_eq!(
             b.terraformed,
             Some([Fixed::from_int(81), Fixed::from_int(50)])
@@ -473,7 +607,7 @@ mod tests {
         // 0.16, to 81.16. The distance moved is read truncated (3.84² =
         // 14.7 reads as 14, so 3.74), so 53.2 AU finish the step (4.26
         // points) and the other 96.8 buy 3.87 at 200 a step: about 73.03.
-        let (spent, _) = tf.turn(&mut b, 150);
+        let (spent, _) = tf.turn(&mut b, 150, &mut |_, _| {});
         assert_eq!(spent, 150);
         let [temp, _] = b.terraformed.unwrap();
         let near = |v: Fixed, x: &str| {
@@ -483,7 +617,7 @@ mod tests {
         // Nothing moves a planet that is not being terraformed.
         let mut still = body(35);
         let none = Terraform::new(&c, &t, &s, &mods(0, false), 1);
-        assert_eq!(none.turn(&mut still, 500), (0, false));
+        assert_eq!(none.turn(&mut still, 500, &mut |_, _| {}), (0, false));
         assert_eq!(still.terraformed, None);
     }
 

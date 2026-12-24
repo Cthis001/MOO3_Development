@@ -131,6 +131,41 @@ Transport task forces (mission 5) take another path (`0x5a3190`, pass
 Ported as `fleet::build_transport`; `fleet::build` still gives `None`
 for mission 5.
 
+## Names and empty task forces
+
+Read in the original's code (2026-12-24); QA saw both in play on turns 200 to
+207 of a KLACKON game.
+
+**A made name (`0x5a37b0`)** is "15  Col Det": how many places the empire's
+first sector has for task forces (`+0x70`) before this one joins, a space, `*`
+for a stealth one, a space, and the short words of its mission and size. Setting
+the size, mission or stealth writes it (`0x5a1660`, `0x5a1760`, `0x5a1890`), so
+does starting a builder without an army (`0x5a11c0(.., 1)`). All that computer
+empires and the viceroy form goes through `0x5a2100` and is named so, right
+before it is made: colony (`0x6274c0`), outpost (`0x627e30`), scouts
+(`0x659fd0`), the military's (`0x62f240`), attack transports (`0x631b20`), the
+New Orions' strikes (`0x638630`) and Antaran expeditions (`0x62d0a0`). New ones
+take empty places first, so several can share a number. Other names
+(`0x5a1900`) come from the SHIP TASK FORCE screen and the starting rows; a
+garrison gets its own on landing. The port: `fleet::made_name`, always with the
+English words, because names are in the state every machine must agree on.
+
+**One with no ship left** goes in sector slot 70 (`0x6c3060`): for each task
+force `0x49cb30` takes the dead ships out of its rings (`0x49bb90`,
+`0x499b10`), and when all three are empty (`+0x75`) ends its order
+(`0x49bfa0`), deletes it and leaves its place empty. Every empire runs it just
+before the space battles (turn step 8) and in its own turn after the landings
+(step 14, `0x6736f0`), and a spy's sabotage at once. So one lost in battle is
+there through the bombardment and the ground battles and gone in the next turn.
+No report tells of it. The port: `GameState::clear_lost_task_forces`, at the
+same two points.
+
+**Not ported.** Losing its last colony or outpost ship, or its last transport,
+ends a task force that has an order even if other ships live (`0x4998c0`,
+`0x49a340`): they go to the reserve, and the troops still alive to the pool.
+The port does so for sabotage (`Fleets::destroy_drawn`) but not after a space
+battle, where the escorts stay a task force and the troops are lost.
+
 ## Starting task forces (`0x6383b0`)
 
 `StartingTaskForces` rows give a name, mission, size, stealth and count.

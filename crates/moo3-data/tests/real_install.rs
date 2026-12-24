@@ -942,3 +942,62 @@ fn the_radio_report_has_its_lines_and_voices() {
     assert_eq!(tables.by_unit_type.rows[0][2], "RSUINFW3");
     assert!(tables.listener_plan.rows.iter().any(|r| r[0] == "RSTSDW01"));
 }
+
+/// Every orbital base's model and its textures are in `Graphics.mob`, for
+/// every family and hull.
+#[test]
+fn every_orbital_base_reads() {
+    use moo3_data::qsm;
+    let Some(install) = install() else { return };
+    let mut mob = MobArchive::open(install.graphics_mob()).unwrap();
+    let files: Vec<String> = mob
+        .files()
+        .map(|e| e.name.clone())
+        .filter(|n| n.to_ascii_lowercase().ends_with(".qsm"))
+        .collect();
+    assert_eq!(files.len(), 26);
+    for f in &files {
+        let m = qsm::Mesh::parse(f, &mob.read(f).unwrap()).unwrap();
+        assert!(!m.triangles.is_empty(), "{f}");
+        for t in &m.textures {
+            let path = format!("{}{t}", qsm::TEXTURES);
+            assert!(mob.read(&path).is_ok(), "{f} {t}");
+        }
+    }
+    for species in 0..20 {
+        for hull in 0..14 {
+            let name = qsm::orbital_file(species, hull);
+            assert!(files.contains(&format!("{}{name}", qsm::FOLDER)), "{name}");
+        }
+    }
+}
+
+/// Every planet's small map (`_s`, what the lists draw) is there, and its
+/// clouds' where it has any.
+#[test]
+fn every_planet_has_its_small_pictures() {
+    let Some(install) = install() else { return };
+    let rules = install.rules().unwrap();
+    let pictures = moo3_data::rules::PlanetPictures::load(&rules).unwrap();
+    let mob = MobArchive::open(install.graphics_mob()).unwrap();
+    let names: std::collections::BTreeSet<String> = mob
+        .files()
+        .filter_map(|e| e.name.rsplit('/').next())
+        .map(str::to_ascii_lowercase)
+        .collect();
+    let there = |n: &str| names.contains(&format!("{}_s.png", n.to_ascii_lowercase()));
+    let mut clouds = 0;
+    for warmth in (0..=400).step_by(10) {
+        for air in 0..=100 {
+            for variant in 0..6 {
+                let ground = pictures.pick([warmth, air], variant, None).unwrap();
+                assert!(there(ground), "{ground}");
+                if let Some(c) = pictures.clouds([warmth, air], variant, None) {
+                    clouds += 1;
+                    assert!(there(c), "{c}");
+                }
+            }
+        }
+    }
+    assert!(clouds > 0);
+}

@@ -44,6 +44,8 @@ pub struct RaceRules {
     /// People moving between regions and planets (`Population.txt`),
     /// when the rules have it.
     pub migration: Option<moo3_data::rules::MigrationTables>,
+    /// The pictures planets are drawn with (`terrainmaps.txt`).
+    pub planet_pictures: Option<moo3_data::rules::PlanetPictures>,
     /// 0 (easiest) to 4; picks the block of homeworld templates.
     pub difficulty: usize,
     /// Smallest planet a homeworld replaces (`HomeworldSelection`).
@@ -129,6 +131,7 @@ impl RaceRules {
             homeworlds: rules.homeworlds.clone(),
             population: rules.population.clone(),
             migration: rules.migration.clone(),
+            planet_pictures: rules.planet_pictures.clone(),
             difficulty: difficulty.min(4),
             min_homeworld_size: rules.start.min_homeworld_size.clamp(0, 12) as u8,
             ideal_values: rules.start.ideal_planet,
@@ -2908,7 +2911,20 @@ fn spend_budgets(
         }
         // Then terraforming (`0x69c4f6` on): upkeep, and category 4. A
         // new climate class may wipe out specials (slot 329).
-        let (spent, changed) = terraform.turn(&mut planet.body, bought.terraform);
+        // The original rolls a new picture on the turn's own dice; these
+        // are apart, so that a picture changes nothing else.
+        let mut dice = None;
+        let (number, orbit) = (planet.variant, u64::from(planet.orbit));
+        let (spent, changed) =
+            terraform.turn(&mut planet.body, bought.terraform, &mut |body, old| {
+                let Some(pictures) = &rules.planet_pictures else {
+                    return;
+                };
+                let dice = dice.get_or_insert_with(|| {
+                    GameRng::stream(rng.branch().next_u64(), &[star as u64, orbit])
+                });
+                crate::terraform::repaint(pictures, body, old, number, dice);
+            });
         if changed {
             crate::specials::terraform_survival(planet, rng);
         }

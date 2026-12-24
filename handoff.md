@@ -1,44 +1,42 @@
-# Handoff: the Exchange Items lists (row 8.4), 2026-12-24
+# Handoff: five small drawing gaps (row 7.14), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
-`git show 7e5f1bd:handoff.md` (original-save tests),
-`git show 940d67d:handoff.md` (Planets tab filters and order buttons),
-`git show 9925c4f:handoff.md` (research shares),
-`git show d37e99c:handoff.md` (Regional Zoning),
-`git show 1d001b0:handoff.md` (dragged scroll bar thumbs),
-`git show 18385fa:handoff.md` (chance after a reload) and
-`git show d360771:handoff.md` (Escape and the right button on drop-down
-lists); what they and the ones they name left still stands.
+`git show e615479:handoff.md` (the Exchange Items lists) and the ones it names; their
+"Not done", "Next" and "Left" still stand.
 
 ## What this thread did
 
-Plan: [`docs/plans/exchange-items-lists.md`](docs/plans/exchange-items-lists.md).
-What the original does: `docs/reverse-engineering/diplomacy.md`, "The order of
-the lists" and "The AI's side".
+Plan: [`docs/plans/fine-graphics.md`](docs/plans/fine-graphics.md); write-ups:
+`ui-layouts.md`, "The lists' planet pictures" and "Slider bars", and
+`3d-models.md`, "The orbital bases".
 
-* SELECT ITEMS TO TRADE lists planets as the empire came to have them
-  (`GameState::planet_order`) and technologies by id from the last letter back
-  (`research::map_order`), and shows the other empire's planets whether seen
-  or not, all but its capital.
-* Computer empires draw items from the same lists, so a die can land on
-  another item than before.
-* How an offer is worded no longer changes a computer empire's answer: the
-  original finds no column in `EmphasisModifiers` and `MissedByModifier`.
+* Finance BUDGET: the slider amounts and TOTAL SPENT have commas.
+* Buttons whose kind has bit 4 or 8 keep their corners and stretch only their
+  middle. That mends the top bar's treasury piece and the SHIP DESIGN tabs,
+  and touches buttons on nearly every screen.
+* The Planets list and the star system screen wrap and light their planets as
+  the original does (`planet_ball.rs`), with the names and turns main reads from
+  the save.
+* SHIP DESIGN shows an orbital base's own model, a textured mesh (`.QSM`).
+* The Technology sliders' green came with main meanwhile; that one is kept.
+* The treasury's digits were already the original's size.
 
-## What QA should check
+## Left
 
-The turn 200 KLACKON save, Exchange Items with the New Orions: both sides from
-top to bottom, not only the first names, and the two Pronouncements lists,
-whose order was traced but not held against the original's screen.
+* In a large window a big planet on the star system screen has a slightly
+  stepped edge: `planet_ball::draw` makes it at its map's 90 pixels and the
+  window enlarges it. Drawing it at its final size would mend that.
+* Orbital bases show in SHIP DESIGN only: battles (row 9.14) still lack them.
+  What the mesh's drawing flag `0x44` (`0x778d10`) does is not known.
+* Four small button pictures are drawn over their rect where the original
+  keeps their own size (`ui-layouts.md`, "Not done").
 
-## Not done
+## For the next QA
 
-* The sim's `research::map_key` still sorts schools, fields and technologies
-  in an order the saves do not bear out (row 7.11): it reads each half of the
-  id forwards. Research's spare points and what computer empires build go by
-  it. `map_order` is the right one; changing over moves technologies'
-  numbers, so orders and golden hashes need care.
-* `sharing::hold` puts a system lost and won back at the end; the original
-  keeps its old place, as `planet_order` does.
+* No picture of the original with an orbital base in SHIP DESIGN was on the
+  Windows PC: compare its size, tilt, light and turning (Battle Cruiser,
+  Orbital Star Base).
+* Compare a system screen's planets and moons, and the round-ended buttons of
+  Personnel and the Foreign Office, with the original.

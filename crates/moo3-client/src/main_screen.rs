@@ -5245,7 +5245,9 @@ pub fn new_design_view(
         .insert(DESIGN_BOXES[1].into(), pick(&catalog.styles, nd.style));
     v.texts
         .insert(DESIGN_BOXES[2].into(), mission_words(names, nd.mission));
-    // The race family's ship of the picked size turns beside them.
+    // The race family's ship of the picked size turns beside them, or, for
+    // the class Orbital, its base, which is another kind of model
+    // (`0x517720`).
     let species = state
         .races
         .as_ref()
@@ -8077,6 +8079,34 @@ pub(crate) mod tests {
                 "Dolz II Hostile"
             ]
         );
+    }
+
+    /// QA saw these red, pink and teal in the original. The first two were
+    /// terraformed out of the kind their pictures are of (row 7.14).
+    #[test]
+    fn planets_keep_their_pictures_on_the_turn_200_save() {
+        let Some((state, me, names)) = turn_200() else {
+            return;
+        };
+        let install = moo3_data::Install::from_env().unwrap().unwrap();
+        let rules = install.rules().unwrap();
+        let pictures = moo3_data::rules::PlanetPictures::load(&rules).unwrap();
+        let rows = planets_list(&state, me, &names, PlanetPicks::default()).2;
+        for (name, surface, clouds) in [
+            ("Chi Caneri III", "PISNSSRed1", "PIANSSBarr3"),
+            ("Klystron III", "PISNSSGas8", "PIANSSMixed2"),
+            ("Klystron IV", "PISNSSGree4", "PIANSSWat4"),
+        ] {
+            let (climate, number, look) = rows
+                .iter()
+                .filter_map(|&at| planet_line(&state, me, &names, at, [0, 0]))
+                .find(|l| l.view.texts["plstRPNa"] == name)
+                .and_then(|l| l.climate)
+                .expect(name);
+            let kept = |i: usize| look.as_ref().map(|l| l.pictures[i].as_str());
+            assert_eq!(pictures.pick(climate, number, kept(0)), Some(surface));
+            assert_eq!(pictures.clouds(climate, number, kept(1)), Some(clouds));
+        }
     }
 
     /// The KLACKON turn-200 save in the install, its person and the names;
@@ -11202,6 +11232,11 @@ pub(crate) mod tests {
             assert_eq!(v.texts["FndPercR"], format!("{}%", s.slider));
             assert!(v.texts["SchlNmeR@261,0"][1..].parse::<u8>().is_ok());
             assert_eq!(v.checks["FndLockR"], s.locked);
+            // The green runs to the share, and the marker is centred on
+            // where it ends.
+            let share = f32::from(s.slider.min(100)) / 100.0;
+            assert_eq!(v.bars[""], (share, [0, 255, 0]));
+            assert_eq!(v.shift["Thumb"], [(share * 74.0).round() - 7.0, 0.0]);
         }
         assert_eq!(
             school_orders(&state, &school_shares(&state, e, &[])).len(),
@@ -12202,6 +12237,27 @@ mod policy_tests {
         let (v, rows) = budget_tab(1, &s, None, &queued, None);
         assert_eq!(v.pictures["BudgIcnR"], "pic_budgetpolicy");
         assert_eq!(rows.len(), 3);
+    }
+
+    #[test]
+    fn the_spending_amounts_have_commas() {
+        let mut s = state();
+        let id = shown_empire(&s, None).unwrap();
+        let items = [1234, 0, 2_345_678, 999];
+        let e = s.empires.iter_mut().find(|e| e.id == id).unwrap();
+        e.budget_items = items;
+        let (v, rows) = budget_tab(0, &s, None, &[], None);
+        let total = crate::amounts::grouped(items.iter().sum());
+        assert_eq!(v.values["TOTAL SPENT:  %value% AU"], total);
+        let shown: Vec<&String> = std::iter::once(&v)
+            .chain(&rows)
+            .map(|r| &r.values["%value% AU"])
+            .collect();
+        let want: Vec<String> = SLIDER_ITEMS
+            .iter()
+            .map(|&i| crate::amounts::grouped(items[i]))
+            .collect();
+        assert_eq!(shown, want.iter().collect::<Vec<_>>());
     }
 
     #[test]

@@ -215,6 +215,7 @@ impl RuleSet {
             placement,
             planet_ai,
             development_plans: plans::load(self),
+            planet_pictures: PlanetPictures::load(self),
         })
     }
 }
@@ -297,6 +298,8 @@ pub struct GameRules {
     pub power: PowerRules,
     /// Where the AI puts new economy areas (`AITables.txt`).
     pub placement: PlacementWeights,
+    /// The pictures planets are drawn with (`terrainmaps.txt`).
+    pub planet_pictures: Option<PlanetPictures>,
     /// The planet governor's values (`AIPlanet.txt`).
     pub planet_ai: PlanetAiValues,
     /// Development plans for planet classifications
@@ -424,20 +427,40 @@ impl ClimateMaps {
         })
     }
 
-    /// The picture for a climate (`0x6b0e60`: the first step that is not
-    /// below it, else the last): `kept`, when it is one of its kind's, else
-    /// the one the planet's number picks (the original rolls it once, as
-    /// the climate changes kind).
-    fn pick(&self, warmth: i64, air: i64, number: usize, kept: Option<&str>) -> Option<&str> {
-        let row = self.kinds.get(climate_step(&self.air, air))?;
-        let kind = row.get(climate_step(&self.warmth, warmth))?.trim();
+    /// The picture in row `number` of the files for a climate's kind
+    /// (`0x6b0e60`).
+    fn pick(&self, climate: [i64; 2], number: usize) -> Option<&str> {
+        let [warmth, air] = self.cell(climate);
+        let kind = self.kinds.get(air)?.get(warmth)?.trim();
         let column = self.columns.iter().position(|c| c.trim() == kind)?;
-        let of_kind = || self.files.iter().filter_map(|r| r.get(column));
-        if let Some(name) = of_kind().find(|n| kept == Some(n.trim())) {
-            return Some(name.trim());
-        }
         let row = self.files.get(number % self.files.len().max(1))?;
         row.get(column).map(|s| s.trim())
+    }
+
+    /// Where a climate is in the table of kinds: for each of the two, the
+    /// first step that is not below it, else the last.
+    fn cell(&self, [warmth, air]: [i64; 2]) -> [usize; 2] {
+        [
+            climate_step(&self.warmth, warmth),
+            climate_step(&self.air, air),
+        ]
+    }
+
+    /// The picture a planet gets when its climate goes from `old` to `new`
+    /// (`0x6b0e60`): none, so it keeps its own, when both are in one cell.
+    /// `die(n)` rolls in `0..n`.
+    fn roll(
+        &self,
+        old: [i64; 2],
+        new: [i64; 2],
+        die: &mut dyn FnMut(usize) -> usize,
+    ) -> Option<&str> {
+        // The original does not clamp an old climate past the last step, so
+        // it always rolls from one. No climate is that far out.
+        if self.cell(old) == self.cell(new) {
+            return None;
+        }
+        self.pick(new, die(self.files.len()))
     }
 }
 
@@ -476,16 +499,42 @@ impl PlanetPictures {
         })
     }
 
-    /// The surface for a climate and the planet's own number, or the one
-    /// it has (`kept`) while its climate is still of that kind.
-    pub fn pick(&self, warmth: i64, air: i64, number: usize, kept: Option<&str>) -> Option<&str> {
-        self.surface.pick(warmth, air, number, kept)
+    /// The surface a planet has (`kept`), whatever its climate is now
+    /// (`0x48e3b0`); without one, its climate's and its number's.
+    pub fn pick<'a>(
+        &'a self,
+        climate: [i64; 2],
+        number: usize,
+        kept: Option<&'a str>,
+    ) -> Option<&'a str> {
+        kept.or_else(|| self.surface.pick(climate, number))
     }
 
-    /// The clouds over it, `None` for the kinds that have none (`x`).
-    pub fn clouds(&self, warmth: i64, air: i64, number: usize, kept: Option<&str>) -> Option<&str> {
-        let name = self.clouds.as_ref()?.pick(warmth, air, number, kept)?;
+    /// The clouds over it in the same way, `None` when it has none (`x`).
+    pub fn clouds<'a>(
+        &'a self,
+        climate: [i64; 2],
+        number: usize,
+        kept: Option<&'a str>,
+    ) -> Option<&'a str> {
+        let name = kept.or_else(|| self.clouds.as_ref()?.pick(climate, number))?;
         (name != "x").then_some(name)
+    }
+
+    /// The new surface and clouds of a planet whose climate goes from
+    /// `old` to `new` (`0x6b0d50`), each `None` when it keeps its own.
+    /// `die(n)` rolls in `0..n`, for the surface first.
+    pub fn roll(
+        &self,
+        old: [i64; 2],
+        new: [i64; 2],
+        die: &mut dyn FnMut(usize) -> usize,
+    ) -> [Option<&str>; 2] {
+        let surface = self.surface.roll(old, new, die);
+        [
+            surface,
+            self.clouds.as_ref().and_then(|c| c.roll(old, new, die)),
+        ]
     }
 
     /// The type of a climate (body slot 5, `0x6b1040`), as an entry of
@@ -533,7 +582,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_planet_keeps_its_picture_while_its_climate_is_of_that_kind() {
+    fn a_planet_keeps_its_picture_until_its_climate_changes_cell() {
         let words = |w: &[&str]| w.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
         let maps = ClimateMaps {
             warmth: vec![32, 100],
@@ -547,11 +596,24 @@ mod tests {
             clouds: Some(maps),
             ..PlanetPictures::default()
         };
-        assert_eq!(pictures.pick(20, 50, 2, None), Some("Ice1"));
-        assert_eq!(pictures.pick(20, 50, 2, Some("Ice2")), Some("Ice2"));
-        // It warmed: the old one is of another kind.
-        assert_eq!(pictures.pick(80, 50, 1, Some("Ice2")), Some("Red2"));
-        assert_eq!(pictures.clouds(80, 50, 0, None), None);
-        assert_eq!(pictures.clouds(80, 50, 0, Some("Red2")), Some("Red2"));
+        assert_eq!(pictures.pick([20, 50], 2, None), Some("Ice1"));
+        assert_eq!(pictures.pick([20, 50], 2, Some("Ice2")), Some("Ice2"));
+        // Its own is drawn whatever the climate is now.
+        assert_eq!(pictures.pick([80, 50], 1, Some("Ice2")), Some("Ice2"));
+        assert_eq!(pictures.clouds([80, 50], 0, None), None);
+        assert_eq!(pictures.clouds([20, 50], 0, Some("x")), None);
+        assert_eq!(pictures.clouds([80, 50], 0, Some("Red2")), Some("Red2"));
+        // Rolled for each, the surface first, when the cell changes.
+        let mut rolls = vec![0, 1];
+        let mut die = |n: usize| {
+            assert_eq!(n, 2);
+            rolls.pop().unwrap()
+        };
+        assert_eq!(pictures.roll([32, 50], [31, 9], &mut die), [None, None]);
+        assert_eq!(
+            pictures.roll([32, 50], [33, 50], &mut die),
+            [Some("Red2"), Some("x")]
+        );
+        assert!(rolls.is_empty());
     }
 }

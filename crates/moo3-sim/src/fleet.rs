@@ -931,6 +931,27 @@ impl Fleets {
         destroyed
     }
 
+    /// Take the dead ships out of every task force's rings (`0x499b10`)
+    /// and give the task forces on the map that have none left (`+0x75`,
+    /// `0x49bb90`).
+    pub(crate) fn drop_dead_ships(&mut self) -> Vec<usize> {
+        let ships = &self.ships;
+        let lives = |s: &ShipId| ships.get(s.0 as usize).is_some_and(|s| !s.gone);
+        let mut empty = Vec::new();
+        for (i, tf) in self.task_forces.iter_mut().enumerate() {
+            if !tf.active() {
+                continue;
+            }
+            tf.rings.core.retain(lives);
+            tf.rings.escorts.retain(lives);
+            tf.rings.pickets.retain(lives);
+            if tf.rings.is_empty() {
+                empty.push(i);
+            }
+        }
+        empty
+    }
+
     /// Drop the ground units a task force has no room for (`0x49ba50`),
     /// last force and last unit first; they are lost. Forces left empty
     /// stay.
@@ -1483,7 +1504,7 @@ pub(crate) fn free_system_ships(
 }
 
 /// Form a transport task force (mission 5) of `owner` at `star` that can
-/// carry `troops` units ([`build_transport`]), named after its number.
+/// carry `troops` units ([`build_transport`]), with a made name.
 /// `None` if the free ships cannot form it.
 pub fn form_transport(
     rules: &TaskForceRules,
@@ -1502,8 +1523,8 @@ pub fn form_transport(
 
 /// Form a task force of `mission` and `size` at `star` from `owner`'s free
 /// starships, in ship order ([`build`]). A task force without a name
-/// is called "Task Force" and its number. `None` when the free ships
-/// cannot make it.
+/// gets a made one ([`made_name`]). `None` when the free ships cannot
+/// make it.
 #[allow(clippy::too_many_arguments)]
 pub fn form_task_force(
     rules: &TaskForceRules,
@@ -1706,6 +1727,28 @@ pub const COLONY_TASK_FORCE: u8 = 6;
 /// The `TaskForceRules.txt` mission of outpost task forces.
 pub const OUTPOST_TASK_FORCE: u8 = 7;
 
+/// The short words of the missions in a task force's name, by mission.
+const MISSION_WORDS: [&str; 8] = [
+    "Long", "Short", "I.F.", "Carr", "Recon", "Trans", "Col", "Out",
+];
+
+/// The short words of the sizes, by size.
+const SIZE_WORDS: [&str; 6] = ["Det", "Squad", "Flot", "Wave", "Pack", "Armad"];
+
+/// The name a task force gets when nobody types one (`0x5a37b0`): how many
+/// places its empire's list has before it joins ([`Fleets::places_of`]),
+/// `*` if it is a stealth one, its mission and its size: "15  Col Det". The
+/// list's empty places are taken first, so several can share a number. The
+/// words are always the English ones: names are part of the game's state,
+/// which has to be the same on every machine.
+fn made_name(places: u32, mission: u8, size: u8, stealth: u8) -> String {
+    let star = if stealth != 0 { "*" } else { "" };
+    let word = |words: &[&'static str], i: u8| words.get(usize::from(i)).copied().unwrap_or("");
+    let mission = word(&MISSION_WORDS, mission);
+    let size = word(&SIZE_WORDS, size);
+    format!("{places} {star} {mission} {size}")
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn push_task_force(
     fleets: &mut Fleets,
@@ -1718,6 +1761,7 @@ pub(crate) fn push_task_force(
     rings: Rings,
 ) -> TaskForceId {
     let id = TaskForceId(fleets.task_forces.len() as u32);
+    let places = fleets.places_of(owner);
     for s in rings
         .core
         .iter()
@@ -1731,7 +1775,7 @@ pub(crate) fn push_task_force(
     fleets.task_forces.push(TaskForce {
         id,
         owner,
-        name: name.unwrap_or_else(|| format!("Task Force {}", id.0 + 1)),
+        name: name.unwrap_or_else(|| made_name(places, mission, size, stealth)),
         mission,
         size,
         stealth,
@@ -1780,6 +1824,39 @@ mod tests {
         fleets.make_places(me);
         assert_eq!(fleets.places_of(me), 4);
         assert_eq!(fleets.places_of(EmpireId(2)), 0);
+    }
+
+    /// The number in a made name is the list's length before the task force
+    /// joins it, so those that fill empty places share it.
+    #[test]
+    fn a_made_name_is_the_lists_length_the_mission_and_the_size() {
+        let mut fleets = Fleets::default();
+        let me = EmpireId(1);
+        // As the turn-200 save has it: 15 places. Here 13 are taken.
+        for _ in 0..13 {
+            let named = Some(String::from("Old"));
+            push_task_force(&mut fleets, me, StarId(0), 0, 0, 0, named, Rings::default());
+        }
+        fleets.places.insert(me, 15);
+        let mut make = |mission, size, stealth| {
+            let rings = Rings::default();
+            let id = push_task_force(
+                &mut fleets,
+                me,
+                StarId(0),
+                mission,
+                size,
+                stealth,
+                None,
+                rings,
+            );
+            fleets.task_forces[id.0 as usize].name.clone()
+        };
+        assert_eq!(make(COLONY_TASK_FORCE, 0, 0), "15  Col Det");
+        assert_eq!(make(TRANSPORT_TASK_FORCE, 5, 0), "15  Trans Armad");
+        // Both places are taken now, so this one lengthens the list.
+        assert_eq!(make(OUTPOST_TASK_FORCE, 0, 0), "15  Out Det");
+        assert_eq!(make(2, 2, 1), "16 * I.F. Flot");
     }
 
     /// Opening an original save lists every task force, those made since
