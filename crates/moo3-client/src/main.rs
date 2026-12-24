@@ -13405,17 +13405,16 @@ impl ApplicationHandler for App {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 / 50.0,
                 };
-<<<<<<< HEAD
                 // An open list keeps the wheel from the screen under it.
                 if moo3_client::dropdown::wheel((-steps).round() as isize) {
                     self.refresh();
-=======
+                    return;
+                }
                 if let Some(s) = &mut self.hud.saves {
                     if s.ask.is_none() {
                         s.scroll((-steps).round() as isize);
                         self.refresh();
                     }
->>>>>>> origin/main
                     return;
                 }
                 if let Some(Front::End(s)) = &mut self.hud.front {
