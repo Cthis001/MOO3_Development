@@ -715,3 +715,91 @@ fn spy_missions() {
         }
     }
 }
+
+/// Each spy one turn on from each save, over `MOO3_SPY_SEEDS` seeds (100):
+/// whom the computers send theirs to, what becomes of the spies in the
+/// save's person, and how many technologies it loses in the turn. To set
+/// against what the original's next save has. Run as the probe above, with
+/// `spy_moves` for the test name.
+#[test]
+#[ignore = "measuring tool: needs MOO3_INSTALL_DIR with autosaves; run with --ignored --nocapture"]
+fn spy_moves() {
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to an install with saves in SaveGameFiles");
+        return;
+    }
+    let seeds = std::env::var("MOO3_SPY_SEEDS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(100u64);
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(Arc::new(moo3_sim::FleetRules::new(&rules, &designs))),
+        ..Default::default()
+    };
+    type Counts = BTreeMap<String, u32>;
+    std::thread::scope(|scope| {
+        let runs: Vec<_> = saves
+            .iter()
+            .map(|path| {
+                let config = &config;
+                scope.spawn(move || {
+                    let data = std::fs::read(path).unwrap();
+                    let file = path.display().to_string();
+                    let start = GameState::from_original(&data, &file, config).unwrap();
+                    let person = start
+                        .empires
+                        .iter()
+                        .find(|e| e.controller != moo3_sim::Controller::Ai)
+                        .map(|e| e.id);
+                    let mut counts = Counts::new();
+                    let mut count = |line: String| *counts.entry(line).or_default() += 1;
+                    for seed in 0..seeds {
+                        let mut played = start.clone();
+                        played.seed = seed + 1;
+                        let report = played.advance(&[]);
+                        let stolen = report
+                            .reports
+                            .iter()
+                            .filter(|r| r.kind == "StealTechT" && Some(r.empire) == person)
+                            .count();
+                        count(format!("thefts from the person: {stolen}"));
+                        for (i, o) in start.spies.offices.iter().enumerate() {
+                            for (k, s) in o.spies.iter().enumerate() {
+                                let Some(s) = s else { continue };
+                                let name = format!("empire {i} spy {k} circle {}", s.circle);
+                                let now = played.spies.offices[i].spies[k].as_ref();
+                                let now = now.filter(|n| n.name == s.name);
+                                if s.status != 0 && s.target == person {
+                                    let to = now.map_or(-1, |n| i32::from(n.status));
+                                    count(format!("{name} in the person, {} -> {to}", s.status));
+                                } else if s.status == 0 && Some(s.owner) != person {
+                                    match now {
+                                        Some(n) if n.target != s.target => count(format!(
+                                            "{name} sent to {:?}, now {}",
+                                            n.target, n.status
+                                        )),
+                                        Some(_) => {}
+                                        None => count(format!("{name} gone")),
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    (file, counts)
+                })
+            })
+            .collect();
+        for run in runs {
+            let (file, counts) = run.join().unwrap();
+            println!("\n{file}, {seeds} seeds: status -1 gone, 0 home, 3 field, 4 prison");
+            for (line, n) in counts {
+                println!("  {n:4} {line}");
+            }
+        }
+    });
+}
