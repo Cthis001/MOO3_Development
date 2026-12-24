@@ -46,3 +46,17 @@ comes before each fix; the original's bugs are kept.
 | D | Pictures of the turn-200 save beside QA's | every value in the table matches |
 | E | fmt, clippy, client tests with the install | green |
 | F | `ui-layouts.md`, `original-bugs.md`, `project-plan.md` rows, `handoff.md`, this file's outcome | pushed |
+
+## Outcome (2026-12-24)
+
+| # | Rule | Address |
+|---|---|---|
+| 1 | `PEconAIR` is ticked by the planet's viceroy byte (`+0x178`), as `BuildAIR`; a click gives order 72. Only the viewer's own planets show Economic | `0x4cb270`, `0x4cb1e0`, `0x6af2d0`, `0x6a1a40`, `0x4cbc60` |
+| 2 | The category's whole AU as thousandths of the budget, / 10, cut | `0x4cb0a0`, `0x69b3b0`, `0x69b2c0` |
+| 3 | Rate x 1000 rounded, / 10, cut (original-bugs row 160) | `0x4cb270`, `0x69da90`, `0x6f3b50` |
+| 4, 5 | Balance + needs against what was made: less is green, more yellow, the same white, or red with a balance below 0 | `0x4c9e70`, `0x6a2320` to `0x6a2680`, `0x6f4530` |
+| 6 | The first task force of the star's list is pressed as the list is filled; orbitals and system ships never are, and leave Disband Selected grey | `0x57b860`, `0x57a6f0` |
+| 7 | The larger panel's foot stays on the small one's, and its bar is 22 above its top | `0x728c60` |
+
+7 was also a pixel out on PLANET CLASSIFICATIONS (201, not 202), as the
+original's own picture shows; DEMOGRAPHIC INFO and ENVIRONMENT were right.
