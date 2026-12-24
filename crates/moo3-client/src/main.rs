@@ -1374,6 +1374,8 @@ struct Hud {
     /// The size of Antaran expedition picked (`FLSZE`).
     expedition_size: usize,
     fleet_picks: main_screen::FleetPicks,
+    /// Whether the FLEETS tab was up when the screen was last drawn.
+    fleets_up: bool,
     /// The foreign office shows its DIPLOMACY tab: this list, about this
     /// empire. The original keeps the tab between openings in a byte of
     /// its interface state (`+0x98` of `0x9d8d94`, field 8: 0 DIPLOMACY,
@@ -2594,6 +2596,7 @@ impl Hud {
             keys: Default::default(),
             expedition_size: 0,
             fleet_picks: main_screen::FleetPicks::default(),
+            fleets_up: false,
             fo_diplomacy: true,
             fo_exchange: Default::default(),
             double: false,
@@ -5065,6 +5068,21 @@ impl Hud {
         }
     }
 
+    /// The FLEETS tab sorts its list anew each time it comes up.
+    fn note_fleets_tab(&mut self, state: &GameState, player: Option<EmpireId>) {
+        let up = self.ship_fleets && self.open.as_deref() == Some(main_screen::SHIPYARDS_FRAME);
+        if up && !self.fleets_up {
+            self.sort_fleets_again(state, player);
+        }
+        self.fleets_up = up;
+    }
+
+    fn sort_fleets_again(&mut self, state: &GameState, player: Option<EmpireId>) {
+        if let Some(me) = main_screen::shown_empire(state, player) {
+            self.fleet_picks = main_screen::sort_fleets(state, me, self.fleet_picks, &self.names);
+        }
+    }
+
     /// How many rows each FLEETS list has and shows: the task forces', the
     /// ships'.
     fn fleet_list_sizes(
@@ -5295,6 +5313,9 @@ impl Hud {
             .position(|w| parts.iter().any(|a| a.contains(q) && a.label == *w))
         {
             picks.show ^= 1 << k;
+            if let Some(me) = main_screen::shown_empire(state, player) {
+                picks = main_screen::sort_fleets(state, me, picks, &self.names);
+            }
             return Some((picks, None, false));
         }
         if parts.iter().any(|a| a.name == "_confirm" && a.contains(q)) {
@@ -11176,6 +11197,8 @@ impl App {
         for order in self.hud.school_orders(&self.session.state, false) {
             self.session.queue(order);
         }
+        self.hud
+            .note_fleets_tab(&self.session.state, self.session.player);
         self.hud.networked = self.net.is_some();
         if self.movie.is_some() {
             let pictures = self.movie_pictures();

@@ -3914,6 +3914,9 @@ pub struct FleetPicks {
     pub ship: usize,
     /// The first row shown of the task force list and of the ship list.
     pub first: [usize; 2],
+    /// Where the task force list's sort had its counter when it put the
+    /// list in order, and where it left it ([`sort_fleets`]).
+    pub counter: [isize; 2],
 }
 
 impl Default for FleetPicks {
@@ -3926,9 +3929,14 @@ impl Default for FleetPicks {
             ship_sort: 0,
             ship: 0,
             first: [0, 0],
+            counter: [FLEET_COUNTER; 2],
         }
     }
 }
+
+/// Where the task force list's sort starts its counter with the program
+/// (`0x958ed4`). No other list moves it.
+const FLEET_COUNTER: isize = -4;
 
 /// A line of the FLEETS tab's task force list (`0x513f70`): the reserve
 /// ships ready to join a task force, those still waiting (the Delay Box),
@@ -4051,7 +4059,7 @@ pub fn with_line(
 }
 
 /// How many whole rows the task force list and the ship list show.
-pub const FLEET_LIST_SHOWN: usize = 11;
+pub const FLEET_LIST_SHOWN: usize = 10;
 pub const SHIP_LIST_SHOWN: usize = 13;
 /// Their scroll bars' thumbs.
 pub const FLEET_THUMBS: [&str; 2] = ["sdfFLDSH", "sdfSLHok"];
@@ -4153,7 +4161,8 @@ pub struct LineFacts {
     /// Its name (`0x512f20`): a task force's, a system's star, or the
     /// reserve's words (`SDSRFRES`, `SDSRFDBO`).
     pub name: String,
-    /// A task force's size row (`ShipNumbers`, `0x513610`); 0 otherwise.
+    /// A task force's size row (`ShipNumbers`, `0x513610`), or a system's
+    /// ships less 100,000,000; 0 for the reserve.
     pub size: i64,
     /// A task force's mission name (`0x513210`); the other kinds sort by
     /// the original's own keys ("00: Reserves", "01: Delay Box", "1:
@@ -4191,7 +4200,9 @@ pub fn line_facts(state: &GameState, me: EmpireId, line: FleetLine, names: &Name
         ),
         FleetLine::System(star) => {
             let at = fleet_star(state, star);
-            (at.clone(), 0, "1: System".to_owned(), at)
+            // By size it goes after every task force.
+            let size = ships.len() as i64 - 100_000_000;
+            (at.clone(), size, "1: System".to_owned(), at)
         }
         FleetLine::TaskForce(id) => {
             let t = state.fleets.task_forces.get(id.0 as usize);
@@ -4248,11 +4259,37 @@ pub fn fleet_order(a: &LineFacts, b: &LineFacts, sort: u8) -> std::cmp::Ordering
 /// reserve, the delay box, each system with ships of its own, then the
 /// empire's active task forces, each only with ships (a task force
 /// always), as the Show boxes allow, sorted by the Sort By drop-down.
+/// Lines that sort alike come out in an order of the sort's own
+/// (`0x51d390`), which goes by its counter.
 pub fn fleet_lines(
     state: &GameState,
     me: EmpireId,
     picks: FleetPicks,
     names: &Names,
+) -> Vec<FleetLine> {
+    sorted_fleets(state, me, picks, names, &mut picks.counter[0].clone())
+}
+
+/// Sorts the task force list again, as the original does when the tab opens
+/// and when a Show box or its Sort By changes (`0x515440`): the counter goes
+/// on from where the last sort left it.
+pub fn sort_fleets(
+    state: &GameState,
+    me: EmpireId,
+    mut picks: FleetPicks,
+    names: &Names,
+) -> FleetPicks {
+    picks.counter[0] = picks.counter[1];
+    sorted_fleets(state, me, picks, names, &mut picks.counter[1]);
+    picks
+}
+
+fn sorted_fleets(
+    state: &GameState,
+    me: EmpireId,
+    picks: FleetPicks,
+    names: &Names,
+    counter: &mut isize,
 ) -> Vec<FleetLine> {
     let mut out = vec![FleetLine::Reserves, FleetLine::DelayBox];
     let mut stars: Vec<_> = state
@@ -4262,7 +4299,10 @@ pub fn fleet_lines(
         .filter(|s| s.owner == me && !s.gone && s.task_force.is_none())
         .map(|s| s.star)
         .collect();
-    stars.sort();
+    // As the empire came to have them.
+    let order = state.system_order(me);
+    let place = |star: &moo3_core::StarId| order.iter().position(|s| s == star);
+    stars.sort_by_key(|s| (place(s).unwrap_or(usize::MAX), *s));
     stars.dedup();
     out.extend(stars.into_iter().map(FleetLine::System));
     out.retain(|l| !line_ships(state, me, *l).is_empty());
@@ -4279,18 +4319,21 @@ pub fn fleet_lines(
         .into_iter()
         .map(|l| (line_facts(state, me, l, names), l))
         .collect();
-    facts.sort_by(|a, b| fleet_order(&a.0, &b.0, picks.sort));
+    type Line = (LineFacts, FleetLine);
+    let less = |a: &Line, b: &Line| fleet_order(&a.0, &b.0, picks.sort).is_lt();
+    crate::task_force_window::quick_sort(&mut facts, &less, counter);
     facts.into_iter().map(|(_, l)| l).collect()
 }
 
-/// The FLEETS list's rows (`FleetList_ForceItem`, 34 high, `0x514d50`):
+/// The FLEETS list's rows (`FleetList_ForceItem`, 34 high and 3 apart,
+/// `0x514d50`, `0x704c10`):
 /// an icon by kind (`Fleets_Starships` for a task force,
 /// `Fleets_reserves` for the reserve and delay box, `Fleets_systemships`
 /// for a system), the name, ships and upkeep cost, and in the `_vari`
 /// slot `FleetList_VarTF` (size, mission, location), `FleetList_VarRes`
 /// or `FleetList_VarSys`. Each column carries its own heading.
 pub const FLEET_ITEM: &str = "FleetList_ForceItem";
-pub const FLEET_ITEM_STEP: f32 = 34.0;
+pub const FLEET_ITEM_STEP: f32 = 37.0;
 pub const FLEET_VAR_TF: &str = "FleetList_VarTF";
 pub const FLEET_VAR_RESERVE: &str = "FleetList_VarRes";
 pub const FLEET_VAR_SYSTEM: &str = "FleetList_VarSys";
@@ -10390,6 +10433,58 @@ pub(crate) mod tests {
         let lines = fleet_lines(&s, me, FleetPicks::default(), &names);
         assert_eq!(lines, [line]);
         assert_eq!(line_facts(&s, me, line, &names).ships, 2);
+    }
+
+    /// The turn-200 save's 23 lines in the order the original lists them
+    /// before its sort. Names alike come out by the sort's counter: from
+    /// the program's start Drakka's "10  I.F. Det" goes before Achird's, as
+    /// QA saw it.
+    #[test]
+    fn task_forces_of_one_name_go_as_the_originals_sort_leaves_them() {
+        let lines = [
+            (0, "Reserves", ""),
+            (1, "Delay Box", ""),
+            (3, "Voross", ""),
+            (3, "Achird", ""),
+            (3, "Jobe", ""),
+            (3, "Bleoberis", ""),
+            (3, "Drakka", ""),
+            (3, "Solocka", ""),
+            (3, "Enzu", ""),
+            (3, "Tania", ""),
+            (3, "Tegmine", ""),
+            (3, "Que", ""),
+            (2, "15  Short Wave", "Pinell"),
+            (2, "10  I.F. Det", "Achird"),
+            (2, "15  Col Det", "Pinell"),
+            (2, "15  Carr Armad", "Keoan"),
+            (2, "15  Short Pack", "Keoan"),
+            (2, "15  Carr Pack", "Keoan"),
+            (2, "14  Short Flot", "Drakka"),
+            (2, "15  Trans Armad", "Pinell"),
+            (2, "10  I.F. Det", "Drakka"),
+            (2, "11  I.F. Det", "Drakka"),
+            (2, "12  Long Det", "Drakka"),
+        ]
+        .map(|(kind, name, location)| LineFacts {
+            kind,
+            name: name.into(),
+            size: 0,
+            mission: String::new(),
+            location: location.into(),
+            ships: 1,
+            cost: moo3_core::Fixed::ZERO,
+        });
+        let twins = |mut counter: isize| {
+            let mut v = lines.clone();
+            let less = |a: &LineFacts, b: &LineFacts| fleet_order(a, b, 0).is_lt();
+            crate::task_force_window::quick_sort(&mut v, &less, &mut counter);
+            assert!(v.windows(2).all(|w| !less(&w[1], &w[0])));
+            [2, 3].map(|i| v[i].location.clone())
+        };
+        assert_eq!(FleetPicks::default().counter[0], -4);
+        assert_eq!(twins(-4), ["Drakka", "Achird"]);
+        assert_eq!(twins(2), ["Achird", "Drakka"]);
     }
 
     #[test]
