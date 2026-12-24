@@ -79,3 +79,6 @@ screen's economics and orbitals come from the same functions.
 
 Left, not part of this row's QA: a force the port forms itself keeps no type or
 level of its own, so its most common unit's show.
+
+Tests: the nine save-gated tests that fail (on the install's turn 196 to 198
+autosaves) fail on main (f0c4a698) with the same values. All others pass.
