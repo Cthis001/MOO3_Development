@@ -320,6 +320,10 @@ pub struct View {
     pub unlit: Vec<String>,
     /// Rects, by name, whose words are cut at their right edge.
     pub clip: Vec<String>,
+    /// Rects, by name, whose words may run past them up to the right edge
+    /// of the rect around them: the original cuts no words (`0x778a80`),
+    /// and the next column covers what runs into it.
+    pub column: Vec<String>,
     /// Rects, by name, whose words the original draws at another size than
     /// the layout's points give here.
     pub points: std::collections::BTreeMap<String, f32>,
@@ -1491,11 +1495,17 @@ fn place(
                         p.fade(alpha);
                     }
                 }
-                // Words the view clips stop at the rect's right edge (the
-                // FLEETS rows' cells, cthis's screenshot of the original).
-                if view.clip.contains(&name) {
+                // Words the view clips stop at the rect's right edge, or at
+                // their column's (the FLEETS rows' cells).
+                let edge = if view.clip.contains(&name) {
+                    Some(at[0] + size[0])
+                } else if view.column.contains(&name) {
+                    Some(at[0] - pos[0] as f32 + TRACK.with(std::cell::Cell::get)[0])
+                } else {
+                    None
+                };
+                if let Some(right) = edge {
                     let k = paint.scale();
-                    let right = at[0] + size[0];
                     for p in &mut out[start..] {
                         let over = p.at[0] + p.size[0] - right;
                         if over > 0.0 && p.size[0] > 0.0 {

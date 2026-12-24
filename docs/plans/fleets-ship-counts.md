@@ -35,3 +35,15 @@ What is known before the start:
 
 Left for others: row spacing, the order of the two `10 I.F. Det` rows, and the
 other rules that take a star's orbitals together (upkeep, bombardment).
+
+## What the trace changed
+
+* The working idea about Pinell was wrong: it has no orbital ships. The port's
+  37 is two Trghugu task forces of 18 and the planet, the original's 19 one and
+  the planet. The count is right; the port's military AI keeps one task force
+  too many there after a load. It agreed at `e0a6f61`, so something since moved
+  it. That is work for a thread of its own.
+* Which planet an orbital ship is at, and the strength taking only the target
+  planet's, were already in the section 9 work this is built on.
+* Added on the way: the diplomacy exchange's MILITARY STRENGTH counted ships
+  away on Antaran expeditions.

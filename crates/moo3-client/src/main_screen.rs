@@ -4277,6 +4277,46 @@ pub const FLEET_VAR_TF: &str = "FleetList_VarTF";
 pub const FLEET_VAR_RESERVE: &str = "FleetList_VarRes";
 pub const FLEET_VAR_SYSTEM: &str = "FleetList_VarSys";
 
+/// Where a task force is and is going, as its row says it (`0x512fe0`):
+/// the star it is at, or `-> ` and the star its lane leads to; then
+/// ` -> ` and the last star of its route, if that is another; then the
+/// turns the way takes, in brackets (`0x49cda0`). The stars between are
+/// left out. A star ahead the empire has not explored is `Unexp.`
+/// (`SDSCDEUX`). The route is the one it will have with this turn's
+/// `queued` orders in.
+pub fn whereabouts(
+    state: &GameState,
+    me: EmpireId,
+    task_force: moo3_core::TaskForceId,
+    names: &Names,
+    queued: &[Command],
+) -> String {
+    let Some(t) = state.fleets.task_forces.get(task_force.0 as usize) else {
+        return String::new();
+    };
+    let ahead = |star| {
+        if state.fog.is_explored(me, star) {
+            fleet_star(state, star)
+        } else {
+            worded(names, "SDSCDEUX", "Unexp.")
+        }
+    };
+    let (next, mut out) = match &t.travel {
+        Some(leg) => (leg.to, format!("-> {}", ahead(leg.to))),
+        None => (t.star, fleet_star(state, t.star)),
+    };
+    let routes = crate::orders::planned_routes(state, queued);
+    let route = routes.into_iter().find(|(id, _)| *id == task_force);
+    let route = route.map(|(_, r)| r).unwrap_or_default();
+    if let Some(&last) = route.last().filter(|&&s| s != next) {
+        out.push_str(&format!(" -> {}", ahead(last)));
+    }
+    if let Some(n) = moo3_sim::travel::eta(state, task_force, &route).filter(|&n| n > 0) {
+        out.push_str(&format!(" ({n})"));
+    }
+    out
+}
+
 /// A line's row: what its item and its middle part show, and which
 /// layout that middle part is. A task force marked to be scrapped or
 /// disbanded says so over its location (`SDSRTFOS`, `SDSRTFOD`).
@@ -4293,13 +4333,13 @@ pub fn fleet_item(
     // The row's own ground is drawn under it ([`fleet_ground`]), not the
     // template's grey backing.
     item.unlit.push("EUINRect@75,109".into());
-    // Each cell cuts its words at its edge, as the original's do.
+    // Each cell's words may fill its column.
     let cells = [
         "sdfFINam", "sdfFISiz", "sdfFIMis", "sdfFILoc", "sdfFINum", "sdfFIMaC",
     ];
-    item.clip = cells.map(String::from).to_vec();
+    item.column = cells.map(String::from).to_vec();
     let mut var = View {
-        clip: item.clip.clone(),
+        column: item.column.clone(),
         ..View::default()
     };
     let (icon, layout) = match line {
@@ -4312,11 +4352,7 @@ pub fn fleet_item(
                 .map(|s| s.name.as_str())
                 .unwrap_or_default();
             let size = short_name(names, "FLSVS", usize::from(t.size), size);
-            let at = if t.travel.is_some() {
-                format!("to {}", facts.location)
-            } else {
-                facts.location.clone()
-            };
+            let at = whereabouts(state, me, id, names, queued);
             let (disband, scrap) = fleet_marks(state, id, queued);
             let word = |k: &str, or: &str| names.strings.get(k).unwrap_or(or).to_owned();
             let status = if disband {
@@ -4403,7 +4439,7 @@ pub fn ship_row_view(row: &ShipRow, names: &Names) -> View {
     ];
     for (key, words) in cells {
         v.texts.insert(key.into(), words);
-        v.clip.push(key.into());
+        v.column.push(key.into());
     }
     let obsolete = if row.obsolete {
         word("SDSRPLIO", "OBSOLETE")
@@ -9338,6 +9374,67 @@ pub(crate) mod tests {
         assert_eq!(short_name(&names, "FLSVS", 0, "?"), "Detach");
         assert_eq!(short_name(&names, "FLSVS", 9, "Armada"), "Armada");
         assert_eq!(short_name(&names, "SHMVS", 0, "Recon"), "Recon");
+    }
+
+    /// `0x512fe0`: "-> Keoan -> Pinell (3)", "-> Pinell (2)", and at a star
+    /// the name alone or with the way it is told to go.
+    #[test]
+    fn a_task_forces_place_reads_as_the_original() {
+        use moo3_core::{Fixed, StarId, TaskForceId};
+        use moo3_sim::travel::Leg;
+        let config = moo3_sim::GalaxyConfig {
+            star_count: 12,
+            ..Default::default()
+        };
+        let mut s = GameState::new(5, &config);
+        let me = EmpireId(1);
+        let person = moo3_sim::Controller::Human;
+        for id in 0..2 {
+            let id = EmpireId(id);
+            s.empires.push(moo3_sim::empire::Empire::new(
+                id,
+                String::new(),
+                person,
+                0,
+                None,
+            ));
+        }
+        s.galaxy.names = ["Drakka", "Keoan", "Pinell"].map(String::from).to_vec();
+        let mut galaxy = s.galaxy.clone();
+        s.fog = moo3_sim::fog::Fog::new(&galaxy);
+        for star in 0..3 {
+            s.fog.explore(&mut galaxy, me, StarId(star));
+        }
+        s.fleets = Default::default();
+        s.fleets
+            .task_forces
+            .push(crate::orders::tests::force(me, StarId(0)));
+        let id = TaskForceId(0);
+        let names = Names::default();
+        let place = |s: &GameState, queued: &[Command]| whereabouts(s, me, id, &names, queued);
+        assert_eq!(place(&s, &[]), "Drakka");
+        // Half way to Keoan, two turns off at a speed of 1.
+        s.fleets.task_forces[0].travel = Some(Leg {
+            to: StarId(1),
+            progress: Fixed::from_int(2),
+            total: Fixed::from_int(4),
+        });
+        assert_eq!(place(&s, &[]), "-> Keoan (2)");
+        s.fleets.task_forces[0].route = vec![StarId(2)];
+        let turns = |s: &GameState, r: &[StarId]| moo3_sim::travel::eta(s, id, r);
+        let on = turns(&s, &[StarId(2)]).map_or(String::new(), |n| format!(" ({n})"));
+        assert_eq!(place(&s, &[]), format!("-> Keoan -> Pinell{on}"));
+        // A star it has not explored.
+        s.fleets.task_forces[0].route = vec![StarId(3)];
+        assert!(place(&s, &[]).starts_with("-> Keoan -> Unexp."));
+        // At a star, told to go on this turn.
+        s.fleets.task_forces[0].travel = None;
+        s.fleets.task_forces[0].route.clear();
+        let go = [Command::AddWaypoint {
+            task_force: id,
+            star: Some(StarId(1)),
+        }];
+        assert!(place(&s, &go).starts_with("Drakka -> Keoan"));
     }
 
     /// A System line holds the system ships there, not the planets' orbital
