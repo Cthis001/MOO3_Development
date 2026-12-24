@@ -763,6 +763,19 @@ impl GameState {
         }
         galaxy.orion = starts.orion;
         galaxy.antaran_x = starts.antaran_x;
+        // Each planet's specials (`0x6c8240`), before the homeworlds
+        // (`0x405260`): both in `0x404780`, in this order, so a homeworld
+        // has none.
+        let mut artifacts = crate::antarans::Antarans::default();
+        let mut specials_rng = GameRng::stream(seed, &[0, streams::GALAXY, 7]);
+        if let Some(rules) = &config.planet_specials {
+            crate::specials::place(
+                rules,
+                &mut galaxy.systems,
+                &mut artifacts,
+                &mut specials_rng,
+            );
+        }
         if let (Some(races), Some(sheet)) = (&config.races, &config.systems) {
             // Each empire's best system moves to its starting star.
             let effects: Vec<_> = empires.iter().map(Empire::effects).collect();
@@ -782,6 +795,7 @@ impl GameState {
                 &mut galaxy,
                 &seats,
                 empires.first().map(|e| &e.tech),
+                &mut artifacts,
                 seed,
             );
             for (e, home) in empires.iter_mut().zip(homes) {
@@ -802,18 +816,6 @@ impl GameState {
                     p.tax_rate = e.taxes.planet;
                 }
             }
-        }
-        // Then each planet's specials (`0x6c8240`, after the homeworlds
-        // in `0x404780`).
-        let mut artifacts = crate::antarans::Antarans::default();
-        let mut specials_rng = GameRng::stream(seed, &[0, streams::GALAXY, 7]);
-        if let Some(rules) = &config.planet_specials {
-            crate::specials::place(
-                rules,
-                &mut galaxy.systems,
-                &mut artifacts,
-                &mut specials_rng,
-            );
         }
         let mut fleets = crate::fleet::Fleets {
             combat_timer: config.combat_timer,
@@ -929,8 +931,12 @@ impl GameState {
             reports: Vec::new(),
             movies: Vec::new(),
         };
-        // The homeworlds' specials, found as their owners took them.
+        // The home systems' specials, found as their owners took the
+        // homeworlds (`0x406820`) and paid at once. No SitRep tells of
+        // them: it is shut while the game is made (`0x587990`, opened
+        // again by `0x587980` at the end of `0x4c62d0`).
         state.pay_discoveries();
+        state.reports.clear();
         // The senate opens (`0x5c1000`): its members make contact.
         if let Some(rules) = state.races.clone() {
             let parties = state.parties(&rules);
@@ -3541,6 +3547,49 @@ impl GameState {
             Rejection::Invalid(format!("{} is not built in a planet's queues", app.id))
         })?;
         Ok((item, queue))
+    }
+
+    /// The buildings the queue `queue` of `id`'s planet `p` of `star` can
+    /// still take, in map order (`0x666020`): those the empire knows that
+    /// [`crate::planet_buildings::takes`] lets in. `p` is the planet with
+    /// its queues as the asker sees them, such as after this turn's orders.
+    pub fn building_offers(
+        &self,
+        id: EmpireId,
+        star: usize,
+        p: &crate::system::Planet,
+        queue: crate::planet_buildings::Queue,
+    ) -> Vec<crate::modifiers::Tag> {
+        let (Some(rules), Some(e)) = (self.races.as_deref(), self.empire(id)) else {
+            return Vec::new();
+        };
+        let known = e.tech.known_ids(&rules.research);
+        self.offers_among(id, &rules.research, &known, star, p, queue)
+            .iter()
+            .map(|a| crate::modifiers::Tag::new(&a.id))
+            .collect()
+    }
+
+    /// [`GameState::building_offers`] for the technologies in `known`.
+    pub(crate) fn offers_among<'a>(
+        &self,
+        id: EmpireId,
+        research: &'a crate::research::ResearchRules,
+        known: &std::collections::BTreeSet<&str>,
+        star: usize,
+        p: &crate::system::Planet,
+        queue: crate::planet_buildings::Queue,
+    ) -> Vec<&'a crate::projects::AppRule> {
+        let rank = crate::planet_buildings::Rank::of(self, id, star, p.orbit);
+        let at = moo3_core::StarId(star as u32);
+        let placed = |a: &crate::projects::AppRule| {
+            let tag = crate::modifiers::Tag::new(&a.id);
+            self.building_item(id, at, p.orbit, tag).is_ok()
+        };
+        let apps = research.applications.iter();
+        apps.filter(|a| known.contains(a.id.as_str()))
+            .filter(|a| crate::planet_buildings::takes(research, p, queue, rank, a, placed))
+            .collect()
     }
 
     /// What an empire can put into the budget tab's items (slot 349):
