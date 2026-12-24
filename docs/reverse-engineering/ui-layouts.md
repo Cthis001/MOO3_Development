@@ -2489,9 +2489,19 @@ panels are the same with `Empire_SavePlanEntry`, a name only. In the port:
 `scroll_bar::Bar` is the bar traced for the Senate (`0x706c10`, `0x706950`): an
 arrow or a notch of the wheel moves the thumb five pixels, the track moves the
 list by its box's height, and rows are cut at the box's edges. The Senate's
-lists, the save and load panels, the Planets list and the three
-lists of an exchange use it. The others still move by whole rows
-(`screen::bar_step`).
+lists, the save and load panels and the three
+lists of an exchange use it.
+
+A list the layout makes with `SDYNHOOK` moves by whole lines instead, and the
+layout says how many show: Planets 4, Ship Design's two lists 10 and 13, End
+Game 3, the Combat Scheduler 4. No line is cut (`0x704d00`). An arrow or a notch
+of the wheel, however far it was turned, goes one line (`0x7074f0`,
+`0x7075a0`), the track a page (`0x707450`), and a dragged thumb gives the line
+its place rounds down to and stays where it is (`0x707380`). A new order or
+filter goes back to the top, or as far as shows the picked line (`0x705210`).
+The Planets list does so (`scroll_bar::Lines`). The port's other lists still go
+by `screen::bar_step`, which rounds a dragged thumb to the nearest line. Page
+Up, Page Down, Up and Down over such a list (`0x7075a0`) are not in the port.
 
 In an exchange's lists a name that takes two lines makes its row 36 pixels
 high, not 16: a text of more than one line asks for a line more (`0x72bb00`).

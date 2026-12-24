@@ -14,7 +14,8 @@ Evidence: QA's pictures of both games, side by side, and the exe.
    greyed with its name rubbed out, the bar and the wheel of step 1.
 3. **Save and load panels, development plans' too**: the whole screen behind
    them darkened; DELETE PLAN greyed with nothing picked.
-4. **Planets list, SitRep, Exchange Items**: the bar of step 1. A name of two
+4. **Planets list, Exchange Items**: the bar of step 1. (The SitRep's list went
+   to a thread of its own.) A name of two
    lines in Exchange Items makes its row taller.
 5. **Victory OVERVIEW's Rules of Engagement details**: when its bar shows.
 6. **RECRUIT THIS SPY TYPE** lit on a full training line until something is
@@ -29,3 +30,17 @@ Evidence: QA's pictures of both games, side by side, and the exe.
    and Linux pass.
 
 An item that turns out large is left and named in the handoff.
+
+## Result (2026-12-24)
+
+* Steps 1 to 4, 6 and 8 done. The Planets list turned out to be another kind in
+  the original, moving by whole lines (`scroll_bar::Lines`); only the Senate's,
+  the save panels' and the exchange's lists move by pixels. How both kinds move
+  is in `ui-layouts.md`, "Lists that scroll by pixels".
+* Step 5: no change. QA's picture of the original's Victory OVERVIEW with the
+  Total War rules (`8.6_orig_victory_overview.png`) has no bar. In the exe the
+  bar shows when the words are taller than their box (`0x706c10`), and the port
+  does the same.
+* Step 7: no change. The original writes a force's six values, Attacks among
+  them, whatever they are (`0x578f98`), and POPULATION CHANGES starts pressed
+  (`0x736d10`); QA's own picture of the original shows both.

@@ -295,8 +295,14 @@ impl Hud {
             ListBox::Filter(which) => {
                 main_screen::pick_filter(which, line, &mut self.current_picks);
             }
-            ListBox::PlanetSort(i) => self.planet_sort[i] = line,
-            ListBox::PlanetView => self.planet_view = line,
+            ListBox::PlanetSort(i) => {
+                self.planet_sort[i] = line;
+                self.planets_top(state, player);
+            }
+            ListBox::PlanetView => {
+                self.planet_view = line;
+                self.planets_top(state, player);
+            }
             ListBox::PlanetDetails => self.planet_details = line,
             ListBox::Government => {
                 let pick = self.government_pick;

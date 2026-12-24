@@ -7111,11 +7111,15 @@ pub fn targeted(
 pub const PLANET_LINE: &str = "PlanStat2";
 pub const PLANET_LINE_STEP: f32 = 77.0;
 
+/// How many planets the list shows, as its layout says.
+pub const PLANET_LINES: usize = 4;
+
 /// How the planets list's `lines` fit its box.
-pub fn planet_fit(lines: usize, list: &crate::screen::Area) -> crate::scroll_bar::Fit {
-    crate::scroll_bar::Fit {
+pub fn planet_fit(lines: usize, list: &crate::screen::Area) -> crate::scroll_bar::LineFit {
+    crate::scroll_bar::LineFit {
         room: list.size[1],
-        tall: lines as f32 * PLANET_LINE_STEP,
+        total: lines,
+        shown: PLANET_LINES,
     }
 }
 /// The picked line's highlight (`PlanSelBig`).

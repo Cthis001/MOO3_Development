@@ -58,7 +58,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use moo3_client::screen::{lay_out, transform, TextStyle, View};
-use moo3_client::scroll_bar::{self, Bar};
+use moo3_client::scroll_bar;
 use moo3_client::{battle_panel, choose_race, design_panels, main_screen, personnel};
 use moo3_client::{Assets, Camera, Image, Placed, Scene, Session, Spacing};
 use moo3_core::EmpireId;
@@ -1335,7 +1335,7 @@ struct Hud {
     /// The planets screen's VIEW BY choice ([`main_screen::planet_view_words`]).
     planet_view: usize,
     /// How far the planets list is scrolled.
-    planet_bar: Bar,
+    planet_bar: scroll_bar::Lines,
     /// The planets list's picked line, for its buttons: star and orbit.
     planet_pick: Option<(usize, u8)>,
     /// The planets screen's LOCATION tab is open: a map of the galaxy
@@ -2571,7 +2571,7 @@ impl Hud {
             planet_sort: [0, 0],
             planet_filters: 0,
             planet_view: 0,
-            planet_bar: Bar::default(),
+            planet_bar: Default::default(),
             planet_pick: None,
             planets_location: false,
             planet_details: 0,
@@ -4212,7 +4212,7 @@ impl Hud {
         self.info_at = None;
         self.planet = Default::default();
         self.planet_pick = None;
-        self.planet_bar = Bar::default();
+        self.planet_bar = Default::default();
         self.build_at = None;
         self.hot_fleet = None;
         self.analysed = None;
@@ -4449,8 +4449,7 @@ impl Hud {
                 let list = moo3_client::screen::areas(screen, [0.0; 2], &View::default());
                 if let Some(list) = list.iter().find(|a| a.name == main_screen::PLANET_LIST) {
                     let fit = main_screen::planet_fit(lines, list);
-                    let above = self.planet_bar.above(fit) / main_screen::PLANET_LINE_STEP;
-                    table.rows.drain(..(above as usize).min(lines));
+                    table.rows.drain(..self.planet_bar.first(fit));
                     self.planet_bar.show(screen, &list.name, fit, &mut view);
                 }
                 // The order buttons show (the original's
@@ -6989,7 +6988,7 @@ impl Hud {
                     .position(|f| tables.iter().any(|a| a.contains(q) && a.label == *f));
                 if let Some(k) = filter {
                     self.planet_filters ^= 1 << k;
-                    self.planet_bar = Bar::default();
+                    self.planets_top(state, player);
                     return (true, None);
                 }
                 let button = main_screen::PLANET_ORDERS
@@ -7016,22 +7015,21 @@ impl Hud {
                         self.planet_bar = self.planet_bar.press(y, fit);
                         return (true, None);
                     }
-                    let above = self.planet_bar.above(fit);
+                    let first = self.planet_bar.first(fit);
                     // The arrows of a line's Build Queue open the planet's
                     // screen on that build list (`0x4ca4e0`).
                     let to_queue = main_screen::planet_queue_under(
                         self.planet_line_layout(self.planet_details),
                         self.planet_details,
-                        [q[0] - list.at[0], y + above],
+                        [q[0] - list.at[0], y],
                     );
                     let step = main_screen::PLANET_LINE_STEP;
                     let spot = match content.tables.first() {
-                        Some(t) => t
-                            .row_at(list.at[1], q[1])
-                            .map(|r| r + (above / step) as usize),
-                        None => Some(((y + above) / step) as usize),
+                        Some(t) => t.row_at(list.at[1], q[1]),
+                        None => Some((y / step) as usize),
                     }
-                    .and_then(|r| spots.get(r));
+                    .filter(|r| *r < main_screen::PLANET_LINES)
+                    .and_then(|r| spots.get(first + r));
                     if let Some(&(star, orbit)) = spot {
                         // A first click picks the line, for the buttons; a
                         // click on the picked line of one of the empire's
@@ -8869,13 +8867,12 @@ impl Hud {
         let Some((row, row_root)) = template(main_screen::PLANET_LINE) else {
             return out;
         };
-        let heights = vec![main_screen::PLANET_LINE_STEP; spots.len()];
-        let above = self
+        let first = self
             .planet_bar
-            .above(main_screen::planet_fit(spots.len(), list));
-        for (i, y) in scroll_bar::showing(&heights, above, list.size[1]) {
-            let spot = spots[i];
-            let y = list.at[1] + y;
+            .first(main_screen::planet_fit(spots.len(), list));
+        let shown = spots.iter().skip(first).take(main_screen::PLANET_LINES);
+        for (i, &spot) in shown.enumerate() {
+            let y = list.at[1] + i as f32 * main_screen::PLANET_LINE_STEP;
             let shows = [self.planet_details, self.planet_view];
             let Some(mut line) = main_screen::planet_line(state, me, &self.names, spot, shows)
             else {
@@ -8926,7 +8923,7 @@ impl Hud {
                 }
             }
         }
-        scroll_bar::within(out, list)
+        out
     }
 
     /// Where the LOCATION tab's map goes: `Planets_Location`'s place
@@ -9556,7 +9553,16 @@ impl Hud {
         out
     }
 
-    /// Turns the wheel `by` notches over the Planets screen.
+    /// The planets list goes to its top as its order or its planets change,
+    /// or as far as shows the picked one (`0x4c8760`).
+    fn planets_top(&mut self, state: &GameState, player: Option<EmpireId>) {
+        let spots = self.planet_spots(state, player).unwrap_or_default();
+        let picked = spots.iter().position(|s| Some(*s) == self.planet_pick);
+        self.planet_bar = scroll_bar::Lines::showing(picked, main_screen::PLANET_LINES);
+    }
+
+    /// Turns the wheel `by` notches over the Planets screen: a line, however
+    /// far it was turned.
     fn planets_wheel(&mut self, by: isize, state: &GameState, player: Option<EmpireId>) {
         let screen = main_screen::PLANETS_SCREEN.to_ascii_lowercase();
         let Some(screen) = self.all.get(&screen) else {
@@ -9567,7 +9573,7 @@ impl Hud {
         if let Some(list) = list {
             let lines = self.planet_spots(state, player).map_or(0, |s| s.len());
             let fit = main_screen::planet_fit(lines, list);
-            self.planet_bar = self.planet_bar.step(by, fit);
+            self.planet_bar = self.planet_bar.step(by.signum(), fit);
         }
     }
 
