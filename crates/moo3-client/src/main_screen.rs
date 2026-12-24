@@ -7111,6 +7111,17 @@ pub fn targeted(
 pub const PLANET_LINE: &str = "PlanStat2";
 pub const PLANET_LINE_STEP: f32 = 77.0;
 
+/// The box with the list and its scroll bar, and how far right of the
+/// list's left edge the bar starts and ends.
+pub const PLANET_SCROLL: &str = "PlanScrl";
+pub const PLANET_BAR: [f32; 2] = [716.0, 733.0];
+
+/// Whether `q` is on the bar beside the planets list.
+pub fn on_planet_bar(list: &crate::screen::Area, q: [f32; 2]) -> bool {
+    let [x, y] = [q[0] - list.at[0], q[1] - list.at[1]];
+    (PLANET_BAR[0]..PLANET_BAR[1]).contains(&x) && (0.0..list.size[1]).contains(&y)
+}
+
 /// How many planets the list shows, as its layout says.
 pub const PLANET_LINES: usize = 4;
 

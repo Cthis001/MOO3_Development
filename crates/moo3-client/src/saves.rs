@@ -524,7 +524,9 @@ impl Panel {
             self.saves.extend(list_autosaves(&self.dir));
         }
         if let Some(d) = &self.originals {
-            self.saves.extend(list_originals(d));
+            // Not its LAN games' folder (`0x4b0ba0`).
+            let own = |s: &Saved| s.auto || !s.name.contains('/');
+            self.saves.extend(list_originals(d).into_iter().filter(own));
         }
         // Without the autosaves' folder, as the original names them.
         for s in &mut self.saves {

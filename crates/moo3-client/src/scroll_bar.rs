@@ -196,9 +196,10 @@ impl Lines {
         }
     }
 
-    /// Puts the bar of the box `name` of `layout` in `view`.
+    /// Puts the bar in the box `name` of `layout`, which holds the list and
+    /// its bar, in `view`.
     pub fn show(self, layout: &Layout, name: &str, fit: LineFit, view: &mut View) {
-        let Some(thumb) = crate::screen::bar_name(layout, name) else {
+        let Some(thumb) = crate::screen::line_bar_name(layout, name) else {
             return;
         };
         if fit.last() == 0 {
