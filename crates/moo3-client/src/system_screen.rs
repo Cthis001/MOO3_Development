@@ -64,18 +64,14 @@ pub const SET_MIGRATION: &str = "SetMigrR";
 /// (`0x58a7f0`), and its text.
 pub const PROMPT: &str = "SystemForces_SelectionPrompt_Text";
 pub const PROMPT_TEXT: &str = "TFrcMsgR";
-/// The buttons that need a planet, with what they ask for.
-const NEED_PLANET: [(&str, &str, &str); 3] = [
+/// The buttons that ask for a planet, with what they ask. SET MIGRATION's
+/// question (`SYSSLCT3`) is never seen: it is grey while none is picked.
+const NEED_PLANET: [(&str, &str, &str); 2] = [
     (SEND_COLONY, "SYSSLCT0", "SELECT A PLANET TO COLONIZE"),
     (
         SEND_OUTPOST,
         "SYSSLCT1",
         "SELECT A PLANET TO CREATE AN OUTPOST ON",
-    ),
-    (
-        SET_MIGRATION,
-        "SYSSLCT3",
-        "SELECT A PLANET FOR MIGRATION ON/OFF",
     ),
 ];
 /// The list's box and the picked force's details.
@@ -145,6 +141,9 @@ pub struct SystemView {
     /// The FORCES button that waits for a planet to be picked
     /// (`0x9e361c`).
     pub asks: Option<&'static str>,
+    /// SEND COLONY and SEND OUTPOST as the planet picked before left them:
+    /// a click on the star does not set them anew (`0x490db0`).
+    pub kept: Option<[(String, bool); 2]>,
 }
 
 impl SystemView {
@@ -158,9 +157,17 @@ impl SystemView {
         queued: &[Command],
         button: &str,
     ) -> Option<Command> {
+        let b = force_buttons(state, viewer, names, self, queued);
+        let lit = |n: &str| {
+            if n == SEND_COLONY {
+                b.colony.1
+            } else {
+                b.outpost.1
+            }
+        };
         let needs = NEED_PLANET.iter().find(|n| n.0 == button);
         self.asks = needs
-            .filter(|_| self.planet.is_none() && viewer.is_some())
+            .filter(|n| self.planet.is_none() && lit(n.0))
             .map(|n| n.0);
         button_order(state, viewer, names, self, queued, button)
     }
@@ -178,6 +185,34 @@ impl SystemView {
         let button = self.asks.take()?;
         self.planet = Some(orbit);
         Some(button_order(state, viewer, names, self, queued, button))
+    }
+
+    /// Shows FORCES or SURVEY. FORCES is laid anew each time it opens
+    /// (`0x58b6e0`, `0x58b060`).
+    pub fn show_forces(&mut self, on: bool) {
+        if on && !self.forces {
+            self.kept = None;
+        }
+        self.forces = on;
+        if !on {
+            self.asks = None;
+        }
+    }
+
+    /// A click on the star (`0x490db0`): no planet is picked, and FORCES'
+    /// SEND COLONY and SEND OUTPOST stay as they are.
+    pub fn pick_star(
+        &mut self,
+        state: &GameState,
+        viewer: Option<EmpireId>,
+        names: &Names,
+        queued: &[Command],
+    ) {
+        if self.forces && self.planet.is_some() {
+            let b = force_buttons(state, viewer, names, self, queued);
+            self.kept = Some([b.colony, b.outpost]);
+        }
+        (self.planet, self.asks) = (None, None);
     }
 
     /// The words over the map while a button waits for a planet.
@@ -210,6 +245,7 @@ impl SystemView {
             first: 0,
             rename: None,
             asks: None,
+            kept: None,
         }
     }
 }
@@ -582,16 +618,7 @@ pub fn survey_content(
     network: bool,
 ) -> Option<(&'static str, ScreenContent)> {
     let Some(orbit) = view.planet else {
-        // `0x491374`: not in a network game, and only with a planet there.
-        let mine = |p: &moo3_sim::system::Planet| viewer.is_some() && p.owner == viewer;
-        let system = state.galaxy.systems.get(view.star)?.as_ref()?;
-        let renames = !network && system.planets.iter().any(mine);
-        let mut c = sun_content(state, view.star, queued)?;
-        if !renames {
-            c.view.hide.push(RENAME.into());
-        } else if view.rename.is_some() {
-            c.view.buttons.insert(RENAME.into(), 3);
-        }
+        let c = star_content(state, viewer, names, view, queued, network)?;
         return Some((SUN_INFO, c));
     };
     let (index, p) = planet_at(state, view.star, orbit)?;
@@ -895,23 +922,64 @@ pub fn specials(p: &moo3_sim::system::Planet, names: &Names) -> String {
     }
 }
 
-/// The star's panel (`SystemLevel_SunInfo_Panel`): its class,
-/// temperature, size, mass and age.
-pub fn sun_content(state: &GameState, star: usize, queued: &[Command]) -> Option<ScreenContent> {
-    let system = state.galaxy.systems.get(star)?.as_ref()?;
+/// The star's panel (`SystemLevel_SunInfo_Panel`, `0x490db0`): its class,
+/// temperature, size, mass and age, and RENAME. Both tabs show it while no
+/// planet is picked; `None` with one.
+pub fn star_content(
+    state: &GameState,
+    viewer: Option<EmpireId>,
+    names: &Names,
+    view: &SystemView,
+    queued: &[Command],
+    network: bool,
+) -> Option<ScreenContent> {
+    if view.planet.is_some() {
+        return None;
+    }
+    let system = state.galaxy.systems.get(view.star)?.as_ref()?;
     let s = &system.star;
     let mut c = ScreenContent::default();
-    c.view.top.push("PlntInfo".into());
     let t = &mut c.view.texts;
-    t.insert("PlntInfo".into(), star_name(state, star, queued));
-    t.insert(
-        "SunClssR#2".into(),
-        format!("{}{}", s.spectral.trim(), s.luminosity_class.trim()),
+    t.insert("PlntInfo".into(), star_name(state, view.star, queued));
+    t.insert("SunClssR#2".into(), crate::main_screen::star_class(s));
+    let mut figure = |rect: &str, key: &str, plain: &str, name: &str, value: String| {
+        t.insert(rect.into(), word(names, key, plain).replace(name, &value));
+    };
+    figure(
+        "SunTempR#2",
+        "SUNTMP_D",
+        "%solarTemp% deg K",
+        "%solarTemp%",
+        s.temperature.to_string(),
     );
-    t.insert("SunTempR#2".into(), format!("{} K", s.temperature));
-    t.insert("SunSizeR#2".into(), format!("{:.2}", s.radius.to_f64()));
-    t.insert("SunMassR#2".into(), format!("{:.2}", s.mass.to_f64()));
-    t.insert("SunAge_R#2".into(), s.age.to_string());
+    figure(
+        "SunSizeR#2",
+        "SUNSZE_D",
+        "%solarRadius:0.1% Solar Radii",
+        "%solarRadius:0.1%",
+        format!("{:.1}", s.radius.to_f64()),
+    );
+    figure(
+        "SunMassR#2",
+        "SUNMSS_D",
+        "%solarMass:0.1% Solar Masses",
+        "%solarMass:0.1%",
+        format!("{:.1}", s.mass.to_f64()),
+    );
+    figure(
+        "SunAge_R#2",
+        "SUNAGE_D",
+        "%starAge% Million Years",
+        "%starAge%",
+        s.age.to_string(),
+    );
+    // `0x491374`: not in a network game, and only with a planet there.
+    let mine = |p: &moo3_sim::system::Planet| viewer.is_some() && p.owner == viewer;
+    if network || !system.planets.iter().any(mine) {
+        c.view.hide.push(RENAME.into());
+    } else if view.rename.is_some() {
+        c.view.buttons.insert(RENAME.into(), 3);
+    }
     Some(c)
 }
 
@@ -975,19 +1043,38 @@ pub fn others_here(state: &GameState, star: usize, viewer: Option<EmpireId>) -> 
     planets || !forces(state, star, viewer, true).is_empty()
 }
 
-/// Whether the viewer has a planet or ships at the star: GO TO TASK FORCE
-/// CREATION and CREATE GROUND TRANSPORT are greyed without (`0x58b6e0`).
-pub fn present(state: &GameState, star: usize, viewer: Option<EmpireId>) -> bool {
-    let Some(v) = viewer else {
-        return false;
-    };
-    let planet = state
-        .galaxy
-        .systems
-        .get(star)
-        .and_then(Option::as_ref)
-        .is_some_and(|s| s.planets.iter().any(|p| p.owner == Some(v)));
-    planet || !forces(state, star, viewer, false).is_empty()
+/// Whether GO TO TASK FORCE CREATION and CREATE GROUND TRANSPORT can be
+/// pressed (`0x58b6e0`): where the viewer's forces gather, as on the star's
+/// panel ([`crate::main_screen::gathers`]). Planets or ships there are not
+/// enough.
+pub fn makes_forces(state: &GameState, star: usize, viewer: Option<EmpireId>) -> bool {
+    viewer.is_some_and(|v| crate::main_screen::gathers(state, star, v))
+}
+
+/// Whether the viewer may open the star's system with a double click on the
+/// map (`0x567c00`, star slot `0xcc`): only one it has explored. The SitRep's
+/// links do not ask.
+pub fn enters(state: &GameState, star: StarId, viewer: Option<EmpireId>) -> bool {
+    viewer.is_none_or(|v| state.fog.is_explored(v, star))
+}
+
+/// SEND COLONY and SEND OUTPOST as FORCES lays them with no planet picked
+/// (`0x58b060`): lit where there are planets, SEND COLONY only with no
+/// hostile empire's force there.
+fn settling_unpicked(state: &GameState, star: usize, me: EmpireId) -> [bool; 2] {
+    let system = state.galaxy.systems.get(star).and_then(Option::as_ref);
+    let planets = system.is_some_and(|s| !s.planets.is_empty());
+    let hostile = forces(state, star, Some(me), true).iter().any(|f| {
+        let owner = match f {
+            Force::TaskForce(id) => {
+                let mut all = state.fleets.task_forces.iter();
+                all.find(|t| t.id == *id).map(|t| t.owner)
+            }
+            Force::Ship(id) => state.fleets.ships.get(id.0 as usize).map(|s| s.owner),
+        };
+        owner.is_some_and(|o| state.diplomacy.hostile(me, o))
+    });
+    [planets && !hostile, planets]
 }
 
 /// A force's two pictures (`0x58a290`): its formation, by its holder's
@@ -1230,6 +1317,8 @@ fn settle_button(
 /// `0x626170`), and CREATE ... when the picked force carries the pods and
 /// would be sent itself; SET MIGRATION a planet
 /// the viewer may make a migration target (CANCEL MIGRATION once it is).
+/// With no planet picked the first two stay as the last planet left them
+/// ([`SystemView::kept`]), or are as FORCES opens.
 pub fn force_buttons(
     state: &GameState,
     viewer: Option<EmpireId>,
@@ -1254,9 +1343,13 @@ pub fn force_buttons(
         (word(names, "SYSSDOUT", "SEND OUTPOST"), false),
         (word(names, "SYSMIGRT", "SET MIGRATION"), false),
     );
-    if view.planet.is_none() && viewer.is_some() {
-        // They ask for the planet.
-        (colony.1, outpost.1, migration.1) = (true, true, true);
+    if let (None, Some(me)) = (view.planet, viewer) {
+        // They ask for the planet. SET MIGRATION is always grey.
+        if let Some([c, o]) = &view.kept {
+            (colony, outpost) = (c.clone(), o.clone());
+        } else {
+            [colony.1, outpost.1] = settling_unpicked(state, view.star, me);
+        }
     }
     if let (Some((_, p)), Some(v)) = (planet, viewer) {
         let mine = p.owner == Some(v);
@@ -1356,7 +1449,7 @@ pub fn forces_content(
     if !others_here(state, view.star, viewer) {
         panel.view.buttons.insert(OTHER_TAB.into(), 3);
     }
-    if !present(state, view.star, viewer) {
+    if !makes_forces(state, view.star, viewer) {
         panel.view.buttons.insert(TO_CREATION.into(), 3);
         panel.view.buttons.insert(GROUND_TRANSPORT.into(), 3);
     }
@@ -1565,6 +1658,133 @@ pub fn cropped(image: crate::image::Image, w: u32, h: u32) -> crate::image::Imag
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Three empires and star 0 with planets, by orbit: 1 held by empire 1
+    /// (or no one), 2 nobody's, 3 empire 2's.
+    fn three_planets(mine: bool) -> GameState {
+        use crate::main_screen::tests::planet;
+        let mut s = crate::orders::tests::game();
+        let me = mine.then_some(EmpireId(1));
+        let f = |n, d| moo3_core::Fixed::from_ratio(n, d).unwrap();
+        s.galaxy.systems[0] = Some(moo3_sim::system::StarSystem {
+            blockaded: Vec::new(),
+            star: moo3_sim::system::StarInfo {
+                luminosity_class: "V".into(),
+                spectral: "M".into(),
+                temperature: 2300,
+                luminosity: moo3_core::Fixed::ONE,
+                mass: f(14, 100),
+                radius: f(983, 100),
+                first_orbit: 1,
+                age: 14100,
+            },
+            planets: vec![planet(1, me), planet(2, None), planet(3, Some(EmpireId(2)))],
+        });
+        s.fleets.task_forces.clear();
+        s.fleets.ships.clear();
+        s
+    }
+
+    /// QA at Drakka, Tarsin, Hapi and Alahain-B: with no planet picked SEND
+    /// COLONY and SEND OUTPOST are as the last planet left them, or as
+    /// FORCES opens; SET MIGRATION is grey.
+    #[test]
+    fn the_star_leaves_the_forces_buttons_as_they_are() {
+        let me = Some(EmpireId(1));
+        let names = Names::default();
+        let lit = |s: &GameState, v: &SystemView| {
+            let b = force_buttons(s, me, &names, v, &[]);
+            [b.colony.1, b.outpost.1, b.migration.1]
+        };
+        let s = three_planets(true);
+        let mut v = SystemView::open(&s, 0, me);
+        assert_eq!(v.planet, Some(1));
+        v.show_forces(true);
+        v.pick_star(&s, me, &names, &[]);
+        assert_eq!(lit(&s, &v), [false; 3], "after one's own");
+        // A grey button asks for nothing.
+        assert_eq!(v.press_force_button(&s, me, &names, &[], SEND_COLONY), None);
+        assert_eq!(v.asks, None);
+        // The star again changes nothing; SURVEY and back lays them anew.
+        v.pick_star(&s, me, &names, &[]);
+        assert_eq!(lit(&s, &v), [false; 3]);
+        v.show_forces(false);
+        v.show_forces(true);
+        assert_eq!(lit(&s, &v), [true, true, false]);
+
+        // A planet on the list keeps its CANCEL COLONY, which then asks.
+        v.planet = Some(2);
+        let sent = v.press_force_button(&s, me, &names, &[], SEND_COLONY);
+        let queued = [sent.expect("a free planet")];
+        v.pick_star(&s, me, &names, &queued);
+        let b = force_buttons(&s, me, &names, &v, &queued);
+        assert_eq!(b.colony, ("CANCEL COLONY".into(), true));
+        assert_eq!(b.outpost, ("SEND OUTPOST".into(), true));
+        v.press_force_button(&s, me, &names, &queued, SEND_OUTPOST);
+        assert_eq!(v.asks, Some(SEND_OUTPOST));
+
+        // None of one's own: nothing is picked as it opens. A hostile
+        // empire's force there greys SEND COLONY alone.
+        let mut s = three_planets(false);
+        let mut v = SystemView::open(&s, 0, me);
+        assert_eq!(v.planet, None);
+        v.show_forces(true);
+        assert_eq!(lit(&s, &v), [true, true, false]);
+        let foe = crate::orders::tests::force(EmpireId(2), StarId(0));
+        s.fleets.task_forces.push(foe);
+        assert!(s.diplomacy.hostile(EmpireId(1), EmpireId(2)));
+        assert_eq!(lit(&s, &v), [false, true, false]);
+    }
+
+    /// CREATE GROUND TRANSPORT and GO TO TASK FORCE CREATION need the
+    /// capital or a Mobilization Center at the star, not planets or ships.
+    #[test]
+    fn forces_are_made_where_they_gather() {
+        let mut s = three_planets(true);
+        let me = EmpireId(1);
+        s.fleets
+            .task_forces
+            .push(crate::orders::tests::force(me, StarId(0)));
+        for e in &mut s.empires {
+            (e.home, e.capital) = (None, None);
+        }
+        let names = Names::default();
+        let v = SystemView::open(&s, 0, Some(me));
+        let grey = |s: &GameState| {
+            let (panel, _) = forces_content(s, Some(me), &names, &v, &[]);
+            [TO_CREATION, GROUND_TRANSPORT].map(|b| panel.view.buttons.get(b) == Some(&3))
+        };
+        assert_eq!(grey(&s), [true; 2]);
+        let system = s.galaxy.systems[0].as_mut().unwrap();
+        let centre = moo3_sim::modifiers::Tag::new("MoblCent");
+        system.planets[0].buildings.push(centre);
+        assert_eq!(grey(&s), [false; 2]);
+    }
+
+    /// The star's box as QA saw the original's at Alahain-B.
+    #[test]
+    fn the_stars_box_has_its_class_and_units() {
+        let me = Some(EmpireId(1));
+        let names = Names::default();
+        let s = three_planets(true);
+        let mut v = SystemView::open(&s, 0, me);
+        let shown = |v: &SystemView, network| star_content(&s, me, &names, v, &[], network);
+        assert!(shown(&v, false).is_none(), "a planet is picked");
+        v.planet = None;
+        let c = shown(&v, false).unwrap();
+        for (rect, words) in [
+            ("SunClssR#2", "M8 V (Red Dwarf)"),
+            ("SunTempR#2", "2300 deg K"),
+            ("SunSizeR#2", "9.8 Solar Radii"),
+            ("SunMassR#2", "0.1 Solar Masses"),
+            ("SunAge_R#2", "14100 Million Years"),
+        ] {
+            assert_eq!(c.view.texts[rect], words);
+        }
+        // RENAME goes away in a network game.
+        assert!(c.view.hide.is_empty());
+        assert_eq!(shown(&v, true).unwrap().view.hide, [RENAME]);
+    }
 
     /// A game started from the install's rules, or none without one.
     fn state() -> Option<GameState> {
@@ -1825,7 +2045,7 @@ mod tests {
         let sun = SystemView { planet: None, ..v };
         let (layout, c) = survey_content(&s, Some(me), &names, &sun, &[], false).unwrap();
         assert_eq!(layout, SUN_INFO);
-        assert!(c.view.texts["SunTempR#2"].ends_with(" K"));
+        assert!(c.view.texts["SunTempR#2"].ends_with(" deg K"));
     }
 
     #[test]
