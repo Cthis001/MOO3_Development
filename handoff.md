@@ -4,9 +4,9 @@ This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md).
 
-The handoff before is `git show 66ad965:handoff.md` (saved troops aboard their
-task forces, 8.1), before it `git show b883b68:handoff.md` (8.8) and
-`git show a83be52:handoff.md` (the save lists). What they and the ones they name
+The handoff before is `git show a49804a:handoff.md` (drop-down lists, 7.14),
+before it `git show 6422592:handoff.md` (the Spies screen) and
+`git show 66ad965:handoff.md` (saved troops aboard their task forces, 8.1). What they and the ones they name
 list as left, next or for the next QA still stands.
 
 ## What this thread did
@@ -43,3 +43,5 @@ screen", and [`planet-specials.md`](docs/reverse-engineering/planet-specials.md)
 * The list's thumb cannot be dragged, only pressed beside.
 * With row 9.24's thread: Average Fertility, and the ending bank (109.2k here,
   108.4k in the original).
+* `saved_troops_are_aboard_their_own_task_force` (PR #516) fails on the backup saves,
+  which have no troops aboard; it passes on the install's saves. It should skip there.
