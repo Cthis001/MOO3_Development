@@ -23,14 +23,15 @@ No game code changed.
 `recover_functions.py` (once per function index), `coverage.py`, then
 `structure_chart.py`; commands in `tools/re/README.md`. The full index, method
 lists and coverage TSV are in the project files, `structure-chart/data/`. Use those
-in place of `functions_2026-12-20.tsv` and `vtables.json` from now on. Publish
-the output folder over the same page.
+in place of `functions_2026-12-20.tsv` and `vtables.json` from now on. A daily
+task makes the page again from main; its steps are in the project files,
+`structure-chart/sync.sh`.
 
 ## Left
 
-* 1,302 rule functions have never been compared with the port (rows 9.39, 9.40, and
+* 1,299 rule functions have never been compared with the port (rows 9.39, 9.40, and
   8.1 to 8.8). Many are new to the list, so those rows' counts are low now.
-* 3,725 functions are not classified (row 9.42).
+* 3,704 functions are not classified (row 9.42).
 * The comment at `crates/moo3-sim/src/ground.rs:612` still says `0x5978a0` is not
   ported; line 985 ports it.
 * `function-cut-sheet.md` was not made again, as QA is working from it.
