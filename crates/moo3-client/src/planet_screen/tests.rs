@@ -408,13 +408,8 @@ fn a_ground_force_is_listed_and_broken_up() {
         let mut areas = layers.iter().flat_map(Layer::areas);
         areas.any(|a| a.name == "MreGFDtR")
     };
-    if !state
-        .empire(ME)
-        .unwrap()
-        .troop_pool
-        .iter()
-        .all(Vec::is_empty)
-    {
+    let pool = &state.empire(ME).unwrap().troop_pool;
+    if pool.iter().any(Option::is_some) {
         d.row(|a| matches!(a, Act::Force(ForcePick::Unit(..))));
         assert!(more(&d));
     }
