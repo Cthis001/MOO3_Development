@@ -1830,6 +1830,31 @@ The larger ECONOMICS panel (`0x576ac0`, `0x577470`):
   (slots 181 `0x699570`, 190, 365 `0x6a12a0`) and the base the industry; for
   research it is the research points and the test tubes (slot 182, 367
   `0x6a1490`).
+- **The funding sliders** hold whole AU, not shares: one object at `0x958fb4`
+  with seven values (+8) and their total (+0x18), set up in `0x572b30` from
+  the budget to split (slot 245, `0x69f8f0`) and each share's AU (slot
+  `0x3f4`, `0x69b3b0`, cut). The seventh is what is left over.
+  - *Setting one* (`0x58c5f0`): the rest makes up for it; once that has run
+    out the others give an AU each in turn.
+  - *Words* (`0x577470`): AU of the total, `%.0f%%`, so share 45 of 114281 AU
+    (5142, 4.4995%) reads 4%.
+  - *Figures*: `0x577470` ends in `0x576ac0(0, 0, 0)`, which works Production,
+    Pollution, Expenses and Ending Bank out from the sliders; `0x5782c0` does
+    Production and Research Points. AU become shares first, rounded up (slot
+    `0x3f0`, `0x69b2c0`).
+  - *Drag* (`0x7061a0`): the bar is 75 wide, the thumb 18; its middle is the
+    value, moved by the pointer's whole pixels, cut to AU (`0x577ae0`). The
+    figures follow when it is let go.
+  - *A press beside the thumb* (`0x705ed0`, `0x707850`) moves it 5 pixels
+    towards the pointer, unless that leaves the bar; held, again after 0.5 s
+    and then every 0.1 s.
+  - *Arrows* (`0x577bf0`): `max(1, total * 0.01 + 0.05)` cut to AU, or 1 AU
+    while the panel shows AU; held, again after 1 s, then every 0.1 s.
+  - *Orders*: `0x578ba0`, as the screen closes or changes planet, sends order
+    4 for the tax and order 6 for categories 1 to 6, saying which the person
+    did not move. `0x572060` applies an order to the planet at once
+    (`0x6faf70`). The port gives the orders as the button is let go and shows
+    the planet as they leave it (`main_screen::ordered_planet`).
 - **Signs**: `ico_nomorespending` when the money has nowhere to go: an empty
   queue, terraforming that needs less than its money, research without test
   tubes, or a budget under 1 AU. `ico_Fund_exclam` when more than 1 AU is
@@ -2059,9 +2084,36 @@ is grey.
 **The lists (`0x4b39f0`, plan 8.2, 2026-12-23).** Under each quality that
 has units, from recruits up, comes a heading (`availGrt`, 49 high: its badge
 `MilExp01` to `MilExp06` and its name) and a line a unit (`textUnit`, 16
-high), "Type (Species)" in the pool's order. The reserves list at most 19
+high), "Type (Species)", in the list's own order (below). The reserves list at most 19
 units of a quality, name only the species when one type is shown, and add
 the turns left in the delay box. The port scrolls by whole lines.
+
+**The lists' order (2026-12-24, plan `plans/ground-recruits.md`), proven from
+the program.** The builder holds the force's units at `+0x4c`/`+0x50` and the
+reserves at `+0x58`/`+0x5c`; `0x591ea0` deals each out by quality without
+sorting.
+
+| What | Force | Reserves |
+| --- | --- | --- |
+| opening, AUTO-BUILD (`0x592840`) | emptied, then filled in the order the units are picked: half of the type at the quality, the rest of the type, other combat units, support units | read again from the pool, in its order (`0x592420`), less those picked |
+| ADD (`0x591070`) | the unit goes last | it leaves |
+| REMOVE (`0x5910e0`) | it leaves | the unit goes last, not back to its place in the pool |
+| CLEAR (`0x591160`) | emptied | read again from the pool |
+
+So an AUTO-BUILD of infantry shows Infantry, Infantry, Command Center (as QA
+saw) wherever the command center stands in the pool.
+
+**The reserves' type menu (`0x4b4540`), proven.** All Reserves, a line for each
+unit type, Delay Box. Each line carries the number of its type. The militia's
+(`GCUTMili`) is marked by `0x6fe6f0` and left out when the list opens
+(`0x6fee91`). All Reserves (`0x591ea0`) and the Delay Box (`0x592250`) leave
+militia units out too.
+
+**Read, but not in the port.** The species menu is filled once, as the screen
+opens, from the reserves left after AUTO-BUILD; the port lists the species of
+the whole pool. While the Delay Box is shown, `0x592250` deals out the reserves
+alone, so by the program the force's list should not follow AUTO-BUILD until
+another type is picked. Neither was tried in the running original.
 
 **The name.** One more than the ground forces the empire has now, on planets
 and aboard ships (empire slot `0x3e0`, `0x676da0`, taken as the screen

@@ -5574,10 +5574,9 @@ impl Hud {
                 self.open = self.planet.opener.back().map(str::to_owned);
             }
             Done::Instead(old, new) => {
-                self.withdrawn.push(old);
-                return Some(new);
+                self.withdrawn.extend(old);
+                self.ground_orders.extend(new);
             }
-            Done::Not(old) => self.withdrawn.push(old),
             Done::To(star, orbit) => self.info_at = Some((star, orbit)),
             Done::Form => {
                 use moo3_client::formation_window::Goes;
@@ -8142,6 +8141,23 @@ impl Hud {
         let used = done.is_some();
         let order = done.and_then(|d| self.planet_done(d, state, player, queued));
         (used, order)
+    }
+
+    /// A funding slider's bar or arrow held down moves its thumb again,
+    /// with the pointer at `p` (in the window).
+    fn planet_again(
+        &mut self,
+        p: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<Command> {
+        let (scale, at) = self.fit;
+        let q = [0, 1].map(|i| (p[i] - at[i]) / scale);
+        let mut planet = self.planet.clone();
+        let done = planet.again(&self.planet_game(state, player, queued)?, q);
+        self.planet = planet;
+        self.planet_done(done, state, player, queued)
     }
 
     /// The SHIP TASK FORCE screen, in layout coordinates.
@@ -11308,6 +11324,8 @@ struct App {
     held_step: Option<std::time::Instant>,
     /// When the held arrow of a research slider moves it on.
     arrow_step: Option<std::time::Instant>,
+    /// When the held arrow or bar of a funding slider does.
+    funds_step: Option<std::time::Instant>,
     /// When the 3D models on the screen last turned a step.
     model_step: Option<std::time::Instant>,
     /// What the next drawing of the window has to do first.
@@ -11691,6 +11709,40 @@ impl App {
             self.refresh();
             next = now + STEP;
             self.arrow_step = Some(next);
+        }
+        wake_by(event_loop, next);
+    }
+
+    /// Gives the orders the planet screen asked for, and takes back those
+    /// they replace.
+    fn planet_orders(&mut self, order: Option<Command>) {
+        for old in self.hud.withdrawn.drain(..) {
+            self.session.withdraw(&old);
+        }
+        let more = self.hud.ground_orders.drain(..);
+        for order in order.into_iter().chain(more) {
+            self.session.queue(order);
+        }
+    }
+
+    /// Moves a planet's funding slider on while its arrow or bar is held.
+    fn hold_funds(&mut self, event_loop: &ActiveEventLoop) {
+        let planet = &self.hud.planet;
+        let wait = |first| planet.repeats(first).map(std::time::Duration::from_millis);
+        let (true, Some(first), Some(step)) = (self.front_held, wait(true), wait(false)) else {
+            self.funds_step = None;
+            return;
+        };
+        let now = std::time::Instant::now();
+        let mut next = *self.funds_step.get_or_insert(now + first);
+        if now >= next {
+            let (state, queued) = (&self.session.state, self.session.queued());
+            let player = self.session.player;
+            let order = self.hud.planet_again(self.cursor, state, player, queued);
+            self.planet_orders(order);
+            self.refresh();
+            next = now + step;
+            self.funds_step = Some(next);
         }
         wake_by(event_loop, next);
     }
@@ -13688,6 +13740,7 @@ impl ApplicationHandler for App {
         self.scroll_at_edge(event_loop);
         self.hold_keys(event_loop);
         self.hold_arrow(event_loop);
+        self.hold_funds(event_loop);
         self.show_pointer(event_loop);
     }
 
@@ -13878,6 +13931,7 @@ impl ApplicationHandler for App {
                 self.front_held = pressed && button == MouseButton::Left;
                 self.hud.tech_arrow = None;
                 self.arrow_step = None;
+                self.funds_step = None;
                 moo3_client::screen::take_pressed();
                 if pressed {
                     let now = std::time::Instant::now();
@@ -13913,12 +13967,7 @@ impl ApplicationHandler for App {
                         let p = self.cursor;
                         let (used, order) = self.hud.planet_drop(p, state, player, queued);
                         if used {
-                            for old in self.hud.withdrawn.drain(..) {
-                                self.session.withdraw(&old);
-                            }
-                            if let Some(order) = order {
-                                self.session.queue(order);
-                            }
+                            self.planet_orders(order);
                             self.refresh();
                             return;
                         }
@@ -14878,7 +14927,7 @@ fn main() -> ExitCode {
                         eprintln!("taken back: {old:?}");
                         session.withdraw(&old);
                     }
-                    if let Some(order) = order {
+                    for order in order.into_iter().chain(hud.ground_orders.drain(..)) {
                         eprintln!("order: {order:?}");
                         session.queue(order);
                     }
@@ -15187,6 +15236,7 @@ fn main() -> ExitCode {
         held: Vec::new(),
         held_step: None,
         arrow_step: None,
+        funds_step: None,
         cursor: [0.0; 2],
         front_held: false,
         hovered: None,
