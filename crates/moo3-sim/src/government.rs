@@ -481,6 +481,36 @@ impl Causes {
         }
     }
 
+    /// A region's own causes: its people's restlessness under their race's
+    /// name, hunger with `food` the share met, and oppression against what
+    /// their species expects (`family`, the government and the empire's
+    /// setting). What hunger and oppression do goes on `mods` too.
+    pub fn of_region(
+        &mut self,
+        tables: &GovernmentTables,
+        who: crate::homeworld::RaceInfo<'_>,
+        food: Fixed,
+        (family, government, setting): (i64, u8, i64),
+        mods: &mut Modifiers,
+    ) {
+        self.add(&who.race.name, who.modifiers(&[]).raising(tags::UNREST));
+        if let Some(v) = starvation_unrest(tables, food) {
+            mods.push(tags::UNREST, Combine::Add, v);
+            self.add("Starve", v);
+        }
+        let oppressed = oppression_unrest(tables, family, government, setting, mods);
+        if let Some((op, value)) = oppressed {
+            mods.push(tags::UNREST, op, value);
+            // Below 0 either way when it calms them.
+            let raises = Modifiers(vec![crate::modifiers::Entry {
+                tag: tags::UNREST,
+                op,
+                value,
+            }]);
+            self.add("OppBad", raises.raising(tags::UNREST));
+        }
+    }
+
     /// The causes, the most points first (planet slot 176, `0x6997f0`).
     pub fn sorted(mut self) -> Vec<(String, Fixed)> {
         self.sums.sort_by_key(|c| std::cmp::Reverse(c.1));

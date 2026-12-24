@@ -1939,7 +1939,7 @@ fn saved_planets_clean_up_at_their_own_price() {
             }
             let (spent, _) = moo3_sim::spending::planet_spending(&played, p);
             all += 1;
-            same += u32::from(spent.pollution == p.budget.pollution.cost(spent.production));
+            same += u32::from(spent.pollution == p.budget.pollution.cost(spent.building));
         }
     }
     println!("{same} of {all} planets");

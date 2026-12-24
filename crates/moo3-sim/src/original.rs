@@ -1482,6 +1482,7 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
     // What the last turn's staffing (planet slot 31) left; the idle share
     // is kept in each region (`+0x48`) and read by [`empires`].
     planet.economy.employed = fixed(p.field_170);
+    planet.economy.factor = fixed(c.field_1d8[4]);
     let mut areas = p.regions.iter().flat_map(|r| r.activities.iter().flatten());
     planet.economy.staffing = areas.next().map_or(Fixed::ZERO, |a| fixed(a.field_28));
     let queue = |m: &gam::Market| -> Vec<crate::shipyard::BuildItem> {

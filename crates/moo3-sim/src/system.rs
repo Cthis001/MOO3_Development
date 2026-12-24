@@ -764,19 +764,24 @@ impl StableHash for Region {
 /// then its next planet does. Of planets that came in the same turn the
 /// port takes the innermost.
 pub fn collector(system: &mut StarSystem, empire: EmpireId) -> Option<usize> {
-    let owned = |p: &Planet| p.owner == Some(empire);
-    let planets = &mut system.planets;
-    for p in planets.iter_mut() {
+    for p in system.planets.iter_mut() {
         if p.budget.collects_for.is_some() && p.budget.collects_for != p.owner {
             p.budget.collects_for = None;
         }
     }
-    let at = planets
-        .iter()
-        .position(|p| owned(p) && p.budget.collects_for.is_some())
-        .or_else(|| planets.iter().position(owned))?;
-    planets[at].budget.collects_for = Some(empire);
+    let at = collects(system, empire)?;
+    system.planets[at].budget.collects_for = Some(empire);
     Some(at)
+}
+
+/// Which planet [`collector`] would pick, marking nothing.
+pub fn collects(system: &StarSystem, empire: EmpireId) -> Option<usize> {
+    let owned = |p: &Planet| p.owner == Some(empire);
+    let planets = &system.planets;
+    planets
+        .iter()
+        .position(|p| owned(p) && p.budget.collects_for == Some(empire))
+        .or_else(|| planets.iter().position(owned))
 }
 
 impl StableHash for Planet {

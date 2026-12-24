@@ -2886,7 +2886,7 @@ pub fn planet_info_content(
         _ => "ico_plnts_revolt2",
     };
     c.view.pictures.insert("UrstIcon".into(), icon.into());
-    planet_economics(state, p, star, queued, &mut c);
+    planet_economics(state, names, p, star, queued, &mut c);
     Some(c)
 }
 
@@ -2916,12 +2916,13 @@ impl Revenue {
     }
 }
 
-/// What a planet's REVENUE box shows.
-pub fn revenue(state: &GameState, p: &moo3_sim::system::Planet) -> Revenue {
+/// What a planet's REVENUE box shows. Its tax is what the planet would
+/// collect as things stand, not what it did last turn (`0x69d930`).
+pub fn revenue(state: &GameState, star: usize, p: &moo3_sim::system::Planet) -> Revenue {
     let (expenses, _) = moo3_sim::spending::planet_spending(state, p);
     Revenue {
         gdp: p.economy.gross_product,
-        tax: p.budget.income,
+        tax: moo3_sim::homeworld::tax_income(state, star, p),
         trade: p.economy.trade,
         grants: p.budget.granted,
         expenses,
@@ -2946,28 +2947,34 @@ pub fn area_counts(p: &moo3_sim::system::Planet) -> ([usize; 9], [usize; 9]) {
     (built, planned)
 }
 
-/// The ECONOMICS panel: last turn's revenue and the planet's bank.
+/// From where the ECONOMICS panels shorten INCOME, EXPENSES and the bank,
+/// and from where the parts of them (`0x576ac0`, both panels').
+pub const SUMS_FROM: i64 = 10_000;
+pub const PARTS_FROM: i64 = 100_000;
+
+/// The ECONOMICS panel: the planet's revenue and its bank.
 fn planet_economics(
     state: &GameState,
+    names: &Names,
     p: &moo3_sim::system::Planet,
     star: usize,
     queued: &[Command],
     c: &mut ScreenContent,
 ) {
     let t = &mut c.view.texts;
-    // Amounts in AU, as the original writes them (2743 AU).
-    let money = |n: i64| format!("{n} AU");
-    let r = revenue(state, p);
+    let money = |n: i64| amount(names, n, PARTS_FROM);
+    let sum = |n: i64| amount(names, n, SUMS_FROM);
+    let r = revenue(state, star, p);
     t.insert("RevnuRct/@101,22".into(), money(r.gdp));
     let rate = (planet_tax(p, star, queued) + 5) / 10;
     t.insert("RevnuRct/EUINRect@116,36".into(), format!("{rate}%"));
     t.insert("RevnuRct/@101,53".into(), money(r.tax));
     t.insert("RevnuRct/@101,65".into(), money(r.trade));
     t.insert("RevnuRct/@101,78".into(), money(r.grants));
-    t.insert("RevnuRct/@101,98".into(), money(r.income()));
-    t.insert("RevnuRct/@118,117".into(), money(r.expenses.total()));
-    t.insert("RevnuRct/@125,140".into(), money(r.start));
-    t.insert("RevnuRct/@125,154".into(), money(r.end()));
+    t.insert("RevnuRct/@101,98".into(), sum(r.income()));
+    t.insert("RevnuRct/@118,117".into(), sum(r.expenses.total()));
+    t.insert("RevnuRct/@125,140".into(), sum(r.start));
+    t.insert("RevnuRct/@125,154".into(), sum(r.end()));
     c.view
         .checks
         .insert(ECON_AI.into(), viceroy_on(p, star, queued));
@@ -8872,19 +8879,12 @@ pub(crate) mod tests {
         assert_eq!(counted, areas);
         // The bank now, and after the turn: tax and grants in, the
         // expenses out (`0x576ac0`).
-        let r = revenue(&state, planet);
+        let r = revenue(&state, at.0, planet);
         assert_eq!(
             t["RevnuRct/@125,140"],
-            format!("{} AU", planet.budget.balance)
+            amount(&names, planet.budget.balance, SUMS_FROM)
         );
-        assert_eq!(
-            t["RevnuRct/@125,154"],
-            format!(
-                "{} AU",
-                planet.budget.balance + planet.budget.income + planet.budget.granted
-                    - r.expenses.total()
-            )
-        );
+        assert_eq!(t["RevnuRct/@125,154"], amount(&names, r.end(), SUMS_FROM));
         assert_eq!(
             t["RevnuRct/@101,65"],
             format!("{} AU", planet.economy.trade)
