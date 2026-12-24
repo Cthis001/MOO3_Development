@@ -9,6 +9,10 @@
 //!
 //! LOAD GAME also lists the original game's own saves (`.gam`, plan 7.5)
 //! from its install, after the port's: loading one goes on from it.
+//!
+//! The empire screen's development plans load and save through the same
+//! panel over their own layouts, as the original's do (`0x44a480` and
+//! `0x44a620` open both): [`Panel::plans`].
 
 use crate::main_screen::{ScreenContent, Table};
 use crate::screen::View;
@@ -22,6 +26,10 @@ pub const SAVE_PANEL: &str = "LoadSave_SaveGame_Panel";
 pub const LOAD_PANEL: &str = "LoadSave_LoadGame_Panel";
 pub const OVERWRITE_PANEL: &str = "LoadSave_OverwriteSave";
 pub const DELETE_PANEL: &str = "LoadSave_DeleteSaveGame";
+/// The development plans' panels, and their files' ending.
+pub const SAVE_PLANS_PANEL: &str = "Empire_SaveDevPlan_Panel";
+pub const LOAD_PLANS_PANEL: &str = "Empire_LoadDevPlan_Panel";
+pub const PLANS_EXTENSION: &str = "dat";
 /// The panels' parts.
 pub const LIST: &str = "GListRct";
 pub const NAME_BOX: &str = "SavNameR";
@@ -30,6 +38,7 @@ pub const HEADER: &str = "Header";
 pub const CONFIRM: &str = "CnfrmBtR";
 pub const CANCEL: &str = "CncelBtR";
 pub const DELETE: &str = "DelFileR";
+pub const DELETE_PLANS: &str = "DelSaveR";
 /// The most characters in a save's name.
 pub const NAME_MAX: usize = 40;
 
@@ -41,6 +50,11 @@ pub fn dir() -> PathBuf {
         Some(d) => PathBuf::from(d),
         None => app_dir().join("Saves"),
     }
+}
+
+/// The folder development plans go in (the original's `DevPlans`).
+pub fn plans_dir() -> PathBuf {
+    app_dir().join("DevPlans")
 }
 
 /// The port's folder in the user's application data, which holds the
@@ -57,6 +71,10 @@ pub fn app_dir() -> PathBuf {
 /// A save's file: its name with the characters file names cannot hold
 /// changed to `_`.
 pub fn path_for(dir: &Path, name: &str) -> PathBuf {
+    file_for(dir, name, EXTENSION)
+}
+
+fn file_for(dir: &Path, name: &str, extension: &str) -> PathBuf {
     let clean: String = name
         .trim()
         .chars()
@@ -72,7 +90,7 @@ pub fn path_for(dir: &Path, name: &str) -> PathBuf {
     } else {
         clean
     };
-    dir.join(format!("{clean}.{EXTENSION}"))
+    dir.join(format!("{clean}.{extension}"))
 }
 
 /// Writes a save, through a temporary file so a failed write leaves the
@@ -197,6 +215,34 @@ pub fn list_originals(dir: &Path) -> Vec<Saved> {
     found.into_iter().map(|(_, s)| s).collect()
 }
 
+/// The development plan files in `dir`, by name. Files that do not read
+/// are left out.
+pub fn list_plans(dir: &Path) -> Vec<Saved> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut found: Vec<Saved> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case(PLANS_EXTENSION))
+        })
+        .filter_map(|path| {
+            crate::dev_plans::decode(&std::fs::read(&path).ok()?)?;
+            Some(Saved {
+                name: path.file_stem()?.to_string_lossy().into_owned(),
+                path,
+                turns: 0,
+                race: None,
+                original: false,
+            })
+        })
+        .collect();
+    found.sort_by(|a, b| a.name.cmp(&b.name));
+    found
+}
+
 /// Which panel is up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -224,6 +270,8 @@ pub enum Act {
 #[derive(Debug, Clone)]
 pub struct Panel {
     pub mode: Mode,
+    /// Whether it lists development plans, not games.
+    pub plans: bool,
     pub dir: PathBuf,
     pub saves: Vec<Saved>,
     pub picked: Option<usize>,
@@ -242,6 +290,7 @@ impl Panel {
         let saves = list(&dir);
         let mut p = Panel {
             mode,
+            plans: false,
             dir,
             saves,
             picked: None,
@@ -256,6 +305,21 @@ impl Panel {
         p
     }
 
+    /// The panel over development plans: nothing picked and no name yet.
+    pub fn open_plans(mode: Mode, dir: PathBuf) -> Panel {
+        Panel {
+            mode,
+            plans: true,
+            saves: list_plans(&dir),
+            dir,
+            picked: None,
+            name: TextField::with("", NAME_MAX),
+            ask: None,
+            problem: None,
+            originals: None,
+        }
+    }
+
     /// Lists the original game's saves in `dir` too, when loading.
     pub fn with_originals(mut self, dir: Option<PathBuf>) -> Panel {
         self.originals = dir.filter(|_| self.mode == Mode::Load);
@@ -268,9 +332,11 @@ impl Panel {
 
     /// The panel's layout name.
     pub fn layout(&self) -> &'static str {
-        match self.mode {
-            Mode::Save => SAVE_PANEL,
-            Mode::Load => LOAD_PANEL,
+        match (self.mode, self.plans) {
+            (Mode::Save, false) => SAVE_PANEL,
+            (Mode::Load, false) => LOAD_PANEL,
+            (Mode::Save, true) => SAVE_PLANS_PANEL,
+            (Mode::Load, true) => LOAD_PLANS_PANEL,
         }
     }
 
@@ -291,7 +357,11 @@ impl Panel {
 
     /// Reads the folder again, after a save or delete.
     pub fn refresh(&mut self) {
-        self.saves = list(&self.dir);
+        self.saves = if self.plans {
+            list_plans(&self.dir)
+        } else {
+            list(&self.dir)
+        };
         if let Some(d) = &self.originals {
             self.saves.extend(list_originals(d));
         }
@@ -299,7 +369,12 @@ impl Panel {
     }
 
     fn target(&self) -> PathBuf {
-        path_for(&self.dir, &self.name.text)
+        let extension = if self.plans {
+            PLANS_EXTENSION
+        } else {
+            EXTENSION
+        };
+        file_for(&self.dir, &self.name.text, extension)
     }
 
     /// A click on the panel's part `name` (or a question's).
@@ -326,7 +401,7 @@ impl Panel {
         match name {
             CANCEL => Some(Act::Close),
             CONFIRM => self.confirm(),
-            DELETE
+            DELETE | DELETE_PLANS
                 if self
                     .picked
                     .and_then(|i| self.saves.get(i))
@@ -398,8 +473,12 @@ impl Panel {
             .enumerate()
             .map(|(i, s)| {
                 let mark = if Some(i) == self.picked { "> " } else { "" };
+                let name = format!("{mark}{}", s.name);
+                if self.plans {
+                    return vec![name];
+                }
                 vec![
-                    format!("{mark}{}", s.name),
+                    name,
                     // Counted from 1, as the original's list does.
                     (s.turns + 1).to_string(),
                     s.race.map(race).unwrap_or_default(),
@@ -412,7 +491,11 @@ impl Panel {
                 gap: 0,
                 rect: LIST,
                 // NAME, TURN and RACE start at 13, 376 and 463 of 587.
-                columns: vec![8, 627, 776],
+                columns: if self.plans {
+                    vec![8]
+                } else {
+                    vec![8, 627, 776]
+                },
                 headings: Vec::new(),
                 rows,
                 clicks: Vec::new(),
@@ -517,6 +600,34 @@ mod tests {
         );
         assert!(!d.join("first.moo3save.tmp").exists());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn development_plans_have_their_own_panels_and_files() {
+        let dir = scratch("plans");
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut p = Panel::open_plans(Mode::Save, dir.clone());
+        assert_eq!(p.layout(), SAVE_PLANS_PANEL);
+        assert_eq!(p.click(CONFIRM), None, "no name yet");
+        p.key(Some(&Key::Text("Mines".into())));
+        let path = dir.join("Mines.dat");
+        assert_eq!(p.click(CONFIRM), Some(Act::Save(path.clone())));
+        let mut plans = moo3_sim::classes::Plans::default();
+        plans.set(3, 1, Some(moo3_sim::modifiers::Tag::new("PlanMine")));
+        crate::dev_plans::write(&path, &plans).unwrap();
+        std::fs::write(dir.join("Other.dat"), b"not plans").unwrap();
+        // It is there now: asks before writing over it.
+        assert_eq!(p.click(CONFIRM), None);
+        assert_eq!(p.question(), Some(OVERWRITE_PANEL));
+        let mut p = Panel::open_plans(Mode::Load, dir.clone());
+        assert_eq!(p.layout(), LOAD_PLANS_PANEL);
+        assert_eq!(p.click(CONFIRM), None, "nothing picked");
+        assert_eq!(p.content(&|_| String::new()).tables[0].rows, [["Mines"]]);
+        p.pick(0);
+        assert_eq!(p.click(CONFIRM), Some(Act::Load(path.clone())));
+        assert_eq!(p.click(DELETE_PLANS), None);
+        assert_eq!(p.click(CONFIRM), Some(Act::Delete(path)));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

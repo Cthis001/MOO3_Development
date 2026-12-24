@@ -9,6 +9,12 @@
 //! Antaran X systems; the empires spread over the rest, those that prefer
 //! the core taking the inner ones.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x55d1d0: The New Orions' ship limits and first technologies.
+// - 0x686ad0: The New Orions' ship limits and first technologies.
+// - 0x686af0: The New Orions' ship limits and first technologies.
+
 use moo3_core::{Fixed, GameRng, StarId};
 use moo3_data::rules::HomeworldSelection;
 

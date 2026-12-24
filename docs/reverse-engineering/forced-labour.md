@@ -35,7 +35,8 @@ Mine 0, Bio 1, Com 2, Manu 3, Mick 4, Econ 5, Gov 6, Hapy 7, Sci 8.
 
 `tRoboticFLU` (`0x928180`, constructor `0x682c90`) comes only from
 `FLUBot` items, through AI planet slot `0x54` (`0x651c10`). The one
-shipped `FLUBot` item, ComBots, becomes a ground unit instead, and the
+shipped `FLUBot` item, ComBots, would become a ground unit instead, but no
+queue ever offers it (economy-turn.md, "Ordering a building"), and the
 other "Bots" items are area buildings. So robots never exist in a shipped
 game and are not ported (their survival `0x682d90`, upkeep and lottery
 are noted above only).
@@ -123,8 +124,13 @@ Organic survival (`0x682c10`): the labourer stays when `ExpireChance +
 OppressFactor × slave oppression` (empire slot `0x198`, `+0x204`) is
 below a roll in `[0, 100)`.
 
-The caller of area slot 1 was not found. The port runs it for the
-empire's areas at the start of the step, after the empire's own list.
+**When (plan 9.45).** Region slot 80 (`0x6bd4c0`) runs area slot 1 on the
+region's three areas (slot 10 first when nobody holds the region). Region
+slot 78 (`0x6bcc40`) calls it, in each star's turn at the end of the turn:
+after the specials' countdown, before the region's people grow. So a
+labourer works at least the turn it comes in. The port ran the check at the
+start of the next turn's step until then; now `GameState::lose_labourers`
+does it here. The empire's own list is still checked at the step's start.
 Kind 7 labourers on the planet's list are never checked.
 
 ## What they do

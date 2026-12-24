@@ -5,6 +5,11 @@
 //! start"). The star is at the middle of a map that runs from -[`EDGE`] to
 //! [`EDGE`] both ways.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x5ae800: The way round what stands in the line.
+// - 0x5aea00: The way round what stands in the line.
+
 use moo3_core::trig::sin_cos;
 use moo3_core::{Fixed, GameRng};
 
@@ -558,24 +563,44 @@ fn way_in(planets: &[Point], from: Point, to: Point, pad: i64) -> Option<Vec<Poi
     Some(kept)
 }
 
-/// Whether `p` is in the four-sided `quad`, its edges included.
-fn inside(quad: &[Point; 4], p: Point) -> bool {
-    let mut sign = 0i64;
+/// The cells `from..=to` of a row that are inside `quad`, as up to two
+/// runs in order (the second is empty when `a > b`): those with every
+/// edge on one side, or on it. `row` is where cell 0 is.
+fn inside_row(quad: &[Point; 4], row: Point, (from, to): (i64, i64)) -> [(i64, i64); 2] {
+    const NONE: (i64, i64) = (1, 0);
+    // The cells where no edge is on its right, and on its left.
+    let mut runs = [(from, to); 2];
     for k in 0..4 {
         let (a, b) = (quad[k], quad[(k + 1) % 4]);
-        let cross = i128::from(b[0] - a[0]) * i128::from(p[1] - a[1])
-            - i128::from(b[1] - a[1]) * i128::from(p[0] - a[0]);
-        let s = cross.signum() as i64;
-        if s == 0 {
-            continue;
-        }
-        if sign == 0 {
-            sign = s;
-        } else if s != sign {
-            return false;
+        // How far to the left of the edge cell `c` is: `base + step * c`.
+        let base = (b[0] - a[0]) * (row[1] - a[1]) - (b[1] - a[1]) * (row[0] - a[0]);
+        let step = -(b[1] - a[1]) * CELL;
+        for (run, (base, step)) in runs.iter_mut().zip([(base, step), (-base, -step)]) {
+            if step > 0 {
+                run.0 = run.0.max(-base.div_euclid(step));
+            } else if step < 0 {
+                run.1 = run.1.min(base.div_euclid(-step));
+            } else if base < 0 {
+                *run = NONE;
+            }
         }
     }
-    true
+    let [one, two] = runs.map(|r| if r.0 > r.1 { NONE } else { r });
+    if one == NONE || two == NONE {
+        return if one == NONE {
+            [two, NONE]
+        } else {
+            [one, NONE]
+        };
+    }
+    if one.0 <= two.1 && two.0 <= one.1 {
+        return [(one.0.min(two.0), one.1.max(two.1)), NONE];
+    }
+    if one.0 < two.0 {
+        [one, two]
+    } else {
+        [two, one]
+    }
 }
 
 /// A place, kept on the map.
@@ -640,6 +665,25 @@ fn bearing(v: [Fixed; 2]) -> i64 {
     } else {
         CIRCLE / 2
     };
+    let end = half + CIRCLE / 2;
+    // Pieces turn many thousand times in a big battle, so a float guesses
+    // first; only a guess the whole numbers confirm counts.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+    let guess = {
+        let turns = (-(v[0].raw() as f64)).atan2(v[1].raw() as f64) / std::f64::consts::TAU;
+        ((turns * CIRCLE as f64).floor() as i64).rem_euclid(CIRCLE)
+    };
+    let fits = |&h: &i64| {
+        (half..end).contains(&h) && (h == half || left(h) >= 0) && (h + 1 == end || left(h + 1) < 0)
+    };
+    if let Some(h) = [guess, guess - 1, guess + 1].into_iter().find(fits) {
+        return h;
+    }
+    search_bearing(left, half)
+}
+
+/// [`bearing`] in the half circle from `half` on.
+fn search_bearing(left: impl Fn(i64) -> i128, half: i64) -> i64 {
     let (mut lo, mut hi) = (half, half + CIRCLE / 2);
     while hi - lo > 1 {
         let mid = (lo + hi) / 2;
@@ -879,11 +923,9 @@ impl Map {
                 };
                 let ((c0, c1), (r0, r1)) = (span(0), span(1));
                 for r in r0.max(0)..=r1.min(h - 1) {
-                    for c in c0.max(0)..=c1.min(w - 1) {
-                        let at = [origin[0] + c * CELL, origin[1] + r * CELL];
-                        if !inside(&quad, at) {
-                            continue;
-                        }
+                    let row = [origin[0], origin[1] + r * CELL];
+                    let runs = inside_row(&quad, row, (c0.max(0), c1.min(w - 1)));
+                    for c in runs.into_iter().flat_map(|(a, b)| a..=b) {
                         let k = r * w + c;
                         let cell = &mut grid[k as usize];
                         *cell = cell.wrapping_add(weight);
@@ -1020,6 +1062,65 @@ mod tests {
                 let old = map.distance(0, 1) <= Fixed::from_int(range);
                 assert_eq!(map.in_range(0, 1), old, "{a:?} {b:?} {range} {planet}");
             }
+        }
+    }
+
+    /// Whether a point is inside, cell by cell.
+    fn inside(quad: &[Point; 4], p: Point) -> bool {
+        let mut sign = 0i64;
+        for k in 0..4 {
+            let (a, b) = (quad[k], quad[(k + 1) % 4]);
+            let cross = i128::from(b[0] - a[0]) * i128::from(p[1] - a[1])
+                - i128::from(b[1] - a[1]) * i128::from(p[0] - a[0]);
+            let s = cross.signum() as i64;
+            if s == 0 {
+                continue;
+            }
+            if sign == 0 {
+                sign = s;
+            } else if s != sign {
+                return false;
+            }
+        }
+        true
+    }
+
+    #[test]
+    fn a_rows_runs_are_the_cells_inside() {
+        let mut rng = moo3_core::GameRng::new(12);
+        for n in 0..20_000 {
+            // Some of them small, crossed or flat.
+            let size = [2, 5, 60][n % 3];
+            let mut at = || {
+                let mut roll = || rng.range_i64(-size, size + 1) * CELL;
+                [roll(), roll()]
+            };
+            let quad = [at(), at(), at(), at()];
+            let row = at();
+            let runs = inside_row(&quad, row, (-3, 90));
+            let got: Vec<i64> = runs.into_iter().flat_map(|(a, b)| a..=b).collect();
+            let want: Vec<i64> = (-3..=90)
+                .filter(|c| inside(&quad, [row[0] + c * CELL, row[1]]))
+                .collect();
+            assert_eq!(got, want, "{quad:?} {row:?}");
+        }
+    }
+
+    #[test]
+    fn the_guessed_bearing_is_the_searched_one() {
+        let searched = |v: [Fixed; 2]| {
+            let left = |heading: i64| {
+                let d = toward(heading, Fixed::ONE).map(|f| i128::from(f.raw()));
+                d[0] * i128::from(v[1].raw()) - d[1] * i128::from(v[0].raw())
+            };
+            let near = left(0) > 0 || (left(0) == 0 && v[1] >= Fixed::ZERO);
+            search_bearing(left, if near { 0 } else { CIRCLE / 2 })
+        };
+        let mut rng = moo3_core::GameRng::new(13);
+        for n in 0..60_000 {
+            let size = [2, 300, 1 << 20, 1 << 33][n % 4];
+            let v = [0, 1].map(|_| Fixed::from_raw(rng.range_i64(-size, size + 1)));
+            assert_eq!(bearing(v), searched(v), "{v:?}");
         }
     }
 

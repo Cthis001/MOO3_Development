@@ -12,6 +12,12 @@
 // - 0x6c4a20: Special slot 23: all its modifier tags.
 // - 0x6c4b10: Special slot 8: a planet special's effect on its region.
 // - 0x6c4d30: Special slot 9: a planet special's Effect each turn.
+// - 0x43c9a0: What a planet special does when found, taken or used up.
+// - 0x6c5ed0: What a planet special does when found, taken or used up.
+// - 0x6c5f00: What a planet special does when found, taken or used up.
+// - 0x6c5f60: What a planet special does when found, taken or used up.
+// - 0x6c5fe0: What a planet special does when found, taken or used up.
+// - 0x6ca8f0: What a planet special does when found, taken or used up.
 
 use std::sync::Arc;
 
@@ -1354,12 +1360,15 @@ pub(crate) mod tests {
             buildings: Vec::new(),
             area_buildings: Default::default(),
             labourers: Default::default(),
+            eco_raised: 0,
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
             marked: Default::default(),
         };
         Planet {
             migration_targets: 0,
+            condemned: Vec::new(),
+            leader: None,
             name: String::new(),
             moves: Default::default(),
             unrest_causes: Vec::new(),
@@ -1375,6 +1384,7 @@ pub(crate) mod tests {
                 atmosphere: 50,
                 temperature: Fixed::ZERO,
                 temperature_index: 50,
+                look: None,
                 terraformed: None,
                 destroyed: false,
                 regions: vec![region; regions],

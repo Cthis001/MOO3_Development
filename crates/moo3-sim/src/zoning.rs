@@ -296,6 +296,17 @@ pub fn release(planet: &mut Planet, kind: u8, region: usize) {
     }
 }
 
+/// Takes the items marked to be scrapped out of the planet's queues
+/// (`0x6677b0`), an area's place open again.
+pub(crate) fn drop_scrapped(p: &mut Planet) {
+    p.ship_queue.retain(|i| !i.scrap);
+    p.planet_queue.retain(|i| !i.scrap);
+    while let Some(k) = p.improvement_queue.iter().position(|i| i.scrap) {
+        let item = p.improvement_queue.remove(k);
+        unqueue(p, &item);
+    }
+}
+
 /// An area left the queue unbuilt (`0x667450` from `0x667630` or
 /// `0x6675a0` with 2: a person took it out, or it could not be built):
 /// its place, queued with the item's kind and region and the flag of
@@ -436,12 +447,15 @@ pub(crate) mod tests {
             buildings: Vec::new(),
             area_buildings: Default::default(),
             labourers: Default::default(),
+            eco_raised: 0,
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
             marked: Default::default(),
         };
         Planet {
             migration_targets: 0,
+            condemned: Vec::new(),
+            leader: None,
             name: String::new(),
             moves: Default::default(),
             unrest_causes: Vec::new(),
@@ -457,6 +471,7 @@ pub(crate) mod tests {
                 atmosphere: 50,
                 temperature: Fixed::ZERO,
                 temperature_index: 0,
+                look: None,
                 terraformed: None,
                 destroyed: false,
                 regions: vec![region; regions],
@@ -494,6 +509,7 @@ pub(crate) mod tests {
             troop: false,
             governor,
             region: Some(region),
+            scrap: false,
         }
     }
 

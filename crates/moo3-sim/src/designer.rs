@@ -7,6 +7,15 @@
 //! change in the original's designer does. Notes in
 //! `docs/reverse-engineering/ship-designer.md`.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x506b80: The computer's ship designs: armour, shields, engines, and whether a design works.
+// - 0x506bd0: The computer's ship designs: armour, shields, engines, and whether a design works.
+// - 0x507060: The computer's ship designs: armour, shields, engines, and whether a design works.
+// - 0x5087c0: The computer's ship designs: armour, shields, engines, and whether a design works.
+// - 0x508d00: The computer's ship designs: armour, shields, engines, and whether a design works.
+// - 0x6dc380: The computer's ship designs: armour, shields, engines, and whether a design works.
+
 use moo3_core::Fixed;
 use moo3_data::modifier::{Op, Value};
 use moo3_data::rules::tech::{TechApplication, TechTree};
@@ -1146,13 +1155,12 @@ pub fn hull_rows(mission: u8, h: i64) -> Option<(i64, i64)> {
 
 /// Order 53 (`0x6380d0`, mode 2): redesign `empire`'s ships for
 /// `mission`. Its designs of that mission for starships and (but for
-/// transports) system ships are made obsolete, and new ones made on the hull
+/// transports) system ships are dropped, and new ones made on the hull
 /// rows of [`hull_rows`] (or the smallest hull that fits), for both
 /// styles; for warships (missions below 5) its bases too, on the largest
-/// hull that works. A design is added only if it passes [`check`]. The
-/// original deletes a design no ship uses and marks one in use
-/// (`0x6790d0`); here both are marked obsolete, so orders already given
-/// for them still stand and the AI picks the new ones from then on.
+/// hull that works. A design is added only if it passes [`check`]. A
+/// dropped design that a ship or a military queue uses (`in_use`, by
+/// index) is only marked obsolete, any other is deleted (`0x6790d0`).
 pub fn redesign(
     rules: &DesignRules,
     missions: &[ShipMission],
@@ -1160,6 +1168,7 @@ pub fn redesign(
     weapons: &[crate::combat::WeaponRow],
     empire: &mut crate::empire::Empire,
     mission: u8,
+    in_use: &std::collections::BTreeSet<u16>,
 ) {
     use crate::fleet::HullKind;
     let Some(row) = missions.get(usize::from(mission)) else {
@@ -1170,9 +1179,11 @@ pub fn redesign(
     let owner = u8::try_from(empire.id.0).unwrap_or(u8::MAX);
     let m = u32::from(mission);
     let drop = |empire: &mut crate::empire::Empire, kind: HullKind| {
-        for d in empire.designs.iter_mut().rev() {
+        for (i, d) in empire.designs.iter_mut().enumerate() {
             if d.mission == m && d.kind == kind {
                 d.obsolete = true;
+                let used = u16::try_from(i).is_ok_and(|i| in_use.contains(&i));
+                d.deleted |= !used;
             }
         }
     };

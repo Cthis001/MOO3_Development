@@ -68,8 +68,13 @@ pub struct Region {
     /// Terrain type: 0 to 2 when generated; homeworld tables also use 3.
     /// What each value means is not mapped yet.
     pub terrain: u8,
-    /// Ecosystem density, -2 (very sparse) to 2 (very dense).
+    /// Ecosystem density, -2 (very sparse) to 2 (very dense), as the
+    /// region's buildings raise it (region `+0x30`).
     pub ecosystem: i8,
+    /// How far [`Region::ecosystem`] is above the region's own (region
+    /// `+0x2c`), from its ecology buildings. Set by
+    /// [`crate::planet_buildings::refresh_ecosystem`].
+    pub eco_raised: i8,
     /// How many people live here: the planet owner's own, unless
     /// [`Region::people`] names another.
     pub population: Fixed,
@@ -81,10 +86,11 @@ pub struct Region {
     /// they differ. Read it through [`Region::others`], which leaves out
     /// a region whose people are gone.
     pub people: Option<People>,
-    /// Whose region this is on a planet nobody owns (region `+8`): an
-    /// empire's people settled here, or stayed when it lost the planet.
-    /// On an owned planet every region is its owner's, and this is not
-    /// set. Natives are nobody's.
+    /// Whose region this is, when not the planet's owner's (region `+8`).
+    /// On a planet nobody owns: an empire's people settled here, or stayed
+    /// when it lost the planet; natives are nobody's. On an owned planet:
+    /// the invader who took it in a ground battle. Ask
+    /// [`Region::held_by`].
     pub holder: Option<EmpireId>,
     /// Economy areas.
     pub areas: Areas,
@@ -140,14 +146,27 @@ pub struct Body {
     pub destroyed: bool,
     /// One per size step.
     pub regions: Vec<Region>,
+    /// How an original save says it looks. Only for drawing, so it is not
+    /// in the state's hash.
+    pub look: Option<std::sync::Arc<Look>>,
+}
+
+/// How a planet or moon looks (body `+0x04`, `+0x08` and `+0x3c`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Look {
+    /// The pictures of its surface and of its clouds (`x` for none).
+    pub pictures: [String; 2],
+    /// Where on its map its left edge is, in pixels.
+    pub turned: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Planet {
     /// 1..=8.
     pub orbit: u8,
-    /// Rolled in `0..500` when the planet is made; probably picks its
-    /// picture (not confirmed).
+    /// Rolled in `0..500` when the planet is made: where on its map the
+    /// planet's left edge is (`0x48e3b0`). It also picks the pictures of
+    /// a planet that has no [`Look`].
     pub variant: u16,
     pub body: Body,
     /// Earth years.
@@ -163,7 +182,8 @@ pub struct Planet {
     /// The colony's own money and spending.
     pub budget: crate::spending::Budget,
     /// The region an outpost ship settled (planet `+0x1a8`); a planet
-    /// takes one outpost.
+    /// takes one outpost, ever. The planet stays nobody's: see
+    /// [`Planet::outpost_of`].
     pub outpost: Option<u8>,
     /// The improvement queue (colony `+0x50`, planet slot 284, paid by
     /// spending category 3): economy areas, whose `design` is the area
@@ -196,6 +216,13 @@ pub struct Planet {
     /// The empires that made the planet a migration target (planet
     /// `+0x160`), one bit per empire slot. See [`crate::migration`].
     pub migration_targets: u32,
+    /// Its buildings marked to be pulled down (building `+0x1e`, orders 25
+    /// to 27). See [`crate::demolition`].
+    pub condemned: Vec<crate::demolition::Condemned>,
+    /// The ability of the leader in its job (planet `+0x20`), and the
+    /// empire whose leader he is. Made on the planet's first turn and kept
+    /// until its owner loses it.
+    pub leader: Option<(EmpireId, u8)>,
     /// Its classifications and when its owner took it (colony `+0x10`,
     /// `+0x14`, `+0x78`, `+0x7a`, `+0x7b`). See [`crate::classes`].
     pub standing: crate::classes::Standing,
@@ -221,6 +248,34 @@ pub struct Planet {
     /// its regions, the most first (planet slot 176, `0x6997f0`). Shown
     /// only, not hashed.
     pub unrest_causes: Vec<(String, Fixed)>,
+}
+
+impl Planet {
+    /// The empire whose outpost is here (planet slot `0x254`, `0x6ad7d0`):
+    /// whoever holds the region its outpost ship settled. Nobody once the
+    /// people there are gone.
+    pub fn outpost_of(&self) -> Option<EmpireId> {
+        let region = self.body.regions.get(usize::from(self.outpost?))?;
+        region.holder.or(self.owner)
+    }
+
+    /// The empires with people on a planet nobody owns (planet slot
+    /// `0x25c`, `0x6ad800`), the last region's first: outposts, and
+    /// colonies too small to claim it yet. None on an owned planet.
+    pub fn settlers(&self) -> Vec<EmpireId> {
+        let mut out = Vec::new();
+        if self.owner.is_some() {
+            return out;
+        }
+        for r in self.body.regions.iter().rev() {
+            if let Some(e) = r.holder.filter(|_| r.population > Fixed::ZERO) {
+                if !out.contains(&e) {
+                    out.push(e);
+                }
+            }
+        }
+        out
+    }
 }
 
 /// The longest name RENAME takes (its text box's limit).
@@ -361,6 +416,7 @@ fn roll_body(
         atmosphere,
         temperature: Fixed::ZERO,
         temperature_index: 0,
+        look: None,
         terraformed: None,
         destroyed: false,
         regions: Vec::new(),
@@ -406,6 +462,7 @@ fn roll_regions(sheet: &StarSheet, rng: &mut GameRng, body: &mut Body) {
                 buildings: Vec::new(),
                 area_buildings: Default::default(),
                 labourers: Default::default(),
+                eco_raised: 0,
                 infrastructure: Fixed::ONE,
                 specials: Vec::new(),
                 marked: Default::default(),
@@ -586,6 +643,8 @@ impl StarSystem {
             let moons = moons(sheet, rng, &body, t_eq, age_row);
             system.planets.push(Planet {
                 migration_targets: 0,
+                condemned: Vec::new(),
+                leader: None,
                 name: String::new(),
                 moves: Default::default(),
                 unrest_causes: Vec::new(),
@@ -649,6 +708,12 @@ impl Region {
     pub fn others(&self) -> Option<People> {
         self.people.filter(|_| self.population > Fixed::ZERO)
     }
+
+    /// Whether the region is `owner`'s, who owns the planet: not one an
+    /// invader took (region slot 100 against the planet's `+0x14`).
+    pub fn held_by(&self, owner: Option<EmpireId>) -> bool {
+        self.holder.is_none() || self.holder == owner
+    }
 }
 
 impl StableHash for Region {
@@ -677,6 +742,10 @@ impl StableHash for Region {
         if let Some(e) = self.holder {
             h.u8(0x71);
             h.value(&e);
+        }
+        if self.eco_raised != 0 {
+            h.u8(0x73);
+            h.u8(self.eco_raised as u8);
         }
         for (slot, m) in self.marked.iter().enumerate() {
             if let Some(kind) = m {
@@ -763,6 +832,17 @@ impl StableHash for Planet {
             h.u8(0x75);
             h.str(&self.name);
         }
+        for c in &self.condemned {
+            h.u8(0x76);
+            h.u8(c.region);
+            h.u8(c.slot);
+            h.bytes(&c.id.0);
+        }
+        if let Some((e, ability)) = self.leader {
+            h.u8(0x77);
+            h.value(&e);
+            h.u8(ability);
+        }
     }
 }
 
@@ -839,6 +919,7 @@ impl Planet {
             atmosphere: small(hab.atmosphere_factor + da, 255),
             temperature: kelvin_for_index(index),
             temperature_index: small(index, 255),
+            look: None,
             terraformed: None,
             destroyed: false,
             regions: template
@@ -876,6 +957,7 @@ impl Planet {
                         buildings: Vec::new(),
                         area_buildings,
                         labourers: Default::default(),
+                        eco_raised: 0,
                         infrastructure: Fixed::ONE,
                         specials: Vec::new(),
                         marked: Default::default(),
@@ -901,6 +983,7 @@ impl Planet {
                 atmosphere: small(m.atmosphere, 255),
                 temperature: kelvin_for_index(m.temperature),
                 temperature_index: small(m.temperature, 255),
+                look: None,
                 terraformed: None,
                 destroyed: false,
                 regions: m
@@ -918,6 +1001,7 @@ impl Planet {
                         buildings: Vec::new(),
                         area_buildings: Default::default(),
                         labourers: Default::default(),
+                        eco_raised: 0,
                         infrastructure: Fixed::ONE,
                         specials: Vec::new(),
                         marked: Default::default(),
@@ -928,6 +1012,8 @@ impl Planet {
         });
         let mut planet = Planet {
             migration_targets: 0,
+            condemned: Vec::new(),
+            leader: None,
             name: String::new(),
             moves: Default::default(),
             unrest_causes: Vec::new(),

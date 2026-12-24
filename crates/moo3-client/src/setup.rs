@@ -5,12 +5,13 @@
 
 use crate::main_screen::{ScreenContent, Table};
 use crate::screen::View;
+use moo3_data::layout::{Layout, Tag};
 
 /// The screen's layout.
 pub const LAYOUT: &str = "multiPlr";
-/// The panel at the top right, by what it is for: the master servers
-/// (`upperRT0`, GameSpy only), a picked game (`upperRT1`) and a new
-/// game's parameters (`upperRT2`).
+/// The panel at the top right, by what it is for: a picked game
+/// (`upperRT1`) and a new game's parameters (`upperRT2`). The original's
+/// `upperRT0`, for an internet service that has closed, is not used.
 pub const JOIN_PANEL: &str = "upperRT1";
 pub const CREATE_PANEL: &str = "upperRT2";
 /// Where the top-right panel goes, in the frame.
@@ -18,6 +19,17 @@ pub const PANEL_AT: &str = "GamePrmR";
 /// The status and chat lines, and the games found.
 pub const MESSAGES: &str = "ChatRect";
 pub const GAMES: &str = "GamesRct";
+/// The games box's rows: how tall each is, how many fit whole, and the
+/// box's scroll bar thumb.
+pub const GAME_ROW: f32 = 20.0;
+pub const GAME_ROWS: usize = 10;
+const GAMES_THUMB: &str = "SH000000";
+/// The boxes for a room's code and the relay's address, which the port adds
+/// beside the third button ([`add_room_boxes`]).
+pub const ROOM_BOX: &str = "RoomCode";
+pub const RELAY_BOX: &str = "RelayAdr";
+/// How many characters of the relay's address its box shows.
+const RELAY_SHOWN: usize = 19;
 /// The game port, which the address boxes leave out.
 pub const PORT: u16 = moo3_net::DEFAULT_PORT;
 
@@ -135,18 +147,50 @@ pub fn take_typed() -> bool {
     TYPED_NOW.with(|t| t.replace(false))
 }
 
-/// How to find the other machines (`CnTypesR`'s buttons; GameSpy's
-/// service is gone).
+/// Puts the room code's and the relay's boxes into the screen's layout,
+/// beside the third button: copies of the address box and of its first
+/// number's text.
+pub fn add_room_boxes(layout: &mut Layout) -> Option<()> {
+    let tag = |s: &str| {
+        let mut t = [0; 8];
+        for (to, from) in t.iter_mut().zip(s.bytes()) {
+            *to = from;
+        }
+        Tag(t)
+    };
+    let find = |l: &Layout, name: &str| l.nodes.iter().find(|n| n.name.text() == name).cloned();
+    let group = find(layout, "CnTypesR")?;
+    let words = find(layout, "0")?.id;
+    let frame = layout
+        .children(&group)
+        .iter()
+        .find(|n| n.position() == Some([84.0, 25.0]))?
+        .id;
+    for (name, x, wide) in [(ROOM_BOX, 84.0, 66.0), (RELAY_BOX, 154.0, 148.0)] {
+        let empty = tag("");
+        let into = layout.copy_rect(frame, group.id, empty, [x, 48.0], [wide, 20.0])?;
+        layout.copy_rect(words, into, tag(name), [5.0, 4.0], [wide - 8.0, 14.0])?;
+    }
+    Some(())
+}
+
+/// How to find the other machines (`CnTypesR`'s buttons). The third was
+/// for an internet service that has closed; the port has room codes there
+/// (plan 9.66).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Connect {
     Lan,
     Address,
+    /// A room on a relay, by its code.
+    Room,
 }
 
 /// The boxes, in the order Tab moves through them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
     Octet(usize),
+    RoomCode,
+    Relay,
     YourName,
     PlayerName,
     GameName,
@@ -181,11 +225,12 @@ pub struct SeatShown {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     /// Host a game named `game` as `name`; with `resume`, the saved game
-    /// of that name goes on.
+    /// of that name goes on. With `relay`, players come in by a room on it.
     Create {
         name: String,
         game: String,
         resume: Option<String>,
+        relay: Option<String>,
     },
     /// List the saved games (RESUME GAME): the window fills
     /// [`Setup::saves`].
@@ -194,6 +239,12 @@ pub enum Action {
     Launch,
     /// Join the game at `address` as `name`.
     Join { address: String, name: String },
+    /// Join the game in the room `code` of `relay` as `name`.
+    JoinRoom {
+        relay: String,
+        code: String,
+        name: String,
+    },
     /// Look for games on the local network.
     Refresh,
     /// Send a chat line.
@@ -210,6 +261,8 @@ pub enum Action {
 pub struct Setup {
     pub connect: Connect,
     pub octets: [TextField; 4],
+    pub room_code: TextField,
+    pub relay: TextField,
     pub your_name: TextField,
     pub player_name: TextField,
     pub game_name: TextField,
@@ -225,6 +278,8 @@ pub struct Setup {
     /// Games found on the network, and the one picked.
     pub games: Vec<Listed>,
     pub picked: Option<usize>,
+    /// The first row the games box shows.
+    pub games_first: usize,
     /// Saved games (name and turns played), listed in place of the games
     /// found while `Some`, and the one picked to resume.
     pub saves: Option<Vec<(String, u32)>>,
@@ -237,6 +292,8 @@ pub struct Setup {
     pub players: Vec<SeatShown>,
 }
 
+/// How long a room's code is.
+const ROOM_CODE: usize = 6;
 /// The lines shown at once.
 pub const SHOWN_LINES: usize = 8;
 
@@ -250,6 +307,8 @@ impl Setup {
         Setup {
             connect: Connect::Lan,
             octets: [octet(), octet(), octet(), octet()],
+            room_code: TextField::new(ROOM_CODE),
+            relay: TextField::new(255),
             your_name: TextField::with(name, 24),
             player_name: TextField::with(name, 24),
             game_name: TextField::with(&format!("{name}'s game"), 24),
@@ -259,6 +318,7 @@ impl Setup {
             lines: Vec::new(),
             games: Vec::new(),
             picked: None,
+            games_first: 0,
             saves: None,
             resume: None,
             hosting: false,
@@ -290,6 +350,21 @@ impl Setup {
         parts.join(".")
     }
 
+    /// The relay's box filled with the one last used.
+    pub fn with_relay(mut self, relay: &str) -> Setup {
+        self.relay = TextField::with(relay, self.relay.max);
+        self
+    }
+
+    /// The hosted game's room is open: its code goes in the box, to pass on.
+    pub fn room_open(&mut self, code: &str) {
+        self.room_code = TextField::with(code, ROOM_CODE);
+        self.say(format!(
+            "Room {code} is open. Give the others this code and the relay's address."
+        ));
+        self.say("Press LAUNCH when everyone has joined.");
+    }
+
     /// Add a status or chat line.
     pub fn say(&mut self, line: impl Into<String>) {
         self.lines.push(line.into());
@@ -298,6 +373,8 @@ impl Setup {
     fn field(&mut self, f: Field) -> &mut TextField {
         match f {
             Field::Octet(i) => &mut self.octets[i.min(3)],
+            Field::RoomCode => &mut self.room_code,
+            Field::Relay => &mut self.relay,
             Field::YourName => &mut self.your_name,
             Field::PlayerName => &mut self.player_name,
             Field::GameName => &mut self.game_name,
@@ -325,6 +402,7 @@ impl Setup {
                 .and_then(|i| self.games.get(i))
                 .map(|g| g.address.clone()),
             Connect::Address => self.typed_address(),
+            Connect::Room => None,
         }
     }
 
@@ -332,6 +410,9 @@ impl Setup {
         let mut order = Vec::new();
         if self.connect == Connect::Address {
             order.extend((0..4).map(Field::Octet));
+        }
+        if self.connect == Connect::Room {
+            order.extend([Field::RoomCode, Field::Relay]);
         }
         match self.panel {
             Some(Panel::Join) => order.push(Field::YourName),
@@ -347,8 +428,26 @@ impl Setup {
     /// full address box moves on by itself, as a dot does.
     pub fn key(&mut self, key: &Key) -> Option<Action> {
         let focus = self.focus?;
+        // The code of an open room is there to read, not to change.
+        if matches!(focus, Field::RoomCode | Field::Relay)
+            && (self.hosting || self.joining)
+            && matches!(key, Key::Text(_) | Key::Backspace | Key::Delete)
+        {
+            return None;
+        }
+        // Codes are in capitals.
+        let upper = match (focus, key) {
+            (Field::RoomCode, Key::Text(t)) => Some(Key::Text(t.trim().to_ascii_uppercase())),
+            _ => None,
+        };
+        let key = upper.as_ref().unwrap_or(key);
         if let (Field::Octet(i), Key::Text(t)) = (focus, key) {
             if t == "." {
+                // A full box has moved on already: the point typed after it
+                // does not skip the next one.
+                if self.octets[i.min(3)].text.is_empty() {
+                    return None;
+                }
                 self.focus = Some(Field::Octet((i + 1).min(3)));
                 return None;
             }
@@ -370,7 +469,7 @@ impl Setup {
             }
             Key::Enter => match focus {
                 Field::Chat => self.send_chat(),
-                Field::Octet(_) | Field::YourName => self.join(),
+                Field::Octet(_) | Field::RoomCode | Field::Relay | Field::YourName => self.join(),
                 Field::PlayerName | Field::GameName => self.create(),
             },
             _ => None,
@@ -389,6 +488,20 @@ impl Setup {
             return None;
         }
         let name = self.your_name.text.trim().to_owned();
+        if self.connect == Connect::Room {
+            let relay = self.relay.text.trim().to_owned();
+            let code = self.room_code.text.trim().to_owned();
+            if code.len() != ROOM_CODE {
+                self.say("Type the room's code: six letters and numbers.");
+            } else if relay.is_empty() {
+                self.say("Type the relay's address beside the code.");
+            } else if name.is_empty() {
+                self.say("Type your name first.");
+            } else {
+                return Some(Action::JoinRoom { relay, code, name });
+            }
+            return None;
+        }
         match self.join_address() {
             Some(address) if !name.is_empty() => Some(Action::Join { address, name }),
             Some(_) => {
@@ -398,7 +511,9 @@ impl Setup {
             None => {
                 self.say(match self.connect {
                     Connect::Lan => "Pick a game from the list first.",
-                    Connect::Address => "Type the host's address: four numbers up to 255.",
+                    Connect::Address | Connect::Room => {
+                        "Type the host's address: four numbers up to 255."
+                    }
                 });
                 None
             }
@@ -415,10 +530,16 @@ impl Setup {
             self.say("Type a player name and a game name first.");
             return None;
         }
+        let relay = (self.connect == Connect::Room).then(|| self.relay.text.trim().to_owned());
+        if relay.as_ref().is_some_and(String::is_empty) {
+            self.say("Type the relay's address first, beside the room's code.");
+            return None;
+        }
         Some(Action::Create {
             name,
             game,
             resume: self.resume.clone(),
+            relay,
         })
     }
 
@@ -440,14 +561,23 @@ impl Setup {
                 self.focus = Some(Field::Octet(0));
                 None
             }
-            (None, "RBtnR003") => {
-                self.say("GameSpy's service has closed: use LAN or an IP address.");
-                None
-            }
             (None, "0" | "1" | "2" | "3") => {
                 self.connect = Connect::Address;
                 self.panel = Some(Panel::Join);
                 self.focus = name.parse().ok().map(Field::Octet);
+                None
+            }
+            (None, "RBtnR003" | ROOM_BOX | RELAY_BOX) => {
+                // While a game is hosted or joined the way in stays.
+                if !(self.hosting || self.joining) {
+                    self.connect = Connect::Room;
+                    self.panel = Some(Panel::Join);
+                }
+                self.focus = Some(if name == RELAY_BOX {
+                    Field::Relay
+                } else {
+                    Field::RoomCode
+                });
                 None
             }
             (None, "createR") => {
@@ -476,7 +606,7 @@ impl Setup {
                     Some(Action::Back)
                 } else {
                     // Back to what the connection shows.
-                    self.panel = (self.connect == Connect::Address).then_some(Panel::Join);
+                    self.panel = (self.connect != Connect::Lan).then_some(Panel::Join);
                     self.focus = self.panel.map(|_| Field::YourName);
                     None
                 }
@@ -554,20 +684,31 @@ impl Setup {
         }
         view.texts
             .insert("ChatMsgR/@3,4".into(), shown(&self.chat, Field::Chat));
+        view.texts
+            .insert(ROOM_BOX.into(), shown(&self.room_code, Field::RoomCode));
+        // The end of a long address, where it is typed.
+        let relay = match (self.relay.text.is_empty(), self.focus) {
+            (true, Some(Field::Relay)) | (false, _) => shown(&self.relay, Field::Relay),
+            (true, _) => "relay's address".to_owned(),
+        };
+        let skip = relay.chars().count().saturating_sub(RELAY_SHOWN);
+        view.texts
+            .insert(RELAY_BOX.into(), relay.chars().skip(skip).collect());
+        view.texts.insert("RBtnR003".into(), "Room code".into());
         view.radio.insert(
             "CnTypesR".into(),
             match self.connect {
                 Connect::Lan => 0,
                 Connect::Address => 1,
+                Connect::Room => 2,
             },
         );
-        // The master server panel and GameSpy's logo are for a service
-        // that has closed.
+        // The logo is for an internet service that has closed.
         view.hide.push("GSpyLgoR".into());
         // CONNECTION sits on a white bar.
         view.dark.push("Header".into());
         let start = self.lines.len().saturating_sub(SHOWN_LINES);
-        let mut tables = vec![Table {
+        let tables = vec![Table {
             gap: 0,
             rect: MESSAGES,
             columns: vec![0],
@@ -578,59 +719,79 @@ impl Setup {
                 .collect(),
             clicks: Vec::new(),
         }];
-        if self.hosting {
-            let saved = self.players.iter().any(|p| p.empire.is_some());
-            tables.push(Table {
-                gap: 0,
-                rect: GAMES,
-                columns: vec![0, 380],
-                headings: vec!["PLAYER".into(), if saved { "EMPIRE" } else { "" }.into()],
-                rows: self
-                    .players
-                    .iter()
-                    .map(|p| vec![p.name.clone(), p.empire.clone().unwrap_or_default()])
-                    .collect(),
-                clicks: Vec::new(),
-            });
-        } else if let Some(saves) = &self.saves {
-            tables.push(Table {
-                gap: 0,
-                rect: GAMES,
-                columns: vec![0, 700],
-                headings: vec!["SAVED GAME".into(), "TURN".into()],
-                rows: saves
-                    .iter()
-                    .map(|(name, turns)| {
-                        let mark = if self.resume.as_ref() == Some(name) {
-                            "> "
-                        } else {
-                            ""
-                        };
-                        // Turns are shown from 1, as the game counts them.
-                        vec![format!("{mark}{name}"), (turns + 1).to_string()]
-                    })
-                    .collect(),
-                clicks: Vec::new(),
-            });
-        } else if self.connect == Connect::Lan {
-            tables.push(Table {
-                gap: 0,
-                rect: GAMES,
-                columns: vec![0, 700],
-                headings: vec!["GAME".into(), "PLAYERS".into()],
-                rows: self
-                    .games
-                    .iter()
-                    .enumerate()
-                    .map(|(i, g)| {
-                        let mark = if self.picked == Some(i) { "> " } else { "" };
-                        vec![format!("{mark}{}", g.name), g.players.clone()]
-                    })
-                    .collect(),
-                clicks: Vec::new(),
-            });
+        let rows = self.rows().len();
+        if rows > GAME_ROWS {
+            let first = self.games_first.min(rows - GAME_ROWS);
+            let part = [first, GAME_ROWS].map(|n| n as f32 / rows as f32);
+            view.thumbs.insert(GAMES_THUMB.into(), part);
+        } else {
+            view.still.push(GAMES_THUMB.into());
         }
         ScreenContent { view, tables }
+    }
+
+    /// The games box's rows, each its template (in the same file) and what
+    /// it shows: while hosting the players, the host first (`0x4f0d30`);
+    /// else the saved games or the games found (`0x4f08d0`).
+    pub fn rows(&self) -> Vec<(&'static str, View)> {
+        let row = |words: String, lit: bool| {
+            let mut v = View::default();
+            v.texts.insert("name".into(), words);
+            if lit {
+                v.tiles.insert("txtEntry".into(), "c4white_semi".into());
+            }
+            v
+        };
+        if self.hosting {
+            let player = |(i, p): (usize, &SeatShown)| {
+                let mut v = row(p.name.clone(), false);
+                // Players come in at once: each guest is accepted
+                // (`0x4efbf0`), and there is nothing to answer.
+                if i > 0 {
+                    v.pictures.insert("iconRect".into(), "icon_accept".into());
+                }
+                v.hide
+                    .extend(["EUINRect@254,2".into(), "EUINRect@272,2".into()]);
+                match &p.empire {
+                    Some(empire) => {
+                        v.texts.insert("PlyrEmpR".into(), empire.clone());
+                    }
+                    None => v.hide.push("PlyrEmpR".into()),
+                }
+                ("txtSrvEn", v)
+            };
+            return self.players.iter().enumerate().map(player).collect();
+        }
+        if let Some(saves) = &self.saves {
+            // Turns are shown from 1, as the game counts them.
+            let save = |(name, turns): &(String, u32)| {
+                let words = format!("{name}, turn {}", turns + 1);
+                ("txtEntry", row(words, self.resume.as_ref() == Some(name)))
+            };
+            return saves.iter().map(save).collect();
+        }
+        if self.connect != Connect::Lan {
+            return Vec::new();
+        }
+        let game = |(i, g): (usize, &Listed)| {
+            let words = format!("{} ({})", g.name, g.players);
+            ("txtGmEnt", row(words, self.picked == Some(i)))
+        };
+        self.games.iter().enumerate().map(game).collect()
+    }
+
+    /// A click `at` in the games box, `size` big: its bar scrolls it, and
+    /// a row is picked.
+    pub fn games_click(&mut self, at: [f32; 2], size: [f32; 2]) -> Option<Action> {
+        let rows = self.rows().len();
+        let last = rows.saturating_sub(GAME_ROWS);
+        let first = self.games_first.min(last);
+        if at[0] >= size[0] - 15.0 {
+            let by = crate::screen::bar_step(at[1], size[1], first, rows, GAME_ROWS);
+            self.games_first = first.saturating_add_signed(by).min(last);
+            return None;
+        }
+        self.pick_game(first + (at[1] / GAME_ROW) as usize)
     }
 
     /// What the top-right panel shows: its layout and its view; none
@@ -651,6 +812,9 @@ impl Setup {
                         .and_then(|i| self.games.get(i))
                         .map_or(String::new(), |g| g.name.clone()),
                     (Connect::Address, Some(a)) => a,
+                    (Connect::Room, _) if !self.room_code.text.is_empty() => {
+                        format!("Room {}", self.room_code.text)
+                    }
                     _ => String::new(),
                 };
                 view.texts.insert("upperRT1@0,0/@0,34".into(), info);
@@ -742,6 +906,13 @@ mod tests {
         assert_eq!(s.focus, Some(Field::Octet(2)));
         typed(&mut s, "0.7");
         assert_eq!(s.typed_address(), Some(format!("192.168.0.7:{PORT}")));
+        // With every point typed, the same.
+        for o in &mut s.octets {
+            *o = TextField::new(3);
+        }
+        s.focus = Some(Field::Octet(0));
+        typed(&mut s, "192.168.0.7");
+        assert_eq!(s.typed_address(), Some(format!("192.168.0.7:{PORT}")));
         assert_eq!(
             s.key(&Key::Enter),
             Some(Action::Join {
@@ -782,6 +953,7 @@ mod tests {
                 name: "Ann".into(),
                 game: "Ann's game".into(),
                 resume: None,
+                relay: None,
             })
         );
         s.hosting = true;
@@ -808,21 +980,26 @@ mod tests {
         assert!(s.saves.is_none());
         assert_eq!(s.lines.last().unwrap(), "There are no saved games.");
         s.show_saves(vec![("Ours".into(), 4), ("Old".into(), 0)]);
-        let c = s.content();
-        let games = c.tables.iter().find(|t| t.rect == GAMES).unwrap();
-        assert_eq!(games.rows[0], ["Ours", "5"]);
+        assert_eq!(s.rows()[0].1.texts["name"], "Ours, turn 5");
+        assert!(s.rows()[0].1.tiles.is_empty());
         s.pick_game(0);
         assert_eq!(s.resume.as_deref(), Some("Ours"));
         assert_eq!(s.panel, Some(Panel::Create));
-        let c = s.content();
-        let games = c.tables.iter().find(|t| t.rect == GAMES).unwrap();
-        assert_eq!(games.rows[0][0], "> Ours");
+        assert_eq!(s.rows()[0].1.tiles["txtEntry"], "c4white_semi");
+        // A long list scrolls by its bar.
+        s.saves = Some((0..12).map(|n| (format!("{n}"), n)).collect());
+        assert_eq!(s.games_click([295.0, 205.0], [304.0, 210.0]), None);
+        assert_eq!(s.games_first, 1);
+        s.games_click([20.0, 25.0], [304.0, 210.0]);
+        assert_eq!(s.resume.as_deref(), Some("2"));
+        s.resume = Some("Ours".into());
         assert_eq!(
             s.click("createR", "CREATE", Some(Panel::Create)),
             Some(Action::Create {
                 name: "Ann".into(),
                 game: "Ann's game".into(),
                 resume: Some("Ours".into()),
+                relay: None,
             })
         );
         // A second click goes back to a new game.
@@ -856,7 +1033,9 @@ mod tests {
             players: "1 of 4".into(),
         });
         s.pick_game(0);
-        assert_eq!(s.content().tables[1].rows[0][0], "> Bo's game");
+        let (_, v) = &s.rows()[0];
+        assert_eq!(v.texts["name"], "Bo's game (1 of 4)");
+        assert_eq!(v.tiles["txtEntry"], "c4white_semi");
         assert_eq!(
             s.click("joinR", "REQUEST JOIN", Some(Panel::Join)),
             Some(Action::Join {
@@ -902,9 +1081,11 @@ mod tests {
                 empire: Some("Quan".into()),
             },
         ];
-        let games = s.content().tables.remove(1);
-        assert_eq!(games.headings, ["PLAYER", "EMPIRE"]);
-        assert_eq!(games.rows[1], ["Di", "Quan"]);
+        let rows = s.rows();
+        assert!(!rows[0].1.pictures.contains_key("iconRect"));
+        let di = &rows[1].1;
+        assert_eq!((&*di.texts["name"], &*di.texts["PlyrEmpR"]), ("Di", "Quan"));
+        assert_eq!(di.pictures["iconRect"], "icon_accept");
         assert_eq!(s.pick_game(1), Some(Action::NextEmpire(1)));
         assert_eq!(s.pick_game(2), None);
         // A new game has no saved empires to give.
@@ -925,5 +1106,50 @@ mod tests {
         assert!(take_typed());
         f.insert("d");
         assert!(!take_typed(), "the box is full");
+    }
+
+    #[test]
+    fn a_room_is_opened_and_joined_by_its_code() {
+        let mut s = Setup::new("Ann");
+        assert_eq!(s.click("RBtnR003", "Room code", None), None);
+        assert_eq!((s.connect, s.panel), (Connect::Room, Some(Panel::Join)));
+        assert_eq!(typed(&mut s, "k7q2mxz"), None);
+        assert_eq!(s.room_code.text, "K7Q2MX");
+        // It needs the relay's address too.
+        assert_eq!(s.key(&Key::Enter), None);
+        assert!(s.lines.last().unwrap().contains("relay"));
+        s.click("createR", "CREATE GAME", None);
+        assert_eq!(s.click("createR", "CREATE", Some(Panel::Create)), None);
+        assert_eq!(s.click(RELAY_BOX, "", None), None);
+        typed(&mut s, "relay.example.org");
+        assert_eq!(
+            s.key(&Key::Enter),
+            Some(Action::JoinRoom {
+                relay: "relay.example.org".into(),
+                code: "K7Q2MX".into(),
+                name: "Ann".into(),
+            })
+        );
+        s.click("createR", "CREATE GAME", None);
+        assert_eq!(
+            s.click("createR", "CREATE", Some(Panel::Create)),
+            Some(Action::Create {
+                name: "Ann".into(),
+                game: "Ann's game".into(),
+                resume: None,
+                relay: Some("relay.example.org".into()),
+            })
+        );
+        // Once it is open, the box shows the code and keeps it.
+        s.hosting = true;
+        s.room_open("ABC234");
+        s.click(ROOM_BOX, "", None);
+        s.key(&Key::Backspace);
+        assert_eq!(s.room_code.text, "ABC234");
+        assert_eq!(s.panel, Some(Panel::Create));
+        // The kept relay fills its box; the end of a long one shows.
+        let s = Setup::new("Ann").with_relay("a-very-long-name.relay.example.org");
+        let view = s.content().view;
+        assert_eq!(view.texts[RELAY_BOX], "e.relay.example.org");
     }
 }

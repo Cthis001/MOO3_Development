@@ -48,7 +48,14 @@ fn to_fixed(q60: i128) -> Fixed {
 /// `(sin, cos)` of `index · 2π / 8192`. Only the low 13 bits of `index`
 /// count, as in the original.
 pub fn sin_cos(index: u32) -> (Fixed, Fixed) {
-    let i = index & (CIRCLE - 1);
+    // Battles ask for these many thousand times a second.
+    static TABLE: std::sync::OnceLock<Vec<(Fixed, Fixed)>> = std::sync::OnceLock::new();
+    let table = TABLE.get_or_init(|| (0..CIRCLE).map(series).collect());
+    table[(index & (CIRCLE - 1)) as usize]
+}
+
+/// [`sin_cos`] of a step of the circle, worked out.
+fn series(i: u32) -> (Fixed, Fixed) {
     let quarter = CIRCLE / 4;
     let (q, r) = (i / quarter, i % quarter);
     // Angle within the quadrant: r · π / 4096.

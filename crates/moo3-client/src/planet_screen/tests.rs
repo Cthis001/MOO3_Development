@@ -198,6 +198,24 @@ fn the_infrastructure_panel_zones_changes_and_removes_areas() {
         d.press(ms::REMOVE_STRUCTURE),
         Done::Order(Command::MarkArea { on: false, .. })
     ));
+    // A building is marked, and let stand, the same way.
+    d.orders.clear();
+    d.row(|a| matches!(a, Act::Structure(structures::Line::Building(..))));
+    assert!(grey(&d, ms::ADD_TO_REGION) && !grey(&d, ms::REMOVE_STRUCTURE));
+    for wanted in [true, false, true] {
+        let done = d.press(ms::REMOVE_STRUCTURE);
+        assert!(matches!(done, Done::Order(Command::MarkBuilding { on, .. }) if on == wanted));
+    }
+    let count = |s: &GameState| {
+        let p = ms::planet_at(s, at.0, at.1).unwrap();
+        let regions = p.body.regions.iter();
+        let there = regions.map(|r| {
+            let areas = r.area_buildings.iter().map(Vec::len).sum::<usize>();
+            r.buildings.len() + areas
+        });
+        p.buildings.len() + there.sum::<usize>()
+    };
+    assert_eq!(count(&play(&state, d.orders.clone())), count(&state) - 1);
     // A region with room takes an area, which shows at once and can be
     // taken back.
     d.orders.clear();
@@ -273,6 +291,28 @@ fn the_build_list_orders_moves_and_scraps() {
     ));
     assert!(d.view(2).texts["BldItem1"].is_empty());
     play(&state, d.orders.clone());
+    // One with points in it is only marked, and the mark comes off again.
+    let mut begun = state.clone();
+    use moo3_core::Fixed;
+    let mut item = moo3_sim::shipyard::BuildItem::new(0, 1, Fixed::ONE, Fixed::ZERO, Fixed::ONE);
+    (item.cost, item.progress) = (999_999, 1);
+    let home = begun.galaxy.systems[at.0].as_mut().unwrap();
+    let p = home.planets.iter_mut().find(|p| p.orbit == at.1).unwrap();
+    p.ship_queue.push(item);
+    let mut e = Desk::new(&begun, at, &layouts);
+    e.screen = d.screen.clone();
+    e.row(|a| a == Act::Entry(0));
+    for on in [true, false, true] {
+        let word = ["UNSCRAP ITEM", "SCRAP ITEM"][usize::from(on)];
+        assert_eq!(e.view(2).texts[ms::BUILD_ITEM], word);
+        assert_eq!(e.view(2).colours.contains_key("BldItem0"), !on);
+        let done = e.press(ms::BUILD_ITEM);
+        assert!(matches!(done, Done::Order(Command::ScrapBuild { at: 0, on: o, .. }) if o == on));
+    }
+    let after = play(&begun, e.orders.clone());
+    let home = after.galaxy.systems[at.0].as_ref().unwrap();
+    let p = home.planets.iter().find(|p| p.orbit == at.1).unwrap();
+    assert!(p.ship_queue.iter().all(|i| i.cost != 999_999));
     // The queue holds three.
     for _ in 0..2 {
         d.row(|a| matches!(a, Act::Build(_, 1)));
@@ -303,6 +343,40 @@ fn the_economics_panel_sets_funding_and_the_gift() {
     assert_eq!(d.view(1).texts["RschFndR"], "95%");
     d.press("RBtnR002");
     assert!(!d.view(1).texts["RschFndR"].contains('%'));
+    play(&state, d.orders);
+}
+
+#[test]
+fn the_system_screens_economics_panel_says_and_does_what_the_planets_does() {
+    let Some((state, at, layouts)) = desk() else {
+        return;
+    };
+    let mut d = Desk::new(&state, at, &layouts);
+    let g = d.game();
+    let panel = system_panel(&g, crate::system_screen::ECONOMICS, [0.0; 2]).unwrap();
+    let words = panel.words();
+    assert!(words["StrBankR#2"].ends_with(" AU"), "{words:?}");
+    let percent = |r: &str| words[r].trim_end_matches('%').parse::<i64>().unwrap();
+    let all = [
+        "MiltFndR", "PlntFndR", "EconFndR", "EnvrFndR", "RschFndR", "DebtFndR",
+    ];
+    let sum: i64 = all.iter().map(|r| percent(r)).sum();
+    assert!((90..=101).contains(&sum), "{words:?}");
+    // The arrows open the queues, and the box gives the viceroy's order.
+    let layout = layouts[&crate::system_screen::ECONOMICS.to_ascii_lowercase()].clone();
+    let areas = crate::screen::areas(&layout, [0.0; 2], &View::default());
+    let middle = |name: &str| {
+        let a = areas.iter().find(|a| a.name == name).unwrap();
+        [a.at[0] + a.size[0] / 2.0, a.at[1] + a.size[1] / 2.0]
+    };
+    for (name, which) in [("ToMiltQR", 0), ("ToPlntQR", 1)] {
+        let press = panel.press(&g, middle(name));
+        assert!(matches!(press, Some(SystemPress::Queue(q)) if q == which));
+    }
+    let Some(SystemPress::Order(order)) = panel.press(&g, middle(ms::ECON_AI)) else {
+        panic!("no order");
+    };
+    d.orders.push(order);
     play(&state, d.orders);
 }
 

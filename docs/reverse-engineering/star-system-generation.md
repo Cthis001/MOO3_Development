@@ -198,7 +198,9 @@ moons (`0x4116c0`).
   three DEA levels. Elder rows also set `MinTech`/`MaxTech`.
 * **Planet** (`0x4106b0`): size = `NumRegions`. Minerals and biodiversity
   come from the race record when it has them (bytes `+6` < 6 and `+7` < 5),
-  else from the template. Gravity is the template's when at least 1, else
+  else from the template. A record starts with 255 in both (`0x6cb3a0`); only
+  CUSTOMIZE's picks set them (`_PMine` and `_BioD`, read at `0x6cb6b0`;
+  `homeworld::CustomPicks::homeworld`, plan 9.7). Gravity is the template's when at least 1, else
   the species family's (a 21-entry table at `+0x5c` of the species
   database). The temperature index and atmosphere are the species' ideal
   (`Temp_factor`, `Atmosphere_factor`) plus `u - 5` and `v - 5` with `u`,
@@ -212,8 +214,7 @@ moons (`0x4116c0`).
 
 ## Still open
 
-* Where the race record's minerals/biodiversity bytes are loaded from;
-  homeworld buildings (`*HomeWorldBuildings`). The species gravity table,
+* Homeworld buildings (`*HomeWorldBuildings`). The species gravity table,
   the homeworld's orbit (it replaces the chosen system's best planet) and
   the fourth-region ecosystem tweak are in [`population.md`](population.md).
 * What the terrain values mean.

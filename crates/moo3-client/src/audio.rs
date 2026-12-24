@@ -3,7 +3,7 @@
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
-use moo3_client::mixer::{Mixer, Sound};
+use moo3_client::mixer::{Cue, Mixer, Sound};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -47,7 +47,8 @@ impl Audio {
         let mut sounds = HashMap::new();
         if let Ok(mut mob) = moo3_data::mob::MobArchive::open(install.sound_mob()) {
             let entries: Vec<_> = mob.files().cloned().collect();
-            let wanted = |n: &str| n.contains("UI sounds/") || n.contains("SpaceCombat/");
+            let folders = ["UI sounds/", "SpaceCombat/", "Political/"];
+            let wanted = |n: &str| folders.iter().any(|f| n.contains(f));
             for e in entries.iter().filter(|e| wanted(&e.name)) {
                 let Ok(bytes) = mob.read_entry(e) else {
                     continue;
@@ -118,6 +119,12 @@ impl Audio {
         self.play_music(key, Some(&path));
     }
 
+    /// No music, until some is asked for.
+    pub fn no_music(&self) {
+        self.asked.set(None);
+        self.play_music("", None);
+    }
+
     /// Play the original's music for `mood` and a race (its species
     /// family and race number), as `0x4ada50` does: the track
     /// `Music.txt` names, found in whichever folder holds it; silence
@@ -160,13 +167,41 @@ impl Audio {
         }
     }
 
-    /// Play a movie's sound track (FFmpeg's 16-bit stereo), or stop it.
-    pub fn movie(&self, samples: Option<Vec<i16>>) {
-        let sound = samples.map(|v| Sound {
-            channels: moo3_client::movie::SOUND_CHANNELS,
-            rate: moo3_client::movie::SOUND_RATE,
-            samples: v.into(),
-        });
+    /// Play an ambassador's voices one after another, by file stem in any
+    /// case. Those of the message before play no further than the one that
+    /// has begun.
+    pub fn talk(&self, names: &[String]) {
+        let named = |n: &String| {
+            let mut all = self.sounds.iter();
+            all.find(|(stem, _)| stem.eq_ignore_ascii_case(n))
+        };
+        let voices = names.iter().filter_map(named).map(|(_, s)| s.clone());
+        if let Ok(mut m) = self.mixer.lock() {
+            m.talk(voices.collect());
+        }
+    }
+
+    /// The sounds of a planet under fire, most of them from the voices'
+    /// archive.
+    pub fn scene(&self, cue: Cue) {
+        let Ok(mut m) = self.mixer.lock() else {
+            return;
+        };
+        match cue {
+            Cue::Fade(seconds) => m.fade_scene(seconds),
+            Cue::Play(names) => {
+                let find = |(name, volume, looped): (&str, f32, bool)| {
+                    let voice = self.voices.get(&name.to_ascii_uppercase());
+                    let sound = voice.or_else(|| self.sounds.get(name))?;
+                    Some((sound.clone(), volume, looped))
+                };
+                m.play_scene(names.into_iter().filter_map(find).collect());
+            }
+        }
+    }
+
+    /// Play a movie's sound track, or stop it.
+    pub fn movie(&self, sound: Option<Sound>) {
         if let Ok(mut m) = self.mixer.lock() {
             m.set_movie(sound.as_ref());
         }

@@ -118,6 +118,13 @@ habitability, racemodifiers, shipVisualInfo, terrainmaps, unrest.
   `LocalComputerPlayerAI`, `enableSpaceCombat`, `enableGroundCombat`,
   `disableFogOfWar`, `skipVersionCheck`, `debugMsgNetwork`,
   `debugMsgRandNums` (RNG tracing: a sign they hunted desyncs), and others.
+  They are read by `0x41bec0` into the preferences object at `0x97a028`
+  (plan 9.53). `enableSpaceCombat` (`+0xdb`) and `enableGroundCombat`
+  (`+0xdc`) skip those turn steps when 0; `disableFogOfWar` (`+0xf4`) stops
+  ship detection inside a space battle and nothing else; `disableMilitaryAI`
+  (`+0xe6`) stops the computer's military and `disableMilitaryMaint` (`+0xe5`)
+  military upkeep. Nothing was found that reads `TurnsPerTurn` or
+  `AutoHitDone`.
 
 ## Multiplayer: how the original worked
 

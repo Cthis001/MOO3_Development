@@ -6,6 +6,10 @@
 //! digit is the family's own number; two digits name one race, as
 //! `musicInfo.txt` lists them (`00 = Human`, `61 = Tachidi`, ...).
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x6cb1d0: Which race's music plays.
+
 use std::path::{Path, PathBuf};
 
 use crate::error::{DataError, Result};

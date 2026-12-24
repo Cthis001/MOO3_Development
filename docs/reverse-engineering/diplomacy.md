@@ -354,9 +354,12 @@ messages (`0x5b6070`) and picks one by lottery.
 ### What the port does
 
 `Command::SendMessage` (order 90); the receiver reads it in the same
-turn's diplomacy step, as above, with the rolls drawn from the diplomacy
-stream when it is first read (the original rolls when the message is
-made). Ranges are scaled by the decimals of the values, not of the text.
+turn's diplomacy step, as above. Its four modifier lists are rolled as
+the order is carried out, from a diplomacy stream of its own (9.51): the
+original rolls them as it makes the message (slot 0, `0x5b5f20`, called
+right after each constructor), also for a kept promise about a third
+empire (`0x5bb1d0`). The answer's own rolls (slot 11) are drawn when the
+AI answers, in both. Ranges are scaled by the decimals of the values, not of the text.
 `TradeAmt`, the notices and the moral outrage of ending enforced peace
 are not ported.
 
@@ -489,8 +492,10 @@ The callers:
 |---|---|
 | Space combat results (`0x468970`) | For each empire that lost ships: the design hull points (`+0x80`) of the ships lost, summed, / 100, rounded, at least 1, into `+0x74`, against every empire on the other side. Planetary defense bases destroyed (`PlnShd01`, `MisBase1`, `BeamBase`, `SpaceBase`), counted, into `+0x78` |
 | A planet taken (`0x6a2c40`, when it changes hands by conquest) | The planet's value (`+0x168`) and one planet |
-| A planet's forces lost at its conquest (`0x6a27a0`) | Counts of the old owner's things there into `+0x78`, and its troops (`0x49f0f0` summed) into `+0x74` |
-| `0x5952b0` and two places in `0x6c0xxx` (not identified; one passes a population figure and a region's population) | Counts into `+0x78`, population into `+0x80` |
+| A planet's destruction (`0x6a27a0`) | Counts of the old owner's things there into `+0x78`, and its troops (`0x49f0f0` summed) into `+0x74` |
+| A side's forces brought up to date after a round of a ground battle (`0x5952b0`; plan 9.45) | Units lost, militia too, into `+0x78`, against the other side's empire |
+| A region's share of a bombardment (region slot 64, `0x6c0620`; plan 9.45) | Areas and buildings destroyed into `+0x78`, the people killed into `+0x80` |
+| A region emptied when a planet's people are destroyed (region slot 73, `0x6c1810`; plan 9.45) | Its buildings and areas into `+0x78`, all its people into `+0x80` |
 
 So the table's row names do not match what the game puts in each place:
 ship hull points go in the `Troops` row. The diplomacy step weighs them
@@ -513,8 +518,8 @@ a planet records one planet and its value to the old owner (pass 108,
 `planet_value::planet_value` worked out before the battle, as the
 original reads the figure from its last economy turn). The side turn
 weighs them as above, with `0x5bdd60` read as the empires at war with
-the victim. Not ported: the bases, the forces lost at a conquest and the
-unidentified callers (population).
+the victim. Bases lost in space combat, a planet destroyed (`0x6a27a0`),
+bombardment and units lost in ground battles count too (plan 9.45).
 Last turn's score is kept (`Side::last_war_score`, plan 9.9); nothing
 found reads it.
 
@@ -971,7 +976,12 @@ still to come: with `n` regions and `s` = 13 - n,
 
 * asked for: `s` (doubled when most people there are of the taker's race,
   halved when of another species) times the asker's presence in the system
-  over the owner's (star slot 32, `0x6d54a0`: a running figure, up to 50);
+  over the owner's (star slot 32, `0x6d54a0`: a running figure, up to 50,
+  5 more when its planets there make over half the star's total). Star slot
+  31 (`0x6d5560`) adds to the figure, 60 at most: 2 for the first fleet
+  there (`0x6d7a40`), 1 for a colony founded or a planet taken, 1 less for
+  one lost. No shipped rule draws a planet to ask for, so the port leaves
+  the figure out;
 * its own: (value + 5) / 10 times `s`, halved when most people are of its
   species but another race, and 0 for its own people or a value above 200.
 
@@ -1257,7 +1267,8 @@ gift instead (pass 182). Then the first list that is not empty is
 drawn from (`0x620ff0`: a plain weighted list, mode 0, no thresholds).
 A `Threat` with an item to back it becomes that item's message
 (`0x5c7e10`). A declaration of war on the New Orions is dropped unless
-empire slot 329 allows it, and so is a message of the kind sent last
+empire slot 329 (`0x67d480`) allows it: one of the empire's own research
+fields must be past level 24 (plan 9.45). So is a message of the kind sent last
 (`+0x64`). Otherwise the emphasis is `rng(0, 4) + rng(0, 4)` and order
 90 sends it.
 
@@ -1269,7 +1280,7 @@ play, sends lists 1 to 4 with `SendMessage` and gifts and list 5 with
 Left out: the `FailMods` of a failed war check (applying them would change the relation from inside
 the orders). The number of wars is slot 309's counter
 (`Diplomacy::wars`, plan 9.9), place as the last power snapshot's, and
-slot 329 as never allowing war on the New Orions. Each side keeps the
+slot 329 as the original's (plan 9.45; before, never). Each side keeps the
 four counters and the last kind (`Side::proposal_turns`,
 `Side::last_sent`).
 
@@ -1400,3 +1411,35 @@ trade offers is between empires at war. The port does the same
 (`a_trade_offer_is_still_read_when_war_comes_with_it`), so no rule changed
 here. What did change is what reading a proposal does; see "Where a proposal
 goes".
+
+## The talking ambassadors (9.19)
+
+The exchange panel always has the ambassador's still (`pic_dip_<race>00`, set at
+`0x432da7`). With GAME OPTIONS' diplomacy animations on (`0x97a062`), viewing an
+incoming message plays clips over it, with voices (`0x42f760`, called by
+`0x434370`, which shows a message).
+
+**Which clips** (`0x42f520`). They are drawn for every message as the main screen is
+built, right after the message's words, with C `rand()`:
+
+* The race (`0x42f170`, 0 to 16) picks a clip name (table `0x8f5438`, `POL Human %c
+  %02d`) and a voice name (`0x8f547c`, `Po%cHum%02d`). Several races share a voice:
+  Eoladi and Imsaeis `Eth`; Grendarl, Raas and Sakkra `Sau`; Klackon and Tachidi
+  `Ins`; Nommo and Trilarian `Ith`.
+* The letter is the mood, from the message's emphasis (slot `0x34`): `C` for Beg and
+  Plead, `N` for Reason and State, `A` for Argue, Declare and Demand.
+* A number from 1 to 6 is rolled until three different ones have a clip. A number
+  already taken is rolled again for free; after 100 other tries it stops with what
+  it has (the Antarans have one clip a mood).
+* Each clip brings the voice of its own number, whether there is such a file or not.
+
+**How they play.** `tBinkMultiMovieDisplay` (`0x465e00`) plays each clip once, one
+after another, and its last picture stays. `tMultiSoundFilePlayer` (`0x72aa20`)
+plays the voices one after another at their own pace; a voice that has begun is not
+stopped when the panel goes.
+
+**The port.** `clips.rs` draws and plays them, and `Mixer::talk` says the voices. The
+dice are seeded from the message, like those of its words, so a message always
+draws the same clips and the game's random stream is not touched. The clip goes
+inside the still's white frame (402 x 301, the clip 400 x 299). Until the first
+picture is ready the still shows, where the original is black for a moment.

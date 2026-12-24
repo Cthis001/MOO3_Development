@@ -9,6 +9,12 @@
 // - 0x6642a0: Building slot 1: its modifier tags of one key into a list.
 // - 0x6643b0: Building slot 2: all its modifier tags into a list.
 // - 0x651af0: AI planet slot 19: puts a building of a technology in a region's area.
+// - 0x664580: Buildings: places, kinds, what they are worth, or how many an area takes.
+// - 0x6676a0: Buildings: places, kinds, what they are worth, or how many an area takes.
+// - 0x669940: Buildings: places, kinds, what they are worth, or how many an area takes.
+// - 0x66a6f0: Buildings: places, kinds, what they are worth, or how many an area takes.
+// - 0x66a9d0: Buildings: places, kinds, what they are worth, or how many an area takes.
+// - 0x6a3650: Buildings: places, kinds, what they are worth, or how many an area takes.
 
 use moo3_core::{Fixed, StateHasher};
 
@@ -31,11 +37,7 @@ pub fn rule(rules: &ResearchRules, id: Tag) -> Option<&AppRule> {
     let mut key = [0u8; 8];
     key[..4].copy_from_slice(&id.0[4..]);
     key[4..].copy_from_slice(&id.0[..4]);
-    rules
-        .applications
-        .binary_search_by_key(&key, |a| crate::research::map_key(&a.id))
-        .ok()
-        .and_then(|i| rules.applications.get(i))
+    rules.application(key)
 }
 
 /// `0x6645e0`: whether `research` has every field at the level the
@@ -311,6 +313,9 @@ pub fn place_code(
             let mut best = Fixed::from_int(-10000);
             let mut code = 0;
             for (r, region) in planet.body.regions.iter().enumerate() {
+                if !region.held_by(planet.owner) {
+                    continue;
+                }
                 for slot in 0..3 {
                     if !area_takes(b, id, kind, region, slot) {
                         continue;
@@ -396,6 +401,62 @@ pub fn finish(
     }
 }
 
+/// A queue's items without the buildings that have no place any more; one
+/// whose area or region is taken gets another place (`0x64ba60`). A
+/// building for an area stays while an area of its kind is queued before
+/// it, though never one at the head of the queue, which the original does
+/// not look at (`docs/original-bugs.md`, row 124).
+pub(crate) fn keep_placed(
+    rules: &ResearchRules,
+    planet: &Planet,
+    weights: &PlacementWeights,
+    facts: &dyn Fn() -> Vec<crate::improvements::RegionFacts>,
+    items: Vec<crate::shipyard::BuildItem>,
+) -> Vec<crate::shipyard::BuildItem> {
+    let mut kept: Vec<crate::shipyard::BuildItem> = Vec::with_capacity(items.len());
+    for mut item in items {
+        let Some((id, code)) = item.building else {
+            kept.push(item);
+            continue;
+        };
+        let Some(a) = rule(rules, id) else {
+            kept.push(item);
+            continue;
+        };
+        let r = planet.body.regions.get((code & 0xff) as usize);
+        let fits = match (code >> 24, r) {
+            (1, Some(r)) => {
+                let kind = AreaKind::from_code(i64::from((code >> 16) & 0xff));
+                let slot = ((code >> 8) & 0xff) as usize;
+                kind.is_some_and(|k| area_takes(&a.building, id, k, r, slot))
+            }
+            (2, Some(r)) => {
+                let few = a.building.min_region_pop.is_some_and(|m| r.population < m);
+                !few && !r.buildings.contains(&id)
+            }
+            (3, _) => allowance(rules, planet, a) >= 1,
+            _ => true,
+        };
+        if !fits {
+            let again = match code >> 24 {
+                3 => 0,
+                _ => place_code(a, planet, weights, &facts()),
+            };
+            let kind = ((code >> 16) & 0xff) as u16;
+            let coming = |i: &crate::shipyard::BuildItem| {
+                i.building.is_none() && !i.troop && i.design == kind
+            };
+            if again != 0 {
+                item.building = Some((id, again));
+            } else if code >> 24 != 1 || !kept.iter().skip(1).any(coming) {
+                continue;
+            }
+        }
+        kept.push(item);
+    }
+    kept
+}
+
 /// Hash a list of buildings.
 pub(crate) fn hash(h: &mut StateHasher, ids: &[Tag]) {
     h.u64(ids.len() as u64);
@@ -426,6 +487,41 @@ pub fn queue_of(app: &AppRule) -> Option<Queue> {
         "PlanEcon" | "SystEcon" | "SystSoci" => Some(Queue::Improvements),
         _ => None,
     }
+}
+
+/// What a region's own specials and buildings put on its list, for the
+/// people there: how many it holds and how they grow (region slot 41,
+/// `0x6c0160`). The Residential Metroplex (`MaxPop` +1) and Mass Vertical
+/// Urbanization (+2) work this way. As shipped no unrest state has an
+/// entry that growth or the limit reads, so those are left out.
+pub fn region_list(research: &ResearchRules, region: &Region) -> Modifiers {
+    let mut own = crate::specials::region_effects(region);
+    for &b in &region.buildings {
+        own.extend_from_slice(values(research, b));
+    }
+    Modifiers(own)
+}
+
+/// Works out a region's ecosystem again (`0x6bd500`, from region slot 78):
+/// its own plus its buildings' `EcoSystm` (+1 each from the Bioorganic
+/// Monitoring Station, the Regional Weather Controller, the Moisture
+/// Regulators and the Bioregeneration Enhancers), at most 2. A destroyed
+/// planet's region has none to raise. Every region in 71 of the
+/// original's autosaves holds this sum.
+pub fn refresh_ecosystem(research: &ResearchRules, region: &mut Region) {
+    let natural = region.ecosystem - region.eco_raised;
+    if natural < -2 {
+        return;
+    }
+    let tag = Tag::new("EcoSystm");
+    let entries = region.buildings.iter().flat_map(|&b| values(research, b));
+    let raise = entries
+        .filter(|e| e.tag == tag)
+        .fold(Fixed::ZERO, |a, e| a + e.value)
+        .trunc();
+    let now = (i64::from(natural) + raise).clamp(-2, 2) as i8;
+    region.ecosystem = now;
+    region.eco_raised = now - natural;
 }
 
 /// A region's modifier list (region slot 87, `0x6bff60`, rebuilt each
@@ -640,6 +736,7 @@ pub(crate) fn remove_area(planet: &mut Planet, region: usize, slot: usize) {
         crate::zoning::release(planet, kind.code(), region);
     }
     drop_area(&mut planet.body.regions[region], slot);
+    crate::demolition::area_gone(planet, region, slot);
 }
 
 #[cfg(test)]
@@ -777,6 +874,33 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn ecology_buildings_raise_a_regions_ecosystem_to_two_at_most() {
+        let station = |id| app(id, 1, vec![entry("EcoSystm", Combine::Add, 1)]);
+        let mut applications = vec![station("EcoA"), station("EcoB")];
+        applications.sort_by_key(|a| crate::research::map_key(&a.id));
+        let rules = ResearchRules {
+            applications,
+            ..ResearchRules::default()
+        };
+        let mut r = region([None; 3], 0);
+        r.ecosystem = 1;
+        r.buildings = vec![Tag::new("EcoA"), Tag::new("EcoB")];
+        refresh_ecosystem(&rules, &mut r);
+        assert_eq!((r.ecosystem, r.eco_raised), (2, 1));
+        // Doing it again changes nothing, and losing them takes it back.
+        refresh_ecosystem(&rules, &mut r);
+        assert_eq!((r.ecosystem, r.eco_raised), (2, 1));
+        r.buildings.clear();
+        refresh_ecosystem(&rules, &mut r);
+        assert_eq!((r.ecosystem, r.eco_raised), (1, 0));
+        // Nothing grows on a destroyed planet.
+        r.buildings = vec![Tag::new("EcoA")];
+        r.ecosystem = crate::destroy::NO_ECOSYSTEM;
+        refresh_ecosystem(&rules, &mut r);
+        assert_eq!(r.ecosystem, crate::destroy::NO_ECOSYSTEM);
+    }
+
+    #[test]
     fn planet_buildings_cost_more_on_bigger_planets() {
         let mut a = app("Base", 1, Vec::new());
         a.cost = Some(Fixed::from_int(100));
@@ -806,6 +930,7 @@ pub(crate) mod tests {
             buildings: Vec::new(),
             area_buildings: Default::default(),
             labourers: Default::default(),
+            eco_raised: 0,
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
             marked: Default::default(),
@@ -815,6 +940,8 @@ pub(crate) mod tests {
     pub(crate) fn planet(regions: Vec<Region>) -> Planet {
         Planet {
             migration_targets: 0,
+            condemned: Vec::new(),
+            leader: None,
             name: String::new(),
             moves: Default::default(),
             unrest_causes: Vec::new(),
@@ -830,6 +957,7 @@ pub(crate) mod tests {
                 atmosphere: 50,
                 temperature: Fixed::ZERO,
                 temperature_index: 0,
+                look: None,
                 terraformed: None,
                 destroyed: false,
                 regions,
@@ -858,6 +986,7 @@ pub(crate) mod tests {
     fn facts(food: &[i64]) -> Vec<crate::improvements::RegionFacts> {
         food.iter()
             .map(|&f| crate::improvements::RegionFacts {
+                taken: false,
                 population: Fixed::ZERO,
                 max_population: Fixed::from_int(4),
                 food: Fixed::from_int(f),
@@ -901,6 +1030,60 @@ pub(crate) mod tests {
         assert_eq!(p.body.regions[1].area_buildings[1], vec![Tag::new("Soil")]);
         assert_eq!(place_code(&a, &p, &W, &f), 0, "every farm has one");
         assert!(!finish(&a, code, &mut p, &W, &f));
+    }
+
+    #[test]
+    fn queued_buildings_with_no_place_left_go() {
+        use AreaKind::Farm;
+        let item = |building, design| crate::shipyard::BuildItem {
+            design,
+            count: 1,
+            cost: 10,
+            min_turns: 1,
+            turns: 0,
+            progress: 0,
+            building,
+            troop: false,
+            governor: false,
+            region: None,
+            scrap: false,
+        };
+        let mut r = rules();
+        let soil = Tag::new("Farm");
+        let hall = Tag::new("Seat");
+        for a in &mut r.applications {
+            a.building.place = Some(match a.id.as_str() {
+                "Farm" => Place::Area(Farm),
+                _ => Place::Planet,
+            });
+        }
+        let farm = [Some(Farm), None, None];
+        let mut p = planet(vec![region(farm, 0), region(farm, 0)]);
+        let f = facts(&[1, 2]);
+        let keep = |p: &Planet, items: &[crate::shipyard::BuildItem]| {
+            keep_placed(&r, p, &W, &|| f.clone(), items.to_vec())
+        };
+        let queue = [
+            item(Some((soil, 0x0101_0001)), 0),
+            item(Some((hall, 0x0300_0000)), 0),
+        ];
+        assert_eq!(keep(&p, &queue), queue, "both still fit");
+        // The planet's own building came another way, and region 1's farm
+        // has its soil: that one goes to region 0 instead.
+        p.buildings.push(hall);
+        p.body.regions[1].area_buildings[0].push(soil);
+        let kept = keep(&p, &queue);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].building, Some((soil, 0x0101_0000)));
+        // No farm left without one: it goes, unless a farm is queued
+        // before it, and one at the head of the queue does not count.
+        p.body.regions[0].area_buildings[0].push(soil);
+        assert!(keep(&p, &queue).is_empty());
+        let area = item(None, Farm.code().into());
+        let first = [area.clone(), queue[0].clone()];
+        assert_eq!(keep(&p, &first), first[..1]);
+        let second = [area.clone(), area, queue[0].clone()];
+        assert_eq!(keep(&p, &second), second);
     }
 
     #[test]

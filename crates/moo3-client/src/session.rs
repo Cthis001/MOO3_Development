@@ -109,20 +109,20 @@ impl Session {
     /// task force makes one attack a turn, so a new one takes the place of
     /// the last.
     pub fn queue(&mut self, command: Command) {
-        use crate::ground_window::ordered;
         use crate::main_screen::attack_of;
         if self.player.is_some() {
             if let Some((tf, ..)) = attack_of(&command) {
                 self.queued
                     .retain(|c| attack_of(c).is_none_or(|a| a.0 != tf));
             }
-            // So does a new plan or weapons order for a ground battle.
-            if let Some(at) = ordered(&command) {
-                let kind = std::mem::discriminant(&command);
-                self.queued
-                    .retain(|c| ordered(c) != Some(at) || std::mem::discriminant(c) != kind);
-            }
             self.queued.push(command);
+        }
+    }
+
+    /// Takes back the last order queued this turn that equals `command`.
+    pub fn withdraw(&mut self, command: &Command) {
+        if let Some(at) = self.queued.iter().rposition(|c| c == command) {
+            self.queued.remove(at);
         }
     }
 
@@ -308,26 +308,6 @@ mod tests {
         let state = GameState::with_empires(9, &GalaxyConfig::default(), &setups);
         let me = player.then(|| state.empires[1].id);
         Session::new(state, me)
-    }
-
-    #[test]
-    fn a_ground_battle_keeps_its_last_orders() {
-        let mut s = session(true);
-        let plan = |orbit, plan| Command::GroundPlan {
-            star: moo3_core::StarId(3),
-            orbit,
-            plan,
-        };
-        let weapons = Command::GroundWeapons {
-            star: moo3_core::StarId(3),
-            orbit: 1,
-            special: [true, false, false],
-            collateral: 1,
-        };
-        for c in [plan(1, 2), weapons.clone(), plan(2, 4), plan(1, 5)] {
-            s.queue(c);
-        }
-        assert_eq!(s.queued(), [weapons, plan(2, 4), plan(1, 5)]);
     }
 
     #[test]

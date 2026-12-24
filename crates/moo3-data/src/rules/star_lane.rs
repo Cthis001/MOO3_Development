@@ -1,5 +1,9 @@
 //! `StarLane.txt`: star-lane levels and travel speed multipliers.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x6dd240: Reads StarLaneInfo.
+
 use super::{Ctx, RuleSet};
 use crate::error::{DataError, Result};
 
