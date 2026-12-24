@@ -413,17 +413,13 @@ impl PlanetScreen {
         l.view.open = Some(name.into());
         let mut tab = Layer::seated(g, name, l.area("DemogDst")?.at)?;
         if self.unrest {
-            // The unrest of the regions with people, at least 0
-            // (planet slot `0x2c8`, `0x699ae0`).
-            let lived = || regions.iter().filter(|r| r.population > Fixed::ZERO);
-            let points = lived().fold(Fixed::ZERO, |a, r| a + r.unrest);
-            let points = points.max(Fixed::ZERO).to_f64();
+            let (points, peopled) = moo3_sim::government::unrest_count(regions);
             let count = g.fill(
                 "URSTCNTF",
                 "%unrestCount% across %numRegions% regions",
                 &[
-                    ("unrestCount", format!("{points:.1}")),
-                    ("numRegions", lived().count().to_string()),
+                    ("unrestCount", format!("{:.1}", points.to_f64())),
+                    ("numRegions", peopled.to_string()),
                 ],
             );
             tab.text("UnrstCtR/EUINRect@76,0", count);

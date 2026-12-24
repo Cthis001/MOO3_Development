@@ -575,18 +575,28 @@ pub fn empire_unrest(
     )
 }
 
+/// The unrest of a planet's regions with people, added up and at least 0,
+/// and how many there are (planet slot 178, `0x699ae0`): what the planet
+/// screen's UNREST tab counts (`0x57d4b0`).
+pub fn unrest_count(regions: &[Region]) -> (Fixed, usize) {
+    let mut sum = Fixed::ZERO;
+    let mut count = 0;
+    for r in regions.iter().filter(|r| r.population > Fixed::ZERO) {
+        sum += r.unrest;
+        count += 1;
+    }
+    (sum.max(Fixed::ZERO), count)
+}
+
 /// The mean unrest of the regions with people of some planets, each
 /// planet's sum kept at 0 or more.
 fn mean_unrest<'a>(planets: impl Iterator<Item = &'a [Region]>) -> Fixed {
     let mut sum = Fixed::ZERO;
     let mut count = 0i64;
     for regions in planets {
-        let mut own = Fixed::ZERO;
-        for r in regions.iter().filter(|r| r.population > Fixed::ZERO) {
-            own += r.unrest;
-            count += 1;
-        }
-        sum += own.max(Fixed::ZERO);
+        let (own, peopled) = unrest_count(regions);
+        sum += own;
+        count += peopled as i64;
     }
     if count == 0 {
         Fixed::ZERO
@@ -799,6 +809,11 @@ mod tests {
         assert_eq!(mean(&[&two, &[region(1, -9)]]).to_f64(), 1.5);
         assert_eq!(mean(&[]), Fixed::ZERO);
         assert_eq!(empire_unrest(&[], moo3_core::EmpireId(1)), Fixed::ZERO);
+        // The planet screen's count: the scores' sum over peopled regions
+        // (KLACKON turn 202: Achird I 0.0, Achird II 8.9 across 4).
+        let calm = [region(6, -2), region(6, -2), region(0, 50)];
+        assert_eq!(unrest_count(&calm), (Fixed::ZERO, 2));
+        assert_eq!(unrest_count(&one), (Fixed::from_int(9), 2));
     }
 
     #[test]
