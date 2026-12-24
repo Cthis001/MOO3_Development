@@ -210,8 +210,13 @@ addr	row	verdict	port	note
 0x4a6350	8.12	Covered	moo3-net/src/turn.rs	Waits for every player's key (PCMDBUFK) before orders are read; the port's reveal step.
 0x4aa9a0	8.12	Covered	moo3-net/src/lobby.rs	Applies the galaxy's new-game choices (difficulty, size, specials, turn limit, the three seeds) and fills the random table.
 0x4aab60	8.12	Covered	moo3-net/src/lobby.rs	Applies one player's new-game choices (race, picks, banner, seat type) to the empire.
+<<<<<<< HEAD
 0x4ae660	8.12	Covered	moo3-sim/src/state.rs	Reseeds from the three saved seeds and refills the 3,072-byte random table; the port starts the turn's shared dice and the other seeded streams instead (turn-and-multiplayer.md).
 0x4b1390	8.12	Gap		The autosave: every N turns (the setting from 0x4b0410) writes SaveGameFiles:AutoSaveHistory:AutoSave_%05d.gam. The port's client has no autosave.
+=======
+0x4ae660	8.12	Covered	moo3-sim/src/state.rs	Reseeds from the three saved seeds and refills the 3,072-byte random table; the port gives each subsystem its own seeded stream instead (turn-and-multiplayer.md).
+0x4b1390	8.12	Covered	moo3-client/src/saves.rs	The autosave: every N turns (history.dat, 0x4b0410) and on turn 1 of a new game writes SaveGameFiles:AutoSaveHistory:AutoSave_%05d.gam and prunes the folder (0x4b1190); saves::autosave (save-files.md).
+>>>>>>> origin/main
 0x4c6920	8.12	N/A		The new-game screen's frame drawing.
 0x4c6a10	8.12	N/A		The new-game screen's window size and layout.
 0x4c6ac0	8.12	Covered	moo3-net/src/session.rs	A player who disconnects is handed to the AI (MLTPLRDC, "has disconnected, reverting to AI").

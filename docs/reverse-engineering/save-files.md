@@ -5,6 +5,43 @@ Saves are `SaveGameFiles\*.gam`; autosaves are
 turn by default). The port reads them in `moo3_data::gam`; the
 `gam_ls` example prints what it reads.
 
+## The autosave (`0x4b1390`)
+
+Traced 2026-12-24.
+
+* **When.** Step 15 of a turn, after the turn number went up
+  ([turn-and-multiplayer.md](turn-and-multiplayer.md)), and once as a new
+  game is made, for turn 1 (`tGameStateMakeGame` slot 4, `0x4c68e0`, after
+  the galaxy's first ageing). Loading writes none.
+* **Who.** It does not ask whether the game is a network one: every machine
+  writes its own.
+* **How often.** `AutoSaveHistory\history.dat` holds three numbers with
+  commas: the last turn saved, how many turns apart, how many to keep.
+  `0x4b0140` makes the folder and the file (`0, 1, 5`) when missing. No
+  screen changes them. `0x4b0410` reads them; with fewer than three
+  numbers, or an interval of 0, there is no autosave. Otherwise a turn is
+  saved when it divides by the interval.
+* **What is cleared.** After writing, the file's first number becomes this
+  turn, and `0x4b1190` deletes each autosave whose number is above it, or at
+  or below it less interval times kept. So five are kept, and the first
+  autosave of a new game (turn 1), or of an older save played on, deletes
+  the later ones of the game before.
+* **In the lists.** SAVE GAME and LOAD GAME both list `SaveGameFiles\*.gam`
+  first, then the autosaves (`0x4b0ba0`). A network game's load takes
+  autosaves too, by the prefix `AutoSaveHistory:` (`0x4a97b0`).
+
+**In the port** (`moo3_client::saves::autosave`): the same, in the port's
+saves folder, as `AutoSaveHistory/AutoSave_00010.moo3save` with a
+`history.dat` of the same form. A save is the game's record with the
+Master's notes seen. It is written after a turn played here, over the
+network or by auto-run; a turn played again from the scheduler or a battle
+overwrites it. Staged battles and games with no record have none. A failure
+is printed and play goes on. Runs with no window (`--screenshot`) write
+none unless `--menu` or `MOO3_SAVE_DIR` is given. LOAD GAME and the
+multi-player RESUME GAME list them as `AutoSaveHistory:AutoSave_00010`,
+after the player's own saves; SAVE GAME leaves them out, unlike the
+original, since a save there goes to the player's own folder.
+
 ## Sections
 
 `0x4b0630` builds the file in memory twice (once to measure it) through

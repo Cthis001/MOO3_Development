@@ -46,8 +46,13 @@ during a long turn. Steps that wait on other machines show the wait screen
 | 8 | One method is called on every fleet of every empire (not identified yet; movement or combat readiness are candidates); then **run space combat** if enabled. | `0x4d2020` |
 | 9 | **Bombardment** done (`bombDone`). | |
 | 10-13 | **Ground combat**: set up (`gcbtInit`), resolve for non-AI participants, wait until all are finished, clean up (`gcbtDone`). | `0x4d2080`-`0x4d2100`, `0x59c5e0` |
+<<<<<<< HEAD
 | 14 | **Aging the galaxy** (`ageGDone`): per-empire end-of-turn updates, galaxy-wide updates (several passes over all empires and planets), then **elimination / game-over checks** per empire, then a snapshot of the whole game (`0x4ac000`), then the refill of the random table. | `0x4ac190` |
 | 15 | **Autosave** to `SaveGameFiles:AutoSaveHistory:AutoSave_%05d.gam`. | `0x4b1390` |
+=======
+| 14 | **Aging the galaxy** (`ageGDone`): per-empire end-of-turn updates, galaxy-wide updates (several passes over all empires and planets), then **elimination / game-over checks** per empire, then reseed the random table. | `0x4ac190` |
+| 15 | **Autosave** to `SaveGameFiles:AutoSaveHistory:AutoSave_%05d.gam`, on every machine ([save-files.md](save-files.md)). | `0x4b1390` |
+>>>>>>> origin/main
 | 16+ | Turn finished, back to `tGameStatePlayingGame`. | |
 
 Steps that "wait" call a barrier (`0x4d09c0`) that sends the wait event to

@@ -489,6 +489,83 @@ pub fn queue_of(app: &AppRule) -> Option<Queue> {
     }
 }
 
+/// Where a planet stands for the rules of what its queues take: whether
+/// it is its system's main planet, the empire's capital, and in the
+/// capital's system.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Rank {
+    pub main: bool,
+    pub capital: bool,
+    pub capital_system: bool,
+}
+
+impl Rank {
+    /// `me`'s planet at `orbit` of `star`.
+    pub fn of(state: &crate::GameState, me: moo3_core::EmpireId, star: usize, orbit: u8) -> Rank {
+        let system = state.galaxy.systems.get(star).and_then(Option::as_ref);
+        let main = system.and_then(|s| crate::ai::main_planet(s, me));
+        let capital = state.empire(me).and_then(|e| e.home.zip(e.capital));
+        Rank {
+            main: main == Some(orbit),
+            capital: capital.is_some_and(|(s, o)| (s.0 as usize, o) == (star, orbit)),
+            capital_system: capital.is_some_and(|(s, _)| s.0 as usize == star),
+        }
+    }
+}
+
+/// Whether the queue `queue` of `planet`, as it stands, takes one more of
+/// the building `a` (`0x666020`, which leaves the rest out of the list of
+/// what can be built). `placed` says whether the planet has a place for it.
+///
+/// * It belongs in that queue ([`queue_of`]).
+/// * The improvement and planetary queues hold none of it, and for the
+///   planetary one the planet has none ([`has`]).
+/// * A `System` building is for the system's main planet, an `Imperial`
+///   one for the capital.
+/// * One with a special tag or for the planet needs more of an
+///   [`allowance`] than the queue holds of it.
+/// * With a government area on the planet, a system seat is not for the
+///   capital's system but on the capital, and the imperial seat is for a
+///   main planet with the system seat.
+pub fn takes(
+    rules: &ResearchRules,
+    planet: &Planet,
+    queue: Queue,
+    rank: Rank,
+    a: &AppRule,
+    placed: impl FnOnce(&AppRule) -> bool,
+) -> bool {
+    let b = &a.building;
+    if queue_of(a) != Some(queue) || !(rank.main || !b.system) || !(rank.capital || !b.imperial) {
+        return false;
+    }
+    let id = Tag::new(&a.id);
+    let items = match queue {
+        Queue::Military => &planet.ship_queue,
+        Queue::Planetary => &planet.planet_queue,
+        Queue::Improvements => &planet.improvement_queue,
+    };
+    let of_it = items.iter().filter(|i| i.building.map(|b| b.0) == Some(id));
+    let queued = of_it.count() as i64;
+    if queue != Queue::Military && queued > 0 || queue == Queue::Planetary && has(planet, id) {
+        return false;
+    }
+    let governed = || regions_with(planet, AreaKind::Government) > 0;
+    let room = match b.place {
+        _ if b.special.is_some() => allowance(rules, planet, a) > queued,
+        Some(Place::Planet) => allowance(rules, planet, a) > queued,
+        Some(Place::Area(_)) if id == SYSTEM_SEAT => {
+            !governed() || !rank.capital_system || rank.capital
+        }
+        Some(Place::Area(_)) if id == IMPERIAL_SEAT => {
+            !governed() || (rank.main && has(planet, SYSTEM_SEAT))
+        }
+        Some(Place::Area(_) | Place::Region) => true,
+        Some(Place::Special) | None => false,
+    };
+    room && placed(a)
+}
+
 /// What a region's own specials and buildings put on its list, for the
 /// people there: how many it holds and how they grow (region slot 41,
 /// `0x6c0160`). The Residential Metroplex (`MaxPop` +1) and Mass Vertical
@@ -1084,6 +1161,96 @@ pub(crate) mod tests {
         assert_eq!(keep(&p, &first), first[..1]);
         let second = [area.clone(), area, queue[0].clone()];
         assert_eq!(keep(&p, &second), second);
+    }
+
+    #[test]
+    fn a_queue_takes_what_the_original_lists() {
+        let item = |id: Tag| crate::shipyard::BuildItem {
+            design: 0,
+            count: 1,
+            cost: 10,
+            min_turns: 1,
+            turns: 0,
+            progress: 0,
+            building: Some((id, 0x0300_0000)),
+            troop: false,
+            governor: false,
+            region: None,
+            scrap: false,
+        };
+        let r = rules();
+        let building = |id: &str, class: &str, place| {
+            let mut a = app(id, 1, Vec::new());
+            a.class = class.into();
+            a.building.place = Some(place);
+            a
+        };
+        let main = Rank {
+            main: true,
+            ..Rank::default()
+        };
+        let capital = Rank {
+            main: true,
+            capital: true,
+            capital_system: true,
+        };
+        let ok = |p: &Planet, q, rank, a: &AppRule| takes(&r, p, q, rank, a, |_| true);
+        use Queue::{Military, Planetary};
+
+        // A planet's own building: once, built or queued, in its queue.
+        let mass = building("MassSynt", "PlanPlan", Place::Planet);
+        let id = Tag::new("MassSynt");
+        let mut p = planet(vec![region([None, None, None], 0)]);
+        assert!(ok(&p, Planetary, main, &mass));
+        assert!(!ok(&p, Military, main, &mass));
+        assert!(
+            !takes(&r, &p, Planetary, main, &mass, |_| false),
+            "no place"
+        );
+        p.planet_queue.push(item(id));
+        assert!(!ok(&p, Planetary, main, &mass), "queued");
+        p.planet_queue.clear();
+        p.buildings.push(id);
+        assert!(!ok(&p, Planetary, main, &mass), "built");
+
+        // The same of a module in the military queue.
+        let module = building("AutoAssm", "PlanSecu", Place::Planet);
+        assert!(ok(&p, Military, main, &module));
+        p.ship_queue.push(item(Tag::new("AutoAssm")));
+        assert!(!ok(&p, Military, main, &module));
+
+        // System and Imperial ones go by where the planet stands.
+        let mut college = building("SystUniv", "PlanPlan", Place::Planet);
+        college.building.system = true;
+        assert!(ok(&p, Planetary, main, &college));
+        assert!(!ok(&p, Planetary, Rank::default(), &college));
+        college.building = BuildingRule {
+            imperial: true,
+            system: false,
+            ..college.building
+        };
+        assert!(!ok(&p, Planetary, main, &college));
+        assert!(ok(&p, Planetary, capital, &college));
+
+        // The seats, with a government area.
+        let gov = Place::Area(AreaKind::Government);
+        let system = building("SystSeat", "PlanPlan", gov);
+        let mut imperial = building("ImpeSeat", "PlanPlan", gov);
+        imperial.building.system = true;
+        let area = [Some(AreaKind::Government), None, None];
+        let mut p = planet(vec![region(area, 0)]);
+        let beside = Rank {
+            capital_system: true,
+            ..Rank::default()
+        };
+        assert!(ok(&p, Planetary, main, &system));
+        assert!(ok(&p, Planetary, capital, &system));
+        assert!(!ok(&p, Planetary, beside, &system));
+        assert!(!ok(&p, Planetary, main, &imperial), "no system seat");
+        p.body.regions[0].area_buildings[0].push(SYSTEM_SEAT);
+        assert!(!ok(&p, Planetary, main, &system), "it has one");
+        assert!(ok(&p, Planetary, main, &imperial));
+        assert!(!ok(&p, Planetary, Rank::default(), &imperial));
     }
 
     #[test]

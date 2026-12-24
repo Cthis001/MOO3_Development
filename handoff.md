@@ -1,49 +1,40 @@
-# Handoff: drop-down lists open like the original's (row 7.14), 2026-12-23
+# Handoff: chance after a reload as the original's (row 9.91), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
-`git show 6422592:handoff.md` (the Spies screen),
-`git show 66ad965:handoff.md` (Pinell's Enemy Strength, five failing save tests),
-`git show b883b68:handoff.md` (SitRep technology links and save lists),
-`git show acfa810:handoff.md` (FLEETS tab counts),
-`git show a80fba9:handoff.md` (the galaxy map's drawing) and
-`git show 7375793:handoff.md` (section 9, PR 508); what they list as next still
-stands.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before is
+`git show e7e80f9:handoff.md`; what it and the older ones it names list
+as next still stands.
 
 ## What this thread did
 
-Plan: [`docs/plans/dropdown-lists.md`](docs/plans/dropdown-lists.md). How the
-original's list works: `docs/reverse-engineering/ui-layouts.md`, the DDMENUTX
-part of the widget notes.
+Plan and numbers: [`docs/plans/chance-after-reload.md`](docs/plans/chance-after-reload.md).
 
-* No drop-down box steps any more. A click opens its list, a line picks, any
-  other click closes it. The boxes this thread moved ignore a right click.
-* `dropdown.rs` draws every list from its box's own picture and type, ten lines
-  at most, then a scroll bar (thumb, track, wheel).
-* `open_list.rs` (client binary) holds the one open list of the department
-  screens, the chat panel, the HISTORY graph, PROPOSE NEW BILL, the ground
-  battle's plan and the lobby's empire boxes: `ListBox` names the box,
-  `Hud::list_lines` its lines and `Hud::list_pick` what a line does. A new box
-  needs a `ListBox` entry and those two arms.
-* START NEW GAME's five lists open too (`new_game::Screen::open`).
-* DEVELOPMENT POLICY's entries go in the original's order (`dev_plans::plan_ids`).
+* The original: the same save and orders give the same turn; other orders shift
+  most later dice, everybody's. Traced from the exe and 88 saves, not replayed.
+* The port: those steps draw one after another on one stream a turn. A step
+  takes it with `GameState::take_dice` and must give it back with `keep_dice`.
+  A step run inside another gets a branch, not the same numbers. Computer
+  players, battles, growth and migration keep streams of their own (`rng`).
+* War declarations are as frequent as the original's; nothing changed there.
+  The wars after turn 200 come from the player's own declaration in that save.
+* Port saves made before this stop at their first turn ("another build or other
+  rules"). Comparisons against state hashes from before it do not hold.
+
+## For the next QA
+
+* Reload a save twice with the same orders: the same turn. With other orders:
+  other events, trade changes and spy results within a few turns.
+* From the KLACKON turn 200 save Kinokovi and Talauius are at war on turn 201 in
+  every port game, from a call waiting in the save. Does the original show it?
 
 ## What is next
 
-* Escape with a list open on the planet window, the foreign matrix or the
-  diplomacy exchange closes the whole screen; a right click still opens the lists
-  of those and of PERSONNEL and the formation window.
-* NEW DESIGN's boxes pick through `main_screen::pick_design_box`, which still
-  drops the design made. `new_design_click` keeps its old stepping for its first
-  three targets, which nothing calls now but a test: take it out with the
-  thread that keeps the design (`set_design_box`).
-* Not matched: the original scrolls a long list while the pointer rests within 9
-  pixels of its top or bottom edge, and by pixels; the port by whole lines.
-* Not compared side by side with the original: QA should look at the lists on the
-  next build, and at the ground battle plan's box, which no picture shows yet.
-* Nine tests of `crates/moo3-sim/tests/original.rs` fail with the autosaves 196 to
-  198 now in the install; they fail on main without this work too.
-* The planets screen's PRIMARY and SECONDARY entries are still the port's own.
-* CURRENT DESIGNS' Stealth filter lists ALL, ON and OFF, but no design carries a
-  stealth mark in the port, so ON shows none.
+* **The last kind of message sent is never forgotten** (`last_sent`): the
+  original clears it at step 4 of every turn (`0x5b4b06`). In the port one offer
+  keeps the wait for the next of its group at 0 and the same kind is never sent
+  twice running, which probably means too few offers from computer empires (QA's
+  lead from row 8.4). A small rule fix; count the messages before and after.
+* A failed war roll's relation penalty (`FailMods`) is not ported.
+* The port's steps run in its own order (expeditions first, for example), and
+  the planets' scrapping shares one stream where the original has one a planet.

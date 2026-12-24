@@ -35,3 +35,27 @@ Then: are wars declared too often?
 
 **Out of scope:** battles (Combat Scheduler System View, the ceded first battle);
 new-game seeds and autosave (their own thread).
+
+## Result (2026-12-24)
+
+1. The same save and orders give the same turn in the original; other orders
+   shift most later dice. No clock (`turn-and-multiplayer.md`, "After a reload").
+2. The shared steps draw on one stream a turn. On the turn 200 save, taking the
+   funds from one project now changes the treasury of all ten other empires and
+   the trade income of seven after six turns; before, one treasury by 4 AU.
+3. Wars started, per pair of empires in contact and not at war, per turn:
+
+   | Run | Wars | Pair-turns | Rate |
+   |---|---|---|---|
+   | Original, saves of turns 30 to 100 | 14 | 1,125 | 1.24% |
+   | Port before, the same turns, 6 seeds | 75 | 6,246 | 1.20% |
+   | Port now, the same turns, 3 seeds | 39 | 3,280 | 1.19% |
+   | Original, turns 196 to 200 | 1 | 78 | 1.3% |
+   | Port before, 15 turns from turn 200, 21 seeds | 252 | 6,061 | 4.2% |
+   | Port now, 15 turns from turn 200, 8 seeds | 86 | 2,320 | 3.7% |
+
+   The turn 200 save holds the player's own declaration of war on Hoririosio,
+   which calls in its allies Kinokovi, Muror and Devin; the original's empires
+   answer such calls too. Muror stayed out in 13 of 21 seeds, as it did in both
+   of QA's runs of the original. The original's own turns after 200 are too few
+   to compare with. No rule was changed.
