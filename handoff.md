@@ -36,25 +36,26 @@ write-ups: `ui-layouts.md`, "The AU, Unrest and Build Queue lines", and
   Ignoring a law (`IgnoreLaw`) only brings the other members' resentment.
 * Forced labourers count in government, military and recreation areas, so
   infrastructure, unrest and tax collection are closer everywhere.
-* `spending::funding`, `planet_spending` and `military_points` clean up at the
-  planet's own modifiers.
+* The capital's push (infrastructure, unrest) goes along off-road links and
+  wormholes; military and recreation areas' along lanes and wormholes.
+* `spending::funding`, `planet_spending`, `military_points` and the finance
+  adviser clean up at the planet's own modifiers.
+* Military Grants came in with #505 meanwhile; that port of it is the one kept.
+  A queue asks for no more points than it has money; the finance adviser
+  counts the building orders the governors gave the same turn. Treasuries
+  exact in 21 of 76 empire turns (11 on main).
+* An empire that broke away has none of its technologies' effects (original
+  bug 130), so Variaiale's Heavy Foot is the save's on all turns but one.
+* KLACKON's Military Maintenance was never wrong: from each save the port's
+  figure is the saved one (397, 357, 334, 543, 577). It differs a turn on
+  because the person's ship orders are not in the saves.
 
 ## Left
 
-* Gifts are about a third above the original's at turn 200 (30,468 against
-  22,896). Most of it is the forced labour's dice, which the port cannot
-  match and the gift rule multiplies by 10. Planets' products also lean 1% to
-  2% low, not explained; the plan file has the counts.
-* Variaiale, an empire that broke away: the original leaves its technologies'
-  `HFofGovt` out of its Heavy Foot. Not traced.
-* Achird II's Mass Synthesizer shows 3 turns, the original 1 (2 before the
-  pollution fix). The split code read so far agrees with the port's; cause
-  not found.
-* The finance adviser (`finance_ai.rs`) still cleans up at the empire's
-  modifiers: the planet's own made the early saves slightly worse. Not
-  explained.
-* Military Maintenance is right for almost all computer empires but not for
-  KLACKON; not traced (a person's orders are not in the saves).
+* Gifts are 5% to 15% off the original's (24,917 against 22,896 at turn 200).
+  Most of it is the forced labour's dice, which the port cannot match and the
+  gift rule multiplies by 10. The computers' products are about 1% low, not
+  explained; the plan file has the counts.
 * The food and minerals colours' rule is read but not ported.
 * A game slows down a lot after turn 150: the soak's 400-turn game took 52
   minutes. Main is as slow at turn 170.
@@ -63,7 +64,6 @@ write-ups: `ui-layouts.md`, "The AU, Unrest and Build Queue lines", and
 ## For the next QA
 
 * Answered: at turn 200 the original's military queue lines of Achird I to IV
-  say 4, 5, 2 and 19 turns; the port says 4, 5, 2 and 18. Achird IV's one turn
-  is not explained.
+  say 4, 5, 2 and 19 turns; the port says 4, 5, 2 and 18.
 * At turn 201 the port now gives gifts of 34,590 (the original 24,347) and an
   Imperial Tax of 46,791 (47,306).

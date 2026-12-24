@@ -17,6 +17,7 @@
 // - 0x678050: The finance adviser's income.
 // - 0x678120: The finance adviser's expenses.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use moo3_core::{EmpireId, Fixed, GameRng};
@@ -370,6 +371,85 @@ fn spies(state: &GameState, empire: EmpireId) -> Spies {
     }
 }
 
+/// `planet` with the building orders of this turn's earlier AI orders
+/// (`planned`) in its queues: the original's governors put theirs straight
+/// in, so its adviser counts what they cost.
+fn with_planned_builds<'a>(
+    state: &GameState,
+    empire: EmpireId,
+    star: moo3_core::StarId,
+    planet: &'a crate::system::Planet,
+    planned: &[Command],
+) -> Cow<'a, crate::system::Planet> {
+    use crate::planet_buildings::Queue;
+    let mut out = Cow::Borrowed(planet);
+    let here = |s: moo3_core::StarId, o: u8| s == star && o == planet.orbit;
+    let mut put = |queue: Queue, at: u8, new: Option<crate::shipyard::BuildItem>| {
+        let p = out.to_mut();
+        let items = match queue {
+            Queue::Military => &mut p.ship_queue,
+            Queue::Planetary => &mut p.planet_queue,
+            Queue::Improvements => &mut p.improvement_queue,
+        };
+        let at = usize::from(at);
+        match new {
+            Some(item) => items.insert(at.min(items.len()), item),
+            None if at < items.len() => {
+                items.remove(at);
+            }
+            None => {}
+        }
+    };
+    for c in planned {
+        match *c {
+            Command::BuildArea {
+                star: s,
+                orbit,
+                kind,
+                at,
+            } if here(s, orbit) => {
+                let info = state.races.as_deref().and_then(|r| {
+                    let e = state.empire(empire)?;
+                    Some((r, r.race_for(empire, e.race)?.modifiers(&e.effects())))
+                });
+                let kind = crate::economy::AreaKind::from_code(i64::from(kind));
+                if let (Some((rules, race)), Some(kind)) = (info, kind) {
+                    let tag = crate::modifiers::Tag::new("mBuildAU");
+                    let costs = &rules.dea.base_cost;
+                    let new =
+                        crate::improvements::area_order(costs, kind, race.add(tag), race.mul(tag));
+                    put(Queue::Improvements, at, Some(new));
+                }
+            }
+            Command::BuildBuilding {
+                star: s,
+                orbit,
+                tech,
+                at,
+            } if here(s, orbit) => {
+                if let Ok((new, queue)) = state.building_item(empire, star, orbit, tech) {
+                    put(queue, at, Some(new));
+                }
+            }
+            Command::RemoveBuild {
+                star: s,
+                orbit,
+                queue,
+                at,
+            } if here(s, orbit) => {
+                let queue = match queue {
+                    0 => Queue::Military,
+                    1 => Queue::Planetary,
+                    _ => Queue::Improvements,
+                };
+                put(queue, at, None);
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 /// What the adviser reads for `empire`, or `None` without rules. The
 /// original's planets and war footing already stand as this turn's
 /// earlier AI orders (`planned`) leave them.
@@ -435,11 +515,12 @@ pub fn input(
         // so it is worked out afresh, as the governor does: a planet
         // loaded from a save has had no economy turn to set it yet.
         let mut pollution = p.budget.pollution;
-        pollution.refresh(l, &rules.base_values, &mods);
+        let own = crate::homeworld::own_modifiers(state, p);
+        pollution.refresh(l, &rules.base_values, &own);
         let building = crate::spending::planned_building(
             &rules.dea.overdrive_production,
             build_level,
-            p,
+            &with_planned_builds(state, empire, star, p, planned),
             Some(&now),
             &pollution,
         );

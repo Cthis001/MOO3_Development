@@ -1676,6 +1676,13 @@ empire's modifiers, as the governor already did. Autosave compare:
 military grants 22 to 29 of 36 empire turns, grants 24 to 29, research
 24 to 30, unrest 32 to 34, treasury 20 to 22.
 
+**Plan 9.65.** The queues that slot 363 reads there already hold what the
+governors ordered this turn: they put their items straight in, before the
+adviser runs. The port read the queues without them, and priced the
+clean-up at the empire's modifiers where the original uses the planet's
+own. Compare over 76 empire turns: treasury 11 to 21, military grants 28
+to 40, grants 34 to 43, research 33 to 43, unrest 56 to 57.
+
 **Computer only.** When `T` is at most items 4 to 9 together, and they
 fit in `A`, those are the budget. When the treasury plus the turn's
 net (slot `0x468`) is below `-0.9 x 2 x gross product`, it cuts items

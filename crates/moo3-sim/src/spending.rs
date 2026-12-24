@@ -474,7 +474,8 @@ fn build_money_over(
     let mut assigned = [0i64; 3];
     let mut over = [0i64; 3];
     let mut money = money.map(|v| v.max(0));
-    let mut needs = needs.map(|v| v.max(0));
+    // A queue asks for no more points than it has AU (`0x69a72f`).
+    let mut needs: [i64; 3] = std::array::from_fn(|q| needs[q].clamp(0, money[q]));
     let mut total: i64 = money.iter().sum();
     let factor = pollution.factor();
     let mut free = pollution.free();
@@ -1068,6 +1069,18 @@ mod tests {
             per_unit: Fixed::ZERO,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_queue_needs_no_more_points_than_it_has_money() {
+        // An AU of clean-up on each AU of building: 200 AU buy 100 points.
+        // The first queue needs 5,000 points but asks for 100, its money,
+        // so the two weigh 100 and 50, halved for the clean-up.
+        let pollution = crate::pollution::Pollution::default();
+        assert_eq!(pollution.factor(), Fixed::from_int(2));
+        let price = [vec![Fixed::ONE]];
+        let money = build_money(&price, 0, 1000, [100, 100, 0], [5000, 50, 0], &pollution);
+        assert_eq!(money, [66, 34, 0]);
     }
 
     #[test]

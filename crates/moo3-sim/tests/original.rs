@@ -1831,7 +1831,83 @@ fn saved_infrastructure_goes_by_last_turns_labourers() {
         }
     }
     println!("{near} of {all} regions");
-    assert!(near * 100 >= all * 92, "{near} of {all}");
+    assert!(near * 100 >= all * 96, "{near} of {all}");
+}
+
+/// The empires' military grants (`0x633990`) reach the military queues:
+/// without them these fell 5% behind the save's in a turn.
+#[test]
+fn saved_military_queues_get_their_grants() {
+    let (mut port, mut save) = (0, 0);
+    for (played, b) in played_pairs() {
+        for (x, y) in played.galaxy.systems.iter().zip(&b.galaxy.systems) {
+            let (Some(x), Some(y)) = (x, y) else { continue };
+            for q in y.planets.iter().filter(|q| q.owner.is_some()) {
+                let same = |p: &&moo3_sim::system::Planet| p.orbit == q.orbit && p.owner == q.owner;
+                let Some(p) = x.planets.iter().find(same) else {
+                    continue;
+                };
+                let (Some(u), Some(v)) = (p.ship_queue.first(), q.ship_queue.first()) else {
+                    continue;
+                };
+                if (u.cost, u.design, u.building) == (v.cost, v.design, v.building) {
+                    port += u.progress;
+                    save += v.progress;
+                }
+            }
+        }
+    }
+    println!("{port} points, {save} in the saves");
+    assert!((port - save).abs() * 50 <= save, "{port} {save}");
+}
+
+/// The finance adviser counts the building orders the governors gave
+/// earlier in the turn (`0x69a260` reads the queues as they then stand).
+#[test]
+fn saved_budgets_count_this_turns_building_orders() {
+    let (mut exact, mut all) = (0, 0);
+    for (played, b) in played_pairs() {
+        for v in &b.empires {
+            let Some(u) = played.empires.iter().find(|u| u.name == v.name) else {
+                continue;
+            };
+            exact += u32::from(u.budget_items[..3] == v.budget_items[..3]);
+            all += 1;
+        }
+    }
+    println!("{exact} of {all} budgets");
+    assert!(exact * 100 >= all * 45, "{exact} of {all}");
+}
+
+/// An empire that broke away knows its parent's technologies, but its
+/// saved list has none of their effects (original bug 130).
+#[test]
+fn saved_technology_effects_are_the_saves() {
+    let Some(install) = moo3_data::install::Install::from_env() else {
+        return;
+    };
+    let install = install.unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let fleet = std::sync::Arc::new(moo3_sim::FleetRules::new(&rules, &designs));
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(fleet),
+        ..Default::default()
+    };
+    for path in saves() {
+        let data = std::fs::read(&path).unwrap();
+        let name = path.display().to_string();
+        let state = moo3_sim::GameState::from_original(&data, &name, &config).unwrap();
+        let save = moo3_data::gam::Save::parse(&name, &data).unwrap();
+        for p in save.players(&name).unwrap() {
+            let Some(e) = state.empires.iter().find(|e| e.name == p.empire.name) else {
+                continue;
+            };
+            let (port, saved) = (e.tech.effects.0.len(), p.empire.modifiers.len());
+            assert!(port <= saved, "{name} {}: {port} of {saved}", e.name);
+        }
+    }
 }
 
 /// The spending figures clean pollution up at the planet's own modifiers

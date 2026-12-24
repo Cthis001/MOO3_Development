@@ -66,3 +66,41 @@ The gift rule keeps ten turns of income back, so it multiplies each miss.
 Tried and left out: the finance adviser's clean-up (`finance_ai.rs`) at the
 planet's own modifiers. On the early saves it made the unrest item exact on
 54 of 76 empire turns (56 without) and the grants on 33 (34).
+
+## Part 3: planets' products leaning low
+
+Planets whose labourers, areas and buildings agree with the save were set
+beside it figure by figure. Infrastructure was short, by the same factor on
+every planet of a system, in systems off-road from an empire's capital. The
+original's capital pushes along every link; the port used star lanes only.
+
+| Turn | Gifts | Save | Gift misses | Income misses | Product, port to save |
+|---|---|---|---|---|---|
+| 196 to 197 | 27,130 | 23,614 | 7,952 | 2,243 | 429,827 to 431,743 |
+| 197 to 198 | 19,085 | 20,148 | 11,731 | 4,358 | 482,944 to 480,370 |
+| 198 to 199 | 22,910 | 20,523 | 5,829 | 2,376 | 488,068 to 488,278 |
+| 199 to 200 | 24,917 | 22,896 | 6,593 | 1,850 | 494,155 to 495,234 |
+
+KLACKON's product no longer leans low. The computers' is still about 1%
+under the save's.
+
+Then the build queues, against the saves:
+
+* Military Grants (item 1) were paid and built nothing. Now they buy points
+  for the military queues (`0x633990`): 2,567,504 points against 2,560,359
+  in the saves; without them 5.1% short.
+* A queue's need is capped at its money (`0x69a72f`). KLACKON's planetary
+  queues agree in 46 of 78 cases (37 before); Achird II's Mass Synthesizer
+  shows the original's 1 turn.
+* The cap alone made three computer budgets worse (treasury 11 to 9 of 76).
+  Cause: the finance adviser did not see the governors' building orders of
+  the same turn. With them, and the clean-up at the planet's own modifiers:
+
+| Compare, of 76 empire turns | Main | Now |
+|---|---|---|
+| Treasury | 11 | 21 |
+| Grants to planets | 34 | 43 |
+| Military grants | 28 | 40 |
+| Research | 33 | 43 |
+| Unrest money | 56 | 57 |
+| Region unrest | 35 | 41 |

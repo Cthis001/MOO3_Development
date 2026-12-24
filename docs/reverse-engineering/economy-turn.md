@@ -487,9 +487,10 @@ A planet that lost it had less income, and the rule leaves a planet 10
 turns of income, so its gift jumped. With that fixed the sums are 38,818,
 24,810, 31,464 and 42,414 against the saves' 23,614, 20,148, 20,523 and
 22,896. With the Heavy Foot, the senate's laws and the labourers in
-government areas put right they are 36,097, 25,974, 31,808 and 30,468. What
-is left comes from incomes still off, mostly by the forced labour's dice,
-which the rule multiplies by 10.
+government areas put right they are 36,097, 25,974, 31,808 and 30,468, and
+with the capital's push along off-road links 27,130, 19,085, 22,910 and
+24,917. What is left comes from incomes still off, mostly by the forced
+labour's dice, which the rule multiplies by 10.
 
 ## Pulling areas down (5.10)
 
@@ -564,6 +565,13 @@ A queue is given its plain cost only; the clean-up part is left for slot
 for each queue.
 
 **Ported** as `spending::build_money`.
+
+**What a queue needs is capped at its money** (plan 9.65, `0x69a72f` to
+`0x69a78d`). Before the first tier each queue's need is made the lesser of
+its points and its AU. The port left this out, so a queue with a big need
+and little money drew points paid for by the others: a planetary queue
+beside a warship got about half its points. With it KLACKON's planetary
+queues agree with the save in 46 of 78 cases (37 before).
 
 ## Pollution (pass 173)
 
@@ -932,10 +940,13 @@ the port counted planets. On turns 196 to 200 of the KLACKON game (plan
 things were wrong: `n`, and the senate's laws, whose `HFofGovt *= 0.95`
 the original never applies (original bug 125).
 
-**Open:** Variaiale, an empire that broke away, is saved at 1.3741 and the
-port gives 1.3214. Its own modifier list in the save has none of the
-`HFofGovt` multipliers of the technologies it knows, and the port applies
-them; why the original leaves them out is not traced.
+Variaiale, an empire that broke away, was the eleventh (saved at 1.3741, the
+port gave 1.3214). A breakaway copies the old empire's research records
+(`0x4af090`, `0x4af3a0`) but never runs the end of `0x55ec90`, which puts a
+finished technology's effects on the empire's list. So it knows its
+technologies and has none of their effects: its saved list is empty
+(original bug 130). The port does the same, and the import keeps only the
+effects on the saved list.
 
 ## What a finished building does in its first turn (pass 176)
 

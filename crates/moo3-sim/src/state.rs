@@ -345,6 +345,10 @@ impl GameState {
         fleets.combat_timer = config.combat_timer;
         for (empire, &slot) in e.empires.iter_mut().zip(&e.slots) {
             empire.tech = crate::original::research(&tech, slot, &races.research);
+            // An empire that broke away has none of their effects.
+            if let Some(p) = players.iter().find(|p| p.slot == slot) {
+                crate::original::keep_saved(&mut empire.tech.effects, &p.empire.modifiers);
+            }
         }
         let hired = crate::original::leaders(
             &players,
@@ -1589,10 +1593,11 @@ impl GameState {
             let garrisons = crate::fleet::garrison_upkeep(&rates, &self.empires, &self.fleets);
             let lifted = crate::blockade::lifted(self);
             let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 0]);
+            let links = crate::homeworld::Links::new(&self.galaxy);
             let income = crate::homeworld::produce(
                 rules,
                 &mut self.galaxy.systems,
-                &self.galaxy.lanes,
+                &links,
                 &economies,
                 &std::mem::take(&mut self.calmed),
                 &crate::homeworld::TurnFacts {
@@ -1600,6 +1605,7 @@ impl GameState {
                     stood: &stood,
                     garrisons: &garrisons,
                     opening: self.opening,
+                    lanes: &self.galaxy.lanes,
                     offroad: &self.galaxy.offroad,
                     lifted: &lifted,
                     // 1 for empires with no record (`0x5be700`).
