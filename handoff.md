@@ -3,7 +3,7 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
-`git show 6d893301:handoff.md` (the game's buttons over GROUND FORCES) and the
+`git show 7297120:handoff.md` (GROUND FORCES' recruits and lists, #557) and the
 ones it names; their "Left" and "For the next QA" still stand.
 
 ## What this thread did
