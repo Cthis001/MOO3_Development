@@ -209,6 +209,74 @@ impl Supply {
     }
 }
 
+/// A farm or mine as [`scrap`] looks at it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Producer {
+    pub region: usize,
+    pub slot: usize,
+    pub kind: AreaKind,
+    /// What it made last turn (area `+0x40`, slot 26).
+    pub made: Fixed,
+    /// The farm efficiency its region's fertility gives (`0x6695e0`).
+    pub yields: Fixed,
+    /// The region's fertility level, 1 to 9.
+    pub fertility: usize,
+    /// The region's mineral level, 0 to 5.
+    pub minerals: usize,
+}
+
+/// The farm or mine (`kind`) the governor marks to be pulled down
+/// (`0x643e30`), if any. It looks for one when the planet's supply is
+/// over `Scrp?Pct` percent of its needs and its balance over `Scrp?Amt`.
+/// Farms in regions of poor fertility and mines in regions poor in
+/// minerals may go when they make less than `Keep?Pct` percent of the
+/// spare *food*: the original asks the mines about the food too
+/// (`docs/original-bugs.md`). One is drawn, the least productive the
+/// likeliest, against keeping them all.
+pub fn scrap(
+    v: &PlanetAiValues,
+    kind: AreaKind,
+    food: &Supply,
+    minerals: &Supply,
+    areas: &[Producer],
+    rng: &mut GameRng,
+) -> Option<(usize, usize)> {
+    let farms = kind == AreaKind::Farm;
+    let (supply, percent, amount, keep) = if farms {
+        (food, "ScrpFPct", "ScrpFAmt", "KeepFPct")
+    } else {
+        (minerals, "ScrpMPct", "ScrpMAmt", "KeepMPct")
+    };
+    let plenty = supply.ratio(Fixed::ZERO).max(Fixed::ZERO) > v.get(percent).div_int(100)
+        && supply.balance > v.get(amount)
+        && !supply.short();
+    if !plenty {
+        return None;
+    }
+    let bar = (food.balance * v.get(keep)).div_int(100);
+    let mut entries: Vec<(Option<(usize, usize)>, i64)> = areas
+        .iter()
+        .filter(|a| a.kind == kind && a.made < bar)
+        .filter_map(|a| {
+            let (poor, double) = if farms {
+                (a.yields <= Fixed::from_int(5), a.minerals > 3)
+            } else {
+                (a.minerals < 3, a.fertility > 7)
+            };
+            let made = a.made.round();
+            let weight = if double { made * -2 } else { -made };
+            poor.then_some((Some((a.region, a.slot)), weight))
+        })
+        .collect();
+    let least = entries.iter().map(|e| e.1).min().unwrap_or(0).min(0);
+    for e in &mut entries {
+        e.1 += 1 - least;
+    }
+    entries.push((None, 2 * (1 - least)));
+    let floor = Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO);
+    crate::ground::weighted_pick(&entries, floor, rng).flatten()
+}
+
 /// What a queued factory counts for in the scoring (`0x648a90`): the
 /// minerals and bio goods it will use and what it will make, from the
 /// table's base efficiency and capacity for industry and the conversion
@@ -1039,6 +1107,67 @@ mod tests {
                 .map(|&(t, v)| (t.to_owned(), Fixed::from_int(v)))
                 .collect(),
         }
+    }
+
+    #[test]
+    fn a_planet_with_food_to_spare_pulls_down_poor_farms() {
+        let v = values(&[
+            ("ScrpFPct", 200),
+            ("ScrpFAmt", 75),
+            ("KeepFPct", 30),
+            ("ScrpMPct", 150),
+            ("ScrpMAmt", 75),
+            ("KeepMPct", 50),
+        ]);
+        let n = Fixed::from_int;
+        let supply = |eaten, balance| Supply {
+            eaten: n(eaten),
+            produced: n(eaten + balance),
+            balance: n(balance),
+            ..Supply::default()
+        };
+        let area = |slot, kind, made| Producer {
+            region: 0,
+            slot,
+            kind,
+            made: n(made),
+            yields: n(5),
+            fertility: 3,
+            minerals: 2,
+        };
+        let (farm, mine) = (AreaKind::Farm, AreaKind::Mine);
+        // 30% of 100 spare food is the bar for farms.
+        let areas = [area(0, farm, 29), area(1, farm, 30)];
+        let went = |food: &Supply, minerals: &Supply, areas: &[Producer], kind| {
+            let mut went = [0; 3];
+            for seed in 0..200 {
+                let pick = scrap(&v, kind, food, minerals, areas, &mut GameRng::new(seed));
+                went[pick.map_or(2, |p| p.1)] += 1;
+            }
+            went
+        };
+        let none = supply(10, 0);
+        let g = went(&supply(50, 100), &none, &areas, farm);
+        // The keeping has twice the largest weight, 60 to 1 here, and a
+        // farm far below the average is left out of the draw.
+        assert_eq!(g, [0, 0, 200]);
+        // One that makes nothing against one that makes much.
+        let areas = [area(0, farm, 0), area(1, farm, 29)];
+        let g = went(&supply(50, 100), &none, &areas, farm);
+        assert!(g[0] > 20 && g[1] == 0 && g[2] > g[0], "{g:?}");
+        // Not enough to spare: by share, by amount.
+        assert_eq!(went(&supply(100, 100), &none, &areas, farm)[2], 200);
+        assert_eq!(went(&supply(10, 75), &none, &areas, farm)[2], 200);
+        // Good soil is kept.
+        let mut good = areas;
+        good[0].yields = n(6);
+        good[1].yields = n(6);
+        assert_eq!(went(&supply(50, 100), &none, &good, farm)[2], 200);
+        // Mines go by the spare food, so without any they all stay.
+        let mines = [area(0, mine, 0), area(1, mine, 29)];
+        let rich = supply(50, 100);
+        assert_eq!(went(&none, &rich, &mines, mine)[2], 200);
+        assert!(went(&supply(50, 100), &rich, &mines, mine)[0] > 20);
     }
 
     #[test]

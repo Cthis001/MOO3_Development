@@ -27,7 +27,7 @@ style below are rows of `AIPlanet.txt`'s `PlanetAIValues` table, read by
    (`tAIPlanet +0x30`, 3 × 3 integers) are cleared.
 4. When planet slot `0x3c4` is set (planet `+0x178`), `0x643e30` scraps
    farms and mines the planet no longer needs (`ScrpFPct`, `ScrpFAmt`,
-   `KeepFPct` and the mineral rows).
+   `KeepFPct` and the mineral rows; see "Scrapping farms and mines").
 5. The improvement queue (planet slot `0x470`, colony `+0x50`) is
    checked: `0x64ba60` drops items whose place is gone (an area whose
    region has no room asks `0x6517e0` for another; see
@@ -700,5 +700,36 @@ the switch from the rate's low byte
 **In the port:** `Planet::viceroy_off`, `Command::SetViceroy` (tag 89,
 order 72) and `Command::SetPlanetTax` (tag 90, order 4). The tax viceroy
 (`homeworld`), the governor (`ai::planets`), the build step (`ai::ships`)
-and local defence check it; the save import reads `+0x178`. The farm and
-mine scrapping of `0x643e30` is not ported for any planet.
+and local defence check it; the save import reads `+0x178`.
+
+## Scrapping farms and mines
+
+`0x643e30` runs with the viceroy on, unless the owner's side of the system
+is blockaded (`tSystemImp` slot `0x1c4`). It looks at the farms, then the
+mines, and marks one of each at most (order 2, "Pulling areas down" in
+[`economy-turn.md`](economy-turn.md)).
+
+It goes on only with plenty of the good: the ratio (planet slots `0x3fc`
+and `0x3f8` with nothing extra, at least 0) above `ScrpFPct` or `ScrpMPct`
+percent (200, 150), the balance above `ScrpFAmt` or `ScrpMAmt` (75 both),
+and slot `0x404` or `0x410` (balance plus needs above what is made) false.
+
+* **Farms** may go from regions whose fertility gives an efficiency of 5 or
+  less (`0x6695e0`), when they made less last turn (area slot 26, `+0x40`)
+  than `KeepFPct` (30) percent of the food balance.
+* **Mines** may go from regions with a mineral level below 3, when they made
+  less than `KeepMPct` (50) percent of the *food* balance (`+0x170`; the
+  mineral one is `+0x178`): [`original-bugs.md`](../original-bugs.md), 143.
+
+Each starts at minus its output, rounded; double that when the region is good
+for the other thing (minerals above 3 for a farm, fertility above 7 for a
+mine). With `low` the lowest of them, at most 0, each then weighs
+`its own - low + 1` and keeping them all weighs `2 x (1 - low)`. One is drawn
+with squared weights and a floor of a fifth of the average, so the least
+productive is the likeliest and most turns nothing goes.
+
+**In the port:** `governor::scrap`, `homeworld::food_and_mineral_areas` and
+`ai::scrap_areas`. It is rare. In turns 30 to 99 of the long game no planet
+of the original's shows such a mark on plenty of food and minerals, and the
+port gives none. The turn 200 save has 327 farms and 1,777 mines, none
+marked; the port marks two mines in the six turns after it.

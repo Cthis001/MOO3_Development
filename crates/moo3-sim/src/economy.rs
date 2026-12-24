@@ -669,7 +669,7 @@ fn level_of(cx: &Context<'_>, minerals: u8, terrain: u8) -> usize {
 
 /// `0x6695e0`: a fertility level's farm efficiency, with the race's
 /// terrain bonus from fertility 3 up (half at 3, double from 8).
-fn farm_base(cx: &Context<'_>, f: usize, terrain: u8) -> Fixed {
+pub(crate) fn farm_base(cx: &Context<'_>, f: usize, terrain: u8) -> Fixed {
     let e0 = cx
         .dea
         .fertility_efficiency

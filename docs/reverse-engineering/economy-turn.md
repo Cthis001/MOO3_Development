@@ -852,8 +852,8 @@ ships lost, as the port had it. A side with nothing in the battle has lost at
 the first look (`0x544d10`), so a fleet that waits over planets it does not
 assault blockades them every turn without a shot.
 
-The planet governor's scrapping of farms and mines (`0x643e30`, not in the
-port) and the region reference (`0x6c1990`) read the mark too, and so does
+The planet governor's scrapping of farms and mines (`0x643e30`,
+[`planet-governor.md`](planet-governor.md)) and the region reference (`0x6c1990`) read the mark too, and so does
 the PLANETS screen's Blockaded filter (`0x4ce2c0`): own planets in a
 blockaded system.
 

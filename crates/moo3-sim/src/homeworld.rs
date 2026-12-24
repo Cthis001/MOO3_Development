@@ -1524,6 +1524,77 @@ pub struct RegionFigures {
     pub areas: [crate::economy::AreaMakes; 3],
 }
 
+/// What a planet's areas work under, with last turn's figures.
+fn working_conditions(
+    rules: &RaceRules,
+    e: &crate::empire::Empire,
+    planet: &Planet,
+    rate: Fixed,
+) -> Conditions {
+    Conditions {
+        tax_rate: rate,
+        slave_oppression: e.slave_oppression,
+        colony_factor: crate::economy::working_factor(&rules.dea, &rules.research, planet, rate),
+        pollution_factor: planet.budget.pollution.output_factor(),
+        ..Conditions::default()
+    }
+}
+
+/// How far a planet's jobs were filled last turn, or are now when it has
+/// had no turn yet.
+fn last_staffing(rules: &RaceRules, planet: &Planet) -> Fixed {
+    match planet.economy.staffing {
+        s if s > Fixed::ZERO => s,
+        _ => crate::economy::planet_staffing(&rules.dea, &rules.research, planet).2,
+    }
+}
+
+/// The farms and mines on an owned planet, for the governor's scrapping
+/// ([`crate::governor::scrap`]), by region and slot.
+pub(crate) fn food_and_mineral_areas(
+    rules: &RaceRules,
+    e: &crate::empire::Empire,
+    planet: &Planet,
+) -> Vec<crate::governor::Producer> {
+    use crate::economy::AreaKind;
+    let Some(info) = rules.race_for(e.id, e.race) else {
+        return Vec::new();
+    };
+    let mods = planet_modifiers(&info, rules, &e.effects(), planet);
+    let locals = locals(rules, &info, planet);
+    let rate = planet.tax_rate + e.taxes.system + e.taxes.empire;
+    let mut cx = planet_context(rules, &info, planet, &mods, &locals);
+    cx.conditions = working_conditions(rules, e, planet, rate);
+    let staffing = last_staffing(rules, planet);
+    let mut out = Vec::new();
+    for (i, region) in planet.body.regions.iter().enumerate() {
+        for (slot, kind) in region.areas.0[..2].iter().enumerate() {
+            let Some(kind @ (AreaKind::Farm | AreaKind::Mine)) = *kind else {
+                continue;
+            };
+            let made = crate::economy::area_makes(&cx, planet, (i, region), slot, staffing).made;
+            let (yields, fertility, minerals) = cx.in_area(region, i, slot, |cx| {
+                let f = crate::economy::fertility(cx, region);
+                (
+                    crate::economy::farm_base(cx, f, region.terrain),
+                    f,
+                    crate::economy::mineral_level(cx, planet, region),
+                )
+            });
+            out.push(crate::governor::Producer {
+                region: i,
+                slot,
+                kind,
+                made,
+                yields,
+                fertility,
+                minerals,
+            });
+        }
+    }
+    out
+}
+
 /// Every region's [`RegionFigures`] on an owned planet; empty without
 /// rules or an owner.
 pub fn region_figures(state: &crate::GameState, planet: &Planet) -> Vec<RegionFigures> {
@@ -1542,17 +1613,8 @@ pub fn region_figures(state: &crate::GameState, planet: &Planet) -> Vec<RegionFi
     let locals = locals(rules, &info, planet);
     let rate = planet.tax_rate + e.taxes.system + e.taxes.empire;
     let mut cx = planet_context(rules, &info, planet, &mods, &locals);
-    cx.conditions = Conditions {
-        tax_rate: rate,
-        slave_oppression: e.slave_oppression,
-        colony_factor: crate::economy::working_factor(&rules.dea, &rules.research, planet, rate),
-        pollution_factor: planet.budget.pollution.output_factor(),
-        ..Conditions::default()
-    };
-    let staffing = match planet.economy.staffing {
-        s if s > Fixed::ZERO => s,
-        _ => crate::economy::planet_staffing(&rules.dea, &rules.research, planet).2,
-    };
+    cx.conditions = working_conditions(rules, e, planet, rate);
+    let staffing = last_staffing(rules, planet);
     let regions = &planet.body.regions;
     let areas = |kind: AreaKind| {
         let all = regions.iter().flat_map(|r| r.areas.0.iter());

@@ -1278,6 +1278,57 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
     }
 }
 
+/// A planet's food and minerals as its governor counts them.
+fn supplies(l: &crate::economy::Ledger) -> (governor::Supply, governor::Supply) {
+    (
+        governor::Supply {
+            eaten: l.bio_food_needed,
+            industry: l.industry_bio_wanted,
+            produced: l.bio,
+            balance: l.bio_balance,
+        },
+        governor::Supply {
+            eaten: l.mineral_food_needed,
+            industry: l.industry_minerals_wanted,
+            produced: l.minerals,
+            balance: l.mineral_balance,
+        },
+    )
+}
+
+/// The governor marks a farm, then a mine, it can do without
+/// ([`governor::scrap`]) with order 2.
+fn scrap_areas(
+    rules: &crate::homeworld::RaceRules,
+    e: &crate::empire::Empire,
+    star: moo3_core::StarId,
+    planet: &crate::system::Planet,
+    rng: &mut GameRng,
+    out: &mut Vec<Command>,
+) {
+    let (food, minerals) = supplies(&planet.economy);
+    // Most planets have nothing to spare; their areas are not worked out.
+    let spare = |s: &governor::Supply, amount| s.balance > rules.planet_ai.get(amount);
+    if !spare(&food, "ScrpFAmt") && !spare(&minerals, "ScrpMAmt") {
+        return;
+    }
+    let areas = crate::homeworld::food_and_mineral_areas(rules, e, planet);
+    for kind in [AreaKind::Farm, AreaKind::Mine] {
+        let pick = governor::scrap(&rules.planet_ai, kind, &food, &minerals, &areas, rng);
+        let Some((region, slot)) = pick else { continue };
+        let (Ok(region), Ok(slot)) = (u8::try_from(region), u8::try_from(slot)) else {
+            continue;
+        };
+        out.push(Command::MarkArea {
+            star,
+            orbit: planet.orbit,
+            region,
+            slot,
+            on: true,
+        });
+    }
+}
+
 /// Each planet's governor (AI planet slot 18, `0x64f4a0`; see
 /// [`crate::governor`]), for economy areas: one area at most per planet
 /// and turn, ordered into the improvement queue at the place it earns.
@@ -1406,6 +1457,9 @@ fn planets(
                 &[Queue::Improvements][..]
             };
             let defence = i64::from(values.value(star.0 as usize, planet).defence);
+            if viceroy && !system.blockaded.contains(&empire) {
+                scrap_areas(rules, e, star, planet, rng, out);
+            }
             for &queue in queues {
                 let row = if queue == Queue::Planetary { 1 } else { 2 };
                 let pick = governor_pick(
@@ -1741,24 +1795,15 @@ fn governor_pick(
     rng: &mut GameRng,
     weights: &mut [i64; 3],
 ) -> Option<Pick> {
-    use crate::governor::{Candidate, PlanetFacts, Supply};
+    use crate::governor::{Candidate, PlanetFacts};
     use crate::modifiers::Tag;
     let l = &planet.economy;
+    let (food, minerals) = supplies(l);
     let mut f = PlanetFacts {
         population,
         jobs,
-        food: Supply {
-            eaten: l.bio_food_needed,
-            industry: l.industry_bio_wanted,
-            produced: l.bio,
-            balance: l.bio_balance,
-        },
-        minerals: Supply {
-            eaten: l.mineral_food_needed,
-            industry: l.industry_minerals_wanted,
-            produced: l.minerals,
-            balance: l.mineral_balance,
-        },
+        food,
+        minerals,
         industry: l.industry.trunc(),
         mess: planet.budget.pollution.mess,
         food_regions: sites.regions.iter().any(|r| r.food > Fixed::ZERO),

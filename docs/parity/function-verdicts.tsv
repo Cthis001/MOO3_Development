@@ -152,7 +152,7 @@ addr	row	verdict	port	note
 0x643050	8.10	Gap		The planet's average factory efficiency for the governor's ManufEff and OverProd terms; not ported (governor.rs).
 0x643190	8.10	Covered	moo3-sim/src/governor.rs	Governor's finish: request bookkeeping and the empire's planet-defence value.
 0x643af0	8.10	Gap		Sets each goal's starting value from the list's column for the empire's focus; not ported (governor.rs).
-0x643e30	8.10	Gap		Planet governor: with the viceroy on, scraps farms and mines the planet no longer needs (ScrpFPct, ScrpFAmt, KeepFPct, mineral rows). Not ported (planet-governor.md).
+0x643e30	8.10	Covered	governor.rs	Planet governor: with the viceroy on, scraps farms and mines the planet no longer needs (ScrpFPct, ScrpFAmt, KeepFPct, mineral rows). Ported 2026-12-24 (governor::scrap, plan 9.3).
 0x651af0	8.10	Covered	moo3-sim/src/planet_buildings.rs	AI planet slot 19: puts a building of a technology in a region's area.
 0x651c10	8.10	N/A		AI planet slot 21: FLUBot items become robots; none in a shipped game (forced-labour.md).
 0x654ac0	8.10	N/A		Constructor of tAIResearch.
