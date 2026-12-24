@@ -31,7 +31,7 @@ order buttons". In short:
 | B | `planet_passes`, `planet_line`, `planet_bases` | tests pass |
 | C | `planet_order_active`, used by the drawing and the clicks; `screen.rs` greys a value button by its place | tests pass |
 | D | fmt, clippy, client tests with the install, screenshots | pictures in `MOO3_RE/planets_filters` |
-| E | `ui-layouts.md`, `original-bugs.md` row 144, row 7.14, `handoff.md` | pushed |
+| E | `ui-layouts.md`, `original-bugs.md` row 145, row 7.14, `handoff.md` | pushed |
 
 ## Left out
 

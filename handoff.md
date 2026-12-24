@@ -3,7 +3,7 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before is
-`git show d37e99c:handoff.md` (Regional Zoning, row 9.32);
+`git show 9925c4f:handoff.md` (research shares, row 7.14);
 what it and the ones it names list as left, next or for the next QA still stands.
 
 ## What this thread did
@@ -15,7 +15,7 @@ details and order buttons", traced in the exe and watched in the original on the
 turn-200 KLACKON save.
 
 * Revolt and Unrest list the same planets, anyone's, as the original does. It is
-  kept as a fault, row 144 of `docs/original-bugs.md`.
+  kept as a fault, row 145 of `docs/original-bugs.md`.
 * Uncontrolled and Owned Planets go by the holder as it is now.
 * Classification shows both classes; Military shows the bases, the orbitals and
   the ground units.
