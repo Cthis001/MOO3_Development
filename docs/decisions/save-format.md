@@ -40,6 +40,9 @@ and plays the turns again.
 * `moo3_client::saves`: the folder (`MOO3_SAVE_DIR`, else `MOO3/Saves` in
   the user's application data), file names, listing, and the SAVE GAME and
   LOAD GAME panels.
+* Each turn is saved by itself in `AutoSaveHistory` in that folder, the
+  last five kept (`saves::autosave`,
+  [`save-files.md`](../reverse-engineering/save-files.md)).
 * The window's GAME MENU: Save Game and Load Game. `moo3-client --load NAME`
   opens a save by its name or path.
 * `moo3-headless --save FILE` and `--load FILE`: a run can be saved and

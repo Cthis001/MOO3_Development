@@ -949,7 +949,13 @@ of slot `0x448`).
 `FleetIcon_Bogus` for none. `0x566fd0` and `0x570150` place them:
 
 * Every task force the player's scan reached has a picture (`0x5667b0`);
-  free ships and orbitals have none, though the star's panel counts them.
+  free ships and orbitals have none, though the star's panel counts them. Nor
+  has a task force away on an Antaran expedition. The map asks each sector
+  for its task forces (`0x676d00`, `0x6c3b30`) and tests no mark, but order 86
+  marks the task force gone (`+0x50`), its ships go to the empire's own list
+  ([`antarans.md`](antarans.md)), and a clean-up as the turn is worked out
+  (`0x6c3060`) deletes it from the sector's. The port keeps those in
+  `Fleets::task_forces`, so lists of them ask `active()`.
 * At a star there is one for each empire, in the empires' order, its middle
   (25, -25), (28, 0), (25, 25), (0, -28) and (-25, 25) from the star. With
   more than five empires the fifth is `FleetIcon_Extended`, for the rest. The
@@ -3270,6 +3276,20 @@ star (`SunButnR`) shows `SystemLevel_SunInfo_Panel`.
 * Moons go on the planet's ring, each past the last (`moon_places`).
 * Left of a planet, from its corner down (`0x48de80`): special, seat of the
   government, colony or outpost ship sent, migration target (`orbit_marks`).
+  The first is `Icon_PlanSpec`, the small green picture. It and the SURVEY
+  panel's `SpecialR` read the planet's two name slots (`0x6b2a00`, planet
+  slot `0x1cc`, `+0x138`), not its specials: a special that lost its name (a
+  splinter colony found, a mine run dry, one paid off) shows in neither
+  (`named_specials`). Achird V of the turn-200 save has such a splinter colony.
+* The bar of the empire's figures (food, minerals, industry; `GalShlfR`,
+  `0x958470`) is not there, on either tab. Each frame `0x4516b0` moves it its
+  own height above the window while the galaxy map's display (`StarMapD`) is
+  covered (`+0xdc`), and back to 0 when it is not. No option changes that, so
+  the audit's E1 "resource bar kept" was wrong.
+* A planet's name is only its name; the original adds no word for an order. The
+  sent and policy marks above say what a colony ship or migration target does.
+  The port still adds `(Battle)`, `(Invade)`, `(Bomb)` or `(Destroy)`: no
+  counterpart was found in this view for orders the port gives here.
 * The ring round the picked planet turns.
 * Black holes and neutron stars keep the map's picture, four times as
   large; the original draws none.
@@ -3347,6 +3367,15 @@ where the planet can be a target, reading `SYSCNMIG` CANCEL MIGRATION
 once it is). The list (`0x58a290`) has the task forces, then the ships
 in none (system ships), two to a row of 79 by 79 entries
 (`SystemForces_TaskForce_Template`, icon `TFrcIcnR` 64 by 64 at 7,7).
+Every system ship is an entry of its own: they are the system's list
+(`tSystemImp` slots `0x14c`, `0x15c`: `0x6dc4b0`, `0x6dc4d0`), so a
+planet's orbitals and the empire's reserve are not among them. The box is
+174 by 155, so two rows nearly fit and the rest scroll (`ForceRows`; the
+port moves a row at a time). The entry's backing (`c4white_semi`) has the
+opacity 0 (`+0x40`) until it is picked, and the mission's icon its own size,
+32 by 32, at the icon's lower right (placement 13). A button that cannot be
+pressed (`0x734790`) shows its strip's fourth picture, with the words in the
+disabled colour (`+0x9e`, `0x4e73`: 156, 156, 156 by the bits).
 A task force shows its race's formation (`HumCircleCombat` under size
 4, else `HumDeltaCombat`; `0x588e50`) and its mission's icon
 (`icon_tf_LngRngAtk`, `ShtRngAtk`, `IndrctFire`, `Carrier`, `Recon`,
@@ -3367,7 +3396,7 @@ units there (`GrdUnitR`), the planet's missile, beam and fighter bases
 (`MslBaseR`, `BemBaseR`, `FgtBaseR`, its ` MisBase`, `FireBase` and
 `FightBas` counts) and its orbitals (`OrbitalR`, `+0x274`). The port
 counts the bases from the planet's buildings by name and the orbitals
-as the holder's orbital-hull ships at the star.
+as the holder's orbital-hull ships at that planet (`Ship::guards`).
 
 `SystemOperational_*` (FORCES IN SYSTEM, BOMBARD, INVADE, COLONIZE,
 CHANGE COMBAT LOCATION) are the view's panels during a battle; the port

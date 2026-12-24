@@ -153,7 +153,7 @@ pub(crate) mod tests {
     use super::*;
     use moo3_sim::{Controller, EmpireSetup, GalaxyConfig};
 
-    fn game() -> GameState {
+    pub(crate) fn game() -> GameState {
         let setups: Vec<_> = (0..3)
             .map(|i| EmpireSetup {
                 name: format!("E{i}"),
