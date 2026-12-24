@@ -145,6 +145,12 @@ start of the next turn's step until then; now `GameState::lose_labourers`
 does it here. The empire's own list is still checked at the step's start.
 Kind 7 labourers on the planet's list are never checked.
 
+**Comparing losses between games.** Games played on from one save share one
+stream of dice, shifted by the orders, so the same low roll can take the same
+labourer in several of them. Achird I's government area lost one of two in 5
+of 6 games on turn 201 for that reason and by luck; its room is 2.0, not near
+1.5 ([plan](../plans/9.8-forced-labourer-loss.md)).
+
 ## What they do
 
 Area capacity (slot 18) asked with its bonus adds `0x66a790` when the area
