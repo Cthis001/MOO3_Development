@@ -208,6 +208,7 @@ impl ResearchRules {
                 id: a.type_id.clone(),
                 class: a.class.trim().to_owned(),
                 keep: a.sort_tags.iter().any(|t| t == "KEEPTHIS"),
+                hidden: a.sort_tags.iter().any(|t| t == "HIDETHIS"),
                 antaran_x: matches!(
                     a.type_id.as_str(),
                     "AntarX01" | "AntarX02" | "AntarX03" | "AntarX04" | "AntarX05"

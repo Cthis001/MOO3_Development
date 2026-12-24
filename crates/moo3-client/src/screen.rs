@@ -409,7 +409,7 @@ pub(crate) fn frame(strip: &Image, i: u32) -> Image {
 /// SERVERS, the host's CREATE GAME) has 247,148,29 and the planet
 /// screen's side buttons 255,153,102 where most have 255,102,51 or
 /// 255,102,0.
-fn guide(strip: &Image) -> u32 {
+pub(crate) fn guide(strip: &Image) -> u32 {
     let w = strip.width as usize;
     let guide = w > 1 && strip.rgba.chunks_exact(4).step_by(w).all(is_guide);
     u32::from(guide)
@@ -449,7 +449,7 @@ pub fn radio_buttons<'a>(layout: &'a Layout, group: &Node) -> Vec<&'a Node> {
 }
 
 /// A greyed button's words.
-const GREYED_WORDS: [u8; 3] = [156, 154, 156];
+pub const GREYED_WORDS: [u8; 3] = [156, 154, 156];
 
 /// Where a rect goes: its place in its parent, moved by the view.
 fn place_of(rect: &Node, name: &str, origin: [f32; 2], view: &View) -> [f32; 2] {
@@ -1233,7 +1233,19 @@ fn place(
             if h == 0 || w <= h || size[0] <= 0.0 || size[1] <= 0.0 {
                 continue;
             }
-            let frame = u32::from(view.buttons.get(&name).copied().unwrap_or(0).min(3));
+            // By `name@x,y` first, where boxes share a name.
+            let frame = view
+                .buttons
+                .get(&format!("{name}@{},{}", pos[0], pos[1]))
+                .or_else(|| view.buttons.get(&name));
+            let frame = u32::from(frame.copied().unwrap_or(0).min(3));
+            if frame == 3 {
+                tab_words = Some(GREYED_WORDS);
+            }
+            // Its open list looks as it does.
+            let texts = |h: &&Node| TEXT_HOOKS.contains(&h.class.text().as_str());
+            let words = layout.hooks(rect).into_iter().find(texts);
+            crate::dropdown::drew_box(at, &strip, words.and_then(TextStyle::of));
             let arrow_w = (h as f32 * size[1] / h as f32).min(size[0]);
             // The box's left edge stays one pixel; a column from the
             // middle of the fill stretches over the rest.
@@ -1269,8 +1281,8 @@ fn place(
             let x = guide(&strip).max(u32::from(strip.width % 2 == 1));
             let image = strip.crop(x, 0, strip.width.saturating_sub(x), h);
             out.extend(Placed::nine_slice(&image, at, size));
-        } else if class == "TMADJBTN" {
-            // A scroll bar's arrow: its picture stacks four frames (up,
+        } else if matches!(class, "TMADJBTN" | "VLSPNBTN") {
+            // A scroll bar's arrow, or a number box's: its picture stacks four frames (up,
             // lit, down, greyed), as a button's do.
             let Some(strip) = picture_name(hook).and_then(|n| paint.picture(n)) else {
                 continue;
@@ -2300,6 +2312,7 @@ pub fn help_box(
 
 /// Forget the rects drawn before: the screen is being drawn again.
 pub fn begin_shown() {
+    crate::dropdown::begin();
     HELPS.with(|s| {
         let mut s = s.borrow_mut();
         s.0.clear();
@@ -2386,7 +2399,7 @@ pub fn lit_name() -> Option<String> {
     LIT.with(|l| l.borrow().as_ref().map(|(n, _)| n.clone()))
 }
 
-fn is_lit(name: &str, at: [f32; 2]) -> bool {
+pub(crate) fn is_lit(name: &str, at: [f32; 2]) -> bool {
     LIT.with(|l| {
         l.borrow().as_ref().is_some_and(|(n, a)| {
             n == name && (a[0] - at[0]).abs() < 0.5 && (a[1] - at[1]).abs() < 0.5
@@ -2422,7 +2435,8 @@ pub fn take_pressed() -> Option<&'static str> {
 
 /// Hooks that make a rect react to clicks.
 const CLICKABLE: &[&str] = &[
-    "SMRTAPTR", "CALBKATO", "CALBKI32", "SMVALBTN", "TMADJBTN", "SPCBKI32", "DDMENUTX", "LSACRBTN",
+    "SMRTAPTR", "CALBKATO", "CALBKI32", "SMVALBTN", "TMADJBTN", "VLSPNBTN", "SPCBKI32", "DDMENUTX",
+    "LSACRBTN",
 ];
 
 fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mut Vec<Area>) {

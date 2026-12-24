@@ -705,14 +705,16 @@ pub(crate) struct Seat<'a> {
 /// difficulty, drawn at random, then the planet, `0x4106b0`, and its
 /// moons), then swap that system to the empire's starting star
 /// ([`swap_systems`]). An empire with no starting star keeps the system
-/// where it was found. Orion's star is then named "Orion". Returns each
-/// empire's home star.
+/// where it was found. Orion's star is then named "Orion". The planet
+/// replaced goes with its specials (`0x410b10`); an Antaran X on it lets
+/// its artifact go (`0x6c5f60`). Returns each empire's home star.
 pub(crate) fn place_homeworlds(
     rules: &RaceRules,
     sheet: &StarSheet,
     galaxy: &mut crate::galaxy::Galaxy,
     seats: &[Seat<'_>],
     first: Option<&crate::research::Research>,
+    artifacts: &mut crate::antarans::Antarans,
     seed: u64,
 ) -> Vec<Option<StarId>> {
     let mut homes = Vec::with_capacity(seats.len());
@@ -777,7 +779,12 @@ pub(crate) fn place_homeworlds(
         ) {
             add_home_buildings(&rules.research, research, b, &mut planet);
         }
-        system.place_homeworld(sheet, planet);
+        let old = system.place_homeworld(sheet, planet);
+        let mut lost = old.iter().flat_map(|p| &p.body.regions);
+        // The first region with one (planet slot 344, `0x693e50`).
+        if let Some(k) = lost.find_map(|r| crate::specials::antaran_x(&r.specials)) {
+            artifacts.release(usize::from(k));
+        }
         let home = match seat.start {
             Some(start) => {
                 swap_systems(galaxy, at, start.0 as usize);
@@ -3148,6 +3155,7 @@ mod tests {
             weapon: None,
             id: id.into(),
             keep: false,
+            hidden: false,
             antaran_x: false,
             requires: vec![Requirement {
                 field: Some(0),
