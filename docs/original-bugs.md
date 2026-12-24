@@ -152,6 +152,7 @@ finds another one.
 | 139 | **Chassis options stay on unseen.** Missile and fighter chassis options picked once stay on when the WEAPONS panel is opened again, though their boxes come up unticked. | `+0x188`, `+0x320` | Kept (`NewDesign::chassis_options`) | [ui-layouts.md](reverse-engineering/ui-layouts.md), "Ship Design: the item panels (8.7)" |
 | 140 | **The recharge of missiles and fighters is no time.** The panel shows the chassis's own factor as seconds, not the warhead's delay times it: a Nuclear Warhead reads 0.09 sec. | `0x500b80` | Kept | [ui-layouts.md](reverse-engineering/ui-layouts.md), "Ship Design: the item panels (8.7)" |
 | 141 | **The design's details lag behind its boxes.** A new size, class or mission changes the design and its capacity at once, but the lines over them keep the old words until the design is next shown whole. | `0x5177e0`, `0x517820`, `0x517860` | Kept (`NewDesign::stale`) | [ui-layouts.md](reverse-engineering/ui-layouts.md), "Ship Design: the item panels (8.7)" |
+| 142 | **Troops regroup twice as fast as told.** Units of a force that broke up wait 5 turns by the report, but their empire's turn takes one off at its start and one at its end: they are free in three. | `0x6736f0`, `0x59f8b0`, `0x59e560` | Kept (`ground::regroup_pool`, `train_pool`) | [ground-combat.md](reverse-engineering/ground-combat.md), "Forming forces and the unit pool (pass 41)" |
 
 ## Fixed rather than kept
 

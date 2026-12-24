@@ -907,7 +907,18 @@ fn saved_natives_come_in_and_grow_as_saved() {
                 }
             }
         }
-        states.push((path.parent().map(std::path::Path::to_path_buf), file, state));
+        // The planets where the save says somebody came or left this turn.
+        let mut moved = std::collections::BTreeSet::new();
+        for (si, star) in g.stars.iter().enumerate() {
+            for (pi, p) in star.planets.iter().enumerate() {
+                let figures = p.colony.as_ref().map(|c| c.field_1d8);
+                if figures.is_some_and(|f| f[1] != 0 || f[2] != 0) {
+                    moved.insert((si, pi));
+                }
+            }
+        }
+        let dir = path.parent().map(std::path::Path::to_path_buf);
+        states.push((dir, file, state, moved));
     }
     eprintln!("{loose} regions settled on planets nobody owns yet");
     // Natives only: an empire's people there also come and go by the
@@ -931,8 +942,8 @@ fn saved_natives_come_in_and_grow_as_saved() {
     };
     let (mut exact, mut compared) = (0, 0);
     for pair in states.windows(2) {
-        let (dir, file, a) = &pair[0];
-        let (next_dir, _, b) = &pair[1];
+        let (dir, file, a, _) = &pair[0];
+        let (next_dir, _, b, moved) = &pair[1];
         // One game, one turn on: the same map, and every empire one
         // more turn into its government.
         let later = a.empires.len() == b.empires.len()
@@ -946,7 +957,7 @@ fn saved_natives_come_in_and_grow_as_saved() {
         let mut played = a.clone();
         played.advance(&[]);
         let (ours, theirs) = (natives(&played), natives(b));
-        for n in &theirs {
+        for n in theirs.iter().filter(|n| !moved.contains(&(n.0, n.1))) {
             if let Some(o) = ours.iter().find(|o| (o.0, o.1, o.2) == (n.0, n.1, n.2)) {
                 compared += 1;
                 if o.3 == n.3 {
@@ -1504,7 +1515,9 @@ fn saved_events_rates_and_labourers_carry_on() {
                     // may differ, and so may the labourers taken.
                     let buildings = |p: &moo3_sim::system::Planet| {
                         let regions = p.body.regions.iter();
-                        let regions: Vec<_> = regions.map(|r| r.buildings.clone()).collect();
+                        let regions: Vec<_> = regions
+                            .map(|r| (r.buildings.clone(), r.area_buildings.clone()))
+                            .collect();
                         (p.buildings.clone(), regions)
                     };
                     if buildings(o) != buildings(t) {
@@ -2131,14 +2144,19 @@ fn saved_technology_effects_are_the_saves() {
 
 /// The spending figures clean pollution up at the planet's own modifiers
 /// (its buildings, events and specials too), as the turn does
-/// (`0x6a0570`, `0x6a02c0`). An empire whose modifiers changed later in
-/// the turn (a technology learned) is left out: its price is new.
+/// (`0x6a0570`, `0x6a02c0`). An empire whose modifiers of that price
+/// changed later in the turn (a technology learned) is left out.
 #[test]
 fn saved_planets_clean_up_at_their_own_price() {
     let (mut same, mut all) = (0, 0);
     for (before, played, _) in played_turns() {
         let planets = played.galaxy.systems.iter().flatten();
-        let effects = |s: &moo3_sim::GameState, id| s.empire(id).map(moo3_sim::Empire::effects);
+        let tag = moo3_sim::modifiers::Tag::new("PolluCln");
+        let effects = |s: &moo3_sim::GameState, id| {
+            let mut all = s.empire(id).unwrap().effects();
+            all.retain(|e| e.tag == tag);
+            all
+        };
         let mut changed = Vec::new();
         for e in &played.empires {
             if effects(&before, e.id) != effects(&played, e.id) {

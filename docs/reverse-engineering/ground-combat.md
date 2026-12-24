@@ -760,12 +760,15 @@ the empire's sector (`tSector`, dispatcher `0x6c41b0`):
 Breaking a force up (`0x59d920`) sends every unit still in the fight
 back to the pool with a regroup count of 5 (`0x59f8d0`) and reports
 "GroundForceDisband" to its owner. Each empire turn (slot 44,
-`0x6736f0`) counts every pool unit's regroup down by one. Nothing ties a
+`0x6736f0`) takes one off every pool unit's wait near its start
+(`0x59f8b0`) and one more near its end, where the units train
+(`0x59e560`). So the wait goes 5, 3, 1, 0 (original bug 142), and a unit
+recruited by that turn's planets (`0x6b5010`) trains on the same turn. Nothing ties a
 pool unit to a place: a unit can join a force anywhere.
 
 Ported: `Empire::troop_pool`, `Trooper::regroup`,
 `ground::return_to_pool`, `disband_force`, `take_from_pool` and
-`regroup_pool` (run in the galaxy's aging step), and two orders that
+`regroup_pool` and `train_pool` (run in the galaxy's aging step), and two orders that
 each make a force and fill it from the pool (the player picks the units
 on the ground force screen, see `ui-layouts.md`): `LoadTroops` (aboard one of
 the issuer's task forces) and `GarrisonTroops` (on one of its

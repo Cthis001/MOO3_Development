@@ -223,6 +223,16 @@ before the landing, so for that turn they are an unowned planet's: every
 special counts twice (below) and the limit is not scaled by the region's
 ecosystem. Two landings in the saves give exactly the port's figures.
 
+### Whose technologies count on a planet nobody owns
+
+Growth (`0x6bccc0`) asks the region's limit (`0x6bc420`) for the empire
+that holds the region (`+0x8`), also when the planet has no owner: that
+empire's `MaxPop`, `MnMaxPop` and `TFormRin` count, in the moons' share too
+(`0x6b1e30`). How fast people grow reads the planet's own chain only, so
+the holder's `mPopGrow` does not count until the planet is its own. Natives
+have no holder and read neither. The port: `homeworld::grow`,
+`PlanetLists::terms`.
+
 ### Specials count twice on a planet nobody owns
 
 The modifier lists are filled twice a turn: `0x4ac140` runs from the
