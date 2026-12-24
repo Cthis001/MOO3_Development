@@ -2171,11 +2171,114 @@ fn saved_planets_clean_up_at_their_own_price() {
             }
             let (spent, _) = moo3_sim::spending::planet_spending(&played, p);
             all += 1;
-            same += u32::from(spent.pollution == p.budget.pollution.cost(spent.production));
+            same += u32::from(spent.pollution == p.budget.pollution.cost(spent.building));
         }
     }
     println!("{same} of {all} planets");
     assert!(same * 100 >= all * 95, "{same} of {all}");
+}
+
+/// The KLACKON game's turn 200, whose Achird I was set beside the
+/// original's own planet screen; `None` without an install that has it.
+fn klackon() -> Option<moo3_sim::GameState> {
+    let name = "KLACKON  Turn 0200.gam";
+    let of_name = |p: &&std::path::PathBuf| p.file_name().is_some_and(|n| n == name);
+    let all = saves();
+    let Some(path) = all.iter().find(of_name) else {
+        eprintln!("skipped: no turn-200 KLACKON save in the install");
+        return None;
+    };
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(std::sync::Arc::new(moo3_sim::FleetRules::new(
+            &rules, &designs,
+        ))),
+        ..Default::default()
+    };
+    let data = std::fs::read(path).unwrap();
+    Some(moo3_sim::GameState::from_original(&data, "turn 200", &config).unwrap())
+}
+
+/// Achird I: its star, and itself.
+fn achird(state: &moo3_sim::GameState) -> (usize, &moo3_sim::system::Planet) {
+    let at = state.galaxy.names.iter().position(|n| n == "Achird");
+    let at = at.unwrap();
+    let system = state.galaxy.systems[at].as_ref().unwrap();
+    (at, &system.planets[0])
+}
+
+/// What the original's planet screen shows of a loaded planet's spending:
+/// EXPENSES 6870 AU and Production Points 1583. Its fixed costs count the
+/// clean-up the save has no price for, from the start; EXPENSES counts the
+/// research money and the clean-up it starts with (`0x69a410`, `0x69a0f0`).
+#[test]
+fn a_loaded_planet_spends_as_the_original_shows() {
+    let Some(state) = klackon() else { return };
+    let (_, p) = achird(&state);
+    let (spent, points) = moo3_sim::spending::planet_spending(&state, p);
+    println!("{spent:?} shares {:?}", p.budget.shares);
+    assert_eq!(points, 1583);
+    assert_eq!(spent.total(), 6870);
+}
+
+/// Tax Income is the tax as things stand (`0x69d930`): 11672 AU, where the
+/// planet collected 11838 last turn. ENDING BANK follows from it.
+#[test]
+fn a_loaded_planet_taxes_as_the_original_shows() {
+    let Some(state) = klackon() else { return };
+    let (star, p) = achird(&state);
+    let from = std::time::Instant::now();
+    let tax = moo3_sim::homeworld::tax_income(&state, star, p);
+    println!("took {:?}", from.elapsed());
+    assert_eq!(p.budget.income, 11838);
+    // The unrest factors are known before a turn is played (`0x6997f0`).
+    let causes: Vec<_> = p.unrest_causes.iter().map(|c| c.0.as_str()).collect();
+    assert_eq!(causes, ["HighTax"]);
+    assert_eq!(tax, 11672);
+    let (spent, _) = moo3_sim::spending::planet_spending(&state, p);
+    assert_eq!(p.budget.balance + tax - spent.total(), 108_400);
+}
+
+/// The areas count twice only until a turn is played.
+#[test]
+fn a_loaded_planets_areas_count_once_after_a_turn() {
+    let Some(mut state) = klackon() else { return };
+    assert_eq!(state.areas_counted(), 2);
+    state.advance_turn();
+    assert_eq!(state.areas_counted(), 1);
+}
+
+/// Its military panel (`0x57c750`): 'Stopping Power: 100% / Strength: 0'
+/// for the shield, and '29 Mobile Corps' formed as trained mobile troops
+/// (`+0x1d`, `+0x1f`) with its units' mean figures (`0x59e1a0`).
+#[test]
+fn a_loaded_planets_defences_read_as_the_original_shows() {
+    use moo3_core::Fixed;
+    use moo3_data::rules::ground::stat;
+    let Some(state) = klackon() else { return };
+    let (_, p) = achird(&state);
+    let shield = moo3_sim::battle::shield_shown(&state, p);
+    assert_eq!(shield, Some([Fixed::ONE, Fixed::ZERO]));
+    let force = &p.troops[0];
+    assert_eq!(force.name, "29 Mobile Corps");
+    assert_eq!((force.kind, force.formed), (1, Some([2, 1])));
+    let races = state.races.as_deref().unwrap();
+    let all = moo3_sim::ground::equipment(&state);
+    let gear = moo3_sim::ground::gear_of(&all, force.empire);
+    let leader = moo3_sim::ground::sector_leader(&state, force.empire);
+    let figures = [
+        stat::INITIATIVE,
+        stat::ATTACKS,
+        stat::EVADE,
+        stat::ATTACK_STRENGTH,
+        stat::ARMOR,
+        stat::HITS,
+    ]
+    .map(|of| moo3_sim::ground::force_stat(&races.ground, force, gear.as_ref(), leader, of));
+    assert_eq!(figures, [67, 10, 235, 80, 90, 15]);
 }
 
 /// A turn ends with the planets' ownership check, after people have

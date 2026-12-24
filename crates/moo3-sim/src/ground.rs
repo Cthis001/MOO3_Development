@@ -1196,11 +1196,73 @@ pub struct GroundForce {
     /// division 0, a corps 1 or an army 2. It sets what its units cost a
     /// turn ([`upkeep`]).
     pub kind: u8,
+    /// The unit type it was formed around (`+0x1d`) and its experience row
+    /// (`+0x1f`), which the screens show whatever its units are now. Not
+    /// known of the forces the port forms itself. Only shown, so not hashed:
+    /// older saves of loaded games go on working.
+    pub formed: Option<[u8; 2]>,
     /// It fought on the ground this turn (`+0x44`, set by `0x59ddd0`).
     pub fought: bool,
     /// What the player called it on the ground force screen; the computer's
     /// have none here.
     pub name: String,
+}
+
+/// The ability of the leader over an empire's forces in a sector: a plain
+/// leader in the sector's second job (`tSector` slot 77, `+0x68`, kind
+/// `0x1d`, made at `0x6c2700`).
+pub fn sector_leader(state: &crate::GameState, empire: moo3_core::EmpireId) -> i64 {
+    let (Some(rules), Some(e)) = (state.races.as_deref(), state.empire(empire)) else {
+        return 0;
+    };
+    let race = rules.race_for(e.id, e.race);
+    let (Some(info), Some(job)) = (race, crate::leaders::job_kind(SECTOR_FORCES_JOB)) else {
+        return 0;
+    };
+    let cx = crate::leaders::Context {
+        job,
+        species: usize::try_from(info.race.species).unwrap_or(0),
+        government: usize::from(e.government),
+        oppression: usize::try_from(e.oppression.clamp(0, 10)).unwrap_or(0),
+    };
+    i64::from(crate::leaders::plain_leader(&rules.leaders, &cx).ability)
+}
+
+/// The kind of a sector's job over its ground forces.
+const SECTOR_FORCES_JOB: u8 = 0x1d;
+
+/// A force's figure `stat` as the planet screen gives it (`0x59e1a0`): the
+/// mean over its units that fight (their type's `Class` under 10), rounded
+/// down. Out of battle a unit's figure is its own and the ability of the
+/// `leader` over its force, whatever the figure (`0x59e7d0`). Hits are what
+/// the units have left (`0x59e280`), without him.
+pub fn force_stat(
+    rules: &moo3_data::rules::GroundRules,
+    force: &GroundForce,
+    gear: Option<&Gear>,
+    leader: i64,
+    stat: usize,
+) -> i64 {
+    use moo3_data::rules::ground::stat::{CLASS, HITS};
+    let class = |kind: usize| {
+        let row = rules.table("UnitTypes").and_then(|t| t.rows.get(kind));
+        row.map_or(0.0, |r| r.stats[CLASS])
+    };
+    // Compared without a sign, so a class under 0 is left out too.
+    let fights = |u: &&Trooper| (0.0..10.0).contains(&class(u.rows.kind));
+    let (mut sum, mut count) = (0, 0);
+    for u in force.units.iter().filter(fights) {
+        sum += match stat {
+            HITS => u.hits_left(rules, gear),
+            _ => base_stat(rules, &u.rows, gear, stat) + leader,
+        };
+        count += 1;
+    }
+    if count == 0 {
+        0
+    } else {
+        sum / count
+    }
 }
 
 /// The longest name a force may have. The original's box makes names longer
@@ -2364,6 +2426,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
                 units: defend_units[regulars..].to_vec(),
                 breaking: false,
                 kind: 0,
+                formed: None,
                 fought: false,
                 name: String::new(),
             });
@@ -3792,6 +3855,7 @@ mod tests {
             units: vec![Trooper::default(); 4],
             breaking: false,
             kind: 0,
+            formed: None,
             fought: false,
             name: String::new(),
         };
@@ -3846,6 +3910,7 @@ mod tests {
             units: vec![unit(2, 30)],
             breaking: false,
             kind: 0,
+            formed: None,
             fought: true,
             name: String::new(),
         };
@@ -3954,6 +4019,7 @@ mod tests {
             units: vec![Trooper::default(); n],
             breaking,
             kind: 0,
+            formed: None,
             fought: false,
             name: String::new(),
         };
@@ -4168,6 +4234,7 @@ mod upkeep_tests {
             breaking: false,
             name: String::new(),
             kind,
+            formed: None,
             fought: false,
         }
     }

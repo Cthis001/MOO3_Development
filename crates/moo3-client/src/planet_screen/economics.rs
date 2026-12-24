@@ -55,8 +55,8 @@ const COUNTS: [u8; 3] = [1, 5, 10];
 const PLACES: usize = 3;
 /// From where the panel shortens its sums and what they add up
 /// (`0x576ac0`).
-const TOTALS: i64 = 10_000;
-const PARTS: i64 = 100_000;
+const TOTALS: i64 = ms::SUMS_FROM;
+const PARTS: i64 = ms::PARTS_FROM;
 const GREEN: [u8; 4] = [0, 255, 0, 255];
 /// The name of an entry to be scrapped (`0x574de0`).
 const SCRAPPED: [u8; 3] = [255, 0, 0];
@@ -109,7 +109,7 @@ pub fn system_panel<'a>(g: &Game<'a>, name: &str, at: [f32; 2]) -> Option<System
         .iter()
         .position(|o| o.orbit == g.orbit)?;
     l.text("PlntNmeR", ms::planet_name(g.state, g.star, index));
-    let r = ms::revenue(g.state, &p);
+    let r = ms::revenue(g.state, g.star, &p);
     l.text("StrBankR#2", ms::amount(g.names, r.start, TOTALS));
     l.text("EndBankR#2", ms::amount(g.names, r.end(), TOTALS));
     let shares = shares(g, &p);
@@ -518,7 +518,7 @@ impl PlanetScreen {
     }
 
     fn revenue(&self, g: &Game, p: &Planet, l: &mut Layer) {
-        let r = ms::revenue(g.state, p);
+        let r = ms::revenue(g.state, g.star, p);
         let x = r.expenses;
         for (at, n) in [
             ("17,25", r.gdp),

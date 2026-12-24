@@ -1573,6 +1573,7 @@ fn real_ground_units_cost_upkeep() {
             units: vec![recruit; 1000],
             breaking: false,
             kind,
+            formed: None,
             fought: false,
             name: String::new(),
         });
@@ -1612,6 +1613,7 @@ fn real_ground_units_cost_upkeep() {
         units: vec![recruit; 1000],
         breaking: false,
         kind: 2,
+        formed: None,
         fought: false,
         name: String::new(),
     });
@@ -2703,6 +2705,7 @@ fn invasion_setup(
         units,
         breaking: false,
         kind: 0,
+        formed: None,
         fought: false,
         name: String::new(),
     }];
@@ -10574,6 +10577,7 @@ fn real_transports_follow_the_attack() {
             units: vec![Trooper::default(); 3],
             breaking: false,
             kind: 0,
+            formed: None,
             fought: false,
             name: String::new(),
         }]
@@ -12269,6 +12273,7 @@ fn a_planet_is_destroyed() {
                 units: vec![Trooper::default(); 2],
                 breaking: false,
                 kind: 0,
+                formed: None,
                 fought: false,
                 name: String::new(),
             }];

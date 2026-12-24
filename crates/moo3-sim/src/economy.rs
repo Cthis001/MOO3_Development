@@ -241,6 +241,10 @@ pub struct Ledger {
     /// Slot 31's staffing, which each area keeps (`+0x28`); government
     /// areas read it the next turn.
     pub staffing: Fixed,
+    /// Colony `+0x1f8`: the colony factor the turn worked with, which the
+    /// original keeps (and saves) until the next turn clears it; 0 when not
+    /// known. Only what a screen shows reads it, so it is not hashed.
+    pub factor: Fixed,
 }
 
 /// Every fixed-point field of [`Ledger`], in offset order.
@@ -1257,6 +1261,15 @@ pub(crate) fn planet_factor(planet: &Planet) -> Fixed {
     let regions = planet.body.regions.iter();
     let people = regions.fold(Fixed::ZERO, |a, r| a + r.population);
     colony_factor(people, planet.economy.employed, planet.economy.idle)
+}
+
+/// The colony factor as the planet stands between turns: the one its turn
+/// worked with, or what it would be now where that is not known.
+pub fn standing_factor(planet: &Planet) -> Fixed {
+    match planet.economy.factor {
+        f if f > Fixed::ZERO => f,
+        _ => planet_factor(planet),
+    }
 }
 
 /// Planet slot 136 (`0x698ba0`, colony `+0x1f8`, filled by the first read

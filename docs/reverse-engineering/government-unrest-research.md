@@ -608,6 +608,12 @@ ImpeSeat: system MdUnrest -= (Sector + Empire)[lv] x eff x govmod,
 The area keeps the unrest it took off at `+0x40` and the infrastructure it
 added at `+0x48`.
 
+Every step rounds down, so the order counts: the `GovEff` multipliers take the
+infrastructure first, and the base and adds take that (`0x66bdce`,
+`0x66bde3`). Until 2026-12-24 the port took the base first, which left
+`gTaxColl` one or two raw units high and some planets' tax 1 AU over the
+save's (Achird 1, 3 and 5 of KLACKON's turn 200).
+
 **In the port** (`moo3_sim::gov_areas`, run from the economy turn before
 any planet's turn): `Region::infrastructure` holds region `+0x40`,
 imported from saves, and the ledger multiplies by it. Pushes go to the

@@ -1174,22 +1174,26 @@ pub fn planet_forces_content(
         t.insert(format!("{rect}#2"), n.to_string());
     }
     // Orbitals: the holder's ships with orbital hulls at the planet.
-    let orbitals = p.owner.map_or(0, |o| {
-        let designs = state.empire(o).map(|e| &e.designs);
-        state
-            .fleets
-            .ships
-            .iter()
-            .filter(|s| !s.gone && s.owner == o && s.guards(star_id(view.star), p.orbit))
-            .filter(|s| {
-                designs
-                    .and_then(|d| d.get(usize::from(s.design)))
-                    .is_some_and(|d| d.kind == moo3_sim::fleet::HullKind::Orbital)
-            })
-            .count()
-    });
+    let orbitals = orbitals_at(state, p.owner, (view.star, p.orbit)).len();
     t.insert("OrbitalR#2".into(), orbitals.to_string());
     Some(c)
+}
+
+/// An empire's orbitals at a planet: its ships on an orbital hull there.
+pub fn orbitals_at(
+    state: &GameState,
+    owner: Option<EmpireId>,
+    (star, orbit): (usize, u8),
+) -> Vec<moo3_core::ShipId> {
+    let ships = state.fleets.ships.iter();
+    ships
+        .filter(|s| !s.gone && Some(s.owner) == owner && s.guards(star_id(star), orbit))
+        .filter(|s| {
+            let design = state.design(s.owner, s.design);
+            design.is_some_and(|d| d.kind == moo3_sim::fleet::HullKind::Orbital)
+        })
+        .map(|s| s.id)
+        .collect()
 }
 
 /// A planet's missile, beam and fighter bases, by their buildings' names
