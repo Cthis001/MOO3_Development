@@ -268,6 +268,12 @@ pub struct Empire {
     /// its last turn (`+0x39c`, see [`crate::trade_stars::note_near`]), in
     /// star order.
     pub near_stars: Vec<moo3_core::StarId>,
+    /// Its border and threatened stars, and the other empires' systems met
+    /// inside its border (`+0x37c`, `+0x36c`, `+0x38c`; see
+    /// [`crate::frontier`]), in star order.
+    pub border_stars: Vec<moo3_core::StarId>,
+    pub threatened_stars: Vec<moo3_core::StarId>,
+    pub met_stars: Vec<moo3_core::StarId>,
     /// The Heavy Foot of Government (`+0x28`): what the empire's size
     /// multiplies its building prices, upkeep and spies' pay by
     /// ([`crate::upkeep::heavy_foot`]), 1 for a small one. Worked out at
@@ -515,6 +521,9 @@ impl Empire {
             systems: Vec::new(),
             shared_stars: Vec::new(),
             near_stars: Vec::new(),
+            border_stars: Vec::new(),
+            threatened_stars: Vec::new(),
+            met_stars: Vec::new(),
             heavy_foot: Fixed::ONE,
             asks: Vec::new(),
             government_turns: crate::government::CHANGE_TURNS,
@@ -605,7 +614,13 @@ impl StableHash for Empire {
             h.u32(s.0);
         }
         // Only stars noted are hashed, so games without them hash as before.
-        for (code, set) in [(0x4e, &self.shared_stars), (0x6e, &self.near_stars)] {
+        for (code, set) in [
+            (0x4e, &self.shared_stars),
+            (0x6e, &self.near_stars),
+            (0x37, &self.border_stars),
+            (0x36, &self.threatened_stars),
+            (0x38, &self.met_stars),
+        ] {
             if !set.is_empty() {
                 h.u8(code);
                 h.u32(set.len() as u32);

@@ -707,11 +707,12 @@ impl Plan<'_> {
         sizes
     }
 
-    /// The stars of each other empire it knows: those where the empire
-    /// has a planet, and that it has explored or whose owner it is in
-    /// contact with (`0x631e10`; empire slot `0x2f0` of the other empire
-    /// against this one's slot `0x324`, a set each star's turn fills,
-    /// `0x6d4c83`). Never the New Orions.
+    /// The stars of each other empire it may attack: the other's
+    /// threatened ones ([`crate::frontier`]) where it has a planet, and
+    /// that this one has explored or whose owner it is in contact with
+    /// (`0x631e10`; empire slot `0x2f0` of the other empire against this
+    /// one's slot `0x324`, a set each star's turn fills, `0x6d4c83`).
+    /// Never the New Orions.
     fn known_stars(&self) -> Vec<Vec<usize>> {
         let mut out = vec![Vec::new(); 32];
         for (star, system) in self.state.galaxy.systems.iter().enumerate() {
@@ -720,6 +721,13 @@ impl Plan<'_> {
             for p in &system.planets {
                 if let Some(o) = p.owner {
                     let i = o.0 as usize;
+                    let open = self.state.empire(o).is_some_and(|e| {
+                        let set = &e.threatened_stars;
+                        set.binary_search(&StarId(star as u32)).is_ok()
+                    });
+                    if !open {
+                        continue;
+                    }
                     let known = explored
                         || self
                             .state
@@ -771,6 +779,7 @@ impl Plan<'_> {
         let species = |id: EmpireId| parties.iter().find(|p| p.id == id).map(|p| p.species);
         let floor = Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO);
         let shared: &[StarId] = state.empire(me).map_or(&[], |e| &e.shared_stars);
+        let met: &[StarId] = state.empire(me).map_or(&[], |e| &e.met_stars);
         let mut entries: Vec<(u32, i64)> = Vec::new();
         for i in 0..32u32 {
             let other = EmpireId(i);
@@ -827,12 +836,16 @@ impl Plan<'_> {
             if mask & (1 << i) != 0 {
                 w = w * Fixed::from_int(2);
             }
-            // One of the stars it could attack is a system they share.
-            if known[i as usize]
-                .iter()
-                .any(|&s| usable(s) && shared.contains(&StarId(s as u32)))
-            {
+            // One of the stars it could attack is a system they share, or
+            // else one met inside this empire's border.
+            let any = |set: &[StarId]| {
+                let mut stars = known[i as usize].iter();
+                stars.any(|&s| usable(s) && set.contains(&StarId(s as u32)))
+            };
+            if any(shared) {
                 w = w * Fixed::from_int(3);
+            } else if any(met) {
+                w = (w * Fixed::from_int(3)).div_int(2);
             }
             entries.push((i, w.round()));
         }
@@ -859,15 +872,17 @@ impl Plan<'_> {
         // One of its systems, all alike: the original works out a weight
         // from each one's distance but then adds the empire's weight.
         // With a system they share in reach, only such systems count, even
-        // when all of those are under attack already.
+        // when all of those are under attack already; else the same for
+        // those met inside this empire's border.
         let reached = |s: usize| reach.get(s).copied().flatten().is_some();
-        let sharing = |s: usize| shared.contains(&StarId(s as u32));
-        let first = known[pick as usize]
-            .iter()
-            .any(|&s| reached(s) && sharing(s));
+        let any = |set: &[StarId]| {
+            let mut stars = known[pick as usize].iter();
+            stars.any(|&s| reached(s) && set.contains(&StarId(s as u32)))
+        };
+        let only = [shared, met].into_iter().find(|set| any(set));
         let stars: Vec<(usize, i64)> = known[pick as usize]
             .iter()
-            .filter(|&&s| usable(s) && (!first || sharing(s)))
+            .filter(|&&s| usable(s) && only.map_or(true, |o| o.contains(&StarId(s as u32))))
             .map(|&s| (s, weight))
             .collect();
         let star = crate::ground::plain_pick(&stars, floor, rng)?;

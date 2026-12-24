@@ -40,6 +40,7 @@ pub mod fleet;
 pub mod fog;
 pub mod force_cuts;
 pub mod foreign_ai;
+pub mod frontier;
 pub mod galaxy;
 pub mod gifts;
 pub mod gov_areas;

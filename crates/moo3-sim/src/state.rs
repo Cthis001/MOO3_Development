@@ -412,6 +412,8 @@ impl GameState {
                 }
             }
         }
+        (fog.enclosed, fog.clear) = crate::original::lane_marks(&g, &e.slots);
+        fog.news.clear();
         let mut senate = crate::senate::Senate::new(std::iter::empty());
         for (i, &slot) in e.slots.iter().enumerate() {
             // Each member's seat and votes (`+0x0c`), and its punishments
@@ -1198,6 +1200,14 @@ impl GameState {
             self.new_rates(&owners);
             let now = self.owners();
             crate::trade_stars::note_shared(&mut self.empires, &owners, &now, known);
+            crate::frontier::update(
+                &self.galaxy,
+                &mut self.fog,
+                &mut self.empires,
+                &owners,
+                &now,
+                known,
+            );
             known = self.empires.len();
             owners = now;
             report.phases.push(phase);

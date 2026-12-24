@@ -517,6 +517,27 @@ pub fn galaxy(g: &gam::Galaxy, orion: Option<StarId>) -> Galaxy {
     out
 }
 
+/// Each lane's enclosed and clear marks (`+0x10`, `+0x14`), by empire
+/// instead of by slot, in the order of [`galaxy`]'s lanes and then its
+/// wormholes.
+pub fn lane_marks(g: &gam::Galaxy, slots: &[u8]) -> (Vec<u32>, Vec<u32>) {
+    let by_empire = |bits: u32| {
+        let held = |slot: u8| bits.checked_shr(u32::from(slot)).unwrap_or(0) & 1;
+        let each = slots.iter().take(32).enumerate();
+        each.fold(0, |m, (id, &slot)| m | held(slot) << id)
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = [Vec::new(), Vec::new()];
+    for l in g.stars.iter().flat_map(|s| s.lanes.iter().flatten()) {
+        let key = (l.kind, l.ends.0.min(l.ends.1), l.ends.0.max(l.ends.1));
+        if l.kind != 'O' && seen.insert(key) {
+            let marks = (by_empire(l.field_08[2]), by_empire(l.field_08[3]));
+            out[usize::from(l.kind == 'H')].push(marks);
+        }
+    }
+    out.into_iter().flatten().unzip()
+}
+
 /// The species family and race number of a race tag (`RACE7002`).
 fn race_tag(tag: &str) -> Option<(i64, i64)> {
     let digits = tag.strip_prefix("RACE")?;
@@ -1257,7 +1278,7 @@ pub fn empires(
         m.systems = held
             .map(|&(_, star, _)| moo3_core::StarId(u32::from(star)))
             .collect();
-        // The first and fifth of the six star sets at `+0x35c`.
+        // The first five of the six star sets at `+0x35c`.
         let stars = |i: usize| {
             let set = e.field_35c.get(i).into_iter().flatten();
             let mut v: Vec<_> = set
@@ -1267,6 +1288,9 @@ pub fn empires(
             v
         };
         m.shared_stars = stars(0);
+        m.threatened_stars = stars(1);
+        m.border_stars = stars(2);
+        m.met_stars = stars(3);
         m.near_stars = stars(4);
         m.research = i64::from(e.field_108[2]);
         // What diplomacy brought, spent with the next turn's points.

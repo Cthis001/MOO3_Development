@@ -184,8 +184,28 @@ categories, garrisons, attack targets, the New Orions' strike, system
 defence ships, spies (talents, skills, missions, blame) and where migrants
 go (which also keeps only entries of a fifth of the largest).
 
-Still off: planetary shields (4 / 16), `MoblCent` (7 / 15), task forces
-(9.4).
+**Local defence** (2026-12-24). Items the computers added over single
+turns from the original's saves of turns 70 to 99, original / port:
+
+| | Original | Before | Now |
+|---|---|---|---|
+| Planetary shields | 13 | 3 | 19 |
+| Missile bases | 13 | 27 | 12 |
+| Beam bases | 47 | 38 | 48 |
+| Space bases | 61 | 55 | 71 |
+| Orbital ships | 26 | 10 | 25 |
+| System warships | 100 | 66 | 94 |
+| Deployment centres | 25 | 20 | 22 |
+
+Three causes: the choice of the building (original bug 150), the
+threatened stars ([`ai.md`](../reverse-engineering/ai.md), "Border and
+threatened stars"), and which colonies count as the least defended fifth
+(the newest, not those with the highest star numbers).
+
+**Whom computers attack.** Only systems on the enemy's own list of
+threatened stars (`0x631e10`); all 53 attacks the original started in
+turns 50 to 99 are. The port took any system. It now starts 60 in the same
+single turns.
 
 ## 9.4 Settling, scouting and defence
 

@@ -1767,10 +1767,8 @@ fn real_colonies_order_their_own_defence() {
                     _ => panic!("local defence ordered {c:?}"),
                 }
             }
-            let f = moo3_sim::local_defence::frontier(&s, me);
-            let home = e.home.unwrap().0 as usize;
-            assert!(f.border.iter().zip(&f.threatened).all(|(b, t)| !b || *t));
-            assert!(f.threatened[home] || !f.border[home]);
+            let inside = |s: &moo3_core::StarId| e.threatened_stars.contains(s);
+            assert!(e.border_stars.iter().all(inside));
             let r = s.advance(&[]);
             assert!(r.rejected.is_empty(), "{:?}", r.rejected);
         }

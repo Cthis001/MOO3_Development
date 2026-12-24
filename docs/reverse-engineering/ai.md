@@ -650,7 +650,8 @@ queue (planet slot 283, `0x697f10`) holds fewer than three items runs
 bases, shields and orbital ships that the New Orions' strike also counts,
 "The New Orions' punishment" below), cached for the turn. Each colony is
 given its place in that order over the number of colonies (`r`, 0 for the
-first) and a table of shortest paths from the systems the empire gathers
+first; ties by the order the empire came to have the systems, so of the
+colonies with no defence the newest are the last) and a table of shortest paths from the systems the empire gathers
 its fleets at (empire slot 205, `0x67c810`: its capital's and those with
 a deployment centre, see "Defending colonies"; built by `0x6d3c50` up to
 11 steps).
@@ -676,6 +677,35 @@ walk as `0xb4` in the colony-ship worth above):
 * A star is in the **threatened** set (`+0x36c`, star slot 36
   `0x6d56b0`) when one of its lanes is unknown or not enclosed without
   meeting another empire. Every border star is threatened.
+
+#### Border and threatened stars
+
+The marks and the sets are kept and change only at these times
+(`moo3_sim::frontier`):
+
+* **An empire gets its first planet at a star** (system slot 74, star slot
+  38 `0x6d5860`; not a new empire's home). Every other empire within the
+  walk's reach has the `+0x14` bit taken off its lanes around its system,
+  along the way the walk came, as far as its own systems and stars it has
+  not explored (slot 39 `0x6d5a40`, and slot 47 `0x6d5be0` past a star the
+  newcomer has not explored). Its system there joins its threatened stars.
+  Then each of the newcomer's lanes is walked and marked: slot 49
+  (`0x6d6c70`) sets both bits on all lanes out to its systems when no
+  other empire was met, slot 50 (`0x6d6e50`) the `+0x10` bit when one was,
+  and adds the others' systems on the way to `+0x38c`. Last the star joins
+  the two sets by the rules above.
+* **An empire explores a star** (the end of star slot 52, `0x6d7070`) **or
+  loses its last planet at one** (system slot 6 `0x6d9df0`, star slot 41).
+  Its systems that lanes without the `+0x14` bit lead to from there have
+  those lanes walked and marked again (slot 40 `0x6d5d80`, slot 48
+  `0x6d69d0`), and leave a set when its rule no longer holds.
+
+So a star can stay in a set, or out of it, after its rule changed. The
+port worked the sets out from the lanes each time until 2026-12-24 and
+missed 73 of 180 threatened stars in the saves of turns 30, 60, 85 and
+99. With the marks read from the saves and kept, one turn played from
+eight saves gives the next save's sets exactly (348 threatened and 202
+border stars).
 
 **The chance.** `MilitaryAI.txt` `LocalDefensePriority` gives `base`
 (5), `border` (10), `threatened` (10), `home system` (5) and `min systems`
@@ -776,12 +806,14 @@ building whose ` PlanDef` value is largest (`0x6f4170`, at least the
 kept one's, so the later on a tie), and likewise for buildings with no
 code. The planet's count of each code (slot 373, `0x5d4`) then picks:
 
-1. a code it has none of, with a building: the highest value (`fx_lt`,
-   the first on a tie);
-2. else the drawn shield;
-3. else the building with no code;
-4. else the code it has none of with the highest value, which has no
-   building by then.
+1. a code it has none of with the highest value was meant to come first,
+   but its search starts from -1 made by `0x6f4960`, which reads it as
+   4,294,967,295, so it never finds one ([original
+   bug](../original-bugs.md) 150);
+2. the drawn shield;
+3. else the building with no code, when its value is at least that of
+   step 4;
+4. else the building of the code it has none of with the highest value.
 
 With no candidates at all, the drawn shield is taken. In the game's data
 the candidates are `BeamBase` (`FireBase`, 5), `MisBase1` (` MisBase`,
@@ -827,8 +859,8 @@ saves has the same module queued twice, of 929 queued).
 
 Differences from the original:
 
-* The sets are worked out from the lanes each time, not kept as systems
-  change hands.
+* With more than 20 colonies the original's sort (`0x639e80`) swaps ties
+  about by a counter all sorts share; the port keeps them in order.
 * The colonies' defence order leaves out their orbital ships, because the
   port keeps ships by star, not by planet. For the same reason, orbital
   and system ships are counted at the star.
@@ -1116,13 +1148,14 @@ After the defense, the New Orions stop. Every other computer empire
 attacks.
 
 **The stars it knows.** For each other empire, these are the stars where
-that empire has a system and this one knows of it (`0x631e10`: the other
-empire's slot `0x2f0` set against this one's slot `0x324` set). The New
+that empire has a system on its own list of threatened stars and this one
+knows of it (`0x631e10`: the other empire's `+0x36c` set, slot `0x2f0`,
+against this one's slot `0x324` set). So a system deep inside an empire,
+with every lane out closed by its own systems, is never attacked. The New
 Orions are never in it. Every star's turn (`0x6d4bf0`) fills that second
 set: a star with a system of the other empire goes in once this empire
 has explored it **or** is in contact with the other (`0x5bdf80`). So a
-computer empire may attack stars it has never seen. The port takes the
-stars where the other empire has a planet, by the same rule.
+computer empire may attack stars it has never seen.
 
 **Picking a target** (`0x630d20`):
 
@@ -1147,10 +1180,8 @@ stars where the other empire has a planet, by the same rule.
     in its `+0x38c` set it is multiplied by 1.5. `+0x35c` holds the
     systems it shares with another empire (`Empire::shared_stars`; see
     "The star sets" in [`diplomacy.md`](diplomacy.md)); the port applies it
-    since row 9.4. Star slot 50 (`0x6d6e50`) adds to `+0x38c` other
-    empires' systems met on a walk of up to 10 lanes out. In the saves of
-    turns 70 and 95 it is empty for 9 of 10 empires and holds 3 stars for
-    the other, so the port leaves it out.
+    since row 9.4. `+0x38c` holds other empires' systems met inside this
+    one's border (`Empire::met_stars`; see "Border and threatened stars").
 * **The draw.** One empire is drawn from a plain weighted list (the
   "squared" byte is cleared) with a `0.2` floor. Unless the two are at war:
   * a casus belli band above 10 gives up;

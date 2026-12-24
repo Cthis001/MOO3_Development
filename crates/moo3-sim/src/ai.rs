@@ -20,8 +20,6 @@
 // - 0x626900: Order in which a computer empire's ministries and sector admirals act.
 // - 0x659e40: Order in which a computer empire's ministries and sector admirals act.
 // - 0x65c6b0: Order in which a computer empire's ministries and sector admirals act.
-// - 0x6d5620: What a computer empire knows of a system: its border, ships and capital.
-// - 0x6d56b0: What a computer empire knows of a system: its border, ships and capital.
 // - 0x6dadb0: What a computer empire knows of a system: its border, ships and capital.
 // - 0x6db980: What a computer empire knows of a system: its border, ships and capital.
 
@@ -670,17 +668,11 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
     let knows = |u: usize| crate::ground::knows_unit(&rules.research, &e.tech, u);
     let mix = crate::ground::troop_mix(&rules.ground.troop_ratios, knows);
     // The colonies, and the places free in their ship queues.
-    let mut colonies: Vec<(usize, crate::system::Planet)> = Vec::new();
-    for (star, system) in state.galaxy.systems.iter().enumerate() {
-        let Some(system) = system else {
-            continue;
-        };
-        for p in &system.planets {
-            if p.owner == Some(empire) {
-                colonies.push((star, ordered.applied(star, p)));
-            }
-        }
-    }
+    let mut colonies: Vec<(usize, crate::system::Planet)> =
+        crate::local_defence::colonies_by_defence(state, empire)
+            .into_iter()
+            .map(|(star, p)| (star, ordered.applied(star, p)))
+            .collect();
     let room = |p: &crate::system::Planet| {
         if person && (p.viceroy_off || p.repeat) {
             return 0;
@@ -714,9 +706,9 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
     // (`0x63b4d0`), so the richest colonies take the cheap items and dear
     // ones, colony ships above all, are often left over and dropped.
     items.sort_by_key(|&i| cost(i).unwrap_or(0));
-    // Most industry first (planet slot `0x2d4`); the sort keeps star order
-    // on ties.
-    colonies.sort_by_key(|(_, p)| std::cmp::Reverse(p.economy.industry.trunc()));
+    // Most industry first (planet slot `0x2d4`), from the local defence's
+    // order.
+    crate::local_defence::most_first(&mut colonies, |(_, p)| p.economy.industry.trunc());
     let half = colonies.len().saturating_sub(1) / 2;
     for (i, (star, p)) in colonies.iter_mut().enumerate() {
         let places = room(p);

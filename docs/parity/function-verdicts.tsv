@@ -1114,8 +1114,8 @@ addr	row	verdict	port	note
 0x6cbe30	8.2	N/A		List or vector upkeep (add, drop, find, copy or clear an entry); the port uses Rust's own.
 0x6d4df0	8.3	N/A		Passes a call on to every system, planet or lane of a star, or adds up what they answer; the port loops over the planets.
 0x6d5480	8.3	Covered	moo3-sim/src/fog.rs	Scan strengths by range, and which ships a scan shows.
-0x6d5620	8.3	Covered	moo3-sim/src/ai.rs	What a computer empire knows of a system: its border, ships and capital.
-0x6d56b0	8.3	Covered	moo3-sim/src/ai.rs	What a computer empire knows of a system: its border, ships and capital.
+0x6d5620	8.3	Covered	moo3-sim/src/frontier.rs	Whether a star is on an empire's border or threatened.
+0x6d56b0	8.3	Covered	moo3-sim/src/frontier.rs	Whether a star is on an empire's border or threatened.
 0x6d5740	8.3	N/A		Whether every lane of a star is known or enclosed, or how many stay on the map; the port asks its own lane list.
 0x6d57d0	8.3	N/A		Whether every lane of a star is known or enclosed, or how many stay on the map; the port asks its own lane list.
 0x6d72f0	8.3	N/A		Passes a call on to every system, planet or lane of a star, or adds up what they answer; the port loops over the planets.
