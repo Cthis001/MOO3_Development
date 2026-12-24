@@ -1665,8 +1665,19 @@ pub fn bar_pressed(y: f32, height: f32, name: &str, first: usize) -> usize {
 /// How far a click at `y` down a vertical scroll bar `height` tall moves
 /// a list of `total` lines or rows that shows `shown` from its `first`:
 /// one by the arrows, a page by the track either side of the thumb,
-/// nothing on the thumb.
+/// nothing on the thumb, which is then held; while it is dragged
+/// ([`crate::thumb`]), to where it is now. A step can go past either end.
 pub fn bar_step(y: f32, height: f32, first: usize, total: usize, shown: usize) -> isize {
+    if let Some([top, way]) = crate::thumb::dragged() {
+        // At the track's foot the list is at its end, however few of its
+        // last rows fit.
+        let to = if top >= way {
+            total as f32
+        } else {
+            (top / way * total.saturating_sub(shown) as f32).round()
+        };
+        return to as isize - first as isize;
+    }
     if y < SCROLL_ARROW {
         return -1;
     }
@@ -1678,13 +1689,19 @@ pub fn bar_step(y: f32, height: f32, first: usize, total: usize, shown: usize) -
     }
     let page = shown.max(1) as isize;
     let track = (height - 2.0 * SCROLL_ARROW).max(1.0);
-    let from = SCROLL_ARROW + track * first as f32 / total as f32;
-    let to = from + (track * shown as f32 / total as f32).max(SCROLL_ARROW);
-    if y < from {
+    // As the thumb is drawn: never shorter than it is wide.
+    let long = (track * shown as f32 / total as f32)
+        .max(SCROLL_ARROW)
+        .min(track);
+    let way = track - long;
+    let top = (track * first as f32 / total as f32).min(way);
+    let on = y - SCROLL_ARROW;
+    if on < top {
         -page
-    } else if y >= to {
+    } else if on >= top + long {
         page
     } else {
+        crate::thumb::grab(top, way);
         0
     }
 }
@@ -2861,6 +2878,25 @@ mod tests {
         assert_eq!(thumb(&placed), ([90.0, 24.0], [10.0, 16.0]));
         assert_eq!(scrolled("List").map(|s| s.first), Some(3));
         assert_eq!(scroll_step("List", 3, -1), 2);
+    }
+
+    /// A bar 130 tall has a track of 100, so 20 rows showing 5 have a thumb
+    /// of 25 that goes 75 for the 15 rows below.
+    #[test]
+    fn a_dragged_thumb_moves_the_list_by_its_part_of_the_way() {
+        let step = |first| bar_step(20.0, 130.0, first, 20, 5);
+        assert_eq!(crate::thumb::press([0.0, 20.0], || step(0)), 0);
+        for (down, first) in [(5.0, 1), (37.5, 8), (36.0, 7), (75.0, 20), (-9.0, 0)] {
+            for now in [0, 6] {
+                let mut by = 0;
+                crate::thumb::again(down, || by = step(now));
+                assert_eq!(now as isize + by, first, "{down} down from row {now}");
+            }
+        }
+        crate::thumb::release();
+        // The track pages, and its press holds nothing.
+        let page = crate::thumb::press([0.0, 60.0], || bar_step(60.0, 130.0, 0, 20, 5));
+        assert_eq!((page, crate::thumb::held()), (5, None));
     }
 
     /// A bar whose thumb the layout marks (`0x40` in its flags, the
