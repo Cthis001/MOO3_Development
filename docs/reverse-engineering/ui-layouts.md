@@ -885,6 +885,13 @@ NEW BILL (`NwBilRct`) opens another panel.
 
 The port draws it in `senate_screen.rs`, as traced below (QA row 8.5).
 
+**It opens by itself.** When the galaxy map comes up, after each turn and on
+a load (`0x450220`), and an election runs in which the player sits as a
+member (seat exactly 1) and has cast no ballot, the game sets the foreign
+office's remembered tab to the senate and presses its button (`0x4516b0`).
+The SitRep does not open that turn, whatever its setting: only its button
+blinks (the port has no blink).
+
 **The lists** (`0x43b610`). A law's row is `LawTempR` (`0x43b370`), a
 bill's `FO_SenateBill`'s `BillTmpR` (`0x437a30`): 151x24, 12 point, the
 name 26 in from the left. A name that wraps makes its row taller; the icon
@@ -942,10 +949,48 @@ layout parks it, so it was behind the BILLS box and its buttons could not be
 reached. The members' votes said 0 because the save import left them out;
 it now reads them, the punishments and the president.
 
-Left out: the law panel (`0x438220`, traced: turns left, proposer, dates,
-votes, the "Ignore this law?" pair, order `0x28`), so a law takes no click;
-the slide; the SitRep's link that opens a bill here (`0x456e00`); the
-tooltips. The row's height adds the font's drop, as the port's other
+**The law panel** (`0x438220`, from the same row click). `LawDtlsR` is
+parked at x -317 of `LawPnlsR` and slides to 0. Only one of the two panels
+is open: a click on a row presses the other's CLOSE first. A punishment's
+row opens nothing. Its rows stack in `LawDtLst` and scroll in `LawDtRct`:
+
+| Row | Words |
+|---|---|
+| `LawTitlR` | the law's `Title` string |
+| `TurnsLbl` | `FOTRNLFT` "Effective for %turns% more turns", or `FOLAWPRM` "This law doesn't expire" at 0 |
+| `LwSumPnl` | the row's `Summary` string, as tall as its words (15 at least) |
+| `PrpByDat` | the proposer's name, or `FOCTZGAL` "Citizens of the Galaxy" |
+| `PrpGCDat`, `AppGCDat` | the years it was put forward and came into force |
+| `AppByDat` | `FOABYDAT` "%yays% to %nays% votes" |
+| `YurVtDat` | `FOVTENON`, `FOVTEABS`, `FOVTENAY` or `FOVTEYAY` |
+| `OthVoteR` | a line for each other empire that voted (`FOOTHVTF`, `FOOTHABS`) |
+| `LawDescR` | the row's `Law Description` string. The game has none of the 25 (`LQ01LAW` on), so it shows the key between two `#` (`0x72bba0`; `original-bugs.md`, 122) |
+
+"Ignore this law?" (`IgnrLawR`: Yes, No) sends order `0x28` at once
+(`0x4380c0`), and the row turns red with its own icon. The port scrolls the
+details by steps of a row's height (20).
+
+**The ballot** (`FO_Orion_Senate_Election`, laid over the chamber in
+`OSenateR` while an election runs, `0x43ae20`). Each candidate has a
+portrait (102x102 at 18, 44 and 206, 44), the empire's `pflagNN_g` in its
+colour (at 4, 154 and 290, 154) and `FOECANDT` "%name% /p%empire% empire"
+with its ruler's name. The candidates' buttons are check boxes
+(`but_radio_vote`); ABSTAIN (`RBtnR003`, 112x30) has a picture of its own,
+the pill `but_radio02_2pb`, stretched over its rect with the word on it.
+With no vote given the game chooses ABSTAIN (`0x43ae20` passes button 2), so
+the pill shows its pressed frame and the word moves 2 right and down
+(`0x43acc0`). A candidate's button sends the ballot (order `0x29`) at once and
+locks all three, greyed (`0x43acc0`, `0x701260`); ABSTAIN sends nothing.
+PROPOSE NEW BILL is greyed meanwhile, and laws and bills take no click.
+
+A ruler's small portrait (`0x6caf50`) is
+`pic_leader_<species>_<race>_<n>_sm`, `n` drawn at each showing from
+`rng_range(0, k)`, whose high end is never rolled. The `k`s give just the
+pictures the game has: 3 as a rule, 2 for races 0/0 and 4/0, 1 for the
+others with one picture. The port shows the same one all turn.
+
+Left out: the slides; the SitRep's link that opens a bill here
+(`0x456e00`); the tooltips. The row's height adds the font's drop, as the port's other
 stacked rows do, and has not been measured on the original's screen. The
 blue CAST YOUR VOTE tab is drawn inside its rect, not measured either.
 
@@ -2986,8 +3031,13 @@ layout) follows the worst region's state as the top bar's does.
 
 ### Screenshot audit G part 1 (Planets, Victory)
 
-- The planets screen's order buttons are `SMVALBTN` of kind 9 (first byte;
-  the only ones in the layouts) with `but_radio02_2pb`: a button the size of
+- A value button's (`SMVALBTN`) first byte holds flags (`+0x39`): 2 greyed;
+  4 or 8 smart-stretched over the button's rect (`0x734460`, drawn by
+  `0x733b80`), else the picture is drawn at its own size. The layouts have
+  476 of kind 1, 6 of kind 3, one of kind 5 (the senate election's ABSTAIN)
+  and 9 of kind 9. In a radio group (72 in the layouts) only ABSTAIN names
+  another picture than the group's.
+- The planets screen's order buttons are of kind 9 (the only ones) with `but_radio02_2pb`: a button the size of
   its rect, smart-stretched, greyed (frames 2 and 3, grey words) until a
   planet is picked.
 - The LOCATION tab's map shows the whole galaxy in cthis's screenshot of the

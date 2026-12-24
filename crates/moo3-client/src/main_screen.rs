@@ -2846,6 +2846,7 @@ pub const PROPOSE_SEND: &str = "ProSBRct";
 pub const ELECTION_PANEL: &str = "FO_Orion_Senate_Election";
 pub const ELECTION_AT: &str = "OSenateR";
 pub const ELECTION_VOTE: &str = "EUINRect@0,193";
+const ELECTION_ABSTAIN: usize = 2;
 
 /// The empires a bill can be about: every living empire but the
 /// proposer.
@@ -2937,48 +2938,114 @@ pub fn propose_order(
     })
 }
 
-/// The ballot while an election runs: the two candidates' names and
-/// the player's vote, queued or cast. `None` without an election.
+/// Whether an election waits for `player`'s vote, so that the foreign
+/// office opens at it by itself (`0x450220`): the player sits as a member
+/// and has cast no ballot.
+pub fn election_waits(state: &GameState, player: Option<EmpireId>) -> bool {
+    player.is_some_and(|me| {
+        state.senate.election
+            && state.senate.seat(me) == moo3_sim::senate::seat::MEMBER
+            && ballot_cast(state, me, &[]).is_none()
+    })
+}
+
+/// The candidate `me` voted for, by a ballot cast or queued.
+fn ballot_cast(state: &GameState, me: EmpireId, queued: &[Command]) -> Option<EmpireId> {
+    let slot = usize::try_from(me.0).unwrap_or(usize::MAX);
+    let senate = crate::senate_screen::shown_senate(state, me, queued);
+    senate.ballots.get(slot).copied().flatten()
+}
+
+/// The small portrait of an empire's ruler (`0x6caf50`): by its species
+/// and race number, one of so many. The original draws which at each
+/// showing; here it is the same all turn.
+fn leader_picture(state: &GameState, id: EmpireId) -> Option<String> {
+    let e = state.empire(id)?;
+    let r = &state.races.as_ref()?.race_for(id, e.race)?.race;
+    let many = match (r.species, r.race) {
+        (0, 0) | (4, 0) => 2,
+        (0, 1 | 2) | (1 | 6, 0) | (3 | 7, 0 | 1) => 3,
+        _ => 1,
+    };
+    let n = (state.turn + id.0) % many;
+    Some(format!("pic_leader_{}_{}_{n}_sm", r.species, r.race))
+}
+
+/// Where the ballot shows each candidate: portrait, flag and names.
+pub(crate) const CANDIDATES: [[&str; 3]; 2] = [
+    ["EUINRect@18,44", "EUINRect@4,154", "OrElectR//@39.5,150"],
+    ["EUINRect@206,44", "EUINRect@290,154", "OrElectR//@163,150"],
+];
+
+/// The ballot while an election runs (`0x43ae20`): the two candidates and
+/// the player's vote, queued or cast, else ABSTAIN. A vote once given
+/// stays, its buttons greyed. `None` without an election.
 pub fn election_content(
     state: &GameState,
     player: Option<EmpireId>,
     queued: &[Command],
+    strings: &moo3_data::Strings,
 ) -> Option<ScreenContent> {
     let me = shown_empire(state, player)?;
     let senate = &state.senate;
-    if !senate.election || !senate.can_vote(me) {
+    if !senate.election {
         return None;
     }
     let mut c = ScreenContent::default();
-    let name = |e: Option<EmpireId>| {
-        e.and_then(|e| state.empire(e))
-            .map(|e| e.name.clone())
-            .unwrap_or_default()
-    };
+    let words = strings
+        .get("FOECANDT")
+        .unwrap_or("%name% /p%empire% empire");
+    for (leader, [portrait, flag, names]) in senate.leaders.iter().zip(CANDIDATES) {
+        let Some((id, e)) = leader.and_then(|id| Some((id, state.empire(id)?))) else {
+            continue;
+        };
+        if let Some(p) = leader_picture(state, id) {
+            c.view.pictures.insert(portrait.into(), p);
+        }
+        c.view
+            .pictures
+            .insert(flag.into(), format!("pflag{:02}_g", e.flag));
+        let tint = crate::scene::empire_color(state, id);
+        c.view.tints.insert(
+            flag.into(),
+            [tint[0], tint[1], tint[2]].map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8),
+        );
+        let ruler = e.ruler.as_ref().map(|r| r.name.full()).unwrap_or_default();
+        let words = words.trim().replace("%name%", &ruler);
+        c.view
+            .texts
+            .insert(names.into(), words.replace("%empire%", &e.name));
+    }
+    let cast = ballot_cast(state, me, queued);
+    let button = cast.and_then(|c| senate.leaders.iter().position(|l| *l == Some(c)));
     c.view
-        .texts
-        .insert("OrElectR//@40,150".into(), name(senate.leaders[0]));
-    c.view
-        .texts
-        .insert("OrElectR//@163,150".into(), name(senate.leaders[1]));
-    let slot = usize::try_from(me.0).unwrap_or(usize::MAX);
-    let chosen = queued
-        .iter()
-        .rev()
-        .find_map(|c| match c {
-            Command::SenateBallot { candidate } => Some(*candidate),
-            _ => None,
-        })
-        .or_else(|| senate.ballots.get(slot).copied().flatten());
-    if let Some(i) = chosen.and_then(|c| senate.leaders.iter().position(|l| *l == Some(c))) {
-        c.view.radio.insert(ELECTION_VOTE.into(), i);
+        .radio
+        .insert(ELECTION_VOTE.into(), button.unwrap_or(ELECTION_ABSTAIN));
+    if button.is_some() {
+        c.view.buttons.insert(ELECTION_VOTE.into(), 3);
+        c.view
+            .colours
+            .insert("RBtnR003".into(), crate::system_screen::GREYED);
+    } else {
+        // ABSTAIN is pressed, so its word moves (`0x43acc0`).
+        c.view.nudge.insert("RBtnR003".into(), [2.0, 2.0]);
     }
     Some(c)
 }
 
-/// The ballot's button `button` (0 and 1 the candidates; ABSTAIN sends
-/// nothing, as the port has no order to take a vote back).
-pub fn ballot_order(state: &GameState, button: usize) -> Option<Command> {
+/// The order the ballot's button `button` sends (`0x43acc0`): 0 and 1 vote
+/// for a candidate at once; ABSTAIN sends nothing, and nor does any button
+/// once the vote is given.
+pub fn ballot_order(
+    state: &GameState,
+    player: Option<EmpireId>,
+    queued: &[Command],
+    button: usize,
+) -> Option<Command> {
+    let me = shown_empire(state, player)?;
+    if ballot_cast(state, me, queued).is_some() {
+        return None;
+    }
     let candidate = (*state.senate.leaders.get(button)?)?;
     Some(Command::SenateBallot { candidate })
 }
@@ -9205,7 +9272,9 @@ mod tests {
         assert!(c.view.texts["BlDtlLst"].ends_with("Proposed this turn."));
         assert!(c.tables[0].rows[2][0].starts_with("> "));
         // No election, no ballot.
-        assert!(election_content(&state, Some(me), &[]).is_none());
+        let strings = moo3_data::Strings::default();
+        assert!(election_content(&state, Some(me), &[], &strings).is_none());
+        assert!(!election_waits(&state, Some(me)));
         // The ORION SENATE tab is greyed for an empire with no seat
         // (`0x43bb50`), and opens for an observer or a member.
         let greyed = |state: &GameState| {
@@ -9221,12 +9290,37 @@ mod tests {
         state.senate.seats[1] = seat::MEMBER;
         state.senate.election = true;
         state.senate.leaders = [Some(them), Some(me)];
-        let ballot = ballot_order(&state, 1).unwrap();
+        // It opens by itself for a member who has not voted, and starts at
+        // ABSTAIN, which sends nothing.
+        assert!(election_waits(&state, Some(me)));
+        assert!(!election_waits(&state, None));
+        state.senate.seats[1] = seat::OBSERVER;
+        assert!(!election_waits(&state, Some(me)));
+        state.senate.seats[1] = seat::MEMBER;
+        let c = election_content(&state, Some(me), &[], &strings).unwrap();
+        assert_eq!(c.view.radio[ELECTION_VOTE], 2);
+        assert!(!c.view.buttons.contains_key(ELECTION_VOTE));
+        // ABSTAIN is pressed, so its word moves 2 right and down.
+        assert_eq!(c.view.nudge["RBtnR003"], [2.0, 2.0]);
+        assert!(c.view.texts["OrElectR//@39.5,150"]
+            .ends_with(&format!("/p{} empire", state.empires[2].name)));
+        let flag = format!("pflag{:02}_g", state.empires[2].flag);
+        assert_eq!(c.view.pictures["EUINRect@4,154"], flag);
+        assert!(c.view.tints.contains_key("EUINRect@4,154"));
+        assert!(ballot_order(&state, Some(me), &[], 2).is_none());
+        let ballot = ballot_order(&state, Some(me), &[], 1).unwrap();
         assert_eq!(ballot, Command::SenateBallot { candidate: me });
-        assert!(ballot_order(&state, 2).is_none());
-        let c = election_content(&state, Some(me), &[ballot]).unwrap();
+        // Given, the vote stays: every button is greyed and dead.
+        let queued = [ballot];
+        let c = election_content(&state, Some(me), &queued, &strings).unwrap();
         assert_eq!(c.view.radio[ELECTION_VOTE], 1);
-        assert_eq!(c.view.texts["OrElectR//@40,150"], state.empires[2].name);
+        assert_eq!(c.view.buttons[ELECTION_VOTE], 3);
+        assert!(!c.view.nudge.contains_key("RBtnR003"));
+        assert!(ballot_order(&state, Some(me), &queued, 0).is_none());
+        state.senate.ballots[1] = Some(them);
+        assert!(!election_waits(&state, Some(me)));
+        let c = election_content(&state, Some(me), &[], &strings).unwrap();
+        assert_eq!(c.view.radio[ELECTION_VOTE], 0);
     }
 
     #[test]
