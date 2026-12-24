@@ -2,9 +2,9 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The thread before this one
-(the game's buttons over GROUND FORCES, #556) keeps its own in
-[`docs/handoffs/ground-forces-menus/handoff.md`](docs/handoffs/ground-forces-menus/handoff.md).
+[`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
+`git show e21aca2:handoff.md` (the planet's funding sliders, #559) and the ones
+it names; their "Left" and "For the next QA" still stand.
 
 ## What this thread did
 
