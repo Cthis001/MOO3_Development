@@ -2684,7 +2684,7 @@ impl GameState {
                 state: self,
                 rules: &rules,
             };
-            let learned = host.learn_at_once(attacker, app, &mut rng);
+            let learned = host.learn_at_once(attacker, app, true, &mut rng);
             if let Some(id) = learned.and_then(|i| research.applications.get(i)) {
                 let id = id.id.clone();
                 self.reports.push(
@@ -4457,7 +4457,7 @@ impl GameState {
                 for item in &m.items {
                     match item.goods {
                         crate::exchange::Goods::Tech(app) => {
-                            host.learn_at_once(m.to, usize::from(app), &mut rng);
+                            host.learn_at_once(m.to, usize::from(app), true, &mut rng);
                         }
                         crate::exchange::Goods::Planet { star, orbit } => {
                             host.state.hand_over(star, orbit, m.from, m.to);
@@ -7168,8 +7168,15 @@ impl EventHost<'_> {
 
     /// Have an empire know a technology at once, as one stolen or given to
     /// it is (`0x55d3c0` with state 3): its project is made if there is
-    /// none, then completed.
-    fn learn_at_once(&mut self, empire: EmpireId, app: usize, rng: &mut GameRng) -> Option<usize> {
+    /// none, then completed. With `tell` the empire hears of it as of a
+    /// project of its own.
+    fn learn_at_once(
+        &mut self,
+        empire: EmpireId,
+        app: usize,
+        tell: bool,
+        rng: &mut GameRng,
+    ) -> Option<usize> {
         let research = &self.rules.research;
         let scores = self.scores(self.state.empire(empire)?);
         let e = self.state.empire_mut(empire)?;
@@ -7178,8 +7185,10 @@ impl EventHost<'_> {
             crate::projects::make_available(research, &mut e.tech, app, rng);
         }
         let told = crate::projects::complete_now(research, &mut e.tech, app, &scores)?;
-        let report = told.report(research, empire, app);
-        self.state.reports.extend(report);
+        if tell {
+            let report = told.report(research, empire, app);
+            self.state.reports.extend(report);
+        }
         if let Some(k) = self.artifact(app) {
             self.state.antarans.hold(empire, k);
         }
@@ -7343,7 +7352,8 @@ impl crate::spies::Host for EventHost<'_> {
     /// allowance of 5), 2 balls each and 3 when the thief is shown it
     /// (state 1). The New Orions' Antaran technologies cannot be stolen.
     /// The thief's project is opened if it has none (`0x55d3c0` state 2)
-    /// and finished at once (`0x55fdf0`); an Antaran technology also
+    /// and finished at once (`0x55fdf0`), without the report of a finished
+    /// project (the flag at `0x681618` is off: the mission tells); an Antaran technology also
     /// makes the thief one of its artifact's holders (`0x464ba0`).
     fn steal(&mut self, victim: EmpireId, thief: EmpireId, rng: &mut GameRng) -> Option<usize> {
         use crate::projects::{state, status_with};
@@ -7370,7 +7380,7 @@ impl crate::spies::Host for EventHost<'_> {
         if victim == NEW_ORIONS && self.artifact(app).is_some() {
             return None;
         }
-        self.learn_at_once(thief, app, rng)
+        self.learn_at_once(thief, app, false, rng)
     }
 
     fn tech_id(&self, app: usize) -> Option<String> {
@@ -7737,7 +7747,13 @@ mod spy_tests {
             state: &mut s,
             rules: &rules,
         };
+        let told = host.state.reports.len();
         let app = crate::spies::Host::steal(&mut host, victim, thief, &mut rng).unwrap();
+        assert_eq!(
+            host.state.reports.len(),
+            told,
+            "the mission tells, not the project"
+        );
         assert!(known(&s, thief, app), "the thief knows what it stole");
         assert_eq!((0..n).filter(|&i| known(&s, thief, i)).count(), before + 1);
         // Nothing is left to steal from an empire whose every
