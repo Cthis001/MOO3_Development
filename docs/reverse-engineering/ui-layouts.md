@@ -4552,6 +4552,10 @@ thumb and grey arrows; an empty one has lit arrows and no thumb.
 `List` the five lists, each row drawn from its template. `Session::withdraw` takes an
 order back.
 
+**The two tabs** (`espRApAF`, `espRApLS`) lie in `espRRght` beside the slot `espApDst`, not
+in the pages. A page's rect starts 20 pixels above the slot, so LIST OF SPIES lies over
+them. Clicks on them that the page has no button or list for go to the tabs.
+
 **Two drawing rules**, seen in the capture `personnel_espionage.jpg`:
 
 * A black heading (`b13iii_2pb`) keeps its height in a lower rect, whatever the rect is
