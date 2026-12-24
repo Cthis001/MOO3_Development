@@ -1,9 +1,11 @@
-# Handoff: Planets list figures and gifts from planets (row 9.65), 2026-12-23
+# Handoff: five small drawing gaps (row 7.14), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs
-before are `git show febd6ed:handoff.md` (the home battle that seemed to recur),
+before are `git show 47754ad:handoff.md` (Planets list figures and gifts from
+planets),
+`git show febd6ed:handoff.md` (the home battle that seemed to recur),
 `git show e79e711:handoff.md` (military grants build),
 `git show 0cf7f1a:handoff.md` (the Orion Senate over turns),
 `git show 1beb248:handoff.md` (the SitRep's links finished),
@@ -16,55 +18,39 @@ the next QA" still stand, as do the older ones they name.
 
 ## What this thread did
 
-Plan and counts: [`docs/plans/planet-au-figures.md`](docs/plans/planet-au-figures.md);
-write-ups: `ui-layouts.md`, "The AU, Unrest and Build Queue lines", and
-`economy-turn.md`, "Planet gifts".
+Plan: [`docs/plans/fine-graphics.md`](docs/plans/fine-graphics.md); write-ups:
+`ui-layouts.md`, "The lists' planet pictures" and "Slider bars", and
+`3d-models.md`, "The orbital bases".
 
-* The Planets list's AU line is the tax income that came to the planet, not
-  the AU its economy made. Unrest is the worst region's, at least 0. Both
-  queue lines name their first item and the turns it takes.
-* The import reads which planet collects a system's tax. The port gave it to
-  the first planet, so the right one looked poor and the gift rule, which
-  keeps 10 turns of income back, sent far too much.
-* The import reads last turn's beginning balance and gifts, so a game just
-  loaded shows the original's ledger.
-* `planet_money` (ignored test in `autosave_compare.rs`) compares each
-  planet's money over consecutive saves; `MOO3_SHOW=1` prints every planet.
-* The top bar's estimate leaves the planets' gifts out (+9587 at turn 200, the
-  original's +9.6k); the LEDGER tab's net counts them.
-* The Heavy Foot of Government counts an empire's systems, those it lost too,
-  and the senate's laws give an empire nothing (original bug 125).
-  Ignoring a law (`IgnoreLaw`) only brings the other members' resentment.
-* Forced labourers count in government, military and recreation areas, so
-  infrastructure, unrest and tax collection are closer everywhere.
-* The capital's push (infrastructure, unrest) goes along off-road links and
-  wormholes; military and recreation areas' along lanes and wormholes.
-* `spending::funding`, `planet_spending`, `military_points` and the finance
-  adviser clean up at the planet's own modifiers.
-* Military Grants came in with #505 meanwhile; that port of it is the one kept.
-  A queue asks for no more points than it has money; the finance adviser
-  counts the building orders the governors gave the same turn. Treasuries
-  exact in 21 of 76 empire turns (11 on main).
-* An empire that broke away has none of its technologies' effects (original
-  bug 130), so Variaiale's Heavy Foot is the save's on all turns but one.
-* KLACKON's Military Maintenance was never wrong: from each save the port's
-  figure is the saved one (397, 357, 334, 543, 577). It differs a turn on
-  because the person's ship orders are not in the saves.
+* Finance BUDGET: the slider amounts and TOTAL SPENT have commas.
+* Buttons whose kind has bit 4 or 8 keep their corners and stretch only their
+  middle. That mends the top bar's treasury piece and the SHIP DESIGN tabs,
+  and touches buttons on nearly every screen.
+* Technology: the school sliders are green up to the marker, and the marker
+  sits where the green ends.
+* The Planets list and the system screen draw planets as the original does:
+  the small map with its clouds, evenly lit but for a darker right side.
+* SHIP DESIGN shows an orbital base's own model, a textured mesh (`.QSM`).
+* The treasury's digits were already the original's size.
 
 ## Left
 
-* Gifts are 5% to 15% off the original's (24,917 against 22,896 at turn 200).
-  Most of it is the forced labour's dice, which the port cannot match and the
-  gift rule multiplies by 10. The computers' products are about 1% low, not
-  explained; the plan file has the counts.
-* The food and minerals colours' rule is read but not ported.
-* A game slows down a lot after turn 150: the soak's 400-turn game took 52
-  minutes. Main is as slow at turn 170.
-* `tests/original.rs`: nine tests fail with the install as it is, on main too.
+* The planets' maps are picked by climate and the planet's number. The
+  original draws lots and keeps the names in the save (`gam::Body.pictures`);
+  the sim drops them, so a planet can show another map of its kind.
+* Orbital bases show in SHIP DESIGN only: battles (row 9.14) still lack them.
+  What the mesh's drawing flag `0x44` (`0x778d10`) does is not known.
+* Four small button pictures are drawn over their rect where the original
+  keeps their own size (`ui-layouts.md`, "Not done").
+* `UISLDRBR` bars on other screens are not drawn yet (`View::bars`).
+* What the last handoff left (gifts 5% to 15% off, the food and minerals
+  colours, slow turns after 150, nine failing tests in `tests/original.rs`)
+  still stands.
 
 ## For the next QA
 
-* Answered: at turn 200 the original's military queue lines of Achird I to IV
-  say 4, 5, 2 and 19 turns; the port says 4, 5, 2 and 18.
-* At turn 201 the port gives gifts of 27,719 (the original 24,347) and an
-  Imperial Tax of 47,183 (47,306).
+* No picture of the original with an orbital base in SHIP DESIGN was at hand:
+  compare its size, tilt, light and turning (Battle Cruiser, Orbital Star
+  Base).
+* Compare a system screen's planets, and the round-ended buttons of Personnel
+  and the Foreign Office, with the original.

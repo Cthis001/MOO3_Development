@@ -1,5 +1,8 @@
 # Plan: five small drawing gaps against the original (row 7.14), 2026-12-24
 
+Status: the five gaps are fixed on this branch (see "What the exe said").
+Left: the pull request.
+
 Source: QA's zoomed pictures of main 345925b beside the original, KLACKON
 at turn 200. The font, its 4/3 size, the borders and the icons already match.
 
@@ -40,6 +43,23 @@ keeps its corners (smart stretch).
    `tests/original.rs` fail on main already).
 6. `ui-layouts.md`, `project-plan.md` (7.14), a fresh `handoff.md`, one PR,
    merged when Windows and Linux are green.
+
+## What the exe said
+
+* 1: as guessed. `0x4220a0` writes the amounts and TOTAL SPENT with commas.
+* 2: a drawn ball, but not the shared globe: `0x48e3b0` wraps the small map
+  (`_s`) and its clouds, lit from the left with a floor of 20 parts of 32. The
+  system screen uses the same routine, so it changed too; `Canvas::globe` did
+  not (`planet_ball.rs`).
+* 3a: not another voxel model. `0x517720` empties the `VOXLDISP` rect for the
+  class Orbital and shows a textured mesh (`.QSM`) in the `QSMDISPL` rect
+  inside it, picked by `0x523630` (`mesh.rs`, `base_model.rs`).
+* 3b, 5: one cause, as guessed. Bits 4 and 8 of any button's kind mean smart
+  stretch (`0x733b80`, `0x734460`); the port knew it for value buttons and a
+  few names only.
+* 4: a `UISLDRBR` hook (`0x713880`) fills the bar in pure green; the marker is
+  centred on its end, `share * 74 - 7` (`0x705b60`).
+* Treasury digits: 9 pixels high in both at 800 by 600, so not changed.
 
 ## Not here
 
