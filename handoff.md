@@ -1,49 +1,47 @@
-# Handoff: drop-down lists open like the original's (row 7.14), 2026-12-23
+# Handoff: Ship Design's item panels (8.7), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
-`git show 6422592:handoff.md` (the Spies screen),
-`git show 66ad965:handoff.md` (Pinell's Enemy Strength, five failing save tests),
-`git show b883b68:handoff.md` (SitRep technology links and save lists),
-`git show acfa810:handoff.md` (FLEETS tab counts),
-`git show a80fba9:handoff.md` (the galaxy map's drawing) and
-`git show 7375793:handoff.md` (section 9, PR 508); what they list as next still
-stands.
+[`docs/project-plan.md`](docs/project-plan.md). The handoffs before:
+`git show a49804a:handoff.md` (drop-down lists, row 7.14, with what they do not
+match yet) and `git show 7375793:handoff.md` (section 9 discovery, with its
+probes and leads); both name older ones.
 
 ## What this thread did
 
-Plan: [`docs/plans/dropdown-lists.md`](docs/plans/dropdown-lists.md). How the
-original's list works: `docs/reverse-engineering/ui-layouts.md`, the DDMENUTX
-part of the widget notes.
+Branch `claude/project-thread-ks5nfc`, on main at PR 513. Plan:
+[`docs/plans/8.7-ship-design-panels.md`](docs/plans/8.7-ship-design-panels.md);
+trace: [`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md), "Ship Design:
+the item panels (8.7)".
 
-* No drop-down box steps any more. A click opens its list, a line picks, any
-  other click closes it. The boxes this thread moved ignore a right click.
-* `dropdown.rs` draws every list from its box's own picture and type, ten lines
-  at most, then a scroll bar (thumb, track, wheel).
-* `open_list.rs` (client binary) holds the one open list of the department
-  screens, the chat panel, the HISTORY graph, PROPOSE NEW BILL, the ground
-  battle's plan and the lobby's empire boxes: `ListBox` names the box,
-  `Hud::list_lines` its lines and `Hud::list_pick` what a line does. A new box
-  needs a `ListBox` entry and those two arms.
-* START NEW GAME's five lists open too (`new_game::Screen::open`).
-* DEVELOPMENT POLICY's entries go in the original's order (`dev_plans::plan_ids`).
+* WEAPONS (DIRECT FIRE, MISSILES, FIGHTERS), ENGINES, DEFENSE and SPECIALS open
+  the original's panels, with their lists, modifications, counts, speed box,
+  figures, CANCEL and CONFIRM (`moo3_client::design_panels`,
+  `designer::add_by_hand`). The plain lists of parts are gone.
+* A new size, class or mission changes the design in place
+  (`main_screen::set_design_box`, called by the boxes' lists), and the lines over the parts lag behind as
+  the original's do. CONFIRM DESIGN is greyed while the design may not be built.
+* NEW DESIGN keeps the last design's own name. Missions read in words, Focus
+  Detection Array has its name, and Life Support, Crew Quarters and Bridge are
+  in the original's order.
+* AUTO-BUILD numbers its name as the original on a loaded original save
+  (`StrCruLR466`): the save keeps the places of deleted designs, the port packs
+  them, and `designer::design_count` reads the count from the names.
+* Five more bugs of the original, all kept: `original-bugs.md` 136 to 140.
+* On the KLACKON turn 200 save every figure is the original's: Laser Cannon,
+  Nuclear Warhead, Fighter Laser Cannon and Thrusters' top speed.
 
 ## What is next
 
-* Escape with a list open on the planet window, the foreign matrix or the
-  diplomacy exchange closes the whole screen; a right click still opens the lists
-  of those and of PERSONNEL and the formation window.
-* NEW DESIGN's boxes pick through `main_screen::pick_design_box`, which still
-  drops the design made. `new_design_click` keeps its old stepping for its first
-  three targets, which nothing calls now but a test: take it out with the
-  thread that keeps the design (`set_design_box`).
-* Not matched: the original scrolls a long list while the pointer rests within 9
-  pixels of its top or bottom edge, and by pixels; the port by whole lines.
-* Not compared side by side with the original: QA should look at the lists on the
-  next build, and at the ground battle plan's box, which no picture shows yet.
-* Nine tests of `crates/moo3-sim/tests/original.rs` fail with the autosaves 196 to
-  198 now in the install; they fail on main without this work too.
-* The planets screen's PRIMARY and SECONDARY entries are still the port's own.
-* CURRENT DESIGNS' Stealth filter lists ALL, ON and OFF, but no design carries a
-  stealth mark in the port, so ON shows none.
+* The other rows left in 8.7: the Stealth box, MARK OBSOLETE with Shift.
+
+## Left out
+
+* The DISCARD CHANGES? question and the DESIGN CONFIRMED stripe.
+* An arrow held down does not go on counting (0.04 s a step in the original),
+  and the wheel only scrolls an open list, not the SPECIALS panel's.
+* Computer empires of a loaded original save number new designs from the packed
+  list. Keeping the places would change the state's hash.
+* No code was found that greys CONFIRM DESIGN on an overfull hull; the port
+  does what the QA pictures show.
+* Nobody has listened to the panels' sounds.

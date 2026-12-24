@@ -146,6 +146,11 @@ finds another one.
 | 133 | **Some of the encyclopedia's keywords find nothing.** The search compares what stands between two commas, blanks and all, and some lists have a blank after a comma ("Spectral Class, Sun"), so "sun" does not find that topic. | `0x498860`, `0x498b10`; `EGK_` strings of `wsEncyclopediaTitles.txt` | Fixed: the blanks do not count (`encyclopedia::Book::find`) | [ui-layouts.md](reverse-engineering/ui-layouts.md), "Galactic Encyclopedia" |
 | 134 | **Ceding the ground battles speaks of bombardments.** CEDE ALL in the ground combat phase shows "Resolving Remaining Bombardments"; only NEXT PHASE shows "Resolving Remaining Ground Combats". | `0x488320` shows `SCHWAIT1` | Kept (`Hud::cede_ground`) | [ground-combat.md](reverse-engineering/ground-combat.md), "The ground combat phase" |
 | 135 | **The hot key list names the wrong keys.** It says F6 Planets, F7 Shipyards and F8 Victory, but F6 opens the foreign office, F7 the planets, F8 the shipyards and F9 victory. It says `<` and `>` go to the first and last planet, but they do what `,` and `.` do: previous and next. | Key table `0x41b6d8` to `0x41b99c`; the list is `MainUI_Hotkeys` | The keys and the list are both the original's (`moo3_client::hotkeys`) | [observed-original.md](parity/observed-original.md), "Hot keys and help text" |
+| 136 | **ADD SHIELDS cannot take shields away.** The DEFENSE panel confirmed with ADD SHIELDS unticked leaves the design's old shields in. | `0x51bd00` | Kept | [ui-layouts.md](reverse-engineering/ui-layouts.md), "Ship Design: the item panels (8.7)" |
+| 137 | **A new direct fire technology forgets the count but not its number.** Picking one sets the count back to 1 and leaves the old number in HOW MANY?, so CONFIRM adds one weapon. | `0x5070d0` | Kept (`design_panels`) | [ui-layouts.md](reverse-engineering/ui-layouts.md), "Ship Design: the item panels (8.7)" |
+| 138 | **Chassis options stay on unseen.** Missile and fighter chassis options picked once stay on when the WEAPONS panel is opened again, though their boxes come up unticked. | `+0x188`, `+0x320` | Kept (`NewDesign::chassis_options`) | [ui-layouts.md](reverse-engineering/ui-layouts.md), "Ship Design: the item panels (8.7)" |
+| 139 | **The recharge of missiles and fighters is no time.** The panel shows the chassis's own factor as seconds, not the warhead's delay times it: a Nuclear Warhead reads 0.09 sec. | `0x500b80` | Kept | [ui-layouts.md](reverse-engineering/ui-layouts.md), "Ship Design: the item panels (8.7)" |
+| 140 | **The design's details lag behind its boxes.** A new size, class or mission changes the design and its capacity at once, but the lines over them keep the old words until the design is next shown whole. | `0x5177e0`, `0x517820`, `0x517860` | Kept (`NewDesign::stale`) | [ui-layouts.md](reverse-engineering/ui-layouts.md), "Ship Design: the item panels (8.7)" |
 
 ## Fixed rather than kept
 
@@ -193,17 +198,6 @@ These original faults are corrected:
   purchase clears the counts of what was sold before it (`0x6a1490`, called for each by
   `0x6774c0`). The port shows the same number (`spending::research_estimate`)
   ([ui-layouts.md](reverse-engineering/ui-layouts.md)).
-
-* Ship Design's item panels ([ui-layouts.md](reverse-engineering/ui-layouts.md), "Ship Design: the
-  item panels (8.7)"). The port keeps all of these:
-  * DEFENSE with ADD SHIELDS unticked leaves the design's old shields in (`0x51bd00`).
-  * A new direct fire technology sets the count back to 1 but leaves the old number in HOW MANY?
-    (`0x5070d0`), so CONFIRM adds one.
-  * Chassis options stay on when the WEAPONS panel is opened again, though their boxes come up
-    unticked (`+0x188`, `+0x320`).
-  * Recharge for missiles and fighters is the chassis's factor, not a time (`0x500b80`).
-  * The details lines keep the old size, class and mission until the design is next shown whole
-    (`0x5177e0`, `0x517820`, `0x517860`).
 
 ## Dead code, not a fault
 
