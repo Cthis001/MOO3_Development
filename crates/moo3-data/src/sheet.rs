@@ -71,6 +71,11 @@ pub struct Table {
     /// Column headings, not counting the row-heading column.
     pub columns: Vec<String>,
     pub rows: Vec<Row>,
+    /// The `RowHeadingsStart` line has text after that word. The original
+    /// stops reading at the word (`0x6f5670`), so its data reader
+    /// (`0x6f5980`) takes the rest of the line for a first row with empty
+    /// cells; `rows` leaves that one out.
+    pub text_after_row_headings: bool,
     /// 1-based line number of the `TableStart` line.
     pub line: usize,
 }
@@ -307,6 +312,7 @@ impl Parser {
                             name,
                             columns: Vec::new(),
                             rows: Vec::new(),
+                            text_after_row_headings: false,
                             line: line_no,
                         });
                         state = State::WantColumns;
@@ -331,6 +337,9 @@ impl Parser {
                 State::WantRows => {
                     if head != "RowHeadingsStart" {
                         return Err(self.error(line_no, "expected RowHeadingsStart"));
+                    }
+                    if let Some(t) = current.as_mut() {
+                        t.text_after_row_headings = cells[1..].iter().any(|c| !c.is_empty());
                     }
                     state = State::InRows;
                 }

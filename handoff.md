@@ -1,38 +1,33 @@
-# Handoff: computer fleets that stayed home after a load, 2026-12-24
+# Handoff: the Spies screen, 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before is
-`git show b883b68:handoff.md` (SitRep technology links), before it
-`git show a83be52:handoff.md` (save lists) and `git show acfa810:handoff.md`
-(FLEETS tab); what they left still stands, but the latter's
-"Next: Pinell" is done here.
+[`docs/project-plan.md`](docs/project-plan.md). The handoffs before:
+`git show 66ad965:handoff.md` (saved troops, row 8.1, with PRs 509 to 515) and
+`git show 7375793:handoff.md` (section 9 discovery, PR 508, with its list of older ones).
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/8.1-pinell-fleets-stay.md`](docs/plans/8.1-pinell-fleets-stay.md).
+Row 9.90, plan [`docs/plans/spies-screen.md`](docs/plans/spies-screen.md), from QA copy B's
+round 4 (`VERIFICATION_B-20261224T064500.md`, section 17).
 
-* Turn-200 KLACKON save, Pinell's Enemy Strength: 37 on main, 19 now, as the
-  original's, on 20 of 20 seeds. PR 488 broke it.
-* Cause: saved troops were put on the wrong task forces for every empire after
-  one with an Antaran expedition out (`original::ground_forces`). It touched
-  every loaded original save of that kind, not only Pinell. The military AI is
-  unchanged. No save version, protocol or state hash change.
-* Tests: `saved_indexes_do_not_count_expeditions` (runs anywhere) and
-  `saved_troops_are_aboard_their_own_task_force` (needs the install and saves;
-  fails with the old loader).
+* Spies' names: a comment on `SpyNames.txt`'s heading line is row 0 in the original, so every
+  name was one row off. `SpyRules::name_texts` holds the sheet's own names, "No Name" first.
+  Reports about spies and links to them use the same names.
+* Cloak, dagger, luck and loyalty are shown with the empire's modifiers
+  (`GameState::spy_figures`), as the turn's dice already read them.
+* AGENT INSERTION lists every empire met, the New Orions too.
+* A recruit taken on this turn shows its price without `SpyCost`, and its time with `SpyTime`
+  (`GameState::spy_recruit`). The treasury still pays the price with `SpyCost`.
 
-## Left
+A new spy's name is now rolled from 1,087 rows, not 1,086, so games with the original's rules
+differ from earlier builds from the first new spy on.
 
-* `crates/moo3-sim/tests/original.rs`, run with only the turn-200 save in
-  `MOO3_COMPARE_DIR`: 5 of 26 fail, with the same values without this fix. Not
-  looked into: `the_map_comes_from_the_save`, `a_save_plays_on`,
-  `saved_spaceports_follow_the_rules`, `saved_task_forces_keep_their_heading`,
-  and `a_turn_1_save_forms_the_starting_task_forces` (wants a turn-1 save).
-* Not seen on screen: the 19 is the sim's figure for the scheduler. QA can look
-  at it on the next build.
+## Not done
 
-## Gotcha
-
-`Fleets::task_forces` holds expeditions too. Never turn a saved index into a
-place in it by counting; use `original::in_sectors`.
+* `ForeignRelations.txt`: `EmphasisModifiers` and `MissedByModifier` also have text on their
+  heading line (`BaseValue`, `CRmult`). `Table::text_after_row_headings` marks such tables. The
+  original may read these two one row off as well, which would change how diplomatic replies
+  move relations. Not traced.
+* For QA: agents working in another empire, RECALL AGENTS, and the original's price for a new
+  recruit at turn 200 were not seen side by side (no save has them, or its line is full).

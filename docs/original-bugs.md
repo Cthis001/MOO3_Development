@@ -182,6 +182,12 @@ These original faults are corrected:
   nothing: its check (`0x445140`) runs before the screen is up. The port greys it from the start
   ([ui-layouts.md](reverse-engineering/ui-layouts.md), "Personnel: leaders and spies").
 
+* A spy taken out of training on a later turn is refunded at its full price (`0x6cd8c0`), though
+  `SpyCost` changed what was paid (`0x6cda80`): with a cheaper `SpyCost` the empire gains. The port
+  does the same ([spies.md](reverse-engineering/spies.md)).
+* A comment beside a heading in `SpyNames.txt` counts as the first name, so one new spy in 1,087
+  is called "No Name". The port does the same (same page).
+
 * The top bar's forecast of next turn's research, the number in brackets, comes out too high. The
   additional research money is priced as if only the last planet had bought research: each planet's
   purchase clears the counts of what was sold before it (`0x6a1490`, called for each by
