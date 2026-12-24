@@ -2053,9 +2053,10 @@ An army larger than all the ready ships of the reserve can carry leaves one
 rule, "insufficient transports available", and empties the rings. ACCEPT works
 once every rule is kept. The sim has the same rules (`fleet::ring_rules`).
 
-**The name (`0x5a37b0`):** a number, `*` for a stealth task force, a space,
-and the short words of the mission and size (`TSKNLONG`, `TSKNADET`):
-"15  Long Det". A new size or mission writes it afresh; AUTO-BUILD does not.
+**The name (`0x5a37b0`):** a number, a space, `*` for a stealth task force, a
+space, and the short words of the mission and size (`TSKNLONG`, `TSKNADET`):
+"15  Long Det", "15 * Long Det". Task forces the computer or the viceroy forms
+get it too (`ships-and-task-forces.md`, "Names and empty task forces"). A new size or mission writes it afresh; AUTO-BUILD does not.
 The number is the length of the first sector's list of task forces (`+0x70`),
 the empty places too. A new task force takes the first empty place, and the
 list grows only without one (`0x6c3710`, `0x6c3640`); it never shrinks. A save

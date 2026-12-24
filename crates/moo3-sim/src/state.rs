@@ -1191,8 +1191,13 @@ impl GameState {
                 Phase::ApplyOrders => self.apply_orders(orders, &mut report),
                 // Filled in as the systems are built (plan 3.4 onward).
                 Phase::AgeGalaxy => self.age_galaxy(),
-                Phase::FindBattles if self.skip.space_battles => {}
-                Phase::FindBattles => conflicts = crate::battle::find_battles(self),
+                Phase::FindBattles => {
+                    // Before the battles too (turn step 8).
+                    self.clear_lost_task_forces();
+                    if !self.skip.space_battles {
+                        conflicts = crate::battle::find_battles(self);
+                    }
+                }
                 Phase::SpaceCombat => {
                     let (battles, schedule) =
                         crate::battle::fight_scheduled_battles(self, &conflicts);
@@ -2014,6 +2019,9 @@ impl GameState {
             }
             self.keep_dice(rng);
         }
+        // The sectors clear their lists of what the turn's battles, spies
+        // and landings left empty (slot 70, turn step 14).
+        self.clear_lost_task_forces();
         // Each empire's turn (slot 44) ends with its pool's units training,
         // after its planets' new recruits joined.
         for e in self.empires.iter_mut().filter(|e| e.alive) {
@@ -2789,6 +2797,28 @@ impl GameState {
                 continue;
             };
             self.kill(id, reason);
+        }
+    }
+
+    /// Every task force with no ship left goes (sector slot 70, `0x6c3060`,
+    /// `0x49cb30`): it leaves its place in its empire's list empty for the
+    /// next one made. Nobody is told. The original runs it for every empire
+    /// before the space battles and again at the end of its turn, so one
+    /// lost in a battle is still there for the bombardment and the ground
+    /// battles. Those on an expedition are not on the list.
+    fn clear_lost_task_forces(&mut self) {
+        for i in self.fleets.drop_dead_ships() {
+            self.end_settling(i);
+            let tf = &mut self.fleets.task_forces[i];
+            tf.colonize = None;
+            tf.duty = None;
+            tf.travel = None;
+            tf.route.clear();
+            // No ship, no room (`0x49ba50`).
+            tf.troops.clear();
+            tf.disbanding = false;
+            tf.scrapping = false;
+            tf.disbanded = true;
         }
     }
 
