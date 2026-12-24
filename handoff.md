@@ -1,39 +1,32 @@
-# Handoff: the Planets tab's drop-down lists, 2026-12-24
+# Handoff: Escape and the right button on drop-down lists (row 7.14), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before is
-`git show 8fd795e7:handoff.md` (Senate bills and slides, 8.5). What it and the
-ones it names list as left, next or for the next QA still stands.
+`git show 212a569:handoff.md` (the Planets tab's drop-down lists); what it and the ones
+it names, and `git show a49804a:handoff.md` (drop-down lists), list as left or for
+the next QA still stands.
 
 ## What this thread did
 
-Row 7.14, plan and outcome:
-[`docs/plans/planets-dropdowns.md`](docs/plans/planets-dropdowns.md). Rules:
-[`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md), DDMENUTX and "The
-four boxes".
+Plan: [`docs/plans/dropdown-escape-right-click.md`](docs/plans/dropdown-escape-right-click.md).
+What the original does: `docs/reverse-engineering/ui-layouts.md`, the DDMENUTX
+notes. Traced in the exe, not watched in the running game.
 
-* The Planets screen's four boxes open their lists above them. They are the
-  only boxes in the original that ask for that. Every other box opens down
-  unless its list would reach the foot of the 800x600 screen and fits above.
-* PRIMARY and SECONDARY list the original's 17 sorts and each one sorts.
-* VIEW BY lists Dominant and 19 species. The pick changes the habitability
-  arrow, the fertility word and the gravity colour, the Terraform Zone and
-  Fertility sorts and the Similar Environment filter.
+* Escape in the game closes the screen with its open list, as the original does
+  (`Hud::escape`). It is kept as a fault, row 143 of `docs/original-bugs.md`; the
+  screens where the port closed only the list were changed to match.
+* A right press opens no drop-down on any screen. With a list open it does
+  nothing on the list or its box (`dropdown::holds`) and closes it elsewhere.
 
-## Left
+## What is next
 
-* In the original VIEW BY also changes the most population a planet can hold
-  (`0x4cbc60`). PR 514 was changing that figure, so it waits for it.
-* The colours of the fertility and minerals words (`0x4c9e20`, `0x4c9dd0`)
-  are not drawn.
-* The planet lines round industry and research; the original cuts the
-  fraction off.
-* A list with a scroll bar sits 1 pixel off the original's place.
-
-## For the next QA
-
-Compare the order of each sort, and the arrow and fertility words under a
-VIEW BY species, with the original on the turn-200 KLACKON save. The rules
-come from the original's code; only the lists' words and places were compared
-with what QA saw.
+* In the original a press that closes a list also reaches what is under it; the
+  port uses the press up.
+* The original's Escape on the planet window presses BACK, which returns to where
+  the window was opened from; the port goes to the map.
+* Escape with a list open on START NEW GAME, the lobby and the end's HISTORY still
+  closes the list first; the original's is not traced there.
+* The original's Escape closes Ship Design's item panel before the screen
+  (`0x9d9368`); the port closes the screen.
+* QA should try both buttons and Escape on a list beside the original.

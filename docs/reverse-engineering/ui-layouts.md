@@ -205,8 +205,18 @@ The list is made of the box's own picture and its words' own type:
   height and a scroll bar of that width runs down the right, under the
   arrow, with no arrows of its own: a track of row 5, and a thumb whose
   height is the share that shows, half a line at least.
-* A click on a line picks it. A press anywhere else closes the list. The
-  box has no handler for the right button.
+* A click on a line picks it. A left or right press off both the list and
+  its box closes it (`tDropDownMenuHook` slot 12, `0x6fde90`, calling
+  `0x6fe740`), and also reaches what is under the pointer: a press is never
+  used up. A left click on the box closes it too (`0x6feb60`, `+0x78`).
+* The right button does nothing on a line, on the box, or on a closed box:
+  both use the button code that reads the left button alone (`0x7336d0`).
+  Letting it go over a box with a help text opens the help (`0x7085a0`).
+* No list code handles Escape. In the game it goes to `0x452620` and
+  `0x452160`, which press the close button of the first thing up: the alarm
+  box, the save, options and exit boxes, the open screen (`0x9d9254`), the
+  system view, the planet window's BACK (`PltBackB`), a planet sub-panel. So
+  the screen closes and its list with it. All read in the code, not watched.
 * The pointer within 9 pixels (`0x934d58`) of a long list's top or bottom
   edge scrolls it. The port does not do this.
 
@@ -215,8 +225,11 @@ last in `Hud::screens` and `Hud::front_pictures`), drawn and scrolled by
 `dropdown::Dropdown`; START NEW GAME, PERSONNEL, the planet, task force and
 formation windows, the foreign matrix and the diplomacy exchange keep their
 own state and use the same `Dropdown`. It scrolls by whole lines, by the
-thumb, the track and the wheel. Escape closes it, but on the planet window,
-the foreign matrix and the diplomacy exchange, where it closes the screen.
+thumb, the track and the wheel. The buttons and Escape do as above
+(`dropdown::holds`, `Hud::escape`), but a press that closes a list does not
+reach what is under it, Escape on START NEW GAME, the lobby and the end's
+HISTORY closes the list first (the original's there is not traced), and
+Escape on the planet window goes to the map, not BACK.
 
 Field 6 of a text hook is its colour in 15-bit RGB (`0x7fff` white, 0
 black, `screen::colour_15`). About 1,760 texts are white, 3,020 have 0
