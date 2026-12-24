@@ -83,7 +83,8 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
   heard or watched beside the original yet.
 * 9.28: the game's own mouse cursors, and the galaxy map scrolls at the window's
   edge (`cursors.rs`). Try both in the window; screenshots cannot show them.
-* 9.59: every text's spaces are as narrow as the original's (`Spacing`).
+* 9.59: every text's spaces are as narrow as the original's (`Spacing`), and long
+  texts break where the original's do (`screen::broken`).
 * 9.27 and `b` of 9.22: the map zooms only as far as the original's (1 to 6 pixels
   a parsec), `b` shows the empires' borders (flags, frames, coloured lanes), and
   the open department panel is joined to its tab.

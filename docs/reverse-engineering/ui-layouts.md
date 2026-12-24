@@ -121,6 +121,12 @@ matched. Two things in the original make up the difference:
   seems to pass over the width there. This is read from the screenshots, not from the
   decoder's code.
 
+**Line breaks.** A text with flag `0x200` is broken by `0x72c0f0` to the rect's width
+less the x offset (`+0x98`) and `+0xa4`. A line may end after a space or a hyphen. It
+must be narrower than the room with its last space counted, so a word that would just
+fit without the space goes to the next line. A word too long for a line by itself is
+cut at the letter. CHOOSE PLAYER RACE's Human text breaks before "claim" by this.
+
 With both, 13 texts of the original's screenshots come out within 1.75 pixels (a test
 in `main.rs` holds them). Not carried over: letters past ASCII, drawn as `#`
 (`0x75d720`), and layout text with the `0x10` flag being measured at twice the size

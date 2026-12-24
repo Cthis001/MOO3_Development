@@ -468,6 +468,45 @@ pub fn fill(words: &str, view: &View) -> String {
     out
 }
 
+/// `text` in lines that `fits` takes, as the original breaks them
+/// (`0x72c0f0`): after a space, which counts as part of the line, or a
+/// hyphen, and inside a word only when the word alone is too long. Rects
+/// without the original's own flag (`exact` off) break at spaces alone.
+fn broken(text: &str, exact: bool, fits: &mut dyn FnMut(&str) -> bool) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut line = String::new();
+    let ends = |c: char| c == ' ' || (exact && c == '-');
+    for piece in text.split_inclusive(ends) {
+        let longer = format!("{line}{piece}");
+        if fits(&longer) {
+            line = longer;
+            continue;
+        }
+        if !line.is_empty() {
+            out.push(line.trim_end().to_owned());
+        }
+        line = piece.to_owned();
+        while exact && !fits(&line) {
+            // As many letters as fit, one at least.
+            let cuts: Vec<usize> = line.char_indices().map(|(i, _)| i).skip(1).collect();
+            let word = line.trim_end();
+            if fits(word) {
+                break;
+            }
+            let Some(&first) = cuts.first() else {
+                break;
+            };
+            let at = cuts.iter().rev().find(|&&i| fits(&line[..i]));
+            let rest = line.split_off(*at.unwrap_or(&first));
+            out.push(std::mem::replace(&mut line, rest));
+        }
+    }
+    if !line.trim_end().is_empty() {
+        out.push(line.trim_end().to_owned());
+    }
+    out
+}
+
 /// A text's lines, each drawn: broken at "/p", and between words where
 /// the style wraps and the rect has room for two lines.
 fn text_lines(
@@ -492,33 +531,18 @@ fn text_lines(
             continue;
         };
         let two_lines = size[1] * k >= 2.0 * whole.height as f32;
-        if !style.wrap
-            || !(two_lines || style.breaks)
-            || whole.width as f32 <= room
-            || !l.contains(' ')
-        {
+        if !style.wrap || !(two_lines || style.breaks) || (whole.width as f32) < room {
             lines.push(whole);
             continue;
         }
         // Break between words: the longest run of words that fits.
-        let mut line = String::new();
-        for word in l.split(' ') {
-            let longer = if line.is_empty() {
-                word.to_owned()
-            } else {
-                format!("{line} {word}")
-            };
-            let fits = paint
-                .text(&longer, style)
-                .is_some_and(|i| i.width as f32 <= room);
-            if fits || line.is_empty() {
-                line = longer;
-            } else {
-                lines.extend(paint.text(&line, style));
-                line = word.to_owned();
-            }
+        for line in broken(l, style.breaks, &mut |t| {
+            paint
+                .text(t, style)
+                .is_some_and(|i| (i.width as f32) < room)
+        }) {
+            lines.extend(paint.text(&line, style));
         }
-        lines.extend(paint.text(&line, style));
     }
     lines
 }
@@ -2469,8 +2493,8 @@ mod tests {
 
     #[test]
     fn a_scrolling_text_shows_what_fits_and_its_thumb_follows() {
-        // Ten 40-wide words, two to a line: five lines, two fit in 40.
-        let words = ["wwwwwwww"; 10].join(" ");
+        // Ten 35-wide words, two to a line: five lines, two fit in 40.
+        let words = ["wwwwwww"; 10].join(" ");
         let l = scroll_box_layout("");
         let mut view = View::default();
         view.texts.insert("List".into(), words);
@@ -2873,6 +2897,21 @@ mod tests {
             lay_out(&panel("OK", 0xa2), [0.0, 0.0], &view, &mut Fake).len(),
             1
         );
+    }
+
+    /// The original's line breaks: a line's last space counts, a hyphen
+    /// ends a piece, and only a word too long for a line is cut.
+    #[test]
+    fn lines_break_as_the_originals() {
+        let mut ten = |t: &str| t.chars().count() < 10;
+        let mut at = |t: &str, exact: bool| broken(t, exact, &mut ten);
+        // "Humans cla" is ten with its space, one too many.
+        assert_eq!(at("Humans cl to", true), ["Humans", "cl to"]);
+        assert_eq!(at("Humans c to", true), ["Humans c", "to"]);
+        assert_eq!(at("QX-214-ZEID", true), ["QX-214-", "ZEID"]);
+        assert_eq!(at("QX-214-ZEID b", false), ["QX-214-ZEID", "b"]);
+        assert_eq!(at("abcdefghijkl m", true), ["abcdefghi", "jkl m"]);
+        assert_eq!(at("abcdefghijkl m", false), ["abcdefghijkl", "m"]);
     }
 
     #[test]
