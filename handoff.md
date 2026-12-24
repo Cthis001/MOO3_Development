@@ -1,39 +1,38 @@
-# Handoff: the game's buttons over GROUND FORCES and SHIP TASK FORCE (row 7.14), 2026-12-24
+# Handoff: casus belli after a planet gift (row 9.65), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
-`git show 17b8b174:handoff.md` (goodwill for given planets) and the ones it
-names; their "Left" and "For the next QA" still stand.
-The thread before this one (Ship Design's lists, #555) keeps its own in
-[`docs/handoffs/ship-design-list-rows/handoff.md`](docs/handoffs/ship-design-list-rows/handoff.md).
+[`docs/project-plan.md`](docs/project-plan.md). The thread before this one
+(the game's buttons over GROUND FORCES, #556) keeps its own in
+[`docs/handoffs/ground-forces-menus/handoff.md`](docs/handoffs/ground-forces-menus/handoff.md).
 
 ## What this thread did
 
-Plan and outcome:
-[`docs/plans/ground-forces-menus.md`](docs/plans/ground-forces-menus.md); the
-original's rules are in `ui-layouts.md`, "The game's buttons over the ASSEMBLY
-screens".
+Plan and outcome: [`docs/plans/gift-casus-belli.md`](docs/plans/gift-casus-belli.md);
+the rule is in `diplomacy.md` ("A gift, read") and "Lasting goodwill".
 
-* The two screens took every click. Now the tabs, SITREP and ENCYCLOPEDIA
-  close them as CANCEL does (picks are lost) and open their screens; TURN ends
-  the turn with no order from them; GAME MENU and the time box leave them up
-  with their picks. The hot keys follow the buttons.
-* Read from the original's program. Only GAME MENU, SITREP and EMPIRE were
-  seen in the running original, by QA, over GROUND FORCES.
+* A large gift costs the **taker's** casus belli, at once; the port took it off
+  the giver's, a turn late. Read in the original's program and in its saves.
+* What a planet is worth to an empire counts the lanes to a system it has lost,
+  too, and a given planet's worth is worked out when the gift is read.
+* The goodwill of #554 (`BaseCore` -6 to 3) is confirmed by the original's saves.
+* A port save in which a gift was sent stops at that turn ("another build").
 
 ## Left
 
-* The planet screen is not there again when the SitRep or a tab's screen,
-  opened over it, closes. In the original it is, if the planet was opened from
-  the map or a system. The port holds one open screen.
-* The original's next and previous planet keys and Tab still work the planet
-  screen behind these two; the port ignores them.
+* The giver's worth of Voross IV in a message is 160,344 in the port, 79,080 in
+  the original's save: the port adds the owner's bonus (3 times the value,
+  doubled) when it lists the item, the original only when it reads slot 7
+  (`0x5b9960`). A gift does not use it. Not checked for exchanges and demands.
+* Trade agreements' size reads the same star slot 29 through
+  `trade_stars::systems_of`, which leaves lost systems out. Not checked.
+* A given technology's worth is still the one from when it was sent.
+* The Devin's gross product is 258,297 on turn 201, the original's 258,879.
 
 ## For the next QA
 
-* In the original, press TURN with GROUND FORCES up: the program says the turn
-  ends, the screen goes and no force is made.
-* In the original, open one of the screen's lists and click a tab: the port
-  only closes the list, which is a guess.
-* Losing the picks to a tab or SITREP is the original's way, not a bug.
+* KLACKON turn 200, Voross IV to the Devin, Foreign Matrix: the second Casus
+  Belli value goes to -200 on turn 201 and stays, the first stays above 0, and
+  the Devin turn hostile in a few turns. Which turn is dice.
+* The original's saves hold more than the screen shows: `Save::small_sections`
+  gives each relation with both sides and the turn's log of modifiers.

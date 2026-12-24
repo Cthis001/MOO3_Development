@@ -28,3 +28,34 @@ Seven saves with the gift (turns 201 to 209, three runs), sides read with
    KLACKON turn 200 with the gift for four turns against the saves.
 4. Correct `diplomacy.md`, the plan row; `handoff.md`; PR; merge once Windows
    and Linux pass.
+
+## Outcome (2026-12-24)
+
+`0x5bce20` takes the points off the side that reads the message, as the saves
+say. The first replay on the PC then gave -588 where the original has -664,
+from two more differences, both fixed:
+
+* **Lanes.** A planet's worth to the taker shrinks with the lanes to its
+  nearest system. The original counts one it has lost (the Devin's at Hapi, 4
+  lanes from Voross); the port went on to the nearest they own, 5 lanes away.
+* **When.** The original works a given planet's worth out again as the gift is
+  read; the port kept the figure from when it was sent.
+
+KLACKON turn 200, Voross IV given to the Devin (casus belli: the player's, the
+Devin's):
+
+| Turn | Original | Port before | Port now |
+|---|---|---|---|
+| 201 | 20, -200; relation 200 | 17, 49; 200 | 13, -200; 200 |
+| 202 | 30, -200; 196 | -200, 53; 192 | 38, -200; 191 |
+| 203 | 29, -200; 171, treaties gone | -200, 54; 196 | 36, -200; 189 |
+| 204 | 34, -200; 169, at war | -200, 55; 188, treaties kept | 40, -200; 149, at war |
+
+The Devin's `CRLarges` is -666, the original's -664: their gross product in the
+port is 0.2% low, and the planet's worth 44,316 for 44,246. `BaseCore` (-6,
+then 3) is exact. The player's own casus belli and the turn war comes are dice;
+the original's runs differ among themselves too. The war follows from the casus
+belli: at -200 the Devin declare it within a few turns.
+
+The test `a_given_planet_changes_the_takers_view_as_the_originals` checks turns
+201 and 202 where the install has the turn-200 save.

@@ -1051,7 +1051,7 @@ still to come: with `n` regions and `s` = 13 - n,
   1 - 0.1 for each lane past the second, 0.1 at least. The nearest system is
   the first where star slot 29 finds a system object of the empire's. One it
   lost stays in its list and counts too (the Devin at Hapi on turn 200, where
-  every planet is another empire's);
+  every planet is another empire's).
 
 The message's slot 26 then gives the owner 3 times the planet's value more
 when that is above 200, and doubles the lot when most people there are the
