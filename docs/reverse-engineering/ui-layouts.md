@@ -1388,6 +1388,34 @@ panel's text is 16 point in a 211x59 rect and wraps to three lines in the
 port's wider font. Wrapped text too tall for its rect is now drawn
 smaller, down to 70% of its size, before any of it is cut.
 
+**Where the lines are.** In `PlayingGame.dat`, `GmeMenuR` is at 2, 1 and
+`GMenuDsp` at 0, 17 in it, so the list starts at 2, 18. Each line is 116 by 18,
+in this file order, and no two overlap:
+
+| Rect | Rows (800x600) | Value of its `CALBKI32` |
+|---|---|---|
+| `NewGameR` | 18 to 35 | 0 |
+| `RacePikR` | 36 to 53 | 5 |
+| `GenOptsR` | 54 to 71 | 4 |
+| `LodGameR` | 72 to 89 | 1 |
+| `SavGameR` | 90 to 107 | 2 |
+| `QutGameR` | 108 to 125 | 3 |
+| `ClsMenuR` (closes the list) | 126 to 134 | none |
+
+**How the original picks one.** The menu's handler `0x44e630` is given the
+button's value and switches on it. A rect is under the pointer (`0x6effa0`)
+from its left and top edge up to, not including, its right and bottom edge,
+its corners cut to whole pixels and clipped to what it is inside. The first
+rect found takes the pointer (`0x9eb984`), so only one can have it; the order
+they are asked in is not traced. A button acts as the mouse is let go over it
+(`0x7336d0`), not as it is pressed; the port acts on the press.
+
+**Dragging a thumb** (`0x7061a0`). The thumb goes to where it was when it was
+taken plus how far the pointer has moved since, kept inside its track, so the
+grabbed point stays under the pointer. Being off the bar's side does not
+matter; it lets go with the button. A press on the track moves the list by
+its box's height (`0x706b60`, `0x7067d0`, `0x704350`) and repeats while held.
+
 ## Combat results
 
 `combatResults` (`CombatSchedulerScreen.dat`) holds one battle's entry,
