@@ -9513,6 +9513,43 @@ impl Hud {
         parts.into_iter().find(|a| a.name == sys::FORCE_LIST)
     }
 
+    /// The forces list the system screen shows, of `n` entries.
+    fn force_rows(
+        &self,
+        v: &moo3_client::system_screen::SystemView,
+        n: usize,
+    ) -> Option<moo3_client::system_screen::ForceRows> {
+        let list = self.forces_list(v.others)?;
+        Some(moo3_client::system_screen::ForceRows {
+            at: list.at,
+            size: list.size,
+            n,
+            first: v.first,
+        })
+    }
+
+    /// The mouse wheel on the system screen's forces list: whether `q` is
+    /// on it.
+    fn forces_wheel(
+        &mut self,
+        q: [f32; 2],
+        by: isize,
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) -> bool {
+        let Some(v) = self.system_view.as_ref().filter(|v| v.forces) else {
+            return false;
+        };
+        let on = self.forces_list(v.others).is_some_and(|l| l.contains(q));
+        let n = moo3_client::system_screen::forces(state, v.star, player, v.others).len();
+        let rows = self.force_rows(v, n);
+        let (Some(rows), Some(v), true) = (rows, self.system_view.as_mut(), on) else {
+            return false;
+        };
+        v.first = rows.moved(by);
+        true
+    }
+
     /// The star system screen's view over the map (plan 7.12), unless a
     /// screen covers it: the star in the map's corner, its planets on
     /// their rings with their names. It goes under the main screen's
@@ -9831,7 +9868,15 @@ impl Hud {
             }
             return out;
         }
-        let (panel_view, list_view) = sys::forces_content(state, player, names, v, queued);
+        let (panel_view, mut list_view) = sys::forces_content(state, player, names, v, queued);
+        let forces = sys::forces(state, v.star, player, v.others);
+        let rows = self.force_rows(v, forces.len());
+        match rows.and_then(|r| r.thumb()) {
+            Some(t) => {
+                list_view.view.thumbs.insert(sys::FORCE_THUMB.into(), t);
+            }
+            None => list_view.view.still.push(sys::FORCE_THUMB.into()),
+        }
         if let Some(panel) = self.layout_named(sys::TASK_FORCES) {
             out.extend(content_pictures(panel, sys::AREA_AT, &panel_view, painter));
         }
@@ -9843,21 +9888,26 @@ impl Hud {
         if let (Some(panel), Some(at)) = (self.layout_named(shown), self.forces_box()) {
             out.extend(content_pictures(panel, at, &list_view, painter));
         }
-        if let Some(list) = self.forces_list(v.others) {
-            let forces = sys::forces(state, v.star, player, v.others);
+        if let Some(list) = rows {
             let template = self.layout_named(sys::FORCE_TEMPLATE);
-            for (i, f) in forces.iter().take(sys::forces_shown(list.size)).enumerate() {
-                let at = sys::force_entry_at(list.at, i);
+            let mut entries = Vec::new();
+            for (i, f) in forces.iter().enumerate() {
+                let at = list.entry_at(i);
+                if at[1] >= list.end()[1] || at[1] + sys::FORCE_STEP <= list.at[1] {
+                    continue;
+                }
+                let out = &mut entries;
                 if let Some(t) = template {
-                    // The template's root lands on the entry's corner.
-                    let root = t.roots().next().and_then(|r| r.position());
-                    let [x, y] = root.unwrap_or_default();
-                    out.extend(lay_out(
-                        t,
-                        [at[0] - x, at[1] - y],
-                        &View::default(),
-                        painter,
-                    ));
+                    // The template's root lands on the entry's corner. Its
+                    // backing is clear (its `+0x40` is 0) until it is picked.
+                    let root = t.roots().next();
+                    let [x, y] = root.and_then(|r| r.position()).unwrap_or_default();
+                    let mut view = View::default();
+                    if let Some(name) = root.map(|r| r.name.text()) {
+                        let lit = f32::from(u8::from(v.picked == Some(*f)));
+                        view.fades.insert(name, lit);
+                    }
+                    out.extend(lay_out(t, [at[0] - x, at[1] - y], &view, painter));
                 }
                 let icon_at = [at[0] + 7.0, at[1] + 7.0];
                 if let Some((formation, icon)) = sys::force_pictures(state, *f) {
@@ -9870,7 +9920,7 @@ impl Hud {
                     }
                     // The mission's icon in the corner, at its own size.
                     if let Some(image) = painter.picture(icon) {
-                        let size = [image.width as f32 / 2.0, image.height as f32 / 2.0];
+                        let size = [image.width as f32, image.height as f32];
                         out.push(Placed {
                             image,
                             at: [icon_at[0] + 64.0 - size[0], icon_at[1] + 64.0 - size[1]],
@@ -9887,16 +9937,9 @@ impl Hud {
                         });
                     }
                 }
-                if v.picked == Some(*f) {
-                    if let Some(image) = painter.picture("c4white_semi") {
-                        out.push(Placed {
-                            image,
-                            at,
-                            size: [sys::FORCE_STEP, sys::FORCE_STEP],
-                        });
-                    }
-                }
             }
+            let shown = entries.into_iter();
+            out.extend(shown.filter_map(|p| moo3_client::image::clipped(p, list.at, list.end())));
         }
         if let Some(content) = sys::planet_forces_content(state, player, v) {
             if let Some(panel) = self.layout_named(sys::FORCES_PLANET) {
@@ -9996,12 +10039,12 @@ impl Hud {
             let panel = named(self.layout_named(sys::TASK_FORCES), sys::AREA_AT);
             let present = sys::present(state, v.star, player);
             if on(&panel, sys::MY_TAB) {
-                v.others = false;
+                (v.others, v.first) = (false, 0);
                 v.picked = None;
                 done = true;
             } else if on(&panel, sys::OTHER_TAB) {
                 if sys::others_here(state, v.star, player) {
-                    v.others = true;
+                    (v.others, v.first) = (true, 0);
                     v.picked = None;
                 }
                 done = true;
@@ -10019,10 +10062,12 @@ impl Hud {
                 done = true;
             }
             if !done {
-                if let Some(list) = self.forces_list(v.others).filter(|l| l.contains(q)) {
+                if self.forces_list(v.others).is_some_and(|l| l.contains(q)) {
                     let forces = sys::forces(state, v.star, player, v.others);
-                    let n = forces.len().min(sys::forces_shown(list.size));
-                    if let Some(i) = sys::force_entry_under(list.at, list.size, n, q) {
+                    let rows = self.force_rows(&v, forces.len());
+                    if let Some(first) = rows.and_then(|r| r.bar_pressed(q)) {
+                        v.first = first;
+                    } else if let Some(i) = rows.and_then(|r| r.under(q)) {
                         v.picked = forces.get(i).copied();
                         moo3_client::screen::set_pressed(moo3_client::screen::LIST_PICK);
                     }
@@ -13409,6 +13454,16 @@ impl ApplicationHandler for App {
                         return;
                     }
                 }
+                if self.hud.open.is_none() {
+                    let (scale, at) = self.hud.fit;
+                    let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
+                    let by = (-steps).round() as isize;
+                    let (state, player) = (&self.session.state, self.session.player);
+                    if self.hud.forces_wheel(q, by, state, player) {
+                        self.refresh();
+                        return;
+                    }
+                }
                 self.camera.zoom_at(self.cursor, 1.15_f32.powf(steps));
                 self.moved_map();
             }
@@ -14875,6 +14930,89 @@ mod tests {
         // A screen over it takes its clicks.
         hud.open = Some(main_screen::PLANET_INFO.to_owned());
         assert_eq!(hud.system_click(last.centre, false, &state, me, &[]), None);
+    }
+
+    /// The FORCES list goes on past its box's foot, as the original's; its
+    /// entries have no backing but the picked one's.
+    #[test]
+    fn the_forces_list_scrolls_to_every_ship() {
+        use moo3_client::system_screen as sys;
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let originals = moo3_client::saves::list_originals(&install.root().join("SaveGameFiles"));
+        let Some(first) = originals.first() else {
+            eprintln!("skipped: no .gam files in the install");
+            return;
+        };
+        let (mut state, me, _) = load_game(&first.path.to_string_lossy(), None, None).unwrap();
+        let me = me.unwrap();
+        let kind = |s: &moo3_sim::fleet::Ship| state.design(s.owner, s.design).map(|d| d.kind);
+        let mut ships = state.fleets.ships.iter();
+        let system = |s: &&moo3_sim::fleet::Ship| {
+            let system = kind(s) == Some(moo3_sim::fleet::HullKind::System);
+            system && s.owner == me && !s.gone && s.task_force.is_none()
+        };
+        let one = ships.find(system).expect("a system ship").clone();
+        // Seven of them there and nothing else of ours.
+        for s in &mut state.fleets.ships {
+            s.gone |= s.owner == me && s.star == one.star;
+        }
+        for t in &mut state.fleets.task_forces {
+            t.disbanded |= t.owner == me && t.star == one.star;
+        }
+        for _ in 0..7 {
+            let id = moo3_core::ShipId(state.fleets.ships.len() as u32);
+            state
+                .fleets
+                .ships
+                .push(moo3_sim::fleet::Ship { id, ..one.clone() });
+        }
+        let star = one.star.0 as usize;
+        let all = sys::forces(&state, star, Some(me), false);
+        assert_eq!(all.len(), 7);
+        let mut hud = Hud::load(Some(&install), 1, None);
+        hud.main = true;
+        hud.open_system(&state, one.star, Some(me));
+        hud.system_view.as_mut().unwrap().forces = true;
+        let list = hud.forces_list(false).unwrap();
+        let at = |x: f32, y: f32| [list.at[0] + x, list.at[1] + y];
+        let mut pick = |q: [f32; 2]| {
+            hud.system_click(q, false, &state, Some(me), &[]);
+            hud.system_view.as_ref().unwrap().picked
+        };
+        // The second row shows but for its last few pixels.
+        assert_eq!(pick(at(100.0, 100.0)), Some(all[3]));
+        assert_eq!(pick(at(100.0, 10.0)), Some(all[1]));
+        // The lower arrow brings the next row up and picks nothing.
+        let down = at(165.0, list.size[1] - 5.0);
+        assert_eq!(pick(down), Some(all[1]));
+        assert_eq!(pick(at(100.0, 10.0)), Some(all[3]));
+        // At the end the last row stands on the box's foot, whole.
+        for _ in 0..5 {
+            pick(down);
+        }
+        assert_eq!(pick(at(10.0, list.size[1] - 3.0)), Some(all[6]));
+
+        // Only the picked entry has a backing, and the badge its own size.
+        let mut hud_assets = hud.assets.take().unwrap();
+        let mut fonts = std::mem::take(&mut hud.fonts);
+        let mut painter = InstallPainter {
+            assets: &mut hud_assets,
+            fonts: &mut fonts,
+            scale: 1.0,
+        };
+        let count = |hud: &Hud, painter: &mut InstallPainter<'_>, size: f32| {
+            let out = hud.system_pictures(&state, Some(me), &[], painter);
+            let inside =
+                |p: &&Placed| p.at[0] >= list.at[0] && p.at[1] >= list.at[1] && p.size[0] == size;
+            out.iter().filter(inside).count()
+        };
+        assert_eq!(count(&hud, &mut painter, 79.0), 1);
+        assert_eq!(count(&hud, &mut painter, 32.0), 3);
+        hud.system_view.as_mut().unwrap().picked = None;
+        assert_eq!(count(&hud, &mut painter, 79.0), 0);
     }
 
     /// The SitRep's link opens the office at DIPLOMACY, whichever of its
