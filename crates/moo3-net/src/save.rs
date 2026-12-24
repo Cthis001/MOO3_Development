@@ -42,7 +42,8 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// stop at their first turn the same way. Version 16 added the orders that
 /// keep a governor's posts and pull down or mark buildings (104 to 106), the
 /// one that names a star (122) and the one that dismisses a leader (123).
-pub(crate) const VERSION: u16 = 16;
+/// Version 17 added the orders for colony and outpost targets (125, 126).
+pub(crate) const VERSION: u16 = 17;
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -333,6 +334,59 @@ mod tests {
         for cut in [0, 8, 10, bytes.len() - 1] {
             assert!(SaveGame::decode(&bytes[..cut]).is_err());
         }
+    }
+
+    #[test]
+    fn colony_and_outpost_targets_come_back_with_the_game() {
+        let build = |s: &StartGame| {
+            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../moo3-data/tests/fixtures/spreadsheets");
+            let rules = moo3_data::RuleSet::from_dir(&dir).unwrap();
+            let c = GalaxyConfig {
+                star_count: 20,
+                systems: Some(std::sync::Arc::new(rules.game_rules().unwrap().stars)),
+                ..GalaxyConfig::default()
+            };
+            GameState::with_empires(s.seed, &c, &s.empires)
+        };
+        let mut state = build(&start());
+        let systems = state.galaxy.systems.iter().enumerate();
+        let free: Vec<_> = systems
+            .flat_map(|(star, s)| {
+                s.iter()
+                    .flat_map(move |s| s.planets.iter().map(move |p| (star, p)))
+            })
+            .filter(|(_, p)| p.owner.is_none())
+            .map(|(star, p)| (moo3_core::StarId(star as u32), p.orbit))
+            .take(3)
+            .collect();
+        let mut save = SaveGame::new([1; 32], [2; 32], start());
+        let orders = |turn: usize| {
+            let (star, orbit) = free[turn];
+            let on = true;
+            match turn {
+                1 => Command::SetOutpostTarget { star, orbit, on },
+                _ => Command::SetColonyTarget { star, orbit, on },
+            }
+        };
+        for turn in 0..3 {
+            let mut b = CommandBuffer::new(Issuer::Empire(EmpireId(1)), state.turn);
+            b.push(orders(turn));
+            let orders = vec![b];
+            let r = state.advance(&orders);
+            assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+            save.record(&orders, r.hash.full);
+        }
+        let back = SaveGame::decode(&save.encode()).unwrap();
+        let loaded = back.replay(build).unwrap();
+        let (now, then) = (&loaded.empires[1], &state.empires[1]);
+        assert_eq!(
+            (now.colony_targets.len(), now.outpost_targets.len()),
+            (2, 1)
+        );
+        assert_eq!(now.colony_targets, then.colony_targets);
+        assert_eq!(now.outpost_targets, then.outpost_targets);
+        assert_eq!(loaded.state_hash(), state.state_hash());
     }
 
     #[test]
