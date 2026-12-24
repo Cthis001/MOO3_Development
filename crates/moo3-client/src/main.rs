@@ -1311,6 +1311,10 @@ impl moo3_client::screen::Painter for InstallPainter<'_> {
     ) -> Option<Image> {
         self.assets.model(file, object, display, size, self.scale)
     }
+
+    fn base(&mut self, file: &str, least: f32, size: [f32; 2]) -> Option<Image> {
+        self.assets.base(file, least, size, self.scale)
+    }
 }
 
 /// Rows of text in columns across `area`, the first row as headings.

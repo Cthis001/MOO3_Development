@@ -238,6 +238,11 @@ pub trait Painter {
     ) -> Option<Image> {
         None
     }
+    /// An orbital base (a `.QSM` file), its dark side lit as said, in a
+    /// rect of `size` layout pixels.
+    fn base(&mut self, _file: &str, _least: f32, _size: [f32; 2]) -> Option<Image> {
+        None
+    }
     /// The words for a string-table key.
     fn words(&mut self, _key: &str) -> Option<String> {
         None
@@ -293,6 +298,9 @@ pub struct View {
     /// the `.vsx` file and the object. The layouts name stand-ins, so a
     /// rect without one here shows nothing.
     pub models: std::collections::BTreeMap<String, (String, String)>,
+    /// The orbital base a `QSMDISPL` rect shows, by its parent's name: the
+    /// `.QSM` file and the light its dark side gets.
+    pub bases: std::collections::BTreeMap<String, (String, f32)>,
     /// How the game sets a `VOXLDISP` rect, by its name, to show its model:
     /// its spin, its angles and its scale. The rest is the layout's.
     pub poses: std::collections::BTreeMap<String, ([f32; 3], [f32; 3], f32)>,
@@ -354,6 +362,10 @@ pub struct View {
     /// at run time, by its name or as `parent/name`: the highlight of a
     /// list's row, 0 unless it is picked.
     pub fades: std::collections::BTreeMap<String, f32>,
+    /// Slider bars (`UISLDRBR`): how much of each is filled, 0 to 1, by
+    /// its rect as `name@x,y` or, inside another rect, `parent/name@x,y`.
+    /// One the view leaves out draws nothing.
+    pub bars: std::collections::BTreeMap<String, f32>,
 }
 
 /// A `BINFODSP`'s placement byte, its last (`+0x44`, read by
@@ -362,10 +374,6 @@ fn placement(hook: &Node) -> u8 {
     hook.values
         .iter()
         .rev()
-    /// Slider bars (`UISLDRBR`): how much of each is filled, 0 to 1, by
-    /// its rect as `name@x,y` or, inside another rect, `parent/name@x,y`.
-    /// One the view leaves out draws nothing.
-    pub bars: std::collections::BTreeMap<String, f32>,
         .find_map(|v| match v {
             Value::U8(b) => Some(*b),
             _ => None,
@@ -1083,14 +1091,6 @@ fn place(
             } else {
                 out.push(Placed::at(image, at));
             }
-        } else if class == "SRFRECT" || class == "CNSRRECT" {
-            // A plain rect in a 15-bit colour: filled (`SRFRECT`, the new
-            // game screen's white number boxes) or outlined, its first
-            // byte the line's width (`CNSRRECT`, the boxes' black frame).
-            let Some(Value::U16(c)) = hook.values.iter().find(|v| matches!(v, Value::U16(_)))
-            else {
-                continue;
-            };
         } else if class == "UISLDRBR" {
             // A slider's bar (`0x713880`): its colour from the rect's left
             // edge to the value the game gives it. Every one lies flat.
@@ -1116,6 +1116,14 @@ fn place(
                     });
                 }
             }
+        } else if class == "SRFRECT" || class == "CNSRRECT" {
+            // A plain rect in a 15-bit colour: filled (`SRFRECT`, the new
+            // game screen's white number boxes) or outlined, its first
+            // byte the line's width (`CNSRRECT`, the boxes' black frame).
+            let Some(Value::U16(c)) = hook.values.iter().find(|v| matches!(v, Value::U16(_)))
+            else {
+                continue;
+            };
             let [r, g, b] = colour_15(*c);
             let mut dot = Image::new(1, 1);
             dot.rgba.copy_from_slice(&[r, g, b, 255]);
@@ -1357,6 +1365,12 @@ fn place(
             let shown = view.models.get(&name).or_else(|| view.models.get(above));
             let image = shown.and_then(|(f, o)| paint.model(f, o, &display, size));
             if let Some(image) = image {
+                out.push(Placed { image, at, size });
+            }
+        } else if class == "QSMDISPL" {
+            let above = parent.split('@').next().unwrap_or(parent);
+            let shown = view.bases.get(above);
+            if let Some(image) = shown.and_then(|(f, least)| paint.base(f, *least, size)) {
                 out.push(Placed { image, at, size });
             }
         } else if TEXT_HOOKS.contains(&class) {
@@ -3054,7 +3068,6 @@ mod tests {
             );
         }
     }
-}
 
     /// A button strip: four frames 5 wide and 3 high, no guide line.
     struct Button;
@@ -3132,3 +3145,4 @@ mod tests {
         view.bars.insert("Bar@16,1".into(), 0.0);
         assert!(lay_out(&layout, [0.0, 0.0], &view, &mut Button).is_empty());
     }
+}
