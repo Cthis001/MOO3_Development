@@ -3794,9 +3794,11 @@ warhead's delay times it, which is why a Nuclear Warhead shows 0.09 sec.
 ENGINE TYPE is System Drive or Warp Engines (`SDSTXT62`, `63`) and opens on
 the first. The technology opens on the design's own engine (`+0x118`) or warp
 drive (`+0x128`), else the first (`0x51b9e0`). Picking one (`0x51b7f0`) writes
-its best speed, cut to a whole number, after MAXIMUM SPEED and into the speed
+its best speed, rounded, after MAXIMUM SPEED and into the speed
 box. The box (`0x51b780`) turns a number above the best into the best; for a
 warp drive it always goes back to the best.
+STATISTICS shows Cost and Space Used of the part as listed, so the space is its
+share of the hull (`+0x38`) and does not follow the speed box.
 
 ### Defense
 
@@ -3834,9 +3836,11 @@ does what the pictures show.
 
 ### Names and order
 
-- **Missions**: the box and the details line look up the rules row's own key
-  (`0x5a0920`, `LRSS`), which has no string, and so show the key. The row's
-  `Unicode` column (`SHPMLRSS`) is not used here.
+- **Missions**: the box and the details line show the words of the rules row's
+  `Unicode` key (`SHPMLRSS`, Long Range Attack), as the running original does.
+  `0x5a0920` returns the first eight bytes of the row in memory. What the
+  screen shows means they hold the `Unicode` key and not the row's own
+  (`LRSS`, which has no string); the loader was not traced for it.
 - **Parts**: by their `TA` code. The strings write most codes in capitals and
   some as the sheet does (`TASensr1`, Focus Detection Array); the port only
   tried capitals and fell back on the sheet's `Sensor I`.
@@ -3846,6 +3850,14 @@ does what the pictures show.
 - **The design's name**: `0x5066e0` (the number is the count of designs and
   one) names designs from AUTO-BUILD and the AI only. NEW DESIGN copies the
   last design's **own** name (`0x5099a0`).
+- **The count** is of places, deleted designs' too. A save keeps the places:
+  on the KLACKON turn 200 save the player has 465, 183 of them held, and the
+  last is `OrbBcrCar465`, so AUTO-BUILD makes `StrCruLR466`. The port packs a
+  loaded save's designs, so the client reads the count from the names the game
+  gave (`designer::design_count`). It is short by the unnamed ones when the
+  last designs were named by the player. The computer empires' own names after
+  such a load still count the packed list (`StrCruLR184`): keeping the places
+  would change the state's hash, so that is left.
 
 ## Policies' words (QA round 15)
 
@@ -3884,8 +3896,7 @@ does what the pictures show.
 from the `SDEI` strings: for the armour line its cost, thickness, points and
 threshold; for a part its cost, space and own figures, its modifications
 last. The capacity bar's red part stops short of the top by the space still
-free (`0x516410`), and the figures turn red when the parts do not fit. In the
-port the panel is blank while a list of parts to add is open.
+free (`0x516410`), and the figures turn red when the parts do not fit.
 
 ## FLEETS: system rows, places and cut words (copy B, KLACKON turn 200)
 

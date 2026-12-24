@@ -1,37 +1,48 @@
-# Handoff: the galaxy map's drawing, 2026-12-24
+# Handoff: Ship Design's item panels (8.7), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before is
-`git show 8e7162c:handoff.md` (star system screen, 9.26). What it and the ones
-it names list as left, next or for the next QA still stands.
+[`docs/project-plan.md`](docs/project-plan.md). The handoffs before:
+`git show f0f155c:handoff.md` (task forces on expeditions, star system screen),
+`git show a49804a:handoff.md` (drop-down lists, row 7.14, with what they do not
+match yet) and `git show 7375793:handoff.md` (section 9 discovery, with its
+probes and leads); both name older ones.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/galaxy-map-drawing.md`](docs/plans/galaxy-map-drawing.md).
-Rules: [`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md), "Turning the
-map, and what cuts it off" and "Ship pictures and the fleet panel".
+Branch `claude/project-thread-oj65g1`, on main at PR 519. Plan:
+[`docs/plans/8.7-ship-design-panels.md`](docs/plans/8.7-ship-design-panels.md);
+trace: [`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md), "Ship Design:
+the item panels (8.7)".
 
-* PR 511: ship picture places and arrows, routes, the popup's and the map's
-  edges, turning, tilting, held keys, Home.
-* PR 519: task forces away on an Antaran expedition are off the map, out of
-  the fleet panel and out of the fleet hot keys. That was the fleet at Voross
-  on the turn-200 KLACKON save. The panel's details name the end of the lane a
-  task force is on; they said "None" on its last lane.
-* Checked on cthis's PC on that save: the Voross picture is gone and the rest
-  of the map is the same pixel for pixel; "15 Trans Armad" reads
-  "Destination: Pinell".
+* WEAPONS (DIRECT FIRE, MISSILES, FIGHTERS), ENGINES, DEFENSE and SPECIALS open
+  the original's panels, with their lists, modifications, counts, speed box,
+  figures, CANCEL and CONFIRM (`moo3_client::design_panels`,
+  `designer::add_by_hand`). The plain lists of parts are gone.
+* A new size, class or mission changes the design in place
+  (`main_screen::set_design_box`, called by the boxes' lists), and the lines over the parts lag behind as
+  the original's do. CONFIRM DESIGN is greyed while the design may not be built.
+* NEW DESIGN keeps the last design's own name. Missions read in words, Focus
+  Detection Array has its name, and Life Support, Crew Quarters and Bridge are
+  in the original's order.
+* AUTO-BUILD numbers its name as the original on a loaded original save
+  (`StrCruLR466`): the save keeps the places of deleted designs, the port packs
+  them, and `designer::design_count` reads the count from the names.
+* Five more bugs of the original, all kept: `original-bugs.md` 137 to 141.
+* On the KLACKON turn 200 save every figure is the original's: Laser Cannon,
+  Nuclear Warhead, Fighter Laser Cannon and Thrusters' top speed.
 
-## Left
+## What is next
 
-* The fleet panel's details box cuts the bottom of the "Destination" line, and
-  no scroll bar shows to reach it. Not compared with the original.
-* The turns to arrive by the star under the pointer are not drawn; the route is
-  drawn under the ship pictures, where the original draws it over.
-* Not measured: the wheel's zoom step, and the speed of the route's dashes on
-  screen. The fleet hot keys were not tried in the running game.
+* The other rows left in 8.7: the Stealth box, MARK OBSOLETE with Shift.
 
-## Gotcha
+## Left out
 
-`Fleets::task_forces` holds expeditions too. Ask `active()`, not
-`!disbanded`, for the ones on the map.
+* The DISCARD CHANGES? question and the DESIGN CONFIRMED stripe.
+* An arrow held down does not go on counting (0.04 s a step in the original),
+  and the wheel only scrolls an open list, not the SPECIALS panel's.
+* Computer empires of a loaded original save number new designs from the packed
+  list. Keeping the places would change the state's hash.
+* No code was found that greys CONFIRM DESIGN on an overfull hull; the port
+  does what the QA pictures show.
+* Nobody has listened to the panels' sounds.
