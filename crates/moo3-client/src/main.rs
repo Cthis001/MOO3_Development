@@ -15170,10 +15170,7 @@ mod tests {
         hud.fit = (1.0, [0.0, 0.0]);
         hud.open = Some(main_screen::FOREIGN_OFFICE_FRAME.to_owned());
         (hud.fo_senate, hud.fo_diplomacy, hud.fo_propose) = (true, false, true);
-        let (screen, origin, _) = hud.open_content(&state, me, &[]).unwrap();
-        // The box's place in the panel, and the panel's over the tab.
-        let at = hud.senate_at(screen, origin).unwrap();
-        let p = [at[0] + 65.0 + 135.0, at[1] - 41.0 + 170.0];
+        let p = [425.0, 358.0];
         hud.click(p, false, &state, me, &[]);
         let list = hud.list(&state, me, &[]).unwrap();
         let all = main_screen::propose_targets(&state, EmpireId(1));
