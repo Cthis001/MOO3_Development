@@ -3,6 +3,7 @@
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
+use moo3_client::battle_view::{Crowd, Noise};
 use moo3_client::mixer::{Cue, Mixer, Sound};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -245,11 +246,17 @@ impl Audio {
         &self.effects
     }
 
-    /// Play a space battle's sound by its file stem; one the install
-    /// does not have stays silent.
-    pub fn play_combat(&self, name: &str) {
-        if let (Some(s), Ok(mut m)) = (self.sounds.get(name), self.mixer.lock()) {
-            m.play_combat(s);
+    /// Play a space battle's sound at `now` in the battle, if those
+    /// playing let it in; one the install does not have stays silent.
+    pub fn play_combat(&self, n: &Noise, crowd: &mut Crowd, now: f32) {
+        let Some(s) = self.sounds.get(&n.name) else {
+            return;
+        };
+        if !crowd.admits(n.kind, s.seconds(), now) {
+            return;
+        }
+        if let Ok(mut m) = self.mixer.lock() {
+            m.play_combat(s, n.volume, n.fade);
         }
     }
 

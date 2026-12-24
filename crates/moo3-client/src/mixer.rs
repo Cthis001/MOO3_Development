@@ -54,6 +54,8 @@ struct Voice {
     at: f64,
     volume: f32,
     looped: bool,
+    /// Volume lost a second.
+    fade: f32,
     /// A space battle's sound, at the battle's own volume.
     combat: bool,
 }
@@ -74,14 +76,6 @@ const SCENE_FADE: f32 = 1.0;
 /// (`0x43ec20`).
 const WITH_FADE: f32 = 0.5;
 
-/// A sound of [`Mixer::play_scene`].
-#[derive(Debug, Clone)]
-struct SceneVoice {
-    voice: Voice,
-    /// Volume lost a second.
-    fade: f32,
-}
-
 /// Everything playing.
 #[derive(Debug, Default)]
 pub struct Mixer {
@@ -94,7 +88,7 @@ pub struct Mixer {
     talking: Option<Voice>,
     to_say: std::collections::VecDeque<Sound>,
     /// The sounds of a planet under fire.
-    scene: Vec<SceneVoice>,
+    scene: Vec<Voice>,
     /// Volumes, 0 to 1: interface sounds, music, and a space battle's
     /// sounds (the original's `SpaceCombatSoundEffectsVolume`).
     pub effects_volume: f32,
@@ -120,9 +114,14 @@ impl Mixer {
         self.play_as(sound, false);
     }
 
-    /// Play a space battle's sound once, at the battle's volume.
-    pub fn play_combat(&mut self, sound: &Sound) {
+    /// Play a space battle's sound once, `volume` as loud as the battle's
+    /// volume, dying away in `fade` seconds if it does.
+    pub fn play_combat(&mut self, sound: &Sound, volume: f32, fade: Option<f32>) {
         self.play_as(sound, true);
+        if let Some(v) = self.effects.last_mut() {
+            v.volume = volume;
+            v.fade = fade.map_or(0.0, |s| volume / s.max(0.01));
+        }
     }
 
     fn play_as(&mut self, sound: &Sound, combat: bool) {
@@ -134,6 +133,7 @@ impl Mixer {
             at: 0.0,
             volume: 1.0,
             looped: false,
+            fade: 0.0,
             combat,
         });
     }
@@ -149,6 +149,7 @@ impl Mixer {
                     at: 0.0,
                     volume: 1.0,
                     looped: true,
+                    fade: 0.0,
                     combat: false,
                 })
             }
@@ -164,6 +165,7 @@ impl Mixer {
             at: 0.0,
             volume: 1.0,
             looped: false,
+            fade: 0.0,
             combat: false,
         });
     }
@@ -183,25 +185,21 @@ impl Mixer {
     /// that does not go on is over, those that do fade too.
     pub fn play_scene(&mut self, sounds: Vec<(Sound, f32, bool)>) {
         self.fade_scene(SCENE_FADE);
-        let new = sounds
-            .into_iter()
-            .map(|(sound, volume, looped)| SceneVoice {
-                voice: Voice {
-                    sound,
-                    at: 0.0,
-                    volume,
-                    looped,
-                    combat: false,
-                },
-                fade: 0.0,
-            });
+        let new = sounds.into_iter().map(|(sound, volume, looped)| Voice {
+            sound,
+            at: 0.0,
+            volume,
+            looped,
+            fade: 0.0,
+            combat: false,
+        });
         self.scene.extend(new);
     }
 
     /// The scene's sounds die away in `seconds`.
     pub fn fade_scene(&mut self, seconds: f32) {
         for s in &mut self.scene {
-            s.fade = s.fade.max(s.voice.volume / seconds.max(0.01));
+            s.fade = s.fade.max(s.volume / seconds.max(0.01));
         }
     }
 
@@ -227,6 +225,7 @@ impl Mixer {
                 at: 0.0,
                 volume: 1.0,
                 looped: false,
+                fade: 0.0,
                 combat: false,
             });
         }
@@ -237,8 +236,8 @@ impl Mixer {
             self.music.as_mut()
         };
         let seconds = (out.len() / channels) as f32 / rate as f32;
-        for s in &mut self.scene {
-            s.voice.volume = (s.voice.volume - s.fade * seconds).max(0.0);
+        for s in self.scene.iter_mut().chain(&mut self.effects) {
+            s.volume = (s.volume - s.fade * seconds).max(0.0);
         }
         let voices = self
             .effects
@@ -248,7 +247,7 @@ impl Mixer {
                 (v, volume)
             })
             .chain(self.talking.iter_mut().map(|v| (v, fx)))
-            .chain(self.scene.iter_mut().map(|s| (&mut s.voice, fx)))
+            .chain(self.scene.iter_mut().map(|v| (v, fx)))
             .chain(self.movie.iter_mut().map(|v| (v, 1.0)))
             .chain(music.into_iter().map(|v| (v, mv)));
         for (v, volume) in voices {
@@ -276,13 +275,13 @@ impl Mixer {
         for s in out.iter_mut() {
             *s = s.clamp(-1.0, 1.0);
         }
-        self.effects.retain(|v| (v.at as usize) < v.sound.frames());
+        self.effects
+            .retain(|v| (v.at as usize) < v.sound.frames() && (v.volume > 0.0 || v.fade == 0.0));
         let over = |v: &Voice| !v.looped && v.at as usize >= v.sound.frames();
-        if self.scene.iter().any(|s| s.fade == 0.0 && over(&s.voice)) {
+        if self.scene.iter().any(|s| s.fade == 0.0 && over(s)) {
             self.fade_scene(WITH_FADE);
         }
-        self.scene
-            .retain(|s| s.voice.volume > 0.0 && !over(&s.voice));
+        self.scene.retain(|s| s.volume > 0.0 && !over(s));
         for once in [&mut self.movie, &mut self.talking] {
             if once
                 .as_ref()
@@ -336,6 +335,22 @@ mod tests {
         m.fade_scene(1.0);
         m.fill(&mut [0.0; 10], 10, 1);
         assert!(m.scene.is_empty());
+    }
+
+    /// A battle's sound is as loud as its place has it, and dies away.
+    #[test]
+    fn a_battles_sound_dies_away() {
+        let mut m = Mixer::new();
+        m.combat_volume = 1.0;
+        m.play_combat(&sound(1, 10, &[16384; 40]), 0.5, Some(1.0));
+        let mut out = [0.0; 5];
+        m.fill(&mut out, 10, 1);
+        assert_eq!(out, [0.125; 5]);
+        m.fill(&mut out, 10, 1);
+        assert_eq!((out, m.playing()), ([0.0; 5], 0));
+        m.play_combat(&sound(1, 10, &[16384; 40]), 1.0, None);
+        m.fill(&mut out, 10, 1);
+        assert_eq!((out, m.playing()), ([0.5; 5], 1));
     }
 
     #[test]

@@ -159,6 +159,10 @@ These original faults are corrected:
   without checking there is one, so naming an empty slot writes through a null pointer. The
   port refuses the order ([economy-turn.md](reverse-engineering/economy-turn.md), "Pulling
   areas down").
+* A space battle remembers the first sound of each kind for the whole session (`0x538530`), so
+  only one of the seven shield sounds is ever heard, and a ship's end, which shares their kind,
+  sounds like a shield hit if one came first. The port plays each by its own name
+  ([combat-and-columns.md](reverse-engineering/combat-and-columns.md), "Battle sounds").
 * REMOVE THIS ITEM (`0x57f2e0`) does nothing for a building in a planet's first region or in a
   region's first economy area: the order looks for it in the wrong place. The port marks it (same
   section).
