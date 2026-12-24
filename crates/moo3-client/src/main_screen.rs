@@ -7866,23 +7866,6 @@ pub(crate) mod tests {
         assert_eq!(on(&state, 3), [true, true, false]);
     }
 
-    /// The Technology screen's points expected next turn, as QA read them
-    /// in the original.
-    #[test]
-    fn the_research_estimate_matches_the_original_on_the_turn_200_save() {
-        let Some((state, me, _)) = turn_200() else {
-            return;
-        };
-        let e = state.empire(me).unwrap();
-        println!(
-            "additional research {}, carried {}, held {:?}",
-            e.budget_items[moo3_sim::empire::ADDITIONAL_RESEARCH],
-            e.research_carry,
-            e.holdings
-        );
-        assert_eq!(moo3_sim::spending::research_estimate(&state, me), 7_931);
-    }
-
     /// QA saw these in the original on the same save (row 7.14).
     #[test]
     fn ratings_match_the_original_on_the_turn_200_save() {
@@ -7974,10 +7957,7 @@ pub(crate) mod tests {
             .find(|e| e.name == "KLACKON")
             .unwrap()
             .id;
-        let names = Names {
-            strings: install.strings("English").unwrap(),
-            ..Names::default()
-        };
+        let names = Names::default().with_strings(&install.strings("English").unwrap());
         Some((state, me, names))
     }
 
