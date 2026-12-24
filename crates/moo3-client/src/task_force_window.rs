@@ -810,6 +810,22 @@ impl Window {
         self.typing && self.error.is_none()
     }
 
+    /// A press beside the window ends it, the name kept as typed.
+    pub fn stop_typing(&mut self) {
+        self.typing = false;
+    }
+
+    /// Whether one of its lists, or the box over it, is open: it takes the
+    /// next click, wherever that is.
+    pub fn list_down(&self) -> bool {
+        self.menu.is_some() || self.asks()
+    }
+
+    /// Whether the box saying why a ship cannot join is up.
+    pub fn asks(&self) -> bool {
+        self.error.is_some()
+    }
+
     /// A key while it is. Enter presses ACCEPT (`0x4dee80`); Escape
     /// (`None`) ends the typing.
     pub fn key(&mut self, game: Game<'_>, key: Option<&Key>, held: Held) -> Answer {

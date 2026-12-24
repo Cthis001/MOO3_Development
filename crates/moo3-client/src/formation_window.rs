@@ -365,6 +365,17 @@ impl Window {
         self.typing
     }
 
+    /// A press beside the window ends it, the name kept as typed.
+    pub fn stop_typing(&mut self) {
+        self.typing = false;
+    }
+
+    /// Whether one of its lists is open: it takes the next click, wherever
+    /// that is.
+    pub fn list_down(&self) -> bool {
+        self.menu.is_some()
+    }
+
     /// A key while it is; Enter or Escape (`None`) ends it.
     pub fn key(&mut self, key: Option<&Key>) {
         self.typing = key.is_some_and(|k| self.name.key(k));
