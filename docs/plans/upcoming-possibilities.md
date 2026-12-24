@@ -28,3 +28,23 @@ original, in the same order. The case is the KLACKON save of turn 200.
    other save against the original.
 6. fmt, clippy with `-D warnings`, tests. `ui-layouts.md`, the plan row,
    `handoff.md`; pull request, merge when Windows and Linux pass.
+
+## Outcome (2026-12-24)
+
+Every item the port listed was a true candidate: the project states read from
+the save were right. The port took the wrong ones of them. The original takes
+the first two (`0x457ebe`), the port took three; and the original walks the
+technologies by their ids' last letters, the port by the sim's own order.
+
+| School | Candidates in the original's order (shown first) |
+|---|---|
+| Economics | **StockExc, HonyWare** |
+| Mathematics | **Plas15M2, ECCM_3**, then ECM_3 and four more |
+| Energy | **FtrWpn03, FrcFld04**, then four more, ArmrBtlS (Battle Suits) among them |
+| Biology | **RecycleM, CloneCpl**, then two more, PsiSigDp among them |
+| Physical | **ImMass10, APWrHd03**, then nine more, ArmrBtlS and RoboFact among them |
+| Social | **NonLinTh** |
+
+A second screen of the original, at turn 20 in another game, shows Securities
+Board (SecurBrd) over Advanced Policy Theory (PolicyTh): the same order. Its
+save is gone, so its other schools could not be checked.

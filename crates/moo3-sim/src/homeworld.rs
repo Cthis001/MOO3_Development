@@ -3148,6 +3148,7 @@ mod tests {
             weapon: None,
             id: id.into(),
             keep: false,
+            hidden: false,
             antaran_x: false,
             requires: vec![Requirement {
                 field: Some(0),
