@@ -13,6 +13,7 @@ use crate::fleet::{Design, Fleets};
 use crate::homeworld::RaceRules;
 use crate::population::climate_class;
 use crate::system::{People, Planet, StarSystem};
+use crate::targets::Landed;
 
 /// `MilitaryAI.txt` `StartingPopulation` as the original reads it, by
 /// climate class.
@@ -247,6 +248,9 @@ fn kept_away(
 ///   both);
 /// * each outpost ship that finds an outpost there, `OwnedOutpostExists`
 ///   or `UnownedOutpostExists`.
+///
+/// With them comes what each landing means for its owner's colony and
+/// outpost targets.
 pub fn land_colonies(
     fleets: &mut Fleets,
     systems: &mut [Option<StarSystem>],
@@ -254,9 +258,10 @@ pub fn land_colonies(
     races: &RaceRules,
     colonists: &Colonists,
     diplomacy: &Diplomacy,
-) -> Vec<crate::reports::Report> {
+) -> (Vec<crate::reports::Report>, Vec<Landed>) {
     use crate::reports::{kind, Report, Value};
     let mut reports = Vec::new();
+    let mut landed = Vec::new();
     for i in 0..fleets.task_forces.len() {
         let tf = &fleets.task_forces[i];
         let Some((star, orbit)) = tf.colonize else {
@@ -280,8 +285,17 @@ pub fn land_colonies(
             continue;
         };
         let here = Value::Planet { star, orbit };
+        let mission = fleets.task_forces[i].mission;
+        let note = |over, leaves| Landed {
+            owner,
+            planet: (star, orbit),
+            mission,
+            over,
+            leaves,
+        };
         // Someone has settled it: the task force keeps trying each turn.
         if let Some(holder) = planet.owner {
+            landed.push(note(false, [true; 2]));
             if holder != crate::guardian::GUARDIAN {
                 let has = |pods: fn(&Design) -> bool| {
                     let tf = &fleets.task_forces[i];
@@ -332,6 +346,9 @@ pub fn land_colonies(
             .collect();
         let (mut failed, mut no_pods) = (false, false);
         let mut tell_no_region = true;
+        // A colony ship that fails takes the planet off both of its owner's
+        // lists, an outpost ship off the outposts'.
+        let mut leaves = [false; 2];
         let mut kinds = [0u32; 8];
         for id in ships {
             let Some(ship) = fleets.ships.get_mut(id.0 as usize) else {
@@ -355,6 +372,7 @@ pub fn land_colonies(
                 }
                 Landing::Failed { no_region, colony } => {
                     failed = true;
+                    leaves = [leaves[0] || colony, true];
                     if no_region && tell_no_region {
                         tell_no_region = false;
                         let kind = if colony {
@@ -367,6 +385,7 @@ pub fn land_colonies(
                 }
                 Landing::OutpostThere(whose) => {
                     failed = true;
+                    leaves[1] = true;
                     reports.push(outpost_there(owner, whose).value1(here.clone()));
                 }
                 Landing::NoPods => {
@@ -377,6 +396,7 @@ pub fn land_colonies(
                 }
             }
         }
+        landed.push(note(true, leaves));
         let tf = &mut fleets.task_forces[i];
         let gone: Vec<_> = fleets
             .ships
@@ -440,7 +460,7 @@ pub fn land_colonies(
             }
         }
     }
-    reports
+    (reports, landed)
 }
 
 /// Is `star` a star with a planet at `orbit`?
