@@ -5,8 +5,8 @@ replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
 lost-assault and new-spy SitRep lines) is `git show d31be87:handoff.md`.
 
-Main's own threads since PR 488 are merged into this branch (up to PR 506). What
-they left still stands: `git show 345925b:handoff.md` (Planets list figures and
+Main's own threads since PR 488 are merged into this branch (up to PR 507). What
+they left still stands: `git show 01429de:handoff.md` (the second QA copy), `git show 345925b:handoff.md` (Planets list figures and
 gifts, row 9.65), `git show e79e711:handoff.md` (military grants and colony ships),
 `git show 0cf7f1a:handoff.md` (the senate over turns), `git show 1beb248:handoff.md`
 (SitRep links; dismissing a leader is done here), `git show 3d571bc:handoff.md` (Finance ledger), `git show 65d445e:handoff.md`, `git show 201aa30:handoff.md`,
