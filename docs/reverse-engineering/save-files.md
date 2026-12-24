@@ -271,7 +271,9 @@ other races in slots 24 to 31 and a guardian in slot 32. Its parts:
     (`0x614ad0`) and the operations (`0x614f60`);
   * the Antaran expeditions it has out (`0x5cf790`): the task force with
     its ships, phase, finds, whether it has brought an artifact, countdown,
-    the star it left and the empire's slot;
+    the star it left and the empire's slot. They are on no sector's list,
+    so a ground force's reference to the task force it is aboard (an index
+    in the sector's list) never counts them;
   * two population lists;
   * the ground units waiting in its pool (`0x606020`): a name, then
     type, level and experience (`+0x24` to `+0x28`), turns to wait
