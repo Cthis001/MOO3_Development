@@ -1354,8 +1354,9 @@ impl Draft {
             style: None,
             mission: None,
         };
+        // Each goes in at place 1, so the last one listed comes first.
         for p in &catalog.required {
-            d.add(catalog, p.clone());
+            d.add_at(catalog, p.clone(), 1);
         }
         if let Some(a) = catalog.armors.first() {
             d.set_frame(a.clone());
@@ -1511,6 +1512,25 @@ impl Draft {
     }
 }
 
+/// How many designs the original counts for these (`tShipDesignList`'s
+/// places, deleted designs' too), which numbers the next one's name. The
+/// designs of a loaded original save are packed without those places, but
+/// the names the game gave tell them: each ends in its place plus one.
+pub fn design_count<'a>(names: impl ExactSizeIterator<Item = &'a str>) -> usize {
+    let held = names.len();
+    let number = |name: &str| -> Option<usize> {
+        let rest = STYLE_NAMES.iter().find_map(|s| name.strip_prefix(s))?;
+        let rest = HULL_NAMES.iter().find_map(|s| rest.strip_prefix(s))?;
+        let mut missions = MISSION_NAMES.iter();
+        let n = missions.find_map(|s| {
+            let n = rest.strip_prefix(s)?;
+            (n.len() >= 3 && n.bytes().all(|b| b.is_ascii_digit())).then_some(n)
+        })?;
+        n.parse().ok().filter(|n| *n <= usize::from(u16::MAX))
+    };
+    held.max(names.filter_map(number).max().unwrap_or(0))
+}
+
 /// Whether a design may be built (`0x508ea0`): a warp drive exactly when
 /// its hull style needs one, its parts fit the hull, it has a sub-light
 /// engine, and it carries every required system the catalog lists.
@@ -1647,55 +1667,198 @@ impl Draft {
     }
 }
 
-/// The designer's four lists of parts a person adds by hand (its
-/// WEAPONS, ENGINES, DEFENSE and SPECIALS buttons): weapon technologies;
-/// sub-light engines then warp drives; armor classes then shields; and
-/// special systems.
-pub fn hand_list(catalog: &Catalog, list: usize) -> Vec<&Component> {
-    match list {
-        0 => catalog.weapons.iter().collect(),
-        1 => catalog.engines.iter().chain(&catalog.warps).collect(),
-        2 => catalog.armors.iter().chain(&catalog.shields).collect(),
-        3 => catalog.specials.iter().collect(),
-        _ => Vec::new(),
+/// A part a person puts in a design from one of the designer's panels,
+/// with its options. Every number is a place in the [`Catalog`]'s list;
+/// `mods` and `options` are the ones ticked, in any order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HandPart {
+    /// WEAPONS, DIRECT FIRE (`0x508850`).
+    Weapon {
+        weapon: usize,
+        mount: usize,
+        mods: Vec<usize>,
+        count: u32,
+    },
+    /// WEAPONS, MISSILES (`0x507670`): `racks` racks of `per_rack`.
+    Rack {
+        warhead: usize,
+        chassis: usize,
+        mods: Vec<usize>,
+        options: Vec<usize>,
+        per_rack: u32,
+        racks: u32,
+    },
+    /// WEAPONS, FIGHTERS (`0x50acc0`).
+    Fighter {
+        weapon: usize,
+        chassis: usize,
+        mods: Vec<usize>,
+        options: Vec<usize>,
+        count: u32,
+    },
+    /// ENGINES, System Drive (`0x506e70`, `0x508810`).
+    Engine { engine: usize, speed: Fixed },
+    /// ENGINES, Warp Engines (`0x507060`).
+    Warp { warp: usize },
+    /// DEFENSE (`0x51bd00`): the armor class and thickness, and a shield
+    /// technology and generator, or none to leave the design's as it is.
+    Defense {
+        armor: usize,
+        thickness: usize,
+        shield: Option<(usize, usize)>,
+    },
+    /// SPECIALS (`0x508880`).
+    Special { special: usize },
+}
+
+/// Which places of a list of `n` are ticked.
+fn ticked(n: usize, on: &[usize]) -> Vec<bool> {
+    (0..n).map(|i| on.contains(&i)).collect()
+}
+
+impl HandPart {
+    /// The part as a design carries it; `None` when a place is not in the
+    /// catalog, an engine cannot go that fast, or for DEFENSE, which is
+    /// more than one part. Engines and warp drives take their share of the
+    /// hull once they are in a design.
+    pub fn part(&self, catalog: &Catalog) -> Option<Component> {
+        match self {
+            Self::Weapon {
+                weapon,
+                mount,
+                mods,
+                count,
+            } => armed(catalog, *weapon, *mount, mods, *count),
+            Self::Rack {
+                warhead,
+                chassis,
+                mods,
+                options,
+                per_rack,
+                racks,
+            } => {
+                let on = ticked(catalog.chassis_options.len(), options);
+                let m = missile_of(catalog, *warhead, *chassis, mods, &on)?;
+                Some(rack(&m, *per_rack, *racks))
+            }
+            Self::Fighter {
+                weapon,
+                chassis,
+                mods,
+                options,
+                count,
+            } => {
+                let on = ticked(catalog.fighter_options.len(), options);
+                fighter_of(catalog, *weapon, *chassis, mods, &on, *count)
+            }
+            Self::Engine { engine, speed } => engine_at(catalog.engines.get(*engine)?, *speed),
+            Self::Warp { warp } => catalog.warps.get(*warp).cloned(),
+            Self::Defense { .. } => None,
+            Self::Special { special } => catalog.specials.get(*special).cloned(),
+        }
+    }
+
+    /// The part its panel's figures are of (`0x500b80`, kinds 1 to 5): one
+    /// weapon, missile or fighter whatever the counts, a missile with its
+    /// own space rather than its rack's, and an engine or warp drive as the
+    /// catalog lists it. `None` for the panels without figures.
+    pub fn one(&self, catalog: &Catalog) -> Option<Component> {
+        let mut one = self.clone();
+        match &mut one {
+            Self::Weapon { count, .. } | Self::Fighter { count, .. } => *count = 1,
+            Self::Rack {
+                per_rack, racks, ..
+            } => (*per_rack, *racks) = (1, 1),
+            Self::Engine { engine, .. } => return catalog.engines.get(*engine).cloned(),
+            Self::Warp { .. } => {}
+            Self::Defense { .. } | Self::Special { .. } => return None,
+        }
+        let mut p = one.part(catalog)?;
+        if let Item::MissileRack {
+            standard, chassis, ..
+        } = &mut p.item
+        {
+            standard.amount = chassis.values[0];
+        }
+        Some(p)
     }
 }
 
-/// Add the part at place `i` of hand list `list` ([`hand_list`]) to a
-/// design: a weapon once on the first mount without modifications (at
-/// place 1, as the designer puts weapons), an engine at its top speed, an
-/// armor class in place of the design's, a shield on the smallest
-/// generator, a special as it is. The class limits of [`Draft::add`]
-/// hold. `false` when it cannot go in.
-pub fn add_by_hand(d: &mut Draft, catalog: &Catalog, list: usize, i: usize) -> bool {
-    let added = match list {
-        0 => armed(catalog, i, 0, &[], 1).is_some_and(|p| d.add_at(catalog, p, 1)),
-        1 => match catalog.engines.get(i) {
-            Some(e) => engine_at(e, top_speed(e)).is_some_and(|p| d.add(catalog, p)),
-            None => catalog
-                .warps
-                .get(i - catalog.engines.len())
-                .is_some_and(|w| d.add(catalog, w.clone())),
-        },
-        2 => match catalog.armors.get(i) {
-            Some(_) => d.frame_from(&catalog.armors, i),
-            None => {
-                let capacity = fx(d.design.totals[total::CAPACITY]);
-                let shield = catalog.shields.get(i - catalog.armors.len());
-                shield
-                    .zip(catalog.shield_sizes.first())
-                    .and_then(|(s, size)| shield_of(s, size, capacity))
-                    .is_some_and(|p| d.add(catalog, p))
-            }
-        },
-        3 => catalog
-            .specials
-            .get(i)
-            .is_some_and(|p| d.add(catalog, p.clone())),
-        _ => false,
+/// The modifications for warhead `i` of `heads` (`0x507360`, `0x50a9c0`):
+/// those of its kind, as places in `mods`.
+fn head_mods(heads: &[Component], mods: &[Component], i: usize) -> Vec<usize> {
+    let Some(Item::Warhead(h)) = heads.get(i).map(|c| &c.item) else {
+        return Vec::new();
     };
-    recompute(&mut d.design);
-    added
+    mods.iter()
+        .enumerate()
+        .filter(|(_, m)| matches!(m.item, Item::Modification { number, .. } if number == h.kind))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+impl Catalog {
+    /// The modifications the panel lists for direct fire weapon `i`
+    /// (`0x5070d0`), as places in [`Catalog::weapon_mods`].
+    pub fn weapon_mods_for(&self, i: usize) -> Vec<usize> {
+        self.weapons
+            .get(i)
+            .map(|w| mods_for(self, w))
+            .unwrap_or_default()
+    }
+
+    /// The same for warhead `i`, in [`Catalog::warhead_mods`].
+    pub fn warhead_mods_for(&self, i: usize) -> Vec<usize> {
+        head_mods(&self.warheads, &self.warhead_mods, i)
+    }
+
+    /// The same for fighter weapon `i`, in [`Catalog::fighter_mods`].
+    pub fn fighter_mods_for(&self, i: usize) -> Vec<usize> {
+        head_mods(&self.fighter_weapons, &self.fighter_mods, i)
+    }
+}
+
+/// The best speed of an engine or warp drive, rounded as the ENGINES panel
+/// shows it (`0x51b7f0`).
+pub fn best_speed(p: &Component) -> i64 {
+    match &p.item {
+        Item::Engine { values, .. } => fx(values[0]).round(),
+        Item::Warp { value, .. } => fx(*value).round(),
+        _ => 0,
+    }
+}
+
+/// Put a part from a panel in the design, as its CONFIRM does: weapons,
+/// racks and fighters at place 1, the rest last, by the class limits of
+/// [`Draft::add`]. A part that does not fit goes in all the same and
+/// leaves the design over its hull's capacity. `false` when the catalog
+/// has no such part.
+pub fn add_by_hand(d: &mut Draft, catalog: &Catalog, part: &HandPart) -> bool {
+    match part {
+        HandPart::Weapon { .. } | HandPart::Rack { .. } | HandPart::Fighter { .. } => {
+            part.part(catalog).is_some_and(|p| d.add_at(catalog, p, 1))
+        }
+        HandPart::Defense {
+            armor,
+            thickness,
+            shield,
+        } => {
+            let capacity = fx(d.design.totals[total::CAPACITY]);
+            let shield = shield.and_then(|(tech, size)| {
+                shield_of(
+                    catalog.shields.get(tech)?,
+                    catalog.shield_sizes.get(size)?,
+                    capacity,
+                )
+            });
+            if let Some(p) = shield {
+                d.add(catalog, p);
+            }
+            let class = d.frame_from(&catalog.armors, *armor);
+            d.frame_from(&catalog.thicknesses, *thickness) && class
+        }
+        _ => part.part(catalog).is_some_and(|p| d.add(catalog, p)),
+    }
 }
 
 /// Take the part at place `at` of a design's parts (not its frame) out,
@@ -1886,9 +2049,12 @@ fn armed(
 ) -> Option<Component> {
     let mut mods = mods.to_vec();
     mods.sort_unstable();
-    let parts: Vec<&Component> = mods.iter().map(|&m| &catalog.weapon_mods[m]).collect();
+    let parts: Vec<&Component> = mods
+        .iter()
+        .filter_map(|&m| catalog.weapon_mods.get(m))
+        .collect();
     arm(
-        &catalog.weapons[weapon],
+        catalog.weapons.get(weapon)?,
         catalog.mounts.get(mount)?,
         &parts,
         count,
@@ -2055,7 +2221,10 @@ fn missile_of(
 ) -> Option<ships::MissileChassis> {
     let mut mods = mods.to_vec();
     mods.sort_unstable();
-    let mods: Vec<&Component> = mods.iter().map(|&m| &catalog.warhead_mods[m]).collect();
+    let mods: Vec<&Component> = mods
+        .iter()
+        .filter_map(|&m| catalog.warhead_mods.get(m))
+        .collect();
     let options: Vec<&Component> = catalog
         .chassis_options
         .iter()
@@ -2152,7 +2321,10 @@ fn fighter_of(
 ) -> Option<Component> {
     let mut mods = mods.to_vec();
     mods.sort_unstable();
-    let mods: Vec<&Component> = mods.iter().map(|&m| &catalog.fighter_mods[m]).collect();
+    let mods: Vec<&Component> = mods
+        .iter()
+        .filter_map(|&m| catalog.fighter_mods.get(m))
+        .collect();
     let options: Vec<&Component> = catalog
         .fighter_options
         .iter()
@@ -2835,5 +3007,386 @@ mod tests {
         assert_eq!(standard.amount, n(10));
         assert_eq!(values, [n(1), n(120), n(4)]);
         assert_eq!(t, tag("TALarge"));
+    }
+
+    fn head(class: &str, code: &str, kind: u32, space: f64) -> Component {
+        let mut values = [n(1); 14];
+        values[0] = number(space);
+        values[4] = n(14);
+        values[13] = n(45);
+        Component {
+            class: tag(class),
+            item: Item::Warhead(ships::Warhead {
+                base: base(class, code, 5),
+                kind,
+                values,
+                tags: Vec::new(),
+            }),
+        }
+    }
+
+    fn modification(class: &str, code: &str, kind: u32) -> Component {
+        Component {
+            class: tag(class),
+            item: Item::Modification {
+                base: base(class, code, 2),
+                value: n(2),
+                number: kind,
+                values: [n(1); 13],
+            },
+        }
+    }
+
+    fn option(class: &str, code: &str) -> Component {
+        Component {
+            class: tag(class),
+            item: Item::ChassisOption {
+                base: base(class, code, 5),
+                value: n(1),
+                modifiers: Vec::new(),
+            },
+        }
+    }
+
+    /// A catalog with two of everything the panels list, all invented.
+    fn stocked() -> Catalog {
+        let mut c = catalog();
+        let weapon = |code: &str, kind| Component {
+            class: tag("ShWepSys"),
+            item: Item::Weapon(ships::Weapon {
+                standard: Standard {
+                    base: base("ShWepSys", code, 5),
+                    amount: n(8),
+                    count: 1,
+                    modifiers: Vec::new(),
+                },
+                kind,
+                values: [n(1); 10],
+                mode: 1,
+                value2: n(2),
+                mount: Tag::default(),
+                tag2: Tag::default(),
+                modifications: Vec::new(),
+            }),
+        };
+        c.weapons = vec![weapon("Lamp", 0), weapon("Torch", 1)];
+        c.mounts = ["Small", "Big"]
+            .iter()
+            .zip([1.0, 2.0])
+            .map(|(code, by)| Component {
+                class: tag("WpnMntOp"),
+                item: Item::MountOption {
+                    base: base("WpnMntOp", code, 1),
+                    values: factors(&[(0, by)]),
+                },
+            })
+            .collect();
+        c.weapon_mods = vec![
+            modification("ShWepMod", "Other", 1),
+            modification("ShWepMod", "Wide", 0),
+        ];
+        c.warheads = vec![
+            head("Warheads", "Pip", 0, 3.0),
+            head("Warheads", "Pop", 1, 5.0),
+        ];
+        c.warhead_mods = vec![
+            modification("WarhdMod", "Fat", 1),
+            modification("WarhdMod", "Hot", 0),
+        ];
+        let Item::Warhead(blank) = c.warheads[0].item.clone() else {
+            panic!()
+        };
+        c.chassis = vec![Component {
+            class: tag("MslChass"),
+            item: Item::MissileChassis(ships::MissileChassis {
+                base: base("MslChass", "Tube", 3),
+                values: [number(0.5), n(1), n(1), number(0.1)],
+                number: 0,
+                warhead: blank.clone(),
+                more_values: [n(0); 6],
+                tags: Vec::new(),
+            }),
+        }];
+        c.chassis_options = vec![option("MslChOpt", "Skin"), option("MslChOpt", "Fins")];
+        c.fighter_weapons = vec![head("FtrWeapn", "Gun", 0, 6.0)];
+        c.fighter_mods = vec![modification("FtrWpMod", "Twin", 0)];
+        c.fighter_options = vec![option("FtrChOpt", "Tail")];
+        c.fighter_chassis = vec![Component {
+            class: tag("FtrChass"),
+            item: Item::FighterChassis(ships::FighterChassis {
+                standard: Standard {
+                    base: base("FtrChass", "Dart", 2),
+                    amount: number(1.5),
+                    count: 0,
+                    modifiers: Vec::new(),
+                },
+                values: [n(1); 3],
+                number: 0,
+                weapon: blank,
+                more_values: [n(0); 6],
+                tags: Vec::new(),
+            }),
+        }];
+        c.limits.extend([
+            (tag("ShldTech"), 1),
+            (tag("ShipWarp"), 1),
+            (tag("ShWepSys"), 2),
+        ]);
+        c
+    }
+
+    fn started(c: &Catalog) -> Draft {
+        let mut d = Draft::new(c, 1, 0);
+        assert!(d.set_style(c, 0) && d.set_hull(c, 0));
+        d
+    }
+
+    fn spaces(p: &Component) -> ships::Fixed {
+        match &p.item {
+            Item::Weapon(w) => w.standard.amount,
+            Item::MissileRack { standard, .. }
+            | Item::Engine { standard, .. }
+            | Item::Warp { standard, .. } => standard.amount,
+            Item::FighterChassis(f) => f.standard.amount,
+            _ => panic!(),
+        }
+    }
+
+    #[test]
+    fn required_systems_come_last_listed_first() {
+        let mut c = catalog();
+        let mut quarters = c.required[0].clone();
+        if let Item::Standard(s) = &mut quarters.item {
+            s.base = base("ShReqSys", "Quarters", 1);
+        }
+        c.required.push(quarters);
+        let d = Draft::new(&c, 1, 0);
+        let codes: Vec<_> = d.design.items[1..]
+            .iter()
+            .filter_map(|p| base_of(&p.item).map(|b| b.code))
+            .collect();
+        assert_eq!(codes, [tag("Quarters"), tag("Bridge")]);
+    }
+
+    #[test]
+    fn a_weapon_goes_in_by_hand_with_its_mount_and_mods() {
+        let c = stocked();
+        let mut d = started(&c);
+        // Only the modification of its kind is listed.
+        assert_eq!(c.weapon_mods_for(0), [1]);
+        assert_eq!(c.weapon_mods_for(9), Vec::<usize>::new());
+        let part = HandPart::Weapon {
+            weapon: 0,
+            mount: 1,
+            mods: vec![1],
+            count: 3,
+        };
+        assert!(add_by_hand(&mut d, &c, &part));
+        let Item::Weapon(w) = &d.design.items[1].item else {
+            panic!("not at place 1")
+        };
+        assert_eq!((w.standard.count, w.mount), (3, tag("TABig")));
+        assert_eq!(w.modifications, [tag("TAWide")]);
+        // Twice for the mount, twice for the modification.
+        assert_eq!(w.standard.amount, n(32));
+        // The figures are for one of them.
+        let one = part.one(&c).unwrap();
+        assert_eq!((count_of(&one), spaces(&one)), (1, n(32)));
+        // 25 + 96 of 100: too much, and it goes in all the same; again
+        // makes a second line.
+        assert!(d.design.totals[total::USED] > d.design.totals[total::CAPACITY]);
+        assert!(add_by_hand(&mut d, &c, &part));
+        assert_eq!(d.design.items.len(), 4);
+        assert!(!check(&d.design, &c));
+        let gone = HandPart::Weapon {
+            weapon: 7,
+            mount: 0,
+            mods: Vec::new(),
+            count: 1,
+        };
+        assert!(!add_by_hand(&mut d, &c, &gone));
+    }
+
+    #[test]
+    fn a_missile_rack_goes_in_by_hand() {
+        let c = stocked();
+        let mut d = started(&c);
+        assert_eq!(c.warhead_mods_for(0), [1]);
+        let part = HandPart::Rack {
+            warhead: 0,
+            chassis: 0,
+            mods: vec![1],
+            options: vec![0],
+            per_rack: 4,
+            racks: 2,
+        };
+        assert!(add_by_hand(&mut d, &c, &part));
+        let Item::MissileRack {
+            standard,
+            number: per_rack,
+            chassis,
+        } = &d.design.items[1].item
+        else {
+            panic!()
+        };
+        assert_eq!((*per_rack, standard.count), (4, 2));
+        assert_eq!(chassis.tags, [tag("TASkin")]);
+        assert_eq!(chassis.warhead.tags, [tag("TAHot")]);
+        // A missile takes 3, doubled by the modification, halved by the
+        // chassis; a rack of four has room for five.
+        assert_eq!(standard.amount, n(15));
+        let one = part.one(&c).unwrap();
+        assert_eq!((count_of(&one), spaces(&one)), (1, n(3)));
+    }
+
+    #[test]
+    fn fighters_go_in_by_hand() {
+        let c = stocked();
+        let mut d = started(&c);
+        assert_eq!(c.fighter_mods_for(0), [0]);
+        let part = HandPart::Fighter {
+            weapon: 0,
+            chassis: 0,
+            mods: Vec::new(),
+            options: vec![0],
+            count: 5,
+        };
+        assert!(add_by_hand(&mut d, &c, &part));
+        let Item::FighterChassis(f) = &d.design.items[1].item else {
+            panic!()
+        };
+        assert_eq!((f.standard.count, f.standard.amount), (5, n(9)));
+        assert_eq!(f.tags, [tag("TATail")]);
+        assert_eq!(count_of(&part.one(&c).unwrap()), 1);
+    }
+
+    #[test]
+    fn an_engine_goes_in_by_hand_at_its_speed() {
+        let c = stocked();
+        let mut d = started(&c);
+        assert_eq!(best_speed(&c.engines[0]), 400);
+        let at = |speed| HandPart::Engine {
+            engine: 0,
+            speed: Fixed::from_int(speed),
+        };
+        assert!(add_by_hand(&mut d, &c, &at(100)));
+        assert!(add_by_hand(&mut d, &c, &at(200)));
+        // The second took the first's place, last in the list.
+        assert_eq!(d.design.items.len(), 3);
+        assert_eq!(d.design.totals[total::SPEED], n(200));
+        assert!(!add_by_hand(&mut d, &c, &at(401)));
+        // The figures are the engine's as listed.
+        assert_eq!(at(100).one(&c).as_ref(), c.engines.first());
+    }
+
+    #[test]
+    fn a_warp_drive_goes_in_by_hand() {
+        let mut c = stocked();
+        c.warps = vec![Component {
+            class: tag("ShipWarp"),
+            item: Item::Warp {
+                standard: Standard {
+                    base: base("ShipWarp", "Hop", 9),
+                    amount: number(0.125),
+                    count: 1,
+                    modifiers: vec![TagModifier {
+                        target: tag("UniSpace"),
+                        value: number(0.125),
+                        op: b'*',
+                    }],
+                },
+                value: n(6),
+            },
+        }];
+        let mut d = started(&c);
+        assert_eq!(best_speed(&c.warps[0]), 6);
+        assert!(add_by_hand(&mut d, &c, &HandPart::Warp { warp: 0 }));
+        assert!(add_by_hand(&mut d, &c, &HandPart::Warp { warp: 0 }));
+        assert_eq!(d.design.items.len(), 3);
+        assert_eq!(d.design.totals[total::WARP], n(6));
+        // An eighth of the hull's 100.
+        assert_eq!(spaces(&d.design.items[2]), number(12.5));
+    }
+
+    #[test]
+    fn defense_goes_in_by_hand_and_follows_the_hull() {
+        let mut c = stocked();
+        let mut plate = c.armors[0].clone();
+        if let Item::ArmorClass { base: b, .. } = &mut plate.item {
+            *b = base("ArmorCls", "Slab", 4);
+        }
+        c.armors.push(plate);
+        c.shields = vec![Component {
+            class: tag("ShldTech"),
+            item: Item::Shield {
+                standard: Standard {
+                    base: base("ShldTech", "Veil", 10),
+                    amount: number(0.5),
+                    count: 1,
+                    modifiers: Vec::new(),
+                },
+                values: [n(1); 3],
+                tag: Tag::default(),
+                value: n(1),
+            },
+        }];
+        c.shield_sizes = vec![Component {
+            class: tag("ShdGenSz"),
+            item: Item::ShieldSize {
+                standard: Standard {
+                    base: base("ShdGenSz", "Mid", 1),
+                    amount: number(0.5),
+                    count: 1,
+                    modifiers: Vec::new(),
+                },
+                values: [n(1); 2],
+            },
+        }];
+        let mut d = started(&c);
+        let with = |shield| HandPart::Defense {
+            armor: 1,
+            thickness: 0,
+            shield,
+        };
+        assert!(add_by_hand(&mut d, &c, &with(Some((0, 0)))));
+        assert_eq!(d.design.armor_class, tag("TASlab"));
+        let shield = |d: &Draft| {
+            d.design.items.iter().find_map(|p| match &p.item {
+                Item::Shield { standard, .. } => Some(standard.amount),
+                _ => None,
+            })
+        };
+        assert_eq!(shield(&d), Some(n(25)));
+        // Without a shield the design's own stays in.
+        assert!(add_by_hand(&mut d, &c, &with(None)));
+        assert_eq!(shield(&d), Some(n(25)));
+        // A hull twice the size: the shield takes its share of it.
+        let mut big = c.hulls[0].clone();
+        if let Item::HullSize { value, .. } = &mut big.item {
+            *value = ships::Fixed(value.0 * 2);
+        }
+        c.hulls.push(big);
+        assert!(d.set_hull(&c, 1));
+        assert_eq!(shield(&d), Some(n(50)));
+    }
+
+    #[test]
+    fn a_special_goes_in_by_hand() {
+        let mut c = stocked();
+        c.specials = vec![special("Lab", 5, 1)];
+        let mut d = started(&c);
+        let lab = HandPart::Special { special: 0 };
+        assert!(add_by_hand(&mut d, &c, &lab) && add_by_hand(&mut d, &c, &lab));
+        assert_eq!(d.design.items.len(), 4);
+        assert!(lab.one(&c).is_none());
+    }
+
+    #[test]
+    fn a_loaded_saves_names_tell_its_design_count() {
+        let count = |names: &[&str]| design_count(names.iter().copied());
+        assert_eq!(count(&[]), 0);
+        assert_eq!(count(&["Scout", "Raider900"]), 2);
+        let held = ["StrFriLR003", "OrbBcrCar465", "Mine", "SysCorOut46x"];
+        assert_eq!(count(&held), 465);
     }
 }

@@ -1,35 +1,46 @@
-# Handoff: the planet build list, 2026-12-24
+# Handoff: Ship Design's item panels (8.7), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before is
-`git show f0c4a69:handoff.md` (new games' seeds and autosaves, 8.12). What it and the ones it
+`git show e7e80f9:handoff.md` (the planet build list, 9.24). What it and the ones it
 names list as left, next or for the next QA still stands.
 
 ## What this thread did
 
-Row 9.24, plan [`docs/plans/planet-build-list.md`](docs/plans/planet-build-list.md), from QA
-copy B's round 5 (`VERIFICATION_B-20261224T065400.md`, section 25).
+Branch `claude/project-thread-oj65g1`, on main at PR 518. Plan:
+[`docs/plans/8.7-ship-design-panels.md`](docs/plans/8.7-ship-design-panels.md);
+trace: [`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md), "Ship Design:
+the item panels (8.7)".
 
-* The build list no longer offers what the planet has. `planet_buildings::takes` is the
-  original's filter `0x666020`; the build list, the governor and the local defence share it.
-  Turn hashes were the same as before in four games of 50 to 150 turns.
-* The list is in the order of the original's technology map.
-* The two arrows in the Planets list's Build Queue lines open the planet's military and
-  planetary build lists. They do not move queue items in the original.
-* A double click on a queue entry does what SCRAP ITEM does.
-* Ground units go by the game's own names ("Marine", "Mobile") in lists and queues.
+* WEAPONS (DIRECT FIRE, MISSILES, FIGHTERS), ENGINES, DEFENSE and SPECIALS open
+  the original's panels, with their lists, modifications, counts, speed box,
+  figures, CANCEL and CONFIRM (`moo3_client::design_panels`,
+  `designer::add_by_hand`). The plain lists of parts are gone.
+* A new size, class or mission changes the design in place
+  (`main_screen::set_design_box`, called by the boxes' lists), and the lines over the parts lag behind as
+  the original's do. CONFIRM DESIGN is greyed while the design may not be built.
+* NEW DESIGN keeps the last design's own name. Missions read in words, Focus
+  Detection Array has its name, and Life Support, Crew Quarters and Bridge are
+  in the original's order.
+* AUTO-BUILD numbers its name as the original on a loaded original save
+  (`StrCruLR466`): the save keeps the places of deleted designs, the port packs
+  them, and `designer::design_count` reads the count from the names.
+* Five more bugs of the original, all kept: `original-bugs.md` 137 to 141.
+* On the KLACKON turn 200 save every figure is the original's: Laser Cannon,
+  Nuclear Warhead, Fighter Laser Cannon and Thrusters' top speed.
 
-Checked on the turn-200 KLACKON save: Achird I's two lists equal the original's.
+## What is next
 
-## Left
+* The other rows left in 8.7: the Stealth box, MARK OBSOLETE with Shift.
 
-* In the original a double click on an available item builds it, and a right click on a queue
-  entry scraps it. The port does neither.
-* The empty ground unit descriptions QA saw could not be reproduced; QA should look again.
-* The ground battle window still says "Space Marines"; the original's word there was not checked.
-* The turn rules sort technologies in a slightly different order from the original's map
-  (`research::map_key`, noted in `docs/reverse-engineering/research.md`). Correcting it changes
-  how games play out.
-* Nine tests in `crates/moo3-sim/tests/original.rs` that read the autosave history (turns 196 to
-  198) fail on the PC with and without this change. CI skips them, as it has no game files.
+## Left out
+
+* The DISCARD CHANGES? question and the DESIGN CONFIRMED stripe.
+* An arrow held down does not go on counting (0.04 s a step in the original),
+  and the wheel only scrolls an open list, not the SPECIALS panel's.
+* Computer empires of a loaded original save number new designs from the packed
+  list. Keeping the places would change the state's hash.
+* No code was found that greys CONFIRM DESIGN on an overfull hull; the port
+  does what the QA pictures show.
+* Nobody has listened to the panels' sounds.
