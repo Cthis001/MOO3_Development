@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before is
-`git show a83be52:handoff.md` (save lists), before it `git show acfa810:handoff.md`
+`git show b883b68:handoff.md` (SitRep technology links), before it
+`git show a83be52:handoff.md` (save lists) and `git show acfa810:handoff.md`
 (FLEETS tab); what they left still stands, but the latter's
 "Next: Pinell" is done here.
 
