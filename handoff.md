@@ -1,32 +1,29 @@
-# Handoff: Escape and the right button on drop-down lists (row 7.14), 2026-12-24
+# Handoff: dragged scroll bar thumbs, and the game menu's clicks (row 7.14), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before is
-`git show 212a569:handoff.md` (the Planets tab's drop-down lists); what it and the ones
-it names, and `git show a49804a:handoff.md` (drop-down lists), list as left or for
-the next QA still stands.
+[`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
+`git show d360771:handoff.md` (Escape and the right button on drop-down lists)
+and `git show 8fd795e:handoff.md` (the Senate, first screen after a load); what
+they and the ones they name left still stands, but for the Senate's thumbs.
 
 ## What this thread did
 
-Plan: [`docs/plans/dropdown-escape-right-click.md`](docs/plans/dropdown-escape-right-click.md).
-What the original does: `docs/reverse-engineering/ui-layouts.md`, the DDMENUTX
-notes. Traced in the exe, not watched in the running game.
+Plan: [`docs/plans/game-menu-and-thumbs.md`](docs/plans/game-menu-and-thumbs.md).
+What the original does: `docs/reverse-engineering/ui-layouts.md`, "Game menu".
 
-* Escape in the game closes the screen with its open list, as the original does
-  (`Hud::escape`). It is kept as a fault, row 143 of `docs/original-bugs.md`; the
-  screens where the port closed only the list were changed to match.
-* A right press opens no drop-down on any screen. With a list open it does
-  nothing on the list or its box (`dropdown::holds`) and closes it elsewhere.
+* "Save Game... hits Quit Game" was a false alarm: every line of GAME MENU does
+  what it says over its whole height. No menu code changed.
+* A scroll bar's thumb follows the pointer (`thumb.rs`): any bar that works out
+  its presses in `screen::bar_step` or the Senate's `Bar::press`. A new list
+  gets it by using `bar_step`.
+* `--drag X,Y,X,Y` with `--screenshot` drags a thumb too.
 
-## What is next
+## Not done
 
-* In the original a press that closes a list also reaches what is under it; the
-  port uses the press up.
-* The original's Escape on the planet window presses BACK, which returns to where
-  the window was opened from; the port goes to the map.
-* Escape with a list open on START NEW GAME, the lobby and the end's HISTORY still
-  closes the list first; the original's is not traced there.
-* The original's Escape closes Ship Design's item panel before the screen
-  (`0x9d9368`); the port closes the screen.
-* QA should try both buttons and Escape on a list beside the original.
+* The original's menu acts as the button is let go; the port as it is pressed.
+* A press held on a bar's track repeats in the original, not in the port.
+* The flags' bar on CHOOSE RACE keeps its older drag (the thumb's middle jumps
+  to the pointer); lists with no thumb to press (the combat scheduler's) have
+  no drag.
+* Nobody has dragged a thumb beside the original with a real mouse.

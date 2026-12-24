@@ -1314,9 +1314,9 @@ last voter, and the space between wrapped names in the lists
 move the thumb 5 pixels; the list goes the same part of its way, to its last
 pixel. A bar whose `SCRLTHMB` flags have `0x40` (`LawDtRct`, `BlTxtRct`,
 `BlClsRct`, `BlDtlRct`) goes when everything fits; the others (`LawsLstR`,
-`BllsLstR`, `BlVteRct`, `BlLstRct`) grey their arrows. In the port a press on
-the track moves the thumb by its own length (not traced), and a thumb cannot be
-dragged.
+`BllsLstR`, `BlVteRct`, `BlLstRct`) grey their arrows. A press on the
+track moves the list by its box's height, and a held thumb goes with the
+pointer ("Dragging a thumb", under "Game menu").
 
 **The slides.** A law's and a bill's panel move at a rate of 15.0 a second
 (`0x70af40`), which is the whole way in 1/15 of a second, whatever UI
@@ -1415,6 +1415,16 @@ taken plus how far the pointer has moved since, kept inside its track, so the
 grabbed point stays under the pointer. Being off the bar's side does not
 matter; it lets go with the button. A press on the track moves the list by
 its box's height (`0x706b60`, `0x7067d0`, `0x704350`) and repeats while held.
+
+In the port (`thumb.rs`) a press that lands on a thumb is remembered, and
+handled again at the same point each time the pointer moves; the bar
+(`screen::bar_step`, the Senate's `Bar::press`) then answers with where the
+thumb is now. It does not repeat a held press on the track.
+
+**"Save Game... hits Quit Game"** (reported 2026-12-24) was a false alarm.
+Clicks on the top, middle and last row of all six lines, at 800x600 and at
+1280x800, each opened their own line; the report had clicked row 110, which is
+Quit Game's.
 
 ## Combat results
 

@@ -40,3 +40,11 @@ Quit Game.
    menu line; a drag on the Senate's list and one other list.
 5. Notes in `ui-layouts.md` ("Game menu"), row 7.14 of the plan, `handoff.md`,
    pull request, merge once Windows and Linux pass.
+
+## Outcome (2026-12-24)
+
+* Menu: no fault. The six lines lie edge to edge, and 42 clicks over all of
+  them at two window sizes each did what their line says. The report came from
+  a click on row 110 (Quit Game's rows are 108 to 125). Nothing was changed.
+  The buttons of the two questions were not clicked.
+* Thumbs: done with one mechanism, `thumb.rs`.
