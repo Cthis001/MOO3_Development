@@ -1639,7 +1639,7 @@ impl GameState {
                         &rules.leaders,
                         &rules.names,
                         (info.race.species, info.race.race),
-                        &cx(crate::leaders::JobKind::Diplomatic),
+                        &cx(crate::leaders::RULER_JOB),
                         seeds,
                     ));
                 }
@@ -3191,7 +3191,7 @@ impl GameState {
     /// empire whose `TransDim` is 1; otherwise the turns to the nearest
     /// black hole or to the star farthest from Orion
     /// ([`crate::travel::expedition_turns`]). At a black hole it is 0 and
-    /// the expedition never arrives ([`crate`]'s bug 158).
+    /// the expedition never arrives ([`crate`]'s bug 163).
     fn send_expedition(
         &mut self,
         id: EmpireId,

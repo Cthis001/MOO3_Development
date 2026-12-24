@@ -7,13 +7,13 @@ use moo3_data::layout::Layout;
 use moo3_sim::senate::{kind, punish, seat};
 use moo3_sim::{Command, GameState};
 
-use super::bar::{self, Bar};
 use super::{lay_out_list, on_bar, set_bar, template, Game, Layouts};
 use crate::diplomacy_screen::named;
 use crate::dropdown::{self, Dropdown, Item};
 use crate::image::Placed;
 use crate::main_screen::shown_empire;
 use crate::screen::{self, Painter, View};
+use crate::scroll_bar::{self as bar, Bar};
 use crate::system_screen::{race_word, GREYED};
 
 pub const PANEL: &str = "FO_ProposeNewBill_P2";

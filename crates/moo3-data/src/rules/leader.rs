@@ -158,8 +158,8 @@ pub fn load(set: &RuleSet) -> Result<LeaderRules> {
             let text = |col: usize| row.cell(col).map_or("", |c| c.as_str().trim());
             let int = |col: usize| row.cell(col).and_then(|c| c.as_i64());
             // The shipped list has one item with no operator
-            // (`gTaxColl*.98` on `Cynoid 4`); such items are skipped. How
-            // the original's parser (`0x418960`) reads it is not traced.
+            // (`gTaxColl*.98` on `Cynoid 4`); such items are skipped, as
+            // the original's parser does (`0x418560` wants an `=`).
             let modifiers = text(3)
                 .trim_matches('"')
                 .split(',')

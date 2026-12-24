@@ -1445,6 +1445,9 @@ pub const MAP_ROWS: (f32, f32) = (54.0, 555.0);
 /// where white shows 57 and the bars at the top and the bottom are as ever.
 pub const DIMMED: (f32, f32) = (21.0, 555.0);
 pub const DIM: u8 = 198;
+/// What darkens the whole screen behind the panels that save and load:
+/// a quarter of its light is left (QA's pictures of the original).
+pub const SHADE: u8 = 191;
 /// The panel's boxes, which keep a click from the map under them.
 pub const PANEL_BOXES: [&str; 3] = ["TFrcsBkg", "Top", "Bottom"];
 
@@ -7140,6 +7143,29 @@ pub fn targeted(
 /// is the next one's top.
 pub const PLANET_LINE: &str = "PlanStat2";
 pub const PLANET_LINE_STEP: f32 = 77.0;
+
+/// The box with the list and its scroll bar, and how far right of the
+/// list's left edge the bar starts and ends.
+pub const PLANET_SCROLL: &str = "PlanScrl";
+pub const PLANET_BAR: [f32; 2] = [716.0, 733.0];
+
+/// Whether `q` is on the bar beside the planets list.
+pub fn on_planet_bar(list: &crate::screen::Area, q: [f32; 2]) -> bool {
+    let [x, y] = [q[0] - list.at[0], q[1] - list.at[1]];
+    (PLANET_BAR[0]..PLANET_BAR[1]).contains(&x) && (0.0..list.size[1]).contains(&y)
+}
+
+/// How many planets the list shows, as its layout says.
+pub const PLANET_LINES: usize = 4;
+
+/// How the planets list's `lines` fit its box.
+pub fn planet_fit(lines: usize, list: &crate::screen::Area) -> crate::scroll_bar::LineFit {
+    crate::scroll_bar::LineFit {
+        room: list.size[1],
+        total: lines,
+        shown: PLANET_LINES,
+    }
+}
 /// The picked line's highlight (`PlanSelBig`).
 pub const PLANET_PICKED: &str = "PlanSelBig";
 /// Where the middle column's template (`PlStInha` for the viewer's own

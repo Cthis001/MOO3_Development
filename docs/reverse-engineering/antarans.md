@@ -75,7 +75,7 @@ force's speed, rounded up, by the lanes the empire knows or off them: a lane
 it does not know costs what leaving the lanes costs, and where the links do no
 better than the straight way, links and then a straight last leg are tried
 (`0x6d32a0`). From a black hole's own system the countdown is 0, goes to -1
-and never comes to 0 ([bug 158](../original-bugs.md)). In the port
+and never comes to 0 ([bug 163](../original-bugs.md)). In the port
 `travel::expedition_turns`: the countdown is the save's for 23 of 25
 expeditions sent in turns 30 to 99 of the long game.
 
@@ -145,10 +145,13 @@ score = round(tech x AntarMod x 2 / (active + 1) + ships + leader)
 
 ## Not ported
 
-* The Guardian's troops. Its planets hold and give artifacts since
-  plan 5.6's planet specials, as Antaran X specials do (though no
-  shipped row makes one of those), and its ship fights as any ship
-  does. (`OriGuardianCombat` is only the system ships' model name; see
-  [planet-specials.md](planet-specials.md).)
-* The win by knowing all five technologies (5.7).
-* The reports and the local player's artifact screen flag.
+Nothing is left. What this list held:
+
+* The Guardian's troops: it has none. `0x6c8710` gives each of its planets
+  a system ship and no ground unit, and all 14 Guardian planets in three
+  games' saves (turns 10, 100 and 197) have no ground force. Its ship
+  fights as any ship does. (`OriGuardianCombat` is only the system ships'
+  model name; see [planet-specials.md](planet-specials.md).)
+* The local player's artifact screen flag (`0x9d8d94 +0xf4`, set to 1 to 5
+  by `0x464ac0` the first time the player gets each artifact) picks the
+  movie the turn ends with; the client plays it (`Hud::turn_movie`).
