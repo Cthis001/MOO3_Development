@@ -7,11 +7,9 @@
 //!
 //! The goals the eight areas serve are scored, and the system and
 //! imperial seats' own goals ([`system_seat`], [`imperial_seat`], pass
-//! 102). Not ported: the goal map's starting values (a list by the
-//! empire's focus), lush and rich regions, research (it reads empire
-//! fields not mapped yet), zones (the empire's level, empire `+0x208`, is
-//! not mapped; 1 skips them), ships and terraforming, a person's area
-//! requests, `MilUni`, and the factory efficiency terms. Buildings are
+//! 102), and the empire's regional zoning ([`zone`], plan 9.32). Not
+//! ported: a person's area requests and the planet's average factory
+//! efficiency. Buildings are
 //! priced by [`building_priority`] (pass 93).
 
 // Original functions this module covers (checked for plan section 8, see
@@ -731,6 +729,47 @@ pub fn score_from(base: Goals, v: &PlanetAiValues, f: &PlanetFacts) -> Goals {
     g
 }
 
+/// The kinds the regional zoning weighs: farms, mines, factories and
+/// research (codes 1 to 4).
+const ZONED: [AreaKind; 4] = [
+    AreaKind::Farm,
+    AreaKind::Mine,
+    AreaKind::Industry,
+    AreaKind::Research,
+];
+
+/// The scoring's step for the empire's regional zoning (`0x644c70`):
+/// specialized adds `SpecZone` to one of the kinds the planet has most of,
+/// drawn when there are several; balanced adds `BalZone` for each area the
+/// rarest kind is behind to one it has fewest of. Natural, a planet with
+/// as many of every kind and an empty planet get nothing.
+pub fn zone(g: &mut Goals, v: &PlanetAiValues, f: &PlanetFacts, zoning: u8, rng: &mut GameRng) {
+    if f.population <= Fixed::ZERO {
+        return;
+    }
+    let counts = ZONED.map(|k| count(f, k));
+    let most = counts.into_iter().max().unwrap_or(0);
+    let fewest = counts.into_iter().min().unwrap_or(0);
+    if fewest >= most {
+        return;
+    }
+    let with = |n: i64| ZONED.into_iter().zip(counts).filter(move |c| c.1 == n);
+    match zoning {
+        crate::empire::ZONING_SPECIALIZED if most > 1 => {
+            let tied: Vec<AreaKind> = with(most).map(|c| c.0).collect();
+            let at = rng.below(tied.len() as u64) as usize;
+            g.add(goal::dea(tied[at]), v.get("SpecZone"));
+        }
+        crate::empire::ZONING_BALANCED => {
+            if let Some((k, _)) = with(fewest).next() {
+                let gain = Fixed::from_int(most - fewest) * v.get("BalZone");
+                g.add(goal::dea(k), gain);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// An area's priority (`0x649020`, item type 2): `2 + Employee x jobs`
 /// plus twice the goals it serves, then `10p / cost` (a cost of 0 counts
 /// 1); a result between 0 and 1 becomes 5.
@@ -1088,6 +1127,37 @@ mod tests {
         };
         assert_eq!(imperial_seat(&capital), Fixed::from_int(1000));
         assert_eq!(imperial_seat(&main), Fixed::from_int(-1000));
+    }
+
+    #[test]
+    fn regional_zoning_adds_to_the_commonest_or_the_rarest_kind() {
+        use crate::empire::{ZONING_BALANCED, ZONING_NATURAL, ZONING_SPECIALIZED};
+        let v = PlanetAiValues {
+            values: vec![
+                ("SpecZone".into(), Fixed::from_int(20)),
+                ("BalZone".into(), Fixed::from_int(10)),
+            ],
+        };
+        let zoned = |counts: [u8; 4], zoning: u8| {
+            let mut f = PlanetFacts {
+                population: Fixed::from_int(10),
+                ..PlanetFacts::default()
+            };
+            f.counts[1..5].copy_from_slice(&counts);
+            let mut g = Goals::default();
+            zone(&mut g, &v, &f, zoning, &mut GameRng::new(3));
+            ZONED.map(|k| g.get(goal::dea(k)).trunc())
+        };
+        assert_eq!(zoned([0, 3, 1, 1], ZONING_NATURAL), [0; 4]);
+        assert_eq!(zoned([0, 3, 1, 1], ZONING_SPECIALIZED), [0, 20, 0, 0]);
+        // One of two as common, never a rarer kind.
+        let tied = zoned([0, 2, 1, 2], ZONING_SPECIALIZED);
+        assert!(tied == [0, 20, 0, 0] || tied == [0, 0, 0, 20], "{tied:?}");
+        // A single area is no speciality, and even counts have none.
+        assert_eq!(zoned([0, 1, 1, 0], ZONING_SPECIALIZED), [0; 4]);
+        assert_eq!(zoned([2; 4], ZONING_SPECIALIZED), [0; 4]);
+        assert_eq!(zoned([3, 3, 1, 2], ZONING_BALANCED), [0, 0, 20, 0]);
+        assert_eq!(zoned([2; 4], ZONING_BALANCED), [0; 4]);
     }
 
     #[test]
