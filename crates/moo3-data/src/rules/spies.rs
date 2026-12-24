@@ -160,8 +160,9 @@ pub struct SpyRules {
     pub panic: [Fixed; 5],
     /// `OperativeNames`: how many names there are.
     pub names: i64,
-    /// The names' string ids, in order.
-    pub name_ids: Vec<String>,
+    /// The names, in order: the sheet's own column, which differs from the
+    /// strings file on 18 rows.
+    pub name_texts: Vec<String>,
     /// `ActivityOpportunityMods`: Normal, Restricted, Very Restricted
     /// and Nil, which scale a mission's balls.
     pub activity: [Fixed; 4],
@@ -404,8 +405,10 @@ pub fn load(set: &RuleSet) -> Result<SpyRules> {
         }
     }
     if let Some(t) = set.sheet(NAMES).and_then(|s| s.table("OperativeNames")) {
-        s.names = i64::try_from(t.rows.len()).unwrap_or(0);
-        s.name_ids = t.rows.iter().map(|r| r.key.clone()).collect();
+        let stray = t.text_after_row_headings.then(|| "No Name".to_owned());
+        let names = (0..t.rows.len()).map(|row| text(t, 0, row).trim().to_owned());
+        s.name_texts = stray.into_iter().chain(names).collect();
+        s.names = i64::try_from(s.name_texts.len()).unwrap_or(0);
     }
     if let Some(sheet) = set.sheet(MISSIONS) {
         load_missions(&mut s, sheet);
@@ -642,6 +645,24 @@ mod tests {
             (m[1].circle, m[1].ops, m[1].modifiers.as_str()),
             (0, 0, "MdUnrest+=5")
         );
+    }
+
+    #[test]
+    fn a_comment_beside_the_row_headings_is_the_first_name() {
+        let load_names = |note: &str| {
+            let sheet = format!(
+                "TableStart\tOperativeNames\nColumnHeadingsStart\tUnicodeTag\n\
+                 RowHeadingsStart{note}\nopnmachi\tAchilles\nopnmactv\tActive\nTableEnd\n"
+            );
+            let mut set = RuleSet::default();
+            set.insert(Spreadsheet::parse_str(NAMES, &sheet).unwrap());
+            load(&set).unwrap()
+        };
+        // As the shipped sheet has it.
+        let s = load_names("\t\t\t\"I used OPNM\"");
+        assert_eq!(s.name_texts, ["No Name", "Achilles", "Active"]);
+        assert_eq!(s.names, 3);
+        assert_eq!(load_names("\t\t").name_texts, ["Achilles", "Active"]);
     }
 
     #[test]

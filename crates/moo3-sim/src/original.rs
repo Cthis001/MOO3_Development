@@ -90,19 +90,20 @@ fn trooper(u: &moo3_data::gam::players::Roster) -> Trooper {
 /// aboard the task force whose index in the same sector is the low byte
 /// of `+0x40`), and whether it fought (`+0x44`) or breaks up (`+0x45`).
 ///
-/// A task force's id is its place in [`fleets`]' order, which walks the
-/// same players and sectors.
+/// An empire's own task forces are found by their place in [`fleets`]'
+/// order, which walks the same sectors ([`in_sectors`]).
 pub fn ground_forces(
     players: &[Player],
     of_slot: &dyn Fn(u8) -> Option<EmpireId>,
     systems: &mut [Option<StarSystem>],
     fleets: &mut Fleets,
 ) {
-    let mut first = 0usize;
     for p in players {
         let Some(id) = of_slot(p.slot) else {
             continue;
         };
+        let own = in_sectors(fleets, id);
+        let mut first = 0usize;
         for (_, sector) in &p.empire.sectors {
             let flotillas: Vec<i32> = sector.ships.items.iter().map(|(i, _)| *i).collect();
             for (_, f) in &sector.task_forces.items {
@@ -128,7 +129,8 @@ pub fn ground_forces(
                 } else {
                     let index = (f.field_d & 0xffff) as i32;
                     let at = flotillas.iter().position(|&i| i == index);
-                    if let Some(t) = at.and_then(|at| fleets.task_forces.get_mut(first + at)) {
+                    let tf = at.and_then(|at| own.get(first + at));
+                    if let Some(t) = tf.and_then(|&tf| fleets.task_forces.get_mut(tf)) {
                         t.troops.push(force);
                     }
                 }
@@ -136,6 +138,16 @@ pub fn ground_forces(
             first += flotillas.len();
         }
     }
+}
+
+/// The places in [`Fleets::task_forces`] of the task forces [`fleets`]
+/// read from `id`'s sectors, in the save's order. The Antaran expeditions
+/// it adds after each empire's are on no sector's list, so no saved index
+/// counts them.
+fn in_sectors(fleets: &Fleets, id: EmpireId) -> Vec<usize> {
+    let of = |t: &&TaskForce| t.owner == id && !t.expedition;
+    let own = fleets.task_forces.iter().filter(of);
+    own.map(|t| t.id.0 as usize).collect()
 }
 
 fn fixed(raw: i64) -> Fixed {
@@ -2051,6 +2063,48 @@ pub fn new_orions_star(players: &[moo3_data::gam::players::Player]) -> Option<St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_indexes_do_not_count_expeditions() {
+        let force = |id: u32, owner: u32, expedition| TaskForce {
+            id: TaskForceId(id),
+            owner: EmpireId(owner),
+            name: String::new(),
+            mission: 0,
+            size: 0,
+            stealth: 0,
+            star: StarId(0),
+            rings: Rings::default(),
+            travel: None,
+            route: Vec::new(),
+            colonize: None,
+            disbanded: false,
+            disbanding: false,
+            scrapping: false,
+            troops: Vec::new(),
+            expedition,
+            duty: None,
+            last_star: None,
+            blocked: false,
+            fresh: false,
+            strike_orbit: None,
+        };
+        // Each empire's own, then the expeditions it has out.
+        let fleets = Fleets {
+            task_forces: vec![
+                force(0, 1, false),
+                force(1, 1, true),
+                force(2, 2, false),
+                force(3, 2, false),
+                force(4, 2, true),
+                force(5, 3, false),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(in_sectors(&fleets, EmpireId(1)), [0]);
+        assert_eq!(in_sectors(&fleets, EmpireId(2)), [2, 3]);
+        assert_eq!(in_sectors(&fleets, EmpireId(3)), [5]);
+    }
 
     #[test]
     fn a_tag_reads_first_letter_first() {
