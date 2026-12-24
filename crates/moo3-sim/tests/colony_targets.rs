@@ -591,3 +591,41 @@ fn two_machines_agree() {
         assert_eq!(g.s.advance(&[b]).hash, other.advance(&[sent]).hash);
     }
 }
+
+#[test]
+fn a_task_force_without_ships_leaves_the_list_and_its_place() {
+    let mut g = Game::new(half());
+    g.ship(COLONY);
+    let far = g.far();
+    g.turn(&[colony(far, true)]);
+    let lost = g.sent()[0].id;
+    let made = &g.s.fleets.task_forces[lost.0 as usize];
+    let (name, places) = (made.name.clone(), g.s.fleets.places_of(g.me));
+    assert!(name.ends_with("  Col Det"), "{name}");
+    assert_eq!(name, format!("{}  Col Det", places - 1));
+
+    // Lost, as a space battle leaves it: the ship gone, the rings empty.
+    let ship = made.rings.core[0];
+    g.s.fleets.ships[ship.0 as usize].gone = true;
+    g.s.fleets.ships[ship.0 as usize].task_force = None;
+    g.s.fleets.task_forces[lost.0 as usize].rings = Default::default();
+    g.turn(&[]);
+    let gone = &g.s.fleets.task_forces[lost.0 as usize];
+    assert!(!gone.active());
+    assert!(gone.colonize.is_none() && gone.travel.is_none() && gone.route.is_empty());
+
+    // The next one takes the empty place: the list is no longer than it
+    // was, and the name says so.
+    let other = g.ship(COLONY);
+    let form = Command::FormColonyTaskForce {
+        ship: other,
+        star: None,
+        target: None,
+        route: Vec::new(),
+    };
+    let report = g.turn(&[form]);
+    assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+    assert_eq!(g.s.fleets.places_of(g.me), places);
+    let next = g.s.fleets.task_forces.last().unwrap();
+    assert_eq!(next.name, format!("{places}  Col Det"));
+}
