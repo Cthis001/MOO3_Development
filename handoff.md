@@ -3,8 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before is
-`git show b883b68:handoff.md` (the SitRep's technology link); it and the ones
-it names still stand (FLEETS tab: next is Pinell's Enemy Strength, 37 against 19).
+`git show 66ad965:handoff.md` (saved troops, Pinell's Enemy Strength); it and
+the ones it names still stand.
 
 ## What this thread did
 
