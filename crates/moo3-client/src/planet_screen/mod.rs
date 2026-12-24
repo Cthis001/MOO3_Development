@@ -480,6 +480,46 @@ impl From<Option<Command>> for Done {
     }
 }
 
+/// What opened the screen (`0x9d9268`, set by `0x5714e0`). It says what
+/// lies behind the screen, and where Back... goes (`0x5717c7`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Opener {
+    /// The star system view (0). The screen lies over that view, zoomed to
+    /// the star and the system's planets (`0x493c50`).
+    #[default]
+    System,
+    /// The planets list (1 and 2).
+    List,
+    /// A SitRep link (5).
+    Sitrep,
+    /// The key for the last planet (6, `0x571d80`).
+    Key,
+}
+
+impl Opener {
+    /// Whether the star system view is behind the screen. Behind the
+    /// others is the galaxy map, darkened (`0x571c00`, `0x44b160`).
+    pub fn over_system(self) -> bool {
+        self == Opener::System
+    }
+
+    /// The screen Back... opens, none for the map (`0x5717c7`; the key's
+    /// is `0x452f70`).
+    pub fn back(self) -> Option<&'static str> {
+        match self {
+            Opener::List => Some(ms::PLANETS_FRAME),
+            Opener::Sitrep => Some(ms::SITREP),
+            Opener::System | Opener::Key => None,
+        }
+    }
+
+    /// Whether the arrows to the next and previous planets show
+    /// (`0x573ea8`).
+    fn steps(self) -> bool {
+        matches!(self, Opener::List | Opener::Key)
+    }
+}
+
 /// A left press on an entry of the build queue.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Clicked {
@@ -491,9 +531,7 @@ struct Clicked {
 /// How the screen is set.
 #[derive(Debug, Clone, Default)]
 pub struct PlanetScreen {
-    /// It was opened from the planets list, so Back... and the arrows to
-    /// the next and previous planets show (`0x572b30`).
-    pub listed: bool,
+    pub opener: Opener,
     panel: Option<Panel>,
     rename: Option<TextField>,
     menu: Option<Menu>,
@@ -529,19 +567,20 @@ pub struct PlanetScreen {
 
 impl PlanetScreen {
     /// The screen as it opens.
-    pub fn open(listed: bool) -> PlanetScreen {
+    pub fn open(opener: Opener) -> PlanetScreen {
         PlanetScreen {
-            listed,
+            opener,
             ..Default::default()
         }
     }
 
-    /// The screen as a SitRep link to a planet opens it (`0x90fb78`, read
-    /// at `0x572405`): on PLANETARY INFRASTRUCTURE, on a build queue, or
-    /// with no panel open.
-    pub fn open_at(shows: crate::sitrep::Shows) -> PlanetScreen {
+    /// The screen as a SitRep link to a planet, or the system view's
+    /// buttons to its build queues, open it (`0x90fb78`, read at
+    /// `0x572405`): on PLANETARY INFRASTRUCTURE, on a build queue, or with
+    /// no panel open.
+    pub fn open_at(opener: Opener, shows: crate::sitrep::Shows) -> PlanetScreen {
         use crate::sitrep::Shows;
-        let mut screen = PlanetScreen::open(false);
+        let mut screen = PlanetScreen::open(opener);
         match shows {
             Shows::Planet => {}
             Shows::Infrastructure => screen.panel = Some(Panel::Structures),
@@ -560,7 +599,7 @@ impl PlanetScreen {
     /// Forgets what was picked, for another planet; the open panel stays.
     fn moved(&mut self) {
         *self = PlanetScreen {
-            listed: self.listed,
+            opener: self.opener,
             panel: self.panel,
             unrest: self.unrest,
             by_money: self.by_money,

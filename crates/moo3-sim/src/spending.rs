@@ -581,7 +581,7 @@ pub fn funding(
     shares: &[u16; CATEGORIES],
 ) -> Funding {
     let mut out = Funding::default();
-    let (Some(rules), Some(owner)) = (state.races.as_deref(), planet.owner) else {
+    let (Some(rules), Some(_)) = (state.races.as_deref(), planet.owner) else {
         return out;
     };
     let mods = crate::homeworld::own_modifiers(state, planet);
@@ -616,11 +616,7 @@ pub fn funding(
         // An AU over is the rounding's.
         out.idle[k] = needs[q] == 0 || over[q] > 1;
     }
-    let finish = state
-        .empire(owner)
-        .and_then(|e| rules.race_for(e.id, e.race))
-        .map(|info| crate::homeworld::terraform_of(rules, &info, &mods, planet))
-        .map_or(0, |t| crate::projects::ceil(t.to_finish(&planet.body)));
+    let finish = crate::homeworld::to_terraform(state, planet);
     out.idle[TERRAFORMING] = finish < 1 || finish < out.money[TERRAFORMING];
     let tubes = l.research.trunc();
     out.idle[RESEARCH] = tubes == 0;
@@ -761,20 +757,44 @@ pub fn research_estimate(state: &crate::state::GameState, empire: moo3_core::Emp
     points + extra + add("AddReseE").trunc() + e.research_carry
 }
 
+/// The research points a planet's own money buys as things stand (planet
+/// slot `0x330`, `0x69b510`), which its screen shows;
+/// `planet.budget.research_points` is what it bought last turn.
+pub fn research_points(state: &crate::state::GameState, planet: &crate::system::Planet) -> i64 {
+    let Some(rules) = state.races.as_deref() else {
+        return 0;
+    };
+    let mods = crate::homeworld::own_modifiers(state, planet);
+    let level = mods.add(crate::modifiers::Tag::new("OverRsch")).round();
+    let (b, l) = (&planet.budget, &planet.economy);
+    let tubes = l.research.trunc();
+    let money = split(to_split(b, l.gross_product), &b.shares, tubes);
+    buy_research(
+        &rules.dea.overdrive_research,
+        usize::try_from(level).unwrap_or(0),
+        tubes,
+        money[RESEARCH],
+    )
+}
+
 /// What the planet screen's REVENUE box shows a planet paying this turn
-/// (`0x576ac0`): its queues' building at its shares (slot 193), its
-/// upkeep (slot 187), cleaning up after that building (slot 127 of the
-/// level slot 190 gives) and its gift to the treasury (slot 184).
+/// (`0x576ac0`): all that its shares buy (slot 193), its fixed costs
+/// (slot 187, the clean-up it starts with among them), cleaning up after
+/// its building (slot 127 of the money slot 189 gives, which counts that
+/// clean-up again) and its gift to the treasury (slot 184).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Expenses {
+    /// The queues' building, terraforming and research (`0x69a410`).
     pub production: i64,
+    /// The queues' part of that (slot 189).
+    pub building: i64,
     pub maintenance: i64,
     pub pollution: i64,
     pub gift: i64,
 }
 
 impl Expenses {
-    /// EXPENSES: the four added up.
+    /// EXPENSES: the four lines added up.
     pub fn total(&self) -> i64 {
         self.production + self.maintenance + self.pollution + self.gift
     }
@@ -796,14 +816,17 @@ pub fn planet_spending(
     let prices = &rules.dea.overdrive_production;
     let mut pollution = planet.budget.pollution;
     pollution.refresh(&planet.economy, &rules.base_values, &mods);
-    let production = planned_building(prices, level, planet, None, &pollution);
-    let points = buy_in_tiers(prices, level, planet.economy.industry.trunc(), production).0;
-    let b = &planet.budget;
+    let building = planned_building(prices, level, planet, None, &pollution);
+    let points = buy_in_tiers(prices, level, planet.economy.industry.trunc(), building).0;
+    let (b, l) = (&planet.budget, &planet.economy);
+    let parts = split(to_split(b, l.gross_product), &b.shares, l.research.trunc());
+    let finish = crate::homeworld::to_terraform(state, planet);
     let expenses = Expenses {
-        production,
-        maintenance: b.upkeep.iter().sum(),
-        pollution: pollution.cost(production),
-        gift: if b.gift_on { b.gift } else { 0 },
+        production: building + parts[TERRAFORMING].min(finish) + parts[RESEARCH],
+        building,
+        maintenance: b.upkeep.iter().sum::<i64>() + pollution.cost(0),
+        pollution: pollution.cost(building),
+        gift: b.transfer(),
     };
     (expenses, points)
 }

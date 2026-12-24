@@ -6,6 +6,7 @@ use super::*;
 use crate::formation_window::{row_name, unit_figures};
 use crate::system_screen::{self as ss, Force};
 use moo3_core::{Fixed, ShipId, TaskForceId};
+use moo3_data::rules::ground::stat;
 use moo3_sim::fleet::HullKind;
 use moo3_sim::ground::GroundForce;
 
@@ -44,6 +45,26 @@ const UNIT_ICONS: [&str; 11] = [
     "PsiHack",
     "CommandCenter",
     "Magazine",
+];
+/// A force's picture, by the viewer's species group (`0x90fbe8`).
+const SQUADS: [&str; 8] = [
+    "Squad_Human",
+    "Squad_Ether",
+    "Squad_Geo",
+    "Squad_cyb",
+    "Squad_Icthys",
+    "Squad_Harv",
+    "Squad_Insect",
+    "Squad_saur",
+];
+/// Where a unit's or a force's combat values go.
+const COMBAT: [(&str, usize); 6] = [
+    ("@2,17/@52,0", stat::INITIATIVE),
+    ("@2,31/@52,0", stat::ATTACKS),
+    ("@2,44/@52,0", stat::EVADE),
+    ("@2,58/@88,0", stat::ATTACK_STRENGTH),
+    ("@2,72/@43,0", stat::ARMOR),
+    ("@2,86/@32,0", stat::HITS),
 ];
 pub(crate) const FAMILIES: [&str; 8] = ["Hum", "Eth", "Geo", "Cyb", "Ich", "Har", "Ins", "Sau"];
 
@@ -129,7 +150,7 @@ impl PlanetScreen {
         l.text("ArmyStrR/EUINRect@102,0", strength.to_string());
         let orbitals = self.orbitals(g).len();
         l.text("OrbtCntR/EUINRect@47,0", orbitals.to_string());
-        if let Some([stops, strength]) = moo3_sim::battle::planet_shield(g.state, p) {
+        if let Some([stops, strength]) = moo3_sim::battle::shield_shown(g.state, p) {
             let stops = (stops * Fixed::from_int(100)).round().to_string();
             let values = [("stopPow", stops), ("str", strength.round().to_string())];
             let or = "Stopping Power: %stopPow%%% / Strength: %str%";
@@ -160,22 +181,18 @@ impl PlanetScreen {
 
     /// The planet's orbitals: the viewer's ships here on an orbital hull.
     fn orbitals(&self, g: &Game) -> Vec<ShipId> {
-        self.ships(g, g.me(), true)
+        crate::system_screen::orbitals_at(g.state, g.me(), g.at())
     }
 
-    /// An empire's ships at the star outside task forces, the orbital
-    /// ones or the others.
-    fn ships(&self, g: &Game, owner: Option<EmpireId>, orbital: bool) -> Vec<ShipId> {
+    /// An empire's ships at the star outside task forces, but for orbitals.
+    fn ships(&self, g: &Game, owner: Option<EmpireId>) -> Vec<ShipId> {
         let at = g.star_id();
         let ships = g.state.fleets.ships.iter();
         ships
             .filter(|s| !s.gone && s.star == at && s.task_force.is_none())
             .filter(|s| !moo3_sim::battle::in_reserve(g.state, s))
             .filter(|s| Some(s.owner) == owner)
-            .filter(|s| {
-                let kind = design_of(g, s.id).map(|d| d.kind);
-                (kind == Some(HullKind::Orbital)) == orbital && (!orbital || s.guards(at, g.orbit))
-            })
+            .filter(|s| design_of(g, s.id).map(|d| d.kind) != Some(HullKind::Orbital))
             .map(|s| s.id)
             .collect()
     }
@@ -209,7 +226,8 @@ impl PlanetScreen {
         }
         l.rows("ArmyFRct", self.first("ArmyFRct"), rows);
         // The picked unit's figures, one list at a time.
-        let picked = match self.force {
+        let force = self.picked_force(p);
+        let picked = match force {
             Some(ForcePick::Unit(i, k)) => p.troops.get(i).and_then(|f| {
                 let unit = f.units.get(k)?;
                 Some((f.empire, unit))
@@ -230,11 +248,39 @@ impl PlanetScreen {
             let icon = unit_icon(unit.rows.species, unit.rows.kind);
             l.view.pictures.insert("GFrcIcnR".into(), icon);
         } else {
-            l.hide(&FIGURES);
-            l.view.buttons.insert("MreGFDtR".into(), 3);
+            // A force has its combat values alone (`0x579000`), and the
+            // viewer's own people for a picture.
+            let shown = match force {
+                Some(ForcePick::Ground(i)) => p.troops.get(i),
+                _ => None,
+            };
+            if let Some(f) = shown {
+                let all = moo3_sim::ground::equipment(g.state);
+                let gear = moo3_sim::ground::gear_of(&all, f.empire);
+                let leader = moo3_sim::ground::sector_leader(g.state, f.empire);
+                for (rect, of) in COMBAT {
+                    let n = moo3_sim::ground::force_stat(rules, f, gear.as_ref(), leader, of);
+                    l.text(rect, n.to_string());
+                }
+                l.view.shift.insert(FIGURES[0].into(), [-152.0, 0.0]);
+                l.hide(&FIGURES[1..]);
+                let squad = SQUADS[family(g, me)].to_owned();
+                l.view.pictures.insert("GFrcIcnR".into(), squad);
+            } else {
+                l.hide(&FIGURES);
+            }
+            // More... is for a unit alone: gone, not grey (`0x734960`).
+            l.hide(&["MreGFDtR"]);
         }
         self.disband_button(g, &mut l);
         Some(l)
+    }
+
+    /// The line picked among the ground forces: the first force until one
+    /// is (`0x579cb0`).
+    fn picked_force(&self, p: &Planet) -> Option<ForcePick> {
+        let first = || (!p.troops.is_empty()).then_some(ForcePick::Ground(0));
+        self.force.or_else(first)
     }
 
     /// A ground force's row and its units'.
@@ -247,25 +293,32 @@ impl PlanetScreen {
         named: &dyn Fn(&str, usize) -> String,
         rows: &mut Vec<Row<'a>>,
     ) {
+        let picked = g.planet().and_then(|p| self.picked_force(p));
         let pick = ForcePick::Ground(i);
         let mut r = Row::new(force, 9.0, 29.0);
         // One the computer formed has no name here: its size and number.
         let size = ms::force_size(g.names, f.kind);
         let units = || f.units.iter().map(|u| u.rows);
-        let level = most(units().map(|u| u.level));
+        // The type and level it was formed with, not its units'.
+        let [kind, level] = f.formed.map_or_else(
+            || {
+                [
+                    most(units().map(|u| u.kind)),
+                    most(units().map(|u| u.level)),
+                ]
+            },
+            |of| of.map(usize::from),
+        );
         let name = match f.name.as_str() {
             "" => format!("{size} {}", i + 1),
             name => name.to_owned(),
         };
         r.text("ArmyFTmp", name);
         r.text("ArmyFTmp#2", size);
-        r.text(
-            "ArmyFTmp#3",
-            named("UnitTypes", most(units().map(|u| u.kind))),
-        );
+        r.text("ArmyFTmp#3", named("UnitTypes", kind));
         r.text("ArmyFTmp#4", named("UnitLevels", level));
         r.picture("MilExprR", format!("MilExp0{}", level.min(5) + 1));
-        r.lit("ArmyFTmp", self.force == Some(pick));
+        r.lit("ArmyFTmp", picked == Some(pick));
         r.act = Some(Act::Force(pick));
         self.fold(&mut r, pick);
         rows.push(r);
@@ -280,7 +333,7 @@ impl PlanetScreen {
             r.text("GruntTmp#3", named("SpeciesModifier", u.rows.species));
             let icon = unit_icon(u.rows.species, u.rows.kind);
             r.picture("TrpTypeR", format!("{icon}_SM"));
-            r.lit("GruntTmp", self.force == Some(pick));
+            r.lit("GruntTmp", picked == Some(pick));
             r.act = Some(Act::Force(pick));
             rows.push(r);
         }
@@ -355,7 +408,7 @@ impl PlanetScreen {
                 self.branch(g, ForcePick::Orbitals, &icon, words, owner, &ships, rows);
             }
         }
-        let ships = self.ships(g, Some(owner), false);
+        let ships = self.ships(g, Some(owner));
         if !ships.is_empty() {
             let words = [
                 g.word("TFSYSSHP", "System ships"),
@@ -508,7 +561,13 @@ impl PlanetScreen {
 
     fn disband(&self, g: &Game) -> Option<Command> {
         let me = g.me()?;
-        let order = match self.force? {
+        let p = g.planet()?;
+        let force = if self.in_space(p) {
+            self.force
+        } else {
+            self.picked_force(p)
+        };
+        let order = match force? {
             ForcePick::Ground(i) => {
                 let f = g.planet()?.troops.get(i)?;
                 (f.empire == me && !f.breaking).then_some(Command::BreakUpForce {

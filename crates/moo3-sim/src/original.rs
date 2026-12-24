@@ -107,12 +107,13 @@ pub fn ground_forces(
         for (_, sector) in &p.empire.sectors {
             let flotillas: Vec<i32> = sector.ships.items.iter().map(|(i, _)| *i).collect();
             for (_, f) in &sector.task_forces.items {
-                let [_, _, kind, _] = f.field_a;
+                let [_, unit, kind, level] = f.field_a;
                 let force = crate::ground::GroundForce {
                     empire: of_slot(f.field_a[0]).unwrap_or(id),
                     units: f.members.items.iter().map(|(_, u)| trooper(u)).collect(),
                     breaking: f.field_e[1] != 0,
                     kind,
+                    formed: Some([unit, level]),
                     fought: f.field_e[0] != 0,
                     name: f.name.clone(),
                 };
@@ -1490,6 +1491,7 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
     // What the last turn's staffing (planet slot 31) left; the idle share
     // is kept in each region (`+0x48`) and read by [`empires`].
     planet.economy.employed = fixed(p.field_170);
+    planet.economy.factor = fixed(c.field_1d8[4]);
     let mut areas = p.regions.iter().flat_map(|r| r.activities.iter().flatten());
     planet.economy.staffing = areas.next().map_or(Fixed::ZERO, |a| fixed(a.field_28));
     let queue = |m: &gam::Market| -> Vec<crate::shipyard::BuildItem> {
