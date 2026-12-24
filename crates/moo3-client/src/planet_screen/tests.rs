@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 use super::*;
+use moo3_core::Fixed;
 use moo3_sim::{CommandBuffer, Issuer};
 
 const ME: EmpireId = EmpireId(1);
@@ -40,7 +41,7 @@ struct Desk<'a> {
 impl<'a> Desk<'a> {
     fn new(state: &'a GameState, at: (usize, u8), layouts: &'a Layouts) -> Desk<'a> {
         Desk {
-            screen: PlanetScreen::open(true),
+            screen: PlanetScreen::open(Opener::List),
             state,
             at,
             layouts,
@@ -293,7 +294,6 @@ fn the_build_list_orders_moves_and_scraps() {
     play(&state, d.orders.clone());
     // One with points in it is only marked, and the mark comes off again.
     let mut begun = state.clone();
-    use moo3_core::Fixed;
     let mut item = moo3_sim::shipyard::BuildItem::new(0, 1, Fixed::ONE, Fixed::ZERO, Fixed::ONE);
     (item.cost, item.progress) = (999_999, 1);
     let home = begun.galaxy.systems[at.0].as_mut().unwrap();
@@ -411,7 +411,6 @@ fn a_ground_force_is_listed_and_broken_up() {
 
 #[test]
 fn the_rules_behind_the_panels_agree_with_the_planet() {
-    use moo3_core::Fixed;
     use moo3_sim::spending;
     let Some((mut state, at, _)) = desk() else {
         return;
@@ -454,4 +453,75 @@ fn the_rules_behind_the_panels_agree_with_the_planet() {
     own.buildings.clear();
     let own = own.clone();
     assert_eq!(moo3_sim::battle::planet_shield(&state, &own), None);
+}
+
+/// Only the star system view lies behind the screen with its planets; Back
+/// shows from everywhere else, the arrows from the list and the key
+/// (`0x573ea8`).
+#[test]
+fn what_opened_the_screen_says_what_shows() {
+    let Some((state, at, layouts)) = desk() else {
+        return;
+    };
+    let mut d = Desk::new(&state, at, &layouts);
+    let others = row_spots(&d.game()).iter().any(|s| s.own);
+    for (opener, row, back, arrows) in [
+        (Opener::System, true, false, false),
+        (Opener::List, false, true, true),
+        (Opener::Sitrep, false, true, false),
+        (Opener::Key, false, true, true),
+    ] {
+        d.screen = PlanetScreen::open(opener);
+        let planets = d.acts().iter().any(|a| matches!(a, Act::Planet(_)));
+        assert_eq!(planets, row && others, "{opener:?}");
+        let layers = d.screen.layers(&d.game());
+        let names: Vec<String> = layers
+            .iter()
+            .flat_map(Layer::areas)
+            .map(|a| a.name)
+            .collect();
+        let has = |name: &str| names.iter().any(|n| n == name);
+        assert_eq!(has(ms::PLANET_BACK), back, "{opener:?}");
+        assert_eq!(has(ms::PLANET_PREVIOUS), arrows, "{opener:?}");
+        assert_eq!(has(ms::PLANET_NEXT), arrows, "{opener:?}");
+    }
+}
+
+/// The planets list greys each order button by its own test (`0x4cbe50`).
+#[test]
+fn the_planets_list_greys_each_order_by_its_own_test() {
+    let Some((mut state, at, _)) = desk() else {
+        return;
+    };
+    let shows = |s: &GameState, b| ms::planet_order_shows(s, ME, b, at, &[]);
+    // The empire's own planet: nothing to settle; its home is full, so
+    // no target, until it has room.
+    assert_eq!([0, 1].map(|b| shows(&state, b)), [None, None]);
+    let own = |s: &mut GameState, of: &dyn Fn(&mut Planet)| {
+        let planets = &mut s.galaxy.systems[at.0].as_mut().unwrap().planets;
+        of(planets.iter_mut().find(|p| p.orbit == at.1).unwrap());
+    };
+    own(&mut state, &|p| {
+        for r in &mut p.body.regions {
+            r.population = Fixed::ONE;
+        }
+    });
+    assert_eq!(shows(&state, 2), Some(false));
+    own(&mut state, &|p| p.migration_targets = 1 << ME.0);
+    assert_eq!(shows(&state, 2), Some(true));
+    // Nobody's planet: both ships may go, but no outpost ship to the
+    // viewer's own outpost.
+    own(&mut state, &|p| {
+        p.owner = None;
+        for r in &mut p.body.regions {
+            r.holder = None;
+        }
+    });
+    let all = [0, 1, 2].map(|b| shows(&state, b));
+    assert_eq!(all, [Some(false), Some(false), None]);
+    own(&mut state, &|p| {
+        p.outpost = Some(0);
+        p.body.regions[0].holder = Some(ME);
+    });
+    assert_eq!([0, 1].map(|b| shows(&state, b)), [Some(false), None]);
 }

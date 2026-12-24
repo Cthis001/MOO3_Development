@@ -227,8 +227,11 @@ impl PlanetScreen {
         };
         l.view = content.view;
         l.hide(&["DEACnTmp", "PlntImgR", "PStrcDst", "BtnMaskR", "EnvrMaps"]);
-        if !self.listed || self.panel.is_some() {
-            l.hide(&[ms::PLANET_BACK, ms::PLANET_PREVIOUS, ms::PLANET_NEXT]);
+        if self.opener.over_system() || self.panel.is_some() {
+            l.hide(&[ms::PLANET_BACK]);
+        }
+        if !self.opener.steps() || self.panel.is_some() {
+            l.hide(&[ms::PLANET_PREVIOUS, ms::PLANET_NEXT]);
         }
         // The name, in the middle of the space over the double line.
         if let Some(a) = l.area("PlntStat") {
@@ -257,7 +260,8 @@ impl PlanetScreen {
             let words = class_name(g, class_now(g, k));
             l.text(CLASS_BOXES[usize::from(k)], words);
         }
-        for s in row_spots(g).iter().filter(|s| s.own) {
+        let row = self.opener.over_system().then(|| row_spots(g));
+        for s in row.iter().flatten().filter(|s| s.own) {
             // Small planets are easier to hit than they look.
             let grown = (16.0 - s.size).max(0.0) / 2.0;
             let at = s.at.map(|v| v - grown);

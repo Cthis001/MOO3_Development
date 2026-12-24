@@ -939,6 +939,7 @@ const FLEET_DISBAND: &str = "DsbndTFR";
 /// list's 5 between (`AUTOSTCK` spacing).
 const FLEET_ROW: f32 = 37.0;
 
+use moo3_client::planet_screen::Opener;
 use moo3_client::sitrep::Link as SitrepLink;
 
 struct Hud {
@@ -5313,10 +5314,10 @@ impl Hud {
         })
     }
 
-    /// Opens the planet information screen, from the planets list or not.
-    fn open_planet(&mut self, at: (usize, u8), listed: bool) {
+    /// Opens the planet information screen from what was pressed.
+    fn open_planet(&mut self, at: (usize, u8), opener: Opener) {
         self.info_at = Some(at);
-        self.planet = moo3_client::planet_screen::PlanetScreen::open(listed);
+        self.planet = moo3_client::planet_screen::PlanetScreen::open(opener);
         self.open = Some(main_screen::PLANET_INFO.to_owned());
     }
 
@@ -5332,7 +5333,14 @@ impl Hud {
         match done {
             Done::Stay => {}
             Done::Order(order) => return Some(order),
-            Done::Back => self.open = Some(main_screen::PLANETS_FRAME.to_owned()),
+            // Back to what opened it (`0x5717c7`).
+            Done::Back => {
+                let frame = match self.planet.opener {
+                    Opener::Sitrep => main_screen::SITREP,
+                    _ => main_screen::PLANETS_FRAME,
+                };
+                self.open = Some(frame.to_owned());
+            }
             Done::To(star, orbit) => self.info_at = Some((star, orbit)),
             Done::Form => {
                 use moo3_client::formation_window::Goes;
@@ -5496,8 +5504,9 @@ impl Hud {
                 let mut planets = system.into_iter().flat_map(|s| &s.planets);
                 let owner = planets.find(|p| p.orbit == orbit).and_then(|p| p.owner);
                 if me.is_some() && owner == me {
-                    self.open_planet((star, orbit), false);
-                    self.planet = moo3_client::planet_screen::PlanetScreen::open_at(shows);
+                    use moo3_client::planet_screen::PlanetScreen;
+                    self.open_planet((star, orbit), Opener::Sitrep);
+                    self.planet = PlanetScreen::open_at(Opener::Sitrep, shows);
                     self.sounds.push(moo3_client::screen::PANEL_OPENS);
                 } else {
                     self.open_system(state, star_id(star), player);
@@ -6867,7 +6876,7 @@ impl Hud {
                             self.selected = u32::try_from(star).ok().map(moo3_core::StarId);
                             self.open = None;
                         } else {
-                            self.open_planet((star, orbit), true);
+                            self.open_planet((star, orbit), Opener::List);
                         }
                         return (true, None);
                     }
@@ -8357,7 +8366,11 @@ impl Hud {
         };
         // The map stops at the screen's edge, as in the original; the
         // SitRep lies over the map, which shows through its backing.
-        let over_map = frame.as_str() == main_screen::SITREP;
+        // So does the planet screen, but for one opened from the star
+        // system view (`0x571c00`): that view's own snapshot stays behind.
+        let planet = frame.as_str() == main_screen::PLANET_INFO;
+        let over_map =
+            frame.as_str() == main_screen::SITREP || (planet && !self.planet.opener.over_system());
         // Under it the original freezes a snapshot of the star display, the
         // bar of empire figures included, at 8 of 32 of its light
         // (`0x44b160`, `tSnapshotUINodeRect`, `0x7770a0`).
@@ -9157,7 +9170,10 @@ impl Hud {
         let Some(system) = state.galaxy.systems.get(g.star).and_then(Option::as_ref) else {
             return out;
         };
-        if let Some(star) = state.galaxy.stars.get(g.star) {
+        // The system view behind it shows its star and planets.
+        let over_system = self.planet.opener.over_system();
+        let star = state.galaxy.stars.get(g.star).filter(|_| over_system);
+        if let Some(star) = star {
             let name = moo3_client::scene::star_picture(star.kind, &system.star.spectral);
             if let Some(p) = self.star_pictures.get(name) {
                 let (w, h) = (p.width / 2, p.height / 2);
@@ -9169,7 +9185,8 @@ impl Hud {
             }
         }
         let k = painter.scale;
-        for s in ps::row_spots(g) {
+        let row = over_system.then(|| ps::row_spots(g)).unwrap_or_default();
+        for s in row {
             let Some(p) = system.planets.iter().find(|p| p.orbit == s.orbit) else {
                 continue;
             };
@@ -9983,9 +10000,10 @@ impl Hud {
                     Some(SystemPress::Order(o)) => order = Some(o),
                     Some(SystemPress::Queue(which)) => {
                         if let Some(orbit) = v.planet {
-                            self.open_planet((v.star, orbit), false);
+                            use moo3_client::planet_screen::PlanetScreen;
+                            self.open_planet((v.star, orbit), Opener::System);
                             let shows = moo3_client::sitrep::Shows::Queue(which);
-                            self.planet = moo3_client::planet_screen::PlanetScreen::open_at(shows);
+                            self.planet = PlanetScreen::open_at(Opener::System, shows);
                         }
                     }
                     None => {}
@@ -10074,7 +10092,7 @@ impl Hud {
                     order = self.planet_orders(at, right, state, me, queued);
                 }
                 if again && own && !right && self.ground.is_none() {
-                    self.open_planet((v.star, orbit), false);
+                    self.open_planet((v.star, orbit), Opener::System);
                 }
                 v.planet = Some(orbit);
                 v.rename = None;
@@ -12829,7 +12847,9 @@ impl App {
                     if self.hud.open.as_deref() == Some(main_screen::PLANET_INFO) {
                         let next = main_screen::step_planet(state, e, (star, orbit), back);
                         if let Some(next) = next {
-                            self.hud.open_planet(next, false);
+                            // The screen stays as it was opened.
+                            let opener = self.hud.planet.opener;
+                            self.hud.open_planet(next, opener);
                         }
                     }
                 }
@@ -12838,7 +12858,7 @@ impl App {
                 if self.hud.open.as_deref() == Some(main_screen::PLANET_INFO) {
                     self.hud.open = Some(main_screen::PLANETS_FRAME.to_owned());
                 } else if let Some(at) = self.hud.info_at {
-                    self.hud.open_planet(at, false);
+                    self.hud.open_planet(at, Opener::Key);
                 }
             }
             HotKey::Map => {
