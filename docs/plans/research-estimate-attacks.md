@@ -42,3 +42,21 @@ The original's bugs are kept (`docs/original-bugs.md`).
   199: 36, 37, 37, 35 before; 42, 42, 40, 41 after.
 * One planet (star 10, orbit 4) still hangs on a random draw: 18 of 24 seeds
   give 7,931, the others 7,940.
+
+## Outcome (2026-12-24)
+
+Both causes fixed; the save opens at 7,931. The main planet needed no order of
+gaining on a save: it is the planet the system's tax goes to, which the save
+names. The order counts only when that planet is lost.
+
+Exact figures of `autosave_compare` (one turn, no orders, `compare_one_turn`,
+`planet_money` and `planet_unrest`), on main with the old rules and the new:
+
+| Saves | Old | New |
+|---|---|---|
+| Turns 196 to 200 | 7,517 | 7,733 |
+| Long game, turns 30 to 33 and 98 to 100, average of 7 dice | 4,906 | 4,940 |
+
+A single run of the long game moves by up to 80 with the dice, so some of its
+figures fall in one run and rise in another. What is left is in the
+[handoff](../handoffs/research-estimate/handoff.md).

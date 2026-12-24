@@ -649,6 +649,51 @@ fn turn_200_expects_the_originals_research() {
     assert_eq!(next, 7931);
 }
 
+/// A system seat stands on its system's main planet, which the saves name
+/// as the one the system's tax goes to: finishing the seat moves it there
+/// (`0x6a26e0`).
+#[test]
+fn seats_stand_on_the_main_planet() {
+    use moo3_sim::planet_buildings::{has, Rank, SYSTEM_SEAT};
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(std::sync::Arc::new(moo3_sim::FleetRules::new(
+            &rules, &designs,
+        ))),
+        ..Default::default()
+    };
+    let (mut seats, mut on_main) = (0, 0);
+    for path in saves {
+        let file = path.file_name().unwrap().to_string_lossy().into_owned();
+        let data = std::fs::read(&path).unwrap();
+        let state = moo3_sim::GameState::from_original(&data, &file, &config).unwrap();
+        for (star, system) in state.galaxy.systems.iter().enumerate() {
+            for p in system.iter().flat_map(|s| &s.planets) {
+                let Some(owner) = p.owner.filter(|_| has(p, SYSTEM_SEAT)) else {
+                    continue;
+                };
+                seats += 1;
+                if Rank::of(&state, owner, star, p.orbit).main {
+                    on_main += 1;
+                } else {
+                    println!("{file}: star {star} orbit {}", p.orbit);
+                }
+            }
+        }
+    }
+    println!("{on_main} of {seats} system seats");
+    assert!(seats > 0);
+    assert_eq!(on_main, seats);
+}
+
 /// Designs keep their obsolete mark (`+0xba`). In every save past the
 /// opening the starting Scout Ship is one its empire has replaced, as the
 /// original's FLEETS tab shows it (cthis's turn 26, the turn-200 save).
