@@ -37,6 +37,11 @@ pub const CIV_TEMPLATE: &str = "SectorLevel_CivForcesInfo_Template";
 pub const TECH_MATRIX: &str = "Technology_Matrix_Panel";
 pub const TECH_RESEARCH: &str = "Technology_Research_Panel";
 pub const TECH_SCREEN: &str = "Technology_screen";
+/// The technology screen's panel and its RESEARCH and MATRIX tabs. Opening
+/// a tab puts the panel over the other, and the tab over the panel
+/// (`0x458c70`, `0x45b4f0`).
+pub const TECH_BACK: &str = "Backgrnd";
+pub const TECH_TABS: [&str; 2] = ["ResearcR", "TMatrixR"];
 /// Where the matrix panel goes in the technology screen: in place of the
 /// research panel (`RsrchRct`, inside `TechnRct`).
 pub const TECH_PANEL: &str = "TechnRct";
@@ -640,6 +645,13 @@ pub fn matrix_first_row(state: &GameState, e: &moo3_sim::Empire, rows: &[MatrixR
         .rposition(|r| r.apps.iter().any(known))
         .unwrap_or(0);
     last.min(rows.len().saturating_sub(MATRIX_ROWS_SHOWN))
+}
+
+/// The row at the top of the matrix once technology `app` was followed
+/// there (`0x45a4c0`): its own, kept so the box is full.
+pub fn matrix_row_of(rows: &[MatrixRow], app: usize) -> Option<usize> {
+    let at = rows.iter().position(|r| r.apps.contains(&app))?;
+    Some(at.min(rows.len().saturating_sub(MATRIX_ROWS_SHOWN)))
 }
 
 /// The sim's school a matrix school button (`School%dR`) shows.
@@ -9886,6 +9898,23 @@ pub(crate) mod tests {
         let c = matrix_content(&state, me, &names, school, None, 0);
         assert!(c.view.texts["Header#2"].contains("Current Level"));
         assert!(c.tables.is_empty());
+    }
+
+    /// A followed technology's row goes to the top of the matrix even when
+    /// it was in sight (`0x45a4c0`), but the box stays full.
+    #[test]
+    fn a_picked_technologys_row_goes_to_the_top() {
+        let rows: Vec<MatrixRow> = (0..8)
+            .map(|k| MatrixRow {
+                level: k,
+                apps: vec![usize::from(k) + 20],
+                view: View::default(),
+            })
+            .collect();
+        assert_eq!(matrix_row_of(&rows, 20), Some(0));
+        assert_eq!(matrix_row_of(&rows, 22), Some(2));
+        assert_eq!(matrix_row_of(&rows, 27), Some(4));
+        assert_eq!(matrix_row_of(&rows, 5), None);
     }
 
     #[test]
