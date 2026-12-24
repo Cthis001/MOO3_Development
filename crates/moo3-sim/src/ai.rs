@@ -1804,6 +1804,7 @@ fn governor_pick(
         jobs,
         food,
         minerals,
+        usual_yield: planet.budget.usual_yield(),
         industry: l.industry.trunc(),
         mess: planet.budget.pollution.mess,
         food_regions: sites.regions.iter().any(|r| r.food > Fixed::ZERO),

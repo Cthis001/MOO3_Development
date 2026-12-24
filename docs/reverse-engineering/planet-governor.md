@@ -94,9 +94,15 @@ scores nothing.
   `(20 − that) × 10`; then ` DEAManu` gains `FrstFact` with no factory,
   else `ManufCap` gains `d × FactCap`. Otherwise, with factories,
   `ManufEff` gains `(the mineral value + |d|) × FactEff`. ` DEAManu` gains `d × ManDEA`. When
-  the planet's average factory efficiency (`0x643050`: the list of slot
+  the planet's usual build yield (`0x643050`: the list of slot
   `0x484` less its largest and smallest, over 3) is under 1, `ManufEff`
-  and `OverProd` gain `(1 − it) × FactEff`. `ManuConv` gains `FactCons`,
+  and `OverProd` gain `(1 − it) × FactEff`, rounded. The list (planet
+  `+0x180`, newest first in the save) holds what an AU of building money
+  bought in each of the last five turns, 1 when none was spent
+  (`0x69b440`, from slot 45). The smallest starts at 100, so a planet
+  with no list yet counts as -33. In the port `Budget::yields`: one turn
+  on from four of the long game's saves, 236 of 421 planets' newest entry
+  is the same as the original's and another 150 are within 0.05. `ManuConv` gains `FactCons`,
   `ManuConB` `BioCons`; with factories, `ManuCapB` gains
   `(food ratio − (1 − k)) × FactCap` and `CraftsMa` the food and mineral
   values.
@@ -226,10 +232,8 @@ goals at all (it used to count toward the average there).
 Differences:
 
 * Not scored: zones (the empire's level, setting 4, `+0x208`, is taken as
-  1, where every empire starts and no computer moves it), the planet's
-  average factory efficiency (its last five turns' figures, planet
-  `+0x180`, are not kept; at most 5 points on `ManufEff` and `OverProd`
-  once a planet has five turns behind it), and a person's requests.
+  1, where every empire starts and no computer moves it) and a person's
+  requests.
 * The draw uses the empire's AI stream, not the game stream.
 * A queued farm or mine counts the best region's yield; the original's
   queued area already has a region, and the port places areas when they

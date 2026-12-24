@@ -7828,7 +7828,7 @@ pub(crate) mod tests {
                 some("Ground Units: 0"),
             ]
         );
-        let classes = planet_line(&state, me, &names, (1, 2), 3).unwrap();
+        let classes = planet_line(&state, me, &names, (1, 2), [3, 0]).unwrap();
         assert_eq!(
             details(&classes),
             [some("Classification 1: "), some("Classification 2: "), None]

@@ -384,7 +384,11 @@ fn planet(p: &gam::Planet) -> Planet {
         owner: None,
         economy: Ledger::default(),
         tax_rate: Fixed::ZERO,
-        budget: Default::default(),
+        budget: crate::spending::Budget {
+            // Kept with the newest first.
+            yields: p.field_184.iter().rev().copied().map(fixed).collect(),
+            ..Default::default()
+        },
         outpost: (p.field_1a8 != 0xff).then_some(p.field_1a8),
         improvement_queue: Vec::new(),
         ship_queue: Vec::new(),

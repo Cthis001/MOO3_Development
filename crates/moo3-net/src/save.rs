@@ -42,7 +42,9 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// stop at their first turn the same way. Version 16 added the orders that
 /// keep a governor's posts and pull down or mark buildings (104 to 106), the
 /// one that names a star (122) and the one that dismisses a leader (123).
-pub(crate) const VERSION: u16 = 16;
+/// Version 17 added the order that takes a design's ships out of the build
+/// queues (125).
+pub(crate) const VERSION: u16 = 17;
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]

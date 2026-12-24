@@ -389,6 +389,9 @@ pub struct PlanetFacts {
     /// The empire's research points over its research capacity, over its
     /// `OverRsch` plus 1 ([`research_use`]).
     pub research_use: Fixed,
+    /// The points its building money usually buys an AU (`0x643050`, see
+    /// [`crate::spending::Budget::usual_yield`]).
+    pub usual_yield: Fixed,
     /// Terraforming can go on: what finishing costs (slot `0x1e8`) and the
     /// money estimate (slot `0x1e4`).
     pub terraform: Option<(Fixed, Fixed)>,
@@ -643,6 +646,15 @@ pub fn score_from(base: Goals, v: &PlanetAiValues, f: &PlanetFacts) -> Goals {
         // The minerals' value and the size of `d`, together.
         let short = mineral + Fixed::from_int(d.trunc().abs());
         g.add(goal::MANUF_EFF, short * val("FactEff"));
+    }
+    // Building money that buys less than a point an AU.
+    if f.usual_yield < one {
+        for goal in [goal::MANUF_EFF, goal::OVER_PROD] {
+            g.add(
+                goal,
+                Fixed::from_int(((one - f.usual_yield) * val("FactEff")).round()),
+            );
+        }
     }
     g.add(goal::DEA_MANU, d * val("ManDEA"));
     g.add(goal::MANUF_CONV, val("FactCons"));
