@@ -146,7 +146,7 @@ Traced 2026-12-24 (plan 9.91), from the code and the saves above.
   which depends on timing. QA saw both halves in the original (2026-12-24):
   the same first SitRep page after two fresh starts, another one when the save
   was loaded again from the GAME MENU.
-* **Loaded again without closing the game, a turn can differ** (bug 147). The
+* **Loaded again without closing the game, a turn can differ** (bug 152). The
   dice start the same, but the list sorts choose their pivots for 21 items or
   more by a counter of their own that starts at -4 with the program and that no
   load resets (30 sorts; for example military build orders `0x639e80` with
