@@ -966,6 +966,12 @@ pub(crate) fn whole<T>(
 }
 
 impl Save<'_> {
+    /// The turn it was saved on, counted from 1, without reading the other
+    /// sections.
+    pub fn turn(&self, file: &str) -> Result<u16> {
+        Ok(whole(self, file, "GAMMGRSV", game_manager)?.turn)
+    }
+
     /// Reads every section but the galaxy, the players and technology.
     pub fn small_sections(&self, file: &str) -> Result<SmallSections> {
         Ok(SmallSections {

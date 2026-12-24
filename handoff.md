@@ -1,33 +1,40 @@
-# Handoff: FLEETS tab ship counts and places, 2026-12-24
+# Handoff: Race Picks, the save list's turn, the chosen race's name, 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before is
-`git show a80fba9:handoff.md` (the galaxy map's drawing); its "For the next QA" and
-"Left" still stand, as do the older ones it names.
+`git show acfa810:handoff.md` (the FLEETS tab, 7.14), before it
+`git show a80fba9:handoff.md` (the galaxy map's drawing, 9.27) and
+`git show 7375793:handoff.md` (section 9, PR 508); what they list as left and for the
+next QA still stands, as do the older handoffs they name.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/fleets-ship-counts.md`](docs/plans/fleets-ship-counts.md).
-Rules: `ui-layouts.md`, "FLEETS: system rows, places and cut words".
+Plan: [`docs/plans/qa-race-picks-save-list.md`](docs/plans/qa-race-picks-save-list.md),
+from QA copy B's round 5 (tested on main 345925b, before PR 508).
 
-* System rows leave out orbital ships; a system with only those has no row.
-* A travelling task force reads `-> Keoan -> Pinell (3)`; words run to their
-  column's edge (`View::column`) and are no longer cut at the cell.
-* The diplomacy exchange's MILITARY STRENGTH leaves out Antaran expeditions.
-* The Reserves row's colour already matched. Client only: no state hash,
-  protocol or save version changed.
+* The save list counted only the turns played in the port, so a game begun from the
+  original's turn 200 save and saved again was listed as turn 1. `saves::list` now
+  starts from the original save's own turn (`gam::Save::turn`). RESUME GAME's list in
+  Multi-player Setup uses the same count.
+* The save lists scroll (bar, thumb, wheel), so saves past the ninth load. Their rows are
+  the original's (`LoadSave_SaveGameEntry`, 30 high, five whole ones; the picked row is
+  lit, not marked `>`). The development plans' lists share this.
+* Race Picks from GAME MENU (view only, CLOSE) and the chosen race's name on its card
+  were already in PR 508; nothing was changed for them.
+* Checked with the real install on the KLACKON turn 200 save: all three are right.
 
-## Next: Pinell's Enemy Strength, 37 against 19 (row 8.1, a thread of its own)
+## For the next QA
 
-Not a counting bug. On KLACKON turn 200 Pinell holds no orbital ships. Playing
-the turn from the load, 13 of Trghugu's 15 task forces leave for Drakka and two
-stay on defend duty, `42 Carr Armad` and `40 Short Armad` (18 ships each); the
-original keeps one (inferred from 19 = 18 + the planet). It agreed at `e0a6f61`
-(PR 482). Bisect from there to main, then look at the military AI's defence and
-deployment step (`0x62d5d0`, `ai.md` "Defending colonies").
+* Race Picks over a game: the race's option is marked only by a faint dot on its greyed
+  button; compare it with the original (`qaB_22_game_menu_and_race_picks.png`).
+* The list for a save made some turns after an original save was loaded has only a test,
+  no picture.
 
-## Left
+## Left, from the same QA round (recheck on a build with PR 508 first)
 
-* FLEETS row spacing (about 34 against 37), and the order of the two
-  `10 I.F. Det` rows (the original has Drakka first).
+* CHOOSE PLAYER RACE: a species button picks its first race, where the original only
+  shows the cards and keeps the race; connecting lines go to all species; the colour
+  palette opens too far right.
+* Load and Save: no race for the original's saves, capitals for the port's; SAVE and
+  DELETE GAME are not greyed with no name or nothing picked; no darkening behind.
