@@ -15422,7 +15422,7 @@ mod tests {
         };
         let originals = moo3_client::saves::list_originals(&install.root().join("SaveGameFiles"));
         let loaded = originals.iter().find_map(|save| {
-            let (state, me, _) = load_game(&save.path.to_string_lossy(), None, None).ok()?;
+            let (state, me, ..) = load_game(&save.path.to_string_lossy(), None, None).ok()?;
             let them = *diplomacy_empires(&state, me?).first()?;
             Some((state, me, them))
         });
