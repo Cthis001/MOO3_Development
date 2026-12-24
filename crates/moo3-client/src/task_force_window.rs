@@ -848,6 +848,18 @@ impl Window {
         ]
     }
 
+    /// How many lines are over the point `high` pixels down the list, the
+    /// one it is in counted when it is past its middle.
+    fn lines_to(&self, high: isize) -> usize {
+        let mut top = 0.0;
+        let over = |line: &&Line| {
+            let tall = line.layout().1;
+            top += tall;
+            top - tall / 2.0 <= high as f32
+        };
+        self.drawn.list.iter().take_while(over).count()
+    }
+
     fn scroll(&mut self, by: isize) {
         let s = self.span();
         self.first = s.first.saturating_add_signed(by).min(s.last);
@@ -945,9 +957,16 @@ impl Window {
                 // The thumb goes by the lines' heights.
                 let [above, seen, all] = self.heights().map(|h| h as usize);
                 let y = p[1] - area.at[1];
+                let dragged = crate::thumb::held().is_some();
                 let by = screen::bar_step(y, area.size[1], above, all, seen);
                 let page = shown.shown.max(1) as isize;
-                self.scroll(if by.abs() > 1 { by.signum() * page } else { by });
+                self.scroll(if dragged {
+                    self.lines_to(above as isize + by) as isize - shown.first as isize
+                } else if by.abs() > 1 {
+                    by.signum() * page
+                } else {
+                    by
+                });
                 return Answer::Stay;
             }
             let mut y = area.at[1] + LIST_AT[1];
