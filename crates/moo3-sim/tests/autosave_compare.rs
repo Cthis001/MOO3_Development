@@ -665,6 +665,23 @@ fn spy_missions() {
             .iter()
             .find(|e| e.controller != moo3_sim::Controller::Ai)
             .map(|e| e.id);
+        // The save's own dice, as a person who loads it and gives no orders.
+        let mut own = start.clone();
+        for _ in 0..15 {
+            let report = own.advance(&[]);
+            for r in report
+                .reports
+                .iter()
+                .filter(|r| told.contains(r.kind.as_str()))
+            {
+                if Some(r.empire) == person {
+                    println!(
+                        "  own dice, turn {}: {} {:?}",
+                        report.turn, r.kind, r.value1
+                    );
+                }
+            }
+        }
         let games = seeds / 4;
         let mut stolen: BTreeMap<u32, u32> = BTreeMap::new();
         let mut spies = [[0u32; 4]; 10];
