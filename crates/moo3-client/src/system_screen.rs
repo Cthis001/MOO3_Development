@@ -1656,12 +1656,12 @@ pub fn cropped(image: crate::image::Image, w: u32, h: u32) -> crate::image::Imag
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
 
     /// Three empires and star 0 with planets, by orbit: 1 held by empire 1
     /// (or no one), 2 nobody's, 3 empire 2's.
-    pub(crate) fn three_planets(mine: bool) -> GameState {
+    fn three_planets(mine: bool) -> GameState {
         use crate::main_screen::tests::planet;
         let mut s = crate::orders::tests::game();
         let me = mine.then_some(EmpireId(1));
