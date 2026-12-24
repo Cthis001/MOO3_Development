@@ -1579,7 +1579,16 @@ mod tests {
             turn_timer: moo3_net::Settings::TURN_TIMER,
             combats: moo3_net::Settings::COMBATS,
         };
-        let host = host_lobby(listener, versions(), settings, 5, "Ann".into(), None, None);
+        let seed = crate::seeds::Seeds::default().next_game();
+        let host = host_lobby(
+            listener,
+            versions(),
+            settings,
+            seed,
+            "Ann".into(),
+            None,
+            None,
+        );
         host.order(LobbyOrder::Launch);
         wait_for(&host, |e| line(e) == Some("Nobody has joined yet."));
         let guest = join_lobby(addr, versions(), "Bo".into());
@@ -1629,6 +1638,8 @@ mod tests {
             unreachable!()
         };
         assert_eq!(me.start, them.start);
+        // The guest builds the host's galaxy.
+        assert_eq!(them.start.seed, seed);
         assert_eq!((me.empire, them.empire), (1, 2));
         assert_eq!(me.start.settings, later);
         let empires: Vec<_> = me

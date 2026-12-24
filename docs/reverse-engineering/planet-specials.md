@@ -26,8 +26,9 @@ unused `RefugeeTable`) are read by name when a row jumps to them.
 
 ## Placing them (`0x6c8240`)
 
-Galaxy creation (`0x404780`) runs `0x6c8240` on every planet of every
-system, after the homeworlds are built. Moons get none.
+Galaxy creation (`0x404780`, the call at `0x404d83`) runs `0x6c8240` on
+every planet of every system, **before** the homeworlds are built
+(`0x405260`). Moons get none. See "At home" below for what that means.
 
 1. The climate class: `0x6ca800` with the point (50, 50), that is the
    squared distance of the planet's temperature index and atmosphere from
@@ -54,6 +55,40 @@ The sample saves match the Fewer setting, which is START NEW GAME's
 default: about a quarter of the planets have a regional special and a
 sixth a planetary one. The port's new galaxies give the same shares at
 Fewer.
+
+## At home
+
+Traced 2026-12-24, after new games of the port sometimes opened with
+thousands of AU.
+
+* `0x405260` builds each homeworld as a new planet (`0x4106b0`, constructor
+  `0x692ba0`), which has no specials, and `0x410b10` puts it in the place of
+  the system's best planet. That planet is destroyed with the specials it
+  had. If a region of it held an Antaran X (planet slot 344, `0x693e50`),
+  the artifact is free again (`0x6c5f60`, `0x464da0`: only when nobody
+  holds it). So **a homeworld never has a special**, and nobody can find
+  later what lay there.
+* The rest of the home system keeps its specials, and they are found at
+  once: `0x4062d0` has the owner explore the star (`0x406820`: star slot
+  52), New Orions first, then the empires in slot order. Each find is paid
+  then and there, for people and computers alike. Nothing sets the treasury
+  (`+0x9c`) again before turn 1: only its constructor (`0x6714a0`) clears
+  it, before the galaxy is made. So an abandoned colony on **another**
+  planet of the home system does open the game with its `mAddGold`, 1,000 to
+  10,000 AU. That is by the code; no save at hand shows one.
+* None of these finds is told: the SitRep is shut while a game is made
+  (`0x587990` at the start of `0x4c62d0`, `0x587980` at its end).
+* The saves agree. In the turn 1 saves of two games (21 empires with the New
+  Orions) no homeworld has a special and every special elsewhere in a home
+  system is marked found. Their four abandoned colonies lie in systems
+  nobody owns, unfound, and the players' treasuries are 127 to 254 AU. One
+  of the four was found on turn 4: that empire went from 156 to 1,613 AU.
+
+The port placed the specials after the homeworlds, so the homeworld could
+have one too. Over 60 seeds with the install's rules at Fewer (three
+shapes, 480 empires) 25 opened with an abandoned colony's money before and
+16 after; at Average 34 colonies of 480 empires before (7 on homeworlds)
+and 32 after (none).
 
 ## Making a special (`0x6c7c10`)
 
@@ -406,7 +441,7 @@ turn until the ruin runs out. That is the one way `AddReseE` counts.
 * `moo3_sim::specials` holds `Special`, `SpecialRules` (the tables for
   one setting), `Maker::make` (`0x6c7c10`), `place_on` (`0x6c8240`) and
   `place`. `GalaxyConfig::planet_specials` turns it on; new games place
-  them right after the homeworlds on their own random stream.
+  them right before the homeworlds on their own random stream.
 * `Region::specials` and `Planet::specials` keep them, and the save
   import brings in every special a save holds.
 * `fog::raise` finds a planet's specials (`specials::discover`) when the

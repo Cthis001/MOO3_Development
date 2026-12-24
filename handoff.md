@@ -3,14 +3,15 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before:
-`git show f0f155c:handoff.md` (task forces on expeditions, star system screen),
+`git show f0c4a69:handoff.md` (new games' seeds, autosaves), which names the ones
+before it, `git show f0f155c:handoff.md` (the galaxy map's drawing),
 `git show a49804a:handoff.md` (drop-down lists, row 7.14, with what they do not
 match yet) and `git show 7375793:handoff.md` (section 9 discovery, with its
 probes and leads); both name older ones.
 
 ## What this thread did
 
-Branch `claude/project-thread-oj65g1`, on main at PR 519. Plan:
+Branch `claude/project-thread-oj65g1`, on main at PR 523. Plan:
 [`docs/plans/8.7-ship-design-panels.md`](docs/plans/8.7-ship-design-panels.md);
 trace: [`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md), "Ship Design:
 the item panels (8.7)".
