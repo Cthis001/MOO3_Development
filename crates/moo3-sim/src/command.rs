@@ -587,6 +587,20 @@ pub enum Command {
         queue: u8,
         at: u8,
     },
+    /// Mark item `at` of one of a planet's build queues to be scrapped, or
+    /// take the mark off: the planet screen's SCRAP ITEM and UNSCRAP ITEM
+    /// for an item points went into (`0x5750e0`), and REMOVE THIS ITEM for
+    /// an improvement (`0x57ffe0`). The original keeps the mark on the
+    /// screen's side and, as the turn is sent, takes out what is marked
+    /// (`0x584a80`, `0x6677b0`: order 61); here the items go once all the
+    /// empire's orders are carried out.
+    ScrapBuild {
+        star: StarId,
+        orbit: u8,
+        queue: u8,
+        at: u8,
+        on: bool,
+    },
     /// Move item `from` of one of a planet's build queues to place `to`
     /// (order 61's move, `0x6673a0`). Only the first three places can be
     /// asked for, as in the original.
@@ -836,6 +850,7 @@ impl Command {
             Self::ScrapShips { .. } => 120,
             Self::IgnoreLaw { .. } => 121,
             Self::DismissLeader { .. } => 123,
+            Self::ScrapBuild { .. } => 124,
             Self::ClearDuty { .. } => 94,
             Self::SetDesignObsolete { .. } => 95,
             Self::TributeBudget { .. } => 96,
@@ -1358,6 +1373,16 @@ impl CommandBuffer {
                     w.push(u8::from(*on));
                 }
                 Command::DismissLeader { place } => w.push(*place),
+                Command::ScrapBuild {
+                    star,
+                    orbit,
+                    queue,
+                    at,
+                    on,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.extend([*orbit, *queue, *at, u8::from(*on)]);
+                }
                 Command::FormColonyTaskForce {
                     ship,
                     star,
@@ -2003,6 +2028,13 @@ impl CommandBuffer {
                     on: r.u8()? != 0,
                 },
                 123 => Command::DismissLeader { place: r.u8()? },
+                124 => Command::ScrapBuild {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    queue: r.u8()?,
+                    at: r.u8()?,
+                    on: r.u8()? != 0,
+                },
                 93 => Command::ScrapTaskForce {
                     task_force: TaskForceId(r.u32()?),
                     on: r.u8()? != 0,
@@ -2667,6 +2699,13 @@ mod tests {
             on: true,
         })
         .push(Command::DismissLeader { place: 2 })
+        .push(Command::ScrapBuild {
+            star: StarId(78),
+            orbit: 4,
+            queue: 1,
+            at: 2,
+            on: true,
+        })
         .push(Command::FormColonyTaskForce {
             ship: ShipId(12),
             star: None,

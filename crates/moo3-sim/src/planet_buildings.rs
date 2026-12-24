@@ -1046,6 +1046,7 @@ pub(crate) mod tests {
             troop: false,
             governor: false,
             region: None,
+            scrap: false,
         };
         let mut r = rules();
         let soil = Tag::new("Farm");

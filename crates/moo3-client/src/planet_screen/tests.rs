@@ -291,6 +291,28 @@ fn the_build_list_orders_moves_and_scraps() {
     ));
     assert!(d.view(2).texts["BldItem1"].is_empty());
     play(&state, d.orders.clone());
+    // One with points in it is only marked, and the mark comes off again.
+    let mut begun = state.clone();
+    use moo3_core::Fixed;
+    let mut item = moo3_sim::shipyard::BuildItem::new(0, 1, Fixed::ONE, Fixed::ZERO, Fixed::ONE);
+    (item.cost, item.progress) = (999_999, 1);
+    let home = begun.galaxy.systems[at.0].as_mut().unwrap();
+    let p = home.planets.iter_mut().find(|p| p.orbit == at.1).unwrap();
+    p.ship_queue.push(item);
+    let mut e = Desk::new(&begun, at, &layouts);
+    e.screen = d.screen.clone();
+    e.row(|a| a == Act::Entry(0));
+    for on in [true, false, true] {
+        let word = ["UNSCRAP ITEM", "SCRAP ITEM"][usize::from(on)];
+        assert_eq!(e.view(2).texts[ms::BUILD_ITEM], word);
+        assert_eq!(e.view(2).colours.contains_key("BldItem0"), !on);
+        let done = e.press(ms::BUILD_ITEM);
+        assert!(matches!(done, Done::Order(Command::ScrapBuild { at: 0, on: o, .. }) if o == on));
+    }
+    let after = play(&begun, e.orders.clone());
+    let home = after.galaxy.systems[at.0].as_ref().unwrap();
+    let p = home.planets.iter().find(|p| p.orbit == at.1).unwrap();
+    assert!(p.ship_queue.iter().all(|i| i.cost != 999_999));
     // The queue holds three.
     for _ in 0..2 {
         d.row(|a| matches!(a, Act::Build(_, 1)));

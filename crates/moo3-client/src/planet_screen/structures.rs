@@ -301,6 +301,9 @@ impl PlanetScreen {
             let mut r = Row::new(improving, 0.0, 24.0);
             r.text("BldgNmeR", item_name(g, i));
             r.lit("PltImTmp", picked(line));
+            if i.scrap {
+                r.view.colours.insert("BldgNmeR".into(), MARKED);
+            }
             r.act = Some(Act::Structure(line));
             progress(&mut r, k, [232.0, 15.0]);
             rows.push(r);
@@ -535,9 +538,8 @@ impl PlanetScreen {
             }
             ms::REMOVE_STRUCTURE => {
                 let order = line.and_then(|l| ms::remove_order(g.state, g.at(), l, g.queued));
-                // A zoned place is gone once cleared, a queued item once
-                // taken out.
-                if matches!(self.line, Some(Line::Request(..) | Line::Improvement(_))) {
+                // A zoned place is gone once cleared.
+                if matches!(self.line, Some(Line::Request(..))) {
                     self.line = self.line.and_then(Line::region).map(Line::Region);
                 }
                 order.into()

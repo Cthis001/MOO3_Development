@@ -2850,6 +2850,7 @@ pub fn recruit_order(
         troop: true,
         governor: false,
         region: None,
+        scrap: false,
     })
 }
 

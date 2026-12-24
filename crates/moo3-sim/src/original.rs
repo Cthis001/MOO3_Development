@@ -1485,6 +1485,7 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
                     troop: false,
                     governor: n[4] != 0,
                     region: None,
+                    scrap: false,
                 };
                 match e.tag >> 32 {
                     // A ship batch's count is the high half of its

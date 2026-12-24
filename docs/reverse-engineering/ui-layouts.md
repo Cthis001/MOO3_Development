@@ -1347,6 +1347,9 @@ The larger ECONOMICS panel (`0x576ac0`, `0x577470`):
   rounded up. Improvements are counted one after another (`0x69b7e0`).
 - **ITEMIZED BUILD LIST** (`0x574de0`, `0x575f20`): buildings as plain
   lines; ground units and ships as branches of 1, 5 and 10 (`" x %d"`).
+  Ground units are technologies too, so they stand among the buildings in
+  the technologies' order (`0x55be80`, `0x666020`), then the designs by
+  number (`0x665b60`).
   BUILD ITEM works while the queue holds fewer than three (`0x5750e0`).
 - A picture name's `-i` turns its colours round: the lock `but_lock-i` is
   white on the black heading.
@@ -1355,8 +1358,7 @@ The larger ECONOMICS panel (`0x576ac0`, `0x577470`):
 
 Where the port differs: a queue's entries move with a click on one and then
 on another where the original drags (`0x575b40`); a slider is set by a click
-on its bar or arrows, not a drag; the build list's buildings go in the order
-of the technologies (the original's order is not traced); ground forces have
+on its bar or arrows, not a drag; ground forces have
 no names, so a size and number show; a task force shows Full Strength or
 Cadre only, as the port does not keep the strength it was formed at
 (`0x49ad30`); orbital stations show their icon instead of the turning model;
@@ -1410,9 +1412,15 @@ What the controls do (traced 2026-12-21, panel setup at `0x5766a0`):
   (`BQSCRAP`, `BQUNSCRP`) for an entry, by the entry's scrap mark.
 - The button (`0x5750e0`) builds the picked available item (ships with
   `0x6669f0`, ground units `0x666b00`, others `0x6667e0`, all order 61)
-  while fewer than three are queued; on an entry that is a finished
-  item's mark it flips the mark, else it takes the entry out
-  (`0x666c00(k, end, empire, 0)`, order 61 with nothing to add).
+  while fewer than three are queued. On an entry with points in it
+  (item `+0x14`) it turns the item's scrap mark (`+0x28`) over: the name
+  goes red, the button's word changes, and `pic_builditem_scrapped` lies
+  over the entry's picture in ECONOMICS (`ItmScrpG`, `0x574a20`). Other
+  entries are taken out at once (`0x666c00(k, end, empire, 0)`, order 61
+  with nothing to add). The mark is kept on this machine only: as the
+  turn is sent, `0x584a80` gives the same order for every marked item of
+  the three queues (`0x6677b0`). REMOVE THIS ITEM marks an improvement
+  the same way, points or not.
 - The lock `LckMltQR` (`SMVALBTN`, picture `but_lock-i`, help
   `HTPLELOK`, set at `0x5768c6`) sends order 102 with its new state
   (`0x576460`), when the planet is the player's own.
@@ -1429,11 +1437,11 @@ BUILD ITEM orders one ship of it (`BuildShips`) or one unit
 a second click on it drops the pick, and a click on another entry moves
 the picked one there (`MoveBuild`, the same move as the original's
 drop); with an entry picked the button reads SCRAP ITEM and takes it out
-(`RemoveBuild`). The lock sends `SetRepeat` and shows the planet's
+(`RemoveBuild`), or marks it (`ScrapBuild`, tag 124: `BuildItem::scrap`,
+which `zoning::drop_scrapped` acts on once the empire's orders are done).
+A right click only picks. The lock sends `SetRepeat` and shows the planet's
 repeat as this turn's orders leave it. The list shows this turn's moves
-and removals at once. Security buildings (which also go in this queue),
-UNSCRAP, the lock's picture and the details of a picked entry are not
-wired.
+and removals at once.
 
 ## System panel buttons
 

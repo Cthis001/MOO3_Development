@@ -11504,6 +11504,7 @@ fn military_grants_speed_up_the_military_queues() {
         troop: false,
         governor: false,
         region: None,
+        scrap: false,
     };
     s.empires[1].controller = Controller::Human;
     let turn = |cost: Option<i64>, money| {
@@ -11584,6 +11585,7 @@ fn queued_items_can_be_taken_out() {
         troop: false,
         governor: false,
         region: None,
+        scrap: false,
     };
     planet_at(&mut s, star, orbit).improvement_queue = vec![item(1), item(2), item(3)];
     let take = |queue, at| Command::RemoveBuild {
@@ -11609,6 +11611,27 @@ fn queued_items_can_be_taken_out() {
     // (The governor may have added one of its own.)
     assert!(left.contains(&1) && left.contains(&3), "{left:?}");
     assert!(!left.contains(&2), "{left:?}");
+    // Marked items go once all the orders are in; a mark taken off leaves
+    // the item.
+    planet_at(&mut s, star, orbit).improvement_queue = vec![item(1), item(2), item(3)];
+    let mark = |at, on| Command::ScrapBuild {
+        star,
+        orbit,
+        queue: 2,
+        at,
+        on,
+    };
+    let mut mine = CommandBuffer::new(Issuer::Empire(s.empires[1].id), s.turn);
+    mine.push(mark(0, true))
+        .push(mark(1, true))
+        .push(mark(1, false))
+        .push(mark(9, true));
+    let r = s.advance(&[mine]);
+    assert_eq!(r.rejected.len(), 1, "{:?}", r.rejected);
+    let queue = &planet_at(&mut s, star, orbit).improvement_queue;
+    let left: Vec<u16> = queue.iter().map(|i| i.design).collect();
+    assert!(!left.contains(&1), "{left:?}");
+    assert!(left.contains(&2) && left.contains(&3), "{left:?}");
 }
 
 /// A queued item can be moved to one of the first three places (order 61's
@@ -11629,6 +11652,7 @@ fn queued_items_can_be_moved_forward() {
         troop: false,
         governor: false,
         region: None,
+        scrap: false,
     };
     planet_at(&mut s, star, orbit).improvement_queue = (1..=5).map(item).collect();
     let shift = |queue, from, to| Command::MoveBuild {

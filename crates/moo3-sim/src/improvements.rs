@@ -33,6 +33,7 @@ pub fn area_order(base_cost: &[i64], kind: AreaKind, add: Fixed, mul: Fixed) -> 
         troop: false,
         governor: false,
         region: None,
+        scrap: false,
     }
 }
 

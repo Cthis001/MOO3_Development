@@ -704,7 +704,7 @@ impl PlanetScreen {
                 .find(|(_, at, size)| inside(q, *at, *size));
             if let Some(&(act, ..)) = spot {
                 screen::set_pressed(screen::LIST_PICK);
-                return Some(self.act(g, act));
+                return Some(self.act(g, act, right));
             }
             let areas = l.areas();
             if let Some(a) = screen::hit(&areas, q) {
@@ -769,7 +769,7 @@ impl PlanetScreen {
         Done::Stay
     }
 
-    fn act(&mut self, g: &Game, act: Act) -> Done {
+    fn act(&mut self, g: &Game, act: Act, right: bool) -> Done {
         match act {
             Act::Planet(orbit) => {
                 self.moved();
@@ -789,7 +789,7 @@ impl PlanetScreen {
             Act::Build(c, count) => self.pick_build(c, count),
             Act::Branch(c) => self.branch_of(c),
             Act::Share(category, share) => return self.share(g, category, share),
-            Act::Entry(k) => return self.entry(g, k),
+            Act::Entry(k) => return self.entry(g, k, right),
             Act::Funding(k, up) => {
                 return ms::funding_order(g.state, g.at(), k, up, g.queued).into();
             }

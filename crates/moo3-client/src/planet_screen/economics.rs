@@ -57,6 +57,8 @@ const PLACES: usize = 3;
 const TOTALS: i64 = 10_000;
 const PARTS: i64 = 100_000;
 const GREEN: [u8; 4] = [0, 255, 0, 255];
+/// The name of an entry to be scrapped (`0x574de0`).
+const SCRAPPED: [u8; 3] = [255, 0, 0];
 
 /// The green bar of what is built of an item, 30 by 4.
 pub(super) fn bar(i: &BuildItem, at: [f32; 2]) -> Extra<'static> {
@@ -197,6 +199,10 @@ fn build_queues(g: &Game, p: &Planet, funding: &spending::Funding, l: &mut Layer
             };
             if let Some(item) = queue.get(i) {
                 l.part(Extra::Stretched(icon(g, choice_of(item)), at, [32.0, 32.0]));
+                // `ItmScrpG`, lit by the entry's mark (`0x574a20`).
+                if item.scrap {
+                    l.part(Extra::Picture("pic_builditem_scrapped".into(), at));
+                }
                 l.part(bar(item, [at[0] + 1.0, at[1] + 27.0]));
             }
         }
@@ -263,6 +269,17 @@ fn ordered(g: &Game) -> Option<Planet> {
                 let q = queue_of(&mut p, *queue);
                 if usize::from(*at) < q.len() {
                     q.remove(usize::from(*at));
+                }
+            }
+            Command::ScrapBuild {
+                star,
+                orbit,
+                queue,
+                at,
+                on,
+            } if here(star, orbit) => {
+                if let Some(i) = queue_of(&mut p, *queue).get_mut(usize::from(*at)) {
+                    i.scrap = *on;
                 }
             }
             _ => {}
@@ -405,23 +422,31 @@ fn offers(g: &Game, which: u8) -> Vec<Choice> {
         return Vec::new();
     };
     let want = [Queue::Military, Queue::Planetary][usize::from(which.min(1))];
+    let picks = match (which, g.planet()) {
+        (0, Some(planet)) => ms::build_picks(g.state, e, planet),
+        _ => Vec::new(),
+    };
+    let (units, ships): (Vec<_>, Vec<_>) = picks
+        .into_iter()
+        .partition(|p| matches!(p, ms::BuildPick::Troop(_)));
+    // Ground units are technologies like the buildings, so the two share
+    // the technologies' order (`0x55be80`, `0x666020`).
+    let unit = |id: &str| {
+        let kind = moo3_sim::ground::UNIT_TECH
+            .iter()
+            .position(|t| *t == Some(id))?;
+        let pick = ms::BuildPick::Troop(u8::try_from(kind).ok()?);
+        units.contains(&pick).then_some(Choice::Item(pick))
+    };
+    let building = |a: &moo3_sim::projects::AppRule| {
+        let tag = Tag::new(&a.id);
+        let ours = moo3_sim::planet_buildings::queue_of(a) == Some(want);
+        let item = ours.then(|| g.state.building_item(e.id, g.star_id(), g.orbit, tag));
+        item?.is_ok().then_some(Choice::Building(tag))
+    };
     let apps = rules.research.applications.iter();
-    let ours = apps.filter(|a| moo3_sim::planet_buildings::queue_of(a) == Some(want));
-    let mut out: Vec<Choice> = ours
-        .map(|a| Tag::new(&a.id))
-        .filter(|t| {
-            let item = g.state.building_item(e.id, g.star_id(), g.orbit, *t);
-            item.is_ok()
-        })
-        .map(Choice::Building)
-        .collect();
-    if let (0, Some(planet)) = (which, g.planet()) {
-        let (units, ships): (Vec<_>, Vec<_>) = ms::build_picks(g.state, e, planet)
-            .into_iter()
-            .partition(|p| matches!(p, ms::BuildPick::Troop(_)));
-        out.extend(units.into_iter().chain(ships).map(Choice::Item));
-    }
-    out
+    let known = apps.filter_map(|a| unit(&a.id).or_else(|| building(a)));
+    known.chain(ships.into_iter().map(Choice::Item)).collect()
 }
 
 /// Whether the planet sends its gift, with this turn's orders.
@@ -592,6 +617,9 @@ impl PlanetScreen {
                     .map(|i| name(g, choice_of(i), i.count))
                     .unwrap_or_default(),
             );
+            if entry.is_some_and(|i| i.scrap) {
+                l.view.colours.insert((*rect).into(), SCRAPPED);
+            }
             if let Some(a) = l.area(rect).filter(|_| entry.is_some()) {
                 l.spots.push((Act::Entry(k as u8), a.at, a.size));
             }
@@ -645,10 +673,10 @@ impl PlanetScreen {
             .scroll
             .insert(TEXT_LIST.into(), self.first(TEXT_LIST));
         l.view.bare.push(TEXT_LIST.into());
-        let (key, or) = if entry.is_some() {
-            ("BQSCRAP", "SCRAP ITEM")
-        } else {
-            ("BQBUILD", "BUILD ITEM")
+        let (key, or) = match entry {
+            Some(i) if i.scrap => ("BQUNSCRP", "UNSCRAP ITEM"),
+            Some(_) => ("BQSCRAP", "SCRAP ITEM"),
+            None => ("BQBUILD", "BUILD ITEM"),
         };
         l.text(ms::BUILD_ITEM, g.word(key, or));
         if entry.is_none() && (self.build.is_none() || queue.len() >= PLACES) {
@@ -672,11 +700,13 @@ impl PlanetScreen {
     }
 
     /// A press on a queue's entry: it is picked, or the picked one goes to
-    /// its place (the original drags it there, `0x575b40`).
-    pub(super) fn entry(&mut self, g: &Game, k: u8) -> Done {
+    /// its place (the original drags it there, `0x575b40`). A right one
+    /// only ever picks (`0x575a80`).
+    pub(super) fn entry(&mut self, g: &Game, k: u8, right: bool) -> Done {
         self.build = None;
         self.scroll.remove(TEXT_LIST);
-        let (Some(from), Some(queue)) = (self.entry.take(), self.queue) else {
+        let held = self.entry.take().filter(|_| !right);
+        let (Some(from), Some(queue)) = (held, self.queue) else {
             self.entry = Some(k);
             return Done::Stay;
         };
@@ -740,17 +770,31 @@ impl PlanetScreen {
         Some(Done::Stay)
     }
 
-    /// BUILD ITEM, or SCRAP ITEM with an entry of the queue picked.
+    /// BUILD ITEM, or SCRAP ITEM or UNSCRAP ITEM with an entry of the
+    /// queue picked (`0x5750e0`).
     fn build_or_scrap(&mut self, g: &Game) -> Done {
         let (Some(queue), Some(mut p)) = (self.queue, ordered(g)) else {
             return Done::Stay;
         };
         let (star, orbit) = (g.star_id(), g.orbit);
         let held = queue_of(&mut p, queue).len();
-        if let Some(at) = self.entry.take() {
-            if usize::from(at) >= held {
+        if let Some(at) = self.entry {
+            let Some(item) = queue_of(&mut p, queue).get(usize::from(at)) else {
+                self.entry = None;
                 return Done::Stay;
+            };
+            // What points went into is marked, and stays picked; the rest
+            // goes at once.
+            if item.progress > 0 {
+                return Done::Order(Command::ScrapBuild {
+                    star,
+                    orbit,
+                    queue,
+                    at,
+                    on: !item.scrap,
+                });
             }
+            self.entry = None;
             return Done::Order(Command::RemoveBuild {
                 star,
                 orbit,

@@ -3517,6 +3517,7 @@ impl GameState {
             troop: false,
             governor: false,
             region: None,
+            scrap: false,
         };
         let queue = crate::planet_buildings::queue_of(app).ok_or_else(|| {
             Rejection::Invalid(format!("{} is not built in a planet's queues", app.id))
@@ -4167,6 +4168,8 @@ impl GameState {
         buffers.sort_by_key(|b| b.issuer);
 
         for b in buffers {
+            let scraps = |c: &Command| matches!(c, Command::ScrapBuild { .. });
+            let scraps = b.commands.iter().any(scraps);
             for (i, c) in b.commands.into_iter().enumerate() {
                 match self.apply(b.issuer, &c) {
                     Ok(()) => report.applied.push((b.issuer, c)),
@@ -4176,6 +4179,11 @@ impl GameState {
                         reason,
                     }),
                 }
+            }
+            if scraps {
+                let systems = self.galaxy.systems.iter_mut().flatten();
+                let planets = systems.flat_map(|s| &mut s.planets);
+                planets.for_each(crate::zoning::drop_scrapped);
             }
         }
         // Answers to messages take effect right after the orders
@@ -4350,6 +4358,7 @@ impl GameState {
                 | Command::SetAutoColonize { .. }
                 | Command::SetMigrationTarget { .. }
                 | Command::RemoveBuild { .. }
+                | Command::ScrapBuild { .. }
                 | Command::MoveBuild { .. }
                 | Command::SetZone { .. }
                 | Command::SetGift { .. }
@@ -5525,6 +5534,41 @@ impl GameState {
                 }
                 let empire = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
                 empire.asks.push((*star, *orbit, i64::from(*amount)));
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::ScrapBuild {
+                    star,
+                    orbit,
+                    queue,
+                    at,
+                    on,
+                },
+            ) => {
+                let planet = self
+                    .galaxy
+                    .systems
+                    .get_mut(star.0 as usize)
+                    .and_then(|s| s.as_mut())
+                    .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == *orbit))
+                    .filter(|p| p.owner == Some(id))
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!(
+                            "no planet of yours at orbit {orbit} of star {}",
+                            star.0
+                        ))
+                    })?;
+                let items = match queue {
+                    0 => &mut planet.ship_queue,
+                    1 => &mut planet.planet_queue,
+                    2 => &mut planet.improvement_queue,
+                    _ => return Err(Rejection::Invalid(format!("no build queue {queue}"))),
+                };
+                let item = items
+                    .get_mut(usize::from(*at))
+                    .ok_or_else(|| Rejection::Invalid(format!("no item {at} in that queue")))?;
+                item.scrap = *on;
                 Ok(())
             }
             (

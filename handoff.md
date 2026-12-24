@@ -114,6 +114,8 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
 * 9.30: the encyclopedia looks as the original's and has its keyword search and See
   Also links (`encyclopedia.rs`); the multi-player lists use the original's rows
   (`Setup::rows`); every screen but the ground scheduler asks for its Master's note.
+* 9.25: SCRAP ITEM only marks a build item that has points in it, until the turn ends,
+  and UNSCRAP ITEM takes the mark off (`Command::ScrapBuild`, tag 124).
 * 9.7: single buildings can be pulled down and queued improvements taken back from
   the planet screen; queues drop what has no place; terraforming suits the most
   numerous people; planets keep their first leader; each orbital belongs to its

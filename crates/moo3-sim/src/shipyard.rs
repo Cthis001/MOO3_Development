@@ -46,6 +46,10 @@ pub struct BuildItem {
     /// An economy area's region (placement code `0x020000RR`, entry
     /// `+0x24`), chosen when it is queued (see [`crate::zoning`]).
     pub region: Option<u8>,
+    /// The owner has it marked to be scrapped (entry `+0x30`, see
+    /// `Command::ScrapBuild`): it goes once the turn's orders are in, so
+    /// no item keeps it from one turn to the next.
+    pub scrap: bool,
 }
 
 impl StableHash for BuildItem {
@@ -69,6 +73,9 @@ impl StableHash for BuildItem {
         if let Some(r) = self.region {
             h.u8(b'R');
             h.u8(r);
+        }
+        if self.scrap {
+            h.u8(b'S');
         }
     }
 }
@@ -100,6 +107,7 @@ impl BuildItem {
             troop: false,
             governor: false,
             region: None,
+            scrap: false,
         }
     }
 }
@@ -309,6 +317,7 @@ mod tests {
             troop: false,
             governor: false,
             region: None,
+            scrap: false,
         };
         let mut q = vec![item(50), item(30), item(40)];
         let done = progress(&mut q, 70);
@@ -335,6 +344,7 @@ mod tests {
             troop: false,
             governor: false,
             region: None,
+            scrap: false,
         }];
         // Turn 1: keeps back a point for each of the 2 turns still to go.
         assert!(progress(&mut q, 100).is_empty());

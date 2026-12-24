@@ -3483,6 +3483,17 @@ pub(crate) fn own_planet(
                 let item = p.improvement_queue.remove(usize::from(at));
                 moo3_sim::zoning::unqueue(&mut p, &item);
             }
+            Command::ScrapBuild {
+                star: ref s,
+                orbit: ref o,
+                queue: 2,
+                at,
+                on,
+            } if here(s, o) => {
+                if let Some(i) = p.improvement_queue.get_mut(usize::from(at)) {
+                    i.scrap = on;
+                }
+            }
             _ => {}
         }
     }
@@ -3557,7 +3568,7 @@ pub fn structure_order(
 /// down, or the mark taken off (order 2); a building likewise (orders 25
 /// to 27); a zoned place cleared (order 62, action 1 with no kind, which
 /// takes a queued area out of the queue too); an item of the improvement
-/// queue taken out (order 61).
+/// queue marked to be scrapped at the turn's end, or not any more.
 pub fn remove_order(
     state: &GameState,
     (star, orbit): (usize, u8),
@@ -3595,12 +3606,13 @@ pub fn remove_order(
             on: !marked,
         }),
         StructureLine::Improvement(k) => {
-            let there = usize::from(k) < p.improvement_queue.len();
-            there.then_some(Command::RemoveBuild {
+            let item = p.improvement_queue.get(usize::from(k))?;
+            Some(Command::ScrapBuild {
                 star: at,
                 orbit,
                 queue: 2,
                 at: k,
+                on: !item.scrap,
             })
         }
         StructureLine::Region(_) => None,
