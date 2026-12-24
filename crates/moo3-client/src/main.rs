@@ -1320,6 +1320,8 @@ struct Hud {
     planet_sort: [usize; 2],
     /// The planets screen's ticked filters, a bit each ([`main_screen::PLANET_FILTERS`]).
     planet_filters: u8,
+    /// The planets screen's VIEW BY choice ([`main_screen::planet_view_words`]).
+    planet_view: usize,
     /// Lines of the planets list scrolled past.
     planet_scroll: usize,
     /// The planets list's picked line, for its buttons: star and orbit.
@@ -2549,6 +2551,7 @@ impl Hud {
             item_info_scroll: ((false, 0, 0), 0),
             planet_sort: [0, 0],
             planet_filters: 0,
+            planet_view: 0,
             planet_scroll: 0,
             planet_pick: None,
             planets_location: false,
@@ -4373,14 +4376,12 @@ impl Hud {
         if screen.name == main_screen::PLANETS_SCREEN {
             if let Some(id) = main_screen::shown_empire(state, player) {
                 let (mut view, mut table, _) =
-                    main_screen::planets_list(state, id, self.planet_sort, self.planet_filters);
-                let shown = main_screen::PLANET_DETAILS.get(self.planet_details);
+                    main_screen::planets_list(state, id, &self.names, self.planet_picks());
+                let shown = main_screen::planet_detail_words(&self.names);
                 view.texts.insert(
                     main_screen::PLANET_DETAILS_BOX.into(),
-                    shown.copied().unwrap_or_default().into(),
+                    shown.get(self.planet_details).cloned().unwrap_or_default(),
                 );
-                view.texts
-                    .insert(main_screen::PLANET_VIEW_BOX.into(), "Dominant".into());
                 // The lines are drawn from their templates
                 // ([`Hud::planet_lines`]); a plain table only without them.
                 let first = self.planet_scroll.min(table.rows.len().saturating_sub(1));
@@ -6888,7 +6889,7 @@ impl Hud {
                 let id = main_screen::shown_empire(state, player);
                 if let (Some(list), Some(id)) = (list, id) {
                     let (_, _, mut spots) =
-                        main_screen::planets_list(state, id, self.planet_sort, self.planet_filters);
+                        main_screen::planets_list(state, id, &self.names, self.planet_picks());
                     spots.drain(..self.planet_scroll.min(spots.len().saturating_sub(1)));
                     // The arrows of a line's Build Queue open the planet's
                     // screen on that build list (`0x4ca4e0`).
@@ -8718,9 +8719,8 @@ impl Hud {
             if y + main_screen::PLANET_LINE_STEP > bottom + 2.0 {
                 break;
             }
-            let Some(line) =
-                main_screen::planet_line(state, me, &self.names, spot, self.planet_details)
-            else {
+            let shows = [self.planet_details, self.planet_view];
+            let Some(line) = main_screen::planet_line(state, me, &self.names, spot, shows) else {
                 continue;
             };
             let at = [list.at[0], y];
@@ -9183,6 +9183,15 @@ impl Hud {
         out
     }
 
+    /// What the planets screen's boxes have picked for its list.
+    fn planet_picks(&self) -> main_screen::PlanetPicks {
+        main_screen::PlanetPicks {
+            sort: self.planet_sort,
+            view: self.planet_view,
+            filters: self.planet_filters,
+        }
+    }
+
     /// The planets the planets screen lists, in its order, by star and
     /// orbit.
     fn planet_spots(
@@ -9191,8 +9200,7 @@ impl Hud {
         player: Option<EmpireId>,
     ) -> Option<Vec<(usize, u8)>> {
         let id = main_screen::shown_empire(state, player)?;
-        let (_, _, spots) =
-            main_screen::planets_list(state, id, self.planet_sort, self.planet_filters);
+        let (_, _, spots) = main_screen::planets_list(state, id, &self.names, self.planet_picks());
         Some(spots)
     }
 
@@ -15365,9 +15373,9 @@ mod tests {
                 ListBox::Matrix,
                 0,
             ),
-            (planets, None, [180.0, 442.0], ListBox::PlanetSort(0), 7),
-            (planets, None, [180.0, 461.0], ListBox::PlanetSort(1), 7),
-            (planets, None, [180.0, 479.0], ListBox::PlanetView, 1),
+            (planets, None, [180.0, 442.0], ListBox::PlanetSort(0), 17),
+            (planets, None, [180.0, 461.0], ListBox::PlanetSort(1), 17),
+            (planets, None, [180.0, 479.0], ListBox::PlanetView, 20),
             (planets, None, [180.0, 498.0], ListBox::PlanetDetails, 5),
         ] {
             hud.open = None;
@@ -15391,6 +15399,9 @@ mod tests {
             let n = list.items.len();
             assert!(n > 0 && (lines == 0 || n == lines), "{of:?}: {n} lines");
             assert!(list.items.iter().all(|i| !i.words.is_empty()), "{of:?}");
+            // Only the planets screen's lists stand on their boxes here.
+            let foot = list.at[1] + list.size[1] * n.min(moo3_client::dropdown::SHOWN) as f32;
+            assert_eq!(foot == list.of[1], screen == planets, "{of:?}");
             // Off the list: it closes, and the screen stays up.
             click(&mut hud, [799.0, 599.0], false);
             assert!(hud.list(&state, me, &[]).is_none(), "{of:?}");

@@ -1,6 +1,7 @@
 //! An open drop-down's list. The original's drop-downs (`DDMENUTX`,
 //! `tDropDownMenuText`) open a list under their box, or above it where it
-//! would run off the foot of the screen (`0x6feb60`); a click on a line
+//! would reach the foot of the screen (`0x6feb60`); the planets screen's
+//! open above wherever there is room. A click on a line
 //! picks it and a click anywhere else closes the list.
 //!
 //! The list (`0x6fedc0`) is made of the box's own picture, whose seven rows
@@ -223,14 +224,34 @@ pub fn wheel(by: isize) -> bool {
 impl Dropdown {
     /// The list of the box at `at` of `size`.
     pub fn open(at: [f32; 2], size: [f32; 2], items: Vec<Item>, picked: usize) -> Dropdown {
+        Dropdown::place(at, size, items, picked, false)
+    }
+
+    /// [`Dropdown::open`] for a box with the original's flag to open its
+    /// list above it (`+0xbc`). Only the planets screen's four have it
+    /// (`0x4cd1e0` to `0x4cd2d0`).
+    pub fn open_above(at: [f32; 2], size: [f32; 2], items: Vec<Item>, picked: usize) -> Dropdown {
+        Dropdown::place(at, size, items, picked, true)
+    }
+
+    /// Where a box's list goes (`0x6feb60`): `above` is its flag. A list
+    /// that touches the screen's foot counts as over it, and one as high
+    /// as the room above the box as too high for it.
+    fn place(
+        at: [f32; 2],
+        size: [f32; 2],
+        items: Vec<Item>,
+        picked: usize,
+        above: bool,
+    ) -> Dropdown {
         let tall = size[1] * items.len().min(SHOWN) as f32;
-        // Above only where it fits there and not below (`0x6feb60`).
+        // One with a scroll bar is two pixels higher (`0x6fedc0`).
+        let frame = if items.len() > SHOWN { 2.0 } else { 0.0 };
         let below = at[1] + size[1];
-        let y = if below + tall > SCREEN_HIGH && tall <= at[1] {
-            at[1] - tall
-        } else {
-            below
-        };
+        let over = below + tall + frame >= SCREEN_HIGH;
+        let fits = tall + frame < at[1];
+        let up = if above { fits || over } else { fits && over };
+        let y = if up { at[1] - tall } else { below };
         let first = LIVE
             .with(|l| *l.borrow())
             .filter(|l| same(l.of, at) && l.total == items.len())
@@ -443,6 +464,41 @@ pub(crate) mod tests {
         assert_eq!(list(540.0).at, [10.0, 480.0]);
         let line = under.area(2);
         assert_eq!((line.at, line.rollover), ([10.0, 160.0], Some(ROLLOVER)));
+    }
+
+    #[test]
+    fn a_box_with_the_flag_opens_its_list_above_wherever_it_fits() {
+        let top = |y: f32, n: usize, above: bool| {
+            let items = (0..n).map(|i| Item::from(i.to_string())).collect();
+            let (at, size) = ([10.0, y], [50.0, 20.0]);
+            let list = if above {
+                Dropdown::open_above(at, size, items, 0)
+            } else {
+                Dropdown::open(at, size, items, 0)
+            };
+            list.at[1]
+        };
+        // Room both ways: the flag decides.
+        assert_eq!((top(300.0, 5, false), top(300.0, 5, true)), (320.0, 200.0));
+        // Too little above: both open below; exactly enough is too little.
+        assert_eq!((top(100.0, 5, false), top(100.0, 5, true)), (120.0, 120.0));
+        assert_eq!(top(101.0, 5, true), 1.0);
+        // Below, a list that touches the foot is over it.
+        assert_eq!((top(479.0, 5, false), top(480.0, 5, false)), (499.0, 380.0));
+        // Ten lines and a scroll bar are two pixels higher than ten lines.
+        assert_eq!((top(201.0, 10, true), top(201.0, 11, true)), (1.0, 221.0));
+        assert_eq!(top(203.0, 11, true), 3.0);
+        assert_eq!(
+            (top(379.0, 10, false), top(379.0, 11, false)),
+            (399.0, 179.0)
+        );
+        // Room neither way (never so on the game's screens): only the flag's
+        // box still opens above.
+        let tall = |above| {
+            let items = (0..4).map(|i| Item::from(i.to_string())).collect();
+            Dropdown::place([0.0, 200.0], [50.0, 100.0], items, 0, above).at[1]
+        };
+        assert_eq!((tall(false), tall(true)), (300.0, -200.0));
     }
 
     #[test]

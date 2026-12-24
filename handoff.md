@@ -3,7 +3,7 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before is
-`git show 8fd795e:handoff.md` (the Senate's PROPOSE NEW BILL); what it and the ones
+`git show 212a569:handoff.md` (the Planets tab's drop-down lists); what it and the ones
 it names, and `git show a49804a:handoff.md` (drop-down lists), list as left or for
 the next QA still stands.
 
@@ -14,7 +14,7 @@ What the original does: `docs/reverse-engineering/ui-layouts.md`, the DDMENUTX
 notes. Traced in the exe, not watched in the running game.
 
 * Escape in the game closes the screen with its open list, as the original does
-  (`Hud::escape`). It is kept as a fault, row 142 of `docs/original-bugs.md`; the
+  (`Hud::escape`). It is kept as a fault, row 143 of `docs/original-bugs.md`; the
   screens where the port closed only the list were changed to match.
 * A right press opens no drop-down on any screen. With a list open it does
   nothing on the list or its box (`dropdown::holds`) and closes it elsewhere.
