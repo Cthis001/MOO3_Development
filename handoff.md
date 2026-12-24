@@ -3,8 +3,9 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before is
-`git show 7375793:handoff.md` (section 9, PR 508); its leads, probes and "For the
-next QA" still stand, as do the older handoffs it names.
+`git show a80fba9:handoff.md` (the galaxy map's drawing, 9.27), and before it
+`git show 7375793:handoff.md` (section 9, PR 508); what they list as left and for the
+next QA still stands, as do the older handoffs they name.
 
 ## What this thread did
 
@@ -17,6 +18,14 @@ from QA copy B's round 5 (tested on main 345925b, before PR 508).
   Multi-player Setup uses the same count.
 * Race Picks from GAME MENU (view only, CLOSE) and the chosen race's name on its card
   were already in PR 508; nothing was changed for them.
+* Checked with the real install on the KLACKON turn 200 save: all three are right.
+
+## For the next QA
+
+* Race Picks over a game: the race's option is marked only by a faint dot on its greyed
+  button; compare it with the original (`qaB_22_game_menu_and_race_picks.png`).
+* The list for a save made some turns after an original save was loaded has only a test,
+  no picture.
 
 ## Left, from the same QA round (recheck on a build with PR 508 first)
 

@@ -7315,6 +7315,18 @@ pub fn fit(window: [f32; 2]) -> (f32, [f32; 2]) {
     (s, at)
 }
 
+/// The part of the 800 by 600 screen the galaxy map and the star's panel
+/// show in, between the menu bar and the tabs (`StarDspR`): its top left
+/// and bottom right corners.
+pub const MAP_BOX: [[f32; 2]; 2] = [[2.0, 22.0], [798.0, 555.0]];
+
+/// [`MAP_BOX`] in a window `viewport` big.
+pub fn map_box(viewport: [f32; 2]) -> ([f32; 2], [f32; 2]) {
+    let (s, corner) = fit(viewport);
+    let [lo, hi] = MAP_BOX.map(|p| [corner[0] + p[0] * s, corner[1] + p[1] * s]);
+    (lo, hi)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
