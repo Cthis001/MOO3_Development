@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before is
-`git show 6422592:handoff.md`; what it left still stands.
+`git show 8e7162c:handoff.md` (star system screen, 9.26). What it and the ones
+it names list as left, next or for the next QA still stands.
 
 ## What this thread did
 
@@ -13,7 +14,7 @@ map, and what cuts it off" and "Ship pictures and the fleet panel".
 
 * PR 511: ship picture places and arrows, routes, the popup's and the map's
   edges, turning, tilting, held keys, Home.
-* This PR: task forces away on an Antaran expedition are off the map, out of
+* PR 519: task forces away on an Antaran expedition are off the map, out of
   the fleet panel and out of the fleet hot keys. That was the fleet at Voross
   on the turn-200 KLACKON save. The panel's details name the end of the lane a
   task force is on; they said "None" on its last lane.

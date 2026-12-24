@@ -1,7 +1,20 @@
-//! An open dropdown's list. The original's dropdowns (`DDMENUTX`,
+//! An open drop-down's list. The original's drop-downs (`DDMENUTX`,
 //! `tDropDownMenuText`) open a list under their box, or above it where it
-//! would run off the foot of the screen; a click on a line picks it and a
-//! click anywhere else closes the list.
+//! would run off the foot of the screen (`0x6feb60`); a click on a line
+//! picks it and a click anywhere else closes the list.
+//!
+//! The list (`0x6fedc0`) is made of the box's own picture, whose seven rows
+//! are the box four times, a line under the pointer, a line, and the thumb
+//! of the scroll bar. Its words are set as the box's are. It shows ten
+//! lines at most; a longer one has a scroll bar as wide as a line is high
+//! down its right side, with no arrows. Every line starts out the same, the
+//! one the box shows too.
+//!
+//! Only one list is open at a time, so how far it is scrolled is kept here,
+//! for whichever screen it belongs to: [`Dropdown::open`] takes it up, and
+//! [`press`], [`drag`] and [`wheel`] move it.
+
+use std::cell::RefCell;
 
 use crate::image::{Image, Placed};
 use crate::screen::{self, Align, Area, Painter, TextStyle};
@@ -11,8 +24,17 @@ use crate::screen::{self, Align, Area, Painter, TextStyle};
 pub const ROLLOVER: &str = "pulldwnroll";
 pub const CLOSE: &str = "pulldwnclose";
 
+/// The most lines a list shows at once (`0x6fedc0`).
+pub const SHOWN: usize = 10;
+
 /// How high the screen the lists open on is.
 const SCREEN_HIGH: f32 = 600.0;
+
+/// The rows of a box's picture a list is made of: a line under the pointer
+/// (`0x6fdb30`), a line, and the scroll bar's thumb.
+const LIT: u32 = 4;
+const LINE: u32 = 5;
+const THUMB: u32 = 6;
 
 /// A line of the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,7 +53,8 @@ impl From<String> for Item {
     }
 }
 
-/// A list where it opens: its first line's corner and a line's size.
+/// A list where it opens: its first line's corner and a line's size, the
+/// scroll bar included.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Dropdown {
     pub at: [f32; 2],
@@ -39,90 +62,323 @@ pub struct Dropdown {
     pub items: Vec<Item>,
     /// The line the box shows.
     pub picked: usize,
+    /// The first line shown, past 0 once a long list is scrolled.
+    pub first: usize,
+    /// The corner of the box it hangs from.
+    pub of: [f32; 2],
+}
+
+/// How a box was drawn, for its list to look the same.
+#[derive(Clone)]
+struct Look {
+    at: [f32; 2],
+    strip: Image,
+    style: Option<TextStyle>,
+}
+
+/// The list on the screen: what its scroll bar needs to know.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Live {
+    of: [f32; 2],
+    at: [f32; 2],
+    size: [f32; 2],
+    total: usize,
+    first: usize,
+    /// The pointer holds the thumb: how far down it.
+    held: Option<f32>,
+}
+
+impl Live {
+    fn last(&self) -> usize {
+        self.total.saturating_sub(SHOWN)
+    }
+
+    fn tall(&self) -> f32 {
+        self.size[1] * SHOWN.min(self.total) as f32
+    }
+
+    /// The thumb's top and height: its share of the bar, half a line high
+    /// at least.
+    fn thumb(&self) -> [f32; 2] {
+        let long = (self.tall() * SHOWN as f32 / self.total.max(1) as f32).max(self.size[1] / 2.0);
+        let part = self.first as f32 / self.last().max(1) as f32;
+        [self.at[1] + (self.tall() - long) * part, long]
+    }
+
+    fn on_bar(&self, p: [f32; 2]) -> bool {
+        let right = self.at[0] + self.size[0];
+        self.total > SHOWN
+            && (right - self.size[1]..right).contains(&p[0])
+            && (self.at[1]..self.at[1] + self.tall()).contains(&p[1])
+    }
+}
+
+thread_local! {
+    /// The boxes drawn since the last [`begin`].
+    static LOOKS: RefCell<Vec<Look>> = const { RefCell::new(Vec::new()) };
+    /// The list drawn last.
+    static LIVE: RefCell<Option<Live>> = const { RefCell::new(None) };
+    /// Whether it was drawn since the last [`begin`].
+    static DRAWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The screen is being drawn again: a list that was not on it last time
+/// has closed, and opens at its top the next time.
+pub fn begin() {
+    LOOKS.with(|l| l.borrow_mut().clear());
+    if !DRAWN.with(|d| d.replace(false)) {
+        LIVE.with(|l| *l.borrow_mut() = None);
+    }
+}
+
+/// A box at `at` was drawn from the picture `strip`, its words in `style`.
+pub fn drew_box(at: [f32; 2], strip: &Image, style: Option<TextStyle>) {
+    let strip = strip.clone();
+    LOOKS.with(|l| l.borrow_mut().push(Look { at, strip, style }));
+}
+
+/// Whether a list is on the screen as it was last drawn.
+fn up() -> bool {
+    DRAWN.with(std::cell::Cell::get)
+}
+
+fn same(a: [f32; 2], b: [f32; 2]) -> bool {
+    (a[0] - b[0]).abs() < 0.5 && (a[1] - b[1]).abs() < 0.5
+}
+
+/// The box last drawn at `at`.
+fn look(at: [f32; 2]) -> Option<Look> {
+    LOOKS.with(|l| l.borrow().iter().rev().find(|b| same(b.at, at)).cloned())
+}
+
+/// A press at `p`, in the layout's pixels, on the open list's scroll bar:
+/// its thumb is held, or the list moves a page towards `p`. Whether it was
+/// on the bar, and so must not close the list.
+pub fn press(p: [f32; 2]) -> bool {
+    LIVE.with(|l| {
+        let mut l = l.borrow_mut();
+        let Some(live) = l.as_mut().filter(|l| up() && l.on_bar(p)) else {
+            return false;
+        };
+        let [top, long] = live.thumb();
+        if p[1] < top {
+            live.first = live.first.saturating_sub(SHOWN);
+        } else if p[1] >= top + long {
+            live.first = (live.first + SHOWN).min(live.last());
+        } else {
+            live.held = Some(p[1] - top);
+        }
+        true
+    })
+}
+
+/// The pointer moved to `p` with the button down: a held thumb follows it.
+/// Whether one is held.
+pub fn drag(p: [f32; 2]) -> bool {
+    LIVE.with(|l| {
+        let mut l = l.borrow_mut();
+        let Some((live, held)) = l.as_mut().and_then(|l| l.held.map(|h| (l, h))) else {
+            return false;
+        };
+        let room = (live.tall() - live.thumb()[1]).max(1.0);
+        let part = ((p[1] - held - live.at[1]) / room).clamp(0.0, 1.0);
+        live.first = (part * live.last() as f32).round() as usize;
+        true
+    })
+}
+
+/// The button was let go: the thumb is too.
+pub fn release() {
+    LIVE.with(|l| {
+        if let Some(live) = l.borrow_mut().as_mut() {
+            live.held = None;
+        }
+    });
+}
+
+/// The wheel turned `by` lines down with a list open. Whether one is: it
+/// keeps the wheel from the screen under it.
+pub fn wheel(by: isize) -> bool {
+    LIVE.with(|l| {
+        let mut l = l.borrow_mut();
+        let Some(live) = l.as_mut().filter(|_| up()) else {
+            return false;
+        };
+        live.first = live.first.saturating_add_signed(by).min(live.last());
+        true
+    })
 }
 
 impl Dropdown {
     /// The list of the box at `at` of `size`.
     pub fn open(at: [f32; 2], size: [f32; 2], items: Vec<Item>, picked: usize) -> Dropdown {
-        let tall = size[1] * items.len() as f32;
+        let tall = size[1] * items.len().min(SHOWN) as f32;
+        // Above only where it fits there and not below (`0x6feb60`).
         let below = at[1] + size[1];
-        let y = if below + tall <= SCREEN_HIGH {
-            below
+        let y = if below + tall > SCREEN_HIGH && tall <= at[1] {
+            at[1] - tall
         } else {
-            (at[1] - tall).max(0.0)
+            below
         };
+        let first = LIVE
+            .with(|l| *l.borrow())
+            .filter(|l| same(l.of, at) && l.total == items.len())
+            .map_or(0, |l| l.first);
         Dropdown {
             at: [at[0], y],
             size,
             items,
             picked,
+            first,
+            of: at,
         }
     }
 
-    /// The line under `p`, greyed ones too.
-    pub fn line_at(&self, p: [f32; 2]) -> Option<usize> {
-        let across = (self.at[0]..self.at[0] + self.size[0]).contains(&p[0]);
-        let line = ((p[1] - self.at[1]) / self.size[1]).floor();
-        (across && line >= 0.0 && (line as usize) < self.items.len()).then_some(line as usize)
+    /// Whether it has more lines than it shows, and so a scroll bar.
+    pub fn scrolls(&self) -> bool {
+        self.items.len() > SHOWN
     }
 
-    /// A line, for the pointer to find.
+    /// How wide its lines are: the scroll bar takes a line's height.
+    fn line_wide(&self) -> f32 {
+        let bar = if self.scrolls() { self.size[1] } else { 0.0 };
+        self.size[0] - bar
+    }
+
+    /// The lines that show, by their places in the whole list.
+    fn shown(&self) -> std::ops::Range<usize> {
+        let first = self.first.min(self.items.len().saturating_sub(SHOWN));
+        first..(first + SHOWN).min(self.items.len())
+    }
+
+    /// The line under `p`, greyed ones too: its place in the whole list,
+    /// however far that is scrolled. The scroll bar is no line.
+    pub fn line_at(&self, p: [f32; 2]) -> Option<usize> {
+        let across = (self.at[0]..self.at[0] + self.line_wide()).contains(&p[0]);
+        let line = ((p[1] - self.at[1]) / self.size[1]).floor();
+        let shown = self.shown();
+        (across && line >= 0.0 && (line as usize) < shown.len())
+            .then_some(shown.start + line as usize)
+    }
+
+    /// A line that shows, for the pointer to find.
     fn area(&self, i: usize) -> Area {
-        let at = [self.at[0], self.at[1] + self.size[1] * i as f32];
+        let row = i.saturating_sub(self.shown().start);
+        let at = [self.at[0], self.at[1] + self.size[1] * row as f32];
         Area {
             name: format!("dropDownLine{i}"),
             at,
-            size: self.size,
+            size: [self.line_wide(), self.size[1]],
             opens: None,
             clickable: true,
             label: String::new(),
             press: "",
             rollover: Some(ROLLOVER),
             local: at,
-            lights: false,
+            lights: true,
         }
     }
 
-    /// The list on a dark ground, the line the box shows lit.
+    /// The list as the original draws it, from its box's own picture and
+    /// type (a plain blue and dark words for a box that was not drawn).
     pub fn pictures(&self, paint: &mut dyn Painter) -> Vec<Placed> {
-        screen::shown((0..self.items.len()).map(|i| self.area(i)));
-        let (at, size) = (self.at, self.size);
-        let tall = size[1] * self.items.len() as f32;
-        let edge = [at[0] - 1.0, at[1] - 1.0];
-        let mut out = vec![
-            fill([150, 160, 190, 255], edge, [size[0] + 2.0, tall + 2.0]),
-            fill([8, 12, 28, 255], at, [size[0], tall]),
-        ];
-        for (i, item) in self.items.iter().enumerate() {
-            let at = [at[0], at[1] + size[1] * i as f32];
-            if i == self.picked {
-                out.push(fill([60, 80, 130, 255], at, size));
+        let shown = self.shown();
+        screen::shown(shown.clone().map(|i| self.area(i)));
+        let live = LIVE.with(|l| {
+            let mut l = l.borrow_mut();
+            let held = l.filter(|l| same(l.of, self.of)).and_then(|l| l.held);
+            *l.insert(Live {
+                of: self.of,
+                at: self.at,
+                size: self.size,
+                total: self.items.len(),
+                first: shown.start,
+                held,
+            })
+        });
+        DRAWN.with(|d| d.set(true));
+        let look = look(self.of);
+        let strip = look.as_ref().map(|l| &l.strip);
+        let mut out = Vec::new();
+        let mut style = look
+            .as_ref()
+            .and_then(|l| l.style.clone())
+            .unwrap_or_else(plain_words);
+        (style.wrap, style.breaks, style.one_line) = (false, false, true);
+        for i in shown {
+            let Area { name, at, size, .. } = self.area(i);
+            let row = if screen::is_lit(&name, at) { LIT } else { LINE };
+            out.extend(row_of(strip, row, at, size));
+            let item = &self.items[i];
+            let mut style = style.clone();
+            if item.greyed {
+                style.colour = Some([110, 110, 110]);
             }
-            let style = TextStyle {
-                words: String::new(),
-                key: None,
-                size: 11.0,
-                font: 1,
-                align: Align::Left,
-                valign: Align::Centre,
-                wrap: false,
-                breaks: false,
-                one_line: true,
-                inset: 0.0,
-                drop: 0.0,
-                colour: item.greyed.then_some([110, 110, 110]),
-            };
-            let room = [size[0] - 6.0, size[1]];
-            screen::place_text(
-                [at[0] + 4.0, at[1]],
-                room,
-                &item.words,
-                &style,
-                paint,
-                &mut out,
-            );
+            let start = out.len();
+            screen::place_text(at, size, &item.words, &style, paint, &mut out);
+            cut(&mut out[start..], at[0] + size[0], paint.scale());
+        }
+        if self.scrolls() {
+            let wide = self.size[1];
+            let x = self.at[0] + self.line_wide();
+            out.extend(row_of(strip, LINE, [x, self.at[1]], [wide, live.tall()]));
+            let [y, long] = live.thumb();
+            out.extend(row_of(strip, THUMB, [x, y], [wide - 1.0, long]));
         }
         out
+    }
+}
+
+/// The type of a list whose box was not drawn.
+fn plain_words() -> TextStyle {
+    TextStyle {
+        words: String::new(),
+        key: None,
+        size: 11.0,
+        font: 4,
+        align: Align::Left,
+        valign: Align::Centre,
+        wrap: false,
+        breaks: false,
+        one_line: true,
+        inset: 4.0,
+        drop: 0.0,
+        colour: Some([0, 0, 0]),
+    }
+}
+
+/// Row `row` of a box's picture stretched over `at` and `size`. In the
+/// last three rows it is as wide as it is high, after the guide column.
+fn row_of(strip: Option<&Image>, row: u32, at: [f32; 2], size: [f32; 2]) -> Vec<Placed> {
+    let high = strip.map_or(0, |s| s.height / 7);
+    if let Some(strip) = strip.filter(|_| high > 0) {
+        let x = screen::guide(strip);
+        return Placed::nine_slice(&strip.crop(x, row * high, high, high), at, size);
+    }
+    let ground = match row {
+        LIT => [126, 173, 204, 255],
+        LINE => [70, 138, 182, 255],
+        _ => [118, 215, 255, 255],
+    };
+    vec![
+        fill([0, 0, 0, 255], at, size),
+        fill(
+            ground,
+            [at[0] + 1.0, at[1] + 1.0],
+            [size[0] - 2.0, size[1] - 2.0],
+        ),
+    ]
+}
+
+/// Cuts words off at `right`.
+fn cut(words: &mut [Placed], right: f32, scale: f32) {
+    for p in words {
+        let over = p.at[0] + p.size[0] - right;
+        if over > 0.0 {
+            let keep = ((p.size[0] - over).max(0.0) * scale).floor() as u32;
+            p.image = p.image.crop(0, 0, keep, p.image.height);
+            p.size[0] = keep as f32 / scale;
+        }
     }
 }
 
@@ -136,12 +392,32 @@ fn fill(rgba: [u8; 4], at: [f32; 2], size: [f32; 2]) -> Placed {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
+    /// A painter whose words are ten pixels wide and white, however long.
+    pub(crate) struct Fake;
+
+    impl Painter for Fake {
+        fn picture(&mut self, _: &str) -> Option<Image> {
+            None
+        }
+        fn text(&mut self, _: &str, _: &TextStyle) -> Option<Image> {
+            Some(Image {
+                width: 10,
+                height: 8,
+                rgba: vec![255; 320],
+            })
+        }
+    }
+
+    fn list_of(y: f32, n: usize, picked: usize) -> Dropdown {
+        let items = (0..n).map(|i| Item::from(i.to_string())).collect();
+        Dropdown::open([10.0, y], [50.0, 20.0], items, picked)
+    }
+
     fn list(y: f32) -> Dropdown {
-        let items = ["a", "b", "c"].map(|w| Item::from(w.to_owned()));
-        Dropdown::open([10.0, y], [50.0, 20.0], items.to_vec(), 0)
+        list_of(y, 3, 0)
     }
 
     #[test]
@@ -156,5 +432,100 @@ mod tests {
         assert_eq!(list(540.0).at, [10.0, 480.0]);
         let line = under.area(2);
         assert_eq!((line.at, line.rollover), ([10.0, 160.0], Some(ROLLOVER)));
+    }
+
+    #[test]
+    fn a_long_list_shows_ten_lines_beside_a_scroll_bar() {
+        // Ten lines fit without a bar.
+        assert!(!list_of(100.0, 10, 0).scrolls());
+        assert_eq!(
+            list_of(100.0, 10, 0).line_at([55.0, 125.0]),
+            Some(0),
+            "ten lines take the whole width"
+        );
+        let long = list_of(100.0, 35, 30);
+        assert_eq!(long.first, 0, "it opens at its top, whatever is picked");
+        assert_eq!(long.line_at([15.0, 319.0]), Some(9));
+        assert_eq!(long.line_at([15.0, 321.0]), None);
+        assert_eq!(long.line_at([45.0, 125.0]), None, "the bar is no line");
+        // Ten lines are what must fit above the box too.
+        assert_eq!(list_of(500.0, 35, 0).at, [10.0, 300.0]);
+    }
+
+    #[test]
+    fn the_wheel_the_track_and_the_thumb_scroll() {
+        begin();
+        assert!(!wheel(1), "no list is open");
+        list_of(100.0, 35, 0).pictures(&mut Fake);
+        let first = || list_of(100.0, 35, 0).first;
+        assert!(wheel(3));
+        assert_eq!(first(), 3);
+        // Lines are counted in the whole list.
+        assert_eq!(list_of(100.0, 35, 0).line_at([15.0, 125.0]), Some(3));
+        assert!(wheel(-9));
+        assert_eq!(first(), 0);
+        assert!(!press([15.0, 125.0]), "a line is not the bar");
+        assert!(press([50.0, 315.0]), "the track under the thumb");
+        assert_eq!(first(), 10);
+        assert!(press([50.0, 121.0]));
+        assert_eq!(first(), 0);
+        // The thumb is held where it was pressed and follows to the end.
+        assert!(!drag([50.0, 200.0]));
+        assert!(press([50.0, 125.0]));
+        assert_eq!(first(), 0);
+        assert!(drag([50.0, 900.0]));
+        assert_eq!(first(), 25);
+        release();
+        assert!(!drag([50.0, 0.0]));
+        assert_eq!(first(), 25);
+        // Another box's list has its own top, and so has this one once it
+        // has closed.
+        assert_eq!(list_of(140.0, 35, 0).first, 0);
+        begin();
+        assert_eq!(first(), 25, "it is still open");
+        // Drawn without it: its bar takes no more presses.
+        assert!(!press([50.0, 125.0]) && !wheel(1));
+        begin();
+        assert_eq!(first(), 0);
+    }
+
+    #[test]
+    fn lines_look_like_their_box_and_the_picked_one_is_not_lit() {
+        begin();
+        // A picture of seven rows, each its number, after a guide column.
+        let mut strip = Image::new(9, 28);
+        for (i, p) in strip.rgba.chunks_exact_mut(4).enumerate() {
+            let (x, row) = (i % 9, (i / 36) as u8);
+            p.copy_from_slice(&if x == 0 {
+                [0, 0, 0, 255]
+            } else {
+                [100, 100, row, 255]
+            });
+        }
+        let mut style = plain_words();
+        style.inset = 6.0;
+        drew_box([10.0, 100.0], &strip, Some(style));
+        let rows = |l: &Dropdown| {
+            let mut rows: Vec<u8> = l
+                .pictures(&mut Fake)
+                .iter()
+                .map(|p| p.image.rgba[2])
+                .collect();
+            rows.dedup();
+            rows
+        };
+        // Plain lines and their words, the picked one like the rest.
+        assert_eq!(rows(&list_of(100.0, 2, 1)), [5, 255, 5, 255]);
+        let words = list_of(100.0, 2, 1).pictures(&mut Fake);
+        let words = words.iter().find(|p| p.image.rgba[2] == 255).unwrap();
+        assert_eq!(words.at, [16.0, 126.0], "where the box has its own");
+        // The one under the pointer is lit.
+        let area = list_of(100.0, 2, 1).area(1);
+        assert!(screen::set_lit(Some(&area)));
+        assert_eq!(rows(&list_of(100.0, 2, 1)), [5, 255, 4, 255]);
+        screen::set_lit(None);
+        // A long list ends in its bar and thumb.
+        let long = rows(&list_of(100.0, 12, 0));
+        assert_eq!(long[long.len() - 2..], [5, 6]);
     }
 }
