@@ -10,6 +10,7 @@
 use moo3_core::EmpireId;
 use moo3_data::rules::sitrep::{Priority, ReportType};
 use moo3_sim::reports::{kind, Report, Value};
+use moo3_sim::senate::BillId;
 use moo3_sim::{GameState, Issuer, TurnReport};
 
 use crate::main_screen::{planet_name, Names, Table};
@@ -35,20 +36,197 @@ pub struct Item {
     pub class: u8,
     /// The row's `Icon` picture, empty for none.
     pub icon: String,
-    /// Where its text's link leads, when the port follows it.
-    pub link: Option<Link>,
+    /// The links in the text.
+    pub links: Vec<Span>,
 }
 
-/// A link of a report's own text (`<H>#<Diplomacy>#Diplomacy<H>`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A link of a report: the name in the text that shows it, and where a
+/// click on it leads (`0x456740`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Span {
+    /// The bytes of [`Item::text`] it shows as.
+    pub at: std::ops::Range<usize>,
+    /// Where it leads; none for one whose planet, star or bill a loaded
+    /// save's report names is not found.
+    pub to: Option<Link>,
+}
+
+/// Where a link leads, by the tag the original writes into the text
+/// (`<H>#<Kind>id#Name<H>`).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Link {
-    /// The foreign office's DIPLOMACY tab (`0x456740`).
+    /// `<Planet>`, `<DEA>`, `<MiltBQ>`, `<PlntBQ>` and `<FLUBot>`
+    /// (`0x587170`): the planet's screen for the player's own, the star
+    /// system screen with it picked for another's.
+    Planet {
+        star: usize,
+        orbit: u8,
+        shows: Shows,
+    },
+    /// `<System>` (`0x587620`): the star, picked on the map, or its system
+    /// screen with Shift down (`0x6e4b80`).
+    System(usize),
+    /// `<Research>` (`0x587410`): the technology matrix at it, or the
+    /// Victory screen's Antaran X's for one of those.
+    Research(String),
+    /// `<Diplomacy>` (`0x5874a0`): the foreign office's DIPLOMACY tab.
     Diplomacy,
+    /// `<OrionSenate>` (`0x587760`): its ORION SENATE tab.
+    Senate,
+    /// `<SenateBill>` (`0x587560`): that tab with the bill open.
+    Bill {
+        id: BillId,
+        target: Option<EmpireId>,
+    },
+    /// `<Leaders>` (`0x587500`): the Personnel screen's LEADERS tab.
+    Leaders,
+    /// `<Spies>` (`0x5876b0`): its ESPIONAGE tab at the spy, by its row in
+    /// `OperativeNames`.
+    Spy(i64),
 }
 
-/// The link in a text as the strings have it.
-fn link(text: &str) -> Option<Link> {
-    text.contains("<H>#<Diplomacy>#").then_some(Link::Diplomacy)
+/// What a link to the player's own planet opens on its screen (`0x90fb78`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shows {
+    /// `<Planet>`: the screen alone.
+    Planet,
+    /// `<DEA>` (0): PLANETARY INFRASTRUCTURE.
+    Infrastructure,
+    /// `<MiltBQ>` (1) and `<PlntBQ>` (2): the military and the planetary
+    /// queue.
+    Queue(u8),
+}
+
+impl Item {
+    /// The text with its links marked for [`crate::screen`] to underline.
+    pub fn marked(&self) -> String {
+        let mut out = String::with_capacity(self.text.len());
+        let mut at = 0;
+        for l in &self.links {
+            out.push_str(&self.text[at..l.at.start]);
+            out.push_str(&crate::screen::linked(&self.text[l.at.clone()]));
+            at = l.at.end;
+        }
+        out.push_str(&self.text[at..]);
+        out
+    }
+}
+
+/// A text being put together, with its links.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Written {
+    text: String,
+    links: Vec<Span>,
+}
+
+impl Written {
+    fn plain(text: String) -> Self {
+        Self {
+            text,
+            links: Vec::new(),
+        }
+    }
+
+    fn link(name: &str, to: Option<Link>) -> Self {
+        let text = name.trim_end().to_owned();
+        let at = 0..text.len();
+        Self {
+            links: vec![Span { at, to }],
+            text,
+        }
+    }
+
+    fn push(&mut self, other: Written) {
+        let by = self.text.len();
+        self.text.push_str(&other.text);
+        self.links.extend(other.links.into_iter().map(|l| Span {
+            at: l.at.start + by..l.at.end + by,
+            to: l.to,
+        }));
+    }
+
+    /// Without the blanks at its end.
+    fn trimmed(mut self) -> Self {
+        let end = self.text.trim_end().len();
+        self.text.truncate(end);
+        self.links.retain(|l| l.at.end <= end);
+        self
+    }
+}
+
+/// The original's own marks in a text (`<H>#<Kind>id#Name<H>`) read:
+/// each shows its name, and `to` says where it leads.
+fn read_links(text: &str, to: &dyn Fn(&str, &str, &str) -> Option<Link>) -> Written {
+    let mut out = Written::default();
+    let mut rest = text;
+    while let Some(i) = rest.find("<H>") {
+        out.text.push_str(&rest[..i]);
+        let after = &rest[i + 3..];
+        let Some(end) = after.find("<H>") else {
+            rest = after;
+            break;
+        };
+        let link = &after[..end];
+        let (front, name) = link.rsplit_once('#').unwrap_or(("", link));
+        let front = front.trim_start_matches('#');
+        let (kind, id) = front
+            .strip_prefix('<')
+            .and_then(|f| f.split_once('>'))
+            .unwrap_or(("", ""));
+        out.push(Written::link(name, to(kind, id, name.trim())));
+        rest = &after[end + 3..];
+    }
+    out.text.push_str(rest);
+    out
+}
+
+/// Where a link of the original's own leads. A saved one names its object
+/// by the original's number, which the port does not keep: planets,
+/// stars, spies and bills are found by the name it shows.
+fn leads(state: &GameState, names: &Names, kind: &str, id: &str, name: &str) -> Option<Link> {
+    let planet = |shows| {
+        let systems = state.galaxy.systems.iter().enumerate();
+        systems
+            .filter_map(|(star, s)| Some((star, s.as_ref()?)))
+            .flat_map(|(star, s)| (0..s.planets.len()).map(move |i| (star, i, s)))
+            .find(|&(star, i, _)| planet_name(state, star, i).trim() == name)
+            .map(|(star, i, s)| Link::Planet {
+                star,
+                orbit: s.planets[i].orbit,
+                shows,
+            })
+    };
+    match kind {
+        "Planet" | "FLUBot" => planet(Shows::Planet),
+        "DEA" => planet(Shows::Infrastructure),
+        "MiltBQ" => planet(Shows::Queue(0)),
+        "PlntBQ" => planet(Shows::Queue(1)),
+        "System" => {
+            let at = state.galaxy.names.iter().position(|n| n.trim() == name);
+            at.map(Link::System)
+        }
+        "Research" => Some(Link::Research(id.trim().to_owned())),
+        "Diplomacy" => Some(Link::Diplomacy),
+        "OrionSenate" => Some(Link::Senate),
+        "SenateBill" => {
+            let found = state.senate.bills.iter().find(|b| {
+                crate::main_screen::bill_title(state, &names.strings, b.id, b.target).trim() == name
+            })?;
+            Some(Link::Bill {
+                id: found.id,
+                target: found.target,
+            })
+        }
+        "Leaders" => Some(Link::Leaders),
+        "Spies" => {
+            let ids = state.races.as_ref().map_or(0, |r| r.spies.name_ids.len());
+            let shown = |n: &i64| crate::personnel::operative_name(state, Some(&names.strings), *n);
+            (0..ids as i64)
+                .find(|n| shown(n).trim() == name)
+                .map(Link::Spy)
+        }
+        _ => None,
+    }
 }
 
 /// A report kind as the screen shows it: its colour, filter group, icon
@@ -226,7 +404,7 @@ fn value_text(state: &GameState, names: &Names, v: &Value) -> String {
         }
         Value::Number(n) => n.to_string(),
         Value::Spy(n) => crate::personnel::operative_name(state, Some(&names.strings), *n),
-        Value::Text(name) => name.clone(),
+        Value::Text(name) | Value::Leader(name) => name.clone(),
         Value::Area(code) => crate::main_screen::area_name(names, u8::try_from(*code).unwrap_or(0)),
         Value::Units { kind, count } => {
             let tech = moo3_sim::ground::UNIT_TECH.get(usize::from(*kind));
@@ -244,6 +422,66 @@ fn value_text(state: &GameState, names: &Names, v: &Value) -> String {
     }
 }
 
+/// A value as the original writes it into a report of `kind`: its name, a
+/// link where the original makes one. Planets are always links, to the
+/// queue for what was built (`0x665980`); an empire is in the reports the
+/// diplomacy and the spies' victims get, and the president's title
+/// (`0x5c24a0`) leads to the senate.
+fn value_written(state: &GameState, names: &Names, kind: &str, v: &Value) -> Written {
+    let to = match v {
+        Value::Planet { star, orbit } => Some(Link::Planet {
+            star: star.0 as usize,
+            orbit: *orbit,
+            shows: match kind {
+                kind::CONSTRUCTION_COMPLETE => Shows::Infrastructure,
+                kind::MILT_CONSTRUCTION_COMPLETE => Shows::Queue(0),
+                _ => Shows::Planet,
+            },
+        }),
+        Value::Star(star) => Some(Link::System(star.0 as usize)),
+        // What a queue built is a plain name.
+        Value::Tech(id)
+            if kind != kind::CONSTRUCTION_COMPLETE && kind != kind::MILT_CONSTRUCTION_COMPLETE =>
+        {
+            Some(Link::Research(id.clone()))
+        }
+        Value::Empire(_) if links_empires(kind) => Some(Link::Diplomacy),
+        Value::Bill { id, target } => Some(Link::Bill {
+            id: *id,
+            target: *target,
+        }),
+        Value::Leader(_) if kind != kind::LEADER_DIED => Some(Link::Leaders),
+        Value::Spy(n) => Some(Link::Spy(*n)),
+        _ if kind == kind::SENATE_ELECTION_STARTS => Some(Link::Senate),
+        _ => None,
+    };
+    let text = value_text(state, names, v);
+    match to {
+        Some(to) => Written::link(&text, Some(to)),
+        None => Written::plain(text),
+    }
+}
+
+/// Whether a report of `kind` names an empire as a link (`0x5874a0`'s
+/// callers): a war that lapses (`0x5b2420`), a side's turn (`0x5b3a20`),
+/// contact made (`0x5bd720`) and a spy's victim (`0x68dae0`).
+fn links_empires(kind: &str) -> bool {
+    matches!(
+        kind,
+        kind::WAR_LAPSE
+            | kind::ENFORCED_PEACE_EXPIRING
+            | kind::ENFORCED_PEACE_EXPIRED
+            | kind::BROKEN_TRADE_AGREEMENT
+            | kind::BROKEN_TREATY
+            | kind::DECLARED_WAR
+            | kind::DECLINED_OFFER
+            | kind::COUNTER_OFFER
+            | kind::ACCEPTED_OFFER
+            | kind::FIRST_CONTACT
+            | kind::REESTABLISH_CONTACT
+    ) || (kind.starts_with("Spy") && kind.ends_with('E'))
+}
+
 fn empire_name(state: &GameState, e: EmpireId) -> String {
     state
         .empires
@@ -252,19 +490,40 @@ fn empire_name(state: &GameState, e: EmpireId) -> String {
         .map_or_else(|| format!("Empire {}", e.0), |x| x.name.clone())
 }
 
-/// Put `with` in for `key` (`%Value1%` and the like) wherever it comes,
-/// in any case, as the original's statement generator does.
-fn fill(text: &str, key: &str, with: &str) -> String {
-    let lower = text.to_ascii_lowercase();
-    let key = key.to_ascii_lowercase();
-    let mut out = String::with_capacity(text.len());
+/// Put each value in for its key (`%Value1%` and the like) wherever it
+/// comes, in any case, as the original's statement generator does.
+fn fill(text: Written, values: &[(&str, Written)]) -> Written {
+    let lower = text.text.to_ascii_lowercase();
+    let mut out = Written::default();
+    let mut links = text.links.into_iter().peekable();
     let mut at = 0;
-    while let Some(i) = lower[at..].find(&key) {
-        out.push_str(&text[at..at + i]);
-        out.push_str(with);
-        at += i + key.len();
+    while at < lower.len() {
+        // A link of the text's own, whole.
+        if let Some(l) = links.next_if(|l| l.at.start <= at) {
+            let name = Written::plain(text.text[l.at.clone()].to_owned());
+            let name = fill(name, values).text;
+            out.push(Written::link(&name, l.to));
+            at = l.at.end.max(at + 1);
+            continue;
+        }
+        let end = links.peek().map_or(lower.len(), |l| l.at.start);
+        let here = &lower[at..end];
+        let next = values
+            .iter()
+            .filter_map(|(key, v)| Some((here.find(key)?, key.len(), v)))
+            .min_by_key(|n| n.0);
+        match next {
+            Some((i, long, v)) => {
+                out.text.push_str(&text.text[at..at + i]);
+                out.push(v.clone());
+                at += i + long;
+            }
+            None => {
+                out.text.push_str(&text.text[at..end]);
+                at = end;
+            }
+        }
     }
-    out.push_str(&text[at..]);
     out
 }
 
@@ -285,27 +544,34 @@ pub fn write(state: &GameState, names: &Names, report: &Report, pick: usize) -> 
             text: report.kind.clone(),
             class,
             icon,
-            link: None,
+            links: Vec::new(),
         };
     };
     let value = |v: &Option<Value>| {
-        v.as_ref()
-            .map_or_else(String::new, |v| value_text(state, names, v))
+        v.as_ref().map_or_else(Written::default, |v| {
+            value_written(state, names, &report.kind, v)
+        })
     };
-    let race = |e: Option<EmpireId>| e.map_or_else(String::new, |e| empire_name(state, e));
-    let link = link(text);
-    let mut text = fill(&shown(text), "%value1%", &value(&report.value1));
-    text = fill(&text, "%value2%", &value(&report.value2));
-    text = fill(&text, "%value3%", &value(&report.value3));
-    text = fill(&text, "%subject%", &value(&report.subject));
-    text = fill(&text, "%race1%", &race(report.race1));
-    text = fill(&text, "%race2%", &race(report.race2));
+    let race =
+        |e: Option<EmpireId>| Written::plain(e.map_or_else(String::new, |e| empire_name(state, e)));
+    let text = read_links(text, &|kind, id, name| leads(state, names, kind, id, name));
+    let written = fill(
+        text.trimmed(),
+        &[
+            ("%value1%", value(&report.value1)),
+            ("%value2%", value(&report.value2)),
+            ("%value3%", value(&report.value3)),
+            ("%subject%", value(&report.subject)),
+            ("%race1%", race(report.race1)),
+            ("%race2%", race(report.race2)),
+        ],
+    );
     Item {
         severity,
-        text,
+        text: written.text,
         class,
         icon,
-        link,
+        links: written.links,
     }
 }
 
@@ -318,39 +584,23 @@ fn star_name(state: &GameState, star: moo3_core::StarId) -> String {
         .unwrap_or_else(|| format!("Star {}", star.0))
 }
 
-/// A link as the original writes it into a report's values, and its own
-/// texts about messages
-/// (`<H>#<Planet>id#Name<H>`, `0x587170`, `0x587410`): what it shows.
-fn shown(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(i) = rest.find("<H>") {
-        out.push_str(&rest[..i]);
-        let after = &rest[i + 3..];
-        let Some(end) = after.find("<H>") else {
-            rest = after;
-            break;
-        };
-        let link = &after[..end];
-        out.push_str(link.rsplit('#').next().unwrap_or(link).trim_end());
-        rest = &after[end + 3..];
-    }
-    out.push_str(rest);
-    out.trim_end().to_owned()
-}
-
 /// The reports an original save kept for its player (`SITREPSV`), as the
 /// original shows them when the save is loaded: `0x588430` posts each
 /// again through `0x587b30` with its saved values. Its four texts are the
 /// args block's strings at `+0x10`, `+0x28`, `+0x40` and `+0x58`, that is
-/// `%subject%`, `%Value1%`, `%Value2%` and `%Value3%`; links show their
-/// names. The original picks the text again with `rand()`; here `pick`
-/// does, by the line's place. Listed red, events, yellow, then green.
+/// `%subject%`, `%Value1%`, `%Value2%` and `%Value3%`, with their links as
+/// marked there. The original picks the text again with `rand()`; here
+/// `pick` does, by the line's place. Listed red, events, yellow, then
+/// green.
 pub fn from_save(
+    state: &GameState,
     names: &Names,
     items: &[moo3_data::gam::small::SitRepItem],
-    turn: u32,
 ) -> Vec<Item> {
+    let read = |text: &str| {
+        let to = |kind: &str, id: &str, name: &str| leads(state, names, kind, id, name);
+        read_links(text, &to).trimmed()
+    };
     let mut out: Vec<Item> = items
         .iter()
         .enumerate()
@@ -359,29 +609,26 @@ pub fn from_save(
             let severity = severity(kind.and_then(|k| k.priority));
             let class = kind.map_or(0, |k| k.class);
             let icon = kind.map(|k| k.icon.clone()).unwrap_or_default();
-            let mut to = None;
-            let text = match kind.filter(|k| !k.texts.is_empty()) {
+            let written = match kind.filter(|k| !k.texts.is_empty()) {
                 Some(k) => {
-                    let pick = (turn as usize).wrapping_add(i) % k.texts.len();
-                    to = link(&k.texts[pick]);
-                    let mut text = shown(&k.texts[pick]);
-                    for (key, v) in ["%subject%", "%value1%", "%value2%", "%value3%"]
-                        .iter()
-                        .zip(&saved.texts)
-                    {
-                        text = fill(&text, key, &shown(v));
-                    }
-                    text = fill(&text, "%race1%", "");
-                    fill(&text, "%race2%", "")
+                    let pick = (state.turn as usize).wrapping_add(i) % k.texts.len();
+                    let keys = ["%subject%", "%value1%", "%value2%", "%value3%"];
+                    let mut values: Vec<_> = keys
+                        .into_iter()
+                        .zip(saved.texts.iter().map(|t| read(t)))
+                        .collect();
+                    values.push(("%race1%", Written::default()));
+                    values.push(("%race2%", Written::default()));
+                    fill(read(&k.texts[pick]), &values)
                 }
-                None => saved.kind.clone(),
+                None => Written::plain(saved.kind.clone()),
             };
             Item {
                 severity,
-                text,
+                text: written.text,
                 class,
                 icon,
-                link: to,
+                links: written.links,
             }
         })
         .collect();
@@ -432,7 +679,7 @@ pub fn changes(
             text,
             class: 0,
             icon: String::new(),
-            link: None,
+            links: Vec::new(),
         })
     };
     for r in &report.rejected {
@@ -605,7 +852,7 @@ mod tests {
             text: String::new(),
             class,
             icon: String::new(),
-            link: None,
+            links: Vec::new(),
         };
         let migrate = item(Severity::Yellow, class_of("Migrate"));
         assert!(passes(&migrate, ALL_FILTERS));
@@ -718,19 +965,34 @@ mod tests {
             texts: Default::default(),
             field_last: 6,
         };
-        for list in [list, from_save(&names, &[saved], 2)] {
+        for list in [list, from_save(&state, &names, &[saved])] {
             assert_eq!(list.len(), 1, "{list:?}");
             assert_eq!(list[0].text, "Read the Letters soon.");
-            assert_eq!(list[0].link, Some(Link::Diplomacy));
+            let link = &list[0].links[0];
+            assert_eq!(&list[0].text[link.at.clone()], "Letters");
+            assert_eq!(link.to, Some(Link::Diplomacy));
+            assert_eq!(list[0].links.len(), 1);
             assert_eq!(list[0].severity, Severity::Event);
         }
     }
 
     #[test]
     fn a_saved_report_shows_its_links_names() {
-        assert_eq!(shown("<H>#<DEA>7013120+8589934600#Urna III<H>"), "Urna III");
-        assert_eq!(shown("<H>#<Leaders>#MH-261 <H> left"), "MH-261 left");
-        assert_eq!(shown("HUMAN "), "HUMAN");
+        let shown = |text: &str| {
+            let read = read_links(text, &|kind, id, name| {
+                assert_eq!(id.is_empty(), kind == "Leaders");
+                (name != "Lost").then_some(Link::Leaders)
+            });
+            let w = read.trimmed();
+            let at: Vec<_> = w.links.iter().map(|l| (l.at.start, l.at.end)).collect();
+            (w.text, at)
+        };
+        let urna = shown("<H>#<DEA>7013120+8589934600#Urna III<H>");
+        assert_eq!(urna, ("Urna III".into(), vec![(0, 8)]));
+        let left = shown("<H>#<Leaders>#MH-261 <H> left");
+        assert_eq!(left, ("MH-261 left".into(), vec![(0, 6)]));
+        assert_eq!(shown("HUMAN "), ("HUMAN".into(), vec![]));
+        let state = GameState::new(3, &GalaxyConfig::default());
         let mut names = Names::default();
         names.reports.insert(
             "Built".into(),
@@ -759,13 +1021,13 @@ mod tests {
             field_last: 6,
         };
         let got = from_save(
+            &state,
             &names,
             &[
                 item("Built", "<H>#<DEA>1+2#Urna III<H>", "Space Port"),
                 item("Stolen", "<H>#<Research>Netizens#Netizenship<H>", "HUMAN "),
                 item("NoRow", "", ""),
             ],
-            99,
         );
         let texts: Vec<_> = got.iter().map(|i| (i.severity, i.text.as_str())).collect();
         assert_eq!(
@@ -780,6 +1042,200 @@ mod tests {
             ]
         );
         assert_eq!(got[1].class, 5);
+        // The links stand where their names do; a planet the game does not
+        // have leads nowhere.
+        let tech = Some(Link::Research("Netizens".into()));
+        assert_eq!(
+            got[0].links,
+            [Span {
+                at: 12..23,
+                to: tech
+            }]
+        );
+        let planet = &got[1].links[0];
+        assert_eq!(
+            (&got[1].text[planet.at.clone()], &planet.to),
+            ("Urna III", &None)
+        );
+    }
+
+    /// Each value is a link where the original makes one, and leads where
+    /// its link does.
+    #[test]
+    fn values_are_links_where_the_original_makes_them() {
+        let state = GameState::new(3, &GalaxyConfig::default());
+        let mut names = Names::default();
+        let kinds = [
+            kind::CONSTRUCTION_COMPLETE,
+            kind::MILT_CONSTRUCTION_COMPLETE,
+            kind::NEW_COLONY,
+            kind::ENTOURAGE_LEADER,
+            kind::LEADER_DIED,
+            kind::FIRST_CONTACT,
+            kind::LOSE_CONTACT,
+            kind::THEY_BOMBARDED,
+            kind::TECH_COMPLETE,
+            kind::EXP_ENTIRE_SYSTEM,
+            kind::SENATE_ELECTION_STARTS,
+            "SpyDeadKilledCapturedE",
+            "SpyBuilt",
+        ];
+        for k in kinds {
+            let kind = Kind {
+                texts: vec!["A %Value1%, b %Value2%.".into()],
+                ..Kind::default()
+            };
+            names.reports.insert(k.into(), kind);
+        }
+        let planet = Value::Planet {
+            star: moo3_core::StarId(2),
+            orbit: 4,
+        };
+        let to_planet = |shows| {
+            Some(Link::Planet {
+                star: 2,
+                orbit: 4,
+                shows,
+            })
+        };
+        let tech = Value::Tech("Netizens".into());
+        let leader = Value::Leader("Hxee' Tchidala".into());
+        let them = Value::Empire(EmpireId(2));
+        let leads = |k: &str, a: &Value, b: Option<&Value>| -> Vec<Option<Link>> {
+            let mut r = Report::new(EmpireId(1), k).value1(a.clone());
+            r.value2 = b.cloned();
+            let item = write(&state, &names, &r, 0);
+            for l in &item.links {
+                let name = &item.text[l.at.clone()];
+                assert!(!name.is_empty() && !name.contains([',', '%']), "{name}");
+            }
+            item.links.into_iter().map(|l| l.to).collect()
+        };
+        let built = leads(kind::CONSTRUCTION_COMPLETE, &planet, Some(&tech));
+        assert_eq!(built, [to_planet(Shows::Infrastructure)]);
+        let built = leads(kind::MILT_CONSTRUCTION_COMPLETE, &planet, Some(&tech));
+        assert_eq!(built, [to_planet(Shows::Queue(0))]);
+        let settled = leads(kind::NEW_COLONY, &planet, None);
+        assert_eq!(settled, [to_planet(Shows::Planet)]);
+        let hired = leads(kind::ENTOURAGE_LEADER, &leader, None);
+        assert_eq!(hired, [Some(Link::Leaders)]);
+        assert!(leads(kind::LEADER_DIED, &leader, None).is_empty());
+        assert_eq!(
+            leads(kind::FIRST_CONTACT, &them, None),
+            [Some(Link::Diplomacy)]
+        );
+        assert!(leads(kind::LOSE_CONTACT, &them, None).is_empty());
+        let bombed = leads(kind::THEY_BOMBARDED, &them, Some(&planet));
+        assert_eq!(bombed, [to_planet(Shows::Planet)]);
+        let done = leads(kind::TECH_COMPLETE, &tech, None);
+        assert_eq!(done, [Some(Link::Research("Netizens".into()))]);
+        let star = Value::Star(moo3_core::StarId(3));
+        assert_eq!(
+            leads(kind::EXP_ENTIRE_SYSTEM, &star, None),
+            [Some(Link::System(3))]
+        );
+        let title = Value::Text("President".into());
+        let vote = leads(kind::SENATE_ELECTION_STARTS, &title, None);
+        assert_eq!(vote, [Some(Link::Senate)]);
+        assert_eq!(
+            leads("SpyDeadKilledCapturedE", &them, None),
+            [Some(Link::Diplomacy)]
+        );
+        let spy = leads("SpyBuilt", &Value::Spy(7), Some(&them));
+        assert_eq!(spy, [Some(Link::Spy(7))]);
+        // The screen gets the names marked.
+        let r = Report::new(EmpireId(1), kind::ENTOURAGE_LEADER).value1(leader);
+        let item = write(&state, &names, &r, 0);
+        assert_eq!(item.text, "A Hxee' Tchidala, b .");
+        let marked = crate::screen::linked("Hxee' Tchidala");
+        assert_eq!(item.marked(), format!("A {marked}, b ."));
+    }
+
+    /// The lines of the original's reports that the audit missed: the port
+    /// writes each from its row, and a turn's pick reaches all three texts.
+    #[test]
+    fn the_audits_lines_are_written() {
+        let Some(Ok(install)) = moo3_data::Install::from_env() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let types = moo3_data::rules::sitrep::load(&install.rules().unwrap()).unwrap();
+        let strings = install.strings("English").unwrap();
+        let mut names = Names::default();
+        load_names(&mut names, &types, &strings);
+        names.techs.insert("Netizens".into(), "Netizenship".into());
+        let me = EmpireId(1);
+        let mut state = GameState::new(3, &GalaxyConfig::default());
+        state.galaxy.names = vec!["Alpha".into()];
+        let at = || Value::Text("Alpha II".into());
+        let report = |k: &str| Report::new(me, k);
+        let lines = [
+            (
+                report(kind::LOST_PLANET_POP_DOWN).value1(at()),
+                "Sir, we've lost the planet Alpha II due to the population falling too low.",
+            ),
+            (
+                report(kind::LOST_PLANET_POP_DOWN).value1(at()),
+                "The population on planet Alpha II has been dropping steady.",
+            ),
+            (
+                report(kind::SB_DEFEND_LOST).value1(at()),
+                "Sir! Our forces on Alpha II have suffered a terrible defeat defending the planet.",
+            ),
+            (
+                report(kind::SB_DEFEND_LOST).value1(at()),
+                "Sir! Our forces on Alpha II have been overwhelmed and have lost the battle.",
+            ),
+            (
+                report(kind::SB_DEFEND_LOST).value1(at()),
+                "The battle at Alpha II has been lost and our forces have been destroyed.",
+            ),
+            (
+                report(kind::THEY_BOMBARDED)
+                    .value1(Value::Text("Trghugu".into()))
+                    .value2(at()),
+                "Sir! The Trghugu empire has bombarded the planet Alpha II!",
+            ),
+            (
+                report("StealTechT").value1(Value::Tech("Netizens".into())),
+                "Spies have stolen the Netizenship technologies from us!",
+            ),
+            (
+                report(kind::ENTOURAGE_LEADER).value1(Value::Leader("Hxee' Tchidala".into())),
+                "Having heard tales of your Empire's success, Hxee' Tchidala has offered",
+            ),
+            (
+                report(kind::LOSE_CONTACT).value1(Value::Text("QX-214-ZEID".into())),
+                "QX-214-ZEID",
+            ),
+            (
+                report(kind::PENDING_MESSAGES),
+                "Sir, we've been contacted by other Empires. You can respond through the \
+                 Diplomacy Screen.",
+            ),
+        ];
+        let mut turn = state.clone().advance_turn();
+        for (r, line) in lines {
+            // The same report over three turns gives its three texts.
+            let told: std::collections::BTreeSet<_> = (0..3)
+                .map(|t| {
+                    turn.turn = t;
+                    turn.reports = vec![r.clone()];
+                    changes(&state, &state, &turn, me, &names)[0].text.clone()
+                })
+                .collect();
+            assert!(told.iter().any(|t| t.contains(line)), "{line}: {told:?}");
+            let differ = names.reports[&r.kind]
+                .texts
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>();
+            assert_eq!(told.len(), differ.len(), "{}", r.kind);
+        }
+        // A leader who died is named, with no link.
+        let r = report(kind::LEADER_DIED).value1(Value::Leader("Hxee' Tchidala".into()));
+        let item = write(&state, &names, &r, 0);
+        assert_eq!(item.text, "Your leader Hxee' Tchidala has died.");
+        assert_eq!((item.severity, item.links.len()), (Severity::Event, 0));
     }
 
     #[test]
