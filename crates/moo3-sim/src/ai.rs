@@ -1743,7 +1743,6 @@ fn governor_pick(
 ) -> Option<Pick> {
     use crate::governor::{Candidate, PlanetFacts, Supply};
     use crate::modifiers::Tag;
-    use crate::planet_buildings::Place;
     let l = &planet.economy;
     let mut f = PlanetFacts {
         population,
@@ -1885,44 +1884,19 @@ fn governor_pick(
         _ => &planet.improvement_queue,
     };
     // The buildings come first (`0x666020`), in map order: those the
-    // empire knows for this queue (by class, `0x666720`), not already
-    // queued (nor, for the planetary queue, built), with a place. A
-    // `System` building is only for the system's main planet, an
-    // `Imperial` one only for the capital, and a planet building needs
-    // its allowance. With a government area on the planet, a system seat
-    // is not for the capital's system (but the capital), and the imperial
-    // seat needs the main planet's system seat.
-    let gov_regions = crate::planet_buildings::regions_with(planet, AreaKind::Government);
-    let has = |id: &str| crate::planet_buildings::has(planet, Tag::new(id));
+    // empire knows that the queue takes.
+    let rank = crate::planet_buildings::Rank {
+        main: seats.is_main,
+        capital: seats.is_capital,
+        capital_system: seats.in_capital_system,
+    };
+    let placed = |a: &crate::projects::AppRule| {
+        crate::planet_buildings::place_code(a, planet, &rules.placement, &sites.regions) != 0
+    };
     let mut candidates: Vec<Candidate> = offers
         .iter()
         .copied()
-        .filter(|a| {
-            (!a.building.system || seats.is_main) && (!a.building.imperial || seats.is_capital)
-        })
-        .filter(|a| queue != Queue::Planetary || !has(&a.id))
-        .filter(|a| match a.id.as_str() {
-            "SystSeat" => gov_regions == 0 || !seats.in_capital_system || seats.is_capital,
-            "ImpeSeat" => gov_regions == 0 || (seats.is_main && has("SystSeat")),
-            _ => true,
-        })
-        .filter(|a| {
-            (a.building.place != Some(Place::Planet) && a.building.special.is_none())
-                || crate::planet_buildings::allowance(&rules.research, planet, a) >= 1
-        })
-        .filter(|a| {
-            matches!(
-                a.building.place,
-                Some(Place::Area(_) | Place::Region | Place::Planet)
-            )
-        })
-        .filter(|a| {
-            let id = Tag::new(&a.id);
-            !items.iter().any(|i| i.building.map(|b| b.0) == Some(id))
-        })
-        .filter(|a| {
-            crate::planet_buildings::place_code(a, planet, &rules.placement, &sites.regions) != 0
-        })
+        .filter(|a| crate::planet_buildings::takes(&rules.research, planet, queue, rank, a, placed))
         .map(|a| {
             let (priority, serves) = building_priority(&goals, planet, a);
             Candidate {

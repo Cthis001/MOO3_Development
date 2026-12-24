@@ -3,6 +3,7 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
+`git show df74a18:handoff.md` (Ship Design's item panels),
 `git show f0c4a698:handoff.md` (new games' seeds, autosaves; its "after a load"
 item is done here),
 `git show f0f155c:handoff.md` (task forces away on expeditions),
