@@ -30,6 +30,7 @@
 // - 0x63da3a: Name generator case.
 // - 0x63e82a: Name generator case.
 // - 0x63e94f: Name generator case: weighted pick, -999 for none.
+// - 0x63cfca: Name generator case (letter pair counts).
 
 use std::collections::BTreeMap;
 

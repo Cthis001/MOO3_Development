@@ -2,19 +2,22 @@
 //! side may use in this turn's battle for a planet, and its battle plan.
 //!
 //! The original opens `GroundCombat_Phase2_Panel` in the turn's combat
-//! step, once the troops are down (`0x442d60`), and takes the orders at
-//! READY (`0x441970`). The port asks before the turn ends: when the player
-//! sends troops down, or clicks a planet they are already fighting over.
-//! READY queues the plan ([`Command::GroundPlan`]) and the weapons
-//! ([`Command::GroundWeapons`]). Without them the side draws its own.
+//! step, once the troops are down, for a battle the player leads
+//! (`0x442d60`; [`crate::invasion`]), and takes the orders at READY
+//! (`0x441970`): the plan ([`Command::GroundPlan`]) and the weapons
+//! ([`Command::GroundWeapons`]). The port has played the turn by then, with
+//! the side's own drawn orders, and plays it again with these.
 //!
-//! Once a battle is over the original plays its radio report in the same
+//! Once the battle is over the original plays its radio report in the same
 //! window (`0x599f00`): the lines fill the pre-battle list one by one,
-//! each with its voice. The port opens the window again after the turn,
-//! for each ground battle the player fought ([`Window::after`]); READY
-//! closes it.
+//! each with its voice ([`Window::fought`]). DONE closes it.
 
-use crate::main_screen::{attack_of, planet_name, ScreenContent, Table};
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x59ac70: Plays the ground battle's sounds one after another.
+
+use crate::main_screen::{planet_name, ScreenContent, Table};
+use crate::mixer::Cue;
 use moo3_core::{EmpireId, StarId};
 use moo3_data::rules::ground::{Intensity, PLANS, RACE_COLUMNS};
 use moo3_sim::ground::{self, unit};
@@ -47,6 +50,13 @@ const TO_OVERVIEW: &str = "Go2OvrvR";
 /// The DETAILS tab's list of units, and how many rows it shows.
 pub const UNIT_LIST: &str = "DtailRct";
 const ROWS: usize = 6;
+/// The OVERVIEW tab's list, and its heading and each line of it, with where
+/// their layouts have them and how high they are.
+pub const OVERVIEW_LIST: &str = "OvrvwRct";
+const OVERVIEW_HEADER: (&str, [f32; 2], f32) =
+    ("GroundCombat_Phase2Overview_Header", [48.0, 37.0], 28.0);
+const OVERVIEW_LINE: (&str, [f32; 2], f32) =
+    ("GroundCombat_Phase2Overview_Template", [100.0, 100.0], 17.0);
 /// The picked unit's figures, how far they scroll, and by how much a
 /// click scrolls them.
 pub const FIGURES: &str = "UInfoRct";
@@ -134,12 +144,21 @@ pub struct Window {
     details: bool,
     /// The first row its list shows.
     first: usize,
-    /// The picked unit's row.
+    /// The rows whose own are folded away, by their place in the whole
+    /// tree.
+    folded: std::collections::BTreeSet<usize>,
+    /// The first row the OVERVIEW tab's list shows.
+    first_kind: usize,
+    /// The picked unit, by its place in the whole tree.
     picked: Option<usize>,
     /// How far the picked unit's figures are scrolled.
     scrolled: f32,
     /// After the battle: its radio report.
     report: Option<Report>,
+    /// READY has given the orders, and the turn is being played again.
+    sent: bool,
+    /// The battle, as the turn was played last.
+    battle: ground::GroundRecord,
 }
 
 /// A battle's radio report as it plays: its lines' tags and words, one
@@ -223,25 +242,13 @@ struct Row {
     unit: Option<(EmpireId, ground::Trooper)>,
 }
 
-/// Whether `viewer` has a ground battle to fight this turn for the planet
-/// at `orbit` of `star`: as its attacker (`true`), with troops there or
-/// ordered down, or as its owner (`false`).
-pub fn battle(
-    state: &GameState,
-    star: usize,
-    orbit: u8,
-    viewer: EmpireId,
-    queued: &[Command],
-) -> Option<bool> {
-    let p = planet(state, star, orbit)?;
-    let owner = p.owner?;
-    if owner == viewer {
-        let attacked = p.troops.iter().any(|f| f.empire != owner);
-        return attacked.then_some(false);
-    }
-    let here = p.troops.iter().any(|f| f.empire == viewer);
-    let landing = landings(star, orbit, queued).next().is_some();
-    (here || landing).then_some(true)
+/// Whether `viewer` fights on the ground of the planet at `orbit` of
+/// `star`: with troops there, or as its owner against another's.
+pub fn battle(state: &GameState, star: usize, orbit: u8, viewer: EmpireId) -> bool {
+    planet(state, star, orbit).is_some_and(|p| {
+        let there = |mine: bool| p.troops.iter().any(|f| (f.empire == viewer) == mine);
+        p.owner.is_some_and(|o| there(o != viewer))
+    })
 }
 
 fn planet(state: &GameState, star: usize, orbit: u8) -> Option<&moo3_sim::system::Planet> {
@@ -256,92 +263,73 @@ fn units(forces: &[&ground::GroundForce]) -> Vec<ground::Trooper> {
         .collect()
 }
 
-/// The task forces ordered to land on the planet.
-fn landings(
-    star: usize,
-    orbit: u8,
-    queued: &[Command],
-) -> impl Iterator<Item = moo3_core::TaskForceId> + '_ {
-    queued
-        .iter()
-        .filter(|c| matches!(c, Command::LandTroops { .. }))
-        .filter_map(attack_of)
-        .filter(move |(_, s, o)| s.0 as usize == star && *o == orbit)
-        .map(|(id, ..)| id)
-}
-
-/// The planet a ground battle order is for.
-pub fn ordered(c: &Command) -> Option<(StarId, u8)> {
-    match *c {
-        Command::GroundPlan { star, orbit, .. } | Command::GroundWeapons { star, orbit, .. } => {
-            Some((star, orbit))
-        }
-        _ => None,
-    }
-}
-
 impl Window {
-    /// Opens on the orders already queued for the planet, or as the
-    /// original does: no special weapons, high collateral damage (the
-    /// layout's choice) and the first plan. (The original starts on the
-    /// plan the side drew, which the port does not know before the turn.)
-    pub fn open(
-        state: &GameState,
-        star: usize,
-        orbit: u8,
-        viewer: EmpireId,
-        queued: &[Command],
-    ) -> Option<Window> {
-        let attacking = battle(state, star, orbit, viewer, queued)?;
-        let mut w = Window {
-            star,
-            orbit,
-            attacking,
-            special: [false; 3],
-            collateral: ground::HIGH_COLLATERAL,
-            plan: 0,
-            details: false,
-            first: 0,
-            picked: None,
-            scrolled: 0.0,
-            report: None,
-        };
-        w.plan = *w.plans(state, viewer, queued).first()?;
-        let at = (StarId(star as u32), orbit);
-        for c in queued.iter().filter(|c| ordered(c) == Some(at)) {
-            match *c {
-                Command::GroundPlan { plan, .. } => w.plan = plan,
-                Command::GroundWeapons {
-                    special,
-                    collateral,
-                    ..
-                } => {
-                    w.special = special;
-                    w.collateral = collateral;
-                }
-                _ => {}
-            }
-        }
-        Some(w)
-    }
-
-    /// The window again after a battle, playing its radio `report`.
-    pub fn after(record: &ground::GroundRecord, viewer: EmpireId, report: Report) -> Window {
-        let attacking = record.empires[0] == viewer;
-        let plan = record.plans[usize::from(!attacking)];
+    /// Opens for `viewer` to lead their side of `battle`, as the original
+    /// does: no special weapons, high collateral damage (the layout's
+    /// choice) and the plan the side drew.
+    pub fn open(battle: &ground::GroundRecord, viewer: EmpireId) -> Window {
+        let attacking = battle.empires[0] == viewer;
+        let plan = battle.plans[usize::from(!attacking)];
         Window {
-            star: record.star.0 as usize,
-            orbit: record.orbit,
+            star: battle.star.0 as usize,
+            orbit: battle.orbit,
             attacking,
             special: [false; 3],
             collateral: ground::HIGH_COLLATERAL,
             plan: u8::try_from(plan).unwrap_or(0),
             details: false,
             first: 0,
+            folded: Default::default(),
+            first_kind: 0,
             picked: None,
             scrolled: 0.0,
-            report: Some(report),
+            report: None,
+            sent: false,
+            battle: battle.clone(),
         }
+    }
+
+    /// The battle has been fought as ordered (`battle`, as it came out):
+    /// its radio `report` plays, over the OVERVIEW tab.
+    pub fn fought(&mut self, battle: &ground::GroundRecord, report: Report) {
+        self.battle = battle.clone();
+        self.details = false;
+        self.picked = None;
+        self.folded.clear();
+        self.report = Some(report);
+    }
+
+    /// Whether READY has been pressed.
+    pub fn sent(&self) -> bool {
+        self.sent
+    }
+
+    /// The battle's noise, over and over until its report is done
+    /// (`0x441970`): of the special weapons allowed one, with one of the
+    /// two plain sounds at half its volume, or a plain one alone. `roll`
+    /// picks them.
+    pub fn noise(&self, roll: usize) -> Cue {
+        let plain = ["CombatAll", "CombatLaser"][roll % 2];
+        let special = ["CombatNuclear", "CombatChemical", "CombatBio"];
+        let special = special.into_iter().zip(self.special);
+        let allowed: Vec<_> = special.filter(|s| s.1).map(|s| s.0).collect();
+        Cue::Play(match allowed.len() {
+            0 => vec![(plain, 1.0, true)],
+            n => vec![(allowed[roll / 2 % n], 1.0, true), (plain, 0.5, true)],
+        })
+    }
+
+    /// The attacker and the defender.
+    pub fn sides(&self) -> [EmpireId; 2] {
+        self.battle.empires
+    }
+
+    fn viewer(&self) -> EmpireId {
+        self.battle.empires[usize::from(!self.attacking)]
+    }
+
+    fn enemy(&self) -> EmpireId {
+        self.battle.empires[usize::from(self.attacking)]
     }
 
     /// The radio report, once the battle is over.
@@ -353,90 +341,20 @@ impl Window {
         self.report.as_mut()
     }
 
-    /// The player's forces in the battle: on the planet, and aboard the
-    /// task forces ordered to land.
-    fn our_forces<'a>(
-        &self,
-        state: &'a GameState,
-        viewer: EmpireId,
-        queued: &[Command],
-    ) -> Vec<&'a ground::GroundForce> {
-        let mut all = self.on_planet(state, viewer);
-        if self.attacking {
-            for id in landings(self.star, self.orbit, queued) {
-                let tf = state.fleets.task_forces.iter().find(|t| t.id == id);
-                all.extend(tf.iter().flat_map(|t| &t.troops));
-            }
-        }
-        all
-    }
-
-    fn ours(
-        &self,
-        state: &GameState,
-        viewer: EmpireId,
-        queued: &[Command],
-    ) -> Vec<ground::Trooper> {
-        units(&self.our_forces(state, viewer, queued))
-    }
-
-    /// The other side's forces, once the two have met on the planet;
-    /// before that the player does not know them.
-    fn their_forces<'a>(
-        &self,
-        state: &'a GameState,
-        viewer: EmpireId,
-    ) -> Option<Vec<&'a ground::GroundForce>> {
-        let met = planet(state, self.star, self.orbit)
-            .is_some_and(|p| !self.attacking || p.troops.iter().any(|f| f.empire == viewer));
-        let them = self.enemy(state).filter(|_| met)?;
-        Some(self.on_planet(state, them))
-    }
-
-    fn theirs(&self, state: &GameState, viewer: EmpireId) -> Option<Vec<ground::Trooper>> {
-        self.their_forces(state, viewer).map(|f| units(&f))
-    }
-
-    fn on_planet<'a>(
-        &self,
-        state: &'a GameState,
-        empire: EmpireId,
-    ) -> Vec<&'a ground::GroundForce> {
-        let forces = planet(state, self.star, self.orbit).map_or(&[][..], |p| &p.troops[..]);
-        forces.iter().filter(|f| f.empire == empire).collect()
-    }
-
-    /// The other side: the planet's owner, or the empire whose troops
-    /// attack the player's planet (the last to land, as the battle has it).
-    fn enemy(&self, state: &GameState) -> Option<EmpireId> {
-        if let Some(r) = &self.report {
-            return Some(r.empires[usize::from(self.attacking)]);
-        }
-        let p = planet(state, self.star, self.orbit)?;
-        if self.attacking {
-            return p.owner;
-        }
-        let mut last = p.troops.iter().rev().map(|f| f.empire);
-        last.find(|&e| Some(e) != p.owner)
-    }
-
-    /// The attacker and the defender.
-    pub fn sides(&self, state: &GameState, viewer: EmpireId) -> [Option<EmpireId>; 2] {
-        let them = self.enemy(state);
-        if self.attacking {
-            [Some(viewer), them]
-        } else {
-            [them, Some(viewer)]
-        }
+    /// An empire's forces in the battle; the owner's militia are one.
+    fn forces(&self, empire: EmpireId) -> Vec<&ground::GroundForce> {
+        let all = self.battle.forces.iter();
+        all.filter(|f| f.empire == empire).collect()
     }
 
     /// The plans the side may choose (`0x5997a0`): vertical ones only with
     /// a unit that can make them.
-    fn plans(&self, state: &GameState, viewer: EmpireId, queued: &[Command]) -> Vec<u8> {
+    fn plans(&self, state: &GameState) -> Vec<u8> {
         let Some(races) = state.races.as_ref() else {
             return Vec::new();
         };
-        let units = self.ours(state, viewer, queued);
+        let viewer = self.viewer();
+        let units = units(&self.forces(viewer));
         let rows: Vec<ground::UnitRows> = units.iter().map(|t| t.rows).collect();
         let gear = ground::gear_of(&ground::equipment(state), viewer);
         let vertical = ground::makeup(&races.ground, &rows, gear.as_ref()).vertical;
@@ -450,43 +368,39 @@ impl Window {
             .collect()
     }
 
-    fn siege<'a>(&self, state: &'a GameState) -> Option<&'a ground::Siege> {
-        let star = StarId(self.star as u32);
-        let mut all = state.ground.sieges.iter();
-        all.find(|s| s.star == star && s.orbit == self.orbit)
-    }
-
-    /// The attacker's share of the planet's regions, from 0 to 1.
-    pub fn attacker_share(&self, state: &GameState, viewer: EmpireId) -> f32 {
-        let held = self.siege(state).map_or(&[][..], |s| &s.held[..]);
-        let [attacker, _] = self.sides(state, viewer);
-        let Some(attacker) = attacker.and_then(|e| u8::try_from(e.0).ok()) else {
-            return 0.0;
+    /// The attacker's share of the planet's regions, from 0 to 1: before
+    /// the battle, or after it once it is over.
+    pub fn attacker_share(&self, state: &GameState) -> f32 {
+        let attacker = self.battle.empires[0];
+        let now = planet(state, self.star, self.orbit).filter(|_| self.report.is_some());
+        let holders: Vec<Option<EmpireId>> = match now {
+            Some(p) => p
+                .body
+                .regions
+                .iter()
+                .map(|r| r.holder.or(p.owner))
+                .collect(),
+            None => self.battle.holders.iter().copied().map(Some).collect(),
         };
-        let taken = held.iter().filter(|&&h| h == attacker);
-        taken.count() as f32 / held.len().max(1) as f32
+        let taken = holders.iter().filter(|&&h| h == Some(attacker)).count();
+        taken as f32 / holders.len().max(1) as f32
     }
 
     /// A click on the window's rect `rect`, inside the panel `group`
     /// ([`group_at`]). A right click steps the plan back. READY gives the
-    /// orders, and the window should close.
+    /// orders, and the battle should be fought with them.
     pub fn click(
         &mut self,
         (group, rect): (&str, &str),
         right: bool,
         state: &GameState,
-        viewer: EmpireId,
-        queued: &[Command],
     ) -> Option<[Command; 2]> {
-        // After the battle only the tabs change; READY closes the window
-        // ([`Window::closes`]).
-        if self.report.is_some() {
-            if rect == TO_DETAILS || rect == TO_OVERVIEW {
-                self.details = rect == TO_DETAILS;
-            }
+        // After the battle DONE closes the window ([`Window::closes`]).
+        if self.sent || self.report.is_some() {
             return None;
         }
         if rect == READY {
+            self.sent = true;
             let (star, orbit) = (StarId(self.star as u32), self.orbit);
             return Some([
                 Command::GroundPlan {
@@ -506,7 +420,7 @@ impl Window {
             self.details = rect == TO_DETAILS;
         }
         if rect == PLAN {
-            let all = self.plans(state, viewer, queued);
+            let all = self.plans(state);
             let i = all.iter().position(|&p| p == self.plan).unwrap_or(0);
             if let Some(&p) = all.get(crate::main_screen::next_offer(i, all.len(), right)) {
                 self.plan = p;
@@ -527,7 +441,7 @@ impl Window {
         None
     }
 
-    /// Whether a click on `rect` closes the window without orders: READY,
+    /// Whether a click on `rect` closes the window: DONE,
     /// once the battle is over.
     pub fn closes(&self, rect: &str) -> bool {
         self.report.is_some() && rect == READY
@@ -545,15 +459,7 @@ impl Window {
     /// A click at `p` in one of the window's two lists ([`UNIT_LIST`] and
     /// [`FIGURES`]), `p` and `size` from the list's corner: on its scroll
     /// bar, whose halves scroll up and down, or on a unit, to pick it.
-    pub fn list_click(
-        &mut self,
-        list: &str,
-        p: [f32; 2],
-        size: [f32; 2],
-        state: &GameState,
-        viewer: EmpireId,
-        queued: &[Command],
-    ) {
+    pub fn list_click(&mut self, list: &str, p: [f32; 2], size: [f32; 2]) {
         let down = p[1] >= size[1] / 2.0;
         let bar = p[0] >= size[0] - BAR;
         if list == FIGURES {
@@ -564,9 +470,17 @@ impl Window {
             return;
         }
         if !self.details {
+            if bar {
+                let last = unit::COUNT.saturating_sub(ROWS - 1);
+                self.first_kind = if down {
+                    (self.first_kind + ROWS / 2).min(last)
+                } else {
+                    self.first_kind.saturating_sub(ROWS / 2)
+                };
+            }
             return;
         }
-        let rows = self.rows(state, viewer, &moo3_data::Strings::default(), queued);
+        let rows = self.shown(self.rows(&moo3_data::Strings::default()));
         if bar {
             let last = rows.len().saturating_sub(ROWS);
             self.first = if down {
@@ -580,22 +494,39 @@ impl Window {
         if row < 0.0 || row as usize >= ROWS {
             return;
         }
-        let row = self.first + row as usize;
-        if rows.get(row).is_some_and(|r| r.unit.is_some()) {
-            self.picked = Some(row);
+        let Some((i, row)) = rows.get(self.first + row as usize) else {
+            return;
+        };
+        if row.unit.is_some() {
+            self.picked = Some(*i);
             crate::screen::set_pressed(crate::screen::LIST_PICK);
+        } else if !self.folded.remove(i) {
+            // A heading folds what is under it away, or out again
+            // (`0x440e70`).
+            self.folded.insert(*i);
+            let left = self.shown(self.rows(&moo3_data::Strings::default())).len();
+            self.first = self.first.min(left.saturating_sub(ROWS));
         }
+    }
+
+    /// The rows of the whole tree that no fold hides, each with its place in
+    /// it.
+    fn shown(&self, rows: Vec<Row>) -> Vec<(usize, Row)> {
+        let mut under: Option<usize> = None;
+        let mut out = Vec::new();
+        for (i, r) in rows.into_iter().enumerate() {
+            if under.is_some_and(|depth| r.depth > depth) {
+                continue;
+            }
+            under = self.folded.contains(&i).then_some(r.depth);
+            out.push((i, r));
+        }
+        out
     }
 
     /// The order of battle: each side's forces and their units
     /// (`0x440ef0`), each named after its type and number.
-    fn rows(
-        &self,
-        state: &GameState,
-        viewer: EmpireId,
-        strings: &moo3_data::Strings,
-        queued: &[Command],
-    ) -> Vec<Row> {
+    fn rows(&self, strings: &moo3_data::Strings) -> Vec<Row> {
         let row = |depth, words: &str| Row {
             depth,
             words: words.to_owned(),
@@ -603,21 +534,18 @@ impl Window {
         };
         let word = |key: &str, plain: &str| strings.get(key).unwrap_or(plain).trim().to_owned();
         let mut out = vec![row(0, &word("GRCORBTL", "ORDER OF BATTLE"))];
-        let ours = self.our_forces(state, viewer, queued);
-        let theirs = self.their_forces(state, viewer);
-        for (title, forces) in [
-            (word("GRCOURS_", "OURS:"), Some(ours)),
-            (word("GRCTHEIR", "THEIRS:"), theirs),
+        for (title, side) in [
+            (word("GRCOURS_", "OURS:"), self.viewer()),
+            (word("GRCTHEIR", "THEIRS:"), self.enemy()),
         ] {
-            out.push(row(0, &title));
-            let Some(forces) = forces else {
-                out.push(row(1, "?"));
-                continue;
-            };
+            let forces = self.forces(side);
+            out.push(row(1, &title));
             for (n, force) in forces.iter().enumerate() {
                 let kind = ["Division", "Corps", "Army"].get(usize::from(force.kind));
                 let kind = kind.copied().unwrap_or("Force");
-                out.push(row(1, &format!("{kind} {}", n + 1)));
+                let named = Some(&force.name).filter(|n| !n.is_empty()).cloned();
+                let name = named.unwrap_or_else(|| format!("{kind} {}", n + 1));
+                out.push(row(2, &name));
                 let mut numbers = [0usize; unit::COUNT];
                 for u in &force.units {
                     let name = UNITS.get(u.rows.kind).copied().unwrap_or_default();
@@ -626,7 +554,7 @@ impl Window {
                         *n
                     });
                     out.push(Row {
-                        depth: 2,
+                        depth: 3,
                         words: format!("{name} {number}"),
                         unit: Some((force.empire, *u)),
                     });
@@ -637,11 +565,11 @@ impl Window {
     }
 
     /// The DETAILS tab's list.
-    fn details(&self, rows: &[Row]) -> Table {
+    fn details(&self, rows: &[(usize, Row)]) -> Table {
         let mut list = Table::new(UNIT_LIST, &[0, 60, 120], &[]);
-        for (i, r) in rows.iter().enumerate().skip(self.first).take(ROWS) {
-            let mut cells = vec![String::new(); r.depth];
-            if self.picked == Some(i) {
+        for (i, r) in rows.iter().skip(self.first).take(ROWS) {
+            let mut cells = vec![String::new(); r.depth.saturating_sub(1)];
+            if self.picked == Some(*i) {
                 if let Some(mark) = cells.last_mut() {
                     ">".clone_into(mark);
                 }
@@ -702,10 +630,8 @@ impl Window {
     pub fn content(
         &self,
         state: &GameState,
-        viewer: EmpireId,
         races: &[String],
         strings: &moo3_data::Strings,
-        queued: &[Command],
     ) -> [ScreenContent; 2] {
         let mut c = ScreenContent::default();
         c.view.hide = HIDDEN.map(String::from).to_vec();
@@ -716,7 +642,7 @@ impl Window {
         };
         c.view.hide.push(own.into());
         c.view.buttons.insert(other.into(), 0);
-        let rows = self.rows(state, viewer, strings, queued);
+        let rows = self.rows(strings);
         let picked = self.picked.and_then(|i| rows.get(i)?.unit);
         let figures = picked.and_then(|u| Window::figures(state, u, strings));
         let figures = figures.unwrap_or_default();
@@ -734,11 +660,8 @@ impl Window {
         for (rect, by) in MOVED {
             c.view.shift.insert(rect.into(), by);
         }
-        let name = |e: Option<EmpireId>| {
-            let e = e.and_then(|e| state.empire(e));
-            e.map(|e| e.name.clone()).unwrap_or_default()
-        };
-        let [attacker, defender] = self.sides(state, viewer);
+        let name = |e| crate::scheduler::empire_name(state, e);
+        let [attacker, defender] = self.battle.empires;
         let rules = state.races.as_ref().map(|r| &r.ground);
         let plan = usize::from(self.plan);
         let t = &mut c.view.texts;
@@ -753,8 +676,8 @@ impl Window {
         t.insert("AttkingR".into(), name(attacker));
         t.insert("DefdingR".into(), name(defender));
         t.insert("AttackrR#2".into(), name(attacker));
-        let race = attacker
-            .and_then(|e| state.empire(e))
+        let race = state
+            .empire(attacker)
             .and_then(|e| races.get(usize::from(e.race)));
         t.insert(
             "DomRaceR/EUINRect@119,0".into(),
@@ -768,21 +691,28 @@ impl Window {
         t.insert(PLAN.into(), words.unwrap_or(code).to_owned());
         // What each side's people fight best on (`0x5958d0`, `0x595960`,
         // `0x5959f0`).
-        let them = self.enemy(state);
-        for (side, at) in [(Some(viewer), "@0,16#2"), (them, "@0,32#2")] {
-            let liked = side.map_or([""; 3], |e| preferences(state, e));
+        for (side, at) in [(self.viewer(), "@0,16#2"), (self.enemy(), "@0,32#2")] {
+            let liked = preferences(state, side);
             for (rect, word) in ["GravPrfR", "TerrPrfR", "BatFPrfR"].iter().zip(liked) {
                 t.insert(format!("{rect}{at}"), word.to_owned());
             }
         }
         // The original counts the turns at the end of the pre-battle list.
-        if let Some(n) = self.siege(state).map(|s| s.turns).filter(|&n| n > 0) {
+        let n = self.battle.turns;
+        if n > 0 {
             let title = strings.get("GRCPHSE2").unwrap_or("GROUND COMBAT: PHASE 2");
             t.insert("Header".into(), format!("{title}/pTurns contested: {n}"));
         }
         // After the battle its report takes the pre-battle list's place.
         if let Some(r) = &self.report {
             c.view.hide.retain(|h| h != REPORT_RECT);
+            // Neither tab opens any more, and READY says DONE.
+            c.view
+                .hide
+                .extend([TO_DETAILS, TO_OVERVIEW].map(String::from));
+            let word = |key: &str, plain: &str| strings.get(key).unwrap_or(plain).trim().to_owned();
+            t.insert(READY.into(), word("CMNDONE", "DONE"));
+            t.insert("PreBttlR".into(), word("GRCBTLIF", "BATTLE INFORMATION:"));
             c.view.hide.extend(PRE_BATTLE.map(String::from));
             c.view.sizes.insert(REPORT_RECT.into(), REPORT_SIZE);
             // The list's style does not wrap, so the port breaks the lines
@@ -813,47 +743,45 @@ impl Window {
         if self.details {
             // The list draws its own heading, which scrolls with it.
             panel.view.hide.push("DtailLst".into());
-            panel.tables.push(self.details(&rows));
-        } else {
-            let list = self.unit_list(state, viewer, strings, queued);
-            panel.tables.push(list);
+            panel.tables.push(self.details(&self.shown(rows)));
         }
         [c, panel]
     }
 
-    /// How many of each type of unit the two sides have.
-    fn unit_list(
-        &self,
-        state: &GameState,
-        viewer: EmpireId,
-        strings: &moo3_data::Strings,
-        queued: &[Command],
-    ) -> Table {
-        let word = |key: &str, plain: &str| {
-            let w = strings.get(key).unwrap_or(plain);
-            w.trim_end_matches([' ', ':']).to_owned()
-        };
-        let (ours, theirs) = (word("GRCOURS_", "OURS"), word("GRCTHEIR", "THEIRS"));
-        let mut list = Table::new("OvrvwRct", &[0, 320, 640], &["", &ours, &theirs]);
-        let count = |units: Vec<ground::Trooper>| {
-            let mut n = [0usize; unit::COUNT];
-            for u in units {
-                if let Some(n) = n.get_mut(u.rows.kind) {
-                    *n += 1;
-                }
-            }
-            n
-        };
-        let ours = count(self.ours(state, viewer, queued));
-        let theirs = self.theirs(state, viewer).map(count);
-        for (i, (kind, a)) in UNITS.iter().zip(ours).enumerate() {
-            let b = theirs.map(|n| n[i]);
-            if a + b.unwrap_or(0) > 0 {
-                let b = b.map_or("?".to_owned(), |b| b.to_string());
-                list.rows.push(vec![(*kind).to_owned(), a.to_string(), b]);
-            }
+    /// What the OVERVIEW tab's list shows (`0x441480`): its heading and a
+    /// line for every type of unit, how many each side came with and what
+    /// they are worth together. Each is a layout, where to draw it from the
+    /// list's corner, and its words.
+    pub fn overview(&self) -> Vec<(&'static str, [f32; 2], ScreenContent)> {
+        if self.details {
+            return Vec::new();
         }
-        list
+        let mut out = Vec::new();
+        let mut y = 0.0;
+        let mut add = |(layout, at, high): (&'static str, [f32; 2], f32), c| {
+            // Only whole lines are drawn.
+            if y + high <= 129.0 {
+                out.push((layout, [-at[0], y - at[1]], c));
+            }
+            y += high;
+        };
+        if self.first_kind == 0 {
+            add(OVERVIEW_HEADER, ScreenContent::default());
+        }
+        let ours = usize::from(!self.attacking);
+        let armies = [ours, 1 - ours].map(|i| self.battle.before[i].kinds);
+        for (kind, name) in UNITS.iter().enumerate().skip(self.first_kind) {
+            let mut c = ScreenContent::default();
+            let [ours, theirs] = armies.map(|a| format!("{}/{}", a[kind].0, a[kind].1));
+            let words = [
+                ("UnitTypR", (*name).to_owned()),
+                ("OurUnitR", ours),
+                ("ThrUnitR", theirs),
+            ];
+            c.view.texts.extend(words.map(|(r, w)| (r.to_owned(), w)));
+            add(OVERVIEW_LINE, c);
+        }
+        out
     }
 }
 
@@ -921,6 +849,13 @@ mod tests {
             result: ground::CONQUERED,
             tallies: [ground::Tally::default(); 2],
             strength: [50, 0],
+            forces: Vec::new(),
+            holders: Vec::new(),
+            turns: 2,
+            before: Default::default(),
+            after: Default::default(),
+            ordered: [true; 2],
+            person: true,
             rating: [3, 3],
             battleground: [1, 1],
             species: [0, 1],
@@ -980,8 +915,10 @@ mod tests {
         let mut r = Report::new(&record, me, &tables, &strings).unwrap();
         r.advance(0.0, |_| None);
         r.advance(1.0, |_| None);
-        let mut w = Window::after(&record, me, r);
-        assert!(!w.attacking);
+        let mut w = Window::open(&record, me);
+        w.details = true;
+        w.fought(&record, r);
+        assert!(!w.attacking && !w.details);
         assert_eq!(usize::from(w.plan), 25);
         let setups = [0, 1].map(|i| moo3_sim::EmpireSetup {
             name: format!("E{i}"),
@@ -992,8 +929,9 @@ mod tests {
             picks: None,
         });
         let state = GameState::with_empires(5, &Default::default(), &setups);
-        assert_eq!(w.sides(&state, me), [Some(EmpireId(1)), Some(me)]);
-        let [c, _] = w.content(&state, me, &[], &strings, &[]);
+        let [c, _] = w.content(&state, &[], &strings);
+        assert_eq!(c.view.texts[READY], "DONE");
+        assert!(c.view.texts["Header"].ends_with("Turns contested: 2"));
         // The defender's two lines so far, in the pre-battle list's place.
         let tags = moo3_sim::radio::report(&record, false, &tables);
         let shown = |t: &str| wrap(t, REPORT_CHARS);
@@ -1002,27 +940,23 @@ mod tests {
         assert_eq!(w.report().map(|r| r.heard().count()), Some(2));
         assert!(!c.view.hide.iter().any(|h| h == REPORT_RECT));
         assert!(c.view.hide.iter().any(|h| h == "GravPrfH"));
-        // Only the tabs answer; READY closes it without orders.
-        assert_eq!(w.click(("", PLAN), false, &state, me, &[]), None);
+        // Only READY answers now, and closes it.
+        assert_eq!(w.click(("", PLAN), false, &state), None);
         assert_eq!(usize::from(w.plan), 25);
         assert!(w.closes(READY) && !w.closes(PLAN));
     }
 
     #[test]
-    fn the_window_orders_a_landings_weapons_and_plan() {
-        let Some(mut state) = crate::orders::tests::real_game() else {
+    fn the_window_orders_a_battles_weapons_and_plan() {
+        let Some(state) = crate::orders::tests::real_game() else {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
             return;
         };
         let (me, them) = (EmpireId(1), EmpireId(2));
         let star = state.empire(them).unwrap().home.unwrap();
-        let at = star.0 as usize;
-        let planets = &state.galaxy.systems[at].as_ref().unwrap().planets;
-        let orbit = planets
-            .iter()
-            .find(|p| p.owner == Some(them))
-            .unwrap()
-            .orbit;
+        let system = state.galaxy.systems[star.0 as usize].as_ref().unwrap();
+        let theirs = system.planets.iter().find(|p| p.owner == Some(them));
+        let orbit = theirs.unwrap().orbit;
         let soldier = ground::Trooper {
             rows: ground::UnitRows {
                 kind: unit::INFANTRY,
@@ -1038,40 +972,44 @@ mod tests {
             fought: false,
             name: String::new(),
         };
-        let fleets = &mut state.fleets.task_forces;
-        let tf = fleets.iter_mut().find(|t| t.owner == me).unwrap();
-        tf.star = star;
-        tf.troops = vec![force(me, 3)];
-        let task_force = tf.id;
-        // No battle before the landing is ordered.
-        assert_eq!(Window::open(&state, at, orbit, me, &[]), None);
-        assert_eq!(battle(&state, at, orbit, them, &[]), None);
-        let queued = vec![Command::LandTroops {
-            task_force,
-            star,
-            orbit,
-        }];
-        let mut w = Window::open(&state, at, orbit, me, &queued).unwrap();
+        let mut record = reported().0;
+        record.star = star;
+        record.orbit = orbit;
+        record.forces = vec![force(them, 1), force(me, 2)];
+        record.holders = vec![them, them, me, them];
+        record.before[0].kinds[unit::INFANTRY] = (2, 18);
+        record.before[1].kinds[unit::INFANTRY] = (1, 9);
+        // Each side opens on the plan it drew.
+        let mut w = Window::open(&record, me);
         assert!(w.attacking);
-        assert_eq!(w.sides(&state, me), [Some(me), Some(them)]);
+        assert_eq!(w.plan, 2);
+        assert_eq!(w.attacker_share(&state), 0.25);
         // Infantry cannot drop from orbit, so plan 3 is left out.
-        let plans = w.plans(&state, me, &queued);
+        let plans = w.plans(&state);
         assert!(plans.len() == 20 && !plans.contains(&3));
         let strings = moo3_data::Strings::default();
-        let [c, o] = w.content(&state, me, &[], &strings, &queued);
+        let [c, o] = w.content(&state, &[], &strings);
         assert_eq!(c.view.radio["ClltDmgR"], 2);
         assert!(!c.view.checks["WpnAuthR/RBtnR001"]);
         assert!(!c.view.texts["GravPrfR@0,32#2"].is_empty());
-        // Our units only: theirs are not known yet.
-        assert_eq!(o.tables[0].rows, [["Infantry", "3", "?"]]);
-        assert_eq!(w.attacker_share(&state, me), 0.0);
-        let mut press = |group, rect| w.click((group, rect), false, &state, me, &queued);
+        assert!(o.tables.is_empty());
+        let over = w.overview();
+        assert_eq!((over.len(), over[0].1), (6, [-48.0, -37.0]));
+        assert_eq!(over[1].1, [-100.0, 28.0 - 100.0]);
+        assert_eq!(over[1].2.view.texts["OurUnitR"], "2/18");
+        assert_eq!(over[1].2.view.texts["ThrUnitR"], "1/9");
+        // It scrolls to the last type.
+        for _ in 0..5 {
+            w.list_click(OVERVIEW_LIST, [255.0, 120.0], [263.0, 129.0]);
+        }
+        let last = w.overview().pop().unwrap();
+        assert_eq!(last.2.view.texts["UnitTypR"], UNITS[unit::COUNT - 1]);
+        let mut press = |group, rect| w.click((group, rect), false, &state);
         assert_eq!(press("WpnAuthR", "RBtnR002"), None);
         assert_eq!(press("ClltDmgR", "RBtnR001"), None);
         assert_eq!(press("", "BttlPlnR"), None);
-        let orders = press("", READY).unwrap();
         assert_eq!(
-            orders,
+            press("", READY).unwrap(),
             [
                 Command::GroundPlan {
                     star,
@@ -1086,27 +1024,14 @@ mod tests {
                 }
             ]
         );
-        // Opened again, it shows what was ordered.
-        let mut all = queued.clone();
-        all.extend(orders);
-        assert_eq!(Window::open(&state, at, orbit, me, &all).unwrap(), w);
-        // Once our troops are down there, the owner has a battle too.
-        let planets = &mut state.galaxy.systems[at].as_mut().unwrap().planets;
-        let p = planets.iter_mut().find(|p| p.orbit == orbit).unwrap();
-        p.troops = vec![force(them, 1), force(me, 2)];
-        let d = Window::open(&state, at, orbit, them, &[]).unwrap();
-        assert!(!d.attacking);
-        assert_eq!(d.sides(&state, them), [Some(me), Some(them)]);
-        assert_eq!(d.plan, 25);
-        let [_, o] = w.content(&state, me, &[], &strings, &[]);
-        assert_eq!(o.tables[0].rows, [["Infantry", "2", "1"]]);
         // The DETAILS tab lists the units one by one and gives the picked
         // one's figures.
-        let mut d = d;
-        assert_eq!(d.panel(), OVERVIEW);
-        let pressed = d.click(("", "Go2DtlsR"), false, &state, them, &[]);
+        let mut d = Window::open(&record, them);
+        assert!(!d.attacking);
+        assert_eq!((d.plan, d.panel()), (25, OVERVIEW));
+        let pressed = d.click(("", "Go2DtlsR"), false, &state);
         assert_eq!((pressed, d.panel()), (None, DETAILS));
-        let [c, o] = d.content(&state, them, &[], &strings, &[]);
+        let [c, o] = d.content(&state, &[], &strings);
         let words = |t: &Table| -> Vec<String> {
             let last = |r: &Vec<String>| r.last().unwrap().clone();
             t.rows.iter().map(last).collect()
@@ -1124,22 +1049,29 @@ mod tests {
         );
         assert_eq!(c.view.texts["TrpTypeR@6,3#2"], "");
         let size = [263.0, 129.0];
-        let at = |d: &mut Window, list, p| d.list_click(list, p, size, &state, them, &[]);
+        let at = |d: &mut Window, list, p| d.list_click(list, p, size);
         // A force cannot be picked; a unit can.
         at(&mut d, UNIT_LIST, [50.0, 45.0]);
-        assert_eq!(d.picked, None);
+        assert_eq!((d.picked, d.folded.len()), (None, 1));
+        at(&mut d, UNIT_LIST, [50.0, 45.0]);
         at(&mut d, UNIT_LIST, [50.0, 63.0]);
         assert_eq!(d.picked, Some(3));
-        let [c, _] = d.content(&state, them, &[], &strings, &[]);
+        let [c, _] = d.content(&state, &[], &strings);
         assert!(!c.view.texts["TrpTypeR@6,3#2"].is_empty());
         assert!(!c.view.texts["NumHitPR@6,223#2"].is_empty());
         assert!(c.view.hide.contains(&"BatFPrfR@6,280".to_owned()));
+        // A heading folds away what is under it, and the pick stays.
+        at(&mut d, UNIT_LIST, [50.0, 27.0]);
+        let [c, o] = d.content(&state, &[], &strings);
+        assert_eq!(words(&o.tables[0])[1..3], ["OURS:", "THEIRS:"]);
+        assert!(!c.view.texts["TrpTypeR@6,3#2"].is_empty());
+        at(&mut d, UNIT_LIST, [50.0, 27.0]);
         // Both lists scroll to their ends.
         for _ in 0..5 {
             at(&mut d, UNIT_LIST, [255.0, 120.0]);
             at(&mut d, FIGURES, [255.0, 120.0]);
         }
-        let [c, o] = d.content(&state, them, &[], &strings, &[]);
+        let [c, o] = d.content(&state, &[], &strings);
         assert_eq!(words(&o.tables[0]).last().unwrap(), "Infantry 2");
         assert!(!c.view.hide.contains(&"BatFPrfR@6,280".to_owned()));
         assert!(c.view.hide.contains(&"TrpTypeR@6,3".to_owned()));

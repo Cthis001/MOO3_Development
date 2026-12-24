@@ -99,8 +99,10 @@ planet's specials) are dropped. They are not part of the state hash.
   `ColonyFailedNoRegion` or `OutpostFailedNoRegion` (one flag for both).
   `OutpostShipLanded` and `ColonyFailedGuardianPlanet` have no row
   ([original-bugs.md](../original-bugs.md), 22), so the port raises
-  neither. The port's outposts own their planet, so a colony or outpost
-  sent to one fails without a report.
+  neither. An outpost ship that finds an outpost on the planet
+  (`+0x1a8` set) tells `OwnedOutpostExists` with the planet and the empire
+  that holds the outpost's region, or `UnownedOutpostExists` when nobody
+  does any more; each such ship tells.
 * **Space battles** (`tCombatResultsForPlayer` slot 11, `0x468970`): each
   side is told whether it attacked or defended a planet or fought over
   a system, and whether it won, lost or neither (`SBAttackWon`,
@@ -111,8 +113,10 @@ planet's specials) are dropped. They are not part of the state hash.
   missions called it off). The
   port takes the planet from the turn report's schedule (`Came::Fought` or
   `Came::Won` with a planet, `GameState::assault`); a planet nothing
-  defended gives the two `Defenseless` reports. It counts ships for the
-  casualties (`reports::battle`).
+  defended gives the two `Defenseless` reports, the second to its owner
+  only: the owner's allies hear nothing. The value of a ship is its
+  design's hull points; the casualties are the empire's own
+  (`BattleRecord::casualties`).
 * **Antaran expeditions** (`0x464160`): each turn's outcome but nothing
   (`AntaranExp1` to `AntaranExp9`).
 * **Contact** (`0x5bd720`): a new record gives `FirstContact`, contact
@@ -198,11 +202,14 @@ planet's specials) are dropped. They are not part of the state hash.
   it the victim's artifacts (`0x464fc0`, not the New Orions'). The port
   runs this for ground conquest and for a planet breaking away to an
   heir (`0x6a2c40` with the heir; a planet that founds a new empire, or
-  is lost to no one, goes through it with `0xff` and kills no one). When an empire dies of anything but
-  resigning (`0x4ae1b0`), every empire in contact with it hears
-  `EmpireDied` too, so the conqueror and the others hear it twice, as in
-  the original. The slot also keeps the planet's loss reason at
-  `+0x88`, which is the death reason `0x4ae1b0` gets.
+  is lost to no one, goes through it with `0xff` and kills no one). The
+  slot also keeps the planet's loss reason at `+0x88`, which is the death
+  reason `0x4ae1b0` gets when the last planet is gone. That death tells
+  every empire in contact `EmpireDied` unless its reason is 0, which is
+  both resigning and a conquered capital: a conquest is told once, by
+  slot 86, while an empire whose capital revolted to an heir is told of
+  twice, as in the original. (Until plan 9.20 the port recorded one
+  reason for all of these and told a conquest twice.)
 
 * **Research** (`0x55cf00`): a field that completes a level tells its
   empire `TechTheoreticalComplete`, with the field and the level it
@@ -236,10 +243,23 @@ planet's specials) are dropped. They are not part of the state hash.
   planet in the bombardment phase. With the destroy flag the reports are
   `TheyDestroyed` and `WeDestroyed` (ported in pass 187,
   [ground-combat.md](ground-combat.md)).
-* Not yet: `TaskForceDisband` and `GroundForceDisband` give the turns
-  the units wait in the delay box (`0x49a340`, `0x499b90`; the wait is
-  ported since pass 140, the reports are not). `TaskForceFormed` comes from an AI command
-  (`0x61d170`, type `0x2f`) not matched to the port's orders yet.
+* **Forces** (9.10): a task force disbanded into the reserve tells
+  `TaskForceDisband` (`0x49c460`) with the longest wait of its ships, its
+  name and its ships; a ground force broken up, on a planet, aboard or
+  after a lost battle, `GroundForceDisband` (`0x59d920`) with the same for
+  its units. One formed on a planet tells `GroundForceFormed` (`0x591970`),
+  and a colony or outpost ship sent by a person's own ministry
+  `ColonyTFChristened` or `OutpostTFChristened` (`0x6274c0`, `0x627e30`).
+* **Leaders** (9.10): `EntourageLeader` (`0x673340`) and `LeaderDied`
+  (`0x68e800`) with the name, made up from the row's species and race when
+  the leader is hired (`0x640030`).
+* **Scandals** (9.10): one of the three worst levels tells its target
+  `CitizenFearT` (`0x689ed0`) with its capital.
+* **Sabotage** (9.10): `0x55fd80` posts `TechOverrunRaceUnknown`, which has
+  no `ReportType` row, so nothing shows.
+* Not yet: `TaskForceFormed`, from an AI command (`0x61d170`, type `0x2f`)
+  not matched to the port's orders, and never seen in the saves;
+  `ColonyTFDisbanded` (`0x65b200`), after a colony task force failed twice.
 
 Not known: what `[0x9d8d94] +0x8c` is. The specials' reports also need
 it set; it may be off while the galaxy is made, in which case the

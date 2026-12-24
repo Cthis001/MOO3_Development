@@ -10,6 +10,19 @@
 // docs/parity/function-verdicts.tsv):
 // - 0x5c1d30: The computer's Senate orders (types 37 to 39).
 // - 0x5c1f80: The computer's Senate orders (types 37 to 39).
+// - 0x5c0c60: Seats, observers, punishments, laws in force and what a passed bill does.
+// - 0x5c0cc0: Seats, observers, punishments, laws in force and what a passed bill does.
+// - 0x5c1850: Seats, observers, punishments, laws in force and what a passed bill does.
+// - 0x5c18d0: Seats, observers, punishments, laws in force and what a passed bill does.
+// - 0x5c1950: Seats, observers, punishments, laws in force and what a passed bill does.
+// - 0x5c1e50: Seats, observers, punishments, laws in force and what a passed bill does.
+// - 0x5c2420: Seats, observers, punishments, laws in force and what a passed bill does.
+// - 0x5c4210: Seats, observers, punishments, laws in force and what a passed bill does.
+// - 0x5c4d00: Seats, observers, punishments, laws in force and what a passed bill does.
+// - 0x5c4e00: Seats, observers, punishments, laws in force and what a passed bill does.
+// - 0x5c4f00: Seats, observers, punishments, laws in force and what a passed bill does.
+// - 0x5c5210: Seats, observers, punishments, laws in force and what a passed bill does.
+// - 0x6ca730: Seats, observers, punishments, laws in force and what a passed bill does.
 
 use std::collections::BTreeSet;
 
@@ -281,6 +294,34 @@ impl Senate {
     /// `0x5c0c40`.
     pub fn seat(&self, e: EmpireId) -> i8 {
         slot(e).map_or(seat::OUT, |i| self.seats[i])
+    }
+
+    /// Nothing is left of `e` (`0x5c0ed0` with no seat): its seat, votes
+    /// and punishments, and the bills it made or that are about it.
+    pub fn forget(&mut self, e: EmpireId) {
+        let Some(i) = slot(e) else {
+            return;
+        };
+        self.seats[i] = seat::OUT;
+        self.votes[i] = 0;
+        self.punished[i] = 0;
+        self.ballots[i] = None;
+        for b in &mut self.ballots {
+            *b = b.filter(|&x| x != e);
+        }
+        self.president = self.president.filter(|&x| x != e);
+        for l in &mut self.leaders {
+            *l = l.filter(|&x| x != e);
+        }
+        self.bills
+            .retain(|b| b.proposer != Some(e) && b.target != Some(e));
+        self.laws.retain(|b| b.target != Some(e));
+        for b in self.bills.iter_mut().chain(&mut self.laws) {
+            b.votes[i] = vote::NONE;
+            b.proposer = b.proposer.filter(|&x| x != e);
+            b.seconder = b.seconder.filter(|&x| x != e);
+        }
+        self.smackdowns.retain(|&x| x != e);
     }
 
     /// In the senate at all, as an observer or better.

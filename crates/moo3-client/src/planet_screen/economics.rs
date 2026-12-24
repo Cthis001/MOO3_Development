@@ -52,12 +52,161 @@ const FIGURES: [(&str, &str); 5] = [
 const COUNTS: [u8; 3] = [1, 5, 10];
 /// A queue holds no more than this many entries (`0x5750e0`).
 const PLACES: usize = 3;
+/// From where the panel shortens its sums and what they add up
+/// (`0x576ac0`).
+const TOTALS: i64 = 10_000;
+const PARTS: i64 = 100_000;
 const GREEN: [u8; 4] = [0, 255, 0, 255];
+/// The name of an entry to be scrapped (`0x574de0`).
+const SCRAPPED: [u8; 3] = [255, 0, 0];
 
 /// The green bar of what is built of an item, 30 by 4.
 pub(super) fn bar(i: &BuildItem, at: [f32; 2]) -> Extra<'static> {
     let share = i.progress.clamp(0, i.cost.max(1)) as f32 / i.cost.max(1) as f32;
     Extra::Fill(GREEN, at, [(30.0 * share).round(), 4.0])
+}
+
+/// Each category's rect on the system screen's panel: its bar and its
+/// figure (tables at `0x912458`, `0x912490`), from category 1 on. The last
+/// is what the others leave, saved or paid off the debt.
+const SYSTEM_FUNDS: [(&str, &str); 6] = [
+    ("MiltSldR", "MiltFndR"),
+    ("PlntSldR", "PlntFndR"),
+    ("EconSldR", "EconFndR"),
+    ("EnvrSldR", "EnvrFndR"),
+    ("RschSldR", "RschFndR"),
+    ("DebtSldR", "DebtFndR"),
+];
+/// Its buttons to the planet screen's build queues (`0x58bc30`).
+const TO_QUEUES: [&str; 2] = ["ToMiltQR", "ToPlntQR"];
+
+/// What a click on the system screen's ECONOMICS panel does.
+pub enum SystemPress {
+    Order(Command),
+    /// Opens the planet screen on a build queue: 0 military, 1 planetary.
+    Queue(u8),
+}
+
+/// The share of `budget` that `money` is, in thousandths, rounded up
+/// (`0x69b2c0`).
+fn share_of(money: i64, budget: i64) -> i64 {
+    if budget > 0 {
+        (money.max(0) * 1000 + budget - 1) / budget
+    } else {
+        0
+    }
+}
+
+/// The system screen's ECONOMICS panel of the player's own planet
+/// (`0x58bee0`): its bank, its build queues and how its budget is shared.
+pub fn system_panel<'a>(g: &Game<'a>, name: &str, at: [f32; 2]) -> Option<SystemPanel<'a>> {
+    let p = ordered(g)?;
+    let mut l = Layer::new(g.layout(name)?, at);
+    let index = g
+        .system()?
+        .planets
+        .iter()
+        .position(|o| o.orbit == g.orbit)?;
+    l.text("PlntNmeR", ms::planet_name(g.state, g.star, index));
+    let r = ms::revenue(g.state, &p);
+    l.text("StrBankR#2", ms::amount(g.names, r.start, TOTALS));
+    l.text("EndBankR#2", ms::amount(g.names, r.end(), TOTALS));
+    let shares = shares(g, &p);
+    let funding = spending::funding(g.state, &p, &shares);
+    build_queues(g, &p, &funding, &mut l);
+    l.view
+        .checks
+        .insert(ms::ECON_AI.into(), ms::viceroy_on(&p, g.star, g.queued));
+    let budget = spending::to_split(&p.budget, p.economy.gross_product).max(0);
+    let given: i64 = funding.money[1..=spending::RESEARCH].iter().sum();
+    for (k, (bar, figure)) in SYSTEM_FUNDS.iter().enumerate() {
+        let k = k + 1;
+        let money = if k > spending::RESEARCH {
+            (budget - given).max(0)
+        } else {
+            funding.money[k]
+        };
+        l.text(figure, format!("{}%", share_of(money, budget) / 10));
+        let [red, green, blue, _] = match k {
+            k if INDUSTRIAL.contains(&k) => STRAINS[funding.strain[0]],
+            spending::RESEARCH => STRAINS[funding.strain[1]],
+            _ => GREEN,
+        };
+        let part = money as f32 / budget.max(1) as f32;
+        l.view
+            .bars
+            .insert((*bar).into(), (part, [red, green, blue]));
+    }
+    Some(SystemPanel(l))
+}
+
+/// The system screen's ECONOMICS panel, laid out.
+pub struct SystemPanel<'a>(Layer<'a>);
+
+impl SystemPanel<'_> {
+    pub fn pieces(&self, paint: &mut dyn Painter) -> Vec<Placed> {
+        let mut out = screen::lay_out(self.0.layout, self.0.at, &self.0.view, paint);
+        for p in &self.0.parts {
+            draw(p, paint, &mut out);
+        }
+        out
+    }
+
+    /// A click at `q`: on Planet Econ AI or on a queue's arrows.
+    pub fn press(&self, g: &Game, q: [f32; 2]) -> Option<SystemPress> {
+        let on = |name: &str| self.0.area(name).is_some_and(|a| a.contains(q));
+        if on(ms::ECON_AI) {
+            let order = ms::viceroy_order(g.state, g.at(), g.queued)?;
+            return Some(SystemPress::Order(order));
+        }
+        let which = TO_QUEUES.iter().position(|b| on(b))?;
+        Some(SystemPress::Queue(which as u8))
+    }
+
+    /// Whether `q` is on the panel.
+    pub fn contains(&self, q: [f32; 2]) -> bool {
+        self.0.areas().first().is_some_and(|a| a.contains(q))
+    }
+
+    #[cfg(test)]
+    pub(super) fn words(&self) -> &BTreeMap<String, String> {
+        &self.0.view.texts
+    }
+}
+
+/// The two build queues: their first items' pictures, with what is built
+/// of each, and the turns the first one takes.
+fn build_queues(g: &Game, p: &Planet, funding: &spending::Funding, l: &mut Layer) {
+    for (k, (list, turns, queue)) in [
+        ("MiltBldQ", "MltTurnR", &p.ship_queue),
+        ("PlntBldQ", "PltTurnR", &p.planet_queue),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let left = moo3_sim::shipyard::turns_left(queue, 0, funding.points[k]);
+        let words = left.filter(|t| *t > 0).map(|t| {
+            let values = [("turnsLeft", t.to_string())];
+            g.fill("BLDQTURN", "%turnsLeft% /pturns", &values)
+        });
+        l.text(turns, words.unwrap_or_default());
+        for (i, rect) in ["BldItem1", "BldItem2", "BldItem3"].iter().enumerate() {
+            l.view
+                .pictures
+                .insert(format!("{list}/{rect}"), String::new());
+            let Some((_, at)) = l.inside(list, rect) else {
+                continue;
+            };
+            if let Some(item) = queue.get(i) {
+                l.part(Extra::Stretched(icon(g, choice_of(item)), at, [32.0, 32.0]));
+                // `ItmScrpG`, lit by the entry's mark (`0x574a20`).
+                if item.scrap {
+                    l.part(Extra::Picture("pic_builditem_scrapped".into(), at));
+                }
+                l.part(bar(item, [at[0] + 1.0, at[1] + 27.0]));
+            }
+        }
+    }
 }
 
 fn shares(g: &Game, p: &Planet) -> [u16; CATEGORIES] {
@@ -120,6 +269,17 @@ fn ordered(g: &Game) -> Option<Planet> {
                 let q = queue_of(&mut p, *queue);
                 if usize::from(*at) < q.len() {
                     q.remove(usize::from(*at));
+                }
+            }
+            Command::ScrapBuild {
+                star,
+                orbit,
+                queue,
+                at,
+                on,
+            } if here(star, orbit) => {
+                if let Some(i) = queue_of(&mut p, *queue).get_mut(usize::from(*at)) {
+                    i.scrap = *on;
                 }
             }
             _ => {}
@@ -189,7 +349,8 @@ fn tech(c: Choice) -> Option<String> {
     }
 }
 
-/// An item's small picture (`0x574110`).
+/// An item's small picture (`0x574110`): a design's ship, or what its
+/// technology shows, ground units too.
 fn icon(g: &Game, c: Choice) -> String {
     let family = g.me().map_or(0, |me| military::family(g, me));
     match c {
@@ -200,8 +361,8 @@ fn icon(g: &Game, c: Choice) -> String {
             Some(d) => military::ship_icon(family, d),
             None => String::new(),
         },
-        Choice::Item(ms::BuildPick::Troop(k)) => military::unit_icon(family, usize::from(k)),
-        Choice::Building(tag) => ms::tech_pictures(g.names, &tag.to_string())
+        _ => tech(c)
+            .and_then(|id| ms::tech_pictures(g.names, &id))
             .map(|[small, _]| small)
             .unwrap_or_default(),
     }
@@ -261,23 +422,31 @@ fn offers(g: &Game, which: u8) -> Vec<Choice> {
         return Vec::new();
     };
     let want = [Queue::Military, Queue::Planetary][usize::from(which.min(1))];
+    let picks = match (which, g.planet()) {
+        (0, Some(planet)) => ms::build_picks(g.state, e, planet),
+        _ => Vec::new(),
+    };
+    let (units, ships): (Vec<_>, Vec<_>) = picks
+        .into_iter()
+        .partition(|p| matches!(p, ms::BuildPick::Troop(_)));
+    // Ground units are technologies like the buildings, so the two share
+    // the technologies' order (`0x55be80`, `0x666020`).
+    let unit = |id: &str| {
+        let kind = moo3_sim::ground::UNIT_TECH
+            .iter()
+            .position(|t| *t == Some(id))?;
+        let pick = ms::BuildPick::Troop(u8::try_from(kind).ok()?);
+        units.contains(&pick).then_some(Choice::Item(pick))
+    };
+    let building = |a: &moo3_sim::projects::AppRule| {
+        let tag = Tag::new(&a.id);
+        let ours = moo3_sim::planet_buildings::queue_of(a) == Some(want);
+        let item = ours.then(|| g.state.building_item(e.id, g.star_id(), g.orbit, tag));
+        item?.is_ok().then_some(Choice::Building(tag))
+    };
     let apps = rules.research.applications.iter();
-    let ours = apps.filter(|a| moo3_sim::planet_buildings::queue_of(a) == Some(want));
-    let mut out: Vec<Choice> = ours
-        .map(|a| Tag::new(&a.id))
-        .filter(|t| {
-            let item = g.state.building_item(e.id, g.star_id(), g.orbit, *t);
-            item.is_ok()
-        })
-        .map(Choice::Building)
-        .collect();
-    if let (0, Some(planet)) = (which, g.planet()) {
-        let (units, ships): (Vec<_>, Vec<_>) = ms::build_picks(g.state, e, planet)
-            .into_iter()
-            .partition(|p| matches!(p, ms::BuildPick::Troop(_)));
-        out.extend(units.into_iter().chain(ships).map(Choice::Item));
-    }
-    out
+    let known = apps.filter_map(|a| unit(&a.id).or_else(|| building(a)));
+    known.chain(ships.into_iter().map(Choice::Item)).collect()
 }
 
 /// Whether the planet sends its gift, with this turn's orders.
@@ -341,7 +510,10 @@ impl PlanetScreen {
             ("16,194", r.start),
             ("16,210", r.end()),
         ] {
-            l.text(&format!("RevnuRct/@{at}#2"), format!("{n} AU"));
+            // The sums and the bank are shortened sooner than their parts.
+            let sum = ["39,86", "39,171", "16,194", "16,210"].contains(&at);
+            let from = if sum { TOTALS } else { PARTS };
+            l.text(&format!("RevnuRct/@{at}#2"), ms::amount(g.names, n, from));
         }
         let rate = (ms::planet_tax(p, g.star, g.queued) + 5) / 10;
         l.text("Outline/EUINRect@16,0", format!("{rate}%"));
@@ -357,32 +529,7 @@ impl PlanetScreen {
     fn queues(&self, g: &Game, p: &Planet, l: &mut Layer) {
         let shares = shares(g, p);
         let funding = spending::funding(g.state, p, &shares);
-        for (k, (list, turns, queue)) in [
-            ("MiltBldQ", "MltTurnR", &p.ship_queue),
-            ("PlntBldQ", "PltTurnR", &p.planet_queue),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let left = moo3_sim::shipyard::turns_left(queue, 0, funding.points[k]);
-            let words = left.filter(|t| *t > 0).map(|t| {
-                let values = [("turnsLeft", t.to_string())];
-                g.fill("BLDQTURN", "%turnsLeft% /pturns", &values)
-            });
-            l.text(turns, words.unwrap_or_default());
-            for (i, rect) in ["BldItem1", "BldItem2", "BldItem3"].iter().enumerate() {
-                l.view
-                    .pictures
-                    .insert(format!("{list}/{rect}"), String::new());
-                let Some((_, at)) = l.inside(list, rect) else {
-                    continue;
-                };
-                if let Some(item) = queue.get(i) {
-                    l.part(Extra::Stretched(icon(g, choice_of(item)), at, [32.0, 32.0]));
-                    l.part(bar(item, [at[0] + 1.0, at[1] + 27.0]));
-                }
-            }
-        }
+        build_queues(g, p, &funding, l);
         for (k, (slider, category, _)) in ms::FUNDING.iter().enumerate() {
             let (figure, sign) = FIGURES[k];
             let share = shares[*category];
@@ -470,6 +617,9 @@ impl PlanetScreen {
                     .map(|i| name(g, choice_of(i), i.count))
                     .unwrap_or_default(),
             );
+            if entry.is_some_and(|i| i.scrap) {
+                l.view.colours.insert((*rect).into(), SCRAPPED);
+            }
             if let Some(a) = l.area(rect).filter(|_| entry.is_some()) {
                 l.spots.push((Act::Entry(k as u8), a.at, a.size));
             }
@@ -523,10 +673,10 @@ impl PlanetScreen {
             .scroll
             .insert(TEXT_LIST.into(), self.first(TEXT_LIST));
         l.view.bare.push(TEXT_LIST.into());
-        let (key, or) = if entry.is_some() {
-            ("BQSCRAP", "SCRAP ITEM")
-        } else {
-            ("BQBUILD", "BUILD ITEM")
+        let (key, or) = match entry {
+            Some(i) if i.scrap => ("BQUNSCRP", "UNSCRAP ITEM"),
+            Some(_) => ("BQSCRAP", "SCRAP ITEM"),
+            None => ("BQBUILD", "BUILD ITEM"),
         };
         l.text(ms::BUILD_ITEM, g.word(key, or));
         if entry.is_none() && (self.build.is_none() || queue.len() >= PLACES) {
@@ -550,11 +700,13 @@ impl PlanetScreen {
     }
 
     /// A press on a queue's entry: it is picked, or the picked one goes to
-    /// its place (the original drags it there, `0x575b40`).
-    pub(super) fn entry(&mut self, g: &Game, k: u8) -> Done {
+    /// its place (the original drags it there, `0x575b40`). A right one
+    /// only ever picks (`0x575a80`).
+    pub(super) fn entry(&mut self, g: &Game, k: u8, right: bool) -> Done {
         self.build = None;
         self.scroll.remove(TEXT_LIST);
-        let (Some(from), Some(queue)) = (self.entry.take(), self.queue) else {
+        let held = self.entry.take().filter(|_| !right);
+        let (Some(from), Some(queue)) = (held, self.queue) else {
             self.entry = Some(k);
             return Done::Stay;
         };
@@ -618,17 +770,31 @@ impl PlanetScreen {
         Some(Done::Stay)
     }
 
-    /// BUILD ITEM, or SCRAP ITEM with an entry of the queue picked.
+    /// BUILD ITEM, or SCRAP ITEM or UNSCRAP ITEM with an entry of the
+    /// queue picked (`0x5750e0`).
     fn build_or_scrap(&mut self, g: &Game) -> Done {
         let (Some(queue), Some(mut p)) = (self.queue, ordered(g)) else {
             return Done::Stay;
         };
         let (star, orbit) = (g.star_id(), g.orbit);
         let held = queue_of(&mut p, queue).len();
-        if let Some(at) = self.entry.take() {
-            if usize::from(at) >= held {
+        if let Some(at) = self.entry {
+            let Some(item) = queue_of(&mut p, queue).get(usize::from(at)) else {
+                self.entry = None;
                 return Done::Stay;
+            };
+            // What points went into is marked, and stays picked; the rest
+            // goes at once.
+            if item.progress > 0 {
+                return Done::Order(Command::ScrapBuild {
+                    star,
+                    orbit,
+                    queue,
+                    at,
+                    on: !item.scrap,
+                });
             }
+            self.entry = None;
             return Done::Order(Command::RemoveBuild {
                 star,
                 orbit,

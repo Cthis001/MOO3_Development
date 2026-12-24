@@ -7,6 +7,10 @@
 //! tables by `0x5a0c80`. Both files are optional: without them an empire
 //! starts with no ships.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x5a0470: Reads ShipNumbers.
+
 use moo3_core::Fixed;
 
 use super::{Ctx, RuleSet};

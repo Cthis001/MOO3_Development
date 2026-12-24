@@ -152,18 +152,38 @@ impl Image {
     /// Text in one colour on a clear background, `px` pixels high, with
     /// the font's own spacing and kerning.
     pub fn from_text(font: &ab_glyph::FontVec, px: f32, text: &str, color: [u8; 3]) -> Image {
+        Image::from_spaced_text(font, px, None, text, color)
+    }
+
+    /// The same with the letters set apart as `spacing` has them.
+    pub fn from_spaced_text(
+        font: &ab_glyph::FontVec,
+        px: f32,
+        spacing: Option<&Spacing>,
+        text: &str,
+        color: [u8; 3],
+    ) -> Image {
         use ab_glyph::{Font, ScaleFont};
         let scaled = font.as_scaled(px);
+        // Advances and kerning in window pixels.
+        let step = |id, ch| match spacing {
+            Some(s) => s.advance(font, id, ch) * px / s.height(font),
+            None => scaled.h_advance(id),
+        };
+        let kern = |a, b| match spacing {
+            Some(s) => s.kern(font, a, b) * px / s.height(font),
+            None => scaled.kern(a, b),
+        };
         let mut x = 0.0f32;
         let mut glyphs = Vec::new();
         let mut last = None;
         for ch in text.chars() {
             let id = scaled.glyph_id(ch);
             if let Some(prev) = last {
-                x += scaled.kern(prev, id);
+                x += kern(prev, id);
             }
             glyphs.push(id.with_scale_and_position(px, ab_glyph::point(x, scaled.ascent())));
-            x += scaled.h_advance(id);
+            x += step(id, ch);
             last = Some(id);
         }
         let width = x.ceil().max(1.0) as u32;
@@ -189,6 +209,55 @@ impl Image {
             });
         }
         img
+    }
+}
+
+/// How the original sets a text's letters apart (`0x75d610`): it draws
+/// every text at four times its size and halves it down twice, each
+/// letter's width a whole pixel of the large text. See "Text sizes" in
+/// `docs/reverse-engineering/ui-layouts.md`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spacing {
+    /// The text's size on the 800 by 600 screen, in pixels an em.
+    pub em: f32,
+    /// How wide the font's space comes out, in font units, where that is
+    /// not its own width.
+    pub space: Option<f32>,
+    /// Widths are rounded, as a TrueType font's are; else cut.
+    pub rounds: bool,
+}
+
+/// How much larger the original draws a text than it shows it.
+const DRAWN: f32 = 4.0;
+
+impl Spacing {
+    /// The font's height at this size, which `ab_glyph` scales by.
+    pub fn height(&self, font: &ab_glyph::FontVec) -> f32 {
+        use ab_glyph::Font;
+        self.pixels(font, font.height_unscaled())
+    }
+
+    fn pixels(&self, font: &ab_glyph::FontVec, units: f32) -> f32 {
+        use ab_glyph::Font;
+        units * self.em / font.units_per_em().unwrap_or(1000.0)
+    }
+
+    fn advance(&self, font: &ab_glyph::FontVec, id: ab_glyph::GlyphId, ch: char) -> f32 {
+        use ab_glyph::Font;
+        let own = font.h_advance_unscaled(id);
+        let units = self.space.filter(|_| ch == ' ').unwrap_or(own);
+        let large = self.pixels(font, units) * DRAWN;
+        let whole = if self.rounds {
+            large.round()
+        } else {
+            large.floor()
+        };
+        whole / DRAWN
+    }
+
+    fn kern(&self, font: &ab_glyph::FontVec, a: ab_glyph::GlyphId, b: ab_glyph::GlyphId) -> f32 {
+        use ab_glyph::Font;
+        (self.pixels(font, font.kern_unscaled(a, b)) * DRAWN).floor() / DRAWN
     }
 }
 

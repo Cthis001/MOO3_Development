@@ -40,10 +40,136 @@ pub struct Scene {
     /// The nebulae's cloud puffs, drawn under everything else
     /// ([`crate::nebula`]); empty when the map's nebulae are hidden.
     pub nebulae: Vec<crate::nebula::Puff>,
+    /// The star lanes and wormholes, drawn under the shapes.
+    pub lanes: Vec<Lane>,
+    /// The dust, drawn over the lanes ([`crate::dust`]); empty when the
+    /// nebulae are hidden, as in the original.
+    pub dust: Vec<crate::dust::Mote>,
 }
 
-const LANE: [f32; 4] = [0.25, 0.35, 0.55, 1.0];
-const OFFROAD: [f32; 4] = [0.18, 0.2, 0.25, 1.0];
+/// A link between two stars as the original's map draws it (`0x5688c0`):
+/// a line a pixel wide with one half as bright on either side of it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Lane {
+    pub from: [f32; 2],
+    pub to: [f32; 2],
+    /// Its colour, five bits a channel.
+    pub color: [u8; 3],
+    /// Its place in the shimmer, 0 to 1 of a turn; `None` for a colour
+    /// that does not shimmer.
+    pub shimmer: Option<f32>,
+}
+
+/// The original's link colours (`0x566fd0`): a lane explored at both
+/// ends, one explored at one, and a wormhole likewise. With the borders on
+/// a lane explored at both ends has its owner's colour instead, or this
+/// grey. Off-road links never show.
+const LANE: [u8; 3] = [12, 12, 31];
+const LANE_HALF: [u8; 3] = [31, 31, 31];
+const WORMHOLE: [u8; 3] = [10, 20, 10];
+const WORMHOLE_HALF: [u8; 3] = [24, 31, 27];
+const LANE_BETWEEN: [u8; 3] = [15, 15, 15];
+
+impl Lane {
+    /// The colours of the line and of its two sides, `seconds` into the
+    /// shimmer; `None` below the High graphic detail, where it is still.
+    /// The line has 20 32nds of the lane's colour and the sides 10 (the
+    /// depth shade, `0x568840`, in the plane). The shimmer (0.125 turns a
+    /// second, `0x90f2c8`) multiplies a channel by 0.75, or by up to 1.25
+    /// near the top of its wave, and leaves a full one as it is.
+    pub fn colors(&self, seconds: Option<f32>) -> [[f32; 4]; 2] {
+        let light = match (self.shimmer, seconds) {
+            (Some(at), Some(s)) => {
+                let wave = ((at + s * 0.125).fract() * std::f32::consts::TAU).cos();
+                if wave <= 0.75 {
+                    0.75
+                } else {
+                    (wave - 0.75) * 4.0 * 0.5 + 0.75
+                }
+            }
+            _ => 1.0,
+        };
+        [20u32, 10].map(|shade| {
+            let c = self.color.map(|c| {
+                let v = (u32::from(c) * shade / 32) as f32;
+                (v * light).round().min(31.0) / 31.0
+            });
+            [c[0], c[1], c[2], 1.0]
+        })
+    }
+}
+
+/// The lanes and wormholes `viewer` knows. The original adds the links
+/// star by star, each star's lanes, off-road links and wormholes in turn,
+/// and a link's number there says when it shimmers, unknown links and
+/// off-road ones counted too. With `borders` a lane between two stars most
+/// of whose planets one empire owns ([`main_owner`]) is in its colour.
+fn lanes(state: &GameState, viewer: Option<EmpireId>, borders: bool) -> Vec<Lane> {
+    let g = &state.galaxy;
+    let explored = |s: moo3_core::StarId| viewer.is_none_or(|v| state.fog.is_explored(v, s));
+    // Each link's ends, and its colour if the viewer knows it.
+    let pick = |known: bool, whole: bool, all: [u8; 3], half: [u8; 3]| {
+        known.then_some(if whole { all } else { half })
+    };
+    let mut links = Vec::new();
+    for (i, l) in g.lanes.iter().enumerate() {
+        let known = viewer.is_none_or(|v| state.fog.knows_lane(v, i));
+        let whole = viewer.is_none_or(|v| state.fog.knows_whole_lane(v, i));
+        let color = if borders {
+            match (main_owner(state, l.from), main_owner(state, l.to)) {
+                (Some(a), Some(b)) if a == b => {
+                    let c = empire_color(state, a);
+                    [c[0], c[1], c[2]].map(|v| (v * 31.0).round() as u8)
+                }
+                _ => LANE_BETWEEN,
+            }
+        } else {
+            LANE
+        };
+        links.push((l.from, l.to, pick(known, whole, color, LANE_HALF)));
+    }
+    links.extend(g.offroad.iter().map(|l| (l.from, l.to, None)));
+    for w in &g.wormholes {
+        let (a, b) = (explored(w.a), explored(w.b));
+        let color = pick(a || b, a && b, WORMHOLE, WORMHOLE_HALF);
+        links.push((w.a, w.b, color));
+    }
+    let mut at_star = vec![Vec::new(); g.stars.len()];
+    for (i, &(a, b, _)) in links.iter().enumerate() {
+        for s in [a, b] {
+            if let Some(v) = at_star.get_mut(s.0 as usize) {
+                v.push(i);
+            }
+        }
+    }
+    let mut seen = vec![false; links.len()];
+    let order: Vec<usize> = at_star
+        .into_iter()
+        .flatten()
+        .filter(|&i| !std::mem::replace(&mut seen[i], true))
+        .collect();
+    let shimmers =
+        |c: Option<[u8; 3]>| c.is_some_and(|c| [LANE, WORMHOLE, WORMHOLE_HALF].contains(&c));
+    // Half of those that shimmer make a whole turn; with none, two do.
+    let count = match links.iter().filter(|l| shimmers(l.2)).count() {
+        0 => 2,
+        n => n,
+    };
+    let turn = count.div_ceil(2);
+    order
+        .iter()
+        .enumerate()
+        .filter_map(|(n, &i)| {
+            let (a, b, color) = links[i];
+            Some(Lane {
+                from: point(state, a)?,
+                to: point(state, b)?,
+                color: color?,
+                shimmer: shimmers(color).then(|| (n % turn) as f32 / turn as f32),
+            })
+        })
+        .collect()
+}
 const STAR: [f32; 4] = [0.95, 0.92, 0.8, 1.0];
 const BLACK_HOLE: [f32; 4] = [0.45, 0.2, 0.55, 1.0];
 const NEUTRON_STAR: [f32; 4] = [0.6, 0.85, 1.0, 1.0];
@@ -112,6 +238,12 @@ pub fn player_colour(i: u8) -> Option<[f32; 4]> {
 /// An empire's colour: its player colour from the palette, or without
 /// the install's palette one of a few stand-ins by slot.
 pub fn empire_color(state: &GameState, e: EmpireId) -> [f32; 4] {
+    colour_of(state.empire(e).map(|em| em.colour), e)
+}
+
+/// A colour of the game's palette, or without one the port's own for the
+/// slot.
+pub fn colour_of(colour: Option<u8>, e: EmpireId) -> [f32; 4] {
     const COLORS: [[f32; 4]; 9] = [
         [0.85, 0.85, 0.85, 1.0],
         [0.9, 0.25, 0.2, 1.0],
@@ -125,7 +257,7 @@ pub fn empire_color(state: &GameState, e: EmpireId) -> [f32; 4] {
     ];
     let pick = PALETTE
         .get()
-        .and_then(|p| state.empire(e).and_then(|em| p.get(usize::from(em.colour))));
+        .and_then(|p| colour.and_then(|c| p.get(usize::from(c))));
     pick.copied().unwrap_or(COLORS[e.0 as usize % COLORS.len()])
 }
 
@@ -149,30 +281,6 @@ impl Scene {
     pub fn build_for(state: &GameState, viewer: Option<EmpireId>) -> Scene {
         let mut shapes = Vec::new();
         let galaxy = &state.galaxy;
-        let explored = |s: moo3_core::StarId| viewer.is_none_or(|v| state.fog.is_explored(v, s));
-        for (offroad, lanes, color, width) in [
-            (true, &galaxy.offroad, OFFROAD, 1.0),
-            (false, &galaxy.lanes, LANE, 1.5),
-        ] {
-            for (i, l) in lanes.iter().enumerate() {
-                let known = match viewer {
-                    None => true,
-                    Some(v) if !offroad => state.fog.knows_lane(v, i),
-                    Some(_) => explored(l.from) || explored(l.to),
-                };
-                if !known {
-                    continue;
-                }
-                if let (Some(a), Some(b)) = (point(state, l.from), point(state, l.to)) {
-                    shapes.push(Shape::Line {
-                        from: a,
-                        to: b,
-                        width,
-                        color,
-                    });
-                }
-            }
-        }
         let mut bounds: Option<([f32; 2], [f32; 2])> = None;
         for star in &galaxy.stars {
             let Some(at) = point(state, star.id) else {
@@ -208,15 +316,7 @@ impl Scene {
                 });
             }
         }
-        let sees = |t: &moo3_sim::fleet::TaskForce| {
-            viewer.is_none_or(|v| t.owner == v || in_sight(state, v, t.star))
-        };
-        for tf in state
-            .fleets
-            .task_forces
-            .iter()
-            .filter(|t| !t.disbanded && sees(t))
-        {
+        for tf in seen_task_forces(state, viewer) {
             let Some(at) = point(state, tf.star) else {
                 continue;
             };
@@ -245,11 +345,20 @@ impl Scene {
             shapes,
             bounds,
             nebulae: crate::nebula::all(state),
+            lanes: lanes(state, viewer, false),
+            dust: crate::dust::all(state),
         }
     }
 }
 
 impl Scene {
+    /// The empires' borders, on with the original's `b` key (`0x566fd0`
+    /// in its mode 1): the lanes in their owners' colours. The flags over
+    /// the stars go with it ([`star_mark`]).
+    pub fn show_borders(&mut self, state: &GameState, viewer: Option<EmpireId>) {
+        self.lanes = lanes(state, viewer, true);
+    }
+
     /// Draws each route (a task force and the stars it will go to, in
     /// order) as lines in its owner's colour: only `viewer`'s own task
     /// forces, as other empires' orders are not the viewer's to see (QA
@@ -311,23 +420,22 @@ pub fn star_at(
     best.map(|(_, id)| id)
 }
 
-/// Whether `viewer` has eyes at a star now: a task force of its own there
-/// or a planet it owns. (The original has sensor ranges but never reads
-/// them, see "Sensor range" in `fog-of-war.md`, so this is the narrowest
-/// fair reading.)
-pub fn in_sight(state: &GameState, viewer: EmpireId, star: moo3_core::StarId) -> bool {
-    let fleet = state
-        .fleets
-        .task_forces
-        .iter()
-        .any(|t| t.owner == viewer && t.active() && t.star == star && t.travel.is_none());
-    let colony = state
-        .galaxy
-        .systems
-        .get(star.0 as usize)
-        .and_then(|s| s.as_ref())
-        .is_some_and(|s| s.planets.iter().any(|p| p.owner == Some(viewer)));
-    fleet || colony
+/// The task forces the map shows `viewer`: its own, and those its scan
+/// reached as the turn ended (`0x5667b0` asks for the empire's bit in the
+/// task force's `+0x1c`, `0x49e4f0`; see [`moo3_sim::sight`]). All of them
+/// with no viewer.
+pub fn seen_task_forces(
+    state: &GameState,
+    viewer: Option<EmpireId>,
+) -> Vec<&moo3_sim::fleet::TaskForce> {
+    use moo3_sim::sight;
+    let scan = viewer.map(|v| (v, sight::of_empire(state, v)));
+    let sees = |t: &moo3_sim::fleet::TaskForce| {
+        scan.as_ref()
+            .is_none_or(|(v, s)| t.owner == *v || s.sees(t, sight::cloaked(state, t)))
+    };
+    let forces = state.fleets.task_forces.iter();
+    forces.filter(|t| !t.disbanded && sees(t)).collect()
 }
 
 /// The contested-system grey, `(15, 15, 15)` of 31 (`0x769330`).
@@ -336,31 +444,46 @@ pub const CONTESTED: [f32; 4] = [15.0 / 31.0, 15.0 / 31.0, 15.0 / 31.0, 1.0];
 /// White, the map's colour 6 (`0x769680`) for a name with no holder.
 pub const UNHELD: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 
+/// How near a thing on the map is, as a share of full (`0x568840`, 8 to 31
+/// of 31): `depth` pixels above the plane, against a `range` it sets for
+/// each kind of thing. A star's picture is drawn at this share of its size.
+pub fn depth_shade(depth: f32, range: f32) -> f32 {
+    (0.05 * (depth + range) + 10.0).trunc().clamp(8.0, 31.0) / 31.0
+}
+
 /// Whether the galaxy map names a star for `viewer`, and in what colour,
 /// as the original's star list does (`0x565380`): the name shows when the
 /// viewer has explored the star, or when an empire holding a planet there
 /// is one the viewer has contact with. It is white with no holder, in the
-/// holder's colour with one, and with several in the viewer's colour if
-/// it is one of them, else the contested grey. The planets' true holders
-/// count, not what the viewer has scanned.
+/// holder's colour with one. With several it is the owner's colour if only
+/// one planet has an owner, else the viewer's if it owns a planet there,
+/// else the contested grey. An empire with people on a planet nobody owns,
+/// such as an outpost, is a holder too. The planets' true holders count,
+/// not what the viewer has scanned.
 pub fn star_label(
     state: &GameState,
     star: moo3_core::StarId,
     viewer: Option<EmpireId>,
 ) -> Option<[f32; 4]> {
-    let mut holders: Vec<EmpireId> = Vec::new();
-    if let Some(system) = state
-        .galaxy
-        .systems
-        .get(star.0 as usize)
-        .and_then(|s| s.as_ref())
-    {
-        for o in system.planets.iter().filter_map(|p| p.owner) {
-            if !holders.contains(&o) {
-                holders.push(o);
-            }
-        }
-    }
+    Some(match star_side(state, star, viewer)? {
+        Side::Nobody => UNHELD,
+        Side::Empire(e) => empire_color(state, e),
+        Side::Contested => CONTESTED,
+    })
+}
+
+/// Whose star the map says one is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Nobody,
+    Empire(EmpireId),
+    Contested,
+}
+
+/// Whose star the map tells `viewer` this is; `None` if it does not say
+/// ([`star_label`]).
+fn star_side(state: &GameState, star: moo3_core::StarId, viewer: Option<EmpireId>) -> Option<Side> {
+    let (owners, holders) = star_holders(state, star);
     if let Some(v) = viewer {
         let met = |o: EmpireId| {
             o == v
@@ -374,13 +497,124 @@ pub fn star_label(
         }
     }
     Some(match holders.as_slice() {
-        [] => UNHELD,
-        [one] => empire_color(state, *one),
-        many => match viewer.filter(|v| many.contains(v)) {
-            Some(v) => empire_color(state, v),
-            None => CONTESTED,
+        [] => Side::Nobody,
+        [one] => Side::Empire(*one),
+        _ => match (owners.as_slice(), viewer.filter(|v| owners.contains(v))) {
+            ([one], _) => Side::Empire(*one),
+            (_, Some(v)) => Side::Empire(v),
+            _ => Side::Contested,
         },
     })
+}
+
+/// What the map draws over a star while the borders show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StarMark {
+    /// The empire's flag in its colour, or `ico_contestedsystem`.
+    pub side: Side,
+    /// The frame the flag stands in, if any, and whether it is grey: the
+    /// player has none of the bases there.
+    pub frame: Option<(&'static str, bool)>,
+}
+
+/// The mark over a star for `viewer` (`0x565380`, `0x5688c0`): nothing on
+/// a star the map does not name or nobody holds. The frame is
+/// `ico_TFframe_seat` where some empire has its capital, `_base` where a
+/// planet has a Mobilization Center, `_baseseat` for both.
+pub fn star_mark(
+    state: &GameState,
+    star: moo3_core::StarId,
+    viewer: Option<EmpireId>,
+) -> Option<StarMark> {
+    let side = star_side(state, star, viewer).filter(|&s| s != Side::Nobody)?;
+    let system = state.galaxy.systems.get(star.0 as usize)?.as_ref()?;
+    let seat = system.planets.iter().any(|p| {
+        p.owner
+            .and_then(|o| state.empire(o))
+            .is_some_and(|e| e.home == Some(star) && e.capital == Some(p.orbit))
+    });
+    let centre = moo3_sim::modifiers::Tag::new("MoblCent");
+    let bases: Vec<EmpireId> = system
+        .planets
+        .iter()
+        .filter(|p| p.buildings.contains(&centre))
+        .filter_map(|p| p.owner)
+        .collect();
+    let picture = match (seat, !bases.is_empty()) {
+        (false, false) => None,
+        (true, false) => Some("ico_TFframe_seat"),
+        (false, true) => Some("ico_TFframe_base"),
+        (true, true) => Some("ico_TFframe_baseseat"),
+    };
+    let foreign = !bases.is_empty() && !viewer.is_some_and(|v| bases.contains(&v));
+    Some(StarMark {
+        side,
+        frame: picture.map(|p| (p, foreign)),
+    })
+}
+
+/// The empire that owns the most planets at a star, or none when two own
+/// as many (star slot 30, `0x6d7960`).
+fn main_owner(state: &GameState, star: moo3_core::StarId) -> Option<EmpireId> {
+    let system = state.galaxy.systems.get(star.0 as usize)?.as_ref()?;
+    let owners: Vec<EmpireId> = system.planets.iter().filter_map(|p| p.owner).collect();
+    let count = |e: EmpireId| owners.iter().filter(|&&o| o == e).count();
+    let most = owners.iter().map(|&o| count(o)).max()?;
+    let first = *owners.iter().find(|&&o| count(o) == most)?;
+    owners
+        .iter()
+        .all(|&o| o == first || count(o) < most)
+        .then_some(first)
+}
+
+/// Who holds something at a star: each owned planet's owner, and every
+/// empire there once, those with only people on planets nobody owns too.
+fn star_holders(state: &GameState, star: moo3_core::StarId) -> (Vec<EmpireId>, Vec<EmpireId>) {
+    let system = state.galaxy.systems.get(star.0 as usize);
+    let planets = || {
+        system
+            .iter()
+            .flat_map(|s| s.iter())
+            .flat_map(|s| &s.planets)
+    };
+    let owners: Vec<EmpireId> = planets().filter_map(|p| p.owner).collect();
+    let mut holders: Vec<EmpireId> = Vec::new();
+    let settlers = planets().flat_map(|p| p.settlers());
+    for o in owners.iter().copied().chain(settlers) {
+        if !holders.contains(&o) {
+            holders.push(o);
+        }
+    }
+    (owners, holders)
+}
+
+/// A star's name as the map writes it for `viewer` (`0x565380`): in
+/// brackets when the viewer is one of several holders, and in small
+/// letters when there are only outposts there.
+pub fn star_words(
+    state: &GameState,
+    star: moo3_core::StarId,
+    viewer: Option<EmpireId>,
+    name: &str,
+) -> String {
+    let (owners, holders) = star_holders(state, star);
+    let shared = holders.len() > 1 && viewer.is_some_and(|v| holders.contains(&v));
+    held_words(name, shared, owners.is_empty() && !holders.is_empty())
+}
+
+/// A name as the maps write it: in brackets when `shared`, in small
+/// letters when held by outposts only.
+pub fn held_words(name: &str, shared: bool, outposts: bool) -> String {
+    let name = if shared {
+        format!("({name})")
+    } else {
+        name.to_owned()
+    };
+    if outposts {
+        name.to_ascii_lowercase()
+    } else {
+        name
+    }
 }
 
 /// The owner `viewer` sees at a star: as [`owner_of`], counting only
@@ -466,12 +700,7 @@ mod tests {
     fn an_empire_sees_only_what_it_knows() {
         let s = game();
         let all = Scene::build(&s);
-        let lines = |sc: &Scene| {
-            sc.shapes
-                .iter()
-                .filter(|x| matches!(x, Shape::Line { .. }))
-                .count()
-        };
+        let lines = |sc: &Scene| sc.lanes.len();
         let discs = |sc: &Scene| {
             sc.shapes
                 .iter()
@@ -489,6 +718,102 @@ mod tests {
     }
 
     #[test]
+    fn lanes_have_the_originals_colours() {
+        let mut s = game();
+        let me = EmpireId(1);
+        let ends = s.galaxy.lanes[0];
+        s.fog.explore(&mut s.galaxy, me, ends.from);
+        s.fog.explore(&mut s.galaxy, me, ends.to);
+        let map = Scene::build_for(&s, Some(me));
+        let whole = (0..s.galaxy.lanes.len())
+            .filter(|&i| s.fog.knows_whole_lane(me, i))
+            .count();
+        let blue = map.lanes.iter().filter(|l| l.color == LANE).count();
+        assert!(blue > 0 && blue < map.lanes.len());
+        assert_eq!(blue, whole);
+        // As on a capture of the original's first turn: a white lane's
+        // line at 19 of 31 and its sides at 9, whatever the moment.
+        let mut lane = Lane {
+            from: [0.0; 2],
+            to: [1.0; 2],
+            color: LANE_HALF,
+            shimmer: None,
+        };
+        let bits = |c: [[f32; 4]; 2]| c.map(|c| [c[0], c[2]].map(|v| (v * 31.0).round() as u8));
+        assert_eq!(bits(lane.colors(Some(2.0))), [[19, 19], [9, 9]]);
+        // A blue one shimmers on High only: 7 and 19, by 0.75 to 1.25.
+        lane.color = LANE;
+        lane.shimmer = Some(0.0);
+        assert_eq!(bits(lane.colors(None)), [[7, 19], [3, 9]]);
+        assert_eq!(bits(lane.colors(Some(2.0)))[0], [5, 14]);
+        assert_eq!(bits(lane.colors(Some(0.0)))[0], [9, 24]);
+    }
+
+    #[test]
+    fn borders_mark_the_stars_and_their_lanes() {
+        use crate::main_screen::tests::planet;
+        let mut s = game();
+        let (me, them) = (EmpireId(1), EmpireId(2));
+        let lane = s.galaxy.lanes[0];
+        let one = moo3_core::Fixed::ONE;
+        let system = |planets| {
+            Some(moo3_sim::system::StarSystem {
+                blockaded: Vec::new(),
+                star: moo3_sim::system::StarInfo {
+                    luminosity_class: "V".into(),
+                    spectral: "G2".into(),
+                    temperature: 5800,
+                    luminosity: one,
+                    mass: one,
+                    radius: one,
+                    first_orbit: 1,
+                    age: 1000,
+                },
+                planets,
+            })
+        };
+        s.galaxy.systems = vec![None; s.galaxy.stars.len()];
+        let (home, other) = (lane.from, lane.to);
+        s.galaxy.systems[home.0 as usize] = system(vec![planet(1, Some(me)), planet(2, Some(me))]);
+        s.galaxy.systems[other.0 as usize] = system(vec![planet(1, None)]);
+        for e in s.empires.iter_mut().filter(|e| e.id == me) {
+            e.home = Some(home);
+            e.capital = Some(1);
+        }
+        let mark = |s: &GameState, v| star_mark(s, home, v);
+        let frame = |s: &GameState, v| mark(s, v).unwrap().frame;
+        assert_eq!(mark(&s, Some(me)).unwrap().side, Side::Empire(me));
+        assert_eq!(frame(&s, Some(me)), Some(("ico_TFframe_seat", false)));
+        assert_eq!(star_mark(&s, other, None), None);
+        // Whole but between two sides, the lane is grey and does not shimmer.
+        let seen = |s: &GameState| {
+            let mut map = Scene::build_for(s, None);
+            map.show_borders(s, None);
+            (map.lanes[0].color, map.lanes[0].shimmer)
+        };
+        assert_eq!(seen(&s), (LANE_BETWEEN, None));
+        // One empire at both ends: its colour. As many planets each: grey.
+        let at = |s: &mut GameState, star: moo3_core::StarId, i: usize, e| {
+            let sys = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+            sys.planets[i].owner = e;
+        };
+        at(&mut s, other, 0, Some(me));
+        let c = empire_color(&s, me);
+        let c = [c[0], c[1], c[2]].map(|v| (v * 31.0).round() as u8);
+        assert_eq!(seen(&s), (c, None));
+        at(&mut s, home, 1, Some(them));
+        assert_eq!(seen(&s), (LANE_BETWEEN, None));
+        // The other side's base alone is grey to the player, and two
+        // strangers' star is contested.
+        let sys = s.galaxy.systems[home.0 as usize].as_mut().unwrap();
+        let centre = moo3_sim::modifiers::Tag::new("MoblCent");
+        sys.planets[1].buildings.push(centre);
+        assert_eq!(frame(&s, Some(me)), Some(("ico_TFframe_baseseat", true)));
+        assert_eq!(frame(&s, Some(them)), Some(("ico_TFframe_baseseat", false)));
+        assert_eq!(mark(&s, None).unwrap().side, Side::Contested);
+    }
+
+    #[test]
     fn every_star_and_lane_is_drawn() {
         let s = game();
         let scene = Scene::build(&s);
@@ -497,13 +822,12 @@ mod tests {
             .iter()
             .filter(|x| matches!(x, Shape::Disc { radius, .. } if *radius == 4.0))
             .count();
-        let lines = scene
-            .shapes
-            .iter()
-            .filter(|x| matches!(x, Shape::Line { .. }))
-            .count();
         assert_eq!(discs, s.galaxy.stars.len());
-        assert_eq!(lines, s.galaxy.lanes.len() + s.galaxy.offroad.len());
+        // Off-road links are never shown.
+        assert_eq!(
+            scene.lanes.len(),
+            s.galaxy.lanes.len() + s.galaxy.wormholes.len()
+        );
         let (lo, hi) = scene.bounds.unwrap_or(([0.0; 2], [0.0; 2]));
         for star in &s.galaxy.stars {
             let x = star.position.x.to_f64() as f32;
@@ -546,6 +870,54 @@ mod tests {
             .stars
             .iter()
             .all(|st| star_label(&s, st.id, None).is_some()));
+    }
+
+    #[test]
+    fn outposts_colour_and_change_a_stars_name() {
+        let mut s = game();
+        let (me, them) = (EmpireId(1), EmpireId(2));
+        // A system of two planets nobody owns, the first with two regions.
+        use crate::main_screen::tests::{planet, region};
+        let (at, star) = (0, moo3_core::StarId(0));
+        let mut planets = vec![planet(1, None), planet(2, None)];
+        planets[0].body.regions = vec![region(0, 0); 2];
+        let one = moo3_core::Fixed::ONE;
+        s.galaxy.systems = vec![Some(moo3_sim::system::StarSystem {
+            blockaded: Vec::new(),
+            star: moo3_sim::system::StarInfo {
+                luminosity_class: "V".into(),
+                spectral: "G2".into(),
+                temperature: 5800,
+                luminosity: one,
+                mass: one,
+                radius: one,
+                first_orbit: 1,
+                age: 1000,
+            },
+            planets,
+        })];
+        let mut settle = |region: usize, e: EmpireId| {
+            let system = s.galaxy.systems[at].as_mut().unwrap();
+            let r = &mut system.planets[0].body.regions[region];
+            r.holder = Some(e);
+            r.population = moo3_core::Fixed::ONE;
+            s.clone()
+        };
+        let one = settle(0, them);
+        let theirs = Some(empire_color(&one, them));
+        assert_eq!(star_label(&one, star, None), theirs);
+        assert_eq!(star_words(&one, star, Some(me), "Sol"), "sol");
+        // The viewer has one there too, but no planet: still contested.
+        let two = settle(1, me);
+        assert_eq!(star_label(&two, star, None), Some(CONTESTED));
+        assert_eq!(star_words(&two, star, Some(me), "Sol"), "(sol)");
+        assert_eq!(star_words(&two, star, None, "Sol"), "sol");
+        // A planet's owner comes before outposts.
+        let mut three = two;
+        three.galaxy.systems[at].as_mut().unwrap().planets[1].owner = Some(them);
+        let label = star_label(&three, star, None);
+        assert_eq!(label, Some(empire_color(&three, them)));
+        assert_eq!(star_words(&three, star, None, "Sol"), "Sol");
     }
 
     #[test]

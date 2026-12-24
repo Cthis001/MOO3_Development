@@ -12,11 +12,9 @@
 //!
 //! The map's drawing (`tUIMapDisplay_v13`, `0x5688c0`) draws each point
 //! at its picture's own size, whatever the zoom, only while nebulae are
-//! shown (`+0xd8`, the `N` key), with a brightness from a sine table:
-//! 0.65 (`0x90f330`), and up to 1.15 where the table is above 0.75 (the
-//! port draws no more than full brightness). On the
-//! higher detail settings the table turns slowly so the dust twinkles;
-//! the port draws the first moment of it.
+//! shown (`+0xd8`, the port's `N` key). On the Low graphic detail every
+//! speck is at full brightness; above it the brightness comes from a
+//! slowly turning cosine table, so the dust twinkles ([`brightness`]).
 
 use crate::nebula::OriginalRng;
 
@@ -32,11 +30,13 @@ pub struct Mote {
 /// How many dust pictures there are.
 pub const PICTURES: usize = 3;
 
-/// The original's turn tables (`0x9d95c4` cosine, `0x9db5c4` sine), 8192
-/// steps to a turn.
+/// The original's turn tables, across (`0x9d95c4`, the sine) and along
+/// (`0x9db5c4`, a quarter turn further on: the cosine), 8192 steps to a
+/// turn. Checked against a capture of the original's first turn: every
+/// speck of it lies on one of these.
 fn trig(a: u32) -> (f32, f32) {
     let t = (a & 0x1fff) as f32 * std::f32::consts::TAU / 8192.0;
-    (t.cos(), t.sin())
+    (t.sin(), t.cos())
 }
 
 /// `0x566900`: the dust for a galaxy with these settings, seeded with
@@ -134,18 +134,47 @@ pub fn all(state: &moo3_sim::GameState) -> Vec<Mote> {
     }
 }
 
-/// How bright the `index`th speck is drawn, at the first moment of its
-/// twinkle (`tUIMapDisplay_v13`): the sine table at `(index % 64)` 64ths
-/// of a turn: 0.65 while the table is up to 0.75, then 0.65 plus twice
-/// what it has above 0.75 (`0x90f2c0` 4 times `0x90f218` 0.5), so 1.15
-/// at most.
-pub fn brightness(index: usize) -> f32 {
-    let (_, sn) = trig(((index % 64) as u32) * 0x2000 / 64);
-    if sn <= 0.75 {
-        0.65
+/// How bright the `index`th speck is drawn (`tUIMapDisplay_v13`), its
+/// place `height` up, `seconds` into the twinkle; `None` on the Low
+/// graphic detail, where every speck is at 1. The cosine table is read at
+/// `(index % 64)` 64ths of a turn, moved on by 0.22 (`0x90f320`) times
+/// `(index % 8) + 1` eighths of a turn a second: 0.65 while the table is
+/// up to 0.75, then 0.65 plus twice what it has above 0.75 (`0x90f2c0` 4
+/// times `0x90f218` 0.5), so 1.15 at most. A speck below the plane loses
+/// 0.005 a parsec, down to 0.6.
+pub fn brightness(index: usize, height: f32, seconds: Option<f32>) -> f32 {
+    let light = seconds.map_or(1.0, |s| {
+        let on = ((index % 8) + 1) as f32 * 0.125 * s * 0.22;
+        let turns = (index % 64) as f32 / 64.0 + on;
+        let wave = (turns.fract() * std::f32::consts::TAU).cos();
+        if wave <= 0.75 {
+            0.65
+        } else {
+            (wave - 0.75) * 4.0 * 0.5 + 0.65
+        }
+    });
+    if height < 0.0 {
+        (light + height * 0.005).max(0.6)
     } else {
-        (sn - 0.75) * 4.0 * 0.5 + 0.65
+        light
     }
+}
+
+/// The dust pictures, set once from the install.
+static PICTURES_SET: std::sync::OnceLock<Vec<crate::image::Image>> = std::sync::OnceLock::new();
+
+/// Sets the dust pictures (`FlotsamTest1` to `3`, in order). Only the
+/// first call counts.
+pub fn set_pictures(pictures: Vec<crate::image::Image>) {
+    let _ = PICTURES_SET.set(pictures);
+}
+
+/// The dust pictures, if the install's were set.
+pub fn pictures() -> Option<&'static [crate::image::Image]> {
+    PICTURES_SET
+        .get()
+        .map(Vec::as_slice)
+        .filter(|p| p.len() == PICTURES)
 }
 
 #[cfg(test)]
@@ -173,6 +202,28 @@ mod tests {
         assert_ne!(m, motes(&arms(), 0x4321, 200));
     }
 
+    /// Specks of the original's first turn, read off a capture of it: the
+    /// home star is at (398, 306) there, six pixels to a parsec.
+    #[test]
+    fn dust_lies_where_the_original_draws_it() {
+        let settings = [150, 45, 25, 30, 2, 14, 25, 375, 2, 0, 120, 200, 35, 4, 10];
+        let m = motes(&settings, 27805, 150);
+        assert_eq!(m.len(), 298);
+        let seen = [
+            [58.0, 26.7],
+            [17.0, 38.9],
+            [-1.3, 43.9],
+            [50.8, 49.2],
+            [14.2, 54.2],
+            [14.0, 65.4],
+            [4.3, 75.2],
+        ];
+        for at in seen {
+            let near = |d: &Mote| (d.at[0] - at[0]).hypot(d.at[1] - at[1]) < 0.5;
+            assert!(m.iter().any(near), "{at:?}");
+        }
+    }
+
     #[test]
     fn sprinkle_only_when_the_map_is_short_of_stars() {
         let mut s = arms();
@@ -185,9 +236,18 @@ mod tests {
 
     #[test]
     fn brightness_twinkles_between_the_original_bounds() {
-        let b: Vec<f32> = (0..64).map(brightness).collect();
+        let b: Vec<f32> = (0..64).map(|i| brightness(i, 0.0, Some(0.0))).collect();
         assert!(b.iter().all(|&v| (0.65..=1.15).contains(&v)));
         assert!(b.iter().any(|&v| v > 1.1));
-        assert_eq!(b[0], 0.65);
+        assert!((b[0] - 1.15).abs() < 1e-6);
+        assert_eq!(b[16], 0.65);
+        // Speck 7 goes a whole eight eighths, 0.22 turns a second: from
+        // 7/64 of a turn it is at its brightest a whole turn on.
+        let top = (1.0 - 7.0 / 64.0) / 0.22;
+        assert!((brightness(7, 0.0, Some(top)) - 1.15).abs() < 1e-3);
+        // On Low none twinkles; those below the plane are dimmer.
+        assert_eq!(brightness(16, 5.0, None), 1.0);
+        assert!((brightness(16, -10.0, None) - 0.95).abs() < 1e-6);
+        assert!((brightness(16, -20.0, Some(0.0)) - 0.6).abs() < 1e-6);
     }
 }

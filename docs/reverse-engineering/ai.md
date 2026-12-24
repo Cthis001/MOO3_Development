@@ -236,6 +236,16 @@ unowned planet is raised (planet slot 167, `0x698050`, and from planet
 slot 45); planet slot 169 (`0x698280`, a new owner's full view) drops the
 planet from every empire's list (`0x624e90`).
 
+**How long a request stays taken (plan 9.72).** The military's two senders
+(`0x6272e0` for system ships, `0x6274c0` for task forces) give order 34 with
+state 2. A task force's landing (`0x49aef0`) sets the state back to 0 as it
+starts, so the planet is open again even when the colony does not hold. A
+system ship's landing never does: its planet stays taken until it has had an
+owner. The saves agree: taken planets with no ship on the way are all in
+systems where the empire lives. The port keeps only the system ships' planets
+in `Empire::settling`, reads them from a loaded save, and drops one when it
+has an owner.
+
 **When it may settle (pass 161).** `0x626900` and the sector admirals
 ask the empire first (slot 345, `0x626970`: the byte at `+0x2f8`). The
 byte is clear in a new empire. Each empire's turn (slot 44, `0x6736f0`,
@@ -290,8 +300,9 @@ colony pods, `0x462300`):
 **The draw** (`0x6248f0`). Over the AI's list, last to first: a free
 request whose planet exists and is not owned (a planet "owned" by `0x20`,
 a guardian, only when slot `0x274` says it is gone), that is not on the
-player's list, in a system where no other empire, unless allied
-(`0x5be280` test `0x17`), has a colony with ships, with a route from the
+player's list, in a system where no other empire, unless a full ally
+(`0x5be280` test `0x17`), has both a planet (system slot 75) and system
+ships (slots `0x15c`, `0x14c`), with a route from the
 tree, goes into a weighted list with its worth to the ship's colonists
 (`0x63c3c0`: planet slot `0x264`). The list is the plain kind
 (`0x420090(0)`: weights as they are, and only entries of at least half the
@@ -331,6 +342,14 @@ system (star slot `0xa8`, `0x6d5f20`), a factor `f` starting at 1:
   × its colonies at border stars + its colonies at interior stars + 1 if
   its capital was met). The walk counts a system once per path.
 
+The report goes by empires, not planets (row 9.49): a star keeps one
+object for each empire there (`tSystemImp`), which is a colony when it has
+a planet (byte slot `0x12c`, the planet count) and otherwise an outpost
+when it has regions on planets nobody owns (`0x138`). So each count above
+goes up once an empire and system however many planets it has there, and a
+full ally's (`0x5be280` test `0x17`) are left out. The port's
+`settling::present`.
+
 The base is divided by 4 when the planet's climate class for the race,
 less the empire's `TFormRin` level (empire slot `0x358`), is 4 or 5, and
 by 8 when higher. The worth is the base × `f²`, rounded up.
@@ -342,8 +361,8 @@ by star then orbit, and is ordered there (`AddWaypoint`, `Colonize`).
 Differences:
 
 * Each free colony ship is made a task force and sent the same turn
-  (`FormColonyTaskForce`), as the original does (row 9.4); outposts and the
-  player's lists are left out. The original's request also stays taken while
+  (`FormColonyTaskForce`), as the original does (row 9.4); outpost ships and
+  the player's lists are left out. The original's request also stays taken while
   a colony ship in the system is bound for the planet, which the port does
   not read from a save.
 * The list is rebuilt each turn in star and orbit order; the original's
@@ -351,12 +370,12 @@ Differences:
 * The route is the cheapest way along the lanes and wormholes the empire
   knows (plan 9.63, "Routes keep to the lanes" below), from the task
   force's star; the original's tree starts from the empire's systems.
-* A colony is an owned planet without an outpost; an outpost one with.
-  So a planet with an outpost is never a candidate, and the 0.1 limit
-  never applies. The other × 2 factors do since pass 180
-  (`settling::peopled`). Not read: alliances, a planet's own ships or guardians. A star's links
-  are its lanes and wormholes: the walks (`0x6d5f20`, `0x6d6370`,
-  `0x6d67a0`) skip a link whose slot 15 says off-road.
+* A star's links are its lanes and wormholes: the walks (`0x6d5f20`,
+  `0x6d6370`, `0x6d67a0`) skip a link whose slot 15 says off-road.
+* Not read: a planet's own ships or guardians. The original also counts a
+  neighbouring system it has not explored for the × 0.6 when it has contact
+  with the empire whose number is the colony's place in that system's list
+  (`0x5bdf80` is given the place, not the owner); the port does not.
 * The draw uses the empire's AI stream.
 * A computer empire learns of planets through its scouts (below).
 
@@ -379,7 +398,7 @@ grows from its first stars by the cheapest travel cost, each link at its slot
 | Colony ships `0x6274c0`, outposts `0x627e30`, scouts `0x65a0b0` | `0x1b`, `0x19` |
 | Build step `0x6297a0`, deployment `0x62d5d0`, attack `0x630560` | `0xb` |
 | Defence `0x62f990` | 3 |
-| New Orions' strike `0x638630` | 4 |
+| New Orions' strike `0x638630` (`0x6d3f40`, "mode 4", plan 9.45) | 4 |
 | A person's task force (`0x44d48f`, then `0x44d4d1`) | `0xa`, then 0 when there is no such way |
 
 **Stars it may pass (`0x6d33f0`, row 9.4).** A way goes on from a star
@@ -408,8 +427,10 @@ settles another planet there.
   open request, each of the empire's system colony ships there, from the
   last, that is not sent yet draws one of that star's requests (`0x6248f0`
   with the star). The worths are those of "Settling new planets", and the
-  same star is passed over while another empire has system ships there,
-  unless a treaty covers it (`0x5be280`, test `0x17`). A request that is
+  same star is passed over while another empire has a planet and system
+  ships there, unless it is a full ally (`0x5be280`, test `0x17`): that is
+  the draw's own test, so it holds for task forces too
+  (`colonize::closed`, row 9.72). A request that is
   drawn is taken. With none left the star is done.
 - **The order** is `0x41` (system slots 126 and 128): the ship's slot, its
   planet, and whether to set or clear it. The system keeps them in a map at
@@ -932,7 +953,12 @@ turn.
   keep the masks (task force `+0x1c`). Against 72 of them, of 744 task
   forces on a lane to one of an empire's stars the port has 730 right: all
   466 the original sees, and 14 it does not. All 258 at such a star are
-  right.
+  right. An outpost with no planet of the empire's makes a system too, whose
+  range is 0 (`0x6dc3d0` starts there and only planets raise it): it sees the
+  task forces at its own star. Over all stars and empires of the 71 saves of
+  the long game the port now has 894 of the 910 sightings and about 20 the
+  original does not (plan 9.37). The player's map goes by the same masks
+  ([`fog-of-war.md`](fog-of-war.md), "Task forces on the map").
 * **Its own task forces.** These are placed at their destination
   (`0x49de00`), at the turn they get there (`0x49cc80`). One whose duty
   (order 73, `+0x20`) is to defend a threatened system counts as that
@@ -1008,10 +1034,11 @@ While it is less than the want, the military acts in two steps.
 free ones and the new ones (pass 75):
 
 * **Guards.** When the defense is under twice the threat, it takes
-  guards (duty kind 2) from systems under no threat (`0x62ff90`). Nothing
-  gives that duty: of every caller of order 73 (`0x49be50`), none passes
-  kind 2 or 4 (checked in pass 161), so the original finds none either
-  and the port has nothing to add.
+  guards (duty kind 2) from systems under no threat (`0x62ff90`). No
+  order 73 (`0x49be50`) passes kind 2 or 4 (checked in pass 161), but a
+  settling task force left with only ships without pods is given kind 2
+  directly (`0x49aef0`, `0x49bf50`; plan 9.36). The military only looks at
+  task forces made since its last orders, so it seldom meets one.
 * **Attackers and later defenders.** When the defense is under 1.5 times
   the threat, it takes attackers (`0x630040`), by target star, each by
   the same rules as a free task force (`0x62ef00`). Then it takes the
@@ -1386,6 +1413,16 @@ A planet whose threat is above its defence goes on the threat list
 (`+0x2c8`, level 1). One whose unrest want is above it goes on the
 second list (`+0x2bc`), else one whose unrest want times 1.3 is above it
 on the third (`+0x2b0`), both level 0.
+
+**The lists last (9.52).** Nothing empties the three lists but the end of
+the military object, so each turn's entries come on top of all those
+before, with the numbers they were made with ([original-bugs.md](../original-bugs.md)
+row 101). When troops go out on an entry that wants more, the units (three
+each) are added to that entry's troops and stay there. The builder
+`0x591970` gives nothing for a planet that is not the empire's, so
+drawing an old entry for a lost planet ends that list's draw for the
+turn. The third list's entries ask for the plain unrest want; the 1.3 only
+decides whether they go on it.
 
 **The shares.** Empire slot 112 recounts the reserve: `+0x3c8` the pool
 units not regrouping, `+0x3cc` those regrouping (slots `0x1c8`,

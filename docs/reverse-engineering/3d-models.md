@@ -134,4 +134,5 @@ port shows the new design tab's so far (`View::models`).
 code, with light and scale by the kind of object. Ported with plan 6.5:
 the battle view draws the ships and fighters as models, at each
 family's scale and four times that (`moo3-client/src/battle_view.rs`).
-The debris (`0x5abac0`) is not drawn yet.
+The debris is drawn since plan 9.15, and the Guardian and New Orions with
+their own files (`combat-and-columns.md`, "How a ship goes").

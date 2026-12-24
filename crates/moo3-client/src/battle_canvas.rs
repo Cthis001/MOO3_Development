@@ -219,6 +219,41 @@ impl Canvas {
         }
     }
 
+    /// A quarter picture mirrored into a whole one lying on the ground,
+    /// its lower right corner at the middle `at`; `half` is how far on the
+    /// screen it reaches along each of the ground's two ways. As opaque as
+    /// `alpha` lets it be.
+    pub fn laid(&mut self, p: &Image, at: [f32; 2], half: [[f32; 2]; 2], alpha: f32) {
+        let [a, b] = half;
+        let reach = [0, 1].map(|i| a[i].abs() + b[i].abs());
+        let turn = a[0] * b[1] - a[1] * b[0];
+        if turn.abs() < 1e-3 || p.width == 0 || p.height == 0 {
+            return;
+        }
+        let whole = self.size();
+        let shown = |i: usize| {
+            let end = |v: f32| v.clamp(-1.0, whole[i] + 1.0) as i32;
+            end(at[i] - reach[i])..=end(at[i] + reach[i])
+        };
+        for y in shown(1) {
+            for x in shown(0) {
+                let (dx, dy) = (x as f32 - at[0], y as f32 - at[1]);
+                let u = ((dx * b[1] - dy * b[0]) / turn).abs();
+                let v = ((dy * a[0] - dx * a[1]) / turn).abs();
+                if u >= 1.0 || v >= 1.0 {
+                    continue;
+                }
+                let sx = (((1.0 - u) * p.width as f32) as u32).min(p.width - 1);
+                let sy = (((1.0 - v) * p.height as f32) as u32).min(p.height - 1);
+                let i = (sy * p.width + sx) as usize * 4;
+                if let Some(&[r, g, bl, al]) = p.rgba.get(i..i + 4) {
+                    let k = f32::from(al) / 255.0 * alpha;
+                    self.mix(x, y, [r, g, bl].map(f32::from), k);
+                }
+            }
+        }
+    }
+
     /// A beam from `a` to `b` as light: `wide` pixels across at `a` and
     /// `narrow` of that at `b`. The picture's height runs along it, its top
     /// toward `b`, `laid` times over the whole and slid on toward `b` by
@@ -277,6 +312,18 @@ impl Canvas {
     /// A planet: a ball with its map wrapped round it, lit from the side
     /// and `turned` by a part of a circle.
     pub fn globe(&mut self, at: [f32; 2], radius: f32, map: Option<&Image>, turned: f32) {
+        self.ball(at, radius, map, turned, 0.0);
+    }
+
+    /// [`Canvas::globe`], nowhere darker than `least` of its full light.
+    pub fn ball(
+        &mut self,
+        at: [f32; 2],
+        radius: f32,
+        map: Option<&Image>,
+        turned: f32,
+        least: f32,
+    ) {
         let r = radius.max(2.0);
         if !self.shows(at, r) {
             return;
@@ -309,12 +356,18 @@ impl Canvas {
                     }
                     None => [120.0, 120.0, 130.0],
                 };
-                let light = (dz * 0.64 - dx * 0.62 - dy * 0.45).max(0.0) + 0.08;
+                let light = light([dx, dy], dz).max(least);
                 let edge = ((1.0 - flat.sqrt()) * r).min(1.0);
                 self.mix(x, y, color.map(|c| (c * light).min(255.0)), edge);
             }
         }
     }
+}
+
+/// How lit a ball is where it is `deep` towards the eye, `at` across and
+/// down from its middle.
+pub(crate) fn light(at: [f32; 2], deep: f32) -> f32 {
+    (deep * 0.64 - at[0] * 0.62 - at[1] * 0.45).max(0.0) + 0.08
 }
 
 #[cfg(test)]
@@ -365,6 +418,21 @@ mod tests {
         let mut c = Canvas::new([40, 40]);
         c.turned(&half_lit(), [20.0, 20.0], 2.0, PI, 1.0);
         assert!(at(&c, 14, 20) == 0 && at(&c, 26, 20) > 0);
+    }
+
+    /// A ring's quarter goes all the way round, flat on the ground.
+    #[test]
+    fn a_quarter_ring_is_laid_whole() {
+        let mut p = Image::new(4, 4);
+        // The farthest corner from the middle, along both ways.
+        for i in [0, 1] {
+            p.rgba[i * 4..i * 4 + 4].copy_from_slice(&[255; 4]);
+        }
+        let mut c = Canvas::new([100, 100]);
+        c.laid(&p, [50.0, 50.0], [[40.0, 0.0], [0.0, 10.0]], 1.0);
+        let at = |x: usize, y: usize| c.image.rgba[(y * 100 + x) * 4];
+        assert_eq!([at(15, 42), at(85, 42), at(15, 58), at(85, 58)], [255; 4]);
+        assert_eq!([at(50, 50), at(15, 50), at(15, 30)], [0; 3]);
     }
 
     #[test]

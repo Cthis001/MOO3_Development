@@ -14,9 +14,14 @@ pub struct Camera {
     pub viewport: [f32; 2],
 }
 
-/// The closest and farthest the map zooms, in pixels per parsec.
-pub const MIN_ZOOM: f32 = 0.05;
-pub const MAX_ZOOM: f32 = 200.0;
+/// The farthest and closest the map zooms, in pixels of the original's
+/// 800 by 600 screen a parsec (`0x567c00`).
+pub const MIN_ZOOM: f32 = 1.0;
+pub const MAX_ZOOM: f32 = 6.0;
+
+/// The map writes no names and draws no system panel or empire marks at
+/// this many pixels a parsec or fewer (`0x90f268`, `+0xe8`).
+pub const FAR_ZOOM: f32 = 2.5;
 
 /// How many pixels of the original's 800 by 600 screen a parsec takes
 /// when a game opens. Measured on the original's turn-1 map: its
@@ -55,10 +60,31 @@ impl Camera {
         self.center[1] -= dy / self.zoom;
     }
 
+    /// How big the window shows the original's 800 by 600 screen.
+    fn scale(&self) -> f32 {
+        crate::main_screen::fit(self.viewport).0.max(0.01)
+    }
+
+    fn limited(&self, zoom: f32) -> f32 {
+        zoom.clamp(MIN_ZOOM * self.scale(), MAX_ZOOM * self.scale())
+    }
+
+    /// Whether the map is close enough for the stars' names.
+    pub fn near(&self) -> bool {
+        self.zoom / self.scale() > FAR_ZOOM
+    }
+
+    /// The window has a new size: the same part of the galaxy shows.
+    pub fn resize(&mut self, viewport: [f32; 2]) {
+        let before = self.scale();
+        self.viewport = viewport;
+        self.zoom = self.limited(self.zoom / before * self.scale());
+    }
+
     /// Zooms by `factor`, keeping the galaxy point under `px` where it is.
     pub fn zoom_at(&mut self, px: [f32; 2], factor: f32) {
         let before = self.to_world(px);
-        self.zoom = (self.zoom * factor).clamp(MIN_ZOOM, MAX_ZOOM);
+        self.zoom = self.limited(self.zoom * factor);
         let after = self.to_world(px);
         self.center[0] += before[0] - after[0];
         self.center[1] += before[1] - after[1];
@@ -71,15 +97,15 @@ impl Camera {
         let w = (max[0] - min[0]).max(1.0);
         let h = (max[1] - min[1]).max(1.0);
         let zoom = (self.viewport[0] / w).min(self.viewport[1] / h) * 0.9;
-        self.zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+        self.zoom = self.limited(zoom);
     }
 
     /// The view a game opens on, as the original's: `home` at the centre,
-    /// [`OPENING_ZOOM`] pixels a parsec of the original's screen, which
-    /// the window shows `scale` times as big.
-    pub fn open_on(&mut self, home: [f32; 2], scale: f32) {
+    /// [`OPENING_ZOOM`] pixels a parsec of the original's screen, however
+    /// big the window shows it.
+    pub fn open_on(&mut self, home: [f32; 2]) {
         self.center = home;
-        self.zoom = (OPENING_ZOOM * scale).clamp(MIN_ZOOM, MAX_ZOOM);
+        self.zoom = self.limited(OPENING_ZOOM * self.scale());
     }
 }
 
@@ -111,7 +137,7 @@ mod tests {
         let unuk = [-4.340866, 67.89087];
         let zhardan = [-57.341843, 28.423813];
         let mut c = Camera::new([800.0, 600.0]);
-        c.open_on(unuk, 1.0);
+        c.open_on(unuk);
         let at = c.to_screen(zhardan);
         assert!((at[0] - (400.0 - 320.0)).abs() < 2.0, "{at:?}");
         assert!((at[1] - (300.0 - 237.0)).abs() < 2.0, "{at:?}");
@@ -122,10 +148,17 @@ mod tests {
         let mut c = Camera::new([800.0, 600.0]);
         let cursor = [600.0, 100.0];
         let under = c.to_world(cursor);
-        c.zoom_at(cursor, 2.5);
+        c.zoom_at(cursor, 2.4);
         assert!(close(c.to_world(cursor), under));
+        assert!(!c.near());
         c.zoom_at(cursor, 1e9);
         assert_eq!(c.zoom, MAX_ZOOM);
+        assert!(c.near());
+        // A window twice as big shows the same stars, and no closer.
+        c.resize([1600.0, 1200.0]);
+        assert_eq!(c.zoom, MAX_ZOOM * 2.0);
+        c.zoom_at(cursor, 1e-9);
+        assert_eq!(c.zoom, MIN_ZOOM * 2.0);
     }
 
     #[test]

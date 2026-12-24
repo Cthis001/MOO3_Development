@@ -6,6 +6,31 @@
 //! Technologies, planets (pass 183, "Planets as items") and promised
 //! pronouncements (pass 184, "Promises as items") are ported.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x5b3410: Items of a message: whether two are the same, what they are worth to each side, and
+//   handing them over.
+// - 0x5b3450: Items of a message: whether two are the same, what they are worth to each side, and
+//   handing them over.
+// - 0x5b9570: Items of a message: whether two are the same, what they are worth to each side, and
+//   handing them over.
+// - 0x5b95c0: Items of a message: whether two are the same, what they are worth to each side, and
+//   handing them over.
+// - 0x5b9b90: Items of a message: whether two are the same, what they are worth to each side, and
+//   handing them over.
+// - 0x5baa90: Items of a message: whether two are the same, what they are worth to each side, and
+//   handing them over.
+// - 0x5bb170: Items of a message: whether two are the same, what they are worth to each side, and
+//   handing them over.
+// - 0x5bcb30: Items of a message: whether two are the same, what they are worth to each side, and
+//   handing them over.
+// - 0x5bcc30: Items of a message: whether two are the same, what they are worth to each side, and
+//   handing them over.
+// - 0x5bd240: Items of a message: whether two are the same, what they are worth to each side, and
+//   handing them over.
+// - 0x5bd550: Items of a message: whether two are the same, what they are worth to each side, and
+//   handing them over.
+
 use moo3_core::rng::GameRng;
 use moo3_core::{EmpireId, Fixed, StarId};
 

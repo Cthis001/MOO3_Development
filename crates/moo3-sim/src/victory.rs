@@ -6,6 +6,10 @@
 //! being elected president of the Orion Senate. An empire with no planets
 //! left dies.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x4ae100: How many empires are left.
+
 use moo3_core::{EmpireId, StableHash, StateHasher};
 
 /// What a win was for (`0x4ae400`'s kind, the setting at game `+0x30 +
@@ -21,9 +25,11 @@ pub mod kind {
 pub mod reason {
     /// It resigned.
     pub const RESIGNED: u8 = 0;
-    /// It has no planets left (the original passes the empire's `+0x88`,
-    /// which nothing traced so far sets).
-    pub const NO_PLANETS: u8 = 1;
+    /// It has no planets left, and its capital went the way the empire's
+    /// `+0x88` tells ([`crate::breakaway::reason`]).
+    pub const CONQUERED: u8 = 0;
+    pub const REVOLT: u8 = 1;
+    pub const DEPOPULATED: u8 = 2;
     /// It went bankrupt (its planets broke away first).
     pub const BANKRUPT: u8 = 3;
 }

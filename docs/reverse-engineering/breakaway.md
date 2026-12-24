@@ -52,8 +52,17 @@ orbits, and lanes in the galaxy's order.
 * **Slot.** The game's count of empires made (`+8`) if that slot is free,
   else the lowest free slot from 1. Its player type is set to a computer
   (3, or 4 in some game modes). With no free slot nothing is made and the
-  planet keeps no owner. The port takes the next slot after the last
-  (the dead stay in the port) and makes nothing past 32.
+  planet keeps no owner. The count only goes up, so slots are taken
+  again only once 32 empires have been made. A dead empire's slot is
+  emptied as it dies (`0x4ae1b0`): its relations go (`0x5c0670`), its
+  senate seat (`0x5c0ed0`), its artifacts (`0x464c70`), its research
+  (`0x559d20`) and the empire. The port keeps the dead until their slot
+  is wanted and empties it then (`GameState::clear_slot`), keeping the
+  dead empire's name and history for the HISTORY tab
+  (`Events::fallen`). It also clears what the dead one had explored and
+  who had seen it; whether the original does is not traced. It does not
+  take the slot of a person, nor of an empire that resigned and still
+  owns planets.
 * **Race.** The planet's race pair, unless its race is above 7 and not 19,
   when the old empire's is used.
 * **Constructor** (`0x6b3b10` → `0x6714a0`): a player record with a flag
@@ -97,10 +106,8 @@ Run for every planet by its star's end-of-turn step (star slot 62,
   `classes::Standing::struck`, read from saves too. Its regions
   with people go to the political unit of their race; those without are
   left with no race (`0xff`). The port's `few_people` and
-  `GameState::abandon`. The original's outpost ship lands only on an
-  unowned planet (`0x462bc0`: `OutpostFailedColonyExists` otherwise) and
-  leaves it unowned, keeping the outpost apart; the port gives the planet
-  to the outpost's empire, so it spares planets with an outpost;
+  `GameState::abandon`. An outpost's planet has no owner (`0x462bc0`),
+  so this never touches it;
 * otherwise, if every region is in revolt (region slot 2 gives 4) or has
   no people, it breaks away with reason 1. The port requires at least one
   region with people.
@@ -164,9 +171,5 @@ unowned planets taken by the race with the most people there
 the new empire's flag (`GameState::found_empire`, `draw_flag`). Still
 not ported:
 
-* Outposts leaving their planet unowned (see above): the port gives the
-  planet the outpost's empire.
-* Reusing a dead empire's slot: the port keeps the dead, so a 33rd empire
-  is not founded.
 * The new empire's leaders before the next turn (the port's turn gives
   it a ruler as for any empire without one).

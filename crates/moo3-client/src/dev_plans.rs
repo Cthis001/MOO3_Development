@@ -32,6 +32,9 @@ pub const ADD: &str = "AddPlanR";
 pub const CLEAR_SELECTED: &str = "ClrSelcR";
 pub const CLEAR_ROW: &str = "ClrRowR";
 pub const CLEAR_ALL: &str = "ClrAllR";
+/// LOAD and SAVE, which open the plan files' panels.
+pub const LOAD: &str = "LoadPlnR";
+pub const SAVE: &str = "SavePlnR";
 /// The table's cells: a classification, then its three plans.
 pub const CELLS: [&str; 4] = ["PlntClsR", "PltPol1R", "PltPol2R", "PltPol3R"];
 /// Where each cell column sits in `GridsBox`, and each row.
@@ -77,6 +80,80 @@ pub fn shown(plans: &Plans, queued: &[Command]) -> Plans {
     for c in queued {
         if let Command::SetDevelopmentPlan { class, slot, plan } = c {
             out.set(*class, usize::from(*slot), *plan);
+        }
+    }
+    out
+}
+
+/// A plan file (`0x42d110`, in `DevPlans`), all of it with the highest
+/// byte first: how many classifications, then each one's number and its
+/// three plans as the original holds a tag, a number of eight letters
+/// whose last letter is the highest (0 for an empty slot).
+pub fn encode(plans: &Plans) -> Vec<u8> {
+    let mut out = (plans.0.len() as u32).to_be_bytes().to_vec();
+    for (class, slots) in &plans.0 {
+        out.extend(u32::from(*class).to_be_bytes());
+        for slot in slots {
+            let tag = slot.map_or(0, |t| u64::from_le_bytes(t.0));
+            out.extend(tag.to_be_bytes());
+        }
+    }
+    out
+}
+
+/// Reads a plan file (`0x42cea0`); `None` when it is not one. A
+/// classification the game does not have is left out.
+pub fn decode(bytes: &[u8]) -> Option<Plans> {
+    let (count, rest) = bytes.split_first_chunk::<4>()?;
+    let count = u32::from_be_bytes(*count) as usize;
+    if rest.len() != count.checked_mul(28)? {
+        return None;
+    }
+    let mut plans = Plans::default();
+    for row in rest.chunks_exact(28) {
+        let (class, slots) = row.split_first_chunk::<4>()?;
+        let class = u8::try_from(u32::from_be_bytes(*class)).unwrap_or(0);
+        if !(1..=LAST_CLASS).contains(&class) {
+            continue;
+        }
+        for (slot, tag) in slots.chunks_exact(8).enumerate() {
+            let tag = u64::from_be_bytes(tag.try_into().ok()?);
+            let tag = (tag != 0).then(|| Tag(tag.to_le_bytes()));
+            plans.set(class, slot, tag);
+        }
+    }
+    Some(plans)
+}
+
+pub fn write(path: &std::path::Path, plans: &Plans) -> std::io::Result<()> {
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    std::fs::write(path, encode(plans))
+}
+
+/// The orders that turn the table as shown into `file`'s: loading clears
+/// every plan first. A plan the rules do not have is left empty.
+pub fn load(state: &GameState, now: &Plans, file: &Plans) -> Vec<Command> {
+    let known = |t: &Tag| {
+        state.races.as_ref().is_some_and(|r| {
+            let plans = &r.development_plans.plans;
+            plans.iter().any(|p| Tag::new(&p.id) == *t)
+        })
+    };
+    let mut out = Vec::new();
+    for class in 1..=LAST_CLASS {
+        let old = now.of(class).copied().unwrap_or_default();
+        let new = file.of(class).copied().unwrap_or_default();
+        for (slot, (old, new)) in old.into_iter().zip(new).enumerate() {
+            let plan = new.filter(known);
+            if plan != old {
+                out.push(Command::SetDevelopmentPlan {
+                    class,
+                    slot: slot as u8,
+                    plan,
+                });
+            }
         }
     }
     out
@@ -327,6 +404,40 @@ mod tests {
         assert_eq!(r[0].0, 1);
         assert_eq!(r[0].1[2], Some(Tag::new("PlanRes")));
         assert_eq!(r[1].0, 5);
+    }
+
+    #[test]
+    fn plan_files_read_back_and_loading_replaces_the_table() {
+        let mut plans = Plans::default();
+        plans.set(5, 0, Some(Tag::new("PlanMine")));
+        let bytes = encode(&plans);
+        assert_eq!(bytes[..8], [0, 0, 0, 1, 0, 0, 0, 5]);
+        assert_eq!(&bytes[8..16], b"eniMnalP");
+        assert_eq!(bytes.len(), 4 + 28);
+        assert_eq!(decode(&bytes), Some(plans.clone()));
+        assert_eq!(decode(&bytes[..20]), None);
+        assert_eq!(decode(&[]), None);
+        // Class 0 and classes past the last are left out.
+        let mut odd = bytes.clone();
+        odd[7] = 0;
+        assert_eq!(decode(&odd), Some(Plans::default()));
+
+        let Some(state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let rules = &state.races.as_ref().unwrap().development_plans.plans;
+        let tag = |i: usize| Some(Tag::new(&rules[i].id));
+        let (mut now, mut file) = (Plans::default(), Plans::default());
+        now.set(1, 0, tag(0));
+        now.set(2, 1, tag(1));
+        file.set(2, 1, tag(1));
+        file.set(2, 2, tag(2));
+        file.set(3, 0, Some(Tag::new("NoSuchPl")));
+        let orders = load(&state, &now, &file);
+        assert_eq!(orders.len(), 2, "one cleared, one set: {orders:?}");
+        let after = shown(&now, &orders);
+        assert_eq!(rows(&after), [(2, [None, tag(1), tag(2)])]);
     }
 
     #[test]

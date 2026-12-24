@@ -9,6 +9,21 @@
 //! Nothing here changes the game: a click gives back a [`Command`], and
 //! what has been sent this turn is read from the orders queued.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x5cae60: Puts together an ambassador's words from the text tables.
+// - 0x5cb590: Puts together an ambassador's words from the text tables.
+// - 0x5cb620: Puts together an ambassador's words from the text tables.
+// - 0x5cc8b0: Puts together an ambassador's words from the text tables.
+// - 0x5cca70: Puts together an ambassador's words from the text tables.
+// - 0x5ccc90: Puts together an ambassador's words from the text tables.
+// - 0x5ccd10: Puts together an ambassador's words from the text tables.
+// - 0x5ccfb0: Puts together an ambassador's words from the text tables.
+// - 0x5cd020: Puts together an ambassador's words from the text tables.
+// - 0x5cd090: Puts together an ambassador's words from the text tables.
+// - 0x5cd230: Puts together an ambassador's words from the text tables.
+// - 0x5cd700: Puts together an ambassador's words from the text tables.
+
 use std::collections::{BTreeSet, HashMap};
 
 use moo3_core::EmpireId;
@@ -19,6 +34,7 @@ use moo3_sim::offers::{offers, Category, Offer};
 use moo3_sim::{Command, GameState};
 
 use crate::ambassador::{self, Dice, People};
+use crate::clips::Viewed;
 use crate::image::{Image, Placed};
 use crate::main_screen::{
     planet_name, race_code, relation_colour, relation_level, shown_empire, Names, RACE_CODES,
@@ -134,6 +150,17 @@ const AMBASSADORS: [&str; 17] = [
     "trilarian",
     "antaran",
 ];
+
+/// Which of [`AMBASSADORS`] an empire's is.
+fn ambassador_of(state: &GameState, them: EmpireId) -> Option<usize> {
+    let code = race_code(state, them)?;
+    RACE_CODES.iter().position(|r| *r == code)
+}
+
+fn still_of(ambassador: usize) -> Option<String> {
+    let name = AMBASSADORS.get(ambassador)?;
+    Some(format!("pic_dip_{name}00"))
+}
 
 /// What the screen reads to draw itself and to take a click.
 #[derive(Clone, Copy)]
@@ -1078,6 +1105,23 @@ impl Exchange {
         spaced(out, 0.0)
     }
 
+    /// The message being viewed, for its ambassador's clips.
+    pub fn viewed(&self, game: &Game) -> Option<Viewed> {
+        if self.panel != Panel::Incoming {
+            return None;
+        }
+        let (_, them) = self.pair(game)?;
+        let (index, m) = self.message(game)?;
+        let race = ambassador_of(game.state, them)?;
+        Some(Viewed {
+            message: (game.state.turn, them.0, index),
+            race,
+            still: still_of(race)?,
+            emphasis: m.emphasis,
+            seed: ambassador::seed(game.state.turn, index, m),
+        })
+    }
+
     /// Whether the trade pane shows, over the ambassador.
     fn trading(&self, game: &Game) -> bool {
         self.sides(game).is_some() || self.draft.traded
@@ -1167,10 +1211,8 @@ impl Exchange {
             v.texts.insert(rect.into(), words);
         }
         // Their ambassador.
-        let at = race_code(game.state, them).and_then(|c| RACE_CODES.iter().position(|r| *r == c));
-        if let Some(name) = at.and_then(|i| AMBASSADORS.get(i)) {
-            v.pictures
-                .insert("MsgMoveR".into(), format!("pic_dip_{name}00"));
+        if let Some(still) = ambassador_of(game.state, them).and_then(still_of) {
+            v.pictures.insert("MsgMoveR".into(), still);
         }
         self.message_view(game, (me, them), &mut v);
         self.trade_view(game, (me, them), &chosen, &mut v);
@@ -1642,7 +1684,7 @@ fn style_of(layout: &Layout, rect: &str, n: usize) -> Option<TextStyle> {
 }
 
 /// An empire's flag (`pflagNN_g`) in its colour, in the middle of a box.
-fn flag(
+pub(crate) fn flag(
     state: &GameState,
     id: EmpireId,
     at: [f32; 2],

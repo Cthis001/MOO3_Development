@@ -304,6 +304,28 @@ pub fn ships_file(species: i64, large: bool) -> String {
     format!("{family}_all{}.vsx", if large { 50 } else { 25 })
 }
 
+/// The space battle's files of a race family: its ships and its wrecks'
+/// pieces (`0x4d94e0`). The New Orions are family 19 and the Guardian 32.
+pub fn battle_files(species: i64) -> (String, &'static str) {
+    match species {
+        19 => ("neworions25.vsx".into(), "OrionDebris25.vsx"),
+        32 => ("guardian25.vsx".into(), "OrionDebris25.vsx"),
+        _ => {
+            let debris = match species {
+                1 => "EtherDebris25.vsx",
+                2 => "GeoDebris25.vsx",
+                3 => "CybDebris25.vsx",
+                4 => "IchthysDebris25.vsx",
+                5 => "HarvDebris25.vsx",
+                6 => "insectDebris25.vsx",
+                7 => "SaurDebris25.vsx",
+                _ => "HumanDebris25.vsx",
+            };
+            (ships_file(species, false), debris)
+        }
+    }
+}
+
 /// The object that shows the hull at a place in the ship size box
 /// (`0x4d5db0`): seven, each for two places next to each other.
 pub fn ship_object(hull: usize) -> String {
@@ -425,6 +447,8 @@ mod tests {
         assert_eq!(ships_file(0, true), "hum_all50.vsx");
         assert_eq!(ships_file(3, false), "cyb_all25.vsx");
         assert_eq!(ships_file(19, true), "hum_all50.vsx");
+        assert_eq!(battle_files(7).0, "sau_all25.vsx");
+        assert_eq!(battle_files(19).0, "neworions25.vsx");
         assert_eq!(ship_object(0), "shp01");
         assert_eq!(ship_object(1), "shp01");
         assert_eq!(ship_object(5), "shp03");

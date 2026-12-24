@@ -159,7 +159,7 @@ impl GameState {
             let things = r.buildings.len()
                 + r.areas.0.iter().flatten().count()
                 + r.area_buildings.iter().map(Vec::len).sum::<usize>();
-            if let Some(e) = owner.or(r.holder) {
+            if let Some(e) = r.holder.or(owner) {
                 lost.push((e, things, r.population));
             }
             r.buildings.clear();
@@ -171,6 +171,7 @@ impl GameState {
             r.people = None;
             r.holder = None;
             r.ecosystem = NO_ECOSYSTEM;
+            r.eco_raised = 0;
             r.infrastructure = Fixed::ZERO;
             r.unrest = Fixed::ZERO;
             r.unrest_state = 0;
@@ -203,7 +204,7 @@ impl GameState {
                     });
                 }
             } else if let Some(e) = self.empires.iter_mut().find(|e| e.id == force.empire) {
-                crate::ground::disband_force(&mut e.troop_pool, force);
+                crate::ground::disband_force(&mut e.troop_pool, force, &mut self.reports);
             }
         }
         self.ground
