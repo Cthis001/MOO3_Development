@@ -2572,8 +2572,8 @@ same terms.
   (`research::map_key`: Biological Sciences, Economics & Business, Energy,
   Mathematics & Computers, Physical Sciences, Social Arts & Science). Each
   line has the name (`SchlNmeT` in `SchlNmeR@0,0`), the funding slider
-  (`FndLvThm`, the `pic_percentarrow` thumb travelling 60 of the 74-wide
-  track, with `AdjustDn` / `AdjustUp` arrows calling `0x458440`), the lock
+  (`FndLvThm`, the `pic_percentarrow` thumb, its middle on the
+  share of the 74-wide track, with `AdjustDn` / `AdjustUp` arrows calling `0x458440`), the lock
   (`FndLockB`, `but_lock`, calling `0x458560`; ticked when the school's
   byte `+8` bit 0 is set), the per cent (`FndPercT`) and a level
   (`SchlLevT` in the second `SchlNmeR`, at 261,0). The level loop walks the
@@ -2645,7 +2645,9 @@ puts the last four letters first but reads them forwards, and looked for
 all six lists as its screen shows them (`main_screen::upcoming`).
 
 The port draws the school lines from `SchlFndR` (`Hud::school_lines`):
-the name picks the school, the arrows move its slider a step (order 57).
+the name picks the school, the arrows move its slider a point and the others
+make room; the orders (57) go out as the screen closes (research.md, "The
+RESEARCH tab's sliders").
 The lock shows the empire's lock; no order sets one (see research.md), so
 clicking it does nothing yet.
 

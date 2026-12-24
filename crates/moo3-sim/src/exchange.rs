@@ -141,11 +141,11 @@ fn worth(
 /// computer empire draws one (`0x5b9cb0`): 5 for every technology the
 /// giver knows when it is the sender's to give, 10 when it is asked for,
 /// and then more for one that helps the sender's research goal. They come
-/// in the order of the original's map (`0x55bfe0`, [`saved_order`]). With
+/// in the order of the original's map (`0x55bfe0`, [`map_order`]). With
 /// `lead`, only those whose first field the giver is at least that many
 /// levels past.
 ///
-/// [`saved_order`]: crate::research::saved_order
+/// [`map_order`]: crate::research::map_order
 pub fn technologies(
     state: &GameState,
     giver: EmpireId,
@@ -180,7 +180,7 @@ pub fn technologies(
     let mut order: Vec<usize> = all
         .filter(|&i| knows(&g.tech, i) && !knows(&t.tech, i))
         .collect();
-    order.sort_by_key(|&i| crate::research::saved_order(&research.applications[i].id));
+    order.sort_by_key(|&i| crate::research::map_order(&research.applications[i].id));
     for i in order {
         let Some((give, take)) = worth(research, i, &g.tech, &t.tech) else {
             continue;

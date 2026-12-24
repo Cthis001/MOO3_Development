@@ -1062,7 +1062,7 @@ shows too.
 * **Technologies** (`0x5b9cb0`) come from `0x55bfe0`, which walks the map of
   technologies (`+0x3fc`) from its first key to its last (`0x415910`) and
   puts each at the end of its list (`0x5632c0`). The keys compare from the
-  id's last letter back (`research::saved_order`): `Beam_10`, `AFBeam10`,
+  id's last letter back (`research::map_order`): `Beam_10`, `AFBeam10`,
   `APBeam10`, `CnBeam10`, `AFMass10` come before `Beam10M1`, a
   miniaturization. Miniaturizations are not left out, only later. `0x55bfe0`
   also passes over a known technology still funded at level 2 or more; none

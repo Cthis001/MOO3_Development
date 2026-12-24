@@ -149,20 +149,6 @@ fn own_gear(a: &moo3_data::rules::tech::TechApplication) -> crate::ground::Gear 
     }
 }
 
-/// What sorts ids as the original's maps do (`0x45bf70`, `0x45bff0`), and
-/// so its saves: their first eight letters sit right-aligned in eight bytes
-/// and compare as one number, the last letter counting most. [`map_key`]
-/// reads each half forwards, which the saves do not bear out (plan 7.11);
-/// the rules still go by it.
-pub fn saved_order(id: &str) -> [u8; 8] {
-    let mut key = [b' '; 8];
-    let b = &id.as_bytes()[..id.len().min(8)];
-    for (k, &c) in key.iter_mut().zip(b.iter().rev()) {
-        *k = c;
-    }
-    key
-}
-
 /// The original's map order for an id.
 pub(crate) fn map_key(id: &str) -> [u8; 8] {
     let b = id.as_bytes();
@@ -175,7 +161,26 @@ pub(crate) fn map_key(id: &str) -> [u8; 8] {
     key
 }
 
+/// What sorts ids as the original's maps do (`0x45bf70`, `0x45bff0`): their
+/// first eight letters sit right-aligned in eight bytes and compare from the
+/// last one back. Its saves bear this out; `map_key` reads each half
+/// forwards, and the rules still go by it (plan 7.11).
+pub fn map_order(id: &str) -> Vec<u8> {
+    let mut padded = format!("{id:>8}").into_bytes();
+    padded.truncate(8);
+    padded.reverse();
+    padded
+}
+
 impl ResearchRules {
+    /// The schools in the original's map order (EB, MC, EN, BS, PS, SS): the
+    /// order its screen lists them in, and its sliders give and take in.
+    pub fn school_order(&self) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..self.schools.len()).collect();
+        order.sort_by_key(|&k| map_order(&self.schools[k].id));
+        order
+    }
+
     /// The technology whose [`map_key`] is `key`.
     pub(crate) fn application(&self, key: [u8; 8]) -> Option<&AppRule> {
         let apps = &self.applications;
@@ -524,7 +529,7 @@ fn split(total: i64, sliders: &[u8], skip: &[bool], all_if_none: bool) -> Vec<i6
 /// they leave, and the difference is spread one point at a time over the
 /// unlocked others in order (taking only from those above 0); whatever
 /// cannot be spread goes back to slider `i`.
-fn set_slider(sliders: &mut [u8], locked: &[bool], i: usize, v: u8) {
+fn set_slider(sliders: &mut [u8], locked: &[bool], order: &[usize], i: usize, v: u8) {
     let total = i64::from(SLIDER_TOTAL);
     let (mut fixed, mut free) = (0i64, 0i64);
     for (s, &l) in sliders.iter().zip(locked) {
@@ -548,7 +553,7 @@ fn set_slider(sliders: &mut [u8], locked: &[bool], i: usize, v: u8) {
     let mut diff = total - fixed - free;
     while diff != 0 {
         let mut left = diff;
-        for j in 0..vals.len() {
+        for &j in order {
             if left == 0 {
                 break;
             }
@@ -708,7 +713,7 @@ impl Research {
         };
         if let Some((i, v)) = changed {
             let locked: Vec<bool> = self.schools.iter().map(|s| s.locked).collect();
-            set_slider(&mut sliders, &locked, i, v);
+            set_slider(&mut sliders, &locked, &rules.school_order(), i, v);
         }
         for (s, &v) in self.schools.iter_mut().zip(&sliders) {
             s.slider = if share(total, v) == Fixed::ZERO && total != 0 {
@@ -752,6 +757,15 @@ impl Research {
         self.allocate_with(rules, total, false, Some((school, slider)));
     }
 
+    /// Moves `school`'s share to `to` in `shares` (by
+    /// [`ResearchRules::schools`]), the others making room: what the
+    /// original's screen does to its own copy of the sliders (`0x58c5f0`
+    /// from `0x458440`).
+    pub fn move_share(&self, rules: &ResearchRules, shares: &mut [u8], school: usize, to: u8) {
+        let locked: Vec<bool> = self.schools.iter().map(|s| s.locked).collect();
+        set_slider(shares, &locked, &rules.school_order(), school, to);
+    }
+
     /// A person's field slider order (order 58, `0x55c240` then
     /// `0x55c350`), the same way within the field's school.
     pub fn set_field_slider(&mut self, rules: &ResearchRules, field: usize, slider: u8, raw: bool) {
@@ -793,7 +807,8 @@ impl Research {
         let locked: Vec<bool> = members.iter().map(|&i| self.fields[i].locked).collect();
         let at = changed.and_then(|(f, v)| members.iter().position(|&m| m == f).map(|k| (k, v)));
         if let Some((k, v)) = at {
-            set_slider(&mut sliders, &locked, k, v);
+            let order: Vec<usize> = (0..members.len()).collect();
+            set_slider(&mut sliders, &locked, &order, k, v);
         }
         let skip: Vec<bool> = locked
             .iter()
@@ -863,7 +878,7 @@ mod tests {
     }
 
     #[test]
-    fn map_order_compares_the_last_four_bytes_first() {
+    fn map_key_compares_the_last_four_bytes_first() {
         // "   Antar" keys on "ntar", "   Ecnmy" on "cnmy".
         assert!(map_key("Ecnmy") < map_key("Antar"));
         assert!(map_key("BS") < map_key("EB"));
@@ -871,13 +886,13 @@ mod tests {
     }
 
     #[test]
-    fn saved_order_compares_from_the_last_letter_back() {
+    fn map_order_compares_from_the_last_letter_back() {
         // As the original lists them (`0x55bfe0`), and its saves.
         let ids = ["Beam10", "AFBeam10", "APBeam10", "CnBeam10", "AFMass10"];
-        assert!(ids.is_sorted_by_key(|id| saved_order(id)));
-        assert!(saved_order("AFMass10") < saved_order("Beam10M1"));
+        assert!(ids.is_sorted_by_key(|id| map_order(id)));
+        assert!(map_order("AFMass10") < map_order("Beam10M1"));
         // Eight letters count.
-        assert_eq!(saved_order("CloneCplx"), saved_order("CloneCpl"));
+        assert_eq!(map_order("CloneCplx"), map_order("CloneCpl"));
     }
 
     #[test]
@@ -962,19 +977,45 @@ mod tests {
     #[test]
     fn setting_a_slider_moves_the_unlocked_others() {
         let mut s = vec![17, 17, 17, 17, 16, 16];
-        set_slider(&mut s, &[false; 6], 0, 50);
+        set_slider(&mut s, &[false; 6], &[0, 1, 2, 3, 4, 5], 0, 50);
         assert_eq!(s, vec![50, 10, 10, 10, 10, 10]);
         // Locked ones keep theirs, and cap the new value.
         let mut s = vec![20, 20, 60];
-        set_slider(&mut s, &[false, false, true], 0, 70);
+        set_slider(&mut s, &[false, false, true], &[0, 1, 2], 0, 70);
         assert_eq!(s, vec![40, 0, 60]);
         // Nowhere to take from: the rest goes back to the one set.
         let mut s = vec![60, 0, 40];
-        set_slider(&mut s, &[false, false, true], 1, 0);
+        set_slider(&mut s, &[false, false, true], &[0, 1, 2], 1, 0);
         assert_eq!(s, vec![60, 0, 40]);
         let mut s = vec![100, 0];
-        set_slider(&mut s, &[false, false], 0, 0);
+        set_slider(&mut s, &[false, false], &[0, 1], 0, 0);
         assert_eq!(s, vec![0, 100]);
+        // The first in the order gives the odd point.
+        let mut s = vec![20, 40, 40];
+        set_slider(&mut s, &[false; 3], &[2, 1, 0], 0, 21);
+        assert_eq!(s, vec![21, 40, 39]);
+    }
+
+    #[test]
+    fn schools_make_room_in_the_original_lists_order() {
+        // The sim keeps its schools in another order (BS before EB).
+        let ids = ["BS", "EB", "EN", "MC", "PS", "SS"];
+        let r = ResearchRules {
+            schools: ids.map(|id| SchoolRule { id: id.into() }).to_vec(),
+            ..Default::default()
+        };
+        assert_eq!(r.school_order(), [1, 3, 2, 0, 4, 5]);
+        let mut res = Research::new(&r);
+        // QA's game: Economics 17 and Mathematics 14 went to 20 and 11.
+        let mut shares = [10, 17, 14, 14, 25, 20];
+        for to in 18..=20 {
+            res.move_share(&r, &mut shares, 1, to);
+        }
+        assert_eq!(shares, [10, 20, 14, 11, 25, 20]);
+        // With Mathematics locked the next in the list, Energy, gives.
+        res.schools[3].locked = true;
+        res.move_share(&r, &mut shares, 1, 21);
+        assert_eq!(shares, [10, 21, 13, 11, 25, 20]);
     }
 
     #[test]
