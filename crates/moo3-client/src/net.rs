@@ -1634,10 +1634,7 @@ mod tests {
             .iter()
             .map(|e| (e.name.as_str(), e.race))
             .collect();
-        assert_eq!(
-            empires,
-            [("Ann's Empire", 9), ("Bo", 2), ("AI 3", 4), ("AI 4", 5)]
-        );
+        assert_eq!(empires, [("Ann's Empire", 9), ("Bo", 2), ("", 4), ("", 5)]);
         let picks: Vec<_> = me.start.empires.iter().map(|e| e.picks.clone()).collect();
         assert_eq!(picks, [None, Some(vec![1, 2, 3]), None, None]);
         // The game plays on the connections the lobby made.

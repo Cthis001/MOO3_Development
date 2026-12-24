@@ -48,8 +48,8 @@ pub use turn::{
 /// takes part in a battle; 13 the order that names a planet; 14 the
 /// bombardment phase's order; 15 the order for a task force put together
 /// by hand; 16 the order that scraps single ships; 17 commits passed on as
-/// they come, the news of who left or came back, and the last turn's orders
-/// to a new host.
+/// they come, the news of who left or came back, the last turn's orders to
+/// a new host, and the order that dismisses a leader.
 pub const PROTOCOL: u16 = 17;
 
 /// The original game's port, so existing firewall rules keep working.

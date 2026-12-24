@@ -2198,8 +2198,28 @@ I checked these rows by clicking them in the port.
   the port it goes back to the main menu. CANCEL and Escape close the
   panel.
 * **Race Picks...** opens RACE PICKS for the player's race and empire,
-  on the picks it was set up with. Leaving it by its buttons or Escape
-  goes back to the game. The port does not change the race in play.
+  on the picks it was set up with (`0x426da0` with no button, called by
+  the menu's handler `0x44e630` for its sixth item). It only shows them:
+  `0x95788c` is set, BACK TO CHOOSE RACE and RESET ALL PICKS are taken
+  off the screen, CONFIRM reads CLOSE (`CMNCLOSE`), every option is
+  greyed (`0x426040`, `0x4262f0`) and the name cannot be typed in. The
+  race in play never changes. Outside a game `0x4262f0` greys only the
+  options the race cannot take (cost -9999).
+
+## START NEW GAME's race picture
+
+`0x454530` fills `ngoRRaPi` (132 by 201) with `RaceS%c%c` (`0x6caed0`),
+the digits the race's species and its number in it. The 16 files are
+the `pic_<race>2` portraits (420 by 201, the whole race box) cut to the
+picture's place: the same pixels in 15 of them, almost the same in the
+Human one. `pic_<race>2` is named nowhere in the exe.
+
+## Computer empires' names
+
+`0x4c62d0` makes the players of a new game. Each computer player gets a
+name from `0x640050` with its species and race, the same name a planet's
+rebels take for their empire ([`breakaway.md`](breakaway.md)). The New
+Orions' is `RACENORI`.
 
 ## Shipyards FLEETS rows and the Antaran X list (QA v5)
 
@@ -2298,9 +2318,8 @@ port now breaks such a text even when it shares a rect with others.
 On the first turn of a new game the original shows the following.
 
 * LEADERS: "Your High Council is empty." (`LDRSPHCO`). The council
-  holds the leaders an empire hires, not its ruler and deputy. The port
-  hires no leaders yet, so its council stays empty; before this it listed
-  the ruler and deputy.
+  holds the leaders an empire hires, not its ruler and deputy, and nobody
+  has hired one on the first turn.
 * ESPIONAGE: AGENTS IN THE FIELD lists only empires the player has met.
   `0x4355a0` uses the same test for the in-box: contact above 0
   (`0x5bdf80`). The sim's contact is right here: a new game starts with
@@ -3379,3 +3398,58 @@ pixels, a second. The arrow keys use the same two functions.
 the table but its last two rows, whose cursors come with the screens they belong to
 (9.26 and 8.1). The zone is the window's own edge. Cursors grow with the window in
 whole steps. Both settings are read from `Settings.ini` under the original's names.
+
+## Personnel: leaders and spies (9.31)
+
+**LEADERS** (`0x4470f0`, `0x444da0`). The council is the four places of the
+entourage that hold a leader, in order, two cards abreast (`leaInfSR`,
+`AUTOSTCK`, 9 and 13 pixels apart). A card (`Leader_Record`, `0x444290`) has the
+portrait `<Picture>SML`, the name, and three signs `<Icon>sm` from the top down.
+`EntourageLeaderListb` has the names: column 2 the picture, 4, 6 and 8 the signs, 5, 7
+and 9 their words' ids. The card's tile (`0x444130`) says its state:
+
+| | Kept | Told to go |
+|---|---|---|
+| Not picked | `c4vii_wb_1pb` | `c4black_wb_2pb` |
+| Picked | `c4iii_wb_1pb` | `c4x2_1pb` |
+
+The first leader is picked as the tab opens. SELECTED LEADER INFO (`0x4444f0`) shows
+`<Picture>LRG`, the signs `<Icon>lg` with their words, and the description
+(`%Value1%` is the leader's name). A sign with no words, or `NONE`, is left out with
+its black square.
+
+DISMISS SELECTED LEADER, or a double click on a card, marks the leader; pressed again
+(CANCEL DISMISS ORDER, `LDRSDISC`) it takes the mark off. The order is AI command 14 to
+the leader's job (`0x443cb0`), and `0x68f9b0` empties the place, with no report. The
+port's is `Command::DismissLeader`. The leader is not hired again.
+
+**SPY TRAINING** (`0x4457a0`, `0x445680`). A row (`Leaders_Esp_Train`) shows the circle,
+what is left to pay (cost x turns left / turns in all, `0x6cd8c0`) and the turns till it
+is done, with those of the rows above. DELETE SELECTED marks a row, dark red, and becomes
+RESUME TRAINING; a recruit taken on the same turn leaves at once (`0x6ce7d0`). RECRUIT
+THIS SPY TYPE is meant to be grey on a full line (`0x446610`, `0x445140`), but the check
+runs too early as the screen opens, so it is lit until the first press.
+
+**AGENTS IN THE FIELD, AGENT INSERTION** (`0x446000`). A row (`Leaders_Esp_Empire`) has
+the empire's flag in its colour, its name and the number of agents. The name is red while
+agents there are called home; RECALL AGENTS then says CANCEL RECALL (`LDRSECRE`).
+
+**LIST OF SPIES** (`0x445990`). Spies abroad come first, then those at home, each from the
+office's last to its first (`0x448e30`). The last column is the spy's order, if it has
+one, else what it is doing. AGENT INSERTION is grey unless the spy is at home. With no
+spy the figures are 0. Unticking the retire box gives the spy back its orders.
+
+A double click on a row presses its list's button. A list that fits has a bar with no
+thumb and grey arrows; an empty one has lit arrows and no thumb.
+
+**The port** (`personnel.rs`): `Office` holds the game and the orders of the turn,
+`List` the five lists, each row drawn from its template. `Session::withdraw` takes an
+order back.
+
+**Two drawing rules**, seen in the capture `personnel_espionage.jpg`:
+
+* A black heading (`b13iii_2pb`) keeps its height in a lower rect, whatever the rect is
+  called. Turned over (`-mf`, `-fm`) its empty half hangs below. The port squeezed SPY
+  TRAINING's from 20 rows to 17 and cut the words.
+* A centred line wider than its rect runs past both edges alike (AGENTS IN THE FIELD
+  starts 7 pixels before its rect).

@@ -629,6 +629,24 @@ impl GameState {
             })
             .collect();
         let mut empires = empires;
+        // Computer empires' names grow from their race's (`0x4c62d0`,
+        // `0x640050`); with no name lists they are numbered.
+        for e in empires.iter_mut().filter(|e| e.name.is_empty()) {
+            let info = config
+                .races
+                .as_ref()
+                .and_then(|r| Some((r, r.race_for(e.id, e.race)?)));
+            if let Some((rules, info)) = info {
+                let key = [0, streams::GALAXY, 7, u64::from(e.id.0)];
+                let mut rng = GameRng::stream(seed, &key);
+                e.name = rules
+                    .names
+                    .empire(info.race.species, info.race.race, &mut rng);
+            }
+            if e.name.is_empty() {
+                e.name = format!("Empire {}", e.id.0);
+            }
+        }
         // Flags and colours: what the players picked, then draws for the
         // rest in slot order, each from the slot's own seed as the
         // original's player records do (`0x6b3980`, `0x6b39e0`).
@@ -2573,7 +2591,8 @@ impl GameState {
     /// is set and the turns until its treasury runs dry
     /// ([`GameState::money_left`]) come to 0: every planet breaks away
     /// (slot 284, [`crate::breakaway`]) and it dies with reason 3. One that
-    /// lost its capital dies when it has no planets left; one that
+    /// lost its capital dies when it has no planets left, of what took its
+    /// capital ([`Empire::capital_lost`]); one that
     /// resigned dies too. A death (`0x4ae1b0`) takes the empire out of the
     /// artifacts' lists (`0x464c70`; an artifact nobody holds is free
     /// again) and, when one empire is left, it wins by conquest. Its
@@ -2605,7 +2624,7 @@ impl GameState {
                 }
                 crate::victory::reason::BANKRUPT
             } else if has_homeworld && self.planets_of(id).is_empty() {
-                crate::victory::reason::NO_PLANETS
+                self.empires[i - 1].capital_lost
             } else {
                 continue;
             };
@@ -2673,13 +2692,14 @@ impl GameState {
         }
     }
 
-    /// `0x4ae1b0`: `id` dies for `reason`. Unless it resigned, every empire
-    /// in contact with it is told (`EmpireDied`).
+    /// `0x4ae1b0`: `id` dies for `reason`. Unless it resigned or its
+    /// capital was conquered (both 0), every empire in contact with it is
+    /// told (`EmpireDied`).
     fn kill(&mut self, id: EmpireId, reason: u8) {
         if let Some(e) = self.empire_mut(id) {
             e.alive = false;
         }
-        if reason != crate::victory::reason::RESIGNED {
+        if reason != crate::victory::reason::CONQUERED {
             self.tell_in_contact(id, &[id], crate::reports::kind::EMPIRE_DIED);
         }
         // `0x5c0670`: every other empire and the dead one free their spies
@@ -3337,6 +3357,14 @@ impl GameState {
         let c = usize::from(circle);
         (c < moo3_data::rules::spies::CIRCLES)
             .then(|| crate::spies::recruit_cost(&rules.spies, &self.empire_mods(rules, id), c))
+    }
+
+    /// How many recruits `id`'s office trains at once.
+    pub fn spy_places(&self, id: EmpireId) -> i64 {
+        let Some(rules) = self.races.as_deref() else {
+            return 0;
+        };
+        crate::spies::training_places(&rules.spies, &self.empire_mods(rules, id))
     }
 
     fn spy_mut(&mut self, owner: EmpireId, slot: u16) -> Result<&mut crate::spies::Spy, Rejection> {
@@ -4339,6 +4367,7 @@ impl GameState {
                 | Command::ClearDuty { .. }
                 | Command::ScrapTaskForce { .. }
                 | Command::ScrapShips { .. }
+                | Command::DismissLeader { .. }
                 | Command::SettleInSystem { .. }
                 | Command::SendOffer { .. }
                 | Command::CounterMessage { .. }
@@ -6224,6 +6253,15 @@ impl GameState {
                         self.scrap_marks.remove(ship);
                     }
                 }
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::DismissLeader { place }) => {
+                let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                // What it did ends with the next look at the entourage, as
+                // the turn starts. It is not hired again.
+                let at = e.entourage.get_mut(usize::from(*place));
+                at.and_then(Option::take)
+                    .ok_or_else(|| Rejection::Invalid(format!("no leader in place {place}")))?;
                 Ok(())
             }
             (Issuer::Empire(id), Command::BreakUpForce { star, orbit, force }) => {

@@ -89,6 +89,14 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
   the open department panel is joined to its tab.
 * 9.57: the FOREIGN MATRIX works (`foreign_matrix.rs`): Select Empire, Show Empires
   That, flags, and the box on what two empires have with each other.
+* 9.31: the PERSONNEL screen shows hired leaders and lets them be dismissed; its spy
+  lists are the original's, and their orders can be taken back (`Session::withdraw`).
+  Black headings keep their height and centred words run past both edges, everywhere.
+* 9.20: after the ending movie the end game screen (`end_game.rs`) shows the
+  statistics, the other empires and the HISTORY graph. A fallen empire is told the
+  original's reason, which changes the state hash of games where a capital is conquered.
+  Computer empires are named from their race's lists: setups leave their names empty.
+  Race Picks from GAME MENU only shows the picks, as the original's does.
 * 9.7: single buildings can be pulled down and queued improvements taken back from
   the planet screen; queues drop what has no place; terraforming suits the most
   numerous people; planets keep their first leader; each orbital belongs to its

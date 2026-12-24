@@ -5503,6 +5503,8 @@ pub struct HistoryView {
     pub hidden: Vec<Shown>,
     /// The first row of the list shown.
     pub first: usize,
+    /// Every empire, met or not: the game is over (`0x958654`).
+    pub all: bool,
 }
 
 /// An empire on the HISTORY tab: one of the game's, or a dead one whose
@@ -5554,6 +5556,7 @@ impl Default for HistoryView {
             grid: true,
             hidden: Vec::new(),
             first: 0,
+            all: false,
         }
     }
 }
@@ -5664,7 +5667,7 @@ pub fn victory_history(
     let turn = turn as usize;
     let met = history
         .get(turn - 1)
-        .is_some_and(|s| own.contains(&(turn - 1)) && met_by(s, viewer, them));
+        .is_some_and(|s| own.contains(&(turn - 1)) && (h.all || met_by(s, viewer, them)));
     let snap = history
         .get(turn)
         .filter(|_| met && own.contains(&turn) && id < moo3_sim::events::SLOTS);
@@ -5735,7 +5738,7 @@ pub fn history_graph(
     };
     let mut top = 0.0f32;
     let mut points: Vec<([u8; 3], Vec<[f32; 2]>)> = Vec::new();
-    for who in history_empires(state, viewer) {
+    for who in history_list(state, viewer, h.all) {
         let (Some((them, own)), Some((.., colour))) = (who.span(state), who.looks(state)) else {
             continue;
         };
@@ -5747,7 +5750,7 @@ pub fn history_graph(
         for (k, s) in state.events.history.iter().enumerate() {
             // The k-th snapshot is turn k + 1; the newest is not drawn.
             let turn = k as u32 + 1;
-            if turn > now || !own.contains(&k) || !met_by(s, viewer, them) {
+            if turn > now || !own.contains(&k) || !(h.all || met_by(s, viewer, them)) {
                 continue;
             }
             let y = (graphed(s, id, by) * unit).round();
@@ -5801,6 +5804,12 @@ pub const HISTORY_ROWS: usize = 6;
 /// it has lost contact with stays, and so does a dead one whose slot
 /// another took.
 pub fn history_empires(state: &GameState, viewer: EmpireId) -> Vec<Shown> {
+    history_list(state, viewer, false)
+}
+
+/// The same, or with `all` every empire there has been: the end game
+/// screen's list.
+pub fn history_list(state: &GameState, viewer: EmpireId, all: bool) -> Vec<Shown> {
     let history = &state.events.history;
     let fallen = (0..state.events.fallen.len()).map(Shown::Fallen);
     let living = state.empires.iter().map(|e| Shown::Empire(e.id));
@@ -5809,7 +5818,7 @@ pub fn history_empires(state: &GameState, viewer: EmpireId) -> Vec<Shown> {
         .filter_map(|who| {
             let (id, own) = who.span(state)?;
             let mut turns = (own.start..own.end.min(history.len())).map(|k| (k, &history[k]));
-            let met = turns.clone().any(|(_, s)| met_by(s, viewer, id));
+            let met = all || turns.clone().any(|(_, s)| met_by(s, viewer, id));
             if who != Shown::Empire(viewer) && !met {
                 return None;
             }

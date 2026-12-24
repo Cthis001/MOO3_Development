@@ -125,6 +125,8 @@ impl Controller {
 /// How an empire is set up at the start of a game.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmpireSetup {
+    /// Empty for a computer empire the game names after its race's people
+    /// ([`crate::names::NameRules::empire`]).
     pub name: String,
     pub controller: Controller,
     pub start: StartPreference,
@@ -152,6 +154,10 @@ pub struct Empire {
     /// The capital's orbit at `home` (empire `+0x84`): the homeworld, until
     /// the capital check moves it (see [`crate::capital`]).
     pub capital: Option<u8>,
+    /// Why its last capital left it (`+0x88`, [`crate::breakaway::reason`]):
+    /// what it dies of when its last planet goes. Not hashed: it only
+    /// tells a death's reason, which is.
+    pub capital_lost: u8,
     /// The race, as a race choice ([`race_choice`]).
     pub race: u8,
     /// Its flag (player `+0x1c`, 1 to [`FLAGS`]) and colour (player
@@ -502,6 +508,7 @@ impl Empire {
             asks: Vec::new(),
             government_turns: crate::government::CHANGE_TURNS,
             capital: None,
+            capital_lost: 0,
             other_series: false,
             bankrupt: false,
             rate_adjust: [moo3_core::Fixed::ZERO; 2],

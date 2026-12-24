@@ -2399,6 +2399,11 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
             if last_capital {
                 capitals.push((owner, attacker));
             }
+            if let Some(e) = state.empires.iter_mut().find(|e| e.id == owner) {
+                if (e.home, e.capital) == (Some(siege.star), Some(siege.orbit)) {
+                    e.capital_lost = crate::breakaway::reason::CONQUERED;
+                }
+            }
             let people = |e: moo3_core::EmpireId| {
                 let race = empires.iter().find(|(id, _)| *id == e)?.1;
                 let info = races.race_for(e, race)?;

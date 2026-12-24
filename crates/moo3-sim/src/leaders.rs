@@ -30,6 +30,9 @@ pub struct EntourageRule {
     pub name: String,
     /// Its description's string id (`LEADDE52`), as saves name it.
     pub description: String,
+    /// Its portrait and its three signs, for the Personnel screen.
+    pub picture: String,
+    pub signs: Vec<(String, String)>,
     pub modifiers: Vec<Entry>,
     /// Whose names it takes (`-1` when the row has none).
     pub species: i64,
@@ -69,6 +72,8 @@ impl LeaderRules {
                 .map(|l| EntourageRule {
                     name: l.name.clone(),
                     description: l.description.clone(),
+                    picture: l.picture.clone(),
+                    signs: l.signs.clone(),
                     modifiers: l.modifiers.iter().filter_map(Entry::from_data).collect(),
                     species: l.species,
                     race: l.race,
@@ -541,6 +546,8 @@ mod tests {
                 .map(|i| EntourageRule {
                     name: format!("L{i}"),
                     description: String::new(),
+                    picture: String::new(),
+                    signs: Vec::new(),
                     modifiers: Vec::new(),
                     species: 0,
                     race: 0,

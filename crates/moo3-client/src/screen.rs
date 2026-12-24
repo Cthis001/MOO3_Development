@@ -249,6 +249,9 @@ pub struct View {
     pub values: std::collections::BTreeMap<String, String>,
     pub shift: std::collections::BTreeMap<String, [f32; 2]>,
     pub pictures: std::collections::BTreeMap<String, String>,
+    /// Rects (by name) whose stretched tile (`SMSTTILE`) the game changes
+    /// at run time.
+    pub tiles: std::collections::BTreeMap<String, String>,
     pub radio: std::collections::BTreeMap<String, usize>,
     /// Rects (by name, or `name@x,y`) whose only text sits at the top,
     /// where the game draws a title over a panel.
@@ -319,13 +322,6 @@ pub struct View {
     /// original draws Start New Game's Chosen Race box over the options
     /// panel listed after it (plan 7.14, B4).
     pub raise: Vec<String>,
-    /// Rects (by name) whose run-time picture keeps its shape: its top
-    /// rows (the value) left off, then scaled to fill the rect's height or
-    /// width, whichever leaves none of the rect bare, and its middle cut
-    /// out (Start New Game's race portrait, which the original shows
-    /// zoomed in and without the 35-row grey name bar Race Picks writes
-    /// the race's name on, plan 7.14, B4).
-    pub cover: std::collections::BTreeMap<String, u32>,
     /// The game writes this panel's black words in the screens' light
     /// text: the system screen's survey and economics panels, whose
     /// layouts say 0 (black) but show (235, 235, 220) on cthis's
@@ -348,23 +344,6 @@ fn placement(hook: &Node) -> u8 {
             _ => None,
         })
         .unwrap_or(1)
-}
-
-/// The middle of `image` below its first `top` rows, with the shape of
-/// `size`, as much of it as fits across or down.
-fn covered(image: Image, top: u32, size: [f32; 2]) -> Image {
-    let top = top.min(image.height.saturating_sub(1));
-    let image = image.crop(0, top, image.width, image.height - top);
-    let (w, h) = (image.width as f32, image.height as f32);
-    let scale = (size[0] / w).max(size[1] / h);
-    if scale <= 0.0 || !scale.is_finite() {
-        return image;
-    }
-    let cw = ((size[0] / scale).round() as u32).clamp(1, image.width);
-    let ch = ((size[1] / scale).round() as u32).clamp(1, image.height);
-    let x = (image.width - cw) / 2;
-    let y = (image.height - ch) / 2;
-    image.crop(x, y, cw, ch)
 }
 
 /// A `BINFODSP` picture in its rect by its placement byte: 0 stretches it
@@ -439,6 +418,9 @@ pub fn radio_buttons<'a>(layout: &'a Layout, group: &Node) -> Vec<&'a Node> {
     buttons.sort_by_key(|b| b.name.text());
     buttons
 }
+
+/// A greyed button's words.
+const GREYED_WORDS: [u8; 3] = [156, 154, 156];
 
 /// Where a rect goes: its place in its parent, moved by the view.
 fn place_of(rect: &Node, name: &str, origin: [f32; 2], view: &View) -> [f32; 2] {
@@ -620,7 +602,8 @@ fn draw_lines(
         let x = match style.align {
             Align::Left => at[0],
             Align::Right => at[0] + size[0] - w,
-            Align::Centre => at[0] + ((size[0] - w) / 2.0).max(0.0),
+            // Past both edges alike (AGENTS IN THE FIELD).
+            Align::Centre => at[0] + (size[0] - w) / 2.0,
         } + style.inset;
         out.push(Placed {
             image,
@@ -744,6 +727,10 @@ fn place(
         // the tile's corners alone made a stray square.
         return;
     }
+    if bar.is_some_and(|b| b[1] <= 0.0) {
+        // An empty list's bar: no thumb, and its arrows lit.
+        return;
+    }
     if let Some(&[start, length]) = bar {
         let track = TRACK.with(std::cell::Cell::get);
         let along = usize::from(track[1] > track[0]);
@@ -792,7 +779,9 @@ fn place(
                 if hidden(layout, b, &b.name.text(), view) {
                     continue;
                 }
-                let frame = u32::from(chosen == Some(i));
+                // Greyed (the view's button 3, by `group/name`): the last two.
+                let grey = view.buttons.get(&format!("{name}/{}", b.name.text())) == Some(&3);
+                let frame = u32::from(chosen == Some(i)) + if grey { 2 } else { 0 };
                 let p = b.position().unwrap_or_default();
                 let x = guide(&strip);
                 out.push(Placed::at(
@@ -861,7 +850,7 @@ fn place(
             // A greyed button's words are grey (156, 154, 156 in cthis's
             // screenshot of the original's RECALL AGENTS).
             if frame == 3 && class != "SMRTAPTR" {
-                tab_words = Some([156, 154, 156]);
+                tab_words = Some(GREYED_WORDS);
             }
             // A screen's tab (`but_lefttab`, `but_toptab3_i`...) has white
             // words when open and black ones when not, whatever its
@@ -906,7 +895,7 @@ fn place(
             let grey = view.buttons.get(&format!("{bare}/{name}")) == Some(&3);
             let frame = u32::from(on) + if grey && strip.height >= 4 * h { 2 } else { 0 };
             if grey {
-                tab_words = Some([156, 154, 156]);
+                tab_words = Some(GREYED_WORDS);
             }
             let x = guide(&strip);
             let image = strip.crop(x, frame * h, strip.width - x, h);
@@ -1099,9 +1088,15 @@ fn place(
                 view.pictures
                     .get(&format!("{bare}/{name}"))
                     .or_else(|| view.pictures.get(&name))
+                    .or_else(|| {
+                        let place = format!("{name}@{},{}", pos[0], pos[1]);
+                        view.pictures.get(&place)
+                    })
             })
             .flatten();
+            let tile = view.tiles.get(&name).filter(|_| class == "SMSTTILE");
             let Some(image) = set
+                .or(tile)
                 .map(String::as_str)
                 .or_else(|| picture_name(hook))
                 .and_then(|n| paint.picture(n))
@@ -1126,10 +1121,6 @@ fn place(
             }
             // A picture the game sets at run time fills its rect.
             if set.is_some() && size[0] > 0.0 && size[1] > 0.0 && !view.placed.contains(&name) {
-                let image = match view.cover.get(&name) {
-                    Some(top) => covered(image, *top, size),
-                    None => image,
-                };
                 out.push(Placed { image, at, size });
             } else if ICONS.contains(&class) && size[0] > 0.0 && size[1] > 0.0 {
                 out.push(icon(image, at, size, placement(hook)));
@@ -1144,9 +1135,16 @@ fn place(
                     image = image.crop(0, 0, image.width, size[1] as u32);
                 }
                 let over = (image.height as f32 - size[1]).max(0.0);
-                let heading = name == "Tab" && picture_name(hook) != Some("c1ix_2pb");
+                let of = picture_name(hook).unwrap_or_default();
+                let heading = (name == "Tab" && of != "c1ix_2pb") || of.starts_with("b13iii_2pb");
                 let over = if heading { over } else { 0.0 };
-                let (at, size) = ([at[0], at[1] - over], [size[0], size[1] + over]);
+                // One turned upside down (`-f`, SPY TRAINING's) has its
+                // empty half at the foot.
+                let turned = of
+                    .rsplit_once('-')
+                    .is_some_and(|(_, how)| how.contains('f'));
+                let up = if turned { 0.0 } else { over };
+                let (at, size) = ([at[0], at[1] - up], [size[0], size[1] + over]);
                 let mut parts = Placed::nine_slice(&image, at, size);
                 if let Some(a) = tile_opacity(class, hook) {
                     parts.iter_mut().for_each(|p| p.fade(a));
@@ -1177,10 +1175,13 @@ fn place(
                 style.colour = None;
             }
             let in_parent = format!("{parent}/{name}@{},{}", pos[0], pos[1]);
-            if class == "SRTXTEDT" || view.dark.contains(&name) || view.dark.contains(&in_parent) {
+            let dark = view.dark.contains(&name) || view.dark.contains(&in_parent);
+            if class == "SRTXTEDT" || dark {
                 style.colour = Some(TYPED_TEXT);
             }
-            if let Some(c) = tab_words {
+            // Words the screen says are dark stay so on a pressed button
+            // (the chosen race's name, on its card's white bar).
+            if let Some(c) = tab_words.filter(|c| !dark || *c == GREYED_WORDS) {
                 style.colour = Some(c);
             }
             if let Some(&points) = view.points.get(&name) {

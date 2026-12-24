@@ -1598,10 +1598,15 @@ pub fn recruit_cost(rules: &SpyRules, mods: &Modifiers, circle: usize) -> i64 {
     (Fixed::from_int(cost) * mods.mul(Tag::new("SpyCost"))).trunc()
 }
 
-/// `0x6cdc40`: queues a recruit if there is room (`MaxSpiesPerBurner`
-/// plus `SpyTotal`).
+/// How many recruits an office trains at once (`0x6ce6c0`):
+/// `MaxSpiesPerBurner` plus `SpyTotal`.
+pub fn training_places(rules: &SpyRules, mods: &Modifiers) -> i64 {
+    rules.max_training + add(mods, "SpyTotal")
+}
+
+/// `0x6cdc40`: queues a recruit if there is room ([`training_places`]).
 pub fn enqueue(rules: &SpyRules, mods: &Modifiers, office: &mut Office, circle: u8) -> bool {
-    let room = rules.max_training + add(mods, "SpyTotal");
+    let room = training_places(rules, mods);
     if i64::try_from(office.queue.len()).unwrap_or(i64::MAX) >= room {
         return false;
     }

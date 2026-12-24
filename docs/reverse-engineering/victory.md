@@ -63,8 +63,39 @@ the capital check ([`ai.md`](ai.md), "The capital check";
 `moo3_sim::capital`), whose kill of an empire with no planets left the
 port makes in `GameState::deaths`. Still different:
 
-* The reason recorded for that death: the port records `NO_PLANETS`
-  (`victory::reason`), not the capital's reason from `+0x88`.
 * Clearing the dead empire's research and deleting it at once: the port
   does so when its slot is taken again (breakaway.md); until then it keeps it,
   marked not alive.
+
+## The end game screen
+
+The local player's end, by death (`0x9c04a4 = 2`), its own win (0) or
+another's (1), sets `0x9eb991`; the playing state then gives way to
+`tGameStateEndGame` (`0x4b9970`). A fallen player leaves a network game
+there and then. It loads `HelpText`, `EndGame` and `Victory`, plays the
+ending's movie (`0x4b9830`; tables `0x902700` and `0x90270c`) and two
+frames later opens `Screen_EndGame` (`0x4b94e0`). Leaving it, by OK, QUIT
+or Escape, leads to the main menu: the game is over.
+
+* **Title** (`endRTitl`): `ENDGUWIN` with `ENDGVISS`, `ENDGVIXS` or
+  `ENDGVIOS` by the kind of win; `ENDGLOOE` with "A rival empire", words
+  in the code, never the winner's name; `ENDGLOYO` with `ENDGLOPL`
+  (conquered or resigned), `ENDGLORE`, `ENDGLOSH` or `ENDGLOBA` by the
+  reason.
+* **The figures** (`0x4b8790`, kept at `0x9c0490`; the player's own are
+  taken as it dies, before its things are cleared): the place in the
+  newest power snapshot, the race's name, the turn, the Antaran Xs held,
+  the treasury (`BUDGXXAU`), the planets' production points, the level of
+  the first field of each school in the order `EB`, `EN`, `BS`, `MC`,
+  `PS`, `SS` (static table filled by `0x4b9cf0`), and the people, whole.
+  Amounts have no separators (`0x6e9b40`). The portrait is
+  `endgame_<race>`, 17 of them (`0x902750`, numbered by `0x6cb270`).
+* **The others** (`EndGame_OtherEmp`): every other empire left, the New
+  Orions too, by place, equal ones in slot order (`0x4b8a80`). The list
+  shows three, 142 apart (`SDYNHOOK`); PAGE UP and PAGE DOWN go three.
+* **HISTORY** opens `EndGame_History` with the Victory screen's own
+  `Victory_Powergraph_Panel` in it, told to show every empire whether met
+  or not (`0x460e90` with 1, `0x958654`); its CONFIRM closes the box.
+
+The port: `moo3_client::end_game`. A screenshot of it: `--open
+Screen_EndGame`. No capture of the original's to compare.

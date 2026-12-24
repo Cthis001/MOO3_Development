@@ -166,6 +166,10 @@ These original faults are corrected:
   does not exist and never names anyone. The port names them
   ([ui-layouts.md](reverse-engineering/ui-layouts.md), "The foreign matrix").
 
+* RECRUIT THIS SPY TYPE is lit on a full training line until something is pressed, and then does
+  nothing: its check (`0x445140`) runs before the screen is up. The port greys it from the start
+  ([ui-layouts.md](reverse-engineering/ui-layouts.md), "Personnel: leaders and spies").
+
 ## Dead code, not a fault
 
 Code the game never runs is noted where it was found, and is not listed

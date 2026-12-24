@@ -4240,6 +4240,41 @@ fn empires_hire_entourage_leaders() {
     for bits in &s.hired.0 {
         assert_eq!(bits & !0b111, 0);
     }
+    // One told to go is gone, for good, and what it did with it.
+    let held = |s: &GameState| {
+        s.empires.iter().find_map(|e| {
+            let at = e.entourage.iter().position(Option::is_some)?;
+            Some((e.id, at, e.entourage[at].clone()?.leader))
+        })
+    };
+    while held(&s).is_none() {
+        s.advance_turn();
+    }
+    let (id, at, leader) = held(&s).unwrap();
+    // Only a person gives orders this way.
+    s.empires[id.0 as usize].controller = moo3_sim::Controller::Human;
+    let dismiss = |s: &GameState, place: u8| {
+        let mut b = moo3_sim::CommandBuffer::new(moo3_sim::Issuer::Empire(id), s.turn);
+        b.push(moo3_sim::Command::DismissLeader { place });
+        b
+    };
+    let r = s.advance(&[dismiss(&s, at as u8)]);
+    assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    let e = s.empire(id).unwrap();
+    assert!(e.entourage.iter().flatten().all(|l| l.leader != leader));
+    let want: usize = e
+        .entourage
+        .iter()
+        .flatten()
+        .map(|l| {
+            rules.leaders.entourage[usize::from(l.leader)]
+                .modifiers
+                .len()
+        })
+        .sum();
+    assert_eq!(e.leader_effects.len(), want);
+    // There is no fifth place.
+    assert_eq!(s.advance(&[dismiss(&s, 4)]).rejected.len(), 1);
 }
 
 /// Shipped warships fight a battle to a result, the same each time.
@@ -5290,7 +5325,7 @@ fn an_empire_without_planets_dies_and_the_last_one_wins() {
     assert!(!s.empires[2].alive);
     assert_eq!(s.victory.deaths.len(), 2);
     assert_eq!(s.victory.deaths[0].reason, reason::RESIGNED);
-    assert_eq!(s.victory.deaths[1].reason, reason::NO_PLANETS);
+    assert_eq!(s.victory.deaths[1].reason, reason::CONQUERED);
     assert!(!s.antarans.claimed[2] && s.antarans.holders[2].is_empty());
     let won = s.victory.outcome.unwrap();
     assert_eq!(
@@ -12598,7 +12633,7 @@ fn a_breakaway_empire_takes_a_dead_ones_slot() {
         s.empires[id.0 as usize].alive = false;
         s.victory.deaths.push(Death {
             empire: id,
-            reason: reason::NO_PLANETS,
+            reason: reason::REVOLT,
             turn: s.turn,
         });
     };
@@ -12630,7 +12665,7 @@ fn a_breakaway_empire_takes_a_dead_ones_slot() {
     let past = &s.events.fallen[0];
     assert_eq!((past.name.as_str(), past.empire), ("Dead 7", gone));
     assert_eq!((past.from, past.until), (0, snapshots));
-    assert_eq!(past.death.unwrap().reason, reason::NO_PLANETS);
+    assert_eq!(past.death.unwrap().reason, reason::REVOLT);
     assert_eq!(s.events.since(gone), snapshots);
     assert!(s.victory.deaths.iter().all(|d| d.empire != gone));
     assert!(!s.antarans.holders[1].contains(&gone));

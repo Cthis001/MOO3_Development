@@ -408,13 +408,16 @@ impl Screen {
         for (rect, flag) in CHECKS {
             view.checks.insert(rect.into(), self.choices.flags[flag]);
         }
-        view.pictures
-            .insert(RACE_PICTURE.into(), self.race.picture.clone());
-        // The original draws the race box over the options panel and its
-        // portrait zoomed in (plan 7.14, B4).
+        // `0x454530`: the race's own picture for this box, by its species
+        // and number (`0x6caed0`).
+        view.pictures.insert(
+            RACE_PICTURE.into(),
+            format!("RaceS{}{}", self.race.species, self.race.race),
+        );
+        // The original draws the race box over the options panel (plan
+        // 7.14, B4).
         view.raise.push(RACE_BOX.into());
         view.scroll.insert(RACE_TEXT.into(), self.blurb);
-        view.cover.insert(RACE_PICTURE.into(), 35);
         view.texts
             .insert(RACE_TEXT.into(), self.race.description.clone());
         view.values
@@ -558,7 +561,7 @@ mod tests {
         assert_eq!(view.texts["ngoRDDDi"], "Impossible");
         assert_eq!(view.texts["ngoRSpCP//ngoRTxSp@4,0"], "16");
         assert!(!view.checks["ngoRChVO"]);
-        assert_eq!(view.pictures["ngoRRaPi"], "pic_testers");
+        assert_eq!(view.pictures["ngoRRaPi"], "RaceS00");
     }
 
     #[test]

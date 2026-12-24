@@ -459,6 +459,10 @@ pub enum Command {
     /// `+0x2ac`), 75 for a system ship or orbital (`tSystemImp` `+0xa4`),
     /// each setting a byte by the ship's place in its list.
     ScrapShips { ships: Vec<ShipId>, on: bool },
+    /// Dismiss the leader in place `place` (0 to 3) of the issuer's
+    /// entourage: the LEADERS tab's DISMISS SELECTED LEADER (order 14 to
+    /// the leader's job, `0x443cb0` and `0x68f9b0`).
+    DismissLeader { place: u8 },
     /// Make a colony task force of one of the issuer's free colony ships
     /// (the military AI's colony step, `0x6274c0`) at `star`, a system it
     /// gathers its fleets at (`None` for its home), and with a `target`
@@ -824,6 +828,7 @@ impl Command {
             Self::KeepTaskForce { .. } => 92,
             Self::ScrapTaskForce { .. } => 93,
             Self::ScrapShips { .. } => 120,
+            Self::DismissLeader { .. } => 121,
             Self::ClearDuty { .. } => 94,
             Self::SetDesignObsolete { .. } => 95,
             Self::TributeBudget { .. } => 96,
@@ -1336,6 +1341,7 @@ impl CommandBuffer {
                     put_units(&mut w, &ships);
                     w.push(u8::from(*on));
                 }
+                Command::DismissLeader { place } => w.push(*place),
                 Command::FormColonyTaskForce {
                     ship,
                     star,
@@ -1972,6 +1978,7 @@ impl CommandBuffer {
                     ships: r.units()?.into_iter().map(ShipId).collect(),
                     on: r.u8()? != 0,
                 },
+                121 => Command::DismissLeader { place: r.u8()? },
                 93 => Command::ScrapTaskForce {
                     task_force: TaskForceId(r.u32()?),
                     on: r.u8()? != 0,
@@ -2634,6 +2641,7 @@ mod tests {
             ships: vec![ShipId(70_000), ShipId(3)],
             on: true,
         })
+        .push(Command::DismissLeader { place: 2 })
         .push(Command::FormColonyTaskForce {
             ship: ShipId(12),
             star: None,

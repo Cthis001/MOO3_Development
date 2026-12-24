@@ -194,11 +194,14 @@ planet's specials) are dropped. They are not part of the state hash.
   it the victim's artifacts (`0x464fc0`, not the New Orions'). The port
   runs this for ground conquest and for a planet breaking away to an
   heir (`0x6a2c40` with the heir; a planet that founds a new empire, or
-  is lost to no one, goes through it with `0xff` and kills no one). When an empire dies of anything but
-  resigning (`0x4ae1b0`), every empire in contact with it hears
-  `EmpireDied` too, so the conqueror and the others hear it twice, as in
-  the original. The slot also keeps the planet's loss reason at
-  `+0x88`, which is the death reason `0x4ae1b0` gets.
+  is lost to no one, goes through it with `0xff` and kills no one). The
+  slot also keeps the planet's loss reason at `+0x88`, which is the death
+  reason `0x4ae1b0` gets when the last planet is gone. That death tells
+  every empire in contact `EmpireDied` unless its reason is 0, which is
+  both resigning and a conquered capital: a conquest is told once, by
+  slot 86, while an empire whose capital revolted to an heir is told of
+  twice, as in the original. (Until plan 9.20 the port recorded one
+  reason for all of these and told a conquest twice.)
 
 * **Research** (`0x55cf00`): a field that completes a level tells its
   empire `TechTheoreticalComplete`, with the field and the level it

@@ -131,6 +131,7 @@ impl GameState {
         if let Some(e) = self.empire_mut_by_id(owner) {
             if e.home == Some(star) && e.capital == Some(orbit) {
                 e.capital = None;
+                e.capital_lost = why;
             }
         }
     }
@@ -385,6 +386,7 @@ impl GameState {
         if let Some(e) = self.empire_mut_by_id(owner) {
             if e.home == Some(star) && e.capital == Some(orbit) {
                 e.capital = None;
+                e.capital_lost = why;
             }
         }
     }

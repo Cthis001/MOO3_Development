@@ -126,6 +126,13 @@ impl Session {
         }
     }
 
+    /// Takes back the last order queued this turn that equals `command`.
+    pub fn withdraw(&mut self, command: &Command) {
+        if let Some(at) = self.queued.iter().rposition(|c| c == command) {
+            self.queued.remove(at);
+        }
+    }
+
     pub fn queued(&self) -> &[Command] {
         &self.queued
     }
