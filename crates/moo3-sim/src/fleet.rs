@@ -21,6 +21,7 @@
 // - 0x5a1900: A task force: its owner, class, size and mission.
 
 use crate::combat::WeaponRow;
+use crate::targets::List;
 use moo3_core::{EmpireId, Fixed, GameRng, ShipId, StableHash, StarId, StateHasher, TaskForceId};
 use moo3_data::rules::fleet::{StartTaskForce, TaskForceRules};
 use moo3_data::rules::GameRules;
@@ -518,6 +519,11 @@ pub struct Ship {
     /// orbital whose planet is not known, which counts at all of its
     /// owner's there.
     pub orbit: Option<u8>,
+    /// The people aboard, when not its owner's own (`+0xa` the race,
+    /// `+0xb` the species): the most numerous of the planet that built it
+    /// (`0x666e50`, `0x4622e0`). They are who a colony or outpost ship
+    /// settles.
+    pub people: Option<crate::system::People>,
 }
 
 impl Ship {
@@ -593,6 +599,11 @@ impl StableHash for Ship {
         if let Some(orbit) = self.orbit {
             h.u8(0x54);
             h.u8(orbit);
+        }
+        if let Some(p) = self.people {
+            h.u8(0x55);
+            h.u8(p.species);
+            h.u8(p.race);
         }
     }
 }
@@ -1352,6 +1363,7 @@ pub fn give_starting_ships(
                 gone: false,
                 regroup: 0,
                 settle: None,
+                people: None,
                 orbit: empire.capital.filter(|_| design.kind == HullKind::Orbital),
             });
         }
@@ -1362,11 +1374,13 @@ pub fn give_starting_ships(
 /// the design at `star`, an orbital at the planet in `orbit`. System and orbital ships stay where they were
 /// built; star ships join the empire's reserve, which is at no star
 /// (`+0x29c`, `0x673140`), and the port's caller gives its home star.
+/// `people` is [`Ship::people`].
 pub fn launch(
     fleets: &mut Fleets,
     owner: EmpireId,
     (star, orbit): (StarId, Option<u8>),
     item: &crate::shipyard::BuildItem,
+    people: Option<crate::system::People>,
 ) {
     for _ in 0..item.count.max(1) {
         fleets.ships.push(Ship {
@@ -1379,6 +1393,7 @@ pub fn launch(
             regroup: 0,
             settle: None,
             orbit,
+            people,
         });
     }
 }
@@ -1434,6 +1449,17 @@ pub fn free_system_settlers(
     designs: &[Design],
     star: StarId,
 ) -> Vec<ShipId> {
+    free_system_ships(fleets, owner, designs, star, List::Colony)
+}
+
+/// The same for the pods `list` wants.
+pub(crate) fn free_system_ships(
+    fleets: &Fleets,
+    owner: EmpireId,
+    designs: &[Design],
+    star: StarId,
+    list: List,
+) -> Vec<ShipId> {
     fleets
         .ships
         .iter()
@@ -1441,7 +1467,7 @@ pub fn free_system_settlers(
         .filter(|s| {
             designs
                 .get(usize::from(s.design))
-                .is_some_and(|d| d.kind == HullKind::System && d.colony_pods > 0)
+                .is_some_and(|d| d.kind == HullKind::System && list.pods(d) > 0)
         })
         .map(|s| s.id)
         .collect()
@@ -1625,8 +1651,9 @@ pub fn form_chosen(
 
 /// Make a colony task force (mission 6, the smallest size) of `owner`
 /// from one free colony ship at `star` (the military AI's `0x6274c0`:
-/// `0x5a2100(0, 6, 0)` with the ship it took). `None` if the ship is not
-/// a free colony starship of `owner` or cannot form one alone.
+/// `0x5a2100(0, 6, 0)` with the ship it took), or an outpost task force
+/// (mission 7, `0x627e30`) from an outpost ship. `None` if the ship is not
+/// a free starship of `owner` with either pods or cannot form one alone.
 pub fn form_colony_task_force(
     rules: &TaskForceRules,
     fleets: &mut Fleets,
@@ -1636,10 +1663,14 @@ pub fn form_colony_task_force(
     star: StarId,
 ) -> Option<TaskForceId> {
     let s = fleets.ships.get(ship.0 as usize)?;
-    let colony = designs
-        .get(usize::from(s.design))
-        .is_some_and(|d| d.kind == HullKind::Star && d.colony_pods > 0);
-    if s.owner != owner || s.gone || s.task_force.is_some() || !colony {
+    let design = designs.get(usize::from(s.design));
+    let design = design.filter(|d| d.kind == HullKind::Star)?;
+    let mission = match (design.colony_pods > 0, design.outpost_pods > 0) {
+        (true, _) => COLONY_TASK_FORCE,
+        (_, true) => OUTPOST_TASK_FORCE,
+        _ => return None,
+    };
+    if s.owner != owner || s.gone || s.task_force.is_some() {
         return None;
     }
     let mut pool = vec![ship];
@@ -1648,19 +1679,12 @@ pub fn form_colony_task_force(
         designs,
         &fleets.ships,
         &mut pool,
-        COLONY_TASK_FORCE,
+        mission,
         0,
         SIZE_SETTINGS,
     )?;
     Some(push_task_force(
-        fleets,
-        owner,
-        star,
-        COLONY_TASK_FORCE,
-        0,
-        0,
-        None,
-        rings,
+        fleets, owner, star, mission, 0, 0, None, rings,
     ))
 }
 
@@ -1669,6 +1693,9 @@ pub const TRANSPORT_TASK_FORCE: u8 = 5;
 
 /// The `TaskForceRules.txt` mission of colony task forces.
 pub const COLONY_TASK_FORCE: u8 = 6;
+
+/// The `TaskForceRules.txt` mission of outpost task forces.
+pub const OUTPOST_TASK_FORCE: u8 = 7;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn push_task_force(
@@ -1894,6 +1921,7 @@ mod tests {
                 gone: false,
                 regroup: 0,
                 settle: None,
+                people: None,
                 orbit: None,
             })
             .collect()
@@ -2242,6 +2270,7 @@ mod tests {
                         units: vec![Trooper::default(); 3],
                         breaking: false,
                         kind: 0,
+                        formed: None,
                         fought: false,
                         name: String::new(),
                     },
@@ -2250,6 +2279,7 @@ mod tests {
                         units: vec![Trooper::default(); 4],
                         breaking: false,
                         kind: 0,
+                        formed: None,
                         fought: false,
                         name: String::new(),
                     },

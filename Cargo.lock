@@ -991,6 +991,7 @@ name = "moo3-net"
 version = "0.1.0"
 dependencies = [
  "moo3-core",
+ "moo3-data",
  "moo3-sim",
 ]
 

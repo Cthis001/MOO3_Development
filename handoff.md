@@ -3,7 +3,7 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
-`git show 6422592:handoff.md` (the Spies screen) and the ones it names; their
+`git show e615479:handoff.md` (the Exchange Items lists) and the ones it names; their
 "Not done", "Next" and "Left" still stand.
 
 ## What this thread did

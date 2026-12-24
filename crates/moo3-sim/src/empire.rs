@@ -4,6 +4,7 @@ use moo3_core::{EmpireId, Fixed, StableHash, StarId, StateHasher};
 
 use crate::government::TaxRates;
 use crate::start::StartPreference;
+use crate::targets::{List, Target};
 
 /// Most empires a game can hold, as in the original (32 slots).
 pub const MAX_EMPIRES: usize = 32;
@@ -181,6 +182,10 @@ pub struct Empire {
     /// [`SPENDING`], [`BALANCED`] (every empire starts here, `0x671c10`)
     /// or [`SAVINGS`].
     pub spending_policy: u8,
+    /// The regional zoning policy (empire `+0x208`): [`ZONING_SPECIALIZED`],
+    /// [`ZONING_NATURAL`] (every empire starts here) or [`ZONING_BALANCED`].
+    /// The planets' governors read it ([`crate::governor`]).
+    pub zoning: u8,
     /// Press freedom (empire `+0x20c`, order 22 with setting 2): Free (0)
     /// to Banned (5), which scandals read. The constructor leaves it at 0;
     /// the starting government sets [`START_PRESS`].
@@ -206,6 +211,11 @@ pub struct Empire {
     /// was lost or the colony died out (plan 9.72). A task force's own
     /// planet is not kept here: its request is taken only while it goes.
     pub settling: Vec<(StarId, u8)>,
+    /// The planets the empire wants a colony on, and those it wants an
+    /// outpost on, in the order they were put there (the military's
+    /// `+0x1dc` and `+0x1e8`; see [`crate::targets`]).
+    pub colony_targets: Vec<Target>,
+    pub outpost_targets: Vec<Target>,
     /// The New Orions' military only: the empire they mean to punish (the
     /// military's `+0x27c`, set by `0x638610`), `None` for none (0).
     pub smackdown: Option<EmpireId>,
@@ -364,6 +374,13 @@ pub const SPENDING: u8 = 0;
 pub const BALANCED: u8 = 1;
 pub const SAVINGS: u8 = 2;
 
+/// The regional zoning policies (the empire screen's Regional Zoning):
+/// planets do more of what they do most, what they need, or a little of
+/// everything.
+pub const ZONING_SPECIALIZED: u8 = 0;
+pub const ZONING_NATURAL: u8 = 1;
+pub const ZONING_BALANCED: u8 = 2;
+
 /// The budget's big items that have sliders (the original keeps ten:
 /// 4 to 9 are other costs, intelligence is 8).
 pub const BUDGET_ITEMS: usize = 4;
@@ -458,6 +475,14 @@ pub struct Ledger {
 }
 
 impl Empire {
+    /// Its colony targets or its outpost targets.
+    pub(crate) fn targets_mut(&mut self, list: List) -> &mut Vec<Target> {
+        match list {
+            List::Colony => &mut self.colony_targets,
+            List::Outpost => &mut self.outpost_targets,
+        }
+    }
+
     /// A new empire as the original's constructor leaves it (`0x6714a0`):
     /// a balanced spending policy, the starting budget shares, five turns
     /// since its government changed, and nothing else.
@@ -483,6 +508,7 @@ impl Empire {
             slave_oppression: 0,
             war_footing: 0,
             spending_policy: BALANCED,
+            zoning: ZONING_NATURAL,
             press: 0,
             fight: None,
             auto_colonize: false,
@@ -490,6 +516,8 @@ impl Empire {
             smackdowns: 0,
             posts: Default::default(),
             settling: Vec::new(),
+            colony_targets: Vec::new(),
+            outpost_targets: Vec::new(),
             research_requests: Vec::new(),
             research_goal: Default::default(),
             budget_shares: START_SHARES,
@@ -611,6 +639,11 @@ impl StableHash for Empire {
             h.u8(0x50);
             h.u8(self.press);
         }
+        // Only a zoning that is not natural is hashed, so games hash as before.
+        if self.zoning != ZONING_NATURAL {
+            h.u8(0x5a);
+            h.u8(self.zoning);
+        }
         // Only a chosen enemy is hashed, so games hash as before.
         if let Some(f) = self.fight {
             h.u8(0x46);
@@ -638,6 +671,12 @@ impl StableHash for Empire {
             for (star, orbit) in &self.settling {
                 h.value(star);
                 h.u8(*orbit);
+            }
+        }
+        for (code, list) in [(0x54, &self.colony_targets), (0x55, &self.outpost_targets)] {
+            if !list.is_empty() {
+                h.u8(code);
+                h.value(list);
             }
         }
         if self.smackdowns != 0 {

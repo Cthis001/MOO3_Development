@@ -33,6 +33,8 @@ pub(crate) struct Cx<'a> {
     /// built, by star and orbit: one settled since still has those lists
     /// ([`PlanetLists::new`]).
     pub fresh: &'a [(StarId, u8)],
+    /// Those of them where nobody lived ([`PlanetLists::bare`]).
+    pub bare: &'a [(StarId, u8)],
 }
 
 type Owner<'a> = (RaceInfo<'a>, &'a [Entry]);
@@ -170,12 +172,15 @@ impl<'a> Site<'a> {
         } else {
             cx.empire(asker)
         };
-        let lists = PlanetLists::new(
+        let mut lists = PlanetLists::new(
             cx.rules,
             planet,
             reader.as_ref().map(|(i, fx)| (i, *fx)),
             cx.fresh.contains(&(star, planet.orbit)),
         );
+        if cx.bare.contains(&(star, planet.orbit)) {
+            lists = lists.bare();
+        }
         Self {
             lists,
             own: owner.as_ref().map(|(i, _)| people_of(i)),
@@ -1017,6 +1022,41 @@ pub(crate) fn crowding(
         },
         limit,
     }
+}
+
+/// The most people the planets list says a planet nobody owns could hold,
+/// for an empire of race `viewer` (`0x4cbc60`, planet slot `0x2ac`): its
+/// regions with people hold what those people's limit is, the rest what
+/// the planet's main people could live in, or the viewer's own where
+/// nobody lives. The planet's own figure leaves out the `MaxPop` values
+/// the viewer's empire has (`0x698f60` adds them for the Guardian's
+/// planets only); its moons' shares count them.
+pub(crate) fn room(rules: &RaceRules, planet: &Planet, viewer: (&RaceInfo<'_>, &[Entry])) -> Fixed {
+    let own = people_of(viewer.0);
+    let main = main_people(&planet.body.regions, None).unwrap_or(own);
+    let max_pop = [Tag::new("MaxPop"), Tag::new("MnMaxPop")];
+    let effects = viewer.1.iter().filter(|e| !max_pop.contains(&e.tag));
+    let without: Vec<Entry> = effects.copied().collect();
+    let bare = Planet {
+        moons: Vec::new(),
+        ..planet.clone()
+    };
+    let total = |planet: &Planet, effects: &[Entry]| {
+        let lists = PlanetLists::new(rules, planet, Some((viewer.0, effects)), false);
+        let limit = |(i, region): (usize, &Region)| {
+            let who = living(region, None).unwrap_or(main);
+            let info = if who == own {
+                Some(*viewer.0)
+            } else {
+                rules.people(who)
+            };
+            let terms = lists.terms(&rules.population, planet, &info?);
+            terms.limits.get(i).copied()
+        };
+        let regions = planet.body.regions.iter().enumerate();
+        regions.filter_map(limit).fold(Fixed::ZERO, |a, x| a + x)
+    };
+    total(&bare, &without) + total(planet, viewer.1) - total(&bare, viewer.1)
 }
 
 /// Planet slot 144 (`0x693a30`) for a planet the asker owns: it may be

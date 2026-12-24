@@ -556,6 +556,10 @@ pub enum Command {
     /// Set the issuer's press freedom, Free (0) to Banned (5) (order 22
     /// with setting 2, empire `+0x20c`).
     SetPressFreedom { level: u8 },
+    /// Set the issuer's regional zoning policy: 0 specialized, 1 natural,
+    /// 2 balanced (empire `+0x208`), which its planets' governors follow
+    /// when they choose areas ([`crate::governor`]).
+    SetZoning { policy: u8 },
     /// Form a task force of `mission` and `size` from the issuer's free
     /// starships at `star` and send it on an Antaran expedition at once
     /// (the AI's `0x62d0a0`: the task force builder, then order 86).
@@ -577,6 +581,13 @@ pub enum Command {
     /// player's governors). The original asks nothing about the planet,
     /// so neither does the port. See [`crate::migration`].
     SetMigrationTarget { star: StarId, orbit: u8, on: bool },
+    /// Put a planet on the issuer's list of colony targets, or take it off
+    /// (orders 66 and 68, the Planets tab's Send Colony Ship): the military
+    /// sends colony ships there. See [`crate::targets`].
+    SetColonyTarget { star: StarId, orbit: u8, on: bool },
+    /// The same for the outpost targets (orders 69 and 71, Send Outpost
+    /// Ship).
+    SetOutpostTarget { star: StarId, orbit: u8, on: bool },
     /// Take item `at` (from 0) out of one of a planet's build queues
     /// (order 61 with the place and nothing to add, `0x666c00`): queue 0
     /// is the military one, 1 the planetary one and 2 the improvements.
@@ -815,6 +826,7 @@ impl Command {
             Self::SpyOperations { .. } => 59,
             Self::SpyRisk { .. } => 60,
             Self::SetPressFreedom { .. } => 61,
+            Self::SetZoning { .. } => 125,
             Self::FormExpedition { .. } => 62,
             Self::AddCasusBelli { .. } => 63,
             Self::SetFightTarget { .. } => 64,
@@ -851,6 +863,8 @@ impl Command {
             Self::IgnoreLaw { .. } => 121,
             Self::DismissLeader { .. } => 123,
             Self::ScrapBuild { .. } => 124,
+            Self::SetColonyTarget { .. } => 126,
+            Self::SetOutpostTarget { .. } => 127,
             Self::ClearDuty { .. } => 94,
             Self::SetDesignObsolete { .. } => 95,
             Self::TributeBudget { .. } => 96,
@@ -1041,6 +1055,7 @@ impl CommandBuffer {
                 }
                 Command::SpyFocus { focus } => w.push(*focus),
                 Command::SetPressFreedom { level } => w.push(*level),
+                Command::SetZoning { policy } => w.push(*policy),
                 Command::AddCasusBelli { toward, value } => {
                     w.extend(toward.0.to_le_bytes());
                     w.extend(value.to_le_bytes());
@@ -1049,7 +1064,9 @@ impl CommandBuffer {
                     w.extend(empire.map_or(u32::MAX, |e| e.0).to_le_bytes());
                 }
                 Command::SetAutoColonize { on } => w.push(u8::from(*on)),
-                Command::SetMigrationTarget { star, orbit, on } => {
+                Command::SetMigrationTarget { star, orbit, on }
+                | Command::SetColonyTarget { star, orbit, on }
+                | Command::SetOutpostTarget { star, orbit, on } => {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
                     w.push(u8::from(*on));
@@ -1759,6 +1776,7 @@ impl CommandBuffer {
                 },
                 57 => Command::SpyFocus { focus: r.u8()? },
                 61 => Command::SetPressFreedom { level: r.u8()? },
+                125 => Command::SetZoning { policy: r.u8()? },
                 63 => Command::AddCasusBelli {
                     toward: EmpireId(r.u32()?),
                     value: r.u32()? as i32,
@@ -1806,6 +1824,16 @@ impl CommandBuffer {
                 },
                 69 => Command::SetAutoColonize { on: r.u8()? != 0 },
                 70 => Command::SetMigrationTarget {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    on: r.u8()? != 0,
+                },
+                126 => Command::SetColonyTarget {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    on: r.u8()? != 0,
+                },
+                127 => Command::SetOutpostTarget {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
                     on: r.u8()? != 0,
@@ -2796,6 +2824,7 @@ mod tests {
             risk: 2,
         })
         .push(Command::SetPressFreedom { level: 4 })
+        .push(Command::SetZoning { policy: 2 })
         .push(Command::FormExpedition {
             star: StarId(5),
             mission: 1,
@@ -2862,6 +2891,16 @@ mod tests {
             star: StarId(77),
             orbit: 3,
             on: true,
+        })
+        .push(Command::SetColonyTarget {
+            star: StarId(300),
+            orbit: 4,
+            on: true,
+        })
+        .push(Command::SetOutpostTarget {
+            star: StarId(301),
+            orbit: 5,
+            on: false,
         })
         .push(Command::RemoveBuild {
             star: StarId(78),

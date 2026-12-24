@@ -82,7 +82,16 @@ The `MaxPop` add sum and multipliers for the planet's figure come from
 the region's chain without its people's own race row (region slot 41
 with its flag set: the region's list, the planet's and its colony's
 lists, and up through the system), plus the asking empire's lists when
-the planet has no owner.
+the planet's owner byte is `0x20`, the Guardian's. (An earlier version of
+this page said when it has no owner, which is `0xff`.)
+
+**In the planets list** (`0x4cbc60`, `PLSRPOPU`) the most a planet holds is
+slot `0x2ac` for the species VIEW BY names; at its first entry, Dominant,
+for the planet's main people, and where nobody lives for the viewer's own.
+Each region holds at least 1. In the port: `migration::room`, through
+`GameState::planet_room`; the list's VIEW BY has only Dominant so far.
+Other askers (`PlanetLists::new`) still add the asking empire's `MaxPop`
+on planets nobody owns.
 
 **The ecosystem is a modifier, and only on owned planets.** Region slot
 85 (`0x6c0040`) puts `MaxPop × EcosystemMods[density]` on the region's
@@ -223,6 +232,16 @@ before the landing, so for that turn they are an unowned planet's: every
 special counts twice (below) and the limit is not scaled by the region's
 ecosystem. Two landings in the saves give exactly the port's figures.
 
+### Whose technologies count on a planet nobody owns
+
+Growth (`0x6bccc0`) asks the region's limit (`0x6bc420`) for the empire
+that holds the region (`+0x8`), also when the planet has no owner: that
+empire's `MaxPop`, `MnMaxPop` and `TFormRin` count, in the moons' share too
+(`0x6b1e30`). How fast people grow reads the planet's own chain only, so
+the holder's `mPopGrow` does not count until the planet is its own. Natives
+have no holder and read neither. The port: `homeworld::grow`,
+`PlanetLists::terms`.
+
 ### Specials count twice on a planet nobody owns
 
 The modifier lists are filled twice a turn: `0x4ac140` runs from the
@@ -239,6 +258,14 @@ saves natives under a special that slows growth grow by its multiplier
 lists once a turn was not found. The port counts a special's entries
 twice wherever a planet has no owner (`specials::copies`;
 [`original-bugs.md`](../original-bugs.md), row 35).
+
+A planet where nobody lived before a colony landed is the exception: planet
+slot 46 (`0x6a1f20`) reads the planet's own list (`+0x50`) and its colony's
+only with a colony record (`+0x15c`), which the ownership check makes
+(`0x6923c0`) once people live there. So on the turn of the landing its
+planet-wide specials do not count at all; its regions' own still count
+twice (`PlanetLists::bare`). One landing in the saves, under `spPoll`, shows
+it.
 
 ### Checked against the saves
 

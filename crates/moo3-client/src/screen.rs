@@ -210,12 +210,11 @@ pub trait Painter {
     /// One line of text in the style's font and size.
     fn text(&mut self, line: &str, style: &TextStyle) -> Option<Image>;
     /// How much lower the original sets a line than its drawn size gives,
-    /// in layout pixels, and how much taller it counts the line: it lays
-    /// text out by the font's height at 96 pixels an inch but draws most
-    /// fonts smaller (see `spacing` in the client). GAME OPTIONS'
-    /// value boxes put "Off" 3 pixels lower than the port did.
-    fn sink(&mut self, _style: &TextStyle) -> (f32, f32) {
-        (0.0, 0.0)
+    /// in layout pixels: it lays text out by the font's height at 96 pixels
+    /// an inch but draws most fonts smaller (see `spacing` in the client).
+    /// GAME OPTIONS' value boxes put "Off" 3 pixels lower than the port did.
+    fn sink(&mut self, _style: &TextStyle) -> f32 {
+        0.0
     }
     /// How far apart the original sets a text's lines, in layout pixels,
     /// where that is not the drawn line's own height.
@@ -420,7 +419,7 @@ pub(crate) fn frame(strip: &Image, i: u32) -> Image {
 /// SERVERS, the host's CREATE GAME) has 247,148,29 and the planet
 /// screen's side buttons 255,153,102 where most have 255,102,51 or
 /// 255,102,0.
-fn guide(strip: &Image) -> u32 {
+pub(crate) fn guide(strip: &Image) -> u32 {
     let w = strip.width as usize;
     let guide = w > 1 && strip.rgba.chunks_exact(4).step_by(w).all(is_guide);
     u32::from(guide)
@@ -460,7 +459,7 @@ pub fn radio_buttons<'a>(layout: &'a Layout, group: &Node) -> Vec<&'a Node> {
 }
 
 /// A greyed button's words.
-const GREYED_WORDS: [u8; 3] = [156, 154, 156];
+pub const GREYED_WORDS: [u8; 3] = [156, 154, 156];
 
 /// Where a rect goes: its place in its parent, moved by the view.
 fn place_of(rect: &Node, name: &str, origin: [f32; 2], view: &View) -> [f32; 2] {
@@ -654,7 +653,7 @@ pub(crate) fn place_text(
             let high = lines.iter().map(|(i, _)| i.height as f32 / k);
             high.sum::<f32>()
         };
-        while tall(&lines) > size[1] && smaller.size > style.size * 0.7 {
+        while lines.len() > 1 && tall(&lines) > size[1] && smaller.size > style.size * 0.7 {
             smaller.size *= 0.9;
             lines = broken_lines(size, words, &smaller, paint);
         }
@@ -791,12 +790,14 @@ fn draw_lines(
     // A line wider than its rect is drawn whole, past the rect's edge, as
     // the original's are (START NEW GAME's "Random Event Generator:").
     let step = paint.line_step(style);
-    let total: f32 = lines
+    // To place them in the middle or at the bottom each line counts as high
+    // as its point size (`0x72d700`, `0x72d807`, `0x72d837`), whatever the
+    // font: Immigration on the population changes panel.
+    let laid: f32 = lines
         .iter()
-        .map(|i| step.unwrap_or(i.height as f32 / k))
+        .map(|i| step.unwrap_or(i.height as f32 / k).min(style.size))
         .sum();
-    let (down, taller) = paint.sink(style);
-    let laid = total + taller * lines.len() as f32;
+    let down = paint.sink(style);
     let mut y = match style.valign {
         Align::Left => at[1],
         Align::Right => at[1] + (size[1] - laid).max(0.0),
@@ -901,6 +902,10 @@ fn check<'a>(view: &'a View, parent: &str, name: &str, pos: [f32; 2]) -> Option<
     let bare = parent.split('@').next().unwrap_or(parent);
     view.checks
         .get(&format!("{parent}/{name}@{},{}", pos[0], pos[1]))
+        .or_else(|| {
+            let key = format!("{bare}/{name}@{},{}", pos[0], pos[1]);
+            view.checks.get(&key)
+        })
         .or_else(|| view.checks.get(&format!("{bare}/{name}")))
         .or_else(|| view.checks.get(name))
 }
@@ -1118,7 +1123,13 @@ fn place(
             // Greyed (the view's button 3, by `parent/name`): the greyed
             // frames, and grey words as a greyed button's.
             let bare = parent.split('@').next().unwrap_or(parent);
-            let grey = view.buttons.get(&format!("{bare}/{name}")) == Some(&3);
+            // By `parent/name@x,y` where buttons share a name.
+            let key = format!("{bare}/{name}");
+            let grey = view
+                .buttons
+                .get(&format!("{key}@{},{}", pos[0], pos[1]))
+                .or_else(|| view.buttons.get(&key))
+                == Some(&3);
             let frame = u32::from(on) + if grey && strip.height >= 4 * h { 2 } else { 0 };
             if grey {
                 tab_words = Some(GREYED_WORDS);
@@ -1239,7 +1250,19 @@ fn place(
             if h == 0 || w <= h || size[0] <= 0.0 || size[1] <= 0.0 {
                 continue;
             }
-            let frame = u32::from(view.buttons.get(&name).copied().unwrap_or(0).min(3));
+            // By `name@x,y` first, where boxes share a name.
+            let frame = view
+                .buttons
+                .get(&format!("{name}@{},{}", pos[0], pos[1]))
+                .or_else(|| view.buttons.get(&name));
+            let frame = u32::from(frame.copied().unwrap_or(0).min(3));
+            if frame == 3 {
+                tab_words = Some(GREYED_WORDS);
+            }
+            // Its open list looks as it does.
+            let texts = |h: &&Node| TEXT_HOOKS.contains(&h.class.text().as_str());
+            let words = layout.hooks(rect).into_iter().find(texts);
+            crate::dropdown::drew_box(at, &strip, words.and_then(TextStyle::of));
             let arrow_w = (h as f32 * size[1] / h as f32).min(size[0]);
             // The box's left edge stays one pixel; a column from the
             // middle of the fill stretches over the rest.
@@ -1275,8 +1298,8 @@ fn place(
             let x = guide(&strip).max(u32::from(strip.width % 2 == 1));
             let image = strip.crop(x, 0, strip.width.saturating_sub(x), h);
             out.extend(Placed::nine_slice(&image, at, size));
-        } else if class == "TMADJBTN" {
-            // A scroll bar's arrow: its picture stacks four frames (up,
+        } else if matches!(class, "TMADJBTN" | "VLSPNBTN") {
+            // A scroll bar's arrow, or a number box's: its picture stacks four frames (up,
             // lit, down, greyed), as a button's do.
             let Some(strip) = picture_name(hook).and_then(|n| paint.picture(n)) else {
                 continue;
@@ -1601,6 +1624,25 @@ fn thumb_in(layout: &Layout, rect: &Node) -> Option<String> {
         .find_map(|c| hook_tag(layout, c, "SCRLTHMB").or_else(|| thumb_in(layout, c)))
 }
 
+/// The first `SDYNTHMB` name inside `rect`: the thumb of a list that moves
+/// by whole lines.
+fn line_thumb_in(layout: &Layout, rect: &Node) -> Option<String> {
+    layout
+        .children(rect)
+        .into_iter()
+        .find_map(|c| hook_tag(layout, c, "SDYNTHMB").or_else(|| line_thumb_in(layout, c)))
+}
+
+/// As [`bar_name`], for a list that moves by whole lines in the box `name`,
+/// which holds the list and the bar beside it.
+pub fn line_bar_name(layout: &Layout, name: &str) -> Option<String> {
+    let rect = layout
+        .nodes
+        .iter()
+        .find(|n| n.kind == moo3_data::layout::Kind::Rect && n.name.text() == name)?;
+    line_thumb_in(layout, rect).or_else(|| thumb_in(layout, rect))
+}
+
 /// The name of the scroll bar thumb in the box `name`, by which
 /// [`View::thumbs`] and [`View::still`] place it, for a list whose rows
 /// are laid out elsewhere.
@@ -1665,8 +1707,19 @@ pub fn bar_pressed(y: f32, height: f32, name: &str, first: usize) -> usize {
 /// How far a click at `y` down a vertical scroll bar `height` tall moves
 /// a list of `total` lines or rows that shows `shown` from its `first`:
 /// one by the arrows, a page by the track either side of the thumb,
-/// nothing on the thumb.
+/// nothing on the thumb, which is then held; while it is dragged
+/// ([`crate::thumb`]), to where it is now. A step can go past either end.
 pub fn bar_step(y: f32, height: f32, first: usize, total: usize, shown: usize) -> isize {
+    if let Some([top, way]) = crate::thumb::dragged() {
+        // At the track's foot the list is at its end, however few of its
+        // last rows fit.
+        let to = if top >= way {
+            total as f32
+        } else {
+            (top / way * total.saturating_sub(shown) as f32).round()
+        };
+        return to as isize - first as isize;
+    }
     if y < SCROLL_ARROW {
         return -1;
     }
@@ -1678,13 +1731,19 @@ pub fn bar_step(y: f32, height: f32, first: usize, total: usize, shown: usize) -
     }
     let page = shown.max(1) as isize;
     let track = (height - 2.0 * SCROLL_ARROW).max(1.0);
-    let from = SCROLL_ARROW + track * first as f32 / total as f32;
-    let to = from + (track * shown as f32 / total as f32).max(SCROLL_ARROW);
-    if y < from {
+    // As the thumb is drawn: never shorter than it is wide.
+    let long = (track * shown as f32 / total as f32)
+        .max(SCROLL_ARROW)
+        .min(track);
+    let way = track - long;
+    let top = (track * first as f32 / total as f32).min(way);
+    let on = y - SCROLL_ARROW;
+    if on < top {
         -page
-    } else if y >= to {
+    } else if on >= top + long {
         page
     } else {
+        crate::thumb::grab(top, way);
         0
     }
 }
@@ -1714,7 +1773,7 @@ fn find_inside<'a>(layout: &'a Layout, rect: &Node, name: &str) -> Option<(&'a N
 
 /// Whether the scroll bar whose thumb is called `thumb` goes, arrows and
 /// all, while everything fits: `0x40` in the thumb's flags (`0x706c10`).
-fn bar_goes(layout: &Layout, thumb: &str) -> bool {
+pub fn bar_goes(layout: &Layout, thumb: &str) -> bool {
     layout.nodes.iter().any(|n| {
         n.class.text() == "SCRLTHMB"
             && n.values
@@ -1839,7 +1898,7 @@ fn text_rows(
     let lines = text_lines(size, words, &style, paint);
     let k = paint.scale();
     let step = paint.line_step(&style);
-    let (down, _) = paint.sink(&style);
+    let down = paint.sink(&style);
     let step = lines
         .first()
         .map_or(1.0, |i| step.unwrap_or(i.height as f32 / k))
@@ -1891,6 +1950,35 @@ pub fn text_height(layout: &Layout, name: &str, words: &str, paint: &mut dyn Pai
     lines.len() as f32 * step
 }
 
+/// How tall the rect `name`'s text says it is with `words` in it: a line is
+/// as high as the font's points (`0x72d240`), and more than one line asks
+/// for a line more (`0x72bb00`). The original sizes rows and lists by it.
+pub fn asked_height(layout: &Layout, name: &str, words: &str, paint: &mut dyn Painter) -> f32 {
+    if words.trim().is_empty() {
+        return 0.0;
+    }
+    let mut rects = layout
+        .nodes
+        .iter()
+        .filter(|n| n.kind == moo3_data::layout::Kind::Rect);
+    let Some(rect) = rects.find(|n| n.name.text() == name) else {
+        return 0.0;
+    };
+    let hooks = layout.hooks(rect);
+    let mut texts = hooks
+        .iter()
+        .filter(|h| TEXT_HOOKS.contains(&h.class.text().as_str()));
+    let Some(style) = texts.find_map(|h| TextStyle::of(h)) else {
+        return 0.0;
+    };
+    let width = rect.size().unwrap_or_default()[0];
+    let lines = match text_lines([width, f32::MAX], words, &style, paint).len() {
+        0 | 1 => 1,
+        n => n + 1,
+    };
+    lines as f32 * style.size
+}
+
 /// A scrolling stack of rows (`AUTOSTCK`), each as tall as its texts need:
 /// those that fit in `room` from the `want`-th.
 #[allow(clippy::too_many_arguments)]
@@ -1931,7 +2019,7 @@ fn stack_rows(
             let wide = row.size().unwrap_or_default()[0];
             let lines = text_lines([wide, h], words, &style, paint);
             let step = paint.line_step(&style);
-            let (down, _) = paint.sink(&style);
+            let down = paint.sink(&style);
             let tall = lines.iter().map(|i| step.unwrap_or(i.height as f32 / k));
             let one = tall.clone().next().unwrap_or(1.0).max(1.0);
             h = h.max(tall.sum::<f32>() + down.max(0.0));
@@ -1958,7 +2046,7 @@ fn stack_rows(
             style.wrap = true;
             let lines = text_lines(csize, words, &style, paint);
             let step = paint.line_step(&style);
-            let (down, _) = paint.sink(&style);
+            let down = paint.sink(&style);
             let tall: f32 = lines
                 .iter()
                 .map(|i| step.unwrap_or(i.height as f32 / k))
@@ -2312,6 +2400,7 @@ pub fn help_box(
 
 /// Forget the rects drawn before: the screen is being drawn again.
 pub fn begin_shown() {
+    crate::dropdown::begin();
     HELPS.with(|s| {
         let mut s = s.borrow_mut();
         s.0.clear();
@@ -2398,7 +2487,7 @@ pub fn lit_name() -> Option<String> {
     LIT.with(|l| l.borrow().as_ref().map(|(n, _)| n.clone()))
 }
 
-fn is_lit(name: &str, at: [f32; 2]) -> bool {
+pub(crate) fn is_lit(name: &str, at: [f32; 2]) -> bool {
     LIT.with(|l| {
         l.borrow().as_ref().is_some_and(|(n, a)| {
             n == name && (a[0] - at[0]).abs() < 0.5 && (a[1] - at[1]).abs() < 0.5
@@ -2434,7 +2523,8 @@ pub fn take_pressed() -> Option<&'static str> {
 
 /// Hooks that make a rect react to clicks.
 const CLICKABLE: &[&str] = &[
-    "SMRTAPTR", "CALBKATO", "CALBKI32", "SMVALBTN", "TMADJBTN", "SPCBKI32", "DDMENUTX", "LSACRBTN",
+    "SMRTAPTR", "CALBKATO", "CALBKI32", "SMVALBTN", "TMADJBTN", "VLSPNBTN", "SPCBKI32", "DDMENUTX",
+    "LSACRBTN",
 ];
 
 fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mut Vec<Area>) {
@@ -2832,6 +2922,25 @@ mod tests {
         assert_eq!(scroll_step("List", 3, -1), 2);
     }
 
+    /// A bar 130 tall has a track of 100, so 20 rows showing 5 have a thumb
+    /// of 25 that goes 75 for the 15 rows below.
+    #[test]
+    fn a_dragged_thumb_moves_the_list_by_its_part_of_the_way() {
+        let step = |first| bar_step(20.0, 130.0, first, 20, 5);
+        assert_eq!(crate::thumb::press([0.0, 20.0], || step(0)), 0);
+        for (down, first) in [(5.0, 1), (37.5, 8), (36.0, 7), (75.0, 20), (-9.0, 0)] {
+            for now in [0, 6] {
+                let mut by = 0;
+                crate::thumb::again(down, || by = step(now));
+                assert_eq!(now as isize + by, first, "{down} down from row {now}");
+            }
+        }
+        crate::thumb::release();
+        // The track pages, and its press holds nothing.
+        let page = crate::thumb::press([0.0, 60.0], || bar_step(60.0, 130.0, 0, 20, 5));
+        assert_eq!((page, crate::thumb::held()), (5, None));
+    }
+
     /// A bar whose thumb the layout marks (`0x40` in its flags, the
     /// technology MATRIX's description) shows only when there is more than
     /// fits; one without the mark (the matrix's rows) always does.
@@ -2919,6 +3028,52 @@ mod tests {
         assert_eq!(placed[1].at[1], 80.0);
         assert_eq!(placed[2].at[1], 120.0 - 16.0);
         assert!(fill("<<Insert a description.>>", &View::default()).is_empty());
+    }
+
+    /// A font drawn 16 high at 12 point, set 3 lower than drawn.
+    struct Tall;
+
+    impl Painter for Tall {
+        fn picture(&mut self, _: &str) -> Option<Image> {
+            None
+        }
+        fn text(&mut self, line: &str, style: &TextStyle) -> Option<Image> {
+            let high = style.size * 16.0 / 12.0;
+            Some(Image::new(line.len() as u32, high as u32))
+        }
+        fn sink(&mut self, _: &TextStyle) -> f32 {
+            3.0
+        }
+    }
+
+    #[test]
+    fn a_line_counts_as_high_as_its_point_size() {
+        let style = |valign| {
+            let hook = text_hook(20, 2, "x", 0x84, 0);
+            let mut s = TextStyle::of(&hook).unwrap();
+            (s.size, s.valign, s.wrap) = (12.0, valign, true);
+            s
+        };
+        let at = |valign| {
+            let mut out = Vec::new();
+            let rect = ([0.0, 100.0], [80.0, 28.0]);
+            place_text(rect.0, rect.1, "x", &style(valign), &mut Tall, &mut out);
+            out[0].at[1]
+        };
+        assert_eq!(at(Align::Left), 103.0);
+        assert_eq!(at(Align::Centre), 100.0 + (28.0 - 12.0) / 2.0 + 3.0);
+        assert_eq!(at(Align::Right), 100.0 + 28.0 - 12.0 + 3.0);
+        // One line taller than its rect keeps its size (the net change).
+        let mut out = Vec::new();
+        place_text(
+            [0.0; 2],
+            [32.0, 14.0],
+            "x",
+            &style(Align::Left),
+            &mut Tall,
+            &mut out,
+        );
+        assert_eq!(out[0].size[1], 16.0);
     }
 
     #[test]

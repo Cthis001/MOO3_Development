@@ -29,7 +29,7 @@ pub use discovery::{discover, parse_address, Beacon, Found, GameInfo};
 pub use lobby::{Lobby, LobbyChoice, LobbyState, Seat, Settings, Slot, StartGame};
 pub use message::{Digest, Message, Recipients};
 pub use relay::{Relay, RelayRoom, RELAY_PORT};
-pub use save::{LoadError, SaveGame, SavedTurn};
+pub use save::{LastTurn, LoadError, SaveGame, SavedTurn};
 pub use session::{Liveness, Person, Roster, DROP_AFTER, HEARTBEAT_EVERY};
 pub use turn::{
     client_heartbeat, client_listen, client_listen_news, client_say, client_turn,
@@ -50,8 +50,9 @@ pub use turn::{
 /// by hand; 16 the order that scraps single ships;
 /// 17 the order to ignore a senate law; 18 commits passed on as they come,
 /// the news of who left or came back, the last turn's orders to a new host,
-/// and the order that dismisses a leader.
-pub const PROTOCOL: u16 = 18;
+/// and the order that dismisses a leader; 19 the order that sets the
+/// regional zoning; 20 the orders for colony and outpost targets.
+pub const PROTOCOL: u16 = 20;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

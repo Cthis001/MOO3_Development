@@ -16,7 +16,8 @@ systems are in [star-system-generation.md](star-system-generation.md).
 6. Star lanes (`0x40dca0`, `mPlaceLanesOn...`), then `0x40e880` and
    `0x410190`.
 7. Nebulae (`0x40eec0`).
-8. Place the empires and their homeworlds (`0x405260`), then the Guardian
+8. Every planet's specials (`0x6c8240`, [planet-specials.md](planet-specials.md)),
+   then the empires and their homeworlds (`0x405260`), then the Guardian
    (`guardian.shp`).
 
 Steps 1 to 7 are ported (step 5 runs last in the port, with its own

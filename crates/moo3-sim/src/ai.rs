@@ -66,9 +66,7 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     // Then the administration's ministries think (`0x65e570`); of them
     // only intelligence acts here.
     send_spies(state, empire, &mut rng, &mut out);
-    if may_settle(state, empire) {
-        settle(state, empire, &mut rng, &mut out);
-    }
+    send_settlers(state, empire, may_settle(state, empire), &mut rng, &mut out);
     scout(state, empire, &mut rng, &mut out);
     ships(state, empire, &mut rng, &mut out);
     let deployed = crate::military_ai::deploy(state, empire, &out, &mut rng);
@@ -122,7 +120,8 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
 /// With the Colonization policy on ([`crate::Empire::auto_colonize`],
 /// the game's `+0x48`), the military also sends the person's colony
 /// ships out as a computer empire's (`0x6274c0`, and the sector
-/// admirals' `0x65b200`).
+/// admirals' `0x65b200`). On or off, it sends ships to the planets on the
+/// person's lists of colony and outpost targets ([`crate::targets`]).
 ///
 /// The foreign office, the senate, the military's requests and
 /// deployment, ship orders and scouts, and new designs are for computer
@@ -135,9 +134,8 @@ pub fn advisers(state: &GameState, empire: EmpireId) -> Vec<Command> {
     let budget = crate::finance_ai::orders(state, empire, false, &out, &mut rng);
     out.extend(budget);
     let auto = state.empire(empire).is_some_and(|e| e.auto_colonize);
-    if auto && may_settle(state, empire) {
-        settle(state, empire, &mut rng, &mut out);
-    }
+    let auto = auto && may_settle(state, empire);
+    send_settlers(state, empire, auto, &mut rng, &mut out);
     ships(state, empire, &mut rng, &mut out);
     out
 }
@@ -1053,24 +1051,390 @@ fn scout(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
     }
 }
 
+/// Which of the ships [`settle`] sends: those already at a star with a
+/// target (its first steps), the free colony ships it makes task forces
+/// of, or all.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Settle {
+    All,
+    There,
+    New,
+}
+
+/// The military's settlers (`0x626900`, its slot 9). First those for the
+/// planets on the empire's own lists ([`crate::targets`]): system ships
+/// and idle task forces at a listed planet's star, colony (`0x626ad0`)
+/// then outpost (`0x626fa0`), and new task forces (`0x6274c0`,
+/// `0x627e30`), for a person whatever the Colonization policy says. With
+/// `auto`, also the military's own choice ([`settle`]), its system ships
+/// before the new task forces and its new colony task forces after the
+/// listed ones. The original carries each order out at once, so the next
+/// step sees it.
+///
+/// With both lists empty nothing is drawn for them.
+fn send_settlers(
+    state: &GameState,
+    empire: EmpireId,
+    auto: bool,
+    rng: &mut GameRng,
+    out: &mut Vec<Command>,
+) {
+    use crate::targets::List;
+    let listed = state
+        .empire(empire)
+        .is_some_and(|e| !e.colony_targets.is_empty() || !e.outpost_targets.is_empty());
+    if !listed || empire == crate::empire::NEW_ORIONS {
+        if auto {
+            settle(state, empire, Settle::All, rng, out);
+        }
+        return;
+    }
+    let Some(mut worth) = Worth::new(state, empire) else {
+        return;
+    };
+    let mut next = state.advised();
+    let own = |next: &mut GameState, part, rng: &mut GameRng, out: &mut Vec<Command>| {
+        let from = out.len();
+        if auto {
+            settle(next, empire, part, rng, out);
+        }
+        for c in &out[from..] {
+            let _ = next.apply(crate::Issuer::Empire(empire), c);
+        }
+    };
+    settle_listed_there(&mut next, &mut worth, List::Colony, rng, out);
+    settle_listed_there(&mut next, &mut worth, List::Outpost, rng, out);
+    own(&mut next, Settle::There, rng, out);
+    settle_listed_new(&mut next, &mut worth, List::Colony, rng, out);
+    own(&mut next, Settle::New, rng, out);
+    settle_listed_new(&mut next, &mut worth, List::Outpost, rng, out);
+}
+
+/// `0x626ad0` and `0x626fa0`: at each star with a listed planet that wants
+/// ships, in the list's order and each star once, the empire's system
+/// ships there with the right pods and no target, from the last, then its
+/// task forces there with no mission and the right pods, from the last,
+/// each draw one of the star's listed planets until none wants more.
+///
+/// A task force with stars still to go to is left alone: what the original
+/// does with one is not traced.
+fn settle_listed_there(
+    next: &mut GameState,
+    worth: &mut Worth<'_>,
+    list: crate::targets::List,
+    rng: &mut GameRng,
+    out: &mut Vec<Command>,
+) {
+    let empire = worth.empire;
+    let mut seen = Vec::new();
+    for i in 0..listed(next, empire, list).len() {
+        let t = listed(next, empire, list)[i];
+        if !list.wants(&t) || seen.contains(&t.star) {
+            continue;
+        }
+        seen.push(t.star);
+        let Some(e) = next.empire(empire) else { return };
+        let ships = crate::fleet::free_system_ships(&next.fleets, empire, &e.designs, t.star, list);
+        for ship in ships.into_iter().rev() {
+            let Some((_, orbit)) = draw_listed(next, worth, list, |s| s == t.star, rng) else {
+                break;
+            };
+            let c = Command::SettleInSystem {
+                ship,
+                orbit: Some(orbit),
+            };
+            if next.apply(crate::Issuer::Empire(empire), &c).is_ok() {
+                out.push(c);
+            }
+        }
+        let idle: Vec<_> = next
+            .fleets
+            .task_forces
+            .iter()
+            .filter(|tf| tf.owner == empire && tf.active() && tf.star == t.star)
+            .filter(|tf| tf.colonize.is_none() && tf.duty.is_none())
+            .filter(|tf| tf.travel.is_none() && tf.route.is_empty())
+            .filter(|tf| {
+                let (colony, outpost) = next.pods_aboard(tf);
+                match list {
+                    crate::targets::List::Colony => colony > 0,
+                    crate::targets::List::Outpost => outpost > 0,
+                }
+            })
+            .map(|tf| tf.id)
+            .collect();
+        for task_force in idle.into_iter().rev() {
+            let Some((star, orbit)) = draw_listed(next, worth, list, |s| s == t.star, rng) else {
+                break;
+            };
+            let c = Command::Colonize {
+                task_force,
+                star,
+                orbit,
+            };
+            if next.apply(crate::Issuer::Empire(empire), &c).is_ok() {
+                out.push(c);
+            }
+        }
+    }
+}
+
+/// `0x6274c0` and `0x627e30`: while a listed planet the empire can reach
+/// wants ships, each free starship with the right pods becomes a task force
+/// of the smallest size (mission 6 or 7) where the way there starts, of the
+/// systems the empire gathers its fleets at, and goes at once.
+///
+/// The original counts the colony targets that want ships before it starts
+/// and takes one off when a ship covers its planet, by the fraction rather
+/// than the byte it keeps, which may have wrapped.
+fn settle_listed_new(
+    next: &mut GameState,
+    worth: &mut Worth<'_>,
+    list: crate::targets::List,
+    rng: &mut GameRng,
+    out: &mut Vec<Command>,
+) {
+    let empire = worth.empire;
+    let entries = listed(next, empire, list).iter();
+    let mut wanted = entries.filter(|t| list.wants(t)).count();
+    let ships = free_settlers(next, empire, list);
+    if wanted == 0 || ships.is_empty() {
+        return;
+    }
+    let gathers = crate::military_ai::gathering_systems(next, empire);
+    let ways = crate::settling::Ways::from(&worth.map(), empire, &gathers);
+    for ship in ships {
+        if wanted == 0 {
+            break;
+        }
+        let near = |s: moo3_core::StarId| ways.to(s.0 as usize).is_some();
+        let Some(target) = draw_listed(next, worth, list, near, rng) else {
+            break;
+        };
+        let Some((from, route)) = ways.to(target.0 .0 as usize) else {
+            break;
+        };
+        let had = listed(next, empire, list)
+            .iter()
+            .find(|t| t.at() == target)
+            .map_or(0, |t| i64::from(t.sent));
+        let pods = next.fleets.ships.get(ship.0 as usize);
+        let pods = pods.and_then(|s| {
+            let designs = &next.empire(empire)?.designs;
+            designs.get(usize::from(s.design)).map(|d| list.pods(d))
+        });
+        let share = next.colony_share(empire, target, pods.unwrap_or(0));
+        let c = Command::FormColonyTaskForce {
+            ship,
+            star: Some(from),
+            target: Some(target),
+            route,
+        };
+        if next.apply(crate::Issuer::Empire(empire), &c).is_err() {
+            break;
+        }
+        out.push(c);
+        if list == crate::targets::List::Outpost
+            || Fixed::from_int(had).div_int(100) + share >= Fixed::ONE
+        {
+            wanted -= 1;
+        }
+    }
+}
+
+/// An empire's colony targets or its outpost targets.
+fn listed(
+    state: &GameState,
+    empire: EmpireId,
+    list: crate::targets::List,
+) -> &[crate::targets::Target] {
+    state.empire(empire).map_or(&[], |e| match list {
+        crate::targets::List::Colony => &e.colony_targets,
+        crate::targets::List::Outpost => &e.outpost_targets,
+    })
+}
+
+/// Draw a listed planet that still wants ships, at a star `at` allows, by
+/// its worth (`0x625a70`, `0x626210`): from those in systems where the
+/// empire has no planet while there are any, else from the others. A planet
+/// with an owner is worth nothing, nor is one with the empire's own outpost
+/// to an outpost ship.
+fn draw_listed(
+    state: &GameState,
+    worth: &mut Worth<'_>,
+    list: crate::targets::List,
+    at: impl Fn(moo3_core::StarId) -> bool,
+    rng: &mut GameRng,
+) -> Option<(moo3_core::StarId, u8)> {
+    let empire = worth.empire;
+    let (mut new, mut own) = (Vec::new(), Vec::new());
+    for t in listed(state, empire, list) {
+        if !list.wants(t) || !at(t.star) {
+            continue;
+        }
+        let system = state.galaxy.systems.get(t.star.0 as usize);
+        let Some(system) = system.and_then(Option::as_ref) else {
+            continue;
+        };
+        let Some(p) = system.planets.iter().find(|p| p.orbit == t.orbit) else {
+            continue;
+        };
+        if list == crate::targets::List::Outpost && p.outpost_of() == Some(empire) {
+            continue;
+        }
+        let value = worth.of(t.star, p, true);
+        if value > 0 {
+            let settled = system.planets.iter().any(|p| p.owner == Some(empire));
+            let entries = if settled { &mut own } else { &mut new };
+            entries.push((t.at(), value));
+        }
+    }
+    let entries = if new.is_empty() { own } else { new };
+    crate::settling::draw(&entries, rng)
+}
+
+/// The empire's free starships with the pods `list` wants (the empire's
+/// `+0x3ac` list), New Orions aside. Ships of an obsolete design still
+/// count: a redesign only stops new ones being built. A ship with both
+/// kinds of pods counts as a colony ship.
+fn free_settlers(
+    state: &GameState,
+    empire: EmpireId,
+    list: crate::targets::List,
+) -> Vec<moo3_core::ShipId> {
+    let Some(e) = state.empire(empire).filter(|e| e.id.0 != 0) else {
+        return Vec::new();
+    };
+    let ships = state.fleets.ships.iter();
+    ships
+        .filter(|s| s.owner == empire && !s.gone && s.task_force.is_none() && s.regroup == 0)
+        .filter(|s| {
+            e.designs.get(usize::from(s.design)).is_some_and(|d| {
+                !d.deleted
+                    && list.pods(d) > 0
+                    && (list == crate::targets::List::Colony || d.colony_pods == 0)
+                    && d.kind == crate::fleet::HullKind::Star
+            })
+        })
+        .map(|s| s.id)
+        .collect()
+}
+
+/// What planets are worth to an empire's settlers (planet slot `0x264`,
+/// `0x6a81e0`).
+struct Worth<'a> {
+    state: &'a GameState,
+    empire: EmpireId,
+    rules: &'a crate::RaceRules,
+    info: crate::homeworld::RaceInfo<'a>,
+    mods: crate::modifiers::Modifiers,
+    terraform: i64,
+    links: crate::settling::Links,
+    present: crate::settling::Present,
+    /// The star reports made so far.
+    reports: Vec<Option<crate::settling::Report>>,
+}
+
+impl<'a> Worth<'a> {
+    fn new(state: &'a GameState, empire: EmpireId) -> Option<Self> {
+        let rules = state.races.as_deref()?;
+        let e = state.empire(empire)?;
+        let info = rules.race_for(e.id, e.race)?;
+        let mods = info.modifiers(&e.effects());
+        let terraform_tag = crate::modifiers::Tag::new("TFormRin");
+        let terraform = mods
+            .level(terraform_tag)
+            .unwrap_or_else(|| mods.add(terraform_tag))
+            .trunc();
+        Some(Self {
+            state,
+            empire,
+            rules,
+            info,
+            mods,
+            terraform,
+            links: crate::settling::links(&state.galaxy, &state.travel_costs()),
+            present: crate::settling::present(&state.galaxy.systems),
+            reports: vec![None; state.galaxy.systems.len()],
+        })
+    }
+
+    fn map(&self) -> crate::settling::Map<'_> {
+        crate::settling::Map {
+            systems: &self.state.galaxy.systems,
+            links: &self.links,
+            fog: &self.state.fog,
+            diplomacy: &self.state.diplomacy,
+            home: self.state.empire(self.empire).and_then(|e| e.home),
+        }
+    }
+
+    /// The worth of `p` at `star`, for the military's own list (mode 0) or
+    /// the empire's (`listed`, mode 1); 0 for one no ship may go to.
+    fn of(&mut self, star: moo3_core::StarId, p: &crate::system::Planet, listed: bool) -> i64 {
+        use crate::settling;
+        if p.owner.is_some()
+            || p.body.regions.is_empty()
+            || crate::fog::scan(p, self.empire) < crate::fog::Scan::Surface
+        {
+            return 0;
+        }
+        let star = star.0 as usize;
+        let report = match self.reports[star] {
+            Some(r) => r,
+            None => {
+                let r = self.map().report(&self.present, self.empire, star);
+                self.reports[star] = Some(r);
+                r
+            }
+        };
+        let f = if listed {
+            settling::listed_situation(&report)
+        } else {
+            settling::situation(&report)
+        };
+        if f == Fixed::ZERO {
+            return 0;
+        }
+        let own = Some(crate::migration::people_of(&self.info));
+        let Some(peopled) = settling::peopled(p, self.empire, own) else {
+            return 0;
+        };
+        let f = f * Fixed::from_int(peopled);
+        let (regions, gravity) =
+            crate::homeworld::colony_regions(self.rules, &self.info, &self.mods, p);
+        let base = settling::base_value(&regions, gravity, &self.rules.population.growth_rate);
+        if listed {
+            return settling::listed_value(base, f);
+        }
+        let class = i64::from(crate::population::climate_class(
+            &self.rules.population,
+            &p.body,
+            self.info.habitability,
+        ));
+        settling::target_value(base, class, self.terraform, f)
+    }
+}
+
 /// The military ministry's colony ships (`0x6274c0`; see
 /// [`crate::settling`]): each idle task force carrying colony pods, in id
 /// order, draws an unowned planet the empire has scanned, weighted by its
 /// worth to the empire's race, and is routed there to settle it. A planet
 /// drawn this turn, or already some task force's target, is not drawn
 /// again, nor is one it sent a system colony ship to that nobody has owned since
-/// ([`crate::Empire::settling`]). Then each free colony ship becomes a new task force, sent the
+/// ([`crate::Empire::settling`]), nor one on the empire's own list of
+/// colony targets (`0x625240`). Then each free colony ship becomes a new task force, sent the
 /// same way.
-fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
-    use crate::settling::{self, Map};
+fn settle(
+    state: &GameState,
+    empire: EmpireId,
+    part: Settle,
+    rng: &mut GameRng,
+    out: &mut Vec<Command>,
+) {
+    use crate::settling;
     use moo3_core::StarId;
-    let Some(rules) = state.races.as_deref() else {
-        return;
-    };
     let Some(e) = state.empire(empire) else {
-        return;
-    };
-    let Some(info) = rules.race_for(e.id, e.race) else {
         return;
     };
     let owned = |star: StarId, orbit: u8| {
@@ -1091,6 +1455,7 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
             .any(|d| d.colony_pods > 0)
     };
     let mut taken = e.settling.clone();
+    taken.extend(e.colony_targets.iter().map(|t| t.at()));
     let mut idle = Vec::new();
     for tf in &state.fleets.task_forces {
         if tf.owner != empire || !tf.active() {
@@ -1105,23 +1470,13 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
             }
         }
     }
-    // Free colony ships (`0x6274c0`: the empire's `+0x3ac` list, pods
-    // above 0), New Orions aside. Ships of an obsolete design still count:
-    // a redesign only stops new ones being built.
-    let free: Vec<_> = if empire.0 == 0 {
-        Vec::new()
-    } else {
-        state
-            .fleets
-            .ships
-            .iter()
-            .filter(|s| s.owner == empire && !s.gone && s.task_force.is_none() && s.regroup == 0)
-            .filter(|s| {
-                e.designs.get(usize::from(s.design)).is_some_and(|d| {
-                    !d.deleted && d.colony_pods > 0 && d.kind == crate::fleet::HullKind::Star
-                })
-            })
-            .collect()
+    if part == Settle::New {
+        idle.clear();
+    }
+    // Free colony ships (`0x6274c0`).
+    let free = match part {
+        Settle::There => Vec::new(),
+        _ => free_settlers(state, empire, crate::targets::List::Colony),
     };
     // Its system colony ships not sent anywhere yet, by star (`0x6272e0`).
     let local: Vec<_> = (0..state.galaxy.systems.len())
@@ -1130,24 +1485,13 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
             let ships = crate::fleet::free_system_settlers(&state.fleets, empire, &e.designs, s);
             (s, ships)
         })
-        .filter(|(_, ships)| !ships.is_empty())
+        .filter(|(_, ships)| !ships.is_empty() && part != Settle::New)
         .collect();
     if idle.is_empty() && free.is_empty() && local.is_empty() {
         return;
     }
-    let mods = info.modifiers(&e.effects());
-    let terraform_tag = crate::modifiers::Tag::new("TFormRin");
-    let terraform = mods
-        .level(terraform_tag)
-        .unwrap_or_else(|| mods.add(terraform_tag))
-        .trunc();
-    let links = settling::links(&state.galaxy, &state.travel_costs());
-    let map = Map {
-        systems: &state.galaxy.systems,
-        links: &links,
-        fog: &state.fog,
-        diplomacy: &state.diplomacy,
-        home: e.home,
+    let Some(mut worth) = Worth::new(state, empire) else {
+        return;
     };
     let views: Vec<_> = state
         .empires
@@ -1160,8 +1504,6 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
     // Every candidate, by star then orbit, with its worth. A system with
     // another empire's colony and system ships has none, unless they are
     // full allies.
-    let present = settling::present(&state.galaxy.systems);
-    let mut reports: Vec<Option<Fixed>> = vec![None; state.galaxy.systems.len()];
     let mut candidates = Vec::new();
     for (star, system) in state.galaxy.systems.iter().enumerate() {
         let Some(system) = system else { continue };
@@ -1170,35 +1512,13 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
             continue;
         }
         for p in &system.planets {
-            if p.owner.is_some()
-                || p.body.regions.is_empty()
-                || crate::fog::scan(p, empire) < crate::fog::Scan::Surface
-            {
-                continue;
-            }
-            let f = *reports[star]
-                .get_or_insert_with(|| settling::situation(&map.report(&present, empire, star)));
-            if f == Fixed::ZERO {
-                continue;
-            }
-            let own = Some(crate::migration::people_of(&info));
-            let Some(peopled) = settling::peopled(p, empire, own) else {
-                continue;
-            };
-            let f = f * Fixed::from_int(peopled);
-            let (regions, gravity) = crate::homeworld::colony_regions(rules, &info, &mods, p);
-            let base = settling::base_value(&regions, gravity, &rules.population.growth_rate);
-            let class = i64::from(crate::population::climate_class(
-                &rules.population,
-                &p.body,
-                info.habitability,
-            ));
-            let value = settling::target_value(base, class, terraform, f);
+            let value = worth.of(StarId(star as u32), p, false);
             if value > 0 {
                 candidates.push(((StarId(star as u32), p.orbit), value));
             }
         }
     }
+    let map = worth.map();
     // They go first: each, from the last, draws one of the open planets of
     // its own system (`0x6248f0` for one star).
     for (star, ships) in local {
@@ -1256,7 +1576,7 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
     }
     let gathers = crate::military_ai::gathering_systems(state, empire);
     let ways = settling::Ways::from(&map, empire, &gathers);
-    for s in free {
+    for ship in free {
         let open: Vec<_> = candidates
             .iter()
             .filter(|(t, _)| !taken.contains(t) && ways.to(t.0 .0 as usize).is_some())
@@ -1270,7 +1590,7 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
         };
         taken.push(target);
         out.push(Command::FormColonyTaskForce {
-            ship: s.id,
+            ship,
             star: Some(from),
             target: Some(target),
             route,
@@ -1412,7 +1732,7 @@ fn planets(
                     rules,
                     plan_goals.clone(),
                     (&sites, population, jobs),
-                    (research_use, defence),
+                    (research_use, defence, e.zoning),
                     &mods,
                     planet,
                     military,
@@ -1731,7 +2051,7 @@ fn governor_pick(
     rules: &crate::homeworld::RaceRules,
     plans: governor::Goals,
     (sites, population, jobs): (&crate::homeworld::AreaSites, Fixed, Fixed),
-    (research_use, defence): (Fixed, i64),
+    (research_use, defence, zoning): (Fixed, i64, u8),
     mods: &crate::modifiers::Modifiers,
     planet: &crate::system::Planet,
     system_military: usize,
@@ -1743,7 +2063,6 @@ fn governor_pick(
 ) -> Option<Pick> {
     use crate::governor::{Candidate, PlanetFacts, Supply};
     use crate::modifiers::Tag;
-    use crate::planet_buildings::Place;
     let l = &planet.economy;
     let mut f = PlanetFacts {
         population,
@@ -1793,6 +2112,7 @@ fn governor_pick(
         research_use,
         defence,
         terraform: sites.terraform,
+        specialized: zoning == crate::empire::ZONING_SPECIALIZED,
         ..PlanetFacts::default()
     };
     for r in &planet.body.regions {
@@ -1844,7 +2164,8 @@ fn governor_pick(
     }
     // The goals start at what the empire's development plans for the
     // planet's classes add (`0x643c80`).
-    let goals = governor::score_from(plans, &rules.planet_ai, &f);
+    let mut goals = governor::score_from(plans, &rules.planet_ai, &f);
+    governor::zone(&mut goals, &rules.planet_ai, &f, zoning, rng);
     // Room left once the queued areas are placed.
     let general_room = sites
         .regions
@@ -1885,44 +2206,19 @@ fn governor_pick(
         _ => &planet.improvement_queue,
     };
     // The buildings come first (`0x666020`), in map order: those the
-    // empire knows for this queue (by class, `0x666720`), not already
-    // queued (nor, for the planetary queue, built), with a place. A
-    // `System` building is only for the system's main planet, an
-    // `Imperial` one only for the capital, and a planet building needs
-    // its allowance. With a government area on the planet, a system seat
-    // is not for the capital's system (but the capital), and the imperial
-    // seat needs the main planet's system seat.
-    let gov_regions = crate::planet_buildings::regions_with(planet, AreaKind::Government);
-    let has = |id: &str| crate::planet_buildings::has(planet, Tag::new(id));
+    // empire knows that the queue takes.
+    let rank = crate::planet_buildings::Rank {
+        main: seats.is_main,
+        capital: seats.is_capital,
+        capital_system: seats.in_capital_system,
+    };
+    let placed = |a: &crate::projects::AppRule| {
+        crate::planet_buildings::place_code(a, planet, &rules.placement, &sites.regions) != 0
+    };
     let mut candidates: Vec<Candidate> = offers
         .iter()
         .copied()
-        .filter(|a| {
-            (!a.building.system || seats.is_main) && (!a.building.imperial || seats.is_capital)
-        })
-        .filter(|a| queue != Queue::Planetary || !has(&a.id))
-        .filter(|a| match a.id.as_str() {
-            "SystSeat" => gov_regions == 0 || !seats.in_capital_system || seats.is_capital,
-            "ImpeSeat" => gov_regions == 0 || (seats.is_main && has("SystSeat")),
-            _ => true,
-        })
-        .filter(|a| {
-            (a.building.place != Some(Place::Planet) && a.building.special.is_none())
-                || crate::planet_buildings::allowance(&rules.research, planet, a) >= 1
-        })
-        .filter(|a| {
-            matches!(
-                a.building.place,
-                Some(Place::Area(_) | Place::Region | Place::Planet)
-            )
-        })
-        .filter(|a| {
-            let id = Tag::new(&a.id);
-            !items.iter().any(|i| i.building.map(|b| b.0) == Some(id))
-        })
-        .filter(|a| {
-            crate::planet_buildings::place_code(a, planet, &rules.placement, &sites.regions) != 0
-        })
+        .filter(|a| crate::planet_buildings::takes(&rules.research, planet, queue, rank, a, placed))
         .map(|a| {
             let (priority, serves) = building_priority(&goals, planet, a);
             Candidate {

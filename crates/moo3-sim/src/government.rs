@@ -481,6 +481,36 @@ impl Causes {
         }
     }
 
+    /// A region's own causes: its people's restlessness under their race's
+    /// name, hunger with `food` the share met, and oppression against what
+    /// their species expects (`family`, the government and the empire's
+    /// setting). What hunger and oppression do goes on `mods` too.
+    pub fn of_region(
+        &mut self,
+        tables: &GovernmentTables,
+        who: crate::homeworld::RaceInfo<'_>,
+        food: Fixed,
+        (family, government, setting): (i64, u8, i64),
+        mods: &mut Modifiers,
+    ) {
+        self.add(&who.race.name, who.modifiers(&[]).raising(tags::UNREST));
+        if let Some(v) = starvation_unrest(tables, food) {
+            mods.push(tags::UNREST, Combine::Add, v);
+            self.add("Starve", v);
+        }
+        let oppressed = oppression_unrest(tables, family, government, setting, mods);
+        if let Some((op, value)) = oppressed {
+            mods.push(tags::UNREST, op, value);
+            // Below 0 either way when it calms them.
+            let raises = Modifiers(vec![crate::modifiers::Entry {
+                tag: tags::UNREST,
+                op,
+                value,
+            }]);
+            self.add("OppBad", raises.raising(tags::UNREST));
+        }
+    }
+
     /// The causes, the most points first (planet slot 176, `0x6997f0`).
     pub fn sorted(mut self) -> Vec<(String, Fixed)> {
         self.sums.sort_by_key(|c| std::cmp::Reverse(c.1));
@@ -545,18 +575,28 @@ pub fn empire_unrest(
     )
 }
 
+/// The unrest of a planet's regions with people, added up and at least 0,
+/// and how many there are (planet slot 178, `0x699ae0`): what the planet
+/// screen's UNREST tab counts (`0x57d4b0`).
+pub fn unrest_count(regions: &[Region]) -> (Fixed, usize) {
+    let mut sum = Fixed::ZERO;
+    let mut count = 0;
+    for r in regions.iter().filter(|r| r.population > Fixed::ZERO) {
+        sum += r.unrest;
+        count += 1;
+    }
+    (sum.max(Fixed::ZERO), count)
+}
+
 /// The mean unrest of the regions with people of some planets, each
 /// planet's sum kept at 0 or more.
 fn mean_unrest<'a>(planets: impl Iterator<Item = &'a [Region]>) -> Fixed {
     let mut sum = Fixed::ZERO;
     let mut count = 0i64;
     for regions in planets {
-        let mut own = Fixed::ZERO;
-        for r in regions.iter().filter(|r| r.population > Fixed::ZERO) {
-            own += r.unrest;
-            count += 1;
-        }
-        sum += own.max(Fixed::ZERO);
+        let (own, peopled) = unrest_count(regions);
+        sum += own;
+        count += peopled as i64;
     }
     if count == 0 {
         Fixed::ZERO
@@ -769,6 +809,11 @@ mod tests {
         assert_eq!(mean(&[&two, &[region(1, -9)]]).to_f64(), 1.5);
         assert_eq!(mean(&[]), Fixed::ZERO);
         assert_eq!(empire_unrest(&[], moo3_core::EmpireId(1)), Fixed::ZERO);
+        // The planet screen's count: the scores' sum over peopled regions
+        // (KLACKON turn 202: Achird I 0.0, Achird II 8.9 across 4).
+        let calm = [region(6, -2), region(6, -2), region(0, 50)];
+        assert_eq!(unrest_count(&calm), (Fixed::ZERO, 2));
+        assert_eq!(unrest_count(&one), (Fixed::from_int(9), 2));
     }
 
     #[test]

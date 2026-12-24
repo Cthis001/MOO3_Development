@@ -346,6 +346,11 @@ impl Matrix {
         ])
     }
 
+    /// Closes the open list; whether one was.
+    pub fn close_list(&mut self) -> bool {
+        self.menu.take().is_some()
+    }
+
     /// A press at `q` with the screen `layout` at `origin`: whether it was
     /// for the tab.
     pub fn press(
@@ -354,6 +359,7 @@ impl Matrix {
         layouts: &Layouts,
         (layout, origin): (&Layout, [f32; 2]),
         q: [f32; 2],
+        right: bool,
     ) -> bool {
         let mut view = View::default();
         self.fill(game, &mut view);
@@ -398,6 +404,8 @@ impl Matrix {
         let greyed = view.buttons.get(&name) == Some(&3);
         match name.as_str() {
             _ if greyed && [PICK_BOX, SHOW_BOX, NEXT, PREVIOUS].contains(&name.as_str()) => {}
+            // A drop-down box takes the left button alone (`0x6fed60`).
+            PICK_BOX | SHOW_BOX if right => {}
             PICK_BOX => self.menu = Some(Menu::Empire),
             SHOW_BOX => self.menu = Some(Menu::Criterion),
             NEXT | PREVIOUS => {

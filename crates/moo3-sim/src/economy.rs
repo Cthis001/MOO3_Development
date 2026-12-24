@@ -241,6 +241,10 @@ pub struct Ledger {
     /// Slot 31's staffing, which each area keeps (`+0x28`); government
     /// areas read it the next turn.
     pub staffing: Fixed,
+    /// Colony `+0x1f8`: the colony factor the turn worked with, which the
+    /// original keeps (and saves) until the next turn clears it; 0 when not
+    /// known. Only what a screen shows reads it, so it is not hashed.
+    pub factor: Fixed,
 }
 
 /// Every fixed-point field of [`Ledger`], in offset order.
@@ -659,11 +663,18 @@ pub(crate) fn mineral_level(cx: &Context<'_>, planet: &Planet, region: &Region) 
 
 /// `0x6694d0` for a body's `minerals` and a region's `terrain`.
 fn level_of(cx: &Context<'_>, minerals: u8, terrain: u8) -> usize {
+    mineral_rating(cx.dea, minerals, cx.species.mine_family, terrain)
+}
+
+/// `0x6694d0`: how rich a region's minerals are, 0 to 5, for the species
+/// that mines it. A number that is no species (the original's 255) leaves
+/// the planet's own rating.
+pub fn mineral_rating(dea: &DeaTables, minerals: u8, species: i64, terrain: u8) -> usize {
     let m = i64::from(minerals);
-    if !(0..=20).contains(&cx.species.mine_family) {
+    if !(0..=20).contains(&species) {
         return m.clamp(0, 5) as usize;
     }
-    let adj = by_species_terrain(&cx.dea.mineral_terrain, cx.species.mine_family, terrain);
+    let adj = by_species_terrain(&dea.mineral_terrain, species, terrain);
     (m + adj).clamp(0, 5) as usize
 }
 
@@ -1257,6 +1268,15 @@ pub(crate) fn planet_factor(planet: &Planet) -> Fixed {
     let regions = planet.body.regions.iter();
     let people = regions.fold(Fixed::ZERO, |a, r| a + r.population);
     colony_factor(people, planet.economy.employed, planet.economy.idle)
+}
+
+/// The colony factor as the planet stands between turns: the one its turn
+/// worked with, or what it would be now where that is not known.
+pub fn standing_factor(planet: &Planet) -> Fixed {
+    match planet.economy.factor {
+        f if f > Fixed::ZERO => f,
+        _ => planet_factor(planet),
+    }
 }
 
 /// Planet slot 136 (`0x698ba0`, colony `+0x1f8`, filled by the first read

@@ -405,6 +405,7 @@ mod tests {
             gone: false,
             regroup: 0,
             settle: None,
+            people: None,
             orbit: None,
         }
     }
@@ -415,6 +416,7 @@ mod tests {
             units: vec![unit(); units],
             breaking: false,
             kind: 0,
+            formed: None,
             fought: false,
             name: String::new(),
         }

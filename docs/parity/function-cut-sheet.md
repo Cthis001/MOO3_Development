@@ -27,7 +27,7 @@ Verdicts already given are kept in [`function-verdicts.tsv`](function-verdicts.t
 | 8.9 | Direct | Economy: empire, sector, planet and DEA methods, colony requests | 176 | 26 | 26 | 23,580 |
 | 8.10 | Direct | Computer players (AI ministries, planet governor, AI commands) | 102 | 23 | 23 | 17,476 |
 | 8.11 | Direct | Research and espionage rolls (includes `SpeciesPrefs` and spy slot 48) | 34 | 10 | 10 | 7,411 |
-| 8.12 | Direct | Turn order, orders, new game setup and rule tables | 34 | 8 | 8 | 3,749 |
+| 8.12 | Direct | Turn order, orders, new game setup and rule tables | 34 | 8 | 7 | 3,749 |
 
 ## 8.1 (QA): Space combat: the computer's battle tactics and the combat screens
 
@@ -435,7 +435,7 @@ How to verify: Read the function; check the port runs the same step in the same 
 
 | ☐ | Address | Label | Bytes | Status | Reads / class | Write-ups | Look in | Verdict |
 |---|---|---|---:|---|---|---|---|---|
-| ☐ | `0x4b1390` | FUN_004b1390 | 285 | traced |  | save-files, turn-and-multiplayer |  |  |
+| ☑ | `0x4b1390` | FUN_004b1390 | 285 | traced |  | save-files, turn-and-multiplayer | moo3-client/saves.rs | Covered |
 | ☐ | `0x4d0020` | tGameStatePlayingGame_v2 | 280 | unseen | tGameStatePlayingGame |  | moo3-client/main.rs, moo3-client/main_screen.rs |  |
 | ☐ | `0x4d0880` | tGameStatePlayingGame_v8 | 228 | unseen | tGameStatePlayingGame |  | moo3-client/main.rs, moo3-client/main_screen.rs |  |
 | ☐ | `0x4c6920` | tGameStateMakeGame_v5 | 191 | unseen | tGameStateMakeGame |  | moo3-sim/state.rs |  |

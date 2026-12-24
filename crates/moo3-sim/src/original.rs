@@ -28,6 +28,7 @@ use crate::homeworld::RaceRules;
 use crate::lanes::Lane;
 use crate::modifiers::Tag;
 use crate::system::{Body, Planet, Region, StarInfo, StarSystem};
+use crate::targets::Target;
 
 /// A tag as the save keeps it: 8 bytes, last letter first.
 pub fn tag(v: u64) -> Tag {
@@ -107,12 +108,13 @@ pub fn ground_forces(
         for (_, sector) in &p.empire.sectors {
             let flotillas: Vec<i32> = sector.ships.items.iter().map(|(i, _)| *i).collect();
             for (_, f) in &sector.task_forces.items {
-                let [_, _, kind, _] = f.field_a;
+                let [_, unit, kind, level] = f.field_a;
                 let force = crate::ground::GroundForce {
                     empire: of_slot(f.field_a[0]).unwrap_or(id),
                     units: f.members.items.iter().map(|(_, u)| trooper(u)).collect(),
                     breaking: f.field_e[1] != 0,
                     kind,
+                    formed: Some([unit, level]),
                     fought: f.field_e[0] != 0,
                     name: f.name.clone(),
                 };
@@ -1201,7 +1203,12 @@ pub fn empires(
         // Planets its AI has already sent a colony ship to. Those of a
         // task force on its way are dropped in [`fleets`].
         let ai = p.empire.unit.ai.as_ref();
-        let asked = ai.and_then(|a| a.military.as_ref());
+        let military = ai.and_then(|a| a.military.as_ref());
+        if let Some(military) = military {
+            m.colony_targets = targets(&military.marks[0]);
+            m.outpost_targets = targets(&military.marks[1]);
+        }
+        let asked = military;
         let asked = asked.into_iter().flat_map(|m| &m.targets.items);
         m.settling = asked
             .filter(|(_, t)| t.field_18 == 2)
@@ -1268,6 +1275,10 @@ pub fn empires(
         m.war_footing = u8::try_from(e.field_13c[4]).unwrap_or(0);
         m.spending_policy = u8::try_from(e.field_13c[5]).unwrap_or(crate::empire::BALANCED);
         m.oppression = i64::from(e.field_1fc[1]);
+        m.zoning = u8::try_from(e.field_1fc[3])
+            .ok()
+            .filter(|&z| z <= crate::empire::ZONING_BALANCED)
+            .unwrap_or(crate::empire::ZONING_NATURAL);
         m.press = u8::try_from(e.field_1fc[4]).unwrap_or(0);
         m.slave_oppression = i64::from(e.field_1fc[2]);
         out.empires.push(m);
@@ -1326,17 +1337,9 @@ pub fn empires(
     // `+0x10` the number): natives wherever they live, on a planet with
     // an owner or without, and on an owned planet the people of regions
     // that are its owner's. Each empire's people have a race number of
-    // their own in a save (empire `+0x80`, species and race), which says
-    // whose people live on a planet that changed hands.
-    let peoples: Vec<([u8; 2], crate::system::People)> = players
-        .iter()
-        .filter_map(|p| {
-            let id = out.of_slot(p.slot)?;
-            let race = out.empires.get(id.0 as usize)?.race;
-            let info = races.race_for(id, race)?;
-            Some((p.empire.field_80, crate::migration::people_of(&info)))
-        })
-        .collect();
+    // their own in a save ([`peoples`]), which says whose people live on
+    // a planet that changed hands.
+    let peoples = peoples(players, &out, races);
     let people_in = |species: u8, race: u8| {
         let found = peoples.iter().find(|(k, _)| *k == [species, race]);
         found.map(|&(_, p)| p)
@@ -1494,6 +1497,7 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
     // What the last turn's staffing (planet slot 31) left; the idle share
     // is kept in each region (`+0x48`) and read by [`empires`].
     planet.economy.employed = fixed(p.field_170);
+    planet.economy.factor = fixed(c.field_1d8[4]);
     let mut areas = p.regions.iter().flat_map(|r| r.activities.iter().flatten());
     planet.economy.staffing = areas.next().map_or(Fixed::ZERO, |a| fixed(a.field_28));
     let queue = |m: &gam::Market| -> Vec<crate::shipyard::BuildItem> {
@@ -1613,7 +1617,9 @@ pub fn fleets(
     galaxy: &gam::Galaxy,
     empires: &mut Empires,
     weapons: &[WeaponRow],
+    races: &crate::RaceRules,
 ) -> moo3_data::Result<(Fleets, Vec<Expedition>)> {
+    let peoples = peoples(players, empires, races);
     let mut fleets = Fleets::default();
     let mut expeditions = Vec::new();
     for p in players {
@@ -1637,6 +1643,20 @@ pub fn fleets(
             }
         }
         let home = empire.home.unwrap_or(StarId(0));
+        let own = p.empire.field_80;
+        // The people aboard, by the race (`+0xa`) and species (`+0xb`).
+        let crew = |slot: &Slot| {
+            let [_, _, race, species] = slot.field_08;
+            let people = crate::system::People { species, race };
+            if own == [species, race] {
+                None
+            } else if crate::specials::native(people) {
+                Some(people)
+            } else {
+                let found = peoples.iter().find(|(k, _)| *k == [species, race]);
+                found.map(|&(_, p)| p)
+            }
+        };
         let add = |fleets: &mut Fleets, slot: &Slot, star: StarId, tf: Option<TaskForceId>| {
             let design = index.get(&i32::from(slot.field_06))?;
             let ship = ShipId(fleets.ships.len() as u32);
@@ -1650,6 +1670,7 @@ pub fn fleets(
                 // The turns it still waits in the reserve (`+8`).
                 regroup: slot.field_08[0],
                 settle: None,
+                people: crew(slot),
                 orbit: None,
             });
             Some(ship)
@@ -1815,6 +1836,7 @@ pub fn guardian(players: &[Player], g: &gam::Galaxy, galaxy: &mut Galaxy, fleets
             gone: false,
             regroup: 0,
             settle: None,
+            people: None,
             orbit: None,
         });
     };
@@ -1838,6 +1860,39 @@ pub fn guardian(players: &[Player], g: &gam::Galaxy, galaxy: &mut Galaxy, fleets
             }
         }
     }
+}
+
+/// A list of the planets the empire wants settled, each once: the first
+/// entry is the one every order finds.
+fn targets(marks: &[moo3_data::gam::players::Mark]) -> Vec<Target> {
+    let mut out: Vec<Target> = Vec::new();
+    for m in marks {
+        let at = (StarId(u32::from(m.planet[0])), m.planet[1]);
+        if out.iter().all(|t| t.at() != at) {
+            out.push(Target {
+                star: at.0,
+                orbit: at.1,
+                sent: m.sent,
+            });
+        }
+    }
+    out
+}
+
+/// Each empire's own people as a save numbers them (empire `+0x80`,
+/// species and race) and as the port does.
+fn peoples(
+    players: &[Player],
+    empires: &Empires,
+    races: &crate::RaceRules,
+) -> Vec<([u8; 2], crate::system::People)> {
+    let own = |p: &Player| {
+        let id = empires.of_slot(p.slot)?;
+        let race = empires.empires.get(id.0 as usize)?.race;
+        let info = races.race_for(id, race)?;
+        Some((p.empire.field_80, crate::migration::people_of(&info)))
+    };
+    players.iter().filter_map(own).collect()
 }
 
 fn empires_slots(slots: &[u8]) -> impl Fn(u8) -> Option<EmpireId> + '_ {
@@ -2061,6 +2116,23 @@ pub fn new_orions_star(players: &[moo3_data::gam::players::Player]) -> Option<St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_targets_keep_their_order_and_share() {
+        let mark = |star, orbit, sent| moo3_data::gam::players::Mark {
+            planet: [star, orbit, 0xff],
+            sent,
+        };
+        let target = |star, orbit, sent| Target {
+            star: StarId(star),
+            orbit,
+            sent,
+        };
+        // The original may keep a planet twice.
+        let saved = [mark(200, 3, 55), mark(7, 0, 0), mark(200, 3, 100)];
+        assert_eq!(targets(&saved), [target(200, 3, 55), target(7, 0, 0)]);
+        assert_eq!(targets(&[]), []);
+    }
 
     #[test]
     fn saved_indexes_do_not_count_expeditions() {

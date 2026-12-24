@@ -104,6 +104,12 @@ regions' new states. Starvation unrest is ported too (see Starvation below), and
 two Harvester causes (11 and 12; see
 [`economy-turn.md`](economy-turn.md), "Harvesters feeding").
 
+The planet screen's UNREST tab (`0x57d4b0`) counts planet slot 178
+(`0x699ae0`) instead: the scores of the regions with people added up, at
+least 0, "across" the number of those regions. Its factors are the first four
+causes of slot 176 whose tag is not an unrest state's (`0x90fca0`). In the
+port: `government::unrest_count`.
+
 ### The revolt (`0x6be950`, row 9.8)
 
 `0x6be950` is the tail of region slot 3 (`0x6be820`), which takes a
@@ -334,6 +340,11 @@ battles (counting them as the turn began put the long game's gross,
 taxes and treasury further off: 89, 108 and 41 of 654 against 91, 110
 and 42). The sum of each empire's regions' unrest matches the next save
 for 126 of the 654 empire turns, against 60 without piracy.
+
+* Shields and bases finished this turn count as well: Tarsin IV's fighter
+  base of turn 200 to 201 took its 3 unrest off the system at once. With it,
+  2087 of 2260 planets of turns 200 to 205 have the save's unrest (2052
+  before; [plan](../plans/9.8-unrest-turn-202.md)).
 
 **In the port**: `crate::piracy`, applied with the planet's unrest.
 
@@ -596,6 +607,12 @@ ImpeSeat: system MdUnrest -= (Sector + Empire)[lv] x eff x govmod,
 
 The area keeps the unrest it took off at `+0x40` and the infrastructure it
 added at `+0x48`.
+
+Every step rounds down, so the order counts: the `GovEff` multipliers take the
+infrastructure first, and the base and adds take that (`0x66bdce`,
+`0x66bde3`). Until 2026-12-24 the port took the base first, which left
+`gTaxColl` one or two raw units high and some planets' tax 1 AU over the
+save's (Achird 1, 3 and 5 of KLACKON's turn 200).
 
 **In the port** (`moo3_sim::gov_areas`, run from the economy turn before
 any planet's turn): `Region::infrastructure` holds region `+0x40`,

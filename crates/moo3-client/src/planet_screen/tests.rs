@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 use super::*;
+use moo3_core::Fixed;
 use moo3_sim::{CommandBuffer, Issuer};
 
 const ME: EmpireId = EmpireId(1);
@@ -40,7 +41,7 @@ struct Desk<'a> {
 impl<'a> Desk<'a> {
     fn new(state: &'a GameState, at: (usize, u8), layouts: &'a Layouts) -> Desk<'a> {
         Desk {
-            screen: PlanetScreen::open(true),
+            screen: PlanetScreen::open(Opener::List),
             state,
             at,
             layouts,
@@ -63,12 +64,23 @@ impl<'a> Desk<'a> {
     }
 
     fn press_at(&mut self, at: [f32; 2], size: [f32; 2]) -> Done {
+        self.press_twice(at, size, false)
+    }
+
+    /// Presses the middle of a rect, `double` as the second of two.
+    fn press_twice(&mut self, at: [f32; 2], size: [f32; 2], double: bool) -> Done {
         let q = [at[0] + size[0] / 2.0, at[1] + size[1] / 2.0];
         let mut screen = self.screen.clone();
-        let done = screen.press(&self.game(), q, false).unwrap();
+        let done = screen.press(&self.game(), q, false, double).unwrap();
         self.screen = screen;
-        if let Done::Order(c) = &done {
-            self.orders.push(c.clone());
+        match &done {
+            Done::Order(c) => self.orders.push(c.clone()),
+            Done::Instead(old, new) => {
+                let at = self.orders.iter().rposition(|c| c == old).unwrap();
+                self.orders.remove(at);
+                self.orders.push(new.clone());
+            }
+            _ => {}
         }
         done
     }
@@ -94,6 +106,21 @@ impl<'a> Desk<'a> {
         let mut spots = layers.iter().rev().flat_map(|l| &l.spots);
         let &(_, at, size) = spots.find(|(act, ..)| of(*act)).unwrap();
         self.press_at(at, size)
+    }
+
+    /// A double click on the build queue's entry `k`: what its two
+    /// presses do.
+    fn double(&mut self, k: u8) -> [Done; 2] {
+        let layers = self.screen.layers(&self.game());
+        let mut spots = layers.iter().rev().flat_map(|l| &l.spots);
+        let &(_, at, size) = spots.find(|(act, ..)| *act == Act::Entry(k)).unwrap();
+        [false, true].map(|second| self.press_twice(at, size, second))
+    }
+
+    /// The names in the open build queue.
+    fn entries(&self) -> [String; 3] {
+        let view = self.view(2);
+        ms::BUILD_ENTRIES.map(|e| view.texts[e].clone())
     }
 
     fn view(&self, layer: usize) -> View {
@@ -293,7 +320,6 @@ fn the_build_list_orders_moves_and_scraps() {
     play(&state, d.orders.clone());
     // One with points in it is only marked, and the mark comes off again.
     let mut begun = state.clone();
-    use moo3_core::Fixed;
     let mut item = moo3_sim::shipyard::BuildItem::new(0, 1, Fixed::ONE, Fixed::ZERO, Fixed::ONE);
     (item.cost, item.progress) = (999_999, 1);
     let home = begun.galaxy.systems[at.0].as_mut().unwrap();
@@ -323,6 +349,175 @@ fn the_build_list_orders_moves_and_scraps() {
     d.press("CloseRct");
     assert_eq!(d.screen.queue, None);
     assert_eq!(d.screen.panel, Some(Panel::Economics));
+}
+
+/// The player's home planet with `designs` in its military queue.
+fn queue_of_ships(state: &mut GameState, at: (usize, u8), designs: &[u16]) {
+    let items = designs.iter().map(|&d| state.ship_item(ME, d, 1).unwrap());
+    let items: Vec<_> = items.collect();
+    let home = state.galaxy.systems[at.0].as_mut().unwrap();
+    let p = home.planets.iter_mut().find(|p| p.orbit == at.1).unwrap();
+    p.ship_queue = items;
+}
+
+#[test]
+fn a_double_click_takes_an_entry_out() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    queue_of_ships(&mut state, at, &[0, 1, 2]);
+    let mut d = Desk::new(&state, at, &layouts);
+    d.screen.show_queue(0);
+    let [a, b, c] = d.entries();
+    let [first, second] = d.double(1);
+    assert_eq!(first, Done::Stay, "one click only picks");
+    assert!(matches!(
+        second,
+        Done::Order(Command::RemoveBuild {
+            queue: 0,
+            at: 1,
+            ..
+        })
+    ));
+    assert_eq!(d.entries(), [a.clone(), c.clone(), String::new()]);
+    assert_eq!(d.screen.entry, None);
+    play(&state, d.orders.clone());
+
+    // With another entry picked the first click moves that one here; the
+    // second takes the move back, so only the entry clicked on goes.
+    let mut d = Desk::new(&state, at, &layouts);
+    d.screen.show_queue(0);
+    d.row(|a| a == Act::Entry(0));
+    let [first, second] = d.double(2);
+    assert!(matches!(
+        first,
+        Done::Order(Command::MoveBuild { from: 0, to: 2, .. })
+    ));
+    assert!(matches!(second, Done::Instead(..)));
+    assert_eq!(d.orders.len(), 1);
+    assert_eq!(d.entries(), [a, b, String::new()]);
+    play(&state, d.orders);
+
+    // A second press that comes after one elsewhere is only a click.
+    let mut d = Desk::new(&state, at, &layouts);
+    d.screen.show_queue(0);
+    d.press(ms::REPEAT_LOCK);
+    let layers = d.screen.layers(&d.game());
+    let mut spots = layers.iter().flat_map(|l| &l.spots);
+    let &(_, spot, size) = spots.find(|(act, ..)| *act == Act::Entry(0)).unwrap();
+    assert_eq!(d.press_twice(spot, size, true), Done::Stay);
+    assert_eq!(d.screen.entry, Some(0));
+}
+
+#[test]
+fn a_double_click_marks_an_entry_with_points_in_it() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    queue_of_ships(&mut state, at, &[0]);
+    let home = state.galaxy.systems[at.0].as_mut().unwrap();
+    let p = home.planets.iter_mut().find(|p| p.orbit == at.1).unwrap();
+    p.ship_queue[0].progress = 1;
+    let mut d = Desk::new(&state, at, &layouts);
+    d.screen.show_queue(0);
+    for want in [true, false] {
+        d.screen.entry = None;
+        let [_, second] = d.double(0);
+        assert!(matches!(second, Done::Order(Command::ScrapBuild { at: 0, on, .. }) if on == want));
+        assert_eq!(d.view(2).colours.contains_key("BldItem0"), want);
+        assert_eq!(d.screen.entry, Some(0), "it stays picked");
+    }
+}
+
+#[test]
+fn the_build_list_drops_what_the_planet_has_or_builds() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    queue_of_ships(&mut state, at, &[]);
+    let home = state.galaxy.systems[at.0].as_mut().unwrap();
+    let p = home.planets.iter_mut().find(|p| p.orbit == at.1).unwrap();
+    p.planet_queue.clear();
+    let had = p.buildings.clone();
+    let mut d = Desk::new(&state, at, &layouts);
+    let buildings = |d: &Desk| -> Vec<_> {
+        let of = |a| match a {
+            Act::Build(economics::Choice::Building(tag), 1) => Some(tag),
+            _ => None,
+        };
+        d.acts().into_iter().filter_map(of).collect()
+    };
+    d.screen.show_queue(0);
+    let offered = buildings(&d);
+    let first = *offered.first().expect("a homeworld can build something");
+    assert!(offered.iter().all(|b| !had.contains(b)), "{offered:?}");
+    // One ordered is no longer there to order again, nor picked.
+    d.row(|a| matches!(a, Act::Build(economics::Choice::Building(t), 1) if t == first));
+    let done = d.press(ms::BUILD_ITEM);
+    assert!(matches!(done, Done::Order(Command::BuildBuilding { tech, .. }) if tech == first));
+    assert!(!buildings(&d).contains(&first));
+    assert_eq!(d.press(ms::BUILD_ITEM), Done::Stay);
+    // Taken out of the queue it can be ordered again.
+    d.double(0);
+    assert_eq!(buildings(&d), offered);
+    play(&state, d.orders.clone());
+}
+
+#[test]
+fn ground_units_have_the_originals_names_and_words() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    queue_of_ships(&mut state, at, &[]);
+    let install = moo3_data::Install::from_env().unwrap().unwrap();
+    let tree = moo3_data::rules::tech::load(&install.rules().unwrap()).unwrap();
+    let strings = install.strings("English").unwrap();
+    let mut d = Desk::new(&state, at, &layouts);
+    d.names = Names::from_tech(&tree).with_strings(&strings);
+    use moo3_sim::ground::unit;
+    for (kind, name) in [
+        (unit::INFANTRY, "Infantry"),
+        (unit::MARINE, "Marine"),
+        (unit::MOBILE, "Mobile"),
+        (unit::COMMAND_CENTER, "Command Center"),
+        (unit::MAGAZINE, "Magazine"),
+    ] {
+        assert_eq!(ms::unit_name(&d.names, kind).as_deref(), Some(name));
+        let id = moo3_sim::ground::UNIT_TECH[kind].unwrap();
+        assert!(!d.names.tech_texts[id].is_empty(), "{name}");
+    }
+    d.screen.show_queue(0);
+    // In the order of the original's technology map, as its list for
+    // Achird I on the turn-200 save has them.
+    let mut order = [
+        "AutoAssm", "ComCntr", "Infantry", "Magazine", "Mobile", "SpcMarin",
+    ];
+    order.sort_by_key(|id| ms::map_order(id));
+    let seen = [
+        "Mobile", "Magazine", "AutoAssm", "SpcMarin", "ComCntr", "Infantry",
+    ];
+    assert_eq!(order, seen);
+    let ids = moo3_sim::ground::UNIT_TECH;
+    let kinds = d.acts().into_iter().filter_map(|a| match a {
+        Act::Build(economics::Choice::Item(ms::BuildPick::Troop(k)), 1) => ids[usize::from(k)],
+        _ => None,
+    });
+    let listed: Vec<_> = kinds.collect();
+    let original = ["Mobile", "Magazine", "SpcMarin", "ComCntr", "Infantry"];
+    let known = original.iter().filter(|id| listed.contains(id));
+    assert!(
+        known.eq(listed.iter().filter(|id| original.contains(id))),
+        "{listed:?}"
+    );
+    let unit = |a: Act| {
+        matches!(
+            a,
+            Act::Build(economics::Choice::Item(ms::BuildPick::Troop(_)), 1)
+        )
+    };
+    d.row(unit);
+    let view = d.view(2);
+    assert!(!view.texts[TEXT_LIST].is_empty(), "its description");
 }
 
 #[test]
@@ -392,6 +587,7 @@ fn a_ground_force_is_listed_and_broken_up() {
         units: unit.into_iter().collect(),
         breaking: false,
         kind: 0,
+        formed: None,
         fought: false,
         name: String::new(),
     };
@@ -401,7 +597,19 @@ fn a_ground_force_is_listed_and_broken_up() {
     p.troops.push(force);
     let mut d = Desk::new(&state, at, &layouts);
     d.press("ToMlInf2");
+    // More... is for a unit alone (`0x57a6f0`).
+    let more = |d: &Desk| {
+        let layers = d.screen.layers(&d.game());
+        let mut areas = layers.iter().flat_map(Layer::areas);
+        areas.any(|a| a.name == "MreGFDtR")
+    };
+    let pool = &state.empire(ME).unwrap().troop_pool;
+    if pool.iter().any(Option::is_some) {
+        d.row(|a| matches!(a, Act::Force(ForcePick::Unit(..))));
+        assert!(more(&d));
+    }
     d.row(|a| matches!(a, Act::Force(ForcePick::Ground(_))));
+    assert!(!more(&d));
     assert!(matches!(
         d.press(ms::DISBAND_SELECTED),
         Done::Order(Command::BreakUpForce { .. })
@@ -411,7 +619,6 @@ fn a_ground_force_is_listed_and_broken_up() {
 
 #[test]
 fn the_rules_behind_the_panels_agree_with_the_planet() {
-    use moo3_core::Fixed;
     use moo3_sim::spending;
     let Some((mut state, at, _)) = desk() else {
         return;
@@ -454,4 +661,84 @@ fn the_rules_behind_the_panels_agree_with_the_planet() {
     own.buildings.clear();
     let own = own.clone();
     assert_eq!(moo3_sim::battle::planet_shield(&state, &own), None);
+}
+
+/// Only the star system view lies behind the screen with its planets; Back
+/// shows from everywhere else, the arrows from the list and the key
+/// (`0x573ea8`).
+#[test]
+fn what_opened_the_screen_says_what_shows() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    // Another planet of the viewer's, for the row to lead to.
+    let planets = &mut state.galaxy.systems[at.0].as_mut().unwrap().planets;
+    let mut other = planets.iter().find(|p| p.orbit == at.1).unwrap().clone();
+    other.orbit = (0..10)
+        .find(|o| planets.iter().all(|p| p.orbit != *o))
+        .unwrap();
+    planets.push(other);
+    let mut d = Desk::new(&state, at, &layouts);
+    assert_eq!(Opener::List.back(), Some(ms::PLANETS_FRAME));
+    assert_eq!(Opener::Sitrep.back(), Some(ms::SITREP));
+    assert_eq!(Opener::Key.back(), None);
+    for (opener, row, back, arrows) in [
+        (Opener::System, true, false, false),
+        (Opener::List, false, true, true),
+        (Opener::Sitrep, false, true, false),
+        (Opener::Key, false, true, true),
+    ] {
+        d.screen = PlanetScreen::open(opener);
+        let planets = d.acts().iter().any(|a| matches!(a, Act::Planet(_)));
+        assert_eq!(planets, row, "{opener:?}");
+        let layers = d.screen.layers(&d.game());
+        let names: Vec<String> = layers
+            .iter()
+            .flat_map(Layer::areas)
+            .map(|a| a.name)
+            .collect();
+        let has = |name: &str| names.iter().any(|n| n == name);
+        assert_eq!(has(ms::PLANET_BACK), back, "{opener:?}");
+        assert_eq!(has(ms::PLANET_PREVIOUS), arrows, "{opener:?}");
+        assert_eq!(has(ms::PLANET_NEXT), arrows, "{opener:?}");
+    }
+}
+
+/// The planets list greys each order button by its own test (`0x4cbe50`).
+#[test]
+fn the_planets_list_greys_each_order_by_its_own_test() {
+    let Some((mut state, at, _)) = desk() else {
+        return;
+    };
+    let shows = |s: &GameState, b| ms::planet_order_shows(s, ME, b, at, &[]);
+    // The empire's own planet: nothing to settle; its home is full, so
+    // no target, until it has room.
+    assert_eq!([0, 1].map(|b| shows(&state, b)), [None, None]);
+    let own = |s: &mut GameState, of: &dyn Fn(&mut Planet)| {
+        let planets = &mut s.galaxy.systems[at.0].as_mut().unwrap().planets;
+        of(planets.iter_mut().find(|p| p.orbit == at.1).unwrap());
+    };
+    own(&mut state, &|p| {
+        for r in &mut p.body.regions {
+            r.population = Fixed::ONE;
+        }
+    });
+    assert_eq!(shows(&state, 2), Some(false));
+    own(&mut state, &|p| p.migration_targets = 1 << ME.0);
+    assert_eq!(shows(&state, 2), Some(true));
+    // Nobody's planet: both ships may go, but no outpost ship to the
+    // viewer's own outpost.
+    own(&mut state, &|p| {
+        p.owner = None;
+        for r in &mut p.body.regions {
+            r.holder = None;
+        }
+    });
+    let all = [0, 1, 2].map(|b| shows(&state, b));
+    assert_eq!(all, [Some(false), Some(false), None]);
+    own(&mut state, &|p| {
+        p.outpost = Some(0);
+        p.body.regions[0].holder = Some(ME);
+    });
+    assert_eq!([0, 1].map(|b| shows(&state, b)), [Some(false), None]);
 }

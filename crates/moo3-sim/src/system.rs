@@ -764,19 +764,24 @@ impl StableHash for Region {
 /// then its next planet does. Of planets that came in the same turn the
 /// port takes the innermost.
 pub fn collector(system: &mut StarSystem, empire: EmpireId) -> Option<usize> {
-    let owned = |p: &Planet| p.owner == Some(empire);
-    let planets = &mut system.planets;
-    for p in planets.iter_mut() {
+    for p in system.planets.iter_mut() {
         if p.budget.collects_for.is_some() && p.budget.collects_for != p.owner {
             p.budget.collects_for = None;
         }
     }
-    let at = planets
-        .iter()
-        .position(|p| owned(p) && p.budget.collects_for.is_some())
-        .or_else(|| planets.iter().position(owned))?;
-    planets[at].budget.collects_for = Some(empire);
+    let at = collects(system, empire)?;
+    system.planets[at].budget.collects_for = Some(empire);
     Some(at)
+}
+
+/// Which planet [`collector`] would pick, marking nothing.
+pub fn collects(system: &StarSystem, empire: EmpireId) -> Option<usize> {
+    let owned = |p: &Planet| p.owner == Some(empire);
+    let planets = &system.planets;
+    planets
+        .iter()
+        .position(|p| owned(p) && p.budget.collects_for == Some(empire))
+        .or_else(|| planets.iter().position(owned))
 }
 
 impl StableHash for Planet {
@@ -1050,17 +1055,20 @@ impl Planet {
 
 impl StarSystem {
     /// Put a homeworld in this system at its orbit, replacing any planet
-    /// there, and give it that orbit's year. Where the original chooses the
+    /// there, and give it that orbit's year. Returns the planet it took the
+    /// place of. Where the original chooses the
     /// orbit (the template's `HabRing`?) is not mapped yet.
-    pub fn place_homeworld(&mut self, sheet: &StarSheet, mut planet: Planet) {
+    pub fn place_homeworld(&mut self, sheet: &StarSheet, mut planet: Planet) -> Option<Planet> {
         if let Some(o) = sheet
             .orbits
             .get(usize::from(planet.orbit).saturating_sub(1))
         {
             planet.year = div(o.au * o.au * o.au, self.star.mass).sqrt();
         }
-        self.planets.retain(|p| p.orbit != planet.orbit);
+        let old = self.planets.iter().position(|p| p.orbit == planet.orbit);
+        let old = old.map(|i| self.planets.remove(i));
         let at = self.planets.partition_point(|p| p.orbit < planet.orbit);
         self.planets.insert(at, planet);
+        old
     }
 }

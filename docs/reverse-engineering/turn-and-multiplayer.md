@@ -39,15 +39,15 @@ during a long turn. Steps that wait on other machines show the wait screen
 | 0-1 | Start; clear the wait screen. | |
 | 2 | **Collect orders** (`waitProc`). Host waits for each remote human player's encrypted command buffer. | `0x4ac3c0` |
 | 3 | **Reveal keys** (`waitKeys`). Each player's 8-byte key is broadcast as a `PCMDBUFK` event. | `0x4a6350` |
-| 4 | Tidy last turn's data; **reseed RNG and refill the 3,072-byte random table** from the three saved seeds, then store the seeds back. | `0x4ac0a0`, `0x4ae660` |
+| 4 | **Restore the snapshot** step 14 took (`0x4b0070`), then **refill the 3,072-byte random table** from its three seeds, which gives step 14's table again ("Random numbers per turn"). | `0x4ac0a0`, `0x4ae660` |
 | 5 | **Apply orders**: for each of 32 player slots, XOR-decrypt then zlib-inflate the buffer, parse its events and queue them; run every queued command (two virtual calls each, apparently check then execute); **turn number +1**; then a per-empire update. | `0x4d0a20` -> `0x4a6480`, `0x4a66e0`, `0x4ac530` |
 | 6 | **Empire/AI phases**: five passes over all 32 empires, each pass calling the next of five phase methods on a sub-object at `tEmpire+0x26c` (probably its `tAIEmpire`), so every empire finishes phase N before any starts phase N+1. | `0x4d21f0` |
 | 7 | **Find battles** (`scbtInit`): for every system, collect the empires present and pair up those at war; create one space-combat record per conflict (records sized `0x188`, one float per combat read from the random table). | `0x4d0a50` |
 | 8 | One method is called on every fleet of every empire (not identified yet; movement or combat readiness are candidates); then **run space combat** if enabled. | `0x4d2020` |
 | 9 | **Bombardment** done (`bombDone`). | |
 | 10-13 | **Ground combat**: set up (`gcbtInit`), resolve for non-AI participants, wait until all are finished, clean up (`gcbtDone`). | `0x4d2080`-`0x4d2100`, `0x59c5e0` |
-| 14 | **Aging the galaxy** (`ageGDone`): per-empire end-of-turn updates, galaxy-wide updates (several passes over all empires and planets), then **elimination / game-over checks** per empire, then reseed the random table. | `0x4ac190` |
-| 15 | **Autosave** to `SaveGameFiles:AutoSaveHistory:AutoSave_%05d.gam`. | `0x4b1390` |
+| 14 | **Aging the galaxy** (`ageGDone`): per-empire end-of-turn updates, galaxy-wide updates (several passes over all empires and planets), then **elimination / game-over checks** per empire, then a snapshot of the whole game (`0x4ac000`), then the refill of the random table. | `0x4ac190` |
+| 15 | **Autosave** to `SaveGameFiles:AutoSaveHistory:AutoSave_%05d.gam`, on every machine ([save-files.md](save-files.md)). | `0x4b1390` |
 | 16+ | Turn finished, back to `tGameStatePlayingGame`. | |
 
 Steps that "wait" call a barrier (`0x4d09c0`) that sends the wait event to
@@ -123,16 +123,61 @@ follows the event's routing flag.
 Besides the per-call Wichmann-Hill generator described in `exe-first-pass.md`:
 
 * The game state holds the three seeds (`+0x18`, `+0x1c`, `+0x20`).
-* Steps 4 and 14 seed the generator from them, draw 3,072 integers in
-  1..256 into a byte table, and save the new seeds back.
+* Steps 4 and 14 refill the table (`0x4ae660`): a generator of its own,
+  started from the seeds, draws 3,072 integers in `[1, 256)` into the table
+  at `+0x34`; its state after them becomes the new seeds, with nothing mixed
+  in. Then the **shared stream** (pointer at `+0xb0`) starts from entry 0.
+  Step 4 undoes step 14's refill first (it restores the snapshot), so the
+  seeds move one refill a turn. Checked: 83 of 83 pairs of saves a turn
+  apart, and all 88 saves (4 games, to turn 200) are as many refills from
+  their game's first seeds as their turn number.
 * Code that needs randomness during the turn can read from that table by a
   deterministic index (combat records use their combat ID modulo 1024), so
   the result does not depend on how many draws other code made first.
 
-For the rewrite: keep one seeded RNG in the game state, give each subsystem
-its own stream (or a table like this) so adding a random draw in one place
-cannot shift results elsewhere, and hash the RNG state into the per-turn
-desync check.
+### After a reload
+
+Traced 2026-12-24 (plan 9.91), from the code and the saves above.
+
+* Saves are written from the snapshot (`0x4afe90`), and loading keeps the
+  saved seeds (`0x602950`, `0x4ac6c0`). Every turn is played from a snapshot
+  anyway. So **the same save with the same orders gives the same turn**
+  after a fresh start of the game, unless a space battle is fought by hand,
+  which depends on timing. QA saw both halves in the original (2026-12-24):
+  the same first SitRep page after two fresh starts, another one when the save
+  was loaded again from the GAME MENU.
+* **Loaded again without closing the game, a turn can differ** (bug 157). The
+  dice start the same, but the list sorts choose their pivots for 21 items or
+  more by a counter of their own that starts at -4 with the program and that no
+  load resets (30 sorts; for example military build orders `0x639e80` with
+  `0x959578`, warship deployment `0x63a140` with `0x959570`, the reserve
+  `0x5a4650` with `0x9592cc`). Equal items then come out in another order,
+  which can change a computer player's choices and so the later dice. That the
+  counters survive is read from the code; that they cause what QA saw is
+  inferred, not tested. **The port leaves this out:** a load from any menu
+  plays the same, since machines in a network game must agree whatever each
+  one played before.
+* **Other orders shift most other dice**, everybody's: these steps draw one
+  after another on the shared stream, so a roll more or less in one moves
+  all that follow: answers to messages (`0x5bea10`), military scrapping
+  (`0x632850`), the spies' budget and phases, random events (`0x6baba0`) and
+  what they give, the senate (`0x5c25c0`), leaders (`0x673250`), forced
+  labour (`0x683560`), lost labourers (`0x682c68`), expeditions, research
+  projects (`0x55e400`, `0x55ffc0`), unrest (`0x6864d0`) and diplomacy
+  (`0x5b2420`; trade agreements roll 1 to 200 a turn, `0x5ca150`).
+* These start from a table entry of their own, so other orders do not shift
+  them: each computer player (`0x9d8ec8`, by slot), ground battles and
+  planet destruction (by planet), scrapping for lack of money (`0x6a4580`),
+  growth (`0x6b6340`), migration (`0x6b7000`), a breakaway empire's founding,
+  the set-up of space battles.
+* The clock (`0x61a820`) reaches a generator only through `0x6f64b0` given
+  no seeds: a new game's first seeds, and the screens' own dice
+  (`0x9d8bf4`). No table entry is 0.
+
+The port does the same: the shared steps draw on one stream a turn
+(`GameState::take_dice`), started from the seed and the turn, and the rest
+have streams of their own. The port's steps run in its own order, and its
+numbers are not the original's.
 
 ## What this means for our multiplayer design
 
