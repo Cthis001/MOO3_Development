@@ -3,7 +3,7 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before is
-`git show 940d67d:handoff.md`. What it and the ones it names list as left, next
+`git show 7e5f1bd:handoff.md`. What it and the ones it names list as left, next
 or for the next QA still stands.
 
 ## What this thread did
@@ -17,7 +17,7 @@ forgets".
   penalty for declaring war is charged once, not every turn.
 * A new relation's four waits start at 5. A demand reads two turns' losses.
 * Computers send exchanges: the blank weight is listed as 1. That the original
-  reads leftover memory there is inferred, not proven (original-bugs 146).
+  reads leftover memory there is inferred, not proven (original-bugs 147).
 * Turns 31 to 100, messages per pair in contact a turn: original 0.098, port
   0.075 before, 0.114 now. Played one turn from each original save: 0.102.
 * `offer_rates` (`crates/moo3-sim/tests/`) measures this again from any save.
