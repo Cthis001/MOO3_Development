@@ -8912,8 +8912,28 @@ fn a_planet_is_given_away() {
     // it; a wait of 5 is 3 once the turn is over.
     lay_troops(&mut s, (star, orbit), &[("23 Mobile", from, 3)]);
     let pool = s.empires[1].troop_pool.iter().flatten().count();
+    // It earns the giver lasting goodwill with the taker, by the people
+    // and regions it has as it changes hands.
+    let views = |s: &moo3_sim::GameState| {
+        let r = s.diplomacy.relation(to, from).unwrap();
+        assert_eq!(r.empires, (to, from));
+        [0, 1].map(|i| (r.sides[i].base_core, r.sides[i].planet_goodwill))
+    };
+    let was = views(&s);
+    let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
+    let planet = system.planets.iter().find(|p| p.orbit == orbit).unwrap();
+    let regions = &planet.body.regions;
+    let n = regions.len() as i64;
+    let people = regions
+        .iter()
+        .fold(moo3_core::Fixed::ZERO, |a, r| a + r.population);
+    let worth = (people.div_int(n) + moo3_core::Fixed::from_int(n)).trunc() as i32;
+    assert!(worth > 0);
     let r = s.advance(&[]);
     assert_eq!(owner(&s), Some(to));
+    assert_eq!(views(&s), [(was[0].0 + worth, worth), was[1]]);
+    let side = &s.diplomacy.relation(to, from).unwrap().sides[0];
+    assert_eq!(side.planet_goodwill_turns, 1, "counted the same turn");
     assert_eq!(disbands(&r.reports), [("23 Mobile".into(), from, 3)]);
     assert!(troops_on(&s, (star, orbit)).iter().all(|f| f.empire == to));
     let back: Vec<_> = s.empires[1].troop_pool.iter().flatten().collect();
@@ -9004,6 +9024,57 @@ fn goods_are_listed_as_the_empire_keeps_them() {
     let all = technologies(&s, from, to, from, None);
     let goods: Vec<Goods> = all.iter().map(|(i, _)| i.goods).collect();
     assert_eq!(goods, [Goods::Tech(1), Goods::Tech(0)]);
+}
+
+/// A given technology earns 2 of goodwill for each level the taker's first
+/// field is short, 1 when it is not, and again when the taker knows it.
+#[test]
+fn a_given_technology_earns_goodwill() {
+    use moo3_sim::diplomacy::GIFT;
+    use moo3_sim::exchange::Goods;
+    use moo3_sim::{Command, CommandBuffer, Controller, Issuer};
+    let mut s = two_races();
+    let (to, from) = (s.empires[0].id, s.empires[1].id);
+    for (i, e) in s.empires.iter_mut().enumerate() {
+        e.controller = Controller::Human;
+        s.senate.seats[i] = moo3_sim::senate::seat::MEMBER;
+    }
+    s.advance(&[]);
+    let rules = s.races.clone().unwrap();
+    let first = rules.research.applications[0].requires[0];
+    let field = first.field.unwrap();
+    let core = |s: &moo3_sim::GameState| {
+        let r = s.diplomacy.relation(to, from).unwrap();
+        [r.sides[0].base_core, r.sides[1].base_core]
+    };
+    for (short, earned) in [(3u8, 6), (0, 1)] {
+        let mut s = s.clone();
+        for a in &mut s.empires[1].tech.apps {
+            a.project = Some(moo3_sim::projects::Project {
+                state: moo3_sim::projects::state::COMPLETE,
+                ..Default::default()
+            });
+        }
+        s.empires[0].tech.apps[0].project = None;
+        let order = CommandBuffer {
+            issuer: Issuer::Empire(from),
+            turn: s.turn,
+            commands: vec![Command::SendOffer {
+                to,
+                kind: GIFT,
+                emphasis: 3,
+                gives: vec![Goods::Tech(0)],
+                asks: Vec::new(),
+            }],
+        };
+        let r = s.advance(&[order]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        let was = core(&s);
+        let level = s.empires[0].tech.fields[field].level;
+        s.empires[0].tech.apps[0].first_level = level + short;
+        s.advance(&[]);
+        assert_eq!(core(&s), [was[0] + earned, was[1]], "{short} short");
+    }
 }
 
 #[test]
