@@ -79,4 +79,4 @@ same map and figures, and a second quick game in that run had another galaxy
 and left only its own turn 1 autosave.
 
 Left: the original opens the SitRep after a load too when the save has
-reports; the port waits for its button.
+reports; the port did not until row 8.5, part 3.

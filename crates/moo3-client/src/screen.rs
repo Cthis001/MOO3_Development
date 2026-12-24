@@ -1714,7 +1714,7 @@ fn find_inside<'a>(layout: &'a Layout, rect: &Node, name: &str) -> Option<(&'a N
 
 /// Whether the scroll bar whose thumb is called `thumb` goes, arrows and
 /// all, while everything fits: `0x40` in the thumb's flags (`0x706c10`).
-fn bar_goes(layout: &Layout, thumb: &str) -> bool {
+pub fn bar_goes(layout: &Layout, thumb: &str) -> bool {
     layout.nodes.iter().any(|n| {
         n.class.text() == "SCRLTHMB"
             && n.values
@@ -1889,6 +1889,35 @@ pub fn text_height(layout: &Layout, name: &str, words: &str, paint: &mut dyn Pai
         .map_or(1.0, |i| step.unwrap_or(i.height as f32 / k))
         .max(1.0);
     lines.len() as f32 * step
+}
+
+/// How tall the rect `name`'s text says it is with `words` in it: a line is
+/// as high as the font's points (`0x72d240`), and more than one line asks
+/// for a line more (`0x72bb00`). The original sizes rows and lists by it.
+pub fn asked_height(layout: &Layout, name: &str, words: &str, paint: &mut dyn Painter) -> f32 {
+    if words.trim().is_empty() {
+        return 0.0;
+    }
+    let mut rects = layout
+        .nodes
+        .iter()
+        .filter(|n| n.kind == moo3_data::layout::Kind::Rect);
+    let Some(rect) = rects.find(|n| n.name.text() == name) else {
+        return 0.0;
+    };
+    let hooks = layout.hooks(rect);
+    let mut texts = hooks
+        .iter()
+        .filter(|h| TEXT_HOOKS.contains(&h.class.text().as_str()));
+    let Some(style) = texts.find_map(|h| TextStyle::of(h)) else {
+        return 0.0;
+    };
+    let width = rect.size().unwrap_or_default()[0];
+    let lines = match text_lines([width, f32::MAX], words, &style, paint).len() {
+        0 | 1 => 1,
+        n => n + 1,
+    };
+    lines as f32 * style.size
 }
 
 /// A scrolling stack of rows (`AUTOSTCK`), each as tall as its texts need:
