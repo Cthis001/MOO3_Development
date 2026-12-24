@@ -705,6 +705,66 @@ The port does all this (`planet_sort_key`, `shown_species` and
 does not follow VIEW BY yet. The fertility and minerals words' own colours
 (`0x4c9e20`, `0x4c9dd0`, under a flag at `0x958a58`) are not ported.
 
+### Filters, details and order buttons (plan `plans/planets-filters-details.md`)
+
+Traced in the exe and watched in the original on the turn-200 KLACKON save,
+unless a line says it is only traced.
+
+**The filters** (`0x4ce2c0`, a mask of flags from `0x4c8050`). A planet with
+no scan view is not listed at all (`0x4cc2b0`); the tests below read the
+planet itself, not that view.
+
+* Revolt (`0x1000`) and Unrest (`0x2000`) are one test: `0x4ce5e2` checks
+  both flags at once, and with either set keeps a worst unrest state (planet
+  slot `0x2c4`, `+0x14c`) of 1 to 4, whoever holds the planet. The tests for
+  one flag alone, below it, are never reached (original-bugs row 144). State
+  4 passing and state 5 (Subjugated) failing are only traced.
+* `+0x14c` is set by the turn (`0x699630`) for planets with a colony, so
+  nobody's planet stays at 0.
+* Uncontrolled (`0x800`, `0x4ce599`) and Owned Planets (`0x80`, `0x4ce5b3`)
+  read the planet's holder, `+0x14`, as it is now.
+
+**Classification** (`0x4cb8f0`) always writes two lines, `PLSDCLA1` and
+`PLSDCLA2`, "Classification 1: %value%" and 2, with the colony's classes
+(`+0x10`, `+0x14`) from `PLCLS`; an empty one reads "No Class".
+
+**Military** (`0x4cb5b0`) always writes three lines:
+
+* the kinds of base there, `PLSDMMIS`, `PLSDMBEA`, `PLSDMFIG` (Missile, Beam,
+  Fighter) with ", " between them, or `PLSDMNOB`, "No Planetary Bases". Planet
+  slot 373 (`0x6a3790`) looks for ` MisBase`, `FireBase` and `FightBas` in the
+  buildings not destroyed (`+0x1c`) of the planet, its regions and their
+  areas. It passes over a region the planet's owner does not hold and one in
+  state 4 or 5 (only traced);
+* `PLSDMORB`, "Orbitals: %value%": the planet's orbitals (`0x6ac5e0`, the list
+  at `+0x194`) that are not dead (`+9`);
+* `PLSDMGRU`, "Ground Units: %value%": the viewer's units (`0x6a1770`).
+
+These lines have no "- " in front, unlike the Build Queue's.
+
+**The order buttons** (`0x4cd6c0`; the answer is `0x4cbe50`: 0 active, 1
+active and pressed, 2 grey). All are grey with no planet picked. No ship is
+looked for.
+
+| Button | Active |
+|---|---|
+| Send Colony Ship | the holder's number is 32 or more: 255 is nobody; the Guardian is 32, so its planet counts as free (only traced) |
+| Send Outpost Ship | the same, and the outpost there (slot `0x254`) is not the viewer's |
+| Set Migration | planet slot 144 (`0x693a30`): the viewer's planet whose regions are under 0.75 full on average, or nobody's planet where the viewer holds a region |
+
+The average is over the regions, not all the people over all the room: on
+that save Tarsin I (8 of 11) is grey and Tarsin II (22 of 30) is not.
+
+A press is kept as a pick (`0x4cc020`) and the picks go out together
+(`0x4cc0f0`): the colony list's orders 66 and 68, the outpost list's 69 and
+71, and 36 for migration. The military sends the ships
+([`ai.md`](ai.md), "Three lists").
+
+The port: `planet_passes`, `planet_line`, `planet_bases` and
+`planet_order_active` in `main_screen.rs`. Its two ship buttons still send
+the first idle ship at once and do nothing without one, and a button is not
+drawn pressed.
+
 ## SitRep (QA v4)
 
 `Sitrep_screen` (`0x457690`) lies over the map: the frame's black is not
@@ -2507,9 +2567,7 @@ The holder column's species and race words, the list's own order, the
 money line and Shipyard Capacity are ported since; see "Planets list's
 order and words (QA round 15)".
 
-Not ported yet: the
-planet classes (Classification shows the first `PLCLS` word), the
-food and minerals colours' exact rule (the port: green above need, yellow
+Not ported yet: the food and minerals colours' exact rule (the port: green above need, yellow
 at it, red below). The original's (planet slots `0x400` to `0x414`), read
 but not ported: with v = the resource's balance + its need + what industry
 wants, v below what the planet makes is green, above it yellow, else white
@@ -3799,7 +3857,8 @@ layout) follows the worst region's state as the top bar's does.
   another picture than the group's.
 - The planets screen's order buttons are of kind 9 (the only ones) with `but_radio02_2pb`: a button the size of
   its rect, smart-stretched, greyed (frames 2 and 3, grey words) until a
-  planet is picked.
+  planet is picked, then each by the planet ("Filters, details and order
+  buttons" in "Planets screen").
 - The LOCATION tab's map shows the whole galaxy in cthis's screenshot of the
   original, so the port fits the galaxy to the box (no closer than 0.65 of
   the main map's opening scale) and shrinks the star pictures with it.
