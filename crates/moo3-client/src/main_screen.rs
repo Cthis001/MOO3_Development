@@ -7991,7 +7991,9 @@ pub(crate) mod tests {
             .find(|e| e.name == "KLACKON")
             .unwrap()
             .id;
-        let names = Names::default().with_strings(&install.strings("English").unwrap());
+        let strings = install.strings("English").unwrap();
+        let mut names = Names::default().with_strings(&strings);
+        names.strings = strings;
         Some((state, me, names))
     }
 
