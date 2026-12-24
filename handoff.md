@@ -20,7 +20,8 @@ write-ups: `docs/reverse-engineering/senate.md` ("The AI's proposals",
 * **Election.** The tab opens by itself, after a turn and on a load, while the
   player still has a vote to give; the SitRep stays shut that turn. The ballot
   shows both rulers' portraits, names and flags, starts at ABSTAIN, and locks
-  once a vote is given.
+  once a vote is given. ABSTAIN is a pill button with its own picture, not a
+  check box; it starts pressed, as the exe chooses it (`0x43ae20`).
 * **Law panel.** A click on a law opens it. "Ignore this law?" sends the new
   order `IgnoreLaw` (the original's `0x28`): the law does nothing to that
   empire, and each other member takes it badly every turn.
@@ -52,6 +53,8 @@ write-ups: `docs/reverse-engineering/senate.md` ("The AI's proposals",
 ## For the next QA
 
 On a game at turn 21: the tab opening by itself, the portraits' and flags'
-places, and the greyed ballot after a vote. On a game with a law in force: the
+places, the greyed ballot after a vote, and whether the original's ABSTAIN
+looks pressed (dark top edge) before one: the exe says so, but at a third of
+its size a screenshot was read as unpressed. On a game with a law in force: the
 law panel's place and row heights, and its last line ("#LQ05LAW#" and the
 like, bug 124).

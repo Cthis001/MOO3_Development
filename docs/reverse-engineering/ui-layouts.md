@@ -896,8 +896,12 @@ details by steps of a row's height (20).
 `OSenateR` while an election runs, `0x43ae20`). Each candidate has a
 portrait (102x102 at 18, 44 and 206, 44), the empire's `pflagNN_g` in its
 colour (at 4, 154 and 290, 154) and `FOECANDT` "%name% /p%empire% empire"
-with its ruler's name. The three buttons (`but_radio_vote`) start at
-ABSTAIN. A candidate's button sends the ballot (order `0x29`) at once and
+with its ruler's name. The candidates' buttons are check boxes
+(`but_radio_vote`); ABSTAIN (`RBtnR003`, 112x30) has a picture of its own,
+the pill `but_radio02_2pb`, stretched over its rect with the word on it.
+With no vote given the game chooses ABSTAIN (`0x43ae20` passes button 2), so
+the pill shows its pressed frame and the word moves 2 right and down
+(`0x43acc0`). A candidate's button sends the ballot (order `0x29`) at once and
 locks all three, greyed (`0x43acc0`, `0x701260`); ABSTAIN sends nothing.
 PROPOSE NEW BILL is greyed meanwhile, and laws and bills take no click.
 
@@ -2949,8 +2953,13 @@ layout) follows the worst region's state as the top bar's does.
 
 ### Screenshot audit G part 1 (Planets, Victory)
 
-- The planets screen's order buttons are `SMVALBTN` of kind 9 (first byte;
-  the only ones in the layouts) with `but_radio02_2pb`: a button the size of
+- A value button's (`SMVALBTN`) first byte holds flags (`+0x39`): 2 greyed;
+  4 or 8 smart-stretched over the button's rect (`0x734460`, drawn by
+  `0x733b80`), else the picture is drawn at its own size. The layouts have
+  476 of kind 1, 6 of kind 3, one of kind 5 (the senate election's ABSTAIN)
+  and 9 of kind 9. In a radio group (72 in the layouts) only ABSTAIN names
+  another picture than the group's.
+- The planets screen's order buttons are of kind 9 (the only ones) with `but_radio02_2pb`: a button the size of
   its rect, smart-stretched, greyed (frames 2 and 3, grey words) until a
   planet is picked.
 - The LOCATION tab's map shows the whole galaxy in cthis's screenshot of the

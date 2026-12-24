@@ -3021,6 +3021,9 @@ pub fn election_content(
         c.view
             .colours
             .insert("RBtnR003".into(), crate::system_screen::GREYED);
+    } else {
+        // ABSTAIN is pressed, so its word moves (`0x43acc0`).
+        c.view.nudge.insert("RBtnR003".into(), [2.0, 2.0]);
     }
     Some(c)
 }
@@ -9281,6 +9284,8 @@ mod tests {
         let c = election_content(&state, Some(me), &[], &strings).unwrap();
         assert_eq!(c.view.radio[ELECTION_VOTE], 2);
         assert!(!c.view.buttons.contains_key(ELECTION_VOTE));
+        // ABSTAIN is pressed, so its word moves 2 right and down.
+        assert_eq!(c.view.nudge["RBtnR003"], [2.0, 2.0]);
         assert!(c.view.texts["OrElectR//@39.5,150"]
             .ends_with(&format!("/p{} empire", state.empires[2].name)));
         let flag = format!("pflag{:02}_g", state.empires[2].flag);
@@ -9294,6 +9299,7 @@ mod tests {
         let c = election_content(&state, Some(me), &queued, &strings).unwrap();
         assert_eq!(c.view.radio[ELECTION_VOTE], 1);
         assert_eq!(c.view.buttons[ELECTION_VOTE], 3);
+        assert!(!c.view.nudge.contains_key("RBtnR003"));
         assert!(ballot_order(&state, Some(me), &queued, 0).is_none());
         state.senate.ballots[1] = Some(them);
         assert!(!election_waits(&state, Some(me)));
