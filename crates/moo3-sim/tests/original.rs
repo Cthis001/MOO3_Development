@@ -649,6 +649,84 @@ fn turn_200_expects_the_originals_research() {
     assert_eq!(next, 7931);
 }
 
+/// Voross IV given to the Devin on the turn-200 save, against the
+/// original's own saves of turns 201 and 202 after the same order (three
+/// runs, the same figures): what the taker's side of the relation holds.
+/// The later turns are only printed, for there the dice decide.
+#[test]
+fn a_given_planet_changes_the_takers_view_as_the_originals() {
+    use moo3_sim::command::{Command, CommandBuffer, Issuer};
+    use moo3_sim::exchange::Goods;
+    let Some(mut state) = turn_200() else {
+        return;
+    };
+    let id = |name: &str| state.empires.iter().find(|e| e.name == name).unwrap().id;
+    let me = id("KLACKON");
+    let names: Vec<_> = state.empires.iter().map(|e| e.name.clone()).collect();
+    let devin = state
+        .empires
+        .iter()
+        .find(|e| e.name.to_lowercase().contains("devin"))
+        .unwrap_or_else(|| panic!("{names:?}"))
+        .id;
+    let star = state
+        .galaxy
+        .names
+        .iter()
+        .position(|n| n == "Voross")
+        .unwrap();
+    let gift = Command::SendOffer {
+        to: devin,
+        kind: moo3_sim::diplomacy::GIFT,
+        emphasis: 3,
+        gives: vec![Goods::Planet {
+            star: moo3_core::StarId(star as u32),
+            orbit: 4,
+        }],
+        asks: Vec::new(),
+    };
+    for turn in 201..=204 {
+        let mut orders = CommandBuffer::new(Issuer::Empire(me), state.turn);
+        if turn == 201 {
+            orders.push(gift.clone());
+        }
+        state.advance(&[orders]);
+        let r = state.diplomacy.relation(me, devin).unwrap();
+        let (mine, theirs) = (r.side(me).unwrap(), r.side(devin).unwrap());
+        println!(
+            "turn {turn}: {:?} relation {}, casus belli {} {}, CRLarges {} {}, BaseCore {} {}, goodwill {} {}",
+            r.stance,
+            r.relation,
+            mine.casus_belli,
+            theirs.casus_belli,
+            mine.reactions[5],
+            theirs.reactions[5],
+            mine.base_core,
+            theirs.base_core,
+            theirs.planet_goodwill,
+            theirs.planet_goodwill_turns,
+        );
+        if turn > 202 {
+            continue;
+        }
+        assert!(mine.casus_belli > 0);
+        assert_eq!(theirs.casus_belli, -200);
+        let now = (
+            theirs.reactions[5],
+            theirs.base_core,
+            theirs.planet_goodwill,
+        );
+        if turn == 201 {
+            assert_eq!(r.relation, 200);
+            assert_eq!(mine.reactions[5], 0);
+            assert_eq!(now, (-664, -6, 0));
+        } else {
+            assert_eq!(now, (-654, 3, 9));
+            assert_eq!(theirs.planet_goodwill_turns, 1);
+        }
+    }
+}
+
 /// A system seat stands on its system's main planet, which the saves name
 /// as the one the system's tax goes to: finishing the seat moves it there
 /// (`0x6a26e0`).
