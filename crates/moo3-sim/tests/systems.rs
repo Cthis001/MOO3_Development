@@ -9752,6 +9752,67 @@ fn tax_unrest_counts_twice() {
     assert_eq!(more, Fixed::from_int(points * 2));
 }
 
+/// The original runs a person's own AI player as their turn opens
+/// (`0x4ac4b0`), so what unrest a turn leaves behind has moved the planet's tax
+/// rate by the time they see it, and ending the turn does not move it for
+/// that unrest again (9.8).
+#[test]
+fn a_persons_viceroy_answers_as_the_turn_opens() {
+    use moo3_sim::{Command, CommandBuffer, Controller, Issuer};
+    // The planet is restless before the turn and calm after it. Calm asks
+    // for a lower rate here and unrest for a higher one, which tells when
+    // the viceroy looked.
+    let mut s = calm_world(|r| r.government.unrest_tax_adjustment = vec![(0, -40), (99, 90)]);
+    let (star, orbit) = calm_places(&mut s)[0];
+    let me = s.empires[1].id;
+    let rate = |s: &moo3_sim::GameState| {
+        let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
+        let p = system.planets.iter().find(|p| p.orbit == orbit).unwrap();
+        let unrest = moo3_sim::government::planet_unrest(&p.body.regions).trunc();
+        ((p.tax_rate * Fixed::from_int(1000)).round(), unrest)
+    };
+    planet_at(&mut s, star, orbit).tax_rate = Fixed::from_ratio(300, 1000).unwrap();
+    for r in &mut planet_at(&mut s, star, orbit).body.regions {
+        r.unrest = Fixed::from_int(60);
+    }
+    assert_eq!(rate(&s), (300, 60));
+    // One turn: one step, for the unrest it left, seen as the next opens.
+    let step = |s: &moo3_sim::GameState, orders: &[CommandBuffer]| {
+        let mut s = s.clone();
+        s.advance(orders);
+        rate(&s)
+    };
+    let (now, unrest) = step(&s, &[]);
+    assert_eq!(unrest, 0);
+    assert!((289..=291).contains(&now), "{now}");
+    // Their turn had opened, so a computer that takes over does not step
+    // for them a second time; its own planets' viceroys run with the turn.
+    let left = CommandBuffer {
+        issuer: Issuer::System,
+        turn: s.turn,
+        commands: vec![Command::SetController {
+            empire: me,
+            controller: Controller::Ai,
+        }],
+    };
+    let mut taken = s.clone();
+    taken.advance(&[left]);
+    assert_eq!(rate(&taken).0, 300);
+    taken.advance(&[]);
+    assert!((289..=291).contains(&rate(&taken).0), "{:?}", rate(&taken));
+    // The person's order for the planet comes after its viceroy's.
+    let mine = CommandBuffer {
+        issuer: Issuer::Empire(me),
+        turn: s.turn,
+        commands: vec![Command::SetPlanetTax {
+            star,
+            orbit,
+            rate: 200,
+        }],
+    };
+    assert_eq!(step(&s, &[mine]).0, 200);
+}
+
 #[test]
 fn restless_regions_make_less() {
     use moo3_sim::economy::AreaKind;

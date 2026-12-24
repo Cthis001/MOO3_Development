@@ -1071,6 +1071,13 @@ impl GameState {
             }
             self.advising = false;
             self.check_treasury(id);
+            // Their planets' viceroys are part of the same run, and make
+            // no kept order.
+            if let Some(rules) = self.races.clone() {
+                if let Some(e) = self.empires.iter().find(|e| e.id == id) {
+                    crate::homeworld::run_viceroys(&rules, &mut self.galaxy.systems, e);
+                }
+            }
         }
     }
 
@@ -1800,6 +1807,9 @@ impl GameState {
                     effects: fx,
                     holdings: &e.holdings,
                     kept_orders: &e.kept_orders,
+                    // Kept for exactly those whose turn opened as a
+                    // person's, also when they left since.
+                    viceroys_ran: self.kept_upkeep.iter().any(|k| k.0 == e.id),
                     // Paid with the orders (`pay_budget_items`), which do
                     // not come while a game is made.
                     military_grants: if e.alive && !self.opening {

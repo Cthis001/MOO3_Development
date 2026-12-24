@@ -746,6 +746,20 @@ from the original bring no records in. Because the rate is
 stored as `n / 1000` truncated to 1/65536, it reads back one lower the
 next turn, so the rate climbs by 9 thousandths a turn after the first.
 
+**When a person's viceroys run** (QA, 2026-12-24;
+[plan](../plans/econ-ai-same-turn.md)): with the rest of the person's own AI
+player, as their turn opens (`0x4ac4b0`; `ai.md`, "When the AI runs"). Their
+screens show the new rate for the whole turn, while the autosave, written from
+the snapshot before it, holds the old one. On the KLACKON game Achird II to IV
+are restless on turn 202: the screen says 17%, `AutoSave_00202` 18.9% and
+`AutoSave_00203` 17.9%. A computer's viceroys run in step 2 of the turn. The
+port does the same: `homeworld::run_viceroys` from `GameState::open_turn` for
+people, `homeworld::produce` for computers (test
+`a_persons_viceroy_answers_as_the_turn_opens`). The order the person gives in
+the turn comes after the viceroy's and wins. Where in the AI player's run the
+planet's money is counted against the new rate was not traced; the port moves
+the rates last.
+
 Planet slot 241 is the viceroy switch (planet `+0x178`, order 72; see
 [`planet-governor.md`](planet-governor.md), "The viceroy switch"). Every
 planet starts with it on. A person who switches it off sets the planet's

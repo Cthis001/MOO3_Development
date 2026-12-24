@@ -53,8 +53,9 @@ pub use turn::{
 /// and the order that dismisses a leader; 19 the order that sets the
 /// regional zoning; 20 the orders for colony and outpost targets; 21 the
 /// order that takes a design's ships out of the build queues and the one that
-/// forbids forced labour.
-pub const PROTOCOL: u16 = 21;
+/// forbids forced labour; 22 a person's viceroys set the tax rates as the turn
+/// opens, so an older build falls out of step.
+pub const PROTOCOL: u16 = 22;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
