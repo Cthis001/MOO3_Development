@@ -2095,6 +2095,16 @@ window). In the code only the network screen's handling is found
 `tGameStateGenericWait_v2`) set their state field `+4` to 4 on key
 `0x1b`, and which state the menus run in is not traced.
 
+## Save and load lists
+
+SAVE GAME and LOAD GAME (`LoadSave.dat`) list their saves in `GListRct`, 587 by
+176, whose bar's thumb is `GListShk`. The row builder (`0x44a160`) stacks one
+`LoadSave_SaveGameEntry` (572 by 30: `NameRect`, `TurnRect`, `RaceRect`) for each
+save with no gap, so five whole rows show and most of a sixth. The picked row is
+lit across and the arrows are greyed while every row fits. The development plans'
+panels are the same with `Empire_SavePlanEntry`, a name only. In the port:
+`moo3_client::saves::Panel::rows_drawn`.
+
 ## Race picks (CUSTOMIZE)
 
 `RacePicks_Screen` (in `ChooseRace.dat`) is built by `0x426da0` over
@@ -2838,6 +2848,34 @@ screens with another tab open first; the port remembers the tab instead.
 The history graph leaves out the newest snapshot in the original too: its
 saves hold one snapshot more than the turn (201 on turn 200), and each
 empire's line ends at the turn (`+0x34`, set by `0x6b9750`).
+
+### A technology followed from the SitRep (8.8)
+
+Checked on the KLACKON save of turn 200 with the link of "Spies have stolen
+the Sub-Light Drives technologies from us!":
+
+* The link (`0x456740`) keeps the technology's id (`0x9c2478`) and presses
+  the TECHNOLOGY tab, which then opens on MATRIX (`0x45b860`). The MATRIX
+  tab's own code (`0x45b4f0`) sets VIEW BY to the player each time.
+* The rows are laid out with the followed technology's row at the top
+  (`0x45a4c0`: its row wins over the last known one's), as far as the list
+  scrolls, whether or not it was already in sight.
+* **String keys ignore case.** `0x6e8490` puts the key in capitals
+  (`0x6e7760`) before it looks it up. The tech sheet's `TBWrpD03` is
+  `TBWRPD03` in `wsTechnology.txt`; about 90 of the sheet's description
+  keys differ from the strings in case alone, and the port showed none of
+  those texts. The cost, hull space and speed are written out in the
+  string; the game fills nothing in.
+* **Scroll bars with nothing to scroll** (`0x706c10`). The thumb gets no
+  length. With `0x40` in the flags of its `SCRLTHMB` (the first byte: 66,
+  not 2) the arrows and the track go too; without it the arrows are only
+  greyed. 33 thumbs in the shipped layouts have the mark, `TechDShk` (this
+  description) among them; the matrix's rows (`MatrxShk`) do not.
+* **Tabs.** Opening a tab puts `Backgrnd` on top of the other parts and
+  then the tab on top of that (`0x45b4f0` for MATRIX, `0x458c70` for
+  RESEARCH, both by `0x6eccb0`). So the shut tab ends behind the panel's
+  top line and the open one runs into the panel. `Technology_screen` and
+  `Technology_screen2` list their parts in those two orders.
 
 ## Planets screen's LOCATION tab (QA v5)
 
