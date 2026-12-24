@@ -909,10 +909,13 @@ the port counted planets. On turns 196 to 200 of the KLACKON game (plan
 things were wrong: `n`, and the senate's laws, whose `HFofGovt *= 0.95`
 the original never applies (original bug 123).
 
-**Open:** Variaiale, an empire that broke away, is saved at 1.3741 and the
-port gives 1.3214. Its own modifier list in the save has none of the
-`HFofGovt` multipliers of the technologies it knows, and the port applies
-them; why the original leaves them out is not traced.
+Variaiale, an empire that broke away, was the eleventh (saved at 1.3741, the
+port gave 1.3214). A breakaway copies the old empire's research records
+(`0x4af090`, `0x4af3a0`) but never runs the end of `0x55ec90`, which puts a
+finished technology's effects on the empire's list. So it knows its
+technologies and has none of their effects: its saved list is empty
+(original bug 124). The port does the same, and the import keeps only the
+effects on the saved list.
 
 ## What a finished building does in its first turn (pass 176)
 

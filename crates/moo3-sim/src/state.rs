@@ -345,6 +345,10 @@ impl GameState {
         fleets.combat_timer = config.combat_timer;
         for (empire, &slot) in e.empires.iter_mut().zip(&e.slots) {
             empire.tech = crate::original::research(&tech, slot, &races.research);
+            // An empire that broke away has none of their effects.
+            if let Some(p) = players.iter().find(|p| p.slot == slot) {
+                crate::original::keep_saved(&mut empire.tech.effects, &p.empire.modifiers);
+            }
         }
         let hired = crate::original::leaders(
             &players,

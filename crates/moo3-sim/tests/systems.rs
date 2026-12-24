@@ -7790,7 +7790,9 @@ fn a_planet_that_breaks_away_founds_an_empire_with_what_its_old_one_knew() {
     let p = &s.empires[1];
     assert_eq!(e.controller, moo3_sim::Controller::Ai);
     assert_eq!(e.race, p.race);
-    assert_eq!(e.tech, p.tech);
+    let mut known = p.tech.clone();
+    known.effects = Default::default();
+    assert_eq!(e.tech, known, "what it knew, without what it gives");
     assert_eq!(e.designs, p.designs);
     assert_eq!((e.home, e.capital), (Some(star), Some(orbit)));
     assert_eq!(p.capital, None, "the old capital is gone");

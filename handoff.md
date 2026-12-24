@@ -38,6 +38,11 @@ write-ups: `ui-layouts.md`, "The AU, Unrest and Build Queue lines", and
   a queue asks for no more points than it has money; the finance adviser
   counts the building orders the governors gave the same turn. Treasuries
   exact in 21 of 76 empire turns (11 on main).
+* An empire that broke away has none of its technologies' effects (original
+  bug 124), so Variaiale's Heavy Foot is the save's on all turns but one.
+* KLACKON's Military Maintenance was never wrong: from each save the port's
+  figure is the saved one (397, 357, 334, 543, 577). It differs a turn on
+  because the person's ship orders are not in the saves.
 
 ## Left
 
@@ -45,10 +50,6 @@ write-ups: `ui-layouts.md`, "The AU, Unrest and Build Queue lines", and
   Most of it is the forced labour's dice, which the port cannot match and the
   gift rule multiplies by 10. The computers' products are about 1% low, not
   explained; the plan file has the counts.
-* Variaiale, an empire that broke away: the original leaves its technologies'
-  `HFofGovt` out of its Heavy Foot. Not traced.
-* Military Maintenance is right for almost all computer empires but not for
-  KLACKON; not traced (a person's orders are not in the saves).
 * The food and minerals colours' rule is read but not ported.
 * A game slows down a lot after turn 150: the soak's 400-turn game took 52
   minutes. Main is as slow at turn 170.
@@ -57,6 +58,7 @@ write-ups: `ui-layouts.md`, "The AU, Unrest and Build Queue lines", and
 ## For the next QA
 
 * In the original at turn 200, what turns do the military queue lines of
-  Achird I to IV show? The port now shows 4, 5, 2 and 18.
+  Achird I to IV show? The port now shows 4, 5, 2 and 18
+  (Mass Synthesizer 1).
 * At turn 201 the port now gives gifts of 34,590 (the original 24,347) and an
   Imperial Tax of 46,791 (47,306).

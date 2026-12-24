@@ -1856,6 +1856,37 @@ fn saved_budgets_count_this_turns_building_orders() {
     assert!(exact * 100 >= all * 45, "{exact} of {all}");
 }
 
+/// An empire that broke away knows its parent's technologies, but its
+/// saved list has none of their effects (original bug 124).
+#[test]
+fn saved_technology_effects_are_the_saves() {
+    let Some(install) = moo3_data::install::Install::from_env() else {
+        return;
+    };
+    let install = install.unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let fleet = std::sync::Arc::new(moo3_sim::FleetRules::new(&rules, &designs));
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(fleet),
+        ..Default::default()
+    };
+    for path in saves() {
+        let data = std::fs::read(&path).unwrap();
+        let name = path.display().to_string();
+        let state = moo3_sim::GameState::from_original(&data, &name, &config).unwrap();
+        let save = moo3_data::gam::Save::parse(&name, &data).unwrap();
+        for p in save.players(&name).unwrap() {
+            let Some(e) = state.empires.iter().find(|e| e.name == p.empire.name) else {
+                continue;
+            };
+            let (port, saved) = (e.tech.effects.0.len(), p.empire.modifiers.len());
+            assert!(port <= saved, "{name} {}: {port} of {saved}", e.name);
+        }
+    }
+}
+
 /// The spending figures clean pollution up at the planet's own modifiers
 /// (its buildings, events and specials too), as the turn does
 /// (`0x6a0570`, `0x6a02c0`).

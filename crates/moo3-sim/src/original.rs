@@ -1873,6 +1873,25 @@ pub fn research(
     r
 }
 
+/// Keep only the technologies' effects that are on the empire's saved list
+/// (`+0x50`), which has none of what an empire that broke away brought.
+pub fn keep_saved(effects: &mut crate::modifiers::Modifiers, saved: &[small::Modifier]) {
+    let mut left: Vec<_> = saved
+        .iter()
+        .filter_map(|m| {
+            crate::specials::entry(&crate::specials::Effect {
+                tag: tag(m.tag),
+                op: m.op,
+                value: fixed(m.value),
+            })
+        })
+        .collect();
+    effects.0.retain(|e| {
+        let at = left.iter().position(|x| x == e);
+        at.map(|i| left.swap_remove(i)).is_some()
+    });
+}
+
 /// The New Orions' star: the first system of the empire in slot 0.
 pub fn new_orions_star(players: &[moo3_data::gam::players::Player]) -> Option<StarId> {
     let p = players.iter().find(|p| p.slot == 0)?;
