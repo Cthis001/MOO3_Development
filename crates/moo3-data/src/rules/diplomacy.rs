@@ -112,7 +112,8 @@ pub struct DiplomacyRules {
     pub moral_outrage: Vec<[Vec<Modifier>; 3]>,
     /// `DeclareWarChecks`: `Goaded` to `MeansWarCount`.
     pub war_checks: Vec<WarCheck>,
-    /// `EmphasisModifiers` `BaseValue`: `Beg` to `Demand`.
+    /// `EmphasisModifiers` `BaseValue`: `Beg` to `Demand`. Read a row
+    /// late ([`late`]), so `Beg` has 0 and `Plead` the row of `Beg`.
     pub emphasis: [i64; 7],
     /// `MinTradeAmt`: what a computer empire gives in an exchange, in
     /// percent of what it asks for, by the relation's band.
@@ -309,7 +310,7 @@ fn load_foreign(set: &RuleSet, d: &mut DiplomacyRules) {
         d.third_party = (0..t.rows.len()).map(row).collect();
     }
     if let Some(t) = sheet.table("EmphasisModifiers") {
-        for (row, v) in d.emphasis.iter_mut().enumerate() {
+        for (v, row) in d.emphasis.iter_mut().skip(late(t)).zip(0..) {
             *v = cell(t, 0, row);
         }
     }
@@ -334,10 +335,17 @@ fn load_foreign(set: &RuleSet, d: &mut DiplomacyRules) {
         }
     }
     if let Some(t) = sheet.table("MissedByModifier") {
-        for (row, v) in d.missed_by.iter_mut().enumerate() {
+        for (v, row) in d.missed_by.iter_mut().skip(late(t)).zip(0..) {
             *v = crate::sheet::parse_number(text(t, 0, row)).unwrap_or(0.0);
         }
     }
+}
+
+/// How many rows late the original reads a table by row number: 1 when its
+/// `RowHeadingsStart` line has text, which it takes for a first row of
+/// empty cells ([`crate::sheet::Table::text_after_row_headings`]).
+fn late(t: &crate::sheet::Table) -> usize {
+    usize::from(t.text_after_row_headings)
 }
 
 /// The files are optional: without them every value is 0.

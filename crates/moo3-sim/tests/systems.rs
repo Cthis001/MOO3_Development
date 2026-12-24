@@ -4907,10 +4907,11 @@ fn real_empires_meet() {
     assert!(d.promise_relation.iter().any(|&v| v != 0));
     assert_eq!(d.senate_sanctions[0], [67, 50, 33, 60, 50]);
     assert_eq!(d.senate_sanctions[1], [15, 24, 35, 15, 15]);
-    assert_eq!(d.emphasis, [60, 30, 10, 5, 10, 30, 60]);
+    // Both read a row late, as the original does.
+    assert_eq!(d.emphasis, [0, 60, 30, 10, 5, 10, 30]);
     assert_eq!(d.war_loss, [2.0, 1.0, 4.0, 0.01, 4.0, 1.5, 1.0]);
     assert_eq!(d.war_loss_means_war, [0.0, 0.0, 0.0, 0.0, 1.0]);
-    assert_eq!(d.missed_by, [1.0, 0.4, 0.0, -0.2, -0.4, -0.6, -0.8]);
+    assert_eq!(d.missed_by, [0.0, 1.0, 0.4, 0.0, -0.2, -0.4, -0.6]);
 
     // A trade agreement, proposed and accepted.
     let t = &d.trade[0];

@@ -345,7 +345,11 @@ receiver's casus belli, the stance and the "means war" count, where a
 failed check applies its `FailMods`. Slot 11 (`0x5b78d0`) is the reply:
 two rolls of 1 to 4 less 2 give a number 0 to 6; how far it is from the
 message's emphasis picks a `MissedByModifier` row that scales the
-emphasis's `EmphasisModifiers` value; a roll of 1 to 100 plus that plus
+emphasis's `EmphasisModifiers` value (both tables are read a row late: their
+`RowHeadingsStart` lines carry text, which the reader takes for row 0, so
+Beg and an exact hit count 0, Plead has Beg's 60, a miss by one has the
+full share, and the last rows are never read;
+[`original-bugs.md`](../original-bugs.md), 146); a roll of 1 to 100 plus that plus
 slot 5 is compared with `MaxRefuse` (refuse, 0), `MaxNoAns` (no answer,
 1), `MaxStall` (stall, 2) and `MaxCounter` (counter, 3), and above that
 the offer is accepted (4). The AI's turn `0x6210b0` builds its possible
