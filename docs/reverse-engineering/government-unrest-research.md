@@ -191,7 +191,7 @@ government:
 | 2 | the planet | row 1 x `MilDimRet` column 0 |
 | 3 | the planet | row 2 x column 1 |
 | 4 | the owner's side of the system | row 3 x column 2 |
-| 5 | the same, and the owner's systems one lane away | row 4 x column 3 |
+| 5 | the same, and the owner's systems one lane or wormhole away | row 4 x column 3 |
 
 Recreation (`0x66e3d0`), `eff = (Extra + RecEff adds) x RecEff multipliers
 x infrastructure`, with neither the gravity nor the government:
@@ -201,7 +201,7 @@ x infrastructure`, with neither the gravity nor the government:
 | any | the planet | row 0 x `RecDimRet` column 0 |
 | 2 | the planet | row 1 x column 1 |
 | 3 | the owner's side of the system | row 2 x column 2 |
-| 4 | the same, and the owner's systems one lane away | row 3 x column 3 |
+| 4 | the same, and the owner's systems one lane or wormhole away | row 3 x column 3 |
 
 `RecDEA` has an `UnrestRed` column, which no code reads (`0x95a2c8` and its
 rows have no references); slot 4 reads `Tourism` beside it. The player's
@@ -565,7 +565,7 @@ area's slot 3 when the region rebuilds its list, cleared by planet slot
 planet:  Infrastr *= 1 + GovInfrastructure[l].Base x eff x GovDimRet[n]
 SystSeat: system Infrastr *= 1 + GovInfrastructure[l].System x eff
 ImpeSeat: system Infrastr *= 1 + (Sector + Empire) x eff,
-          and the owner's systems one star lane away
+          and the owner's systems one link away, off-road ones too
           Infrastr *= 1 + GovInfrastructure[l].Empire x eff
 ```
 
@@ -589,7 +589,7 @@ planet:   MdUnrest -= GovUnrestReduce[lv].Base x govmod x GovDimRet[n] x eff
 SystSeat: system MdUnrest -= GovUnrestReduce[lv].System x eff x govmod
           system gTaxColl *= 1 + GovTaxMoney[tl].System x eff
 ImpeSeat: system MdUnrest -= (Sector + Empire)[lv] x eff x govmod,
-          and the owner's systems one star lane away
+          and the owner's systems one link away, off-road ones too
           MdUnrest -= GovUnrestReduce[lv].Empire x eff x govmod
           empire gTaxColl *= 1 + GovTaxMoney[tl].Empire x eff
 ```
@@ -601,8 +601,30 @@ added at `+0x48`.
 any planet's turn): `Region::infrastructure` holds region `+0x40`,
 imported from saves, and the ledger multiplies by it. Pushes go to the
 planet, the owner's side of the system (`tSystemImp`), the owner's systems
-one lane away, or every planet of the owner, which is what each list
+one link away, or every planet of the owner, which is what each list
 reaches.
+
+**How far one link goes** (plan 9.65). The capital's two loops (slot 5
+`0x66bb4c`, slot 4 `0x66c63a`) take every link in its system's list (slot
+17) and ask only for the far end (link slot 16), so off-road links and
+wormholes count. The military and recreation loops (`0x66d8ea`, `0x66db89`,
+`0x66e866`, `0x66eaa9`) first ask link slot 15 and skip an off-road link;
+a wormhole answers 0 and counts. Until 9.65 the port used star lanes alone
+for all of them. In KLACKON's game that left systems 15 and 83, both
+off-road from the capital, 4% short of infrastructure. With it 12,340 of
+12,617 regions agree with the save to 0.01 (11,776 before).
+
+**Labourers in these areas** (plan 9.65). Each adds a tenth of the empire's
+slave oppression to an area's capacity (`0x66a790`), and so may raise its
+level. Until 9.65 the port gave these pushes (government, military and
+recreation areas') no slave oppression, so labourers did nothing here.
+They are the labourers of before the turn's forced labour: slot 47 runs for
+every empire (`0x4ac140`) before any empire's turn (slot 44, `0x6838d0`)
+gives and takes any. On turns 196 to 200 of the KLACKON game and the
+install's early saves, regions whose infrastructure is within 0.01 of the
+save went from 10,577 of 12,617 to 11,340 with the slave oppression and
+11,776 with the earlier labourers too (`tests/original.rs`,
+`saved_infrastructure_goes_by_last_turns_labourers`).
 
 ## Tax income (`tPlanet` slot 41, `0x6b4ab0`)
 
@@ -646,8 +668,10 @@ takes over (slot 15, `0x6d9d00`). So one planet in each system gets
 its balance and its `+0x30`. Until pass 170 the port dropped this tax, and
 home planets earned about a fifth too little. With it, 26 of 47 planet
 incomes in the autosaves match to the AU (2 before). Ported as `system_taxes` and
-`system::collector`. A save does not say which planet collects; the port
-takes the first in the empire's list.
+`system::collector`. A save names the planet that collects: the
+`reference` of the system's political unit, which `0x60d370` reads into
+`+0x1c`. The import takes it (plan 9.65), and falls back to the first in the
+empire's list when it names none. Before, the port always took the first.
 
 Tax rates are stored in thousandths: orders 4 and 5 divide their argument
 by 1000. Order 4 on a planet sets its colony's rate.

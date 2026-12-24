@@ -1494,14 +1494,17 @@ pub fn save_name(empire: &str, turn: u32) -> String {
     format!("{}  Turn {turn:04}", empire.to_uppercase())
 }
 
-/// About how wide a digit of the top bar's credits is, in layout pixels.
-const TOP_BAR_DIGIT: f32 = 6.5;
-
-/// The cycle's net for the treasury: the ledger's income less its
-/// expenses, as the finance screen's NET SURPLUS/DEFICIT.
+/// The top bar's estimate (empire slot `0x468`, `0x678030`): the ledger's
+/// income less its expenses, without the planets' gifts, which the finance
+/// screen's NET SURPLUS/DEFICIT counts.
 pub fn balance_estimate(state: &GameState, empire: EmpireId) -> i64 {
     let (income, expenses) = ledger(state, empire);
-    let total_in: i64 = income.iter().filter(|v| **v >= 0).sum();
+    net_estimate(&income, &expenses)
+}
+
+fn net_estimate(income: &[i64; 7], expenses: &[i64; 9]) -> i64 {
+    // The last line of income is the gifts.
+    let total_in: i64 = income[..6].iter().filter(|v| **v >= 0).sum();
     let total_out: i64 = expenses.iter().filter(|v| **v >= 0).sum();
     total_in - total_out
 }
@@ -1523,32 +1526,37 @@ pub fn view(state: &GameState, player: Option<EmpireId>) -> View {
     };
     let [food, minerals, industry] = production(state, empire.id);
     let [food_need, minerals_need] = needs(state, empire.id);
-    let treasury = empire.treasury.to_string();
+    // The bar writes every figure short, to one place (`0x450220`,
+    // `0x4516b0`). The original adds its guess for the next cycle after
+    // the research (`RPCOUNTF`), which the port does not have.
+    let short = |n: i64| crate::amounts::short(n, 1);
     // The estimate beside the treasury (`0x4516b0`: empire slot `0x468`,
-    // the cycle's net, as `(+%balanceEst%)`, or `(%balanceEst%)` below 0):
-    // the finance ledger's net, as the original's ledger shows it.
+    // the cycle's net, as `(+%balanceEst%)`, or `(%balanceEst%)` below 0).
     let net = balance_estimate(state, empire.id);
     let est = if net < 0 {
-        format!("({net})")
+        format!("({})", short(net))
     } else {
-        format!("(+{net})")
+        format!("(+{})", short(net))
     };
-    // The two sit in a row (`BudgDspR`), the estimate after the
-    // treasury however wide it is (`0x450220` sets each one's width).
-    let wider = (treasury.len() as f32 * TOP_BAR_DIGIT + 4.0 - 19.0).max(0.0);
-    text("EmpBudgR", treasury);
+    text("EmpBudgR", short(empire.treasury));
     text("EmpCEstR", est);
     // Food and minerals are `%s / %s`, made and needed, red when short
     // (`FoodPrdT`, `MinrPrdT`).
-    text("FoodPrdR", format!("{food} / {food_need}"));
-    text("MinrPrdR", format!("{minerals} / {minerals_need}"));
-    text("IndProdR", industry.to_string());
-    text("RschPrdR", empire.research.to_string());
+    text(
+        "FoodPrdR",
+        format!("{} / {}", short(food), short(food_need)),
+    );
+    text(
+        "MinrPrdR",
+        format!("{} / {}", short(minerals), short(minerals_need)),
+    );
+    text("IndProdR", short(industry));
+    text("RschPrdR", short(empire.research));
     // Production points: industry after inefficiency and overdriving
     // (planet slot `0x30c`, summed).
     text(
         "PPntPrdR",
-        moo3_sim::spending::production_points(state, empire.id).to_string(),
+        short(moo3_sim::spending::production_points(state, empire.id)),
     );
     // The planets' unrest (planet slot `0x2c4`, the worst region's state)
     // averaged, as an `UNRST` word ("Content") with its picture
@@ -1578,15 +1586,14 @@ pub fn view(state: &GameState, player: Option<EmpireId>) -> View {
     };
     v.pictures.insert("UnrstLvR".into(), icon.into());
     v.placed.push("UnrstLvR".into());
-    v.shift.insert("EmpCEstR".into(), [wider, 0.0]);
-    // The treasury is green, red when in debt (`0x4516b0`); the estimate
-    // keeps the layout's black.
+    // The treasury is green, red when in debt and white at 0
+    // (`0x450220`); the estimate keeps the layout's black.
     v.colours.insert(
         "EmpBudgR".into(),
-        if empire.treasury < 0 {
-            RED
-        } else {
-            [0, 251, 0]
+        match empire.treasury {
+            ..0 => RED,
+            0 => [255, 255, 255],
+            _ => [0, 251, 0],
         },
     );
     for (rect, made, need) in [
@@ -1975,6 +1982,9 @@ pub fn build_order(star: usize, orbit: u8, pick: Option<BuildPick>) -> Option<Co
 /// The main screen's SITREP button: it has no frame of its own, so its
 /// name stands in for one in [`SCREENS`].
 pub const SITREP: &str = "sitr_rct";
+
+/// The main screen's star display (`StarDspR`): its corner and size.
+pub const STAR_DISPLAY: ([f32; 2], [f32; 2]) = ([2.0, 22.0], [796.0, 533.0]);
 
 /// Lines of text drawn in columns over a rect of a screen, for the lists
 /// the original builds at run time.
@@ -2841,6 +2851,7 @@ pub const PROPOSE_SEND: &str = "ProSBRct";
 pub const ELECTION_PANEL: &str = "FO_Orion_Senate_Election";
 pub const ELECTION_AT: &str = "OSenateR";
 pub const ELECTION_VOTE: &str = "EUINRect@0,193";
+const ELECTION_ABSTAIN: usize = 2;
 
 /// The empires a bill can be about: every living empire but the
 /// proposer.
@@ -2932,48 +2943,114 @@ pub fn propose_order(
     })
 }
 
-/// The ballot while an election runs: the two candidates' names and
-/// the player's vote, queued or cast. `None` without an election.
+/// Whether an election waits for `player`'s vote, so that the foreign
+/// office opens at it by itself (`0x450220`): the player sits as a member
+/// and has cast no ballot.
+pub fn election_waits(state: &GameState, player: Option<EmpireId>) -> bool {
+    player.is_some_and(|me| {
+        state.senate.election
+            && state.senate.seat(me) == moo3_sim::senate::seat::MEMBER
+            && ballot_cast(state, me, &[]).is_none()
+    })
+}
+
+/// The candidate `me` voted for, by a ballot cast or queued.
+fn ballot_cast(state: &GameState, me: EmpireId, queued: &[Command]) -> Option<EmpireId> {
+    let slot = usize::try_from(me.0).unwrap_or(usize::MAX);
+    let senate = crate::senate_screen::shown_senate(state, me, queued);
+    senate.ballots.get(slot).copied().flatten()
+}
+
+/// The small portrait of an empire's ruler (`0x6caf50`): by its species
+/// and race number, one of so many. The original draws which at each
+/// showing; here it is the same all turn.
+fn leader_picture(state: &GameState, id: EmpireId) -> Option<String> {
+    let e = state.empire(id)?;
+    let r = &state.races.as_ref()?.race_for(id, e.race)?.race;
+    let many = match (r.species, r.race) {
+        (0, 0) | (4, 0) => 2,
+        (0, 1 | 2) | (1 | 6, 0) | (3 | 7, 0 | 1) => 3,
+        _ => 1,
+    };
+    let n = (state.turn + id.0) % many;
+    Some(format!("pic_leader_{}_{}_{n}_sm", r.species, r.race))
+}
+
+/// Where the ballot shows each candidate: portrait, flag and names.
+pub(crate) const CANDIDATES: [[&str; 3]; 2] = [
+    ["EUINRect@18,44", "EUINRect@4,154", "OrElectR//@39.5,150"],
+    ["EUINRect@206,44", "EUINRect@290,154", "OrElectR//@163,150"],
+];
+
+/// The ballot while an election runs (`0x43ae20`): the two candidates and
+/// the player's vote, queued or cast, else ABSTAIN. A vote once given
+/// stays, its buttons greyed. `None` without an election.
 pub fn election_content(
     state: &GameState,
     player: Option<EmpireId>,
     queued: &[Command],
+    strings: &moo3_data::Strings,
 ) -> Option<ScreenContent> {
     let me = shown_empire(state, player)?;
     let senate = &state.senate;
-    if !senate.election || !senate.can_vote(me) {
+    if !senate.election {
         return None;
     }
     let mut c = ScreenContent::default();
-    let name = |e: Option<EmpireId>| {
-        e.and_then(|e| state.empire(e))
-            .map(|e| e.name.clone())
-            .unwrap_or_default()
-    };
+    let words = strings
+        .get("FOECANDT")
+        .unwrap_or("%name% /p%empire% empire");
+    for (leader, [portrait, flag, names]) in senate.leaders.iter().zip(CANDIDATES) {
+        let Some((id, e)) = leader.and_then(|id| Some((id, state.empire(id)?))) else {
+            continue;
+        };
+        if let Some(p) = leader_picture(state, id) {
+            c.view.pictures.insert(portrait.into(), p);
+        }
+        c.view
+            .pictures
+            .insert(flag.into(), format!("pflag{:02}_g", e.flag));
+        let tint = crate::scene::empire_color(state, id);
+        c.view.tints.insert(
+            flag.into(),
+            [tint[0], tint[1], tint[2]].map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8),
+        );
+        let ruler = e.ruler.as_ref().map(|r| r.name.full()).unwrap_or_default();
+        let words = words.trim().replace("%name%", &ruler);
+        c.view
+            .texts
+            .insert(names.into(), words.replace("%empire%", &e.name));
+    }
+    let cast = ballot_cast(state, me, queued);
+    let button = cast.and_then(|c| senate.leaders.iter().position(|l| *l == Some(c)));
     c.view
-        .texts
-        .insert("OrElectR//@40,150".into(), name(senate.leaders[0]));
-    c.view
-        .texts
-        .insert("OrElectR//@163,150".into(), name(senate.leaders[1]));
-    let slot = usize::try_from(me.0).unwrap_or(usize::MAX);
-    let chosen = queued
-        .iter()
-        .rev()
-        .find_map(|c| match c {
-            Command::SenateBallot { candidate } => Some(*candidate),
-            _ => None,
-        })
-        .or_else(|| senate.ballots.get(slot).copied().flatten());
-    if let Some(i) = chosen.and_then(|c| senate.leaders.iter().position(|l| *l == Some(c))) {
-        c.view.radio.insert(ELECTION_VOTE.into(), i);
+        .radio
+        .insert(ELECTION_VOTE.into(), button.unwrap_or(ELECTION_ABSTAIN));
+    if button.is_some() {
+        c.view.buttons.insert(ELECTION_VOTE.into(), 3);
+        c.view
+            .colours
+            .insert("RBtnR003".into(), crate::system_screen::GREYED);
+    } else {
+        // ABSTAIN is pressed, so its word moves (`0x43acc0`).
+        c.view.nudge.insert("RBtnR003".into(), [2.0, 2.0]);
     }
     Some(c)
 }
 
-/// The ballot's button `button` (0 and 1 the candidates; ABSTAIN sends
-/// nothing, as the port has no order to take a vote back).
-pub fn ballot_order(state: &GameState, button: usize) -> Option<Command> {
+/// The order the ballot's button `button` sends (`0x43acc0`): 0 and 1 vote
+/// for a candidate at once; ABSTAIN sends nothing, and nor does any button
+/// once the vote is given.
+pub fn ballot_order(
+    state: &GameState,
+    player: Option<EmpireId>,
+    queued: &[Command],
+    button: usize,
+) -> Option<Command> {
+    let me = shown_empire(state, player)?;
+    if ballot_cast(state, me, queued).is_some() {
+        return None;
+    }
     let candidate = (*state.senate.leaders.get(button)?)?;
     Some(Command::SenateBallot { candidate })
 }
@@ -6032,18 +6109,19 @@ pub fn ledger(state: &GameState, empire: EmpireId) -> ([i64; 7], [i64; 9]) {
 }
 
 /// One side of the ledger: a row a line, then the total. A line below 0
-/// is left out, as the original does.
+/// is left out, as the original does. [`crate::ledger::rows`] draws it.
 fn ledger_table(rect: &'static str, lines: &[String], figures: &[i64], total: &str) -> Table {
+    let au = |n: i64| format!("{} AU", crate::amounts::grouped(n));
     let mut t = Table::new(rect, &[40, 720], &["", ""]);
     for (i, &v) in figures.iter().enumerate().filter(|(_, v)| **v >= 0) {
         let name = lines
             .get(i)
             .cloned()
             .unwrap_or_else(|| format!("{}", i + 1));
-        t.rows.push(vec![name, v.to_string()]);
+        t.rows.push(vec![name, au(v)]);
     }
     let sum: i64 = figures.iter().filter(|v| **v >= 0).sum();
-    t.rows.push(vec![total.to_owned(), sum.to_string()]);
+    t.rows.push(vec![total.to_owned(), au(sum)]);
     t
 }
 
@@ -6063,16 +6141,18 @@ fn finance(state: &GameState, e: &moo3_sim::empire::Empire, names: &Names, c: &m
             start + total_in,
         ),
     ] {
-        c.view.values.insert(template.into(), v.to_string());
+        c.view
+            .values
+            .insert(template.into(), crate::amounts::grouped(v));
     }
     c.tables.push(ledger_table(
-        "budLIncR",
+        crate::ledger::INCOME,
         &names.income_lines,
         &income,
         &names.totals[0],
     ));
     c.tables.push(ledger_table(
-        "budLExpR",
+        crate::ledger::EXPENSES,
         &names.expense_lines,
         &expenses,
         &names.totals[1],
@@ -6485,6 +6565,40 @@ fn species_name(names: &Names, species: i64) -> String {
         .map_or_else(|| format!("Species {species}"), |w| w.trim().to_owned())
 }
 
+/// The name of what a queue holds first (`0x665270`): a design's, a
+/// ground unit's or a building's, and `x 5` after it for five.
+fn build_item_name(
+    empire: Option<&moo3_sim::empire::Empire>,
+    names: &Names,
+    it: &moo3_sim::shipyard::BuildItem,
+) -> String {
+    let at = usize::from(it.design);
+    let name = match it.building {
+        Some((tag, _)) => return Names::get(&names.techs, &tag.to_string()),
+        None if it.troop => UNIT_NAMES.get(at).map(|n| (*n).to_owned()),
+        None => empire
+            .and_then(|e| e.designs.get(at))
+            .map(|d| d.name.clone()),
+    }
+    .unwrap_or_else(|| "Not Found".to_owned());
+    if it.count > 1 {
+        format!("{name} x {}", it.count)
+    } else {
+        name
+    }
+}
+
+/// The turns the planets list gives a queue's first item (`0x4ca950`,
+/// planet slot 198, `0x69b570`): 0 when its category gets no money, else
+/// what its points a turn take ([`moo3_sim::shipyard::turns_left`]). Money
+/// too small for a point gives the original's largest number (`0x6651a0`).
+fn queue_turns(queue: &[moo3_sim::shipyard::BuildItem], money: i64, points: i64) -> i64 {
+    if money == 0 {
+        return 0;
+    }
+    moo3_sim::shipyard::turns_left(queue, 0, points).unwrap_or(i64::from(i32::MAX))
+}
+
 /// The line for the planet at `orbit` of `star`, as `me` sees it, with
 /// details choice `details` (an index into [`PLANET_DETAILS`]).
 pub fn planet_line(
@@ -6585,7 +6699,7 @@ pub fn planet_line(
         // The icon beside it, then the figure (`0x5641b0`).
         m.texts.insert(
             format!("{item}/@44,51"),
-            word("BUDGXXAU", "%value% AU").replace("%value%", &e.au.to_string()),
+            word("BUDGXXAU", "%value% AU").replace("%value%", &p.budget.income.to_string()),
         );
         let need_food = e.bio_food_needed;
         let need_minerals = e.mineral_food_needed + e.industry_minerals_wanted;
@@ -6616,17 +6730,17 @@ pub fn planet_line(
                 m.colours.insert(k.into(), c);
             }
         }
-        if e.au > 0 {
+        // The AU line turns cyan on a planet sending a gift to its empire
+        // (slot 184).
+        if p.budget.transfer() != 0 {
             m.colours.insert(format!("{item}/@44,51"), CYAN);
         }
-        // Unrest (`0x4c9a70`): the regions' average and the worst state's
-        // picture.
-        let regions = b.regions.len().max(1) as f64;
-        let unrest: f64 = b.regions.iter().map(|r| r.unrest.to_f64()).sum::<f64>() / regions;
+        // Unrest (`0x4c9a70`): the highest of its regions, at least 0
+        // (slot 179), and the worst state's picture.
+        let unrest = moo3_sim::government::planet_unrest(&b.regions);
         m.texts.insert(
             "plstRUnr/@0,53".into(),
-            word("PLSRUNRE", "Unrest: %value%")
-                .replace("%value%", &(unrest.round() as i64).to_string()),
+            word("PLSRUNRE", "Unrest: %value%").replace("%value%", &unrest.round().to_string()),
         );
         let worst = b.regions.iter().map(|r| r.unrest_state).max().unwrap_or(0);
         let icon = match worst {
@@ -6704,22 +6818,26 @@ pub fn planet_line(
     let item = |s: String| word("PLSRDETI", "- %value%").replace("%value%", &s);
     let lines: Vec<String> = match choice {
         0 => {
-            let designs = empire.map(|e| &e.designs);
-            let military = match p.ship_queue.first() {
-                Some(it) => {
-                    let name = designs
-                        .and_then(|d| d.get(usize::from(it.design)))
-                        .map_or_else(|| "Ship".to_owned(), |d| d.name.clone());
+            use moo3_sim::spending::{MILITARY, PLANETARY};
+            // Each queue's first item and the turns it still takes at the
+            // planet's shares (`0x4ca950`, slot 198).
+            let funding = moo3_sim::spending::funding(state, p, &p.budget.shares);
+            let first = |queue: &[moo3_sim::shipyard::BuildItem], k: usize, points: i64| {
+                let turns = queue_turns(queue, funding.money[k], points);
+                queue.first().map(|it| {
                     word("PLSRBLDQ", "- %buildItem%, %numTurns% trn.")
-                        .replace("%buildItem%", &name)
-                        .replace("%numTurns%", &it.turns.max(1).to_string())
-                }
-                None => word("PLSRBQME", "- Military Queue Empty"),
+                        .replace("%buildItem%", &build_item_name(empire, names, it))
+                        .replace("%numTurns%", &turns.to_string())
+                })
             };
-            let planetary = match p.planet_queue.len() {
-                0 => word("PLSRBQPE", "- Planetary Queue Empty"),
-                n => item(format!("{n} planetary")),
-            };
+            let military = first(&p.ship_queue, MILITARY, funding.points[0])
+                .unwrap_or_else(|| word("PLSRBQME", "- Military Queue Empty"));
+            let planetary = first(&p.planet_queue, PLANETARY, funding.points[1])
+                .unwrap_or_else(|| word("PLSRBQPE", "- Planetary Queue Empty"));
+            // A repeating military queue's line is cyan.
+            if p.repeat && !p.ship_queue.is_empty() {
+                d.colours.insert("@7,22".into(), CYAN);
+            }
             // The largest hull its yards can build (`0x4ca950`).
             d.texts.insert(
                 "@7,50#2".into(),
@@ -6870,6 +6988,20 @@ pub fn fit(window: [f32; 2]) -> (f32, [f32; 2]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The KLACKON game's turns 200 and 201 in the original: the ledger's
+    /// net is 31,331 and 33,466, and the top bar shows (+9.6k) and (+9.1k).
+    #[test]
+    fn the_estimate_leaves_the_planets_gifts_out() {
+        for (total_in, total_out, gifts, shown) in [
+            (73_311, 41_980, 21_744, 9_587),
+            (76_076, 42_610, 24_347, 9_119),
+        ] {
+            let income = [total_in - gifts, 0, 0, 0, 0, 0, gifts];
+            let expenses = [total_out, 0, 0, 0, 0, 0, 0, 0, 0];
+            assert_eq!(net_estimate(&income, &expenses), shown);
+        }
+    }
 
     #[test]
     fn the_new_orions_have_the_antarans_pictures() {
@@ -7044,6 +7176,45 @@ mod tests {
         assert_eq!(own.middle, "PlStInha");
         assert_eq!(own.details, "PlanStat_Det_Military");
         assert_eq!(own.details_view.texts["@7,22"], "- Ground Units: 0");
+        // The AU line is the planet's tax income (planet slot 33), not the
+        // ledger's AU, and cyan only while it sends a gift; its unrest is
+        // the highest of its regions, at least 0; its queues show their
+        // first items.
+        let mut rich = state.clone();
+        let index = rich.galaxy.systems[1].as_ref().unwrap();
+        let index = index.planets.iter().position(|p| p.orbit == 2).unwrap();
+        let p = &mut rich.galaxy.systems[1].as_mut().unwrap().planets[index];
+        p.economy.au = 18078;
+        p.budget.income = 11838;
+        for (r, u) in p.body.regions.iter_mut().zip([-9, -4]) {
+            r.unrest = moo3_core::Fixed::from_int(u);
+        }
+        let building = moo3_sim::shipyard::BuildItem {
+            design: 0,
+            count: 1,
+            cost: 100,
+            min_turns: 0,
+            turns: 0,
+            progress: 0,
+            building: Some((moo3_sim::modifiers::Tag::new("MassSynt"), 0)),
+            troop: false,
+            governor: false,
+            region: None,
+        };
+        p.planet_queue = vec![building];
+        let line = planet_line(&rich, me, &names, (1, 2), 0).unwrap();
+        assert_eq!(line.middle_view.texts["plstRItm/@44,51"], "11838 AU");
+        assert!(!line.middle_view.colours.contains_key("plstRItm/@44,51"));
+        assert_eq!(line.middle_view.texts["plstRUnr/@0,53"], "Unrest: 0");
+        let queue = &line.details_view.texts;
+        assert_eq!(queue["@7,22"], "- Military Queue Empty");
+        assert_eq!(queue["@7,36"], "- MassSynt, 0 trn.");
+        let p = &mut rich.galaxy.systems[1].as_mut().unwrap().planets[index];
+        p.budget.gift = 292;
+        p.body.regions[0].unrest = moo3_core::Fixed::from_int(7);
+        let line = planet_line(&rich, me, &names, (1, 2), 0).unwrap();
+        assert_eq!(line.middle_view.colours["plstRItm/@44,51"], CYAN);
+        assert_eq!(line.middle_view.texts["plstRUnr/@0,53"], "Unrest: 7");
         let other = planet_line(&state, me, &names, (1, 3), 4).unwrap();
         assert_eq!(other.middle, "PlStUnin");
         assert_eq!(other.details, "PlanStat_Det_Special");
@@ -7180,12 +7351,20 @@ mod tests {
             .map(|r| r[0].as_str())
             .collect();
         assert_eq!(rows, ["Gold", "Silver", "3", "4", "5", "6", "7", "In"]);
-        assert_eq!(finance.tables[0].rows[7][1], "30");
-        assert_eq!(finance.tables[1].rows[9], ["Out", "4"]);
+        assert_eq!(finance.tables[0].rows[7][1], "30 AU");
+        assert_eq!(finance.tables[1].rows[9], ["Out", "4 AU"]);
         let v = &finance.view.values;
         assert_eq!(v["TREASURY BALANCE AT END OF CYCLE:  %value% AU"], "126");
         assert_eq!(v["NET SURPLUS/DEFICIT THIS CYCLE:  %value% AU"], "26");
         assert_eq!(v["AVAILABLE BALANCE FOR THIS CYCLE:  %value% AU"], "130");
+        // Thousands are set apart, in the rows and the balances.
+        state.empires[0].ledger.taxes = 47_237;
+        state.empires[0].ledger.start_treasury = -1_857_562;
+        let finance = screen_content("BudgetScreen", &state, Some(me), &names, &[]);
+        assert_eq!(finance.tables[0].rows[0][1], "47,237 AU");
+        let v = &finance.view.values;
+        let begins = "TREASURY BALANCE AT BEGINNING OF CYCLE:  %value% AU";
+        assert_eq!(v[begins], "-1,857,562");
     }
 
     #[test]
@@ -9032,6 +9211,38 @@ mod tests {
     }
 
     #[test]
+    fn a_queue_line_names_its_first_item_and_its_turns() {
+        let mut item = moo3_sim::shipyard::BuildItem {
+            design: 0,
+            count: 1,
+            cost: 100,
+            min_turns: 0,
+            turns: 0,
+            progress: 25,
+            building: None,
+            troop: true,
+            governor: false,
+            region: None,
+        };
+        // No money is 0 turns; money too small for a point is the
+        // original's largest number (`0x6651a0`).
+        let queue = [item.clone()];
+        assert_eq!(queue_turns(&queue, 0, 0), 0);
+        assert_eq!(queue_turns(&queue, 40, 30), 3);
+        assert_eq!(queue_turns(&queue, 1, 0), 2_147_483_647);
+        // A count shows only above one, and a troop is no design.
+        let names = Names::default();
+        assert_eq!(build_item_name(None, &names, &item), UNIT_NAMES[0]);
+        item.count = 5;
+        assert_eq!(
+            build_item_name(None, &names, &item),
+            format!("{} x 5", UNIT_NAMES[0])
+        );
+        item.building = Some((moo3_sim::modifiers::Tag::new("MassSynt"), 0));
+        assert_eq!(build_item_name(None, &names, &item), "MassSynt");
+    }
+
+    #[test]
     fn a_planet_line_names_its_people_yards_and_money() {
         let Some(state) = crate::orders::tests::real_game() else {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
@@ -9056,7 +9267,7 @@ mod tests {
         let line = planet_line(&state, me, &names, (own.star, own.orbit), 0).unwrap();
         let p = planet_at(&state, own.star, own.orbit).unwrap();
         let au = &line.middle_view.texts["plstRItm/@44,51"];
-        assert_eq!(*au, format!("{} AU", p.economy.au));
+        assert_eq!(*au, format!("{} AU", p.budget.income));
         let people = &line.view.texts["plstRPop/@3,37"];
         assert!(people.contains(" - "), "{people}");
         assert_eq!(line.view.texts["plstRPop/@4,53"], "100% of population");
@@ -9189,7 +9400,9 @@ mod tests {
         assert!(c.view.texts["BlDtlLst"].ends_with("Proposed this turn."));
         assert!(c.tables[0].rows[2][0].starts_with("> "));
         // No election, no ballot.
-        assert!(election_content(&state, Some(me), &[]).is_none());
+        let strings = moo3_data::Strings::default();
+        assert!(election_content(&state, Some(me), &[], &strings).is_none());
+        assert!(!election_waits(&state, Some(me)));
         // The ORION SENATE tab is greyed for an empire with no seat
         // (`0x43bb50`), and opens for an observer or a member.
         let greyed = |state: &GameState| {
@@ -9205,12 +9418,37 @@ mod tests {
         state.senate.seats[1] = seat::MEMBER;
         state.senate.election = true;
         state.senate.leaders = [Some(them), Some(me)];
-        let ballot = ballot_order(&state, 1).unwrap();
+        // It opens by itself for a member who has not voted, and starts at
+        // ABSTAIN, which sends nothing.
+        assert!(election_waits(&state, Some(me)));
+        assert!(!election_waits(&state, None));
+        state.senate.seats[1] = seat::OBSERVER;
+        assert!(!election_waits(&state, Some(me)));
+        state.senate.seats[1] = seat::MEMBER;
+        let c = election_content(&state, Some(me), &[], &strings).unwrap();
+        assert_eq!(c.view.radio[ELECTION_VOTE], 2);
+        assert!(!c.view.buttons.contains_key(ELECTION_VOTE));
+        // ABSTAIN is pressed, so its word moves 2 right and down.
+        assert_eq!(c.view.nudge["RBtnR003"], [2.0, 2.0]);
+        assert!(c.view.texts["OrElectR//@39.5,150"]
+            .ends_with(&format!("/p{} empire", state.empires[2].name)));
+        let flag = format!("pflag{:02}_g", state.empires[2].flag);
+        assert_eq!(c.view.pictures["EUINRect@4,154"], flag);
+        assert!(c.view.tints.contains_key("EUINRect@4,154"));
+        assert!(ballot_order(&state, Some(me), &[], 2).is_none());
+        let ballot = ballot_order(&state, Some(me), &[], 1).unwrap();
         assert_eq!(ballot, Command::SenateBallot { candidate: me });
-        assert!(ballot_order(&state, 2).is_none());
-        let c = election_content(&state, Some(me), &[ballot]).unwrap();
+        // Given, the vote stays: every button is greyed and dead.
+        let queued = [ballot];
+        let c = election_content(&state, Some(me), &queued, &strings).unwrap();
         assert_eq!(c.view.radio[ELECTION_VOTE], 1);
-        assert_eq!(c.view.texts["OrElectR//@40,150"], state.empires[2].name);
+        assert_eq!(c.view.buttons[ELECTION_VOTE], 3);
+        assert!(!c.view.nudge.contains_key("RBtnR003"));
+        assert!(ballot_order(&state, Some(me), &queued, 0).is_none());
+        state.senate.ballots[1] = Some(them);
+        assert!(!election_waits(&state, Some(me)));
+        let c = election_content(&state, Some(me), &[], &strings).unwrap();
+        assert_eq!(c.view.radio[ELECTION_VOTE], 0);
     }
 
     #[test]

@@ -175,8 +175,16 @@ planet's specials) are dropped. They are not part of the state hash.
   or `PresReelected` when the president stays, with the president.
 * **Wars and contact**: a war that lapses (`0x5b2420`) tells both sides
   `WarLapse`, and contact lost (`0x5bdb90`) `LoseContact`, with the
-  other empire. (In the port contact is only lost by leaving the
-  senate, as empires seen stay seen.)
+  other empire. The contact pass (`0x67b3b0`) drops contact when either
+  empire has no senate seat and the other was not seen, so an empire's
+  line comes when it leaves the senate or is put out of it (`0x5c4d00`,
+  `0x5c4e00`, `0x5c4f00`, `0x5c0670`). The port does the same: in 200
+  games from one turn-2 save, to turn 27, 12 lost a contact, each 5 turns
+  after a bill for total war. The original's "lost contact" line on its
+  turn 11 is such an expulsion, not a rule the port lacks.
+* **Leaders**: an empire that hires an entourage leader hears
+  `EntourageLeader` (`0x673340`), and `LeaderDied` when one's luck runs
+  out (`0x68e800`), each with the leader's name; see leaders.md.
 
 * **Empires destroyed**: when an empire loses its capital (`0x6a2c40`,
   a planet's loss, calls `tEmpire` slot 86, `0x675ec0`, when the planet
@@ -263,9 +271,26 @@ reports again, so it shows once.
 
 The word "Diplomacy" in it is a link, `<H>#<Diplomacy>#Diplomacy<H>`. Its
 click (`0x456740`) sets the foreign office's tab to DIPLOMACY, presses the
-foreign office's button and closes the SitRep. In the port a click anywhere
-on the report does so, and the word is not marked as a link. The links to
-planets and other screens are not followed yet.
+foreign office's button and closes the SitRep.
+
+## Links
+
+A name in a report is `<H>#<Kind>id#Name<H>`, drawn underlined
+(`0x703020`; the line turns black under the pointer, `0x702ef0`) by
+`tHyperlinkHandler` (`0x935524`). A click goes by the kind (`0x456740`
+and its siblings): one of the player's planets opens the planet's screen,
+another's its system with the planet picked; a system picks its star on
+the map (with Shift, opens it); a technology opens the technology matrix
+with the item picked, an Antaran X the Victory screen; a leader or spy the
+Personnel screen; "Diplomacy" the Foreign Office; a bill the ORION SENATE
+tab. Each closes the SitRep. The port keeps the links as spans of the text
+(`sitrep::Link`) and follows them in `Hud::follow`.
+
+In QA's captures the line takes in the one character after the name: the
+stop of "Onnahee VII.", the mark of "Tania III!", the space of "Diplomacy
+messages". A bill is a link while it is proposed or seconded; in a failed
+bill's or an adopted law's report its name is plain, as is what a queue
+built. The port does the same (from the captures; not traced in the exe).
 
 ## The port's texts against the original's (plan 8.6)
 
@@ -284,12 +309,14 @@ original, which tells none of them:
 | "The treasury is in debt: N AU" | none; `EmpireBankrupt` warns with fewer than 11 turns of money left |
 | "Field reached level N" | `TechTheoreticalComplete` (SITRF008); the line is dropped as it told the same thing twice |
 
-Not raised yet, with their rows: `EntourageLeader` (`0x673340`; ENTLD001
-to 003, "Having heard tales of your Empire's success..."; needs the
-leader's generated name, plan 8.8). The original also writes
-technology, leader and planet names as links (`<H>` with `0x587410`,
-`0x587500`, `0x587170`), shown underlined and clickable; the port's text
-has no underline or link yet.
+The original writes technology, leader and planet names as links (`<H>`
+with `0x587410`, `0x587500`, `0x587170`); see Links above.
+
+Lines seen in the original, with their rows, all raised by the port:
+population falling `LostPlanetPopDown` (LOSTPL01 to 03), a planet's
+defence lost `SBDefendLost` (SBATTL01 to 03), a planet bombarded
+`TheyBombarded` (SCTHBMB1), technologies stolen `StealTechT` (StlTch01 to
+03).
 
 Four shipped lines hold a second `\*KEY` (`SPY66`, `SPY70`, `SCIBDRC2`,
 `Event069`). The original shows `SPY71`'s text alone, so the string reader

@@ -467,6 +467,19 @@ fn star_and_orbit(reference: u32) -> (StarId, u8) {
     (StarId(u32::from(b[1])), b[2])
 }
 
+/// The orbit of the planet that collects the system's tax: the system's
+/// political unit names it as its recipient (`+0x1c`, a reference). When
+/// it names none of the empire's planets there, the first listed.
+fn tax_collector<T>(reference: u32, star: u8, planets: &[(u8, T)]) -> Option<u8> {
+    let (at, orbit) = star_and_orbit(reference);
+    let named = at == StarId(u32::from(star)) && reference.to_be_bytes()[3] == 0;
+    planets
+        .iter()
+        .find(|(o, _)| named && *o == orbit)
+        .or(planets.first())
+        .map(|(o, _)| *o)
+}
+
 /// The intelligence offices (`0x606390`): each player's spies by place
 /// (`0x614ad0`), its training line (`0x614e50`) and the risk it sets on
 /// each empire (`+0x6c`, by slot). The office's edge (`+0x110`) is worked
@@ -603,9 +616,51 @@ pub fn senate_bills(
             b.yes = i64::from(item.field_a0[0] as i16);
             b.no = i64::from(item.field_a0[1] as i16);
             b.turns = i64::from(item.field_a0[2] as i16);
+            b.years = item.field_a8.map(|y| i64::from(y as i32));
             Some(b)
         })
         .collect()
+}
+
+/// The ballots cast in an election under way (`+0x48`, by slot: a
+/// candidate's slot, -1 none). Between elections the same list holds each
+/// candidate's share of the last one in percent, which is left out.
+pub fn senate_ballots(saved: &small::Senate, slots: &[u8], senate: &mut crate::senate::Senate) {
+    if saved.field_40 == 0 {
+        return;
+    }
+    let empire = |slot: u32| {
+        let i = slots.iter().position(|&s| u32::from(s) == slot)?;
+        Some(EmpireId(i as u32))
+    };
+    for (&slot, ballot) in slots.iter().zip(&mut senate.ballots) {
+        *ballot = saved
+            .field_48
+            .get(usize::from(slot))
+            .and_then(|&c| empire(c));
+    }
+}
+
+/// The laws each empire ignores (its map at `+0x6b8`, a law's id to
+/// whether it does).
+pub fn ignored_laws(
+    players: &[Player],
+    rules: &moo3_data::rules::senate::SenateRules,
+    of_slot: &dyn Fn(u8) -> Option<EmpireId>,
+    senate: &mut crate::senate::Senate,
+) {
+    for p in players {
+        let Some(e) = of_slot(p.slot) else {
+            continue;
+        };
+        for &(id, on) in &p.empire.field_6b8 {
+            let id = small::tag_text(id);
+            let row = rules.laws.iter().position(|l| l.id == id);
+            if let Some(row) = row.and_then(|r| u16::try_from(r).ok()) {
+                senate.ignore(e, row, on != 0);
+            }
+        }
+    }
 }
 
 /// A saved diplomatic message (`0x5b5a10`) as the port keeps one: `+4`
@@ -948,7 +1003,12 @@ pub fn leaders(
         jobs.territorial = plain(&p.empire.leader_24c);
         for (place, l) in e.entourage.iter_mut().zip(&p.empire.leaders) {
             *place = match l {
-                Some(Leader::Entourage { base, field_38, .. }) => {
+                Some(Leader::Entourage {
+                    base,
+                    field_38,
+                    name,
+                    ..
+                }) => {
                     let id = tag(*field_38).to_string();
                     rules
                         .entourage
@@ -958,6 +1018,7 @@ pub fn leaders(
                         .map(|leader| Entourage {
                             leader,
                             luck: i64::from(base.field_06 as i16),
+                            name: name.clone(),
                         })
                 }
                 _ => None,
@@ -1099,6 +1160,10 @@ pub fn empires(
         // Its interest on debt (`+0x328`) and what trade made or lost
         // (`+0x334`), which the finance adviser counts too.
         m.ledger.debt_interest = i64::from(e.field_328[0] as i32);
+        // The treasury its turn started with (`+0x148`) and the gifts its
+        // planets will send next (`+0x330`): two more of the ledger's.
+        m.ledger.start_treasury = i64::from(e.field_13c[3] as i32);
+        m.ledger.planet_gifts = i64::from(e.field_328[2] as i32);
         m.trade_income = i64::from(e.field_328[3] as i32);
         // The Orion Senate's dues paid to it this turn (`+0x338`), already
         // in the treasury: the finance ledger's Orion Senate Trade.
@@ -1116,7 +1181,6 @@ pub fn empires(
         let sectors = p.empire.sectors.iter().map(|(_, s)| s);
         let held = sectors.flat_map(|s| &s.systems);
         m.systems = held
-            .filter(|(_, _, s)| !s.planets.is_empty())
             .map(|&(_, star, _)| moo3_core::StarId(u32::from(star)))
             .collect();
         // The first and fifth of the six star sets at `+0x35c`.
@@ -1152,12 +1216,11 @@ pub fn empires(
                 if system.field_8c != 0 {
                     s.blockaded.push(id);
                 }
-                for (k, (orbit, unit)) in system.planets.iter().enumerate() {
+                let collecting = tax_collector(system.unit.reference, *star, &system.planets);
+                for (orbit, unit) in &system.planets {
                     if let Some(planet) = s.planets.iter_mut().find(|x| x.orbit == *orbit) {
                         planet.owner = Some(id);
-                        // The save does not name the planet that collects
-                        // the system's tax: the first listed does.
-                        planet.budget.collects_for = (k == 0).then_some(id);
+                        planet.budget.collects_for = (collecting == Some(*orbit)).then_some(id);
                         // The planet's gross product (`+0x34`), which the
                         // advisers read before the turn works it out again.
                         planet.economy.gross_product = i64::from(unit.field_30[1] as i32);
@@ -1858,6 +1921,25 @@ pub fn research(
     r
 }
 
+/// Keep only the technologies' effects that are on the empire's saved list
+/// (`+0x50`), which has none of what an empire that broke away brought.
+pub fn keep_saved(effects: &mut crate::modifiers::Modifiers, saved: &[small::Modifier]) {
+    let mut left: Vec<_> = saved
+        .iter()
+        .filter_map(|m| {
+            crate::specials::entry(&crate::specials::Effect {
+                tag: tag(m.tag),
+                op: m.op,
+                value: fixed(m.value),
+            })
+        })
+        .collect();
+    effects.0.retain(|e| {
+        let at = left.iter().position(|x| x == e);
+        at.map(|i| left.swap_remove(i)).is_some()
+    });
+}
+
 /// The New Orions' star: the first system of the empire in slot 0.
 pub fn new_orions_star(players: &[moo3_data::gam::players::Player]) -> Option<StarId> {
     let p = players.iter().find(|p| p.slot == 0)?;
@@ -1876,6 +1958,17 @@ mod tests {
     #[test]
     fn a_tag_reads_first_letter_first() {
         assert_eq!(tag(u64::from_be_bytes(*b"taeSepmI")), Tag::new("ImpeSeat"));
+    }
+
+    #[test]
+    fn the_saves_reference_names_the_tax_collector() {
+        let planets = [(1, ()), (4, ()), (5, ())];
+        assert_eq!(tax_collector(0x0007_0400, 7, &planets), Some(4));
+        // Another star's, a moon's or a lost planet's: the first.
+        assert_eq!(tax_collector(0x0008_0400, 7, &planets), Some(1));
+        assert_eq!(tax_collector(0x0007_0401, 7, &planets), Some(1));
+        assert_eq!(tax_collector(0x0007_0200, 7, &planets), Some(1));
+        assert_eq!(tax_collector::<()>(0x0007_0400, 7, &[]), None);
     }
 
     #[test]

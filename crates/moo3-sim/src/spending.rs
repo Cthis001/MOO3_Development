@@ -418,6 +418,10 @@ pub struct Bought {
     pub research: i64,
     /// The research points each price tier sold (colony `+0x1b0`).
     pub research_tiers: [i64; TIERS],
+    /// The money spent on the three build queues, and the build points
+    /// each price tier sold for it (slot 365).
+    pub building: i64,
+    pub build_tiers: [i64; TIERS],
     /// Build points for the military queue.
     pub military_points: i64,
     /// Build points for the planetary queue.
@@ -470,7 +474,8 @@ fn build_money_over(
     let mut assigned = [0i64; 3];
     let mut over = [0i64; 3];
     let mut money = money.map(|v| v.max(0));
-    let mut needs = needs.map(|v| v.max(0));
+    // A queue asks for no more points than it has AU (`0x69a72f`).
+    let mut needs: [i64; 3] = std::array::from_fn(|q| needs[q].clamp(0, money[q]));
     let mut total: i64 = money.iter().sum();
     let factor = pollution.factor();
     let mut free = pollution.free();
@@ -575,7 +580,7 @@ pub fn funding(
     let (Some(rules), Some(owner)) = (state.races.as_deref(), planet.owner) else {
         return out;
     };
-    let mods = state.empire_modifiers(owner);
+    let mods = crate::homeworld::own_modifiers(state, planet);
     let level =
         |tag: &str| usize::try_from(mods.add(crate::modifiers::Tag::new(tag)).round()).unwrap_or(0);
     let (b, l) = (&planet.budget, &planet.economy);
@@ -674,10 +679,10 @@ fn planned_money(
 /// its part of what the three queues' planned money buys together. A queue
 /// with nothing left to pay for gets none.
 pub fn military_points(state: &crate::state::GameState, planet: &crate::system::Planet) -> i64 {
-    let (Some(rules), Some(owner)) = (state.races.as_ref(), planet.owner) else {
+    let (Some(rules), Some(_)) = (state.races.as_ref(), planet.owner) else {
         return 0;
     };
-    let mods = state.empire_modifiers(owner);
+    let mods = crate::homeworld::own_modifiers(state, planet);
     let level =
         usize::try_from(mods.add(crate::modifiers::Tag::new("OverProd")).round()).unwrap_or(0);
     let prices = &rules.dea.overdrive_production;
@@ -732,10 +737,10 @@ pub fn planet_spending(
     state: &crate::state::GameState,
     planet: &crate::system::Planet,
 ) -> (Expenses, i64) {
-    let (Some(rules), Some(owner)) = (state.races.as_ref(), planet.owner) else {
+    let (Some(rules), Some(_)) = (state.races.as_ref(), planet.owner) else {
         return (Expenses::default(), 0);
     };
-    let mods = state.empire_modifiers(owner);
+    let mods = crate::homeworld::own_modifiers(state, planet);
     let level =
         usize::try_from(mods.add(crate::modifiers::Tag::new("OverProd")).round()).unwrap_or(0);
     let prices = &rules.dea.overdrive_production;
@@ -805,7 +810,7 @@ pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
         c.research,
         parts[RESEARCH],
     );
-    let points = buy_research(c.build_prices, c.build_level, c.industry, building);
+    let (points, build_tiers) = buy_in_tiers(c.build_prices, c.build_level, c.industry, building);
     let [military_points, planetary_points, improvement_points] =
         share_points(Fixed::from_int(points), money, NO_LIMIT);
     b.research_points = research;
@@ -821,6 +826,8 @@ pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
     Bought {
         research,
         research_tiers,
+        building,
+        build_tiers,
         military_points,
         planetary_points,
         improvement_points,
@@ -1062,6 +1069,18 @@ mod tests {
             per_unit: Fixed::ZERO,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_queue_needs_no_more_points_than_it_has_money() {
+        // An AU of clean-up on each AU of building: 200 AU buy 100 points.
+        // The first queue needs 5,000 points but asks for 100, its money,
+        // so the two weigh 100 and 50, halved for the clean-up.
+        let pollution = crate::pollution::Pollution::default();
+        assert_eq!(pollution.factor(), Fixed::from_int(2));
+        let price = [vec![Fixed::ONE]];
+        let money = build_money(&price, 0, 1000, [100, 100, 0], [5000, 50, 0], &pollution);
+        assert_eq!(money, [66, 34, 0]);
     }
 
     #[test]

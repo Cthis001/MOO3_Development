@@ -11,12 +11,14 @@
 // - 0x5c1d30: The computer's Senate orders (types 37 to 39).
 // - 0x5c1f80: The computer's Senate orders (types 37 to 39).
 
+use std::collections::BTreeSet;
+
 use moo3_core::{EmpireId, Fixed, GameRng};
 use moo3_data::rules::senate::SenateRules;
 use moo3_data::rules::DiplomacyRules;
 
 use crate::diplomacy::{establish, relation_modifier, roll, Diplomacy, Party};
-use crate::modifiers::{Entry, Tag};
+use crate::modifiers::Tag;
 use moo3_core::hash::{StableHash, StateHasher};
 
 /// Empire slots the senate keeps.
@@ -118,6 +120,16 @@ pub struct Bill {
     pub no: i64,
     /// `+0xa4`: turns a law has left.
     pub turns: i64,
+    /// `+0xa8`, `+0xac`: the years ([`year`]) a law was put forward and
+    /// came into force; 0 for a proposal.
+    pub years: [i64; 2],
+}
+
+/// The year of a turn, by the original's count of turns (from 1): the
+/// game's years a turn (`+0x28`, one and a half in every save seen) times
+/// it, rounded down (the saves' laws of turns 37, 41, 61, 65 and 195).
+pub fn year(turn: i64) -> i64 {
+    turn * 3 / 2
 }
 
 impl Bill {
@@ -142,6 +154,7 @@ impl Bill {
             yes: 0,
             no: 0,
             turns: 0,
+            years: [0; 2],
         }
     }
 }
@@ -191,6 +204,10 @@ pub struct Senate {
     pub leaders: [Option<EmpireId>; 2],
     /// `+0x3c`: turns until the senate puts a law forward.
     pub next_law: i64,
+    /// The laws each empire ignores (the empire's map at `+0x6b8`), by
+    /// `Orion Senate Laws` row. One stays here when the law lapses, so the
+    /// empire ignores it again should it come back.
+    pub ignored: BTreeSet<(EmpireId, u16)>,
     /// Situation reports raised by the bills, for the state to take; not
     /// hashed.
     pub reports: Vec<crate::reports::Report>,
@@ -221,6 +238,7 @@ impl Default for Senate {
             election: false,
             leaders: [None; 2],
             next_law: 1,
+            ignored: BTreeSet::new(),
             reports: Vec::new(),
             smackdowns: Vec::new(),
         }
@@ -361,23 +379,51 @@ impl Senate {
         Ok(())
     }
 
-    /// What the laws in force do to empire `e` (`0x5c2a70`): every law,
-    /// to everyone in the senate but the law's target. (An empire can
-    /// ignore a law, slot 323, at a casus belli of -5 with every other
-    /// member; nothing in the port ignores laws yet.)
-    pub fn law_effects(&self, rules: &SenateRules, e: EmpireId) -> Vec<Entry> {
-        if !self.sits(e) {
-            return Vec::new();
+    /// Order `0x28` (`0x6755d9`): an empire ignores a law, or heeds it
+    /// again. The original asks for no seat.
+    pub fn ignore(&mut self, by: EmpireId, law: u16, on: bool) {
+        if on {
+            self.ignored.insert((by, law));
+        } else {
+            self.ignored.remove(&(by, law));
         }
-        self.laws
-            .iter()
-            .filter(|l| l.target != Some(e))
-            .filter_map(|l| match l.id {
-                BillId::Law(row) => rules.laws.get(usize::from(row)),
-                BillId::Proposal(_) => None,
-            })
-            .flat_map(|r| r.modifiers.iter().filter_map(Entry::from_data))
-            .collect()
+    }
+
+    /// Whether `e` ignores a law (slot 323, `0x67d2e0`).
+    pub fn ignores(&self, e: EmpireId, law: u16) -> bool {
+        self.ignored.contains(&(e, law))
+    }
+
+    /// The other half of `0x5c2a70`: for each law in force that a seated
+    /// empire ignores, every other seated empire takes `CasusBel += -5`
+    /// (tag `IgnorLaw`) against it, every turn.
+    pub fn resent_ignored(&self, diplomacy: &mut Diplomacy, parties: &[Party]) {
+        let sitting: Vec<&Party> = parties.iter().filter(|p| self.sits(p.id)).collect();
+        for me in &sitting {
+            for l in self.laws.iter().filter(|l| l.target != Some(me.id)) {
+                if !matches!(l.id, BillId::Law(row) if self.ignores(me.id, row)) {
+                    continue;
+                }
+                let m = crate::diplomacy::Rolled {
+                    tag: Tag::new("CasusBel"),
+                    op: moo3_data::modifier::Op::Add,
+                    value: Fixed::from_int(-5),
+                };
+                for other in sitting.iter().filter(|p| p.id != me.id) {
+                    if let Some(r) = diplomacy.relation_mut(other.id, me.id) {
+                        relation_modifier(r, other, me, &m);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Finds the two candidates again in a loaded save, which does not
+    /// keep them (`0x5c1a50` calls `0x5c2610` when an election runs).
+    pub fn find_candidates(&mut self, ranks: Option<&[u8]>, rng: &mut GameRng) {
+        if self.election {
+            find_leaders(self, ranks, rng);
+        }
     }
 
     /// `0x5c0ed0`: give `e` a seat. An empire that had none makes contact
@@ -435,6 +481,8 @@ impl StableHash for Bill {
         h.i64(self.yes);
         h.i64(self.no);
         h.i64(self.turns);
+        h.i64(self.years[0]);
+        h.i64(self.years[1]);
     }
 }
 
@@ -458,6 +506,11 @@ impl StableHash for Senate {
         hash_empire(h, self.leaders[0]);
         hash_empire(h, self.leaders[1]);
         h.i64(self.next_law);
+        h.u32(self.ignored.len() as u32);
+        for (e, law) in &self.ignored {
+            h.u32(e.0);
+            h.u32(u32::from(*law));
+        }
     }
 }
 
@@ -474,6 +527,8 @@ pub struct World<'a> {
     /// Each slot's place in the last power snapshot, 1 the strongest
     /// (`0x6ba1b0`), once the galaxy has one (`0x6b9cf0`).
     pub ranks: Option<&'a [u8]>,
+    /// The [`year`] of the turn that begins.
+    pub year: i64,
 }
 
 impl World<'_> {
@@ -539,7 +594,7 @@ pub fn senate_turn(
     if !senate.election {
         // `0x5c25c0`: every 10 to 22 turns the senate puts a law forward.
         if senate.next_law < 1 {
-            put_law_forward(senate, world.rules, rng);
+            put_law_forward(senate, world, rng);
             senate.next_law = rng.range_i64(10, 23);
         } else {
             senate.next_law -= 1;
@@ -711,6 +766,7 @@ fn resolve_bills(
                 }
                 if let BillId::Law(row) = b.id {
                     b.turns = duration(world.rules, row, rng);
+                    b.years[1] = world.year;
                     senate.laws.push(b);
                 }
             }
@@ -1033,7 +1089,8 @@ fn elect(senate: &mut Senate) {
 /// `0x5c2e80`: the senate puts a random law forward, unless it is in
 /// force already, and tells the members (`BillProposed`); a member must
 /// second it by the next turn.
-fn put_law_forward(senate: &mut Senate, rules: &SenateRules, rng: &mut GameRng) {
+fn put_law_forward(senate: &mut Senate, world: &World<'_>, rng: &mut GameRng) {
+    let rules = world.rules;
     if rules.laws.is_empty() {
         return;
     }
@@ -1043,6 +1100,7 @@ fn put_law_forward(senate: &mut Senate, rules: &SenateRules, rng: &mut GameRng) 
     }
     let mut b = Bill::new(BillId::Law(row), None, None);
     b.stage = 1;
+    b.years[0] = world.year;
     // The members hear of it (`BillProposed`): the original tells the
     // local player when it has a seat; the port tells every member.
     for e in sitting(senate) {
@@ -1162,6 +1220,7 @@ mod tests {
                 holdings: &self.holdings,
                 stars: 50,
                 ranks: self.ranks.as_deref(),
+                year: 55,
             };
             senate_turn(&mut self.senate, &mut self.diplomacy, &world, &mut self.rng)
         }
@@ -1296,15 +1355,39 @@ mod tests {
             g.turn();
         }
         assert_eq!(g.senate.laws.len(), 1);
+        assert_eq!(g.senate.laws[0].years, [55, 55]);
         let turns = g.senate.laws[0].turns;
         assert!((2..=6).contains(&turns) || turns == 4);
-        if row == 0 {
-            assert_eq!(g.senate.law_effects(&g.rules, EmpireId(0)).len(), 1);
-        }
         for _ in 0..turns {
             g.turn();
         }
         assert!(g.senate.laws.is_empty(), "lapsed");
+    }
+
+    #[test]
+    fn an_ignored_law_is_resented() {
+        let mut g = Game::new(3, &[1, 1, 1]);
+        g.senate.seats[2] = seat::OBSERVER;
+        let mut law = Bill::new(BillId::Law(0), None, None);
+        law.turns = 9;
+        g.senate.laws.push(law);
+        let me = EmpireId(0);
+        let feels = |g: &Game, who: u32, of: u32| {
+            let (who, of) = (EmpireId(who), EmpireId(of));
+            let r = g.diplomacy.relation(who, of).unwrap();
+            r.sides[usize::from(r.empires.0 != who)].casus_belli
+        };
+        g.senate.resent_ignored(&mut g.diplomacy, &g.parties);
+        assert_eq!(feels(&g, 1, 0), 0, "nobody ignores it");
+        g.senate.ignore(me, 0, true);
+        g.senate.resent_ignored(&mut g.diplomacy, &g.parties);
+        // -5, a third of it from a clean slate, as `0x5b4b50` damps it.
+        assert_eq!((feels(&g, 1, 0), feels(&g, 2, 0)), (-1, -1));
+        assert_eq!((feels(&g, 0, 1), feels(&g, 1, 2)), (0, 0));
+        // Heeded again, it is as it was.
+        g.senate.ignore(me, 0, false);
+        g.senate.resent_ignored(&mut g.diplomacy, &g.parties);
+        assert_eq!(feels(&g, 1, 0), -1);
     }
 
     #[test]
@@ -1359,6 +1442,7 @@ mod tests {
             holdings: &g.holdings,
             stars: 0,
             ranks: None,
+            year: 0,
         };
         take_effect(&b, &mut g.senate, &mut g.diplomacy, &world);
         assert!(!g.senate.sits(EmpireId(1)));

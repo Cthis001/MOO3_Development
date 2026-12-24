@@ -2,9 +2,9 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
-Victory screen) is `git show 65d445e:handoff.md`: its "Left" and "For the next
-QA" still stand, and so do the older handoffs it names.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (planet
+money and gifts, row 9.65) is `git show 345925b:handoff.md`: its "Left" and "For
+the next QA" still stand, and so do the older handoffs it names.
 
 ## What this thread did
 
