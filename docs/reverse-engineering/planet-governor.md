@@ -634,6 +634,9 @@ has both cleared. Nothing in the turn sets `+0x7a`.
 **On a border** (slot `0x538`, `0x6a6320`): the planet's star (system
 `+0x60`, a `tStar`) keeps a list of the empires with a system there
 (`+0x130`, one `tSystemImp` each, added by its constructor `0x6d9700`).
+An empire gets one with its first planet there (`0x6761d0`) and with its
+first *region*: its people settled on a planet nobody owns, or regions it
+took on another's (`0x6bcc08`, `0x69cd84`).
 More than one there, or at a star one link away (the star's `+0x48`:
 lanes, off-road links and wormholes) more than one or one that is not the
 planet's owner, is a border.
@@ -660,12 +663,13 @@ the turn already finds new owners (`new_rates`). `Plans` on each empire
 (imported from `field_1d8`), orders 23/24 as `SetPlanetClass` and 45 as
 `SetDevelopmentPlan`, and `governor::score_from` starts from the plans'
 goals. Against the long game's
-autosaves 30 to 40 the classes match for 487 of 533 colonies. Most of the
-rest are Frontier where the port says Secondary: the port counts the
-empires owning planets at a star, and the original's star lists hold
-more (often another empire's task force is at the star, which suggests a
-fleet's sector adds a `tSystemImp`; not traced). A few are Starving or
-New where the original has the other, from the port's food figures.
+autosaves 30 to 40 the classes match for 487 of 533 colonies, counting the
+empires with planets at a star. Counting those with a region too (plan 9.4),
+the saves of turns 30 to 100, ten turns apart, match for 758 of 828, with
+Frontier differing for 28. Of 46 systems there without a planet of their
+empire 38 have a region of it; 9 of those are planets just settled, with
+nobody on them yet, which the import leaves out. The other 8 are not
+explained.
 
 ## The viceroy switch (5.10)
 

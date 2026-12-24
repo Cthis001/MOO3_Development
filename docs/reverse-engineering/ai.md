@@ -992,9 +992,18 @@ turn.
 defenders, free task forces and what its threatened systems defend
 themselves with) over all the threats, kept between 1.5
 and 3 (`"1.5"` at `0x92256b`). For each threatened system, the empire
-wants that ratio times the threat. The systems are taken capital first
-(`0x62d4a0` then puts shipyard systems and planet class first; the port
-goes by star after the capital). At each arrival turn `t` of the
+wants that ratio times the threat. The systems are sorted first
+(`0x62d4a0`): the capital's; those with a Mobilization Center (system
+slot 27); those with more than two star lanes and wormholes (star slot 21);
+then by system `+0x88`, the empire's planets there with their values times
+their regions added up (`0x6a79e0` passes it on; it is in the saves, and
+matches the planets' own values in all of them), the largest first. The
+second and third tests are written so that of two systems that differ,
+*each* goes before the other (original bug 136). The sort of up to 20
+systems (`0x63b920`) swaps the last one that goes before the best so far
+into each place, so a deployment centre is looked after first only when
+its star comes later in the list. The port does the same
+(`military_ai::defence_order`). At each arrival turn `t` of the
 threats (`0x62f990`), the defense is the defenders and guards there by
 turn `t`, so with what the system defends itself with.
 While it is less than the want, the military acts in two steps.
@@ -1525,23 +1534,26 @@ planet's system. Planet `+0x78` below 0 (no owner) gives 0.
   * `30 x` the owner's units on the planet over three per region;
   * `50 x` its missile, fire and fighter bases (`0x6a3790`) over
     `ceil(2.5 x regions)`, at most 1;
-  * `70 x` the ships at the planet (slot `0x274`) over three per race
-    living there plus three (slot `0x278`: `3 x +0x108 + 3`), at most 1;
+  * `70 x` the ships at the planet (slot `0x274`) over its places for them
+    (slot `0x278`: `3 x +0x108 + 3`, three and three for each moon; once
+    read as each race living there), at most 1;
   * `trunc(0.75 x` the largest hull the empire can build (empire slot
-    `0x384`)`) x` that same three per race plus three, at most 70.
+    `0x384`)`) x` those same places, at most 70.
 
 **In the port** (`planet_value::planet_value`), worked out from the game
 as it stands rather than kept from the last economy turn:
 
-* The port's areas always use the empire's best technologies, so every
-  built general area is up to date.
-* A planet has one race, its owner's; the people are its regions'
-  population, the cap the race's region limits with the race's, the
-  empire's and the planet's events' modifiers.
+* An area's cost is that of the buildings it has, as the original's.
+* A region goes by the people living in it, an empty one by the people most
+  of the planet is, for its limit and its fertility.
 * The land score's clean-up cost uses the empire's price level for
   industry, without the planet's own effects.
-* Planetary bases are not ported (0). The ships at the planet are the
-  owner's base designs at the star.
+* The ships at the planet are the owner's orbital ships there.
+* Against the values in the saves of cthis's long game, turns 30 to 100:
+  822 of the 868 planets with an owner are within 10 points, 160 of 173 at
+  turn 100 (62 before the moons, the areas' own buildings and mixed
+  peoples). The rest are planets settled since the original last worked the
+  value out, and people grown since.
 * The garrisons, the capital's move (pass 106) and the war losses (pass
   108) read the value. The planet exchange still leaves it out.
 

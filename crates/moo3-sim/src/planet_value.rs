@@ -36,22 +36,55 @@ fn fertility_share(level: usize) -> Fixed {
     Fixed::from_ratio(TENTHS[level.min(9)], 10).unwrap_or(Fixed::ZERO)
 }
 
+/// What every building an empire knows for each kind of economy area costs
+/// (`0x6a6cf0`), by the kind's code; spaceports are left out.
+type AreaCosts = [i64; 9];
+
+fn area_costs(
+    rules: &crate::research::ResearchRules,
+    tech: &crate::research::Research,
+) -> AreaCosts {
+    use crate::planet_buildings::Place;
+    let mut out = AreaCosts::default();
+    for (rule, app) in rules.applications.iter().zip(&tech.apps) {
+        let known = app
+            .project
+            .is_some_and(|p| p.state == crate::projects::state::COMPLETE);
+        if let (true, Some(Place::Area(kind))) = (known, rule.building.place) {
+            if kind != crate::economy::AreaKind::Spaceport {
+                out[usize::from(kind.code())] += rule.cost.map_or(0, |c| c.trunc());
+            }
+        }
+    }
+    out
+}
+
 /// The economy areas score (`0x6a6cf0`). When every region's two general
-/// areas are built, each that is up to date counts 1 (its cost, the sum
-/// of its technologies' `Cost`, divided by the cost of every technology
-/// of its kind the empire knows, truncated); otherwise none counts. The
-/// port's areas always use the empire's best technologies, so every
-/// built area is up to date.
-fn areas_score(planet: &Planet) -> u32 {
+/// areas are built, each adds what its own buildings cost over what all its
+/// kind's that the empire knows do (`costs`), truncated: 1 for an area with
+/// every one of them. Otherwise none counts.
+fn areas_score(rules: &crate::research::ResearchRules, costs: &AreaCosts, planet: &Planet) -> u32 {
     let regions = &planet.body.regions;
-    let built: usize = regions
-        .iter()
-        .map(|r| r.areas.0[..2].iter().flatten().count())
-        .sum();
-    if regions.is_empty() || built < 2 * regions.len() {
+    let areas = || {
+        let of = |r| -> [_; 2] {
+            let r: &crate::system::Region = r;
+            [0, 1].map(|s| r.areas.0[s].map(|k| (k, &r.area_buildings[s])))
+        };
+        regions.iter().flat_map(of).flatten()
+    };
+    if regions.is_empty() || areas().count() < 2 * regions.len() {
         return 0;
     }
-    u32::try_from(built).unwrap_or(u32::MAX).min(350)
+    let score: i64 = areas()
+        .map(|(kind, buildings)| {
+            let own = crate::planet_buildings::costs(rules, buildings);
+            match costs[usize::from(kind.code())] {
+                0 => 0,
+                all => own.trunc() / all,
+            }
+        })
+        .sum();
+    score.clamp(0, 350) as u32
 }
 
 /// The people score (`0x6a72c0`, with the summary of planet slot
@@ -85,15 +118,16 @@ pub fn people_score(pop: Fixed, cap: Fixed) -> u32 {
 }
 
 /// The land score (`0x6a7030`): each region's fertility level for the
-/// planet's people (region slot 7, `0x6bc3c0`: the population tables'
-/// `FertilityLevel` for its ecosystem and the planet's climate class)
+/// people in it, or in an empty region most of the planet's (region slot 7,
+/// `0x6bc3c0`: the population tables' `FertilityLevel` for its ecosystem
+/// and the planet's climate class for them, in `classes`),
 /// gives its share of `300 / regions`. The sum loses up to 50 for what
 /// cleaning up the planet's pollution costs (`0x1f8`) beyond its money
 /// after upkeep (`0x1f4`), and is truncated.
 fn land_score(
     tables: &moo3_data::rules::PopulationTables,
     planet: &Planet,
-    class: u8,
+    classes: &[u8],
     building: i64,
 ) -> u32 {
     let n = planet.body.regions.len();
@@ -101,10 +135,10 @@ fn land_score(
         return 0;
     }
     let each = Fixed::ONE.div_int(n as i64) * Fixed::from_int(300);
-    let class = usize::from(class.min(7));
-    let total = planet.body.regions.iter().fold(Fixed::ZERO, |a, r| {
+    let regions = planet.body.regions.iter().zip(classes);
+    let total = regions.fold(Fixed::ZERO, |a, (r, class)| {
         let d = (i64::from(r.ecosystem) + 2).clamp(0, 4) as usize;
-        let level = usize::from(tables.fertility[d][class]);
+        let level = usize::from(tables.fertility[d][usize::from(*class.min(&7))]);
         a + fertility_share(level) * each
     });
     let over = unpaid_clean_up(&planet.budget, planet.economy.gross_product, building);
@@ -127,15 +161,22 @@ fn unpaid_clean_up(b: &crate::spending::Budget, gross_product: i64, building: i6
 /// The defence score (`0x6a76f0`), the sum of four parts, at most 150:
 ///
 /// * the owner's units on the planet over three per region, times 30;
-/// * its missile, fire and fighter bases over `ceil(2.5 x regions)`, at
-///   most 1, times 50 (planetary buildings are not ported: 0);
-/// * the ships at the planet over three per race living there plus
-///   three, at most 1, times 70 (here the owner's base designs at the
+/// * its missile, fire and fighter bases ([`bases_of`]) over
+///   `ceil(2.5 x regions)`, at most 1, times 50;
+/// * the ships at the planet over its places for them (planet slot
+///   `0x278`), three and three per moon, at most 1, times 70 (here the owner's base designs at the
 ///   star);
 /// * `0.75 x` the largest hull the empire can build (truncated) times
-///   that same three per race plus three, at most 70.
-fn defence_score(units: i64, regions: usize, races: i64, ships: i64, max_hull: i64) -> u32 {
-    let room = 3 * races + 3;
+///   those same places, at most 70.
+fn defence_score(
+    units: i64,
+    bases: i64,
+    regions: usize,
+    moons: usize,
+    ships: i64,
+    max_hull: i64,
+) -> u32 {
+    let room = 3 * moons as i64 + 3;
     let mut score = 0;
     if units != 0 && regions > 0 {
         let per = Fixed::from_int(units)
@@ -143,8 +184,11 @@ fn defence_score(units: i64, regions: usize, races: i64, ships: i64, max_hull: i
             .unwrap_or(Fixed::ZERO);
         score += (per * Fixed::from_int(30)).trunc();
     }
-    let bases = 0;
-    score += 50 * bases;
+    let places = (5 * regions as i64 + 1) / 2;
+    if places > 0 {
+        let share = Fixed::from_int(bases).div_int(places).min(Fixed::ONE);
+        score += (share * Fixed::from_int(50)).trunc();
+    }
     let share = if ships != 0 {
         Fixed::from_int(ships)
             .checked_div(Fixed::from_int(room))
@@ -319,9 +363,9 @@ pub struct Valuer<'a> {
     state: &'a GameState,
     /// Orbital ships by owner and star.
     orbitals: crate::fleet::Stations,
-    /// By the empire's place in `state.empires`: its effects and largest
-    /// hull, once asked for.
-    empires: Vec<std::cell::OnceCell<(Vec<crate::modifiers::Entry>, i64)>>,
+    /// By the empire's place in `state.empires`: its effects, largest
+    /// hull and what its buildings for economy areas cost, once asked for.
+    empires: Vec<std::cell::OnceCell<(Vec<crate::modifiers::Entry>, i64, AreaCosts)>>,
 }
 
 impl<'a> Valuer<'a> {
@@ -360,30 +404,57 @@ impl<'a> Valuer<'a> {
         let Some(info) = races.race_for(e.id, e.race) else {
             return PlanetValue::default();
         };
-        let (effects, max_hull) = match self.empires.get(i) {
-            Some(cell) => cell.get_or_init(|| (e.effects(), e.tech.max_hull(&races.research))),
+        let (effects, max_hull, costs) = match self.empires.get(i) {
+            Some(cell) => cell.get_or_init(|| {
+                let rules = &races.research;
+                (
+                    e.effects(),
+                    e.tech.max_hull(rules),
+                    area_costs(rules, &e.tech),
+                )
+            }),
             None => return PlanetValue::default(),
         };
         let tables = &races.population;
-        let class = crate::population::climate_class(tables, &planet.body, info.habitability);
-        let pop = planet
-            .body
-            .regions
-            .iter()
-            .fold(Fixed::ZERO, |a, r| a + r.population);
+        let regions = &planet.body.regions;
+        let pop = regions.iter().fold(Fixed::ZERO, |a, r| a + r.population);
         let lives = pop > Fixed::ZERO;
-        let people = if lives {
-            let mut mods = info.modifiers(effects);
-            mods.0.extend(planet.event_effects.iter().copied());
-            mods.0.extend(crate::specials::planet_effects(planet));
-            let cap = info
-                .region_limits(races, planet, &mods)
-                .into_iter()
-                .fold(Fixed::ZERO, |a, l| a + l);
-            people_score(pop, cap)
-        } else {
-            0
-        };
+        // Who lives in each region: an empty one goes as the people most of
+        // the planet is.
+        let own = crate::migration::people_of(&info);
+        let most = most_people(planet, own);
+        let mut seen: Vec<(crate::system::People, u8, Vec<Fixed>)> = Vec::new();
+        let mut cap = Fixed::ZERO;
+        let mut classes = Vec::with_capacity(regions.len());
+        for (i, r) in regions.iter().enumerate() {
+            let who = match r.population > Fixed::ZERO {
+                true => r.others().unwrap_or(own),
+                false => most,
+            };
+            let at = seen.iter().position(|s| s.0 == who).or_else(|| {
+                let people = if who == own {
+                    races.race_for(e.id, e.race)
+                } else {
+                    races.people(who)
+                }?;
+                let mut mods = people.modifiers(effects);
+                mods.0.extend(planet.event_effects.iter().copied());
+                mods.0.extend(crate::specials::planet_effects(planet));
+                let class =
+                    crate::population::climate_class(tables, &planet.body, people.habitability);
+                seen.push((who, class, people.region_limits(races, planet, &mods)));
+                Some(seen.len() - 1)
+            });
+            let (class, limit) = at.map_or((7, Fixed::ZERO), |at| {
+                (
+                    seen[at].1,
+                    seen[at].2.get(i).copied().unwrap_or(Fixed::ZERO),
+                )
+            });
+            classes.push(class);
+            cap += limit;
+        }
+        let people = if lives { people_score(pop, cap) } else { 0 };
         // Empire-wide effects set the price level of its industry.
         let level = info
             .modifiers(effects)
@@ -399,18 +470,60 @@ impl<'a> Valuer<'a> {
         let at = moo3_core::StarId(star as u32);
         let ships = self.orbitals.at(owner, at, planet.orbit);
         PlanetValue {
-            areas: areas_score(planet),
+            areas: areas_score(&races.research, costs, planet),
             people,
-            land: land_score(tables, planet, class, building),
+            land: land_score(tables, planet, &classes, building),
             defence: defence_score(
                 units,
+                bases(&races.research, planet).iter().sum(),
                 planet.body.regions.len(),
-                i64::from(lives),
+                planet.moons.len(),
                 ships,
                 *max_hull,
             ),
         }
     }
+}
+
+/// The people most of the planet is (`0x695b60`), `own` being its owner's.
+fn most_people(planet: &Planet, own: crate::system::People) -> crate::system::People {
+    let mut sums: Vec<(crate::system::People, Fixed)> = Vec::new();
+    for r in &planet.body.regions {
+        if r.population <= Fixed::ZERO {
+            continue;
+        }
+        let who = r.others().unwrap_or(own);
+        match sums.iter_mut().find(|s| s.0 == who) {
+            Some(s) => s.1 += r.population,
+            None => sums.push((who, r.population)),
+        }
+    }
+    let mut best = (own, Fixed::ZERO);
+    for s in sums {
+        if s.1 > best.1 {
+            best = s;
+        }
+    }
+    best.0
+}
+
+/// The planet's missile, direct fire and fighter bases (planet slot 373,
+/// `0x6a3790`, asked for each of the three): its buildings whose technology
+/// has the value, each counted once whatever the value is.
+pub fn bases(rules: &crate::research::ResearchRules, planet: &Planet) -> [i64; 3] {
+    let has = |tag: &str| {
+        let t = crate::modifiers::Tag::new(tag);
+        planet
+            .buildings
+            .iter()
+            .filter(|&&b| {
+                crate::planet_buildings::values(rules, b)
+                    .iter()
+                    .any(|v| v.tag == t)
+            })
+            .count() as i64
+    };
+    ["MisBase", "FireBase", "FightBas"].map(has)
 }
 
 /// The owner's units on the planet (planet slot `0x3a0`, `0x6a1770`).
@@ -455,12 +568,16 @@ mod tests {
 
     #[test]
     fn defence_counts_troops_ships_and_hulls() {
-        // No troops, no ships, hull 4 with one race: 3 x 6 = 18.
-        assert_eq!(defence_score(0, 3, 1, 0, 4), 18);
+        // No troops, no ships, hull 4 and one moon: 3 x 6 = 18.
+        assert_eq!(defence_score(0, 0, 3, 1, 0, 4), 18);
         // Nine units over three regions: 30 more; three ships of six: 35.
-        assert_eq!(defence_score(9, 3, 1, 3, 4), 18 + 30 + 35);
+        assert_eq!(defence_score(9, 0, 3, 1, 3, 4), 18 + 30 + 35);
+        // Two bases of the eight three regions have places for: 12 more;
+        // more bases than places count no more than full.
+        assert_eq!(defence_score(0, 2, 3, 1, 0, 4), 18 + 12);
+        assert_eq!(defence_score(0, 9, 3, 1, 0, 4), 18 + 50);
         // Capped at 150.
-        assert_eq!(defence_score(90, 3, 1, 30, 20), 150);
+        assert_eq!(defence_score(90, 0, 3, 1, 30, 20), 150);
     }
 
     #[test]

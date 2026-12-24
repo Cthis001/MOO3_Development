@@ -380,12 +380,12 @@ original's other users:
 
 * The system screen's economics figures (`0x576ac0`): short to one place
   from 100,000 up, or from 10,000 for its sums; plain below. Ported
-  (`main_screen::amount`, 9.26). The others are not yet:
+  (`main_screen::amount`, 9.26).
 * The planets list (`0x4c9e70`): food, minerals, industry and research
   short with no decimals from 10,000 up. Its AU line is mode 0, plain
-  digits with no commas.
-* The budget tab's slider amounts and TOTAL SPENT (`0x4220a0`) have
-  commas, as do two figures of the panel with `RPExpecT` (`0x45987c`).
+  digits with no commas. Ported (9.65).
+* The budget tab's slider amounts and TOTAL SPENT (`0x4220a0`, each amount
+  at least 0, `0x422220`) have commas. Ported (9.65). So do two figures of the panel with `RPExpecT` (`0x45987c`).
 
 ## Finance budget tab
 
@@ -2209,13 +2209,17 @@ The holder column's species and race words, the list's own order, the
 money line and Shipyard Capacity are ported since; see "Planets list's
 order and words (QA round 15)".
 
-Not ported yet: the
-planet classes (Classification shows the first `PLCLS` word), the
-food and minerals colours' exact rule (the port: green above need, yellow
-at it, red below). The original's (planet slots `0x400` to `0x414`), read
-but not ported: with v = the resource's balance + its need + what industry
-wants, v below what the planet makes is green, above it yellow, else white
-at balance 0 and red otherwise.
+The food and minerals colours (planet slots `0x400` to `0x414`, `0x6a2320`
+to `0x6a2680`): with v = the good's balance + what the people need + what
+industry wants, v below what the planet makes is green (it sent some away),
+above it yellow (it got some), else white with a balance of 0 or more and red
+below. Ported as `main_screen::goods_colour` (9.65).
+
+Classification (`0x4cb8f0`) is `PLSDCLA1` and `PLSDCLA2` with the planet's two
+classes. Military (`0x4cb5b0`) is the kinds of bases the planet has
+(`PLSDMMIS`, `PLSDMBEA`, `PLSDMFIG` with ", " between, else `PLSDMNOB`), its
+orbital ships (`PLSDMORB`, planet slot `0x274`) and the viewer's ground units
+(`PLSDMGRU`). None has a dash before it. Ported (9.65).
 
 ### The AU, Unrest and Build Queue lines (plan 9.65)
 

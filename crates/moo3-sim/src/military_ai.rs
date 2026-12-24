@@ -885,6 +885,73 @@ impl Plan<'_> {
     }
 }
 
+/// What the defence's order reads of a threatened system (`0x62d4a0`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Threatened {
+    star: usize,
+    capital: bool,
+    /// A Mobilization Center of the empire's (system slot 27).
+    centre: bool,
+    /// More than two star lanes and wormholes (star slot 21, over 2).
+    crossing: bool,
+    /// Its planets' values times their regions, added up (system slot 111).
+    value: u64,
+}
+
+impl Threatened {
+    fn new(
+        state: &GameState,
+        values: &crate::planet_value::Valuer<'_>,
+        yards: &[usize],
+        me: EmpireId,
+        star: usize,
+    ) -> Threatened {
+        let g = &state.galaxy;
+        let id = StarId(star as u32);
+        let lanes = g.lanes.iter().map(|l| (l.from, l.to));
+        let holes = g.wormholes.iter().map(|w| (w.a, w.b));
+        let links = lanes.chain(holes).filter(|&(a, b)| a == id || b == id);
+        let planets = g.systems.get(star).into_iter().flatten();
+        Threatened {
+            star,
+            capital: state.empire(me).is_some_and(|e| e.home == Some(id)),
+            centre: yards.contains(&star),
+            crossing: links.count() > 2,
+            value: planets
+                .flat_map(|s| &s.planets)
+                .filter(|p| p.owner == Some(me))
+                .map(|p| u64::from(values.value(star, p).total()) * p.body.regions.len() as u64)
+                .sum(),
+        }
+    }
+
+    /// Whether it goes before `other`. Kept from the original: of two that
+    /// differ in a deployment centre (or else in being a crossing), each is
+    /// said to go before the other, so the one looked at later does.
+    fn before(&self, other: &Threatened) -> bool {
+        if self.capital || other.capital {
+            return self.capital;
+        }
+        self.centre != other.centre || self.crossing != other.crossing || self.value > other.value
+    }
+}
+
+/// Sorts as the original does lists of up to 20 (`0x63b920`): each place in
+/// turn swaps with the last of the rest that goes before the best so far.
+/// (It sorts longer lists another way, whose pivots hang on the sorts made
+/// since the program started; no empire is threatened at so many systems.)
+fn defence_order(list: &mut [Threatened]) {
+    for i in 0..list.len() {
+        let mut best = i;
+        for j in i + 1..list.len() {
+            if list[j].before(&list[best]) {
+                best = j;
+            }
+        }
+        list.swap(i, best);
+    }
+}
+
 /// The warship deployment of a computer empire this turn (military slot
 /// 10, `0x62d5d0`). See `docs/reverse-engineering/ai.md`, "Defending
 /// colonies" and "Attacks".
@@ -895,7 +962,7 @@ impl Plan<'_> {
 /// Its own warship task forces defend a threatened system, attack an
 /// empire, or are free. Defenders a system can spare and attackers whose
 /// target is gone or no longer to be fought go free (`0x62eae0`,
-/// `0x6302b0`). For each threatened system, its capital first, it wants
+/// `0x6302b0`). For each threatened system, in [`defence_order`], it wants
 /// `ratio` times the threat: what it has (reserve, free task forces,
 /// defenders) over all the threats, from 1.5 to 3. It sends free task
 /// forces that are at a star, can get there within 4 turns and are not
@@ -1033,13 +1100,17 @@ pub fn deploy(
         .map(|&star| (star, system_guard(state, me, star)))
         .collect();
     let guarding: Fixed = guards.values().fold(Fixed::ZERO, |a, &v| a + v);
-    // The threatened systems, its capital first.
+    let yards = gathering_systems(state, me);
+    // The threatened systems, in the order they are looked after.
     let mut order: Vec<usize> = threats.keys().copied().collect();
-    if let Some(home) = e.home.map(|h| h.0 as usize) {
-        if let Some(i) = order.iter().position(|&s| s == home) {
-            let h = order.remove(i);
-            order.insert(0, h);
-        }
+    if order.len() > 1 {
+        let values = crate::planet_value::Valuer::new(state);
+        let mut list: Vec<Threatened> = order
+            .iter()
+            .map(|&star| Threatened::new(state, &values, &yards, me, star))
+            .collect();
+        defence_order(&mut list);
+        order = list.iter().map(|t| t.star).collect();
     }
     // Defenders a system can spare go free (`0x62eae0`).
     for &star in &order {
@@ -1120,7 +1191,6 @@ pub fn deploy(
                 .trunc(),
         );
     let links = crate::settling::links(galaxy, &state.travel_costs());
-    let yards = gathering_systems(state, me);
     let mut plan = Plan {
         state,
         me,
@@ -2779,6 +2849,37 @@ pub fn smackdown(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn threatened_systems_are_defended_in_the_originals_order() {
+        let at = |star, value| super::Threatened {
+            star,
+            capital: false,
+            centre: false,
+            crossing: false,
+            value,
+        };
+        let order = |mut list: Vec<super::Threatened>| {
+            super::defence_order(&mut list);
+            list.iter().map(|t| t.star).collect::<Vec<_>>()
+        };
+        // By value, the capital first.
+        let mut home = at(4, 1);
+        home.capital = true;
+        assert_eq!(
+            order(vec![at(1, 5), at(2, 9), at(3, 7), home]),
+            [4, 2, 3, 1]
+        );
+        // A deployment centre goes before the others only when it is looked
+        // at after them: the original says each of the two goes first.
+        let mut centre = at(9, 1);
+        centre.centre = true;
+        assert_eq!(order(vec![at(1, 5), at(2, 9), centre]), [9, 2, 1]);
+        assert_eq!(order(vec![centre, at(1, 5)]), [1, 9]);
+        let mut crossing = at(8, 1);
+        crossing.crossing = true;
+        assert_eq!(order(vec![crossing, at(1, 5)]), [1, 8]);
+    }
+
     use super::*;
 
     #[test]

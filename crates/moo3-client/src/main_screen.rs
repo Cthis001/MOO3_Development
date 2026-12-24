@@ -6893,6 +6893,23 @@ const YELLOW: [u8; 3] = [255, 255, 0];
 const RED: [u8; 3] = [255, 0, 0];
 const CYAN: [u8; 3] = [0, 255, 255];
 
+/// The colour of a planet's food or minerals in the planets list (planet
+/// slots `0x400` to `0x414`, `0x6a2320` to `0x6a2680`): green when it sent
+/// some of what it made elsewhere, yellow when it got some from elsewhere,
+/// else white with enough for its people and industry and red without.
+fn goods_colour(
+    made: moo3_core::Fixed,
+    wanted: moo3_core::Fixed,
+    balance: moo3_core::Fixed,
+) -> [u8; 3] {
+    match (balance + wanted).cmp(&made) {
+        std::cmp::Ordering::Less => GREEN,
+        std::cmp::Ordering::Greater => YELLOW,
+        _ if balance >= moo3_core::Fixed::ZERO => [255, 255, 255],
+        _ => RED,
+    }
+}
+
 /// A species family's name (`0x6caeb0`): the list `SPECS` for the eight one
 /// may play, a string for each of the others (`SPECS013`: Elder
 /// Civilization).
@@ -7039,33 +7056,29 @@ pub fn planet_line(
     if status == 0 {
         line.middle = "PlStInha";
         let e = &p.economy;
-        let n = |f: moo3_core::Fixed| (f.to_f64().round() as i64).to_string();
+        let n = |f: moo3_core::Fixed| match f.round() {
+            n @ 10_000.. => crate::amounts::short(n, 0),
+            n => n.to_string(),
+        };
         let item = "plstRItm";
         // The icon beside it, then the figure (`0x5641b0`).
         m.texts.insert(
             format!("{item}/@44,51"),
             word("BUDGXXAU", "%value% AU").replace("%value%", &p.budget.income.to_string()),
         );
-        let need_food = e.bio_food_needed;
-        let need_minerals = e.mineral_food_needed + e.industry_minerals_wanted;
-        let colour = |made: moo3_core::Fixed, need: moo3_core::Fixed| {
-            if need <= moo3_core::Fixed::ZERO {
-                None
-            } else if made > need {
-                Some(GREEN)
-            } else if made == need {
-                Some(YELLOW)
-            } else {
-                Some(RED)
-            }
-        };
+        let food = goods_colour(
+            e.bio,
+            e.bio_food_needed + e.industry_bio_wanted,
+            e.bio_balance,
+        );
+        let minerals = goods_colour(
+            e.minerals,
+            e.mineral_food_needed + e.industry_minerals_wanted,
+            e.mineral_balance,
+        );
         let cells = [
-            ("EUINRect@6,1/@1,24", n(e.bio), colour(e.bio, need_food)),
-            (
-                "EUINRect@40,1/@1,24",
-                n(e.minerals),
-                colour(e.minerals, need_minerals),
-            ),
+            ("EUINRect@6,1/@1,24", n(e.bio), Some(food)),
+            ("EUINRect@40,1/@1,24", n(e.minerals), Some(minerals)),
             ("EUINRect@73,1/@1,24", n(e.industry), None),
             ("EUINRect@105,1/@1,24", n(e.research), None),
         ];
@@ -7242,18 +7255,55 @@ pub fn planet_line(
             Vec::new()
         }
         3 => {
-            // Planet classes are not ported: the first class word.
+            // Its two classes (`0x4cb8f0`).
             let classes = names.strings.list("PLCLS").unwrap_or_default();
-            vec![item(classes.first().cloned().unwrap_or_default())]
+            let class = |k: usize| {
+                let at = usize::from(p.standing.classes[k]);
+                classes.get(at).cloned().unwrap_or_default()
+            };
+            let first = word("PLSDCLA1", "Classification 1: %value%");
+            let second = word("PLSDCLA2", "Classification 2: %value%");
+            vec![
+                first.replace("%value%", &class(0)),
+                second.replace("%value%", &class(1)),
+            ]
         }
         _ => {
+            // The kinds of bases it has, its orbital ships and the
+            // viewer's ground units (`0x4cb5b0`).
+            let bases = rules.map_or([0; 3], |r| moo3_sim::planet_value::bases(&r.research, p));
+            let words = [
+                word("PLSDMMIS", "Missile"),
+                word("PLSDMBEA", "Beam"),
+                word("PLSDMFIG", "Fighter"),
+            ];
+            let have: Vec<_> = words.into_iter().zip(bases).filter(|b| b.1 > 0).collect();
+            let bases = if have.is_empty() {
+                word("PLSDMNOB", "No Planetary Bases")
+            } else {
+                have.into_iter().map(|b| b.0).collect::<Vec<_>>().join(", ")
+            };
+            let at = moo3_core::StarId(star as u32);
+            let orbital = |s: &&moo3_sim::fleet::Ship| {
+                s.owner == me
+                    && !s.gone
+                    && s.guards(at, orbit)
+                    && empire
+                        .and_then(|e| e.designs.get(usize::from(s.design)))
+                        .is_some_and(|d| d.kind == moo3_sim::fleet::HullKind::Orbital)
+            };
+            let orbitals = state.fleets.ships.iter().filter(orbital).count();
             let units: usize = p
                 .troops
                 .iter()
                 .filter(|f| f.empire == me)
                 .map(|f| f.units.len())
                 .sum();
-            vec![item(format!("Ground Units: {units}"))]
+            vec![
+                bases,
+                word("PLSDMORB", "Orbitals: %value%").replace("%value%", &orbitals.to_string()),
+                word("PLSDMGRU", "Ground Units: %value%").replace("%value%", &units.to_string()),
+            ]
         }
     };
     let spots: &[&str] = match choice {
@@ -7518,7 +7568,23 @@ pub(crate) mod tests {
         let own = planet_line(&state, me, &names, (1, 2), 4).unwrap();
         assert_eq!(own.middle, "PlStInha");
         assert_eq!(own.details, "PlanStat_Det_Military");
-        assert_eq!(own.details_view.texts["@7,22"], "- Ground Units: 0");
+        let details = |line: &PlanetLine| {
+            ["@7,22", "@7,36", "@7,50"].map(|k| line.details_view.texts.get(k).cloned())
+        };
+        let some = |s: &str| Some(s.to_owned());
+        assert_eq!(
+            details(&own),
+            [
+                some("No Planetary Bases"),
+                some("Orbitals: 0"),
+                some("Ground Units: 0"),
+            ]
+        );
+        let classes = planet_line(&state, me, &names, (1, 2), 3).unwrap();
+        assert_eq!(
+            details(&classes),
+            [some("Classification 1: "), some("Classification 2: "), None]
+        );
         // The AU line is the planet's tax income (planet slot 33), not the
         // ledger's AU, and cyan only while it sends a gift; its unrest is
         // the highest of its regions, at least 0; its queues show their
@@ -10475,7 +10541,7 @@ pub fn budget_tab(
     let (shares, items) = budget_items(state, e, queued);
     v.values.insert(
         "TOTAL SPENT:  %value% AU".into(),
-        items.iter().sum::<i64>().to_string(),
+        crate::amounts::grouped(items.iter().map(|&i| i.max(0)).sum()),
     );
     // The first slider row is the layout's own; three copies go under it.
     let names = strings.and_then(|s| s.list("BFSLI"));
@@ -10485,8 +10551,10 @@ pub fn budget_tab(
             r.texts.insert("budSlidR/@7,0".into(), n.clone());
         }
         let item = SLIDER_ITEMS[i];
-        r.values
-            .insert("%value% AU".into(), items[item].to_string());
+        r.values.insert(
+            "%value% AU".into(),
+            crate::amounts::grouped(items[item].max(0)),
+        );
         // The thumb centred on the share; the unrest slider's cost marks
         // (`0x679950`) are not drawn.
         let x = f32::from(shares[item]) / 1000.0 * SLIDER_WIDTH;
@@ -10507,6 +10575,23 @@ pub fn budget_tab(
 #[cfg(test)]
 mod policy_tests {
     use super::*;
+
+    #[test]
+    fn food_and_minerals_are_coloured_by_what_came_and_went() {
+        let c = |made, wanted, balance| {
+            let f = moo3_core::Fixed::from_int;
+            goods_colour(f(made), f(wanted), f(balance))
+        };
+        // Nothing moved: enough, just enough, too little.
+        assert_eq!(c(10, 4, 6), [255, 255, 255]);
+        assert_eq!(c(10, 10, 0), [255, 255, 255]);
+        assert_eq!(c(10, 12, -2), RED);
+        // Two sent away; two brought in, enough or not.
+        assert_eq!(c(10, 4, 4), GREEN);
+        assert_eq!(c(10, 12, 0), YELLOW);
+        assert_eq!(c(10, 15, -3), YELLOW);
+    }
+
     use moo3_sim::{Controller, EmpireSetup, GalaxyConfig};
 
     fn state() -> GameState {
