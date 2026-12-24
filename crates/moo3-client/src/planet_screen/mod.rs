@@ -837,9 +837,8 @@ impl PlanetScreen {
                 self.moved();
                 return Done::To(g.star, orbit);
             }
-            Act::Force(f) => {
-                self.force = (self.force != Some(f)).then_some(f);
-            }
+            // A click on the picked row leaves it picked (`0x700430`).
+            Act::Force(f) => self.force = Some(f),
             Act::Fold(f) => match self.folded.iter().position(|o| *o == f) {
                 Some(i) => drop(self.folded.remove(i)),
                 None => self.folded.push(f),

@@ -742,3 +742,169 @@ fn the_planets_list_greys_each_order_by_its_own_test() {
     });
     assert_eq!([0, 1].map(|b| shows(&state, b)), [Some(false), None]);
 }
+
+/// `0x728c60`: a larger panel's foot is where the small one's was, and its
+/// heading is 22 above its top.
+#[test]
+fn the_larger_panels_stand_on_the_small_ones_feet() {
+    let Some((state, at, layouts)) = desk() else {
+        return;
+    };
+    for (opener, small, large, heading) in [
+        ("ToMlInf2", "PlntMtry", "MilInfo2", "ToMlInf1"),
+        ("ToPltCl2", "PlntClss", "PltClsP2", "ToPltCl1"),
+        ("ToDmInf2", "PlntDemg", "DemInfo2", "ToDmInf1"),
+        ("ToPlEnv2", "PlntEnvr", "PlntEnv2", "ToPlEnv1"),
+    ] {
+        let mut d = Desk::new(&state, at, &layouts);
+        let area = |d: &Desk, name: &str| {
+            let layers = d.screen.layers(&d.game());
+            let mut all = layers.iter().rev().flat_map(Layer::areas);
+            all.find(|a| a.name == name).unwrap()
+        };
+        let small = area(&d, small);
+        d.press(opener);
+        let large = area(&d, large);
+        assert_eq!(
+            [large.at[0], large.at[1] + large.size[1]],
+            [small.at[0], small.at[1] + small.size[1]],
+            "{opener}"
+        );
+        let heading = area(&d, heading).at;
+        assert_eq!(heading, [large.at[0], large.at[1] - 22.0], "{opener}");
+    }
+}
+
+/// `0x57b860` picks the first task force at the star, whoever's, and
+/// nothing where only orbitals or system ships are.
+#[test]
+fn space_opens_on_the_first_task_force() {
+    let mut state = GameState::new(7, &moo3_sim::GalaxyConfig::default());
+    let star = StarId(3);
+    assert_eq!(military::first_task_force(&state, star), None);
+    let force = |id, owner, at| moo3_sim::fleet::TaskForce {
+        id: moo3_core::TaskForceId(id),
+        owner: EmpireId(owner),
+        star: at,
+        ..blank_force()
+    };
+    let mut gone = force(1, 1, star);
+    gone.disbanded = true;
+    state.fleets.task_forces = vec![
+        gone,
+        force(2, 1, StarId(4)),
+        force(3, 2, star),
+        force(4, 1, star),
+    ];
+    let first = military::first_task_force(&state, star);
+    assert_eq!(first, Some(ForcePick::Task(moo3_core::TaskForceId(3))));
+}
+
+fn blank_force() -> moo3_sim::fleet::TaskForce {
+    moo3_sim::fleet::TaskForce {
+        id: moo3_core::TaskForceId(0),
+        owner: ME,
+        name: String::new(),
+        mission: 0,
+        size: 0,
+        stealth: 0,
+        star: StarId(0),
+        rings: Default::default(),
+        travel: None,
+        route: Vec::new(),
+        colonize: None,
+        disbanded: false,
+        disbanding: false,
+        scrapping: false,
+        troops: Vec::new(),
+        expedition: false,
+        duty: None,
+        last_star: None,
+        blocked: false,
+        fresh: false,
+        strike_orbit: None,
+    }
+}
+
+/// What QA read off the original's MILITARY INFO of Achird I on the
+/// turn-200 KLACKON save, SPACE picked.
+#[test]
+fn space_matches_the_original_on_the_turn_200_save() {
+    let Some((state, me, names)) = ms::tests::turn_200() else {
+        return;
+    };
+    let Some((_, _, layouts)) = desk() else {
+        return;
+    };
+    let star = (0..state.galaxy.systems.len())
+        .find(|s| ms::planet_name(&state, *s, 0).starts_with("Achird "))
+        .unwrap();
+    let planets = &state.galaxy.systems[star].as_ref().unwrap().planets;
+    let g = Game {
+        state: &state,
+        names: &names,
+        player: Some(me),
+        star,
+        orbit: planets[0].orbit,
+        queued: &[],
+        layouts: &layouts,
+        pictures: None,
+    };
+    assert_eq!(ms::planet_name(&state, star, 0), "Achird I");
+    let mut screen = PlanetScreen::open(Opener::List);
+    let press = |screen: &mut PlanetScreen, name: &str| {
+        let layers = screen.layers(&g);
+        let mut all = layers.iter().rev().flat_map(Layer::areas);
+        let a = all.find(|a| a.name == name).unwrap();
+        let q = [a.at[0] + a.size[0] / 2.0, a.at[1] + a.size[1] / 2.0];
+        screen.press(&g, q, false, false)
+    };
+    press(&mut screen, "ToMlInf2");
+    // The heading stands just over the panel: 22 above its top.
+    let tops = |name: &str| {
+        let layers = screen.layers(&g);
+        let mut all = layers.iter().rev().flat_map(Layer::areas);
+        all.find(|a| a.name == name).unwrap().at[1]
+    };
+    assert_eq!([tops("ToMlInf1"), tops("MiltInfo")], [32.0, 54.0]);
+    press(&mut screen, "ToSpcFrR");
+    let rows = |screen: &PlanetScreen| {
+        let layers = screen.layers(&g);
+        let mut lit = Vec::new();
+        for part in layers.iter().flat_map(|l| &l.parts) {
+            if let Extra::Row { view, .. } = &part.what {
+                if view.fades.get("TFrcsTmp") == Some(&1.0) {
+                    lit.push(view.texts["TFrcsTmp/@35,2"].clone());
+                }
+            }
+        }
+        lit
+    };
+    // The save spells it with two spaces.
+    let name = "10  I.F. Det";
+    assert_eq!(rows(&screen), [name]);
+    let layers = screen.layers(&g);
+    let forces = layers
+        .iter()
+        .find(|l| l.view.texts.contains_key("TFrcNmeR/EUINRect@43,0"))
+        .unwrap();
+    let words = ["TFrcNmeR", "NumPcktR", "NumEsctR", "NumCoreR", "TFrcDstR"]
+        .map(|r| forces.view.texts[&format!("{r}/EUINRect@43,0")].as_str());
+    assert_eq!(words, [name, "0", "0", "1", "None"]);
+    assert!(!forces.view.pictures["ShipVoxR"].is_empty());
+    assert!(!forces.view.buttons.contains_key(ms::DISBAND_SELECTED));
+    // A second click on a row leaves it picked (`0x700430`).
+    let &(act, ..) = forces
+        .spots
+        .iter()
+        .find(|(act, ..)| matches!(act, Act::Force(ForcePick::Ship(_))))
+        .unwrap();
+    for _ in 0..2 {
+        screen.act(&g, act, false, None);
+        assert!(rows(&screen).is_empty());
+    }
+    assert!(matches!(
+        press(&mut screen, ms::DISBAND_SELECTED),
+        Some(Done::Stay)
+    ));
+}
