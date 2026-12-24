@@ -1377,7 +1377,7 @@ is drawn from the AI's stream for them when both are empty. The differences:
 * A task force at a listed star with stars still to go to is left alone;
   what the original does with one was not traced.
 * A ship with both kinds of pods is sent as a colony ship.
-* Outpost task forces on their way are looked for each time (row 148 of
+* Outpost task forces on their way are looked for each time (row 149 of
   [`original-bugs.md`](../original-bugs.md)).
 
 ## Colony task forces (pass 67)

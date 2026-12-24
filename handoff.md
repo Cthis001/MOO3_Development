@@ -2,10 +2,10 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoffs before are the
-Planets tab's filters and buttons (PR 530) and `git show d37e99c:handoff.md`
-(Regional Zoning); what they and the ones they name list as left, next or for
-the next QA still stands.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before is
+`git show 940d67d:handoff.md` (the Planets tab's filters and buttons); what it
+and the ones it names list as left, next or for the next QA still stands,
+except its first two leftovers, which are done here.
 
 ## What this thread did
 
@@ -24,7 +24,7 @@ All of it was read in the original's code; none was watched in play.
 * The Planets tab shows picks: the button pressed and a mark on the line, for
   migration too. The star system screen's SEND COLONY and SEND OUTPOST use the
   same lists, or send the picked ship.
-* Original faults kept: rows 145 to 147 of `docs/original-bugs.md`. Row 148 is
+* Original faults kept: rows 146 to 148 of `docs/original-bugs.md`. Row 149 is
   not kept, because it would differ between machines.
 
 ## Left
