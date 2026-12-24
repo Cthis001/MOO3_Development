@@ -102,11 +102,17 @@ impl Chat {
         }
     }
 
-    /// A click on the panel's rect `name`; `right` steps the empire back.
+    /// Line `line` of the empire box's list was picked: the fourth button
+    /// names it, and is picked with it.
+    pub fn pick_empire(&mut self, line: usize) {
+        self.to = 3;
+        self.empire = line;
+    }
+
+    /// A click on the panel's rect `name`, but for the empire box's list.
     pub fn click(
         &mut self,
         name: &str,
-        right: bool,
         me: &str,
         others: &[(u8, String)],
     ) -> Option<(Recipients, String)> {
@@ -115,15 +121,6 @@ impl Chat {
         }
         if let Some(i) = SEND_TO_BUTTONS.iter().position(|b| *b == name) {
             self.to = i;
-        }
-        if name == TO_EMPIRE && !others.is_empty() {
-            let n = others.len();
-            self.to = 3;
-            self.empire = if right {
-                (self.empire + n - 1) % n
-            } else {
-                (self.empire + 1) % n
-            };
         }
         None
     }
@@ -200,18 +197,19 @@ mod tests {
         assert_eq!(sent, Some((Recipients::All, "hello".into())));
         assert_eq!(c.entry.text, "");
         assert_eq!(c.key(&Key::Enter, "Me", &others()), None, "nothing typed");
-        c.click("RBtnR003", false, "Me", &others());
+        c.click("RBtnR003", "Me", &others());
         type_in(&mut c, "war");
         assert_eq!(
-            c.click(SEND, false, "Me", &others()),
+            c.click(SEND, "Me", &others()),
             Some((Recipients::Enemies, "war".into()))
         );
-        // The empire box picks the fourth button and steps round.
-        c.click(TO_EMPIRE, false, "Me", &others());
-        assert_eq!((c.to, c.empire), (3, 1));
-        c.click(TO_EMPIRE, false, "Me", &others());
+        // A line of the empire box's list picks the fourth button too.
+        c.click(TO_EMPIRE, "Me", &others());
+        assert_ne!(c.to, 3, "the box alone picks nobody");
+        c.pick_empire(0);
+        assert_eq!((c.to, c.empire), (3, 0));
         assert_eq!(c.recipients(&others()), Some(Recipients::One(1)));
-        c.click(TO_EMPIRE, true, "Me", &others());
+        c.pick_empire(1);
         assert_eq!(c.recipients(&others()), Some(Recipients::One(3)));
         c.hear("Testers", "hi");
         assert_eq!(c.lines, ["Me: hello", "Me: war", "Testers: hi"]);
