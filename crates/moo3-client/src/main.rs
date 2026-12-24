@@ -16859,9 +16859,9 @@ mod tests {
         hud.fleet_panel_sent(&state, &[]);
         assert!(hud.fleet_panel.as_ref().unwrap().aiming);
         // Picked alone and cleared, it goes; the button is spent.
-        let mut click = |hud: &mut Hud, q: [f32; 2], queued: &[Command]| {
+        let click = |hud: &mut Hud, q: [f32; 2], queued: &[Command]| {
             hud.fleet_panel_click(q, &state, Some(me), queued);
-            hud.ground_orders.drain(..).collect::<Vec<_>>()
+            std::mem::take(&mut hud.ground_orders)
         };
         assert!(click(&mut hud, [list[0] + 60.0, list[1] + 10.0], &[]).is_empty());
         assert_eq!(hud.fleet_panel.as_ref().unwrap().picked, [ids[0]]);

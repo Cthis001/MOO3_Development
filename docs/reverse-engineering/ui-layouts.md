@@ -1219,8 +1219,8 @@ program for QA's turn-200 pictures; ported in `fleet_box.rs` and `main.rs`:
   (key `0x11`, `0x6e4b80`) adds or drops a line.
 * **Details** (`0x44c0a0`, `GALTFDET`). Only with exactly one line picked: the
   size, the order (`FLORD`, "None", or "Status: In Retreat"), then the core,
-  escort and picket ships, each design on its own line with " x 2" when there
-  are more, then the ground forces aboard.
+  escort and picket ships, the designs by the alphabet, each on its own line
+  with " x 2" when there are more, then the ground forces aboard.
 * **Buttons.** DISBAND works when all picked have the same mark, and turns each
   one's round (`0x44bd70`); with the mark on it reads CANCEL TASK FORCE
   DISBAND. CLEAR AI ORDERS works when every one picked has an order, takes

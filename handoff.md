@@ -1,33 +1,43 @@
-# Handoff: the planet's funding sliders change its figures (row 9.24), 2026-12-24
+# Handoff: fleet routes and the star map's fleet box (rows 9.63 and 7.14), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
-`git show 7297120:handoff.md` (GROUND FORCES' recruits and lists, #557) and the
-ones it names; their "Left" and "For the next QA" still stand.
+`git show e21aca25:handoff.md` (the planet's funding sliders) and the ones it
+names; their "Left" and "For the next QA" still stand.
 
 ## What this thread did
 
-Plan, trace and figures:
-[`docs/plans/planet-spending-slider.md`](docs/plans/planet-spending-slider.md);
-the original's rules are in `ui-layouts.md`, "The funding sliders".
+Plan and outcome: [`docs/plans/fleet-routes-and-box.md`](docs/plans/fleet-routes-and-box.md).
+Rules: `ai.md`, "Routes keep to the lanes"; `ui-layouts.md`, "Ship pictures and
+the fleet panel".
 
-* Moving a slider changes Production, Pollution, Expenses, Ending Bank and
-  Production Points at once, as in the original. A tax rate, the gift box and
-  build orders count in them too (`main_screen::ordered_planet`).
-* The sliders hold AU (`planet_screen/funds.rs`): the drag, the words, the
-  arrows (1% or 1 AU) and a press beside the thumb follow the original.
+* **Route.** Drakka to Tegmine on the KLACKON turn-200 save goes by Keoan,
+  Tania and Achird, as in the original. An empire may pass a star where its
+  system still lists a region, and the original never takes people settled over
+  off that list. Read from saves and kept in play (`system::OldClaim`);
+  [`original-bugs.md`](docs/original-bugs.md), 167. Computer empires' routes
+  follow the same rule.
+* **Second try.** With no way by known lanes a person's way may leave them, as
+  the original prices it (`travel::way_any`).
+* **Fleet box.** Place, lines, colours, picking, details, buttons and scroll
+  bars as traced. Task forces under AI orders show no way and take no click
+  until CLEAR AI ORDERS, which also drops an order to settle a planet.
 
 ## Left
 
-* Production Points of Achird I on turn 201: 3778, original 3777.
-* The sliders lowered by another's rise are ordered as the person's own; the
-  original marks them as not.
-* A new tax rate's income shows at once; the original shows it when the screen
-  is opened again.
+* The box cannot be dragged, and its list scrolls by lines, not pixels.
+* A computer's way may begin at a star it may not pass, and leaves out unknown
+  lanes where the original charges the off-road price.
+* Pointing at the star the picked task forces are at: the original would by its
+  code write "ETA: 0 turn(s)" there (read, not seen); the port writes nothing.
 
 ## For the next QA
 
-* Hold a slider's arrow and its bar in the window: they repeat after 1 s and
-  0.5 s, then every 0.1 s. Only the rules are tested, not the window.
-* Raise a slider past what is left over: the others go down an AU each in turn.
+* KLACKON turn 200, Drakka: open the box, pick 14 Short Flot, CLEAR AI ORDERS,
+  point at Tegmine and at Jobe, and compare with the original (9 and 7 turns).
+* In the original, click a star while a picked task force still has AI orders:
+  the program says nothing happens and the box stays.
+* In the original, send a task force, then point at another star without picking
+  again: the program says no way shows.
+* A box with five or more task forces, scrolled, and another empire's box.

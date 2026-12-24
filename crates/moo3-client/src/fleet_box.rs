@@ -173,15 +173,13 @@ pub fn line(
     }
 }
 
-/// Words with how many there are, in the order they first come, each on a
-/// line of its own: "Lancer x 2", "Scout".
+/// Words with how many there are, in the order of the alphabet (the
+/// original counts them in a map by name), each on a line of its own:
+/// "Lancer x 2", "Scout".
 fn counted(words: impl Iterator<Item = String>) -> String {
-    let mut all: Vec<(String, usize)> = Vec::new();
+    let mut all = std::collections::BTreeMap::<String, usize>::new();
     for w in words {
-        match all.iter_mut().find(|(a, _)| *a == w) {
-            Some((_, n)) => *n += 1,
-            None => all.push((w, 1)),
-        }
+        *all.entry(w).or_default() += 1;
     }
     let line = |(w, n): (String, usize)| match n {
         1 => format!("/p{w}"),
@@ -271,7 +269,7 @@ mod tests {
         let star = StarId(0);
         s.galaxy.names = vec!["Drakka".into()];
         s.galaxy.stars[0].kind = moo3_sim::galaxy::StarKind::Normal;
-        s.fog = Default::default();
+        s.fog.explored = vec![0; s.galaxy.stars.len()];
         let GameState { fog, galaxy, .. } = &mut s;
         fog.explore(galaxy, ME, star);
         (s, [TaskForceId(0), TaskForceId(1)])
@@ -362,7 +360,7 @@ mod tests {
             details(&s, &names, a, &clear(&[a])),
             "Size: 0 ship(s) /pAI Orders: None /p/pCore: None /p/pEscort: None /p/pPicket: None"
         );
-        let words = ["Lancer", "Scout", "Lancer"].map(String::from);
+        let words = ["Scout", "Lancer", "Lancer"].map(String::from);
         assert_eq!(counted(words.into_iter()), "/pLancer x 2/pScout");
         s.fleets.task_forces[0].blocked = true;
         assert!(details(&s, &names, a, &[]).contains("AI Orders: Status: In Retreat"));
