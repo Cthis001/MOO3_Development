@@ -2,12 +2,13 @@
 //! revenue and income, its build queues and how its budget is shared,
 //! and the ITEMIZED BUILD LIST of a queue (`0x574de0`, `0x575f20`).
 
+use super::funds::{Held, HALF};
 use super::*;
 use moo3_sim::fleet::HullKind;
 use moo3_sim::modifiers::Tag;
 use moo3_sim::planet_buildings::Queue;
 use moo3_sim::shipyard::BuildItem;
-use moo3_sim::spending::{self, CATEGORIES};
+use moo3_sim::spending;
 
 /// Something the build list offers, or a queue holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,8 +113,7 @@ pub fn system_panel<'a>(g: &Game<'a>, name: &str, at: [f32; 2]) -> Option<System
     let r = ms::revenue(g.state, g.star, &p);
     l.text("StrBankR#2", ms::amount(g.names, r.start, TOTALS));
     l.text("EndBankR#2", ms::amount(g.names, r.end(), TOTALS));
-    let shares = shares(g, &p);
-    let funding = spending::funding(g.state, &p, &shares);
+    let funding = spending::funding(g.state, &p, &p.budget.shares);
     build_queues(g, &p, &funding, &mut l);
     l.view
         .checks
@@ -210,97 +210,19 @@ fn build_queues(g: &Game, p: &Planet, funding: &spending::Funding, l: &mut Layer
     }
 }
 
-fn shares(g: &Game, p: &Planet) -> [u16; CATEGORIES] {
-    std::array::from_fn(|k| ms::spending_share(p, g.star, k, g.queued))
-}
-
-/// The planet with its two build queues as this turn's orders leave them.
-fn ordered(g: &Game) -> Option<Planet> {
-    let mut p = g.planet()?.clone();
-    let me = g.me()?;
-    let e = g.state.empire(me)?;
-    let here = |s: &StarId, o: &u8| *s == g.star_id() && *o == g.orbit;
-    for c in g.queued {
-        match c {
-            Command::BuildShips {
-                star,
-                orbit,
-                design,
-                count,
-            } if here(star, orbit) => {
-                p.ship_queue
-                    .extend(g.state.ship_item(me, *design, *count).ok());
-            }
-            Command::RecruitTroops {
-                star,
-                orbit,
-                kind,
-                count,
-            } if here(star, orbit) => {
-                let item = ms::unit_item(g.state, e, usize::from(*kind), *count);
-                p.ship_queue.extend(item);
-            }
-            Command::BuildBuilding {
-                star, orbit, tech, ..
-            } if here(star, orbit) => {
-                if let Ok((item, to)) = g.state.building_item(me, *star, *orbit, *tech) {
-                    match to {
-                        Queue::Military => p.ship_queue.push(item),
-                        Queue::Planetary => p.planet_queue.push(item),
-                        Queue::Improvements => p.improvement_queue.push(item),
-                    }
-                }
-            }
-            Command::MoveBuild {
-                star,
-                orbit,
-                queue,
-                from,
-                to,
-            } if here(star, orbit) => {
-                let (from, to) = (usize::from(*from), usize::from(*to));
-                moo3_sim::shipyard::move_item(queue_of(&mut p, *queue), from, to);
-            }
-            Command::RemoveBuild {
-                star,
-                orbit,
-                queue,
-                at,
-            } if here(star, orbit) => {
-                let q = queue_of(&mut p, *queue);
-                if usize::from(*at) < q.len() {
-                    q.remove(usize::from(*at));
-                }
-            }
-            Command::ScrapBuild {
-                star,
-                orbit,
-                queue,
-                at,
-                on,
-            } if here(star, orbit) => {
-                if let Some(i) = queue_of(&mut p, *queue).get_mut(usize::from(*at)) {
-                    i.scrap = *on;
-                }
-            }
-            _ => {}
-        }
-    }
-    Some(p)
+/// The planet as this turn's orders leave it.
+pub(super) fn ordered(g: &Game) -> Option<Planet> {
+    ms::ordered_planet(g.state, g.me()?, g.at(), g.queued).map(|p| p.into_owned())
 }
 
 fn queue_of(p: &mut Planet, which: u8) -> &mut Vec<BuildItem> {
-    if which == 0 {
-        &mut p.ship_queue
-    } else {
-        &mut p.planet_queue
-    }
+    ms::build_queue_mut(p, which)
 }
 
 /// The turns until the improvement at `place` is done: one after another,
 /// each at the queue's whole points (`0x69b7e0`).
 pub(super) fn improvement_turns(g: &Game, p: &Planet, place: usize) -> Option<i64> {
-    let points = spending::funding(g.state, p, &shares(g, p)).points[2];
+    let points = spending::funding(g.state, p, &p.budget.shares).points[2];
     (0..=place)
         .map(|k| moo3_sim::shipyard::turns_left(&p.improvement_queue, k, points))
         .sum()
@@ -551,18 +473,12 @@ impl PlanetScreen {
 
     /// BUILD QUEUES and FUNDING LEVELS.
     fn queues(&self, g: &Game, p: &Planet, l: &mut Layer) {
-        let shares = shares(g, p);
-        let funding = spending::funding(g.state, p, &shares);
+        let funding = spending::funding(g.state, p, &p.budget.shares);
+        let funds = self.funds(g, p);
         build_queues(g, p, &funding, l);
         for (k, (slider, category, _)) in ms::FUNDING.iter().enumerate() {
             let (figure, sign) = FIGURES[k];
-            let share = shares[*category];
-            let words = if self.by_money {
-                funding.money[*category].to_string()
-            } else {
-                format!("{}%", (u32::from(share) + 5) / 10)
-            };
-            l.text(figure, words);
+            l.text(figure, funds.words(*category, self.by_money));
             if !funding.idle[*category] {
                 l.hide(&[sign]);
             }
@@ -578,7 +494,16 @@ impl PlanetScreen {
                     .insert(sign.into(), "ico_Fund_exclam".into());
             }
             let Some(a) = l.area(slider) else { continue };
-            let along = a.size[0] * f32::from(share.min(1000)) / 1000.0;
+            // A thumb being dragged takes its bar along; the figures wait
+            // until it is let go.
+            let along = match self.held {
+                Some(Held::Thumb {
+                    category: held,
+                    now,
+                    ..
+                }) if held == *category => now,
+                _ => funds.along(*category, a.size[0]),
+            };
             let strain = if INDUSTRIAL.contains(category) {
                 Some(funding.strain[0])
             } else {
@@ -588,15 +513,11 @@ impl PlanetScreen {
                 let at = [a.at[0], a.at[1] + 1.0];
                 l.part(Extra::Fill(STRAINS[s], at, [along.round(), 18.0]));
             }
-            let thumb = [a.at[0] + along.round() - 9.0, a.at[1] + 1.0];
+            let thumb = [a.at[0] + along.round() - HALF, a.at[1] + 1.0];
             l.part(Extra::Picture("pic_sliderarrow01".into(), thumb));
-            // A press on the bar sets the share there; its arrows step it.
-            for x in 0..a.size[0] as u16 {
-                let to = (u32::from(x) * 100 / (a.size[0] as u32 - 1) * 10) as u16;
-                let at = [a.at[0] + f32::from(x), a.at[1]];
-                l.spots
-                    .push((Act::Share(*category as u8, to), at, [1.0, a.size[1]]));
-            }
+            let k8 = *category as u8;
+            l.spots.push((Act::Bar(k8), a.at, a.size));
+            l.spots.push((Act::Thumb(k8), thumb, [2.0 * HALF; 2]));
             for (x, up) in [(-13.0, false), (a.size[0], true)] {
                 let at = [a.at[0] + x, a.at[1]];
                 l.spots.push((Act::Funding(k, up), at, [13.0, a.size[1]]));
@@ -738,21 +659,6 @@ impl PlanetScreen {
         }
         self.clicked = Some(Act::Entry(k));
         Done::Stay
-    }
-
-    pub(super) fn share(&self, g: &Game, category: u8, share: u16) -> Done {
-        let now = g
-            .planet()
-            .map(|p| ms::spending_share(p, g.star, usize::from(category), g.queued));
-        if now.is_none_or(|n| n == share) {
-            return Done::Stay;
-        }
-        Done::Order(Command::SetSpendingShare {
-            star: g.star_id(),
-            orbit: g.orbit,
-            category,
-            share,
-        })
     }
 
     fn open_queue(&mut self, which: Option<u8>) {
