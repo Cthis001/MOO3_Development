@@ -95,13 +95,18 @@ impl Bar {
     /// Puts the bar of the box `name` of `layout` in `view`: its thumb, or
     /// greyed arrows with nothing to scroll.
     pub fn show(self, layout: &Layout, name: &str, fit: Fit, view: &mut View) {
-        let Some(thumb) = crate::screen::bar_name(layout, name) else {
-            return;
-        };
+        if let Some(thumb) = crate::screen::bar_name(layout, name) {
+            self.show_thumb(&thumb, fit, view);
+        }
+    }
+
+    /// The same for the bar whose thumb is called `thumb`, where the box has
+    /// no name.
+    pub fn show_thumb(self, thumb: &str, fit: Fit, view: &mut View) {
         if fit.fits() {
-            view.still.push(thumb);
+            view.still.push(thumb.to_owned());
         } else {
-            view.thumbs.insert(thumb, self.thumb(fit));
+            view.thumbs.insert(thumb.to_owned(), self.thumb(fit));
         }
     }
 
