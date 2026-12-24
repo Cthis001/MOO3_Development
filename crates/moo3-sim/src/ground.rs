@@ -2146,7 +2146,7 @@ pub fn regroup_pool(pool: &mut [Option<Trooper>]) {
 /// The end of an empire's turn for its pool (`0x6736f0`, by `0x59e560`),
 /// after its planets' turns: its units train ([`Trooper::train`]), those
 /// recruited this turn too, and wait a turn less once more. So a wait of
-/// 5 is over in three turns (original bug 142).
+/// 5 is over in three turns (original bug 144).
 pub fn train_pool(pool: &mut [Option<Trooper>]) {
     for unit in pool.iter_mut().flatten() {
         unit.train(Duty::Pool);

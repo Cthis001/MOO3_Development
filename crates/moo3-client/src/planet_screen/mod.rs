@@ -684,6 +684,11 @@ impl PlanetScreen {
         Some(Dropdown::open(a.at, a.size, items, picked))
     }
 
+    /// Closes the open list; whether one was.
+    pub fn close_list(&mut self) -> bool {
+        self.menu.take().is_some()
+    }
+
     /// A click at `q`, `double` for the second of a double click. `None`
     /// when it is on nothing of the screen's.
     pub fn press(&mut self, g: &Game, q: [f32; 2], right: bool, double: bool) -> Option<Done> {
@@ -833,7 +838,10 @@ impl PlanetScreen {
             return Some(Done::Stay);
         }
         if let Some(k) = info::CLASS_BOXES.iter().position(|b| *b == name) {
-            self.menu = Some(Menu::Class(k as u8));
+            // The box takes the left button alone.
+            if !right {
+                self.menu = Some(Menu::Class(k as u8));
+            }
             return Some(Done::Stay);
         }
         let done = match name {
@@ -870,7 +878,9 @@ impl PlanetScreen {
     fn panel_button(&mut self, g: &Game, a: &Area, right: bool) -> Option<Done> {
         match self.panel? {
             Panel::Environment => (a.name == "EUINRect" && a.size[1] == 17.0).then(|| {
-                self.menu = Some(Menu::Species);
+                if !right {
+                    self.menu = Some(Menu::Species);
+                }
                 Done::Stay
             }),
             Panel::Demographics => {

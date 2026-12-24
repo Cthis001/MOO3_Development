@@ -12,7 +12,7 @@
 // - 0x4c4ce0: The AI runs the same way while a player is waited for.
 // - 0x61ce10: Runs an order: finds its target, hands it over, logs it on the alternate path.
 // - 0x4ae660: Reseeds from the three saved seeds and refills the 3,072-byte random table; the port
-//   gives each subsystem its own seeded stream instead (turn-and-multiplayer.md).
+//   starts the turn's shared dice and the other seeded streams instead (turn-and-multiplayer.md).
 // - 0x4d21f0: Turn step 6: five empire phases (tEmpire slots 0x4f4 to 0x504), each over all 32
 //   empires before the next.
 // - 0x4d2390: The turn state machine: one step a frame, through orders, empire phases, battles,
@@ -48,6 +48,8 @@ pub mod streams {
     pub const EVENTS: u64 = 9;
     pub const ANTARANS: u64 = 10;
     pub const BREAKAWAY: u64 = 11;
+    /// The turn's shared dice ([`GameState::take_dice`]).
+    pub const SHARED: u64 = 12;
 }
 
 /// The steps of a turn, in the order they run. Mirrors the original's
@@ -211,8 +213,10 @@ pub struct Skip {
 /// cross-references done by id, keeps lifetimes simple and makes the whole
 /// game easy to save, load and replay.
 ///
-/// There is no stored random generator: each use derives a stream from
-/// `seed`, `turn` and its own keys, so the state is just data.
+/// No random generator is stored between turns: each turn starts one from
+/// `seed` and `turn` that most of its steps share ([`GameState::take_dice`]),
+/// and the rest derive a stream of their own from those and their own keys,
+/// so the state is just data.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameState {
     pub seed: u64,
@@ -254,6 +258,10 @@ pub struct GameState {
     /// [`GameState::with_empires`]): its random streams take turn key 0,
     /// which no turn uses, so they differ from the first turn's.
     opening: bool,
+    /// The turn's shared dice, while a turn is played and no step holds
+    /// them ([`GameState::take_dice`]). `None` between turns, so they are
+    /// neither saved nor hashed.
+    dice: Option<GameRng>,
     /// True only while a person's advisers' orders are carried out: what
     /// they build is their planets' governors' order
     /// ([`crate::shipyard::BuildItem::governor`]).
@@ -491,6 +499,7 @@ impl GameState {
             },
             draws: 0,
             opening: false,
+            dice: None,
             advising: false,
             kept_upkeep: Vec::new(),
             calmed: Vec::new(),
@@ -562,6 +571,7 @@ impl GameState {
         // rate. A save that has them already leaves no free ships to form
         // them from.
         state.open_turn_forming(small.game.turn == 1);
+        state.dice = None;
         state.draws = moo3_core::rng::draws().wrapping_sub(first_draw);
         Ok(state)
     }
@@ -924,6 +934,7 @@ impl GameState {
             },
             draws: 0,
             opening: false,
+            dice: None,
             advising: false,
             kept_upkeep: Vec::new(),
             calmed: Vec::new(),
@@ -955,10 +966,12 @@ impl GameState {
         // senate's trade already worked out.
         if !state.empires.is_empty() {
             state.opening = true;
+            state.dice = Some(state.shared_dice());
             state.age_galaxy();
             state.opening = false;
         }
         state.open_turn();
+        state.dice = None;
         state.draws = moo3_core::rng::draws().wrapping_sub(first_draw);
         state
     }
@@ -1080,6 +1093,30 @@ impl GameState {
         }
     }
 
+    /// The turn's shared dice as it starts, from the seed and the turn alone: the
+    /// original's shared stream (game `+0xb0`) starts every turn from entry
+    /// 0 of the table that `0x4ae660` fills from the saved seeds.
+    fn shared_dice(&self) -> GameRng {
+        GameRng::stream(self.seed, &[self.turn_key(), streams::SHARED])
+    }
+
+    /// The turn's shared dice, for one step to draw from and give back with
+    /// [`GameState::keep_dice`]. The steps draw one after another, as in the
+    /// original: playing a turn again with the same orders gives the same
+    /// turn, and an order that adds or drops a roll shifts every later one.
+    ///
+    /// A step inside the one that holds them (a capital that falls to a
+    /// random event) draws from a branch of its own.
+    fn take_dice(&mut self) -> GameRng {
+        let dice = self.dice.take().unwrap_or_else(|| self.shared_dice());
+        self.dice = Some(dice.branch());
+        dice
+    }
+
+    fn keep_dice(&mut self, dice: GameRng) {
+        self.dice = Some(dice);
+    }
+
     /// A random stream for this turn, subsystem and object.
     pub fn rng(&self, stream: u64, object: u64) -> GameRng {
         GameRng::stream(self.seed, &[self.turn_key(), stream, object])
@@ -1112,6 +1149,7 @@ impl GameState {
                 draws: 0,
             },
         };
+        self.dice = Some(self.shared_dice());
         self.diplomacy.reset_trade();
         let mut conflicts = Vec::new();
         // How every battle was set up, those between computers too.
@@ -1165,6 +1203,7 @@ impl GameState {
             report.phases.push(phase);
         }
         self.deaths();
+        self.dice = None;
         self.turn += 1;
         self.open_turn();
         self.draws = moo3_core::rng::draws().wrapping_sub(first_draw);
@@ -1211,7 +1250,7 @@ impl GameState {
     pub(crate) fn pay_discoveries(&mut self) {
         self.free_guardians();
         let races = self.races.clone();
-        let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::EVENTS, 1]);
+        let mut rng = self.take_dice();
         let reports = crate::specials::pay(
             &mut self.fog.found,
             &mut self.empires,
@@ -1222,6 +1261,7 @@ impl GameState {
             races.as_deref(),
             &mut rng,
         );
+        self.keep_dice(rng);
         self.reports.extend(reports);
     }
 
@@ -1562,6 +1602,7 @@ impl GameState {
             }
             // Each empire's turn starts with its intelligence office (slot
             // 44 calls office slot 11): edges, risks and spies' luck.
+            let mut spy_rng = self.take_dice();
             Self::spies_start_turn(
                 rules,
                 (
@@ -1570,10 +1611,10 @@ impl GameState {
                     &mut self.spies,
                     &self.events,
                 ),
-                self.seed,
-                self.turn,
                 &mut self.reports,
+                &mut spy_rng,
             );
+            self.keep_dice(spy_rng);
             // The events' effects (`0x6baf20`), then it ages its entourage.
             // The senate's laws come just before (`0x4ac140`), but never add
             // their modifiers (original bug 125).
@@ -1608,8 +1649,7 @@ impl GameState {
             // planets' turns.
             let facts = self.labour_facts(rules);
             let stood = crate::homeworld::labourers(&self.galaxy.systems);
-            let mut labour_rng =
-                GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 4]);
+            let mut labour_rng = self.take_dice();
             Self::forced_labour(
                 rules,
                 &facts,
@@ -1617,6 +1657,7 @@ impl GameState {
                 &mut self.empires,
                 &mut labour_rng,
             );
+            self.keep_dice(labour_rng);
             // Then slot 267 sums the empire's accounts, and what its own
             // labourers made (slot 332, `+0x654`) goes into the treasury
             // (slot 276).
@@ -1658,6 +1699,8 @@ impl GameState {
             } else {
                 Vec::new()
             };
+            // Unrest rolls on these, the planets' own steps on theirs.
+            let mut shared = self.take_dice();
             let economies: Vec<_> = self
                 .empires
                 .iter()
@@ -1717,10 +1760,9 @@ impl GameState {
                             })
                     },
                 },
-                &mut rng,
+                (&mut rng, &mut shared),
             );
-            let mut research_rng =
-                GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 1]);
+            let mut research_rng = shared;
             let mut built = Vec::new();
             let mut repeats = Vec::new();
             for (e, i) in self.empires.iter_mut().zip(income) {
@@ -1845,6 +1887,7 @@ impl GameState {
                     self.reports.extend(t.report(&rules.research, e.id, app));
                 }
             }
+            self.keep_dice(research_rng);
             // The planet turn ends with the colonies' classes (`0x6a65b0`),
             // before ships land and settle new ones.
             for (star, i, classes) in self.planet_classes(rules) {
@@ -1903,7 +1946,7 @@ impl GameState {
                 );
                 self.reports.extend(landed);
             }
-            let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::EVENTS, 1]);
+            let mut rng = self.take_dice();
             let reports = crate::specials::pay(
                 &mut self.fog.found,
                 &mut self.empires,
@@ -1914,11 +1957,12 @@ impl GameState {
                 Some(rules),
                 &mut rng,
             );
+            self.keep_dice(rng);
             self.reports.extend(reports);
             // The empire's turn ends with a chance to hire an entourage
             // leader (slot 335).
             let key = self.turn_key();
-            let mut rng = GameRng::stream(self.seed, &[key, streams::ECONOMY, 2]);
+            let mut rng = self.take_dice();
             for e in self.empires.iter_mut().filter(|e| e.alive) {
                 let joined = crate::leaders::maybe_hire(
                     &rules.leaders,
@@ -1934,6 +1978,7 @@ impl GameState {
                 }
                 e.leader_effects = crate::leaders::modifiers(&rules.leaders, &e.entourage);
             }
+            self.keep_dice(rng);
         }
         // Each empire's turn (slot 44) ends with its pool's units training,
         // after its planets' new recruits joined.
@@ -2052,7 +2097,7 @@ impl GameState {
         let Some(rules) = self.races.clone() else {
             return;
         };
-        let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 8]);
+        let mut rng = self.take_dice();
         // Each empire's race, effects and slave oppression.
         let empires: Vec<(EmpireId, u8, Vec<crate::modifiers::Entry>, i64)> = self
             .empires
@@ -2087,6 +2132,7 @@ impl GameState {
                 crate::labour::expire(&rules.labour, holder, region, cap, &mut rng);
             }
         }
+        self.keep_dice(rng);
     }
 
     /// Every planet's growth (planet slot 358, `0x699150`, from its
@@ -2599,7 +2645,7 @@ impl GameState {
         let Some(rules) = self.races.clone() else {
             return;
         };
-        let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::EVENTS, 0]);
+        let mut rng = self.take_dice();
         let planets = self.planet_lists();
         let mut events = std::mem::take(&mut self.events);
         let mut host = EventHost {
@@ -2615,6 +2661,7 @@ impl GameState {
             planets: &planets,
         };
         crate::events::strike(&mut events, &world, &mut rng);
+        self.keep_dice(rng);
         self.events = events;
     }
 
@@ -2852,7 +2899,7 @@ impl GameState {
             };
         }
         let parties = self.parties(&rules);
-        let mut rng = self.rng(streams::DIPLOMACY, u64::from(by.0) | 1 << 32);
+        let mut rng = self.take_dice();
         if let Some(row) = rules.diplomacy.moral_outrage.get(1) {
             let senate = &self.senate;
             crate::diplomacy::moral_outrage(
@@ -2865,6 +2912,7 @@ impl GameState {
                 &mut rng,
             );
         }
+        self.keep_dice(rng);
         if victim != NEW_ORIONS {
             for k in 0..crate::antarans::ARTIFACTS {
                 if self.antarans.holders[k].contains(&victim) {
@@ -3053,7 +3101,7 @@ impl GameState {
         if self.antarans.expeditions.is_empty() {
             return;
         }
-        let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ANTARANS, 0]);
+        let mut rng = self.take_dice();
         let mut all = std::mem::take(&mut self.antarans);
         let mut host = ExpeditionHost {
             state: self,
@@ -3061,6 +3109,7 @@ impl GameState {
         };
         crate::antarans::turn(&rules.antarans, &mut all, &mut host, &mut rng);
         self.antarans = all;
+        self.keep_dice(rng);
     }
 
     /// Order 86 (`tFlotilla` case `0x56`): the task force's ships leave
@@ -3235,7 +3284,7 @@ impl GameState {
         // The senate's turn comes first (`0x5be770`).
         let holdings: Vec<crate::senate::Holdings> =
             parties.iter().map(|p| self.holdings(p.id)).collect();
-        let mut senate_rng = GameRng::stream(self.seed, &[self.turn_key(), streams::DIPLOMACY, 1]);
+        let mut senate_rng = self.take_dice();
         let world = crate::senate::World {
             rules: &rules.senate,
             diplomacy_rules: &rules.diplomacy,
@@ -3254,6 +3303,7 @@ impl GameState {
             &world,
             &mut senate_rng,
         );
+        self.keep_dice(senate_rng);
         let told = std::mem::take(&mut self.senate.reports);
         // The movies in the order the original sets them: the Antaran X
         // ones so far, then the senate's (`0x5c24a0`).
@@ -3285,7 +3335,7 @@ impl GameState {
         // Seats may have changed.
         let parties = self.parties(&rules);
         let planets = crate::diplomacy::PlanetCounts::of(&self.galaxy);
-        let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::DIPLOMACY]);
+        let mut rng = self.take_dice();
         let gains = crate::diplomacy::diplomacy_turn(
             &mut self.diplomacy,
             &rules.diplomacy,
@@ -3293,6 +3343,7 @@ impl GameState {
             &planets,
             &mut rng,
         );
+        self.keep_dice(rng);
         let told = std::mem::take(&mut self.diplomacy.reports);
         self.reports.extend(told);
         // Intelligence agreements share what each side explored
@@ -3831,7 +3882,7 @@ impl GameState {
         let Some(rules) = self.fleet_rules.clone() else {
             return;
         };
-        let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 5]);
+        let mut rng = self.take_dice();
         for &(id, owed) in owed {
             let Some(e) = self.empires.iter_mut().find(|e| e.id == id && e.alive) else {
                 continue;
@@ -3864,13 +3915,14 @@ impl GameState {
                 crate::reports::kind::MILITARY_MAINT_RESERVE_SCRAP,
             ));
         }
+        self.keep_dice(rng);
     }
 
     fn spy_budgets(&mut self) {
         let Some(rules) = self.races.clone() else {
             return;
         };
-        let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::SPIES, 0]);
+        let mut rng = self.take_dice();
         for i in 0..self.empires.len() {
             if !self.empires[i].alive {
                 continue;
@@ -3895,6 +3947,7 @@ impl GameState {
             // Slot 78 then clears the senate's trade (`+0x338`).
             e.ledger.senate_trade = 0;
         }
+        self.keep_dice(rng);
     }
 
     /// Step 6: the five spy phases, each run by every empire in turn.
@@ -3909,7 +3962,7 @@ impl GameState {
             empires: &empires,
             planets: &planets,
         };
-        let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::SPIES, 1]);
+        let mut rng = self.take_dice();
         let mut spies = std::mem::take(&mut self.spies);
         let mut host = EventHost {
             state: self,
@@ -3921,6 +3974,7 @@ impl GameState {
             crate::spies::phase(&world, &mut spies, phase, &mut host, &mut rng);
         }
         self.spies = spies;
+        self.keep_dice(rng);
     }
 
     /// The start of each empire's turn: its office's edges, risks and
@@ -3933,9 +3987,8 @@ impl GameState {
             &mut crate::spies::Spies,
             &crate::events::Events,
         ),
-        seed: u64,
-        turn: u32,
         reports: &mut Vec<crate::reports::Report>,
+        rng: &mut GameRng,
     ) {
         let (all, diplomacy, spies, events) = state;
         let empires = spy_empires(rules, all);
@@ -3944,7 +3997,6 @@ impl GameState {
             empires: &empires,
             planets: &[],
         };
-        let mut rng = GameRng::stream(seed, &[u64::from(turn) + 1, streams::SPIES, 2]);
         for e in empires.iter().filter(|e| e.alive) {
             // An empire is risky to spy on only once they have met and
             // are not under enforced peace (`0x5bdfb0`). The relation and
@@ -3964,7 +4016,7 @@ impl GameState {
                 Some(policy + crate::spies::power_risk(events, e.id, id))
             };
             let office = spies.office_mut(e.id);
-            crate::spies::start_turn(&world, office, e.id, &risk, reports, &mut rng);
+            crate::spies::start_turn(&world, office, e.id, &risk, reports, rng);
         }
     }
 
@@ -4285,15 +4337,15 @@ impl GameState {
         // (`0x4ac530` → `0x5bea10`).
         if let Some(rules) = self.races.clone() {
             let parties = self.parties(&rules);
-            let mut surrender_rng =
-                GameRng::stream(self.seed, &[self.turn_key(), streams::DIPLOMACY, 3]);
+            let mut surrender_rng = self.take_dice();
             let moved = crate::diplomacy::settle_replies(
                 &mut self.diplomacy,
                 &rules.diplomacy,
                 &parties,
                 &mut surrender_rng,
             );
-            let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::DIPLOMACY, 2]);
+            self.keep_dice(surrender_rng);
+            let mut rng = self.take_dice();
             crate::diplomacy::join_wars(&mut self.diplomacy, &rules.diplomacy, &parties, &mut rng);
             let mut host = EventHost {
                 state: self,
@@ -4322,6 +4374,7 @@ impl GameState {
                     }
                 }
             }
+            self.keep_dice(rng);
         }
         // Each empire's update first scraps the reserve ships its player
         // marked (`0x6777c0`).
@@ -7844,5 +7897,60 @@ mod smackdown_tests {
         s.fleets.task_forces[first as usize].disbanding = false;
         s.apply(Issuer::Empire(orions), &aim(false)).unwrap();
         assert!(!s.fleets.task_forces[first as usize].disbanding);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The original's steps draw one after another on one stream, begun
+    /// afresh each turn from the saved seeds.
+    #[test]
+    fn a_turns_steps_share_dice_that_start_the_same_every_time() {
+        let step = |s: &mut GameState, rolls: usize| -> Vec<u64> {
+            let mut dice = s.take_dice();
+            let out = (0..rolls).map(|_| dice.next_u64()).collect();
+            s.keep_dice(dice);
+            out
+        };
+        let game = GameState::new(5, &GalaxyConfig::default());
+        let (mut a, mut again, mut other) = (game.clone(), game.clone(), game.clone());
+        // The same steps give the same rolls after a reload.
+        let first = step(&mut a, 2);
+        assert_eq!(first, step(&mut again, 2));
+        let second = step(&mut a, 2);
+        assert_eq!(second, step(&mut again, 2));
+        assert_ne!(first, second, "a later step goes on, it does not repeat");
+        // One roll more in an earlier step shifts the later step's.
+        assert_eq!(step(&mut other, 3)[..2], first[..]);
+        assert_eq!(step(&mut other, 1)[0], second[1]);
+        // Another turn has other dice.
+        let mut later = game.clone();
+        later.turn += 1;
+        assert_ne!(step(&mut later, 2), first);
+    }
+
+    #[test]
+    fn a_step_inside_another_does_not_repeat_its_dice() {
+        let mut s = GameState::new(5, &GalaxyConfig::default());
+        let mut outer = s.take_dice();
+        let mut inner = s.take_dice();
+        assert_ne!(outer.clone().next_u64(), inner.next_u64());
+        s.keep_dice(inner);
+        let mut next = s.take_dice();
+        assert_ne!(outer.next_u64(), next.next_u64());
+        s.keep_dice(next);
+        let goes_on = outer.clone().next_u64();
+        s.keep_dice(outer);
+        assert_eq!(s.take_dice().next_u64(), goes_on);
+    }
+
+    #[test]
+    fn no_dice_are_kept_between_turns() {
+        let mut s = GameState::new(5, &GalaxyConfig::default());
+        assert!(s.dice.is_none());
+        s.advance_turn();
+        assert!(s.dice.is_none());
     }
 }
