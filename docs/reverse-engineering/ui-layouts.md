@@ -789,9 +789,34 @@ A press is kept as a pick (`0x4cc020`) and the picks go out together
 ([`ai.md`](ai.md), "Three lists").
 
 The port: `planet_passes`, `planet_line`, `planet_bases` and
-`planet_order_active` in `main_screen.rs`. Its two ship buttons still send
-the first idle ship at once and do nothing without one. A button is drawn
-pressed when its order stands (`planet_order_shows`).
+`planet_order_active` in `main_screen.rs`; `planet_order` switches the lists
+(orders of the turn, `Command::SetColonyTarget` and `SetOutpostTarget`).
+
+**What shows a pick** (traced, not watched; `0x4cbfa0` answers for a planet
+and a button, clicks not yet sent first).
+
+* The button: `but_radio02_2pb` is 90 by 30, four frames: raised, sunk, and
+  both at half opacity. Active is frame 0, active and picked frame 1; greyed
+  adds 2. The port does the same (`planet_order_shows`). While picked, the original also
+  moves the words 2 right and 2 down (`0x4cc800`); the port does not. A greyed
+  button there keeps the value of the planet picked before, so it can stay
+  sunk; the port's goes by the planet.
+* The line (`0x4c9180`): three 15 by 15 pictures right of the habitability
+  bar, at 95, 19 (`_colony`, `ico_plnts_colshipSent`), 95, 39 (`_outpost`,
+  `ico_plnts_outshipSent`) and 95, 59 (`_migrat`, `ico_plnts_policset`);
+  nothing where the planet is not picked. `mark_planet_line` in the port.
+
+**The star system screen's SEND COLONY and SEND OUTPOST** (`0x589100`,
+`0x58a7f0`, traced). With no force picked, or one without the right pods, a
+click switches the planet on the list at once, and the button reads CANCEL
+COLONY or CANCEL OUTPOST for a listed planet. Ships on their way do not count.
+Both are grey on the viewer's own planet, and SEND OUTPOST where anyone has an
+outpost; another empire's planet does not grey SEND COLONY. With a force picked
+that has the pods, the button reads CREATE COLONY or CREATE OUTPOST and sends
+that force itself, or CANCEL and calls it back. The port (`settle_button` in
+`system_screen.rs`) does this, but has no order that calls a task force back,
+so its button is grey then. The port's marks beside a planet show for listed
+planets, and for ships on their way too.
 
 ## SitRep (QA v4)
 
@@ -821,7 +846,7 @@ only by colour. Events are never filtered (original-bugs row 89).
 
 The port keeps the word in the client, all boxes checked at the start as
 in the original's captures; the wheel and the scroll bar move the list by
-pixels, the reports cut at its edges ("Lists that scroll by pixels"). Links in the text are underlined and
+pixels, and it ends at its last report ("Lists that scroll by pixels"). Links in the text are underlined and
 clickable (sitreps.md, Links).
 
 Behind it: opening the SitRep (`0x44b160`) keeps a picture of the star
@@ -2445,12 +2470,15 @@ save with no gap, so five whole rows show and most of a sixth. The picked row is
 lit across and the arrows are greyed while every row fits.
 
 As the original's pictures have them (QA, 2026-12-24): the player's own saves by
-name, then the autosaves, named without their folder; the race as the save's
-header names it (Klackon), the player being the header's first. Nothing is
-picked as a panel opens, not even the save whose name SAVE GAME suggests.
-DELETE GAME (DELETE PLAN) and LOAD are grey until something is. The whole
+name, capitals before small letters, then the autosaves (`0x4b0ba0`), named
+without their folder; the race as the save's header names it (Klackon), the
+player being the header's first. Nothing is picked as a panel opens, not even
+the save whose name SAVE GAME suggests. DELETE GAME (DELETE PLAN) and LOAD are
+grey until something is (`0x44a480`, `0x44a620`); SAVE greys once its name is
+rubbed out (`0x44a050`). A click only lights a row; a double click loads it, or
+puts its name in the name box. The whole
 screen behind, the bars at the top and the bottom too, shows at a quarter of its
-light. The port also keeps DELETE grey on the original's own saves, and marks
+light (`0x7092d0`); the question about deleting darkens everything once more. The port also keeps DELETE grey on the original's own saves, and marks
 one "(original)" when a save of the port's has the same name.
  The development plans'
 panels are the same with `Empire_SavePlanEntry`, a name only. In the port:
@@ -2461,9 +2489,19 @@ panels are the same with `Empire_SavePlanEntry`, a name only. In the port:
 `scroll_bar::Bar` is the bar traced for the Senate (`0x706c10`, `0x706950`): an
 arrow or a notch of the wheel moves the thumb five pixels, the track moves the
 list by its box's height, and rows are cut at the box's edges. The Senate's
-lists, the save and load panels, the SitRep, the Planets list and the three
-lists of an exchange use it. The others still move by whole rows
-(`screen::bar_step`).
+lists, the save and load panels, the SitRep and the three
+lists of an exchange use it.
+
+A list the layout makes with `SDYNHOOK` moves by whole lines instead, and the
+layout says how many show: Planets 4, Ship Design's two lists 10 and 13, End
+Game 3, the Combat Scheduler 4. No line is cut (`0x704d00`). An arrow or a notch
+of the wheel, however far it was turned, goes one line (`0x7074f0`,
+`0x7075a0`), the track a page (`0x707450`), and a dragged thumb gives the line
+its place rounds down to and stays where it is (`0x707380`). A new order or
+filter goes back to the top, or as far as shows the picked line (`0x705210`).
+The Planets list does so (`scroll_bar::Lines`). The port's other lists still go
+by `screen::bar_step`, which rounds a dragged thumb to the nearest line. Page
+Up, Page Down, Up and Down over such a list (`0x7075a0`) are not in the port.
 
 In an exchange's lists a name that takes two lines makes its row 36 pixels
 high, not 16: a text of more than one line asks for a line more (`0x72bb00`).
@@ -4436,7 +4474,8 @@ for one just taken on) and the turns till it
 is done, with those of the rows above. DELETE SELECTED marks a row, dark red, and becomes
 RESUME TRAINING; a recruit taken on the same turn leaves at once (`0x6ce7d0`). RECRUIT
 THIS SPY TYPE is meant to be grey on a full line (`0x446610`, `0x445140`), but the check
-runs too early as the screen opens, so it is lit until the first press. The port
+runs too early as the screen opens, so it is lit until RECRUIT or DELETE SELECTED is
+pressed (`0x446664`, `0x4467df`). The port
 does the same (`personnel::Picks::checked`).
 
 **AGENTS IN THE FIELD, AGENT INSERTION** (`0x446000`). A row (`Leaders_Esp_Empire`) has

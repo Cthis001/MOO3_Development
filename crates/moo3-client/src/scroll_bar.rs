@@ -112,6 +112,104 @@ impl Bar {
     }
 }
 
+/// The bar of a list that moves by whole lines (the original's
+/// `SDYNHOOK`): the first line that shows, and where a drag left its thumb,
+/// which need not be a line's own place.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Lines {
+    first: usize,
+    left: Option<f32>,
+}
+
+/// A list of `total` lines, `shown` of them at a time (the layout says how
+/// many), with a bar `room` high.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LineFit {
+    pub room: f32,
+    pub total: usize,
+    pub shown: usize,
+}
+
+impl LineFit {
+    fn last(self) -> usize {
+        self.total.saturating_sub(self.shown)
+    }
+    fn track(self) -> f32 {
+        (self.room - 2.0 * SCROLL_ARROW).max(WIDE)
+    }
+    fn thumb(self) -> f32 {
+        let long = self.track() * self.shown as f32 / self.total.max(1) as f32;
+        long.clamp(WIDE, self.track())
+    }
+    fn way(self) -> f32 {
+        (self.track() - 1.0 - self.thumb()).max(0.0)
+    }
+}
+
+impl Lines {
+    /// The first line that shows.
+    pub fn first(self, fit: LineFit) -> usize {
+        self.first.min(fit.last())
+    }
+
+    /// The top of the list, or as little further as shows line `picked`
+    /// (`0x705210`).
+    pub fn showing(picked: Option<usize>, shown: usize) -> Lines {
+        let first = picked.map_or(0, |i| (i + 1).saturating_sub(shown));
+        Lines { first, left: None }
+    }
+
+    /// `n` lines down: one for an arrow or a notch of the wheel
+    /// (`0x7074f0`, `0x7075a0`).
+    pub fn step(self, n: isize, fit: LineFit) -> Lines {
+        let first = self.first(fit).saturating_add_signed(n).min(fit.last());
+        Lines { first, left: None }
+    }
+
+    fn top(self, fit: LineFit) -> f32 {
+        let own = self.first(fit) as f32 / fit.last().max(1) as f32 * fit.way();
+        self.left.unwrap_or(own).min(fit.way())
+    }
+
+    /// The bar after a press `y` down it: a line by the arrows, a page by
+    /// the track (`0x707450`), and a dragged thumb's line rounded down
+    /// (`0x707380`).
+    pub fn press(self, y: f32, fit: LineFit) -> Lines {
+        if let Some([top, way]) = crate::thumb::dragged() {
+            let first = (fit.last() as f32 * top / way.max(1.0)) as usize;
+            let left = Some(top);
+            return Lines { first, left };
+        }
+        let page = fit.shown as isize;
+        let on = y - SCROLL_ARROW;
+        if on < 0.0 {
+            self.step(-1, fit)
+        } else if y >= fit.room - SCROLL_ARROW {
+            self.step(1, fit)
+        } else if on < self.top(fit) {
+            self.step(-page, fit)
+        } else if on >= self.top(fit) + fit.thumb() {
+            self.step(page, fit)
+        } else {
+            crate::thumb::grab(self.top(fit), fit.way());
+            self
+        }
+    }
+
+    /// Puts the bar of the box `name` of `layout` in `view`.
+    pub fn show(self, layout: &Layout, name: &str, fit: LineFit, view: &mut View) {
+        let Some(thumb) = crate::screen::bar_name(layout, name) else {
+            return;
+        };
+        if fit.last() == 0 {
+            view.still.push(thumb);
+        } else {
+            let at = [self.top(fit), fit.thumb()].map(|p| p / fit.track());
+            view.thumbs.insert(thumb, at);
+        }
+    }
+}
+
 thread_local! {
     /// How tall each list's rows were last drawn, by its box: only the
     /// painter knows how words wrap, and a click has none.
@@ -256,6 +354,34 @@ mod tests {
         crate::thumb::again(-500.0, || to = to.press(25.0, fit));
         assert_eq!(to, Bar::default());
         crate::thumb::release();
+    }
+
+    #[test]
+    fn a_list_of_lines_moves_by_whole_lines() {
+        // The Planets list: four lines in 310.
+        let fit = LineFit {
+            room: 310.0,
+            total: 14,
+            shown: 4,
+        };
+        let top = Lines::default();
+        assert_eq!(top.press(300.0, fit).first(fit), 1);
+        assert_eq!(top.press(250.0, fit).first(fit), 4);
+        assert_eq!(top.step(50, fit).first(fit), 10);
+        assert_eq!(top.step(50, fit).press(5.0, fit).first(fit), 9);
+        // A drag rounds down, and the thumb stays where it was left.
+        let mut to = crate::thumb::press([0.0, 20.0], || top.press(20.0, fit));
+        assert_eq!(to, top);
+        let line = fit.way() / 10.0;
+        crate::thumb::again(line * 2.9, || to = to.press(20.0, fit));
+        assert_eq!((to.first(fit), to.top(fit)), (2, line * 2.9));
+        crate::thumb::again(500.0, || to = to.press(20.0, fit));
+        assert_eq!(to.first(fit), 10);
+        crate::thumb::release();
+        // A picked line is brought just into view.
+        assert_eq!(Lines::showing(Some(3), 4), top);
+        assert_eq!(Lines::showing(Some(9), 4).first(fit), 6);
+        assert_eq!(Lines::showing(None, 4), top);
     }
 
     #[test]

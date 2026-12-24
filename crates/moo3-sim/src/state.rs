@@ -32,6 +32,7 @@ use crate::empire::{Controller, Empire, EmpireSetup, MAX_NAME_CHARS, MAX_PLAYERS
 use crate::galaxy::{Galaxy, GalaxyConfig};
 use crate::government::TaxRates;
 use crate::homeworld::RaceRules;
+use crate::targets::List;
 use std::sync::Arc;
 
 /// Keys for [`GameRng::stream`], one per subsystem, so their random
@@ -1035,6 +1036,7 @@ impl GameState {
     /// first if `start_forces` (a loaded turn-1 save), once what their
     /// units cost is kept.
     fn open_turn_forming(&mut self, start_forces: bool) {
+        self.tidy_targets();
         let people: Vec<EmpireId> = self
             .empires
             .iter()
@@ -1068,6 +1070,14 @@ impl GameState {
             self.advising = false;
             self.check_treasury(id);
         }
+    }
+
+    /// A copy on which orders are carried out as the advisers' own, to see
+    /// what they leave.
+    pub(crate) fn advised(&self) -> Self {
+        let mut next = self.clone();
+        next.advising = true;
+        next
     }
 
     /// Whether a build order of `id` comes from its planets' governors: a
@@ -1478,6 +1488,7 @@ impl GameState {
             let tf = &self.fleets.task_forces[i];
             if tf.scrapping && !tf.disbanding {
                 let owner = tf.owner;
+                self.end_settling(i);
                 let (Some(rules), Some(e)) = (
                     rules.as_deref(),
                     self.empires.iter_mut().find(|e| e.id == owner),
@@ -1947,7 +1958,7 @@ impl GameState {
                         designs: &e.designs,
                     })
                     .collect();
-                let landed = crate::colonize::land_colonies(
+                let (told, landings) = crate::colonize::land_colonies(
                     &mut self.fleets,
                     &mut self.galaxy.systems,
                     &empires,
@@ -1955,7 +1966,7 @@ impl GameState {
                     &fleet.colonists,
                     &self.diplomacy,
                 );
-                self.reports.extend(landed);
+                self.reports.extend(told);
                 let landed = crate::colonize::land_system_ships(
                     &mut self.fleets,
                     &mut self.galaxy.systems,
@@ -1965,6 +1976,9 @@ impl GameState {
                     &self.diplomacy,
                 );
                 self.reports.extend(landed);
+                for l in &landings {
+                    self.note_landing(l);
+                }
             }
             let mut rng = self.take_dice();
             let reports = crate::specials::pay(
@@ -2106,6 +2120,7 @@ impl GameState {
         };
         for e in &mut self.empires {
             e.settling.retain(|t| !owned(t));
+            e.colony_targets.retain(|t| !owned(&t.at()));
         }
     }
 
@@ -2798,6 +2813,7 @@ impl GameState {
             return;
         };
         let (owner, name) = (tf.owner, tf.name.clone());
+        self.end_settling(index);
         let (wait, ships) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
         self.fleets.disband(index, |s| {
             let (turns, home) = regroup.reserve(s);
@@ -3188,6 +3204,7 @@ impl GameState {
                 .unwrap_or(1)
                 .max(1)
         };
+        self.end_settling(i);
         let tf = &mut self.fleets.task_forces[i];
         tf.expedition = true;
         tf.route.clear();
@@ -4561,6 +4578,8 @@ impl GameState {
                 | Command::SetFightTarget { .. }
                 | Command::SetAutoColonize { .. }
                 | Command::SetMigrationTarget { .. }
+                | Command::SetColonyTarget { .. }
+                | Command::SetOutpostTarget { .. }
                 | Command::RemoveBuild { .. }
                 | Command::ScrapBuild { .. }
                 | Command::MoveBuild { .. }
@@ -4636,6 +4655,8 @@ impl GameState {
                 if tf.blocked {
                     return Ok(());
                 }
+                self.end_settling(task_force.0 as usize);
+                let tf = &mut self.fleets.task_forces[task_force.0 as usize];
                 tf.duty = Some(crate::fleet::Duty {
                     kind: *kind,
                     target: *target,
@@ -5216,6 +5237,38 @@ impl GameState {
                     planet.migration_targets |= 1 << id.0;
                 } else {
                     planet.migration_targets &= !(1 << id.0);
+                }
+                // The original's fault: order 36 runs on into order 67
+                // with 0 (`0x6752da`), so a colony target there wants
+                // ships again (docs/original-bugs.md).
+                if let Some(e) = self.empire_mut(id) {
+                    let targets = e.colony_targets.iter_mut();
+                    for t in targets.filter(|t| t.at() == (*star, *orbit)) {
+                        t.sent = 0;
+                    }
+                }
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::SetColonyTarget { star, orbit, on }
+                | Command::SetOutpostTarget { star, orbit, on },
+            ) => {
+                if !crate::colonize::planet_exists(&self.galaxy.systems, *star, *orbit) {
+                    return Err(Rejection::Invalid(format!(
+                        "no planet at orbit {orbit} of star {}",
+                        star.0
+                    )));
+                }
+                let list = match command {
+                    Command::SetColonyTarget { .. } => List::Colony,
+                    _ => List::Outpost,
+                };
+                if *on {
+                    self.add_target(id, list, (*star, *orbit));
+                } else {
+                    let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                    e.targets_mut(list).retain(|t| t.at() != (*star, *orbit));
                 }
                 Ok(())
             }
@@ -6295,10 +6348,18 @@ impl GameState {
                     .ok_or_else(|| {
                         Rejection::Invalid(format!("no task force {} of yours", task_force.0))
                     })?;
-                if tf.blocked {
-                    return Ok(());
+                // The military notes the ships as sent whether or not the
+                // task force can take the order (`0x626ad0`).
+                let blocked = tf.blocked;
+                let index = task_force.0 as usize;
+                if !blocked {
+                    self.end_settling(index);
+                    self.fleets.task_forces[index].colonize = Some((*star, *orbit));
                 }
-                tf.colonize = Some((*star, *orbit));
+                if self.governs(id) {
+                    let pods = self.pods_aboard(&self.fleets.task_forces[index]);
+                    self.cover_target(id, (*star, *orbit), pods);
+                }
                 Ok(())
             }
             (
@@ -6452,6 +6513,10 @@ impl GameState {
                 let tf = &mut self.fleets.task_forces[new.0 as usize];
                 tf.colonize = *target;
                 tf.route = route.clone();
+                if let (true, Some(at)) = (self.governs(id), *target) {
+                    let pods = self.pods_aboard(&self.fleets.task_forces[new.0 as usize]);
+                    self.cover_target(id, at, pods);
+                }
                 // Sent by the person's ministry, not by the person.
                 if let (true, Some((star, orbit))) = (self.advising, *target) {
                     use crate::reports::{kind, Report, Value};
@@ -6494,9 +6559,14 @@ impl GameState {
                     return Err(Rejection::Invalid("no such planet in its system".into()));
                 }
                 s.settle = *orbit;
-                let star = s.star;
+                let (star, design) = (s.star, usize::from(s.design));
                 if let Some(orbit) = orbit {
-                    self.ask_settling(id, star, *orbit);
+                    let pods = designs.get(design);
+                    let pods = pods.map_or((0, 0), |d| (d.colony_pods, d.outpost_pods));
+                    let at = (star, *orbit);
+                    if !(self.governs(id) && self.cover_target(id, at, pods)) {
+                        self.ask_settling(id, star, *orbit);
+                    }
                 }
                 Ok(())
             }

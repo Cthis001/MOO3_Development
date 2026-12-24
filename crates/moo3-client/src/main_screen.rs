@@ -6,6 +6,7 @@
 // - 0x500b80: A ship part's description for SELECTED ITEM INFORMATION.
 
 use moo3_core::EmpireId;
+use moo3_sim::targets::List;
 use moo3_sim::{Command, GameState};
 
 use crate::screen::View;
@@ -6976,9 +6977,8 @@ fn planet_bases(state: &GameState, p: &moo3_sim::system::Planet) -> [bool; 3] {
 }
 
 /// How an order button shows for the picked planet (`0x4cbe50`): greyed
-/// (`None`, see [`planet_order_active`]), or whether it is down: a ship
-/// button once such a ship is to go there, Set Migration where the planet
-/// is a target.
+/// (`None`, see [`planet_order_active`]), or whether it is down: the planet
+/// is picked for it ([`planet_picked_for`]).
 pub fn planet_order_shows(
     state: &GameState,
     viewer: EmpireId,
@@ -6986,21 +6986,17 @@ pub fn planet_order_shows(
     (star, orbit): (usize, u8),
     queued: &[Command],
 ) -> Option<bool> {
-    let p = planet_at(state, star, orbit)?;
     planet_order_active(state, viewer, button, (star, orbit)).then_some(())?;
-    if button == 2 {
-        return Some(migration_target(p, star, viewer, queued));
-    }
-    let sent = settlers_sent(state, star, orbit, viewer, queued);
-    Some(sent[button.min(1)])
+    planet_picked_for(state, viewer, (star, orbit), queued)
+        .get(button)
+        .copied()
 }
 
 /// The order a planets screen button gives for the picked planet:
-/// - Send Colony Ship and Send Outpost Ship send the first idle colony
-///   task force of the viewer's that carries that kind of pod (colony or
-///   outpost) to settle it (order 73), when no one holds it as far as the
-///   viewer knows and nothing is on its way already; no outpost ship goes
-///   where the viewer has its outpost already (`0x4cbe50`);
+/// - Send Colony Ship and Send Outpost Ship put it on the empire's list of
+///   colony or outpost targets (orders 66 and 69), or take it off (68 and
+///   71): the military sends ships there each turn, once there are any
+///   (`moo3_sim::targets`). None for a planet an empire holds;
 /// - Set Migration makes it a migration target (order 36), or stops it
 ///   where it is one already.
 pub fn planet_order(
@@ -7010,58 +7006,102 @@ pub fn planet_order(
     (star, orbit): (usize, u8),
     queued: &[Command],
 ) -> Option<Command> {
-    let at = moo3_core::StarId(u32::try_from(star).ok()?);
-    let p = planet_at(state, star, orbit)?;
     // A greyed button does nothing.
     let down = planet_order_shows(state, viewer, button, (star, orbit), queued)?;
-    if button == 2 {
-        let on = !down;
-        return Some(Command::SetMigrationTarget {
-            star: at,
-            orbit,
-            on,
-        });
+    let list = match button {
+        0 => List::Colony,
+        1 => List::Outpost,
+        _ => {
+            return Some(Command::SetMigrationTarget {
+                star: moo3_core::StarId(u32::try_from(star).ok()?),
+                orbit,
+                on: !down,
+            })
+        }
+    };
+    Some(target_order(state, viewer, list, (star, orbit), queued))
+}
+
+/// The order that puts a planet on one of the viewer's lists of targets, or
+/// takes it off.
+pub fn target_order(
+    state: &GameState,
+    viewer: EmpireId,
+    list: List,
+    (star, orbit): (usize, u8),
+    queued: &[Command],
+) -> Command {
+    let on = !targeted(state, viewer, list, (star, orbit), queued);
+    let star = moo3_core::StarId(star as u32);
+    match list {
+        List::Colony => Command::SetColonyTarget { star, orbit, on },
+        List::Outpost => Command::SetOutpostTarget { star, orbit, on },
     }
-    if moo3_sim::fog::view(p, viewer)
-        .surface
-        .and_then(|s| s.owner)
-        .is_some()
-        || settling(state, star, orbit, viewer, queued)
-        || button == 1 && p.outpost_of() == Some(viewer)
-    {
-        return None;
+}
+
+/// What the viewer has picked a planet for, by the order buttons: a colony,
+/// an outpost, migration, counting this turn's orders (`0x4cbfa0`).
+pub fn planet_picked_for(
+    state: &GameState,
+    viewer: EmpireId,
+    (star, orbit): (usize, u8),
+    queued: &[Command],
+) -> [bool; 3] {
+    let Some(p) = planet_at(state, star, orbit) else {
+        return [false; 3];
+    };
+    let on = |list| targeted(state, viewer, list, (star, orbit), queued);
+    [
+        on(List::Colony),
+        on(List::Outpost),
+        migration_target(p, star, viewer, queued),
+    ]
+}
+
+/// The marks right of a line's habitability bar, one above the other: the
+/// rect each fills and its picture (`0x4c9180`).
+pub const PLANET_MARKS: [(&str, &str); 3] = [
+    ("_colony", "ico_plnts_colshipSent"),
+    ("_outpost", "ico_plnts_outshipSent"),
+    ("_migrat", "ico_plnts_policset"),
+];
+
+/// Shows on a line what its planet is picked for.
+pub fn mark_planet_line(line: &mut PlanetLine, picked: [bool; 3]) {
+    for ((rect, picture), on) in PLANET_MARKS.iter().zip(picked) {
+        if on {
+            line.view.pictures.insert((*rect).into(), (*picture).into());
+        }
     }
-    let designs = &state.empire(viewer)?.designs;
-    let carries = |tf: moo3_core::TaskForceId| {
-        state.fleets.ships.iter().any(|s| {
-            s.task_force == Some(tf)
-                && !s.gone
-                && designs.get(usize::from(s.design)).is_some_and(|d| {
-                    if button == 0 {
-                        d.colony_pods > 0
-                    } else {
-                        d.outpost_pods > 0
-                    }
-                })
+}
+
+/// Whether a planet is on one of the viewer's lists of colony and outpost
+/// targets, or will be by this turn's orders.
+pub fn targeted(
+    state: &GameState,
+    viewer: EmpireId,
+    list: List,
+    (star, orbit): (usize, u8),
+    queued: &[Command],
+) -> bool {
+    let here = |s: moo3_core::StarId, o: u8| s.0 as usize == star && o == orbit;
+    let ordered = queued.iter().rev().find_map(|c| match (list, c) {
+        (List::Colony, Command::SetColonyTarget { star, orbit, on })
+        | (List::Outpost, Command::SetOutpostTarget { star, orbit, on })
+            if here(*star, *orbit) =>
+        {
+            Some(*on)
+        }
+        _ => None,
+    });
+    ordered.unwrap_or_else(|| {
+        state.empire(viewer).is_some_and(|e| {
+            let targets = match list {
+                List::Colony => &e.colony_targets,
+                List::Outpost => &e.outpost_targets,
+            };
+            targets.iter().any(|t| here(t.star, t.orbit))
         })
-    };
-    let busy = |id: moo3_core::TaskForceId| {
-        queued
-            .iter()
-            .any(|c| matches!(c, Command::Colonize { task_force, .. } if *task_force == id))
-    };
-    let tf = state.fleets.task_forces.iter().find(|t| {
-        t.owner == viewer
-            && t.active()
-            && t.mission == moo3_sim::fleet::COLONY_TASK_FORCE
-            && t.colonize.is_none()
-            && !busy(t.id)
-            && carries(t.id)
-    })?;
-    Some(Command::Colonize {
-        task_force: tf.id,
-        star: at,
-        orbit,
     })
 }
 
@@ -7071,11 +7111,15 @@ pub fn planet_order(
 pub const PLANET_LINE: &str = "PlanStat2";
 pub const PLANET_LINE_STEP: f32 = 77.0;
 
+/// How many planets the list shows, as its layout says.
+pub const PLANET_LINES: usize = 4;
+
 /// How the planets list's `lines` fit its box.
-pub fn planet_fit(lines: usize, list: &crate::screen::Area) -> crate::scroll_bar::Fit {
-    crate::scroll_bar::Fit {
+pub fn planet_fit(lines: usize, list: &crate::screen::Area) -> crate::scroll_bar::LineFit {
+    crate::scroll_bar::LineFit {
         room: list.size[1],
-        tall: lines as f32 * PLANET_LINE_STEP,
+        total: lines,
+        shown: PLANET_LINES,
     }
 }
 /// The picked line's highlight (`PlanSelBig`).
@@ -8248,10 +8292,89 @@ pub(crate) mod tests {
         assert_eq!(other.details, "PlanStat_Det_Special");
         assert!(other.details_view.texts["@10,1"].starts_with("Population : "));
         // Set Migration is greyed on a planet the empire holds nothing of.
+        let star1 = moo3_core::StarId(1);
         assert_eq!(planet_order_shows(&state, me, 2, (1, 3), &[]), None);
         assert_eq!(planet_order(&state, me, 2, (1, 3), &[]), None);
-        // With no colony task force, nothing is sent.
-        assert_eq!(planet_order(&state, me, 0, (1, 3), &[]), None);
+        // Send Colony Ship and Send Outpost Ship put it on the empire's lists
+        // of targets with no ship waiting, and take it off again: a second
+        // click in the same turn counts the first.
+        let colony = |on| Command::SetColonyTarget {
+            star: star1,
+            orbit: 3,
+            on,
+        };
+        let outpost = |on| Command::SetOutpostTarget {
+            star: star1,
+            orbit: 3,
+            on,
+        };
+        let press = |s: &GameState, b, queued: &[Command]| planet_order(s, me, b, (1, 3), queued);
+        assert_eq!(press(&state, 0, &[]), Some(colony(true)));
+        assert_eq!(press(&state, 0, &[outpost(true)]), Some(colony(true)));
+        assert_eq!(press(&state, 0, &[colony(true)]), Some(colony(false)));
+        assert_eq!(
+            press(&state, 0, &[colony(true), colony(false)]),
+            Some(colony(true))
+        );
+        assert_eq!(press(&state, 1, &[colony(true)]), Some(outpost(true)));
+        assert_eq!(press(&state, 1, &[outpost(true)]), Some(outpost(false)));
+        // One listed in an earlier turn comes off.
+        let mut listed = state.clone();
+        let setup = moo3_sim::EmpireSetup {
+            name: String::new(),
+            controller: moo3_sim::Controller::Human,
+            start: moo3_sim::StartPreference::Either,
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        };
+        let galaxy = moo3_sim::GalaxyConfig::default();
+        listed.empires = GameState::with_empires(7, &galaxy, &[setup.clone(), setup]).empires;
+        let empire = listed.empires.iter_mut().find(|e| e.id == me).unwrap();
+        empire.colony_targets.push(moo3_sim::targets::Target {
+            star: star1,
+            orbit: 3,
+            sent: 40,
+        });
+        assert_eq!(press(&listed, 0, &[]), Some(colony(false)));
+        assert_eq!(press(&listed, 0, &[colony(false)]), Some(colony(true)));
+        assert_eq!(press(&listed, 1, &[]), Some(outpost(true)));
+        // Its line shows what it is picked for, this turn's clicks included.
+        let marks = |queued: &[Command]| {
+            let mut line = planet_line(&listed, me, &names, (1, 3), [0, 0]).unwrap();
+            mark_planet_line(&mut line, planet_picked_for(&listed, me, (1, 3), queued));
+            PLANET_MARKS.map(|(rect, _)| line.view.pictures.contains_key(rect))
+        };
+        assert_eq!(marks(&[]), [true, false, false]);
+        let migrate = Command::SetMigrationTarget {
+            star: star1,
+            orbit: 3,
+            on: true,
+        };
+        let clicks = [colony(false), outpost(true), migrate];
+        assert_eq!(marks(&clicks), [false, true, true]);
+        // The star system screen's buttons go by the same lists.
+        use crate::system_screen::{button_order, force_buttons, SystemView, SEND_COLONY};
+        let mut view = SystemView::open(&listed, 1, Some(me));
+        (view.planet, view.picked) = (Some(3), None);
+        let words = |queued: &[Command]| {
+            let b = force_buttons(&listed, Some(me), &names, &view, queued);
+            [b.colony, b.outpost]
+        };
+        let says = |a: &str, b: &str| [(a.to_owned(), true), (b.to_owned(), true)];
+        assert_eq!(words(&[]), says("CANCEL COLONY", "SEND OUTPOST"));
+        assert_eq!(words(&clicks), says("SEND COLONY", "CANCEL OUTPOST"));
+        let click = |queued: &[Command]| {
+            button_order(&listed, Some(me), &names, &view, queued, SEND_COLONY)
+        };
+        assert_eq!(click(&[]), Some(colony(false)));
+        assert_eq!(click(&clicks), Some(colony(true)));
+        // The Planets tab's button is down for a listed planet.
+        let down = |b| planet_order_shows(&listed, me, b, (1, 3), &[]);
+        assert_eq!([down(0), down(1)], [Some(true), Some(false)]);
+        // Not a planet an empire holds.
+        assert_eq!(planet_order(&state, me, 0, (1, 2), &[]), None);
+        assert_eq!(planet_order(&state, me, 1, (1, 2), &[]), None);
         // A funding slider's arrows step its share, counting this turn's
         // orders.
         let now = spending_share(planet_at(&state, 1, 2).unwrap(), 1, 5, &[]);

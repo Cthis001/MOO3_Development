@@ -2653,6 +2653,7 @@ pub fn turn_back(state: &mut crate::GameState, task_force: usize) {
             crate::reports::kind::COLONY_SHIP_BLOCKED,
         ));
     }
+    state.end_settling(task_force);
     let tf = &mut state.fleets.task_forces[task_force];
     tf.duty = None;
     tf.colonize = None;
