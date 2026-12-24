@@ -762,7 +762,7 @@ back to the pool with a regroup count of 5 (`0x59f8d0`) and reports
 "GroundForceDisband" to its owner. Each empire turn (slot 44,
 `0x6736f0`) takes one off every pool unit's wait near its start
 (`0x59f8b0`) and one more near its end, where the units train
-(`0x59e560`). So the wait goes 5, 3, 1, 0 (original bug 144), and a unit
+(`0x59e560`). So the wait goes 5, 3, 1, 0 (original bug 146), and a unit
 recruited by that turn's planets (`0x6b5010`) trains on the same turn. Nothing ties a
 pool unit to a place: a unit can join a force anywhere.
 
