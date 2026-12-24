@@ -3829,7 +3829,13 @@ the rect's place and takes its clicks first.
 A double click on a star zooms the original into that star's system
 (`0x4897b0`, case 2, with the `EGC_ZOM2` sound): the map goes black and
 the system view (`tSysViewSurveyMode`, made by `0x4919f0`) draws over it.
-The port opens it from a second click on the same star within 450 ms
+The live map's test is in `0x567c00` (near `0x56869c`): a press on the star
+already picked, under 0.5 s after the last, no Master's Note up, and the
+player has explored the star (slot `0xcc`, `0x6d5480`, above 0; `enters` in
+the port). Any other star is refused and keeps its popup: Orion is, as long
+as it is unexplored; nothing asks about its Guardian. The SitRep's links, the
+way back from the planet screen and the one after a battle do not ask.
+The port opens it from a second click on the same star
 (`--click X,Y,double` in a screenshot run); Escape closes it, after any
 screen open over it. The layouts are in `SystemLevel.dat`; every root
 below is placed from the map rect's corner (`StarDspR`, 2,22).
@@ -3855,9 +3861,20 @@ system seat is finished on another (slot 14, `0x6d9d30`) or it is lost (slot
 innermost: V at Drakka and IV at Tania on the turn-200 KLACKON save.
 
 **Clicks (`0x48fb00`).** A planet picks it and refills the shown tab
-(SURVEY `0x48ea50` and `0x58bee0`, FORCES `0x48f800`). A click on the
-player's own planet again opens its planet screen (`0x491bc0`). The
-star (`SunButnR`) shows `SystemLevel_SunInfo_Panel`.
+(SURVEY `0x48ea50` and `0x58bee0`, FORCES `0x48f800`). A double click (two
+releases on one planet under 0.5 s apart, `0x7336d0`) on the player's own
+planet opens its planet screen (`0x491bc0`); a slow second click does nothing
+and another's planet is only picked. The star (`SunButnR`, `0x490db0`) shows
+`SystemLevel_SunInfo_Panel`, and a double click on it goes back to the map
+(`0x491cb0`).
+
+**The star's box** (`0x490db0`), on SURVEY and FORCES alike while no planet is
+picked: the name 15 down in the black bar; `SUNCLS_D`, the class as on the
+map's panel; `SUNTMP_D` "%solarTemp% deg K"; `SUNSZE_D` "%solarRadius:0.1%
+Solar Radii"; `SUNMSS_D` "%solarMass:0.1% Solar Masses", both rounded to one
+place; `SUNAGE_D` "%starAge% Million Years". RENAME is taken away, not greyed,
+in a network game or with none of the player's planets there (slot `0x88`,
+`0x6d53c0`), and grey while its box is open.
 
 **What the view draws (9.26; checked against `system_voross.jpg`).**
 
@@ -3970,8 +3987,10 @@ with title `SYSTFRCS` "TASK FORCES - %systemName%" (`TFSystmR`). Its box
 shown list panel, MY FORCES first. `ToTFCrte` has `GoGTrnsR` CREATE
 GROUND TRANSPORT (`0x44db40` to `0x4b5e90`) and `GoTFCreR` GO TO TASK
 FORCE CREATION (`0x44d9b0` to the task force creation screen
-`0x4e01c0`); both are disabled without the player's planet or ships at
-the star. The port's task forces are made on the Shipyards FLEETS tab,
+`0x4e01c0`); both are disabled unless the player's forces gather at the
+star (slot `0x6c`, `0x6db980`: the capital's system, or a Mobilization
+Center there), as the map's panel has them. Planets or ships there are not
+enough: at turn 200 Drakka, Tania and Jobe have them, Tarsin and Solocka not. The port's task forces are made on the Shipyards FLEETS tab,
 so GO TO TASK FORCE CREATION opens that.
 
 `SystemForces_MyForces_Panel` (`MyTFrcsR` at 5,6 in the box, 196 by 330,
@@ -4034,16 +4053,27 @@ and a target ring) is opened by a click on a planet of a second system view
 make one (`+0xbc`, `+0xe4`) beside the survey view, and neither ever puts it
 on the screen, so the panel is never seen.
 
-**The FORCES buttons with no planet picked (`0x58a7f0`).** SEND COLONY,
-SEND OUTPOST and SET MIGRATION stay enabled (`0x589100` leaves them alone
-without a picked planet), and a press puts
-`SystemForces_SelectionPrompt_Text` (`TFrcMsgR` at 176,60, 407 by 19) over
-the map: `SYSSLCT0` "SELECT A PLANET TO COLONIZE", `SYSSLCT1` "...TO CREATE
-AN OUTPOST ON", `SYSSLCT3` "...FOR MIGRATION ON/OFF" (`SYSSLCT2`, to assault,
-has no button in the layouts). The button waits in `0x9e361c`; the next
-planet clicked (`0x48fa96`) takes the prompt off and presses it again. A
-click on the star (`0x490ed0`) and a change of mode (`0x588f20`) drop it. In the port:
-`SystemView::press_force_button`, `answer` and `prompt`.
+**The FORCES buttons with no planet picked.** What they are is mostly what
+was left of them:
+
+* FORCES as it opens (`0x58b060`): SEND COLONY lit unless a hostile empire's
+  force is there (`0x95903c`, `0x5be180`), SEND OUTPOST lit, both grey if
+  star slot `0x34` is 0 (probably its planets; not confirmed), SET MIGRATION
+  grey. `0x589100` then sets them for the picked planet, if there is one.
+* A click on the star (`0x490db0`) greys SET MIGRATION and leaves the other
+  two as they are, words too: after the player's own planet both are grey
+  (Drakka, Tarsin), after a planet on the list CANCEL COLONY stays.
+  `SystemView::kept` in the port.
+
+A press on a lit one (`0x58a7f0`) puts `SystemForces_SelectionPrompt_Text`
+(`TFrcMsgR` at 176,60, 407 by 19) over the map: `SYSSLCT0` "SELECT A PLANET TO
+COLONIZE" or `SYSSLCT1` "...TO CREATE AN OUTPOST ON", whose last word does not
+fit and is not seen (the port cuts the words at the rect's edge; by the code
+the prompt is over the panel beside it). `SYSSLCT3`, for migration, can not
+come up, and `SYSSLCT2`, to assault, has no button. The button waits in
+`0x9e361c`; the next planet clicked (`0x48fa96`) takes the prompt off and
+presses it again. A click on the star and a change of mode (`0x588f20`) drop
+it. In the port: `SystemView::press_force_button`, `answer` and `prompt`.
 
 ## Not done
 

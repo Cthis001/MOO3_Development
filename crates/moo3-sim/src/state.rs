@@ -3369,6 +3369,7 @@ impl GameState {
         let Some(rules) = self.races.clone() else {
             return;
         };
+        crate::exchange::revalue_gifts(self);
         crate::exchange::revalue(&mut self.diplomacy, &self.empires, &self.galaxy);
         crate::diplomacy::mark_seen(&mut self.diplomacy, &self.galaxy);
         let parties = self.parties(&rules);
