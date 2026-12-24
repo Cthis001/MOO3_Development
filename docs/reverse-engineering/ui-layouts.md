@@ -2041,9 +2041,36 @@ is grey.
 **The lists (`0x4b39f0`, plan 8.2, 2026-12-23).** Under each quality that
 has units, from recruits up, comes a heading (`availGrt`, 49 high: its badge
 `MilExp01` to `MilExp06` and its name) and a line a unit (`textUnit`, 16
-high), "Type (Species)" in the pool's order. The reserves list at most 19
+high), "Type (Species)", in the list's own order (below). The reserves list at most 19
 units of a quality, name only the species when one type is shown, and add
 the turns left in the delay box. The port scrolls by whole lines.
+
+**The lists' order (2026-12-24, plan `plans/ground-recruits.md`), proven from
+the program.** The builder holds the force's units at `+0x4c`/`+0x50` and the
+reserves at `+0x58`/`+0x5c`; `0x591ea0` deals each out by quality without
+sorting.
+
+| What | Force | Reserves |
+| --- | --- | --- |
+| opening, AUTO-BUILD (`0x592840`) | emptied, then filled in the order the units are picked: half of the type at the quality, the rest of the type, other combat units, support units | read again from the pool, in its order (`0x592420`), less those picked |
+| ADD (`0x591070`) | the unit goes last | it leaves |
+| REMOVE (`0x5910e0`) | it leaves | the unit goes last, not back to its place in the pool |
+| CLEAR (`0x591160`) | emptied | read again from the pool |
+
+So an AUTO-BUILD of infantry shows Infantry, Infantry, Command Center (as QA
+saw) wherever the command center stands in the pool.
+
+**The reserves' type menu (`0x4b4540`), proven.** All Reserves, a line for each
+unit type, Delay Box. Each line carries the number of its type. The militia's
+(`GCUTMili`) is marked by `0x6fe6f0` and left out when the list opens
+(`0x6fee91`). All Reserves (`0x591ea0`) and the Delay Box (`0x592250`) leave
+militia units out too.
+
+**Read, but not in the port.** The species menu is filled once, as the screen
+opens, from the reserves left after AUTO-BUILD; the port lists the species of
+the whole pool. While the Delay Box is shown, `0x592250` deals out the reserves
+alone, so by the program the force's list should not follow AUTO-BUILD until
+another type is picked. Neither was tried in the running original.
 
 **The name.** One more than the ground forces the empire has now, on planets
 and aboard ships (empire slot `0x3e0`, `0x676da0`, taken as the screen
