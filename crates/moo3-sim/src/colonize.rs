@@ -94,6 +94,27 @@ enum Landing {
     NoPods,
 }
 
+/// Who a ship of `empire` (and its race choice) puts down on `planet`,
+/// and the planet's climate class for them: the people aboard
+/// ([`crate::fleet::Ship::people`]), or the empire's own.
+fn settlers(
+    races: &RaceRules,
+    planet: &Planet,
+    empire: (EmpireId, u8),
+    aboard: Option<People>,
+) -> (Option<People>, usize) {
+    let own = races.race_for(empire.0, empire.1);
+    let race = match aboard {
+        Some(p) => races.people(p).or(own),
+        None => own,
+    };
+    let class = race.map_or(7, |r| {
+        climate_class(&races.population, &planet.body, r.habitability)
+    });
+    let who = race.as_ref().map(crate::migration::people_of);
+    (who, class.min(7) as usize)
+}
+
 /// `0x4627c0` and `0x462bc0` for one ship.
 fn land(
     planet: &mut Planet,
@@ -312,13 +333,6 @@ pub fn land_colonies(
             }
             continue;
         }
-        let race = races.race_for(owner, empire.race);
-        let own = race.as_ref().map(crate::migration::people_of);
-        let class = race
-            .map_or(7, |r| {
-                climate_class(&races.population, &planet.body, r.habitability)
-            })
-            .min(7) as usize;
 
         let tf = &fleets.task_forces[i];
         let core = tf.rings.core.clone();
@@ -343,6 +357,7 @@ pub fn land_colonies(
             let Some(design) = empire.designs.get(usize::from(ship.design)) else {
                 continue;
             };
+            let (own, class) = settlers(races, planet, (owner, empire.race), ship.people);
             match land(planet, design, (owner, own), class, colonists) {
                 Landing::Landed { colony } => {
                     ship.gone = true;
@@ -510,9 +525,9 @@ pub fn land_system_ships(
         .collect();
     sent.sort_unstable();
     for (_, i, orbit) in sent {
-        let (owner, star, design) = {
+        let (owner, star, design, crew) = {
             let s = &fleets.ships[i];
-            (s.owner, s.star, s.design)
+            (s.owner, s.star, s.design, s.people)
         };
         if contested(fleets, empires, diplomacy, owner, star) {
             continue;
@@ -533,13 +548,7 @@ pub fn land_system_ships(
         };
         let here = Value::Planet { star, orbit };
         let holder = planet.owner;
-        let race = races.race_for(owner, empire.race);
-        let own = race.as_ref().map(crate::migration::people_of);
-        let class = race
-            .map_or(7, |r| {
-                climate_class(&races.population, &planet.body, r.habitability)
-            })
-            .min(7) as usize;
+        let (own, class) = settlers(races, planet, (owner, empire.race), crew);
         match land(planet, design, (owner, own), class, colonists) {
             Landing::Landed { colony } => {
                 fleets.ships[i].gone = true;
@@ -694,6 +703,7 @@ mod tests {
             gone: false,
             regroup: 0,
             settle: None,
+            people: None,
             orbit: None,
         };
         let mut fleets = Fleets {

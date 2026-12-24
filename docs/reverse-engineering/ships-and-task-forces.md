@@ -254,8 +254,9 @@ turn. Otherwise every ship in the three rings, in order:
 - with colony pods (`0x4627c0`): fails if the planet is owned by now;
   otherwise picks a region (`0x6ad900`) and adds
   `StartingPopulation[climate class][ColonyShip] x pods` there
-  (`MilitaryAI.txt`, read by `0x686be0`; the class is the race's
-  `0x6ca800` class for the planet). The ship is used up. The people are
+  (`MilitaryAI.txt`, read by `0x686be0`; the class is the `0x6ca800`
+  class for the planet of the people aboard, who are the ones put down:
+  below). The ship is used up. The people are
   put down for the empire, but the planet stays without an owner until
   the ownership check (`0x69c8b0`) finds a whole unit of them there, the
   same turn on a good planet; on a poor one (0.35 to 0.8 a pod) it takes
@@ -275,6 +276,12 @@ turn. Otherwise every ship in the three rings, in order:
   (the port's `Planet::outpost_of` and `Planet::settlers`, row 9.49). It
   is saved with the planet.
 - with neither, it is noted.
+
+**The people aboard.** Every ship has a race (`+0xa`) and a species
+(`+0xb`), the last two bytes of its entry in a save. A built ship takes the
+most numerous people of the planet that built it (`0x666e50`, planet slot
+170, then `0x4622e0`), a starting ship its empire's own (`0x673140`). The
+port: `Ship::people`, empty for the owner's own.
 
 A region is picked (`0x6ad900`) among those not owned by another empire
 and not holding another race, whose population for the race is below its

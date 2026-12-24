@@ -103,6 +103,7 @@ fn game() -> GameState {
             gone: false,
             regroup: 0,
             settle: None,
+            people: None,
             orbit: None,
         });
     }

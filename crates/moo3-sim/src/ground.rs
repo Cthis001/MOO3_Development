@@ -2196,14 +2196,24 @@ pub fn break_up_marked(
     }
 }
 
-/// One empire turn for its pool (empire slot 44, `0x6736f0`): its units
-/// train ([`Trooper::train`]), and every unit waiting to regroup is a turn
-/// closer.
+/// The start of an empire's turn for its pool (empire slot 44,
+/// `0x6736f0`, by `0x59f8b0`): every unit waiting to regroup is a turn
+/// closer. The end of it takes another off ([`train_pool`]).
 pub fn regroup_pool(pool: &mut [Option<Trooper>]) {
     for unit in pool.iter_mut().flatten() {
-        unit.train(Duty::Pool);
         unit.regroup = unit.regroup.saturating_sub(1);
     }
+}
+
+/// The end of an empire's turn for its pool (`0x6736f0`, by `0x59e560`),
+/// after its planets' turns: its units train ([`Trooper::train`]), those
+/// recruited this turn too, and wait a turn less once more. So a wait of
+/// 5 is over in three turns (original bug 146).
+pub fn train_pool(pool: &mut [Option<Trooper>]) {
+    for unit in pool.iter_mut().flatten() {
+        unit.train(Duty::Pool);
+    }
+    regroup_pool(pool);
 }
 
 /// Region unrest state 5: subjugated (see [`crate::system::Region`]).
@@ -3855,10 +3865,14 @@ mod tests {
         assert_eq!(told[0].value3, Some(crate::reports::Value::Number(4)));
         assert_eq!(pool.len(), 5);
         assert!(pool.iter().flatten().all(|u| u.regroup >= 2));
+        // A turn takes one off at its start and one at its end, where the
+        // units also train.
         regroup_pool(&mut pool);
-        regroup_pool(&mut pool);
+        assert_eq!(pool[0].unwrap().experience, 0);
+        train_pool(&mut pool);
         assert_eq!(pool[3].unwrap().regroup, 0);
         assert_eq!(pool[0].unwrap().regroup, REGROUP_TURNS - 2);
+        assert_eq!(pool[0].unwrap().experience, 5);
     }
 
     #[test]

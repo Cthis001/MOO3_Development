@@ -3,6 +3,7 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before:
+`git show 7e5f1bd:handoff.md` (the original-save tests, 9.92, with how to run them),
 `git show 940d67d:handoff.md` (the Planets tab's filters and details, 7.14, which names the ones
 between it and 04dbc9c),
 `git show 04dbc9c:handoff.md` (upcoming possibilities, 7.14),
@@ -43,7 +44,7 @@ Changes that reach further than that screen:
 * Look over screens with middle or bottom text (drop-downs, Development Plans, the foreign
   matrix, the intelligence dossiers) beside the original's.
 * Load the save afresh before comparing: Tax Income is lower until the first turn is played, in
-  the original too ([`original-bugs.md`](docs/original-bugs.md), row 146).
+  the original too ([`original-bugs.md`](docs/original-bugs.md), row 147).
 * Not checked: text of several lines at the bottom of a box, shrunk text, and whether working
   out Tax Income at every redraw slows the planet and star system screens late in a game.
 

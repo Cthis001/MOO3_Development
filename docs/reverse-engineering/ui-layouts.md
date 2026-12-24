@@ -1678,19 +1678,19 @@ Set beside the original's with KLACKON's turn-200 save, Achird I
 - **Tax Income** (`0x69d930`): the planet's gross product and trade at its
   rate, by its own `mTaxColl` and `gTaxColl`; where the planet collects for
   its system, also the system's (`0x6da4c0`). Right after a load each
-  government area is counted twice (`original-bugs.md`, row 146).
+  government area is counted twice (`original-bugs.md`, row 147).
   The areas push with the colony factor the turn worked with (colony
   `+0x1f8`, saved), not one for the people there now.
 - **EXPENSES**: production is the building points' price and the research
   money; maintenance the upkeep and the clean-up it starts with
-  (`0x69a0f0`, `0x6a0c80`); pollution `0x6a0570` (row 147).
+  (`0x69a0f0`, `0x6a0c80`); pollution `0x6a0570` (row 148).
 - **Unemployment and Employment** (`0x57d7f5`): the idle and employed shares,
-  `x 100 + 0.5`, then `%.0f` (row 148). The **unrest count** (`0x699ae0`)
+  `x 100 + 0.5`, then `%.0f` (row 149). The **unrest count** (`0x699ae0`)
   adds up the peopled regions' unrest, never under 0; the **factors**
   (`0x6997f0`, region slot 5 `0x6be540`) are the first four causes, without
   the unrest states themselves.
 - **The shield** (`0x57c750`): `PlnShd01`'s ` StpPow`, 1 when it has none,
-  and the planet's `PlanShld` (row 149).
+  and the planet's `PlanShld` (row 150).
 - **A ground force** goes by the type (`+0x1d`), size (`+0x1e`) and level
   (`+0x1f`) it was formed with, whatever its units are now. The first force
   is picked as the panel opens. Its figures are the means over the units

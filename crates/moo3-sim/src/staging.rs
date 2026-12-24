@@ -327,6 +327,7 @@ fn escort(
             gone: false,
             regroup: 0,
             settle: None,
+            people: None,
             orbit: None,
         });
         group.push(id);
