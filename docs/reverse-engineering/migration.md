@@ -25,9 +25,10 @@ The ageing step (`0x4ac190`) runs in this order:
    turn (`tSector` slot 44).
 4. The treasury (slot 77).
 5. Every star's turn (`0x403a10`, star slot 62, `0x6d4bf0`): each
-   planet's specials tick, growth and ownership check (planet slot 358),
-   then **the growth spill**, then task forces explore.
-6. **Migration** (`0x6b6260`).
+   planet's specials tick and growth (planet slot 358), then **the growth
+   spill**, then task forces explore.
+6. **Migration** (`0x6b6260`), then every star's slot 63 (`0x403a50`,
+   `0x6d4df0`): its planets' **ownership check** (slot 360, `0x69c8b0`).
 7. Diplomacy and the rest.
 8. The local player's empire (slot 223, `0x67cab0`) posts
    `TargetedMigration` for each of its migration targets that took
@@ -47,7 +48,8 @@ Two things follow, and both show in the saves:
 
 The port had growth before the economy and a new colony growing a turn
 late. Since pass 164 `GameState::age_galaxy` follows the order above:
-economy, landing, growth, the ownership check, the spill, migration.
+economy, landing, growth, the spill, migration. The ownership check stood
+before the spill until 2026-12-24 (plan `original-save-tests.md`).
 
 ## Tables
 
@@ -311,7 +313,7 @@ can only be taken back while the planet is still under the line.
 
 **Marks are dropped**
 
-- at the ownership check (`0x69c8b0`), after growth: an owned planet
+- at the ownership check (`0x69c8b0`), after migration: an owned planet
   whose average fill is over 0.75 loses every empire's mark; an unowned
   planet that gains an owner keeps only the new owner's;
 - when a planet leaves its owner (`0x6a2c40`) for any reason but its
@@ -369,9 +371,10 @@ nobody owns yet: the next section.
 
 Each region has an owner of its own (`+8`), also on a planet nobody owns.
 Migrants who settle there hold their region for their empire. The planet
-itself waits for the ownership check (`0x69c8b0`), which each star's turn
-runs after its planets have grown and before anyone migrates. So a planet
-that migrants reach changes hands a turn later at the earliest.
+itself waits for the ownership check (`0x69c8b0`), which runs once
+everyone has migrated (star slot 63). So a planet that a whole unit of
+migrants reaches changes hands the same turn, and no save has an unowned
+planet with that many of an empire's people.
 
 For an unowned planet with one unit of people or more:
 

@@ -2283,6 +2283,7 @@ mod tests {
                 gone: false,
                 regroup: 0,
                 settle: None,
+                people: None,
                 orbit: None,
             });
         }

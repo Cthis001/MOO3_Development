@@ -77,21 +77,26 @@ impl Rates {
     }
 }
 
-/// `0x66f0a0`: what a port is worth with `people` in its region under a
-/// total tax rate of `tax`.
+/// The efficiency a port keeps (area `+0x3c`; `0x66f0a0`).
 ///
 /// The original also works out the port's efficiency like any other
 /// area's (`SPortEff`, infrastructure, gravity, unrest, pollution), then
 /// drops the result and keeps the base, so none of that counts. With fewer
 /// people than its jobs, the base shrinks by people / `Required`.
-pub fn worth(dea: &DeaTables, people: Fixed, tax: Fixed) -> Fixed {
+pub fn efficiency(dea: &DeaTables, people: Fixed) -> Fixed {
     let area = AreaKind::Spaceport as usize - 1;
     let mut e = Fixed::from_int(dea.base_capacity[area][1]);
     let [jobs, required] = dea.population_req[area];
     if people < jobs && jobs > Fixed::ZERO {
         e = e * people.checked_div(required).unwrap_or(Fixed::ZERO);
     }
-    people * (Fixed::ONE - tax) * e
+    e
+}
+
+/// `0x66f0a0`: what a port is worth with `people` in its region under a
+/// total tax rate of `tax`, at its [`efficiency`].
+pub fn worth(dea: &DeaTables, people: Fixed, tax: Fixed) -> Fixed {
+    people * (Fixed::ONE - tax) * efficiency(dea, people)
 }
 
 /// What ports of one empire and species are worth together.
