@@ -185,8 +185,15 @@ scaled to the rect's height) sits at its right end. The port drew none
 until plan 7.14, so every drop-down was bare words.
 
 A click opens its list (`0x6fedc0`, placed by `0x6feb60`): under the box,
-or above it where it would cross 600 and fits there. The list is made of
-the box's own picture and its words' own type:
+or above it. The box has a flag for that (`+0xbc`, cleared at `0x6fe153`
+when it is made). Without it the list goes above only when it would reach
+the screen's foot (box bottom + list >= 600, touching counts) and is lower
+than the room above (list < box top). With it the list goes above when it is
+lower than that room, or when it would reach the foot. Four stores in the
+exe set the flag (`0x4cd1e0`, `0x4cd230`, `0x4cd280`, `0x4cd2d0`), for the
+planets screen's four boxes; no layout field does, so no other box opens
+above by choice. A list with a scroll bar is ten lines and 2 pixels high.
+The list is made of the box's own picture and its words' own type:
 
 * Row 5 (70,138,182 with a dark edge) is a line, row 4 (126,173,204) the
   line under the pointer (`0x6fdb30`), row 6 the scroll bar's cyan thumb.
@@ -604,15 +611,72 @@ menus (`plsSorRP` PRIMARY, `plsSorRS` SECONDARY, `plsSorRV` VIEW BY,
 `plsShowR` DETAILS, all `None` in the layout), eight filter check boxes
 (`SMVALBTN`: Revolt, Unrest, Uncontrolled, Owned Planets, No Enemy
 Presence, Within Borders, Similar Environment, Blockaded) and three
-orders (Send Colony Ship, Send Outpost Ship, Set Migration). The sort
-menus' entries and handlers are not traced.
+orders (Send Colony Ship, Send Outpost Ship, Set Migration).
 
-The port's PRIMARY and SECONDARY boxes list its own sorts (none,
-planet name A to Z, then population, food, minerals, industry and unrest,
-largest first). A click on a planet's line opens its information
-screen; a right click closes the screen with its star picked on the map,
-so the star's panel shows it. VIEW BY, DETAILS, the filters and the
-orders are not wired.
+A click on a planet's line opens its information screen; a right click
+closes the screen with its star picked on the map, so the star's panel
+shows it.
+
+### The four boxes (plan `plans/planets-dropdowns.md`)
+
+`0x4cc6b0` fills them, all four with the flag that opens their lists above
+(see `DDMENUTX`). Their choices are kept in the interface state (`+0x98` of
+`0x9d8d94`): `+0xc` PRIMARY, `+0x10` SECONDARY, `+0x14` VIEW BY (a species,
+-1 for Dominant), `+0x18` DETAILS.
+
+**PRIMARY and SECONDARY** (`0x4cd420`, the table at `0x904580`: a number and
+a string's key) both list 17 sorts. `0x4cd8e0` compares by PRIMARY, then by
+SECONDARY when it is another sort and not None, then by the system's name,
+the system and the orbit. `0x4cd940` compares two planets:
+
+| Line | String | Compares | First |
+|---|---|---|---|
+| None | `PLSONONE` | nothing | |
+| Star Name | `PLSONAMA` | the system's name only, so SECONDARY orders a system's planets | A |
+| Terraform Zone | `PLSOTERA` | climate class for VIEW BY's species, the viewer's own under Dominant | 0, Paradise |
+| Size | `PLSOSIZD` | regions | largest |
+| Gravity | `PLSOGRAV` | gravity, 0 to 4 | heaviest |
+| Fertility | `PLSOBIOD` | average fertility for the species the line is shown for | best |
+| Minerals | `PLSOMIND` | mineral rating | richest |
+| Unrest | `PLSOUNRE` | slot 179, rounded | highest |
+| Food Production | `PLSOFOOP` | colony `+0x20`, rounded | most |
+| Mineral Production | `PLSOMINP` | colony `+0x28`, rounded | most |
+| Industry | `PLSOINDU` | slot 181, cut to a whole number | most |
+| Test Tubes | `PLSOTETU` | slot 182 (research), cut | most |
+| Income | `PLSOINCO` | slot 33, the AU line's figure | most |
+| Population | `PLSOPOPU` | all its people, whoever holds it | most |
+| Shipyard Capacity | `PLSOSHCA` | slot 205, the largest hull | largest |
+| Race | `PLSORACE` | the dominant people's species, then race, by number; no people is 255, 255 | lowest |
+| Empire | `PLSOEMPI` | the holder's number; nobody is 255 | lowest |
+
+Unrest to Income and Shipyard Capacity count a planet not the viewer's as
+-1, so those come after all of the viewer's. An unknown planet never gets
+to the sort: the list holds only planets with a scan view (`0x4cc2b0`), and
+every view shows the figures above.
+
+**VIEW BY** (`0x4cd4f0`) lists Dominant (`PLSSVDOM`) and species 0 to 18
+(`SPECS`, Humanoid to Gnolam). `0x4c7ed0` gives the species a line is shown
+for: the picked one; under Dominant the one most of the planet's people are,
+or the viewer's own where nobody lives. It sets
+
+* the habitability arrow (`0x4c8f70`);
+* on planets not the viewer's, the fertility word and the gravity's colour
+  (`0x4c9e70`);
+* the species of the empty regions in the most population (`0x4cbc60`, slot
+  171; a region with people keeps its own people's limit, `0x6bc420`);
+* the Fertility sort.
+
+The Terraform Zone sort and the Similar Environment filter (`0x4ce2c0`:
+climate class 0 to 3) take the picked species too, but `0x4ce910` puts the
+viewer's own in for Dominant before they run (original-bugs row 137).
+
+**DETAILS** (`0x4cd5d0`) lists Build Queue, Special, Economic,
+Classification and Military (`PLSSDEBQ`, `SP`, `EC`, `CL`, `MI`).
+
+The port does all this (`planet_sort_key`, `shown_species` and
+`judged_species` in `main_screen.rs`), but for the most population, which
+does not follow VIEW BY yet. The fertility and minerals words' own colours
+(`0x4c9e20`, `0x4c9dd0`, under a flag at `0x958a58`) are not ported.
 
 ## SitRep (QA v4)
 
@@ -3728,8 +3792,8 @@ builds the list again. The list marks obsolete designs with `SDSCSLOB`.
 ## Planets list's order and words (QA round 15)
 
 - The list's own order, which also settles ties in every sort, is the
-  system's name A to Z, then the orbit (`0x4cd940`). Of the sorts only this
-  one was traced again.
+  system's name A to Z, then the orbit (`0x4cd940`). The sorts are under
+  "The four boxes" in "Planets screen".
 - A row someone holds names the species and race most of the planet's people
   are, with that people's share (`0x4c9530`, `0x4c96b0`).
 - Money reads "10410 AU" beside its icon; Shipyard Capacity names the largest
