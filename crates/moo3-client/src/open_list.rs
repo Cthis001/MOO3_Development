@@ -283,11 +283,15 @@ impl Hud {
             ListBox::Fleets(menu) => {
                 let mut picks = self.fleet_picks_now(state, player);
                 let sort = u8::try_from(line).unwrap_or(0);
+                let again = menu == main_screen::FleetMenu::Forces && picks.sort != sort;
                 match menu {
                     main_screen::FleetMenu::Forces => picks.sort = sort,
                     main_screen::FleetMenu::Ships => picks.ship_sort = sort,
                 }
                 self.fleet_picks = picks;
+                if again {
+                    self.sort_fleets_again(state, player);
+                }
             }
             ListBox::Design(which) => {
                 main_screen::set_design_box(which, line, state, player, &mut self.new_design);
