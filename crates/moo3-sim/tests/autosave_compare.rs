@@ -803,3 +803,122 @@ fn spy_moves() {
         }
     });
 }
+
+/// What becomes of every computer empire's spies in a turn, pooled over
+/// all pairs of saves a turn apart: how often the original's next save has
+/// each fate, against how often the port gives it over `MOO3_SPY_SEEDS`
+/// seeds (50). Also the mean change of the luck, loyalty and `fingered` of
+/// spies who stay in the field or in prison. Run as the probe above, with
+/// `spy_fates` for the test name.
+#[test]
+#[ignore = "measuring tool: needs MOO3_INSTALL_DIR with autosaves; run with --ignored --nocapture"]
+fn spy_fates() {
+    use moo3_sim::spies::Spy;
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to an install with saves in SaveGameFiles");
+        return;
+    }
+    let seeds = std::env::var("MOO3_SPY_SEEDS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(50u64);
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(Arc::new(moo3_sim::FleetRules::new(&rules, &designs))),
+        ..Default::default()
+    };
+    let load = |path: &PathBuf| {
+        let data = std::fs::read(path).unwrap();
+        GameState::from_original(&data, &path.display().to_string(), &config).unwrap()
+    };
+    let word = |status: u8| match status {
+        0 => "home",
+        4 => "prison",
+        _ => "field",
+    };
+    // A spy's place now, and whether it was sent somewhere this turn.
+    let fate = |was: &Spy, now: Option<&Spy>| -> String {
+        let now = now.filter(|n| n.name == was.name && n.cost == was.cost);
+        match (word(was.status), now) {
+            ("home", Some(n)) if n.target == was.target && n.status == 0 => "home stays".into(),
+            ("home", Some(n)) => format!("sent, then {}", word(n.status)),
+            ("home", None) => "home, then gone".into(),
+            (from, Some(n)) => format!("{from} to {}", word(n.status)),
+            (from, None) => format!("{from} to gone"),
+        }
+    };
+    // Per fate: the original's count and the port's mean; per figure of
+    // those who stay: sums and counts of both.
+    let mut fates: BTreeMap<String, (u32, f64)> = BTreeMap::new();
+    let mut figures: BTreeMap<String, [f64; 4]> = BTreeMap::new();
+    let mut pairs = 0;
+    for pair in saves.windows(2) {
+        if pair[0].parent() != pair[1].parent() {
+            continue;
+        }
+        let (a, b) = (load(&pair[0]), load(&pair[1]));
+        let later = a.empires.len() == b.empires.len()
+            && a.empires
+                .iter()
+                .zip(&b.empires)
+                .all(|(x, y)| y.government_turns == x.government_turns + 1);
+        if !later || a.galaxy.stars != b.galaxy.stars {
+            continue;
+        }
+        pairs += 1;
+        let mut tell = |next: &GameState, original: bool, share: f64| {
+            for (i, o) in a.spies.offices.iter().enumerate() {
+                if a.empires.get(i).map(|e| e.controller) != Some(moo3_sim::Controller::Ai) {
+                    continue;
+                }
+                for (k, s) in o.spies.iter().enumerate() {
+                    let Some(s) = s else { continue };
+                    let now = next.spies.offices[i].spies.get(k).and_then(Option::as_ref);
+                    let f = fates.entry(fate(s, now)).or_default();
+                    if original {
+                        f.0 += 1;
+                    } else {
+                        f.1 += share;
+                    }
+                    let Some(n) = now.filter(|n| n.name == s.name && n.status == s.status) else {
+                        continue;
+                    };
+                    let place = word(s.status);
+                    for (what, change) in [
+                        ("luck", n.luck - s.luck),
+                        ("loyalty", n.loyalty - s.loyalty),
+                        ("fingered", n.fingered - s.fingered),
+                        ("exposed", i64::from(n.exposed) - i64::from(s.exposed)),
+                    ] {
+                        let f = figures.entry(format!("{place}, {what}")).or_default();
+                        let at = if original { 0 } else { 2 };
+                        f[at] += change as f64 * share;
+                        f[at + 1] += share;
+                    }
+                }
+            }
+        };
+        tell(&b, true, 1.0);
+        for seed in 0..seeds {
+            let mut played = a.clone();
+            played.seed = seed + 1;
+            played.advance(&[]);
+            tell(&played, false, 1.0 / seeds as f64);
+        }
+    }
+    println!("{pairs} pairs of saves, {seeds} seeds");
+    for (what, (original, port)) in fates {
+        println!("  {what}: original {original}, port {port:.1}");
+    }
+    for (what, [a, n, b, m]) in figures {
+        println!(
+            "  staying in {what}: original {:+.2} ({n:.0}), port {:+.2} ({m:.0})",
+            a / n.max(1.0),
+            b / m.max(1.0)
+        );
+    }
+}
