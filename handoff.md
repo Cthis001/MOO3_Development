@@ -3,6 +3,7 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
+`git show 9cb5f1e:handoff.md` (the forced labourer lost on Achird I),
 `git show 2a92012:handoff.md` (the SitRep after giving a planet away) and
 the ones it names; their "Not done", "Next" and "Left" still stand, but for
 the goodwill, which is done here.
@@ -21,6 +22,11 @@ the rule is in `diplomacy.md`, "Lasting goodwill".
 * The import reads the two new figures from an original save.
 * Games saved by earlier builds stop at their first turn, as the state's hash
   takes in the two figures.
+* Checked in the port on the KLACKON turn 200 save: Voross IV given to the
+  Devin (21.18 people, 5 regions) takes their `BaseCore` from -6 to 3;
+  technologies add 1, or 4 to the Kinokovi, 2 levels short.
+* The two install tests the last handoff lists as failing pass now, on all
+  four sets of saves; which change fixed them was not traced.
 
 ## Left
 
