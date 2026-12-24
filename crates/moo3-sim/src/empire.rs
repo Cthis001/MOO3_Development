@@ -181,6 +181,10 @@ pub struct Empire {
     /// [`SPENDING`], [`BALANCED`] (every empire starts here, `0x671c10`)
     /// or [`SAVINGS`].
     pub spending_policy: u8,
+    /// The regional zoning policy (empire `+0x208`): [`ZONING_SPECIALIZED`],
+    /// [`ZONING_NATURAL`] (every empire starts here) or [`ZONING_BALANCED`].
+    /// The planets' governors read it ([`crate::governor`]).
+    pub zoning: u8,
     /// Press freedom (empire `+0x20c`, order 22 with setting 2): Free (0)
     /// to Banned (5), which scandals read. The constructor leaves it at 0;
     /// the starting government sets [`START_PRESS`].
@@ -364,6 +368,13 @@ pub const SPENDING: u8 = 0;
 pub const BALANCED: u8 = 1;
 pub const SAVINGS: u8 = 2;
 
+/// The regional zoning policies (the empire screen's Regional Zoning):
+/// planets do more of what they do most, what they need, or a little of
+/// everything.
+pub const ZONING_SPECIALIZED: u8 = 0;
+pub const ZONING_NATURAL: u8 = 1;
+pub const ZONING_BALANCED: u8 = 2;
+
 /// The budget's big items that have sliders (the original keeps ten:
 /// 4 to 9 are other costs, intelligence is 8).
 pub const BUDGET_ITEMS: usize = 4;
@@ -483,6 +494,7 @@ impl Empire {
             slave_oppression: 0,
             war_footing: 0,
             spending_policy: BALANCED,
+            zoning: ZONING_NATURAL,
             press: 0,
             fight: None,
             auto_colonize: false,
@@ -610,6 +622,11 @@ impl StableHash for Empire {
         if self.press != 0 {
             h.u8(0x50);
             h.u8(self.press);
+        }
+        // Only a zoning that is not natural is hashed, so games hash as before.
+        if self.zoning != ZONING_NATURAL {
+            h.u8(0x5a);
+            h.u8(self.zoning);
         }
         // Only a chosen enemy is hashed, so games hash as before.
         if let Some(f) = self.fight {

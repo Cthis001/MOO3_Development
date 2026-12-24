@@ -372,7 +372,9 @@ school, `+1c` for a field) and split nothing.
   * Locked sliders keep their values, and the new value is capped at what
     they leave.
   * The difference is spread one point at a time over the other unlocked
-    sliders in order, taking only from those above 0.
+    sliders in order, taking only from those above 0. Every round, and
+    every call, starts at the first; schools go in the map's order (EB, MC,
+    EN, BS, PS, SS).
   * Whatever cannot be spread goes back to the slider being set.
 * The points are split again as in "Splitting the points".
   * A school order splits the points the schools already had (`0x55d310`
@@ -381,7 +383,35 @@ school, `+1c` for a field) and split nothing.
   * A field order splits its school's allocation.
   * The slider that was set gets none of the spare points.
 
-Nothing in the orders sets a lock, so the locks stay off in our port.
+Nothing in the orders sets a lock, so a game started in our port has none;
+those in an original save are read and kept.
+
+**The RESEARCH tab's sliders** (read 2026-12-24 for QA's 140 per cent):
+
+* Opening the screen (`0x45b860`) copies the sliders and locks into a slider
+  helper at `0x9e38bc`. Everything on the tab works on that copy and
+  `0x458180` draws all six lines from it.
+* **Arrows** (`0x458440`): the current value plus the button's own (-1 or +1 in
+  the layout), kept in 0 to 100, through `0x58c5f0`. Ctrl and Shift change
+  nothing. It steps on the press, again after 1.0 s, then once a frame (the
+  layout's repeat gap is 0.0). The arrows are off only while the empire's
+  research points (`+0x110`) are 0; a locked school's own still work.
+* So seven single presses up on EB from the even start take all seven points
+  from MC: 24, 10, 17, 17, 16, 16.
+* **Thumb** (`0x458320`): on release, `trunc((left + 7) / 74 x 100)`. A press on
+  the track moves it 5 pixels towards the pointer, again after 0.5 s and then
+  every 0.1 s. Neither is ported.
+* **Lock** (`0x458560`): toggled in the copy and written straight to the
+  school's `+08`, without an order and without a limit on how many. No order
+  carries it, so other machines of a network game would not hear of it.
+  Clicking it does nothing in the port yet.
+* **Closing** (`0x45bae0`) sends order 57 for all six schools in list order,
+  flag 0, changed or not. Each rebalances the others again, so the game can
+  keep other shares than the tab showed (original-bugs.md).
+
+The port does the same (`main_screen::move_school`, `school_orders`), but sends
+the six orders only when an arrow was pressed, and also when the turn ends with
+the screen open. It takes a frame as 33 ms.
 
 Our port accepts funding orders only for projects being researched (state
 2). The original funds whatever project it finds, but its screen only
