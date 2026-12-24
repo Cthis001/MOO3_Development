@@ -419,7 +419,7 @@ the last row of the press table.
    spy's modifier (slot 4) and the owner's press mod when there is a
    target. Outcomes 0 to 4 are certainties 0 to 4, 6 is 5 (blame shifted),
    5 and anything past the table mean no attribution. Then slot 61: a
-   lottery (weights as they are, the `"0.2"` threshold) over the certainty's
+   lottery (weights as they are; the `"0.2"` threshold is cleared, `0x68d0c7`) over the certainty's
    three columns. Rightly accused stores the owner but falls through to
    the exit that blames nobody; a known enemy is a second lottery over
    every other empire (living or not) the target has no record with, at

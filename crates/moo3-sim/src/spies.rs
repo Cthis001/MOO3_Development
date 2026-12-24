@@ -1309,7 +1309,7 @@ impl Dice<'_> {
     /// Slots 56 and 61 (`0x68a5b0`, `0x68d020`): whom the target blames.
     /// The scandal roll (with the owner's press) gives a certainty; a
     /// lottery over its row picks rightly accused, a known enemy or none
-    /// (weights as they are, the 0.2 threshold). A known enemy is drawn the
+    /// (weights as they are, no threshold: `0x68d0c7`). A known enemy is drawn the
     /// same way from the empires the target has no record with (2 balls
     /// each: the original counts minus the two relation bands, -1 each
     /// without a record). Rightly accused falls through to the "none"
@@ -1338,8 +1338,7 @@ impl Dice<'_> {
             .map(|col| (col, c.attribution[certainty][col]))
             .filter(|&(_, w)| w != 0)
             .collect();
-        let floor = Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO);
-        if crate::ground::plain_pick(&balls, floor, self.rng)? != 1 {
+        if lottery(self.rng, &balls)? != 1 {
             return None;
         }
         let strangers: Vec<(EmpireId, i64)> = self
@@ -1348,7 +1347,7 @@ impl Dice<'_> {
             .filter(|e| e.id != target && !self.host.met(target, e.id))
             .map(|e| (e.id, 2))
             .collect();
-        crate::ground::plain_pick(&strangers, floor, self.rng)
+        crate::ground::plain_pick(&strangers, Fixed::ZERO, self.rng)
     }
 
     /// Slot 62 (`0x68cbc0`): `CasusBel -=` and `DiploPts -=` (sums of the

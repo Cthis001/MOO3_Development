@@ -658,20 +658,42 @@ fn spy_missions() {
             }
         }
         println!("  one turn, {seeds} seeds: {kinds:#?}");
-        for seed in 0..seeds / 4 {
+        // Ten turns: thefts by victim, and per turn the spies (home, in the
+        // field, in prison) and those in the field in the save's person.
+        let person = start
+            .empires
+            .iter()
+            .find(|e| e.controller != moo3_sim::Controller::Ai)
+            .map(|e| e.id);
+        let games = seeds / 4;
+        let mut stolen: BTreeMap<u32, u32> = BTreeMap::new();
+        let mut spies = [[0u32; 4]; 10];
+        for seed in 0..games {
             let mut played = start.clone();
             played.seed = seed + 1;
-            let mut stolen: BTreeMap<u32, u32> = BTreeMap::new();
-            for _ in 0..10 {
+            for turn in &mut spies {
                 for r in &played.advance(&[]).reports {
                     if r.kind == "StealTechT" {
                         *stolen.entry(r.empire.0).or_default() += 1;
                     }
                 }
+                for s in played.spies.offices.iter().flat_map(|o| &o.spies) {
+                    let Some(s) = s else { continue };
+                    turn[match s.status {
+                        0 => 0,
+                        4 => 2,
+                        _ => 1,
+                    }] += 1;
+                    turn[3] += u32::from(!matches!(s.status, 0 | 4) && s.target == person);
+                }
             }
+        }
+        println!("  ten turns, {games} seeds: thefts by victim {stolen:?}");
+        for (i, t) in spies.iter().enumerate() {
+            let mean = t.map(|n| f64::from(n) / games.max(1) as f64);
             println!(
-                "  ten turns, seed {}: thefts by victim {stolen:?}",
-                seed + 1
+                "    after {} turns: home, field, prison, in person {mean:.2?}",
+                i + 1
             );
         }
     }
