@@ -322,7 +322,8 @@ fn looks(
                         i64::from(p.body.atmosphere),
                     ],
                 };
-                planets?.pick(warmth, air, usize::from(p.variant))
+                let kept = p.body.look.as_ref().map(|l| l.pictures[0].as_str());
+                planets?.pick(warmth, air, usize::from(p.variant), kept)
             });
             Look::Planet {
                 picture: picture.map(str::to_owned),
@@ -1525,6 +1526,7 @@ mod tests {
             winner: Some(EmpireId(1)),
             called_off: false,
             allies: Default::default(),
+            casualties: Vec::new(),
             film: Some(film),
         };
         match View::new(&state, &record, None) {

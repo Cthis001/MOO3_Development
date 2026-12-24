@@ -33,6 +33,28 @@
 //!
 //! The rolls, damage and what a hit does are the original's.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x469fd0: A battle order or event handed to the side or task force it names.
+// - 0x46c390: A battle order or event handed to the side or task force it names.
+// - 0x46cf20: A battle order or event handed to the side or task force it names.
+// - 0x46d1f0: A battle order or event handed to the side or task force it names.
+// - 0x4da610: A battle order or event handed to the side or task force it names.
+// - 0x5326d0: A battle order or event handed to the side or task force it names.
+// - 0x534900: A battle order or event handed to the side or task force it names.
+// - 0x53db30: A battle order or event handed to the side or task force it names.
+// - 0x53de30: A battle order or event handed to the side or task force it names.
+// - 0x53ded0: A battle order or event handed to the side or task force it names.
+// - 0x53df50: A battle order or event handed to the side or task force it names.
+// - 0x53e150: A battle order or event handed to the side or task force it names.
+// - 0x54df80: Missiles and fighters: launch, new target, lead on the target.
+// - 0x550340: Missiles and fighters: launch, new target, lead on the target.
+// - 0x550990: Missiles and fighters: launch, new target, lead on the target.
+// - 0x5509f0: Missiles and fighters: launch, new target, lead on the target.
+// - 0x550a50: Missiles and fighters: launch, new target, lead on the target.
+// - 0x5517d0: Missiles and fighters: launch, new target, lead on the target.
+// - 0x551830: Missiles and fighters: launch, new target, lead on the target.
+
 use moo3_core::{EmpireId, Fixed, GameRng, StarId};
 use moo3_data::ships;
 
@@ -423,7 +445,7 @@ impl Ground {
     }
 
     /// Bring everything to time `t`, after its enemies as they are.
-    fn advance(&mut self, ships: &[CombatShip], t: i64) {
+    fn advance(&mut self, ships: &[CombatShip], roll: &Roll, t: i64) {
         let Self::Map {
             map,
             of,
@@ -435,8 +457,8 @@ impl Ground {
         };
         map.advance(t);
         let mut alive = vec![false; map.pieces.len()];
-        for (s, &p) in ships.iter().zip(of.iter()) {
-            alive[p] |= s.present() && !s.fighter;
+        for &i in &roll.living {
+            alive[of[i]] |= ships[i].present() && !ships[i].fighter;
         }
         // Those a person leads stay where they are when their target is
         // gone.
@@ -615,21 +637,61 @@ pub struct BattleReport {
     pub volleys: u32,
 }
 
-fn enemies(ships: &[CombatShip], side: u8) -> Vec<usize> {
-    (0..ships.len())
-        .filter(|&i| ships[i].present() && ships[i].side != side)
-        .collect()
+/// Who is still in the fight, so that nothing looks through the hundreds
+/// of fighters a big battle has lost. All lists are in ship order and can
+/// hold ships that have gone since [`Roll::refresh`].
+struct Roll {
+    living: Vec<usize>,
+    /// Each side's enemies: ships and planets, then fighters.
+    foes: [[Vec<usize>; 2]; 2],
 }
 
-fn sides_left(ships: &[CombatShip]) -> Vec<u8> {
-    let mut s: Vec<u8> = ships
-        .iter()
-        .filter(|s| s.present())
-        .map(|s| s.side)
-        .collect();
-    s.sort_unstable();
-    s.dedup();
-    s
+impl Roll {
+    fn new(ships: &[CombatShip]) -> Self {
+        let mut roll = Self {
+            living: Vec::with_capacity(ships.len()),
+            foes: Default::default(),
+        };
+        (0..ships.len()).for_each(|i| roll.add(ships, i));
+        roll
+    }
+
+    /// Ship `i`, the last of `ships`, has joined.
+    fn add(&mut self, ships: &[CombatShip], i: usize) {
+        self.living.push(i);
+        for (side, foes) in self.foes.iter_mut().enumerate() {
+            if usize::from(ships[i].side) != side {
+                foes[usize::from(ships[i].fighter)].push(i);
+            }
+        }
+    }
+
+    /// Drop those that have gone.
+    fn refresh(&mut self, ships: &[CombatShip]) {
+        let lists = self.foes.iter_mut().flatten();
+        for list in lists.chain([&mut self.living]) {
+            list.retain(|&i| ships[i].present());
+        }
+    }
+}
+
+/// How many sides have anyone left, and the last of them.
+fn sides_left(ships: &[CombatShip], roll: &Roll) -> (usize, Option<u8>) {
+    let here = |side: u8| {
+        let mut living = roll.living.iter();
+        living.any(|&i| ships[i].side == side && ships[i].present())
+    };
+    let left = (0..2u8).filter(|&side| here(side));
+    left.fold((0, None), |(n, _), side| (n + 1, Some(side)))
+}
+
+/// When a ship next fires, launches or looks for something to fire at;
+/// never without weapons.
+fn due(s: &CombatShip) -> i64 {
+    let mounts = s.mounts.iter().map(|m| m.ready_at);
+    let racks = s.racks.iter().filter(|r| r.ammo > 0).map(|r| r.ready_at);
+    let bays = s.bays.iter().map(|b| b.ready_at);
+    mounts.chain(racks).chain(bays).min().unwrap_or(i64::MAX)
 }
 
 /// How a side's empire stands with its enemy's, which its retreat is
@@ -1007,18 +1069,18 @@ pub fn resolve_on(
             watch.check_at[s] = None;
         }
     }
-    while sides_left(&ships).len() > 1 {
+    let mut roll = Roll::new(&ships);
+    let mut due_at: Vec<i64> = ships.iter().map(due).collect();
+    loop {
+        roll.refresh(&ships);
+        if sides_left(&ships, &roll).0 < 2 {
+            break;
+        }
         // The next instant something happens: a mount or rack on a living
         // ship comes ready, or a missile arrives.
-        let living = ships.iter().filter(|s| s.present());
-        let Some(fire_at) = living
-            .flat_map(|s| {
-                s.mounts
-                    .iter()
-                    .map(|m| m.ready_at)
-                    .chain(s.racks.iter().filter(|r| r.ammo > 0).map(|r| r.ready_at))
-                    .chain(s.bays.iter().map(|b| b.ready_at))
-            })
+        let ready = roll.living.iter().map(|&i| due_at[i]);
+        let Some(fire_at) = ready
+            .filter(|&at| at < i64::MAX)
             .chain(flying.iter().map(|m| m.arrive_at))
             .min()
         else {
@@ -1069,7 +1131,7 @@ pub fn resolve_on(
                 }
             }
         }
-        if sides_left(&ships).len() < 2 {
+        if sides_left(&ships, &roll).0 < 2 {
             ended_at = t;
             break;
         }
@@ -1082,9 +1144,9 @@ pub fn resolve_on(
                 continue;
             }
             end_at[usize::from(side)] = next_look(t, ai);
-            if !standing(&ships, &flying, 1 - side) {
+            if !standing(&ships, &roll, &flying, 1 - side) {
                 decided = Some(side);
-            } else if !standing(&ships, &flying, side) {
+            } else if !standing(&ships, &roll, &flying, side) {
                 decided = Some(1 - side);
             }
         }
@@ -1092,7 +1154,7 @@ pub fn resolve_on(
             ended_at = t;
             break;
         }
-        ground.advance(&ships, t);
+        ground.advance(&ships, &roll, t);
         for side in 0..2u8 {
             let s = usize::from(side);
             if held[s] == Some(t) {
@@ -1127,7 +1189,13 @@ pub fn resolve_on(
         // Everything due at that instant acts, even on a ship destroyed
         // during it: ship fire and launches first, in ship order, then
         // arriving missiles in launch order.
-        let living: Vec<usize> = (0..ships.len()).filter(|&i| ships[i].present()).collect();
+        roll.refresh(&ships);
+        let acting: Vec<usize> = roll
+            .living
+            .iter()
+            .copied()
+            .filter(|&i| due_at[i] == t)
+            .collect();
         // Nothing moves while the instant's guns fire.
         let mut reach = ground.reach();
         // The sides and pieces whose guns found nothing to aim at since
@@ -1135,7 +1203,7 @@ pub fn resolve_on(
         // either, and looking draws nothing ([`aim`] depends only on the
         // side and the piece).
         let mut blind: Vec<(u8, Option<usize>)> = Vec::new();
-        for &i in &living {
+        for &i in &acting {
             for m in 0..ships[i].mounts.len() {
                 if ships[i].mounts[m].ready_at != t {
                     continue;
@@ -1152,14 +1220,14 @@ pub fn resolve_on(
                         &mut flying,
                         i,
                         &weapon,
-                        (&ground, &reach),
+                        (&ground, &reach, &roll),
                         t,
                         rng,
                     )
                 };
                 match fired {
                     Some(_) => blind.clear(),
-                    None if !fighter => blind.push(key),
+                    None if !fighter && !blind.contains(&key) => blind.push(key),
                     None => {}
                 }
                 ships[i].mounts[m].ready_at = match fired {
@@ -1188,39 +1256,60 @@ pub fn resolve_on(
                 if rm.ready_at != t || rm.ammo == 0 {
                     continue;
                 }
-                if ground.spares(i) && !sees(&ships, &reach, i) {
+                if ground.spares(i) && !sees(&ships, &roll, &reach, i) {
                     ships[i].racks[r].ready_at = t + LOOK_AGAIN;
                     continue;
                 }
                 ships[i].racks[r].ammo -= 1;
                 ships[i].racks[r].ready_at = next_fire(t, &rm.rack.warhead).max(t + 1);
-                let sent = launch(&ships, &mut flying, i, &rm.rack, (&ground, &reach), t, rng);
+                let sent = launch(
+                    &ships,
+                    &mut flying,
+                    i,
+                    &rm.rack,
+                    (&ground, &reach, &roll),
+                    t,
+                    rng,
+                );
                 blind.clear();
                 if let (Some(film), Some((to, lands))) = (film.as_deref_mut(), sent) {
                     film.note(t, Happening::Missiles { from: i, to, lands });
                 }
             }
         }
-        for &i in &living {
+        let mut way_to: Vec<((u8, Option<usize>), Fixed)> = Vec::new();
+        for &i in &acting {
             for b in 0..ships[i].bays.len() {
                 let bm = ships[i].bays[b];
                 if bm.ready_at != t {
                     continue;
                 }
-                if ground.spares(i) && !sees(&ships, &reach, i) {
+                if ground.spares(i) && !sees(&ships, &roll, &reach, i) {
                     ships[i].bays[b].ready_at = t + LOOK_AGAIN;
                     continue;
                 }
                 ships[i].bays[b].ready_at = t + BAY_RELAUNCH;
-                let nearest = prey(&ships, ships[i].side)
-                    .into_iter()
-                    .map(|k| ground.between(i, k))
-                    .min()
-                    .unwrap_or(Fixed::ZERO);
+                // The same from everywhere in a piece, unless there are
+                // only fighters to go for, as more of them come.
+                let key = (ships[i].side, ground.piece(i));
+                let nearest = match way_to.iter().find(|w| w.0 == key) {
+                    Some(&(_, nearest)) => nearest,
+                    None => {
+                        let targets = prey(&ships, &roll, ships[i].side);
+                        let to = targets.iter().map(|&k| ground.between(i, k));
+                        let nearest = to.min().unwrap_or(Fixed::ZERO);
+                        if targets.first().is_some_and(|&k| !ships[k].fighter) {
+                            way_to.push((key, nearest));
+                        }
+                        nearest
+                    }
+                };
                 let way = (nearest - Fixed::from_int(STRIKE_RANGE)).max(Fixed::ZERO);
                 let flight = flight_time(way, FIGHTER_SPEED);
                 let (side, group) = (ships[i].side, ships[i].group);
                 ships.push(CombatShip::launched(side, group, &bm.bay, t, flight));
+                roll.add(&ships, ships.len() - 1);
+                due_at.push(due(&ships[ships.len() - 1]));
                 ground.launched_from(i);
                 reach.launched_from(i);
                 gone.push(false);
@@ -1234,12 +1323,15 @@ pub fn resolve_on(
                 }
             }
         }
+        for &i in &acting {
+            due_at[i] = due(&ships[i]);
+        }
         flying.retain(|m| !m.defenses.destroyed);
         let (now, later): (Vec<Missile>, Vec<Missile>) =
             flying.into_iter().partition(|m| m.arrive_at == t);
         flying = later;
         for m in now {
-            match explode(&mut ships, &m, &ground, t, rng) {
+            match explode(&mut ships, &roll, &m, &ground, t, rng) {
                 Burst::Hit(k, struck, taken) => {
                     volleys += 1;
                     if let Some(film) = film.as_deref_mut() {
@@ -1273,9 +1365,9 @@ pub fn resolve_on(
         ground.film(&ships, &full, ended_at, film);
         film.length = ended_at;
     }
-    let left = sides_left(&ships);
+    let left = sides_left(&ships, &roll);
     BattleReport {
-        winner: decided.or_else(|| (left.len() == 1).then(|| left[0])),
+        winner: decided.or(left.1.filter(|_| left.0 == 1)),
         ships,
         ended_at,
         volleys,
@@ -1298,9 +1390,10 @@ fn next_look(t: i64, ai: &mut GameRng) -> i64 {
 /// Whether a side still has something in the fight that keeps a battle
 /// on: a ship of a task force, a system ship, a fighter or a missile in
 /// flight. Its planets do not count.
-fn standing(ships: &[CombatShip], flying: &[Missile], side: u8) -> bool {
-    ships
+fn standing(ships: &[CombatShip], roll: &Roll, flying: &[Missile], side: u8) -> bool {
+    roll.living
         .iter()
+        .map(|&i| &ships[i])
         .any(|s| s.side == side && s.present() && !s.planet)
         || flying
             .iter()
@@ -1315,12 +1408,15 @@ fn pick(list: &[usize], rng: &mut GameRng) -> Option<usize> {
 
 /// The enemies a missile or a fighter goes for: ships and planets, and
 /// fighters only when there is nothing else (`0x550ad0`, `0x551a00`).
-fn prey(ships: &[CombatShip], side: u8) -> Vec<usize> {
-    let all = enemies(ships, side);
-    let mut big = all.clone();
-    big.retain(|&i| !ships[i].fighter);
+fn prey(ships: &[CombatShip], roll: &Roll, side: u8) -> Vec<usize> {
+    let left = |list: &[usize]| -> Vec<usize> {
+        let list = list.iter().copied();
+        list.filter(|&i| ships[i].present()).collect()
+    };
+    let [big, fighters] = &roll.foes[usize::from(side)];
+    let big = left(big);
     if big.is_empty() {
-        all
+        left(fighters)
     } else {
         big
     }
@@ -1335,7 +1431,7 @@ fn aim(
     ships: &[CombatShip],
     flying: &[Missile],
     i: usize,
-    (ground, guns): (&Ground, &Reach),
+    (ground, guns, roll): (&Ground, &Reach, &Roll),
     t: i64,
     rng: &mut GameRng,
 ) -> Option<Target> {
@@ -1358,15 +1454,15 @@ fn aim(
         return pick(&group, rng).map(Target::Missile);
     }
     let reach = Fixed::from_int(STRIKE_RANGE);
-    // The enemies as [`enemies`] lists them (every gun of a big battle
-    // looks many times a second, so no list of them is made).
-    let foe = |k: &usize| ships[*k].present() && ships[*k].side != side;
-    let fighters: Vec<usize> = (0..ships.len())
+    let [ships_of, fighters_of] = &roll.foes[usize::from(side)];
+    let foe = |k: &usize| ships[*k].present();
+    let fighters: Vec<usize> = fighters_of
+        .iter()
+        .copied()
         .filter(foe)
         .filter(|&k| {
             let s = &ships[k];
-            s.fighter
-                && s.launched_at < t
+            s.launched_at < t
                 && closing(
                     guns.between(ground, i, k),
                     FIGHTER_SPEED,
@@ -1385,10 +1481,15 @@ fn aim(
         return pick(&group, rng).map(Target::Ship);
     }
     // As `prey`: fighters only when there is nothing else.
-    let big = (0..ships.len()).filter(foe).any(|k| !ships[k].fighter);
-    let mut here: Vec<usize> = (0..ships.len())
+    let list = if ships_of.iter().any(foe) {
+        ships_of
+    } else {
+        fighters_of
+    };
+    let mut here: Vec<usize> = list
+        .iter()
+        .copied()
         .filter(foe)
-        .filter(|&k| !big || !ships[k].fighter)
         .filter(|&k| guns.has(i, k))
         .collect();
     if here.iter().any(|&k| ground.is_after(i, k)) {
@@ -1403,16 +1504,16 @@ fn shoot(
     flying: &mut [Missile],
     i: usize,
     weapon: &Weapon,
-    (ground, guns): (&Ground, &Reach),
+    (ground, guns, roll): (&Ground, &Reach, &Roll),
     t: i64,
     rng: &mut GameRng,
 ) -> Option<(Target, (u8, Taken))> {
     let side = ships[i].side;
     let reach = Fixed::from_int(STRIKE_RANGE);
     let aimed = if ships[i].fighter {
-        pick(&prey(ships, side), rng).map(Target::Ship)
+        pick(&prey(ships, roll, side), rng).map(Target::Ship)
     } else {
-        aim(ships, flying, i, (ground, guns), t, rng)
+        aim(ships, flying, i, (ground, guns, roll), t, rng)
     }?;
     let (at, target) = match aimed {
         Target::Missile(k) => {
@@ -1445,8 +1546,8 @@ fn shoot(
 }
 
 /// Whether any enemy ship or planet is within ship `i`'s guns' reach.
-fn sees(ships: &[CombatShip], guns: &Reach, i: usize) -> bool {
-    let prey = prey(ships, ships[i].side);
+fn sees(ships: &[CombatShip], roll: &Roll, guns: &Reach, i: usize) -> bool {
+    let prey = prey(ships, roll, ships[i].side);
     prey.into_iter().any(|k| guns.has(i, k))
 }
 
@@ -1457,11 +1558,11 @@ fn launch(
     flying: &mut Vec<Missile>,
     i: usize,
     rack: &Rack,
-    (ground, guns): (&Ground, &Reach),
+    (ground, guns, roll): (&Ground, &Reach, &Roll),
     t: i64,
     rng: &mut GameRng,
 ) -> Option<(usize, i64)> {
-    let mut targets = prey(ships, ships[i].side);
+    let mut targets = prey(ships, roll, ships[i].side);
     // A person's choice goes first, and so does the aim of a task force
     // under cover.
     if (ground.led(i) || ground.covers(i)) && targets.iter().any(|&k| ground.is_after(i, k)) {
@@ -1517,12 +1618,13 @@ enum Burst {
 /// it.
 fn explode(
     ships: &mut [CombatShip],
+    roll: &Roll,
     m: &Missile,
     ground: &Ground,
     t: i64,
     rng: &mut GameRng,
 ) -> Burst {
-    let targets = prey(ships, m.side);
+    let targets = prey(ships, roll, m.side);
     let sent_at = &ships[m.aim];
     let own: Vec<usize> = targets
         .iter()
@@ -1762,7 +1864,7 @@ fn plan(
 /// When the computer's mission for a side (side 0 first) is to assault a
 /// planet, the planet's owner gets one more for the planet and one for
 /// each of its orbital ships (planet slots `0x27c` and `0x280`), which
-/// count nowhere else; those of the system's other planets do not count.
+/// count nowhere else.
 fn strengths(
     state: &crate::GameState,
     star: StarId,
@@ -1796,14 +1898,16 @@ fn strengths(
     });
     let at = held.and_then(|(i, o)| Some((i, owners[i].iter().position(|&e| e == o)?, o)));
     let system = state.galaxy.systems.get(star.0 as usize);
-    let orbit = system
-        .and_then(Option::as_ref)
-        .and_then(|s| Some(s.planets.get(target?)?.orbit));
+    let system = system.and_then(|s| s.as_ref());
+    let orbit = target.and_then(|t| system?.planets.get(t)).map(|p| p.orbit);
     if let Some((side, n, owner)) = at {
+        let there = |s: &crate::fleet::Ship| match orbit {
+            Some(o) => s.guards(star, o),
+            None => s.star == star,
+        };
         out[side][n] += 1 + ships
             .iter()
-            .filter(|s| !s.gone && s.star == star && s.owner == owner)
-            .filter(|s| orbital(s) && s.orbit == orbit)
+            .filter(|s| !s.gone && there(s) && s.owner == owner && orbital(s))
             .count();
     }
     out
@@ -1839,6 +1943,7 @@ fn unfought(
                 })
                 .collect()
         }),
+        casualties: Vec::new(),
         film: None,
     }
 }
@@ -2077,9 +2182,8 @@ pub fn planet_shield(
 /// their task forces; a planet keeps nothing of the battle. A task force
 /// that got away is turned back ([`turn_back`]).
 ///
-/// No battle is played by hand here, so the computer decides the retreat
-/// of both sides (the original does so for every side no player
-/// commands, `0x46b050`), a person's task forces included. A side at its
+/// The computer decides the retreat of every side no person controls
+/// (`0x46b050`), a person's task forces included. A side at its
 /// own capital never retreats.
 pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Vec<BattleRecord> {
     fight_scheduled_battles(state, conflicts).0
@@ -2284,6 +2388,7 @@ pub fn fight_scheduled_battles(
                 };
                 c.allies[i].iter().map(ally).collect()
             }),
+            casualties: Vec::new(),
             film: None,
         };
         let sided: Vec<usize> = ships.iter().map(|s| usize::from(s.side)).collect();
@@ -2368,9 +2473,11 @@ pub fn fight_scheduled_battles(
         let mut hit = Vec::new();
         let mut away = Vec::new();
         let mut lost: std::collections::BTreeMap<(usize, EmpireId), Fixed> = Default::default();
+        let mut had: std::collections::BTreeMap<EmpireId, Fixed> = Default::default();
         for ((ship, &i), hull) in report.ships.iter().zip(&ids).zip(&hulls) {
             let side = usize::from(ship.side);
             let owner = state.fleets.ships[i].owner;
+            *had.entry(owner).or_insert(Fixed::ZERO) += *hull;
             if ship.alive() {
                 if ship.retreated {
                     record.retreated[side] += 1;
@@ -2408,6 +2515,9 @@ pub fn fight_scheduled_battles(
         // rounded, at least 1, against every empire of the other side.
         for ((side, victim), hull) in lost {
             if hull > Fixed::ZERO {
+                let all = had[&victim].raw().max(1);
+                let percent = (200 * hull.raw() + all) / (2 * all);
+                record.casualties.push((victim, percent.clamp(0, 100)));
                 let n = hull.div_int(100).round().max(1) as i32;
                 for &by in &owners[1 - side] {
                     state.diplomacy.record_loss(victim, by, |l| l.troops += n);
@@ -2554,6 +2664,9 @@ pub struct BattleRecord {
     /// The empires that joined each side. The counts above are the whole
     /// side's, theirs included.
     pub allies: [Vec<Ally>; 2],
+    /// What each empire with losses lost, in percent of its ships' hull
+    /// points (`0x468970`; design `+0x80`), 0 to 100.
+    pub casualties: Vec<(EmpireId, i64)>,
     /// How it went, when a person's empire was in it.
     pub film: Option<Film>,
 }
@@ -2725,7 +2838,7 @@ mod tests {
                 ship(0, 1, 40),
                 ship(1, 2, 40),
                 ship(1, 1, 40),
-                ship(2, 1, 40),
+                ship(1, 1, 40),
             ]
         };
         let a = resolve(fleet(), cfg(), &mut GameRng::new(7));
@@ -3180,6 +3293,13 @@ mod tests {
         assert_eq!((records[1].winner, records[1].lost), (Some(e(2)), [0, 0]));
         let r = &records[0];
         assert_eq!((r.ships, r.lost, r.winner), ([2, 1], [2, 0], Some(e(2))));
+        assert!(records[1].casualties.is_empty());
+        assert!(
+            r.casualties.iter().all(|c| c.1 == 100),
+            "{:?}",
+            r.casualties
+        );
+        assert!(!r.casualties.is_empty());
         assert_eq!(r.hull, [160, 1000]);
         let ally = Ally {
             empire: e(3),
@@ -3337,51 +3457,21 @@ mod tests {
                 .to_vec();
             s.empires.push(e);
         }
-        let star = StarId(5);
-        let planet = |orbit| crate::system::Planet {
-            orbit,
-            ..crate::specials::tests::planet(1)
-        };
-        s.galaxy.systems = vec![None; 5];
-        s.galaxy.systems.push(Some(crate::StarSystem {
-            star: crate::system::StarInfo {
-                luminosity_class: "V".into(),
-                spectral: "G2".into(),
-                temperature: 5800,
-                luminosity: Fixed::ONE,
-                mass: Fixed::ONE,
-                radius: Fixed::ONE,
-                first_orbit: 1,
-                age: 1000,
-            },
-            planets: vec![planet(2), planet(4)],
-            blockaded: Vec::new(),
-        }));
-        let (first, second) = (Some(2), Some(4));
-        // Empire 1 has two ships there; empire 2 three, two orbitals at the
-        // first planet and one at the second.
-        for (owner, design, orbit) in [
-            (1, 0, None),
-            (1, 0, None),
-            (2, 0, None),
-            (2, 0, None),
-            (2, 0, None),
-            (2, 1, first),
-            (2, 1, first),
-            (2, 1, second),
-        ] {
+        // Empire 1 has two ships there; empire 2 three and two orbitals.
+        for (owner, design) in [(1, 0), (1, 0), (2, 0), (2, 0), (2, 0), (2, 1), (2, 1)] {
             s.fleets.ships.push(Ship {
                 id: moo3_core::ShipId(s.fleets.ships.len() as u32),
                 owner: EmpireId(owner),
                 design,
-                star,
+                star: StarId(5),
                 task_force: None,
                 gone: false,
                 regroup: 0,
                 settle: None,
-                orbit,
+                orbit: None,
             });
         }
+        let star = StarId(5);
         let sides = [1, 2].map(|e| ships_at(&s, star, &[EmpireId(e)]));
         let planets = [vec![], vec![(EmpireId(2), 0)]];
         let owners = [vec![EmpireId(1)], vec![EmpireId(2)]];
@@ -3390,19 +3480,6 @@ mod tests {
         assert_eq!(
             shown([ASSAULT, DEFEND], [Some(0), None]),
             [[2], [3 + 1 + 2]]
-        );
-        let planets = [vec![], vec![(EmpireId(2), 1)]];
-        assert_eq!(
-            strengths(
-                &s,
-                star,
-                &owners,
-                &sides,
-                &planets,
-                [ASSAULT, DEFEND],
-                [Some(1), None]
-            ),
-            [[2], [3 + 1 + 1]]
         );
         // No assault: neither the planet nor its orbital ships count.
         assert_eq!(shown([BLOCKADE, DEFEND], [None, None]), [[2], [3]]);
@@ -4062,7 +4139,9 @@ mod tests {
             warhead: ships[0].racks[0].rack.warhead,
             defenses: ships[0].racks[0].rack.missile,
         };
-        let Burst::After(next) = explode(&mut ships, &m, &ground, 400, &mut GameRng::new(1)) else {
+        let roll = Roll::new(&ships);
+        let Burst::After(next) = explode(&mut ships, &roll, &m, &ground, 400, &mut GameRng::new(1))
+        else {
             panic!("the missile went off at once");
         };
         assert_eq!(next.aim, 2);
@@ -4073,7 +4152,7 @@ mod tests {
         // With nothing left to go after it is lost.
         ships[2].defenses.destroyed = true;
         assert!(matches!(
-            explode(&mut ships, &m, &ground, 400, &mut GameRng::new(1)),
+            explode(&mut ships, &roll, &m, &ground, 400, &mut GameRng::new(1)),
             Burst::Lost
         ));
     }

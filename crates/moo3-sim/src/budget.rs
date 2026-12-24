@@ -11,6 +11,11 @@
 //!
 //! And its grants to planets (item 0): [`grants`].
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x677a90: Sets a budget item and sees that it can be paid.
+// - 0x677dd0: Sets a budget item and sees that it can be paid.
+
 use moo3_core::Fixed;
 
 /// A planet the unrest money can reach: its unrest (the highest of its

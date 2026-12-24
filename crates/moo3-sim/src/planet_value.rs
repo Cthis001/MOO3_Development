@@ -318,7 +318,7 @@ fn nearness(lanes: i64) -> Fixed {
 pub struct Valuer<'a> {
     state: &'a GameState,
     /// Orbital ships by owner and star.
-    orbitals: std::collections::BTreeMap<(u32, usize), i64>,
+    orbitals: crate::fleet::Stations,
     /// By the empire's place in `state.empires`: its effects and largest
     /// hull, once asked for.
     empires: Vec<std::cell::OnceCell<(Vec<crate::modifiers::Entry>, i64)>>,
@@ -326,7 +326,7 @@ pub struct Valuer<'a> {
 
 impl<'a> Valuer<'a> {
     pub fn new(state: &'a GameState) -> Valuer<'a> {
-        let mut orbitals = std::collections::BTreeMap::new();
+        let mut orbitals = crate::fleet::Stations::default();
         for s in state.fleets.ships.iter().filter(|s| !s.gone) {
             let orbital = state.empire(s.owner).is_some_and(|e| {
                 e.designs
@@ -334,7 +334,7 @@ impl<'a> Valuer<'a> {
                     .is_some_and(|d| d.kind == HullKind::Orbital)
             });
             if orbital {
-                *orbitals.entry((s.owner.0, s.star.0 as usize)).or_insert(0) += 1;
+                orbitals.add(s, 1);
             }
         }
         Valuer {
@@ -377,7 +377,7 @@ impl<'a> Valuer<'a> {
             mods.0.extend(planet.event_effects.iter().copied());
             mods.0.extend(crate::specials::planet_effects(planet));
             let cap = info
-                .region_limits(tables, planet, &mods)
+                .region_limits(races, planet, &mods)
                 .into_iter()
                 .fold(Fixed::ZERO, |a, l| a + l);
             people_score(pop, cap)
@@ -396,7 +396,8 @@ impl<'a> Valuer<'a> {
             &planet.budget.pollution,
         );
         let units = units_of(planet, owner);
-        let ships = self.orbitals.get(&(owner.0, star)).copied().unwrap_or(0);
+        let at = moo3_core::StarId(star as u32);
+        let ships = self.orbitals.at(owner, at, planet.orbit);
         PlanetValue {
             areas: areas_score(planet),
             people,

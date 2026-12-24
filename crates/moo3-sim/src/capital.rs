@@ -7,6 +7,10 @@
 // docs/parity/function-verdicts.tsv):
 // - 0x675d10: Empire slot 14: on a new seat of government, sums the old capital's ImpeSeat and moves
 //   it (slot 341).
+// - 0x666680: Which system or planet is the capital's or the main one.
+// - 0x6666d0: Which system or planet is the capital's or the main one.
+// - 0x6d9d00: A system's seat of government passing to another planet.
+// - 0x6d9d30: A system's seat of government passing to another planet.
 
 use moo3_core::{EmpireId, Fixed, StarId};
 

@@ -58,6 +58,30 @@ struct Voice {
     combat: bool,
 }
 
+/// A change in the sounds of a planet under fire.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Cue {
+    /// These start, by file stem, each with its volume and whether it
+    /// plays over and over; those before fade away.
+    Play(Vec<(&'static str, f32, bool)>),
+    /// All fade away, in so many seconds.
+    Fade(f32),
+}
+
+/// Seconds the sounds of one attack take to fade when the next begins.
+const SCENE_FADE: f32 = 1.0;
+/// And those that play over and over, when the one they go with ends
+/// (`0x43ec20`).
+const WITH_FADE: f32 = 0.5;
+
+/// A sound of [`Mixer::play_scene`].
+#[derive(Debug, Clone)]
+struct SceneVoice {
+    voice: Voice,
+    /// Volume lost a second.
+    fade: f32,
+}
+
 /// Everything playing.
 #[derive(Debug, Default)]
 pub struct Mixer {
@@ -66,6 +90,11 @@ pub struct Mixer {
     /// A movie's sound track: played once, with the music held while it
     /// plays.
     movie: Option<Voice>,
+    /// An ambassador's voice, and those to follow it.
+    talking: Option<Voice>,
+    to_say: std::collections::VecDeque<Sound>,
+    /// The sounds of a planet under fire.
+    scene: Vec<SceneVoice>,
     /// Volumes, 0 to 1: interface sounds, music, and a space battle's
     /// sounds (the original's `SpaceCombatSoundEffectsVolume`).
     pub effects_volume: f32,
@@ -139,6 +168,43 @@ impl Mixer {
         });
     }
 
+    /// Play `sounds` one after another, with the interface sounds'
+    /// volume, in place of those still to come from the last call. The
+    /// one playing goes on to its end.
+    pub fn talk(&mut self, sounds: Vec<Sound>) {
+        if let Some(v) = self.talking.take() {
+            self.effects.push(v);
+        }
+        self.to_say = sounds.into();
+    }
+
+    /// Play `sounds` together, each with its volume and whether it goes
+    /// over and over; those of the call before fade away. Once the first
+    /// that does not go on is over, those that do fade too.
+    pub fn play_scene(&mut self, sounds: Vec<(Sound, f32, bool)>) {
+        self.fade_scene(SCENE_FADE);
+        let new = sounds
+            .into_iter()
+            .map(|(sound, volume, looped)| SceneVoice {
+                voice: Voice {
+                    sound,
+                    at: 0.0,
+                    volume,
+                    looped,
+                    combat: false,
+                },
+                fade: 0.0,
+            });
+        self.scene.extend(new);
+    }
+
+    /// The scene's sounds die away in `seconds`.
+    pub fn fade_scene(&mut self, seconds: f32) {
+        for s in &mut self.scene {
+            s.fade = s.fade.max(s.voice.volume / seconds.max(0.01));
+        }
+    }
+
     /// Whether a movie's sound is playing.
     pub fn movie_playing(&self) -> bool {
         self.movie.is_some()
@@ -155,12 +221,25 @@ impl Mixer {
         out.fill(0.0);
         let channels = usize::from(channels.max(1));
         let rate = f64::from(rate.max(1));
+        if self.talking.is_none() {
+            self.talking = self.to_say.pop_front().map(|sound| Voice {
+                sound,
+                at: 0.0,
+                volume: 1.0,
+                looped: false,
+                combat: false,
+            });
+        }
         let (fx, mv, cv) = (self.effects_volume, self.music_volume, self.combat_volume);
         let music = if self.movie.is_some() {
             None
         } else {
             self.music.as_mut()
         };
+        let seconds = (out.len() / channels) as f32 / rate as f32;
+        for s in &mut self.scene {
+            s.voice.volume = (s.voice.volume - s.fade * seconds).max(0.0);
+        }
         let voices = self
             .effects
             .iter_mut()
@@ -168,6 +247,8 @@ impl Mixer {
                 let volume = if v.combat { cv } else { fx };
                 (v, volume)
             })
+            .chain(self.talking.iter_mut().map(|v| (v, fx)))
+            .chain(self.scene.iter_mut().map(|s| (&mut s.voice, fx)))
             .chain(self.movie.iter_mut().map(|v| (v, 1.0)))
             .chain(music.into_iter().map(|v| (v, mv)));
         for (v, volume) in voices {
@@ -196,12 +277,19 @@ impl Mixer {
             *s = s.clamp(-1.0, 1.0);
         }
         self.effects.retain(|v| (v.at as usize) < v.sound.frames());
-        if self
-            .movie
-            .as_ref()
-            .is_some_and(|v| v.at as usize >= v.sound.frames())
-        {
-            self.movie = None;
+        let over = |v: &Voice| !v.looped && v.at as usize >= v.sound.frames();
+        if self.scene.iter().any(|s| s.fade == 0.0 && over(&s.voice)) {
+            self.fade_scene(WITH_FADE);
+        }
+        self.scene
+            .retain(|s| s.voice.volume > 0.0 && !over(&s.voice));
+        for once in [&mut self.movie, &mut self.talking] {
+            if once
+                .as_ref()
+                .is_some_and(|v| v.at as usize >= v.sound.frames())
+            {
+                *once = None;
+            }
         }
     }
 }
@@ -227,6 +315,51 @@ mod tests {
         m.fill(&mut out, 100, 2);
         assert_eq!(out, [0.5, 0.5, -0.5, -0.5, 0.0, 0.0, 0.0, 0.0]);
         assert_eq!(m.playing(), 0);
+    }
+
+    #[test]
+    fn a_scenes_sounds_fade_with_the_one_they_go_with() {
+        let mut m = Mixer::new();
+        let once = sound(1, 10, &[100; 10]);
+        let humming = sound(1, 10, &[100; 3]);
+        m.play_scene(vec![(once, 0.75, false), (humming.clone(), 1.0, true)]);
+        // One second: the first is over, the other fades in half a second.
+        m.fill(&mut [0.0; 10], 10, 1);
+        m.fill(&mut [0.0; 1], 10, 1);
+        assert_eq!(m.scene.len(), 1);
+        m.fill(&mut [0.0; 5], 10, 1);
+        assert!(m.scene.is_empty());
+        // One that goes on does so until told.
+        m.play_scene(vec![(humming, 1.0, true)]);
+        m.fill(&mut [0.0; 100], 10, 1);
+        assert_eq!(m.scene.len(), 1);
+        m.fade_scene(1.0);
+        m.fill(&mut [0.0; 10], 10, 1);
+        assert!(m.scene.is_empty());
+    }
+
+    #[test]
+    fn voices_follow_one_another() {
+        let mut m = Mixer::new();
+        m.effects_volume = 1.0;
+        let said = |m: &mut Mixer, n: usize| {
+            let mut out = [0.0];
+            (0..n)
+                .map(|_| {
+                    m.fill(&mut out, 100, 1);
+                    out[0]
+                })
+                .collect::<Vec<_>>()
+        };
+        m.talk(vec![
+            sound(1, 100, &[16384; 2]),
+            sound(1, 100, &[8192; 2]),
+            sound(1, 100, &[4096]),
+        ]);
+        assert_eq!(said(&mut m, 3), [0.5, 0.5, 0.25]);
+        // Another message: the voice that has begun ends beside its first.
+        m.talk(vec![sound(1, 100, &[16384; 2])]);
+        assert_eq!(said(&mut m, 3), [0.75, 0.5, 0.0]);
     }
 
     #[test]

@@ -185,8 +185,9 @@ of the planet:
 | 8 | the planet is a migration target of the migrants' empire |
 | 9, 10, 11 | gravity efficiency in eighths: 7 or more, 6, 5 or less |
 
-The pull is −999 when the planet is marked uninhabitable, when it has
-already taken more than both arrival limits, or when it has people and
+The pull is −999 when the planet was struck in the last few turns or is
+destroyed (body slot 8, planet `+0x78`: the countdown a bombardment sets,
+−1 when destroyed; plan 9.6), when it has already taken more than both arrival limits, or when it has people and
 no region that is empty or holds the migrants' own people. A sum below
 −500 after the jumps ends the count early.
 
@@ -246,17 +247,18 @@ migration from `ECONOMY, 7`.
 Left out, each said in the code:
 
 - **Blockades** stop the walk as in the original (plan 9.2, `economy-turn.md`).
-- **The uninhabitable mark** on a body (`+0x18`).
 - **Species 5's hosts** (`0x6cadb0`) in the planet pull's count of like
   regions.
 - **`PushPullRegion` rows 11 and 12**, 0 as shipped.
 - **Wormholes.** The walk follows the port's star lanes. Whether the
   original's list of a star's lanes also holds its wormhole was not
   checked.
-- **What loose regions send.** An empire can hold regions on a planet
-  nobody owns (pass 179, below). The original lets those regions push
-  and spill their people too. They hold under one unit between them, so
-  the port leaves that out.
+
+**What loose regions send (9.72).** An empire can hold regions on a planet
+nobody owns (pass 179, below). Those regions spill and push their people
+too: `0x6b68d0` asks for the region's own empire, and `0x6b7100` runs the
+empire's loose regions after its planets in each system. The port does the
+same.
 
 The planet's limit (slot 171) adds up what each region holds of its own
 people, or of the planet's main people where it is empty (corrected in
@@ -299,8 +301,9 @@ can only be taken back while the planet is still under the line.
   line stay unmarked. The list is the regions the empire holds on planets
   nobody owns (system slot 81, `0x6da020`, takes a region off it), and
   such a planet passes the check. So a computer player calls more people
-  to every planet where it has a foothold. Ported in pass 180
-  (`ai::mark_held`).
+  to every planet where it has a foothold, in a system where it owns a
+  planet: no other system has this AI, and in 71 autosaves no foothold
+  elsewhere is marked (plan 9.6). Ported in pass 180 (`ai::mark_held`).
 - The planet's governor (`0x644c70`), on a planet with people: without a
   mark, it sets one when the planet has more jobs than people, or people
   under a quarter of its limit. With a mark, it takes it off when there

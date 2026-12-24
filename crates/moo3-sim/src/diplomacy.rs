@@ -15,6 +15,44 @@
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):
 // - 0x5b5500: A new relations record starts both sides at 1.
+// - 0x5bdfe0: A band of the relation one empire has with another, by record or race.
+// - 0x5be0b0: A band of the relation one empire has with another, by record or race.
+// - 0x5be0f0: A band of the relation one empire has with another, by record or race.
+// - 0x4ac0a0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x55b230: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b1be0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b1f60: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b29d0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b2f20: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b2fb0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b3030: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b3580: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b35a0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b35f0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b3780: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b5fb0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b5ff0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b7a70: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b7ae0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b7ba0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5bce00: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5bd6b0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c0960: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c19e0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c7df0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c85c0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c86b0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c8790: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c88e0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c8990: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c8a30: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c8b30: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c8da0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c8ec0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c91b0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c97a0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5ca9e0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x6d7920: Relations, treaties, agreements, sanctions and what each message does to them.
 
 use moo3_core::hash::{StableHash, StateHasher};
 use moo3_core::rng::GameRng;
@@ -159,9 +197,11 @@ pub struct Losses {
     /// `Troops` (`+0x74`): space combat puts each battle's lost hull
     /// points / 100 here (`0x468970`).
     pub troops: i32,
-    /// `Hull Size` (`+0x78`).
+    /// `Hull Size` (`+0x78`): planetary bases, buildings, areas and ground
+    /// units lost.
     pub hulls: i32,
-    /// `Population` (`+0x80`).
+    /// `Population` (`+0x80`): people killed by bombardment or with their
+    /// planet.
     pub population: Fixed,
     /// `Univalue` (`+0x88`): the value of planets lost.
     pub planet_value: i32,
@@ -330,8 +370,8 @@ pub struct Message {
     /// The emphasis of the answer (`+0x14`), 7 before one.
     pub reply_emphasis: u8,
     /// The rolled `OfferMods`, `ReceiveMods`, `AcceptMods` and
-    /// `OngoingMods` (`+0x18` to `+0x3c`), empty until the message is
-    /// first read.
+    /// `OngoingMods` (`+0x18` to `+0x3c`), rolled as the message is made
+    /// ([`Message::roll_lists`]).
     pub mods: Vec<Vec<Rolled>>,
     /// A trade agreement's size (`+0x4c`), see [`trade_size`].
     pub size: u32,
@@ -372,6 +412,19 @@ impl Message {
             counter: Vec::new(),
             against: None,
             tribute: 0,
+        }
+    }
+
+    /// Roll its four lists, once: the original does it as it makes a
+    /// message (slot 0, `0x5b5f20`).
+    pub(crate) fn roll_lists(&mut self, rules: &DiplomacyRules, rng: &mut GameRng) {
+        let Some(kind) = rules.messages.get(usize::from(self.kind)) else {
+            return;
+        };
+        if self.mods.is_empty() {
+            let lists = [&kind.offer, &kind.receive, &kind.accept, &kind.ongoing];
+            let rolled = lists.map(|list| list.iter().map(|x| roll(x, rng)).collect());
+            self.mods = rolled.into();
         }
     }
 
@@ -512,6 +565,28 @@ fn key(a: EmpireId, b: EmpireId) -> (EmpireId, EmpireId) {
 }
 
 impl Diplomacy {
+    /// Nothing is left of `id` (`0x5c0670`): its relations, and every
+    /// message about it. Its successor in the slot has met nobody.
+    pub fn forget(&mut self, id: EmpireId) {
+        let i = id.0 as usize;
+        self.relations.retain(|r| r.other(id).is_none());
+        let about = |m: &Message| m.against == Some(id);
+        for r in &mut self.relations {
+            r.pronouncements.retain(|m| !about(m));
+            r.trade.retain(|m| !about(m));
+        }
+        if let Some(s) = self.seen.get_mut(i) {
+            *s = 0;
+        }
+        for s in &mut self.seen {
+            *s &= !(1u32 << id.0);
+        }
+        if let Some(c) = self.counters.get_mut(i) {
+            *c = [0; 3];
+        }
+        self.sharing.retain(|&(a, b)| a != id && b != id);
+    }
+
     /// Every relation's trade multiplier goes back to 1, before the orders
     /// (`0x5bebf0`, step 4 of the turn). Planets trade before the
     /// relations' turns, so sanctions, embargoes and open borders never
@@ -1766,9 +1841,8 @@ fn read_messages(
         if usize::from(m.kind) >= rules.messages.len() {
             continue;
         }
-        if m.mods.is_empty() {
-            roll_lists(&mut m, rules, rng);
-        }
+        // Only one sent before lists were rolled as messages are made.
+        m.roll_lists(rules, rng);
         let new = m.status == status::NEW;
         // The receiver is told of the breaks and wars pronounced, and of
         // the answers to its proposals.
@@ -1975,15 +2049,6 @@ pub fn promised_tribute(item: &crate::exchange::Item) -> i64 {
     }
 }
 
-/// Roll a message's four lists.
-fn roll_lists(m: &mut Message, rules: &DiplomacyRules, rng: &mut GameRng) {
-    if let Some(kind) = rules.messages.get(usize::from(m.kind)) {
-        for list in [&kind.offer, &kind.receive, &kind.accept, &kind.ongoing] {
-            m.mods.push(list.iter().map(|x| roll(x, rng)).collect());
-        }
-    }
-}
-
 /// `from` keeps the promise it gave `to` (slot 10 of the two
 /// pronouncement items).
 ///
@@ -2014,7 +2079,7 @@ pub fn keep_promise(
         if kind == PAY_TRIBUTE {
             m.tribute = tribute;
         }
-        roll_lists(&mut m, rules, rng);
+        m.roll_lists(rules, rng);
         let outrage = take_effect(r, i, &m, (b, a), rules, rng);
         receive(r, i, &m, b);
         m.status = status::DONE;
@@ -2033,7 +2098,9 @@ pub fn keep_promise(
         .relation_mut(third, from)
         .and_then(|r| r.side_mut(third))
     {
-        side.inbox.push(Message::new(kind, from, third, 3, false));
+        let mut m = Message::new(kind, from, third, 3, false);
+        m.roll_lists(rules, rng);
+        side.inbox.push(m);
     }
     let row = usize::from(kind).checked_sub(usize::from(IMPOSE_SANCTIONS));
     let Some(row) = row.and_then(|i| rules.third_party.get(i)) else {
@@ -2083,7 +2150,7 @@ pub fn join_wars(
         }
         let i = usize::from(enemy != r.empires.0);
         let mut m = Message::new(DECLARE_WAR, ally, enemy, 3, true);
-        roll_lists(&mut m, rules, rng);
+        m.roll_lists(rules, rng);
         let outrage = take_effect(r, i, &m, (e, a), rules, rng);
         receive(r, i, &m, e);
         m.status = status::DONE;
@@ -2109,7 +2176,7 @@ fn replace(
     r.pronouncements
         .retain(|x| x.kind != old || x.from != m.from);
     let mut made = Message::new(new, m.from, m.to, 3, false);
-    roll_lists(&mut made, rules, rng);
+    made.roll_lists(rules, rng);
     r.pronouncements.push(made);
 }
 
@@ -2934,6 +3001,22 @@ mod tests {
             assert_eq!(s.casus_belli - cb, want, "{cb} {v}");
             assert_eq!(s.casus_belli_change, want);
         }
+    }
+
+    /// A message's lists are rolled as it is made; reading it rolls
+    /// nothing more (9.51).
+    #[test]
+    fn a_message_rolls_its_lists_once() {
+        let r = rules();
+        let mut m = Message::new(DECLARE_WAR, EmpireId(0), EmpireId(1), 3, false);
+        assert!(m.mods.is_empty());
+        m.roll_lists(&r, &mut GameRng::new(1));
+        assert_eq!(m.mods.len(), 4);
+        let made = m.clone();
+        let mut rng = GameRng::new(2);
+        m.roll_lists(&r, &mut rng);
+        assert_eq!(m, made);
+        assert_eq!(rng.next_u64(), GameRng::new(2).next_u64(), "no roll");
     }
 
     #[test]

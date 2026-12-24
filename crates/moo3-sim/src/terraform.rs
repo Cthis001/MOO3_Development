@@ -10,6 +10,10 @@
 //! move a planet at most `TFormRin` climate classes from where it started,
 //! and into Paradise only with `TFormPar`.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x6c9bd0: A climate point's distance table by index.
+
 use moo3_core::Fixed;
 use moo3_data::rules::population::{PopulationTables, TerraformCost};
 use moo3_data::rules::SpeciesHabitability;
@@ -37,8 +41,7 @@ pub const MAX_LEVEL: u8 = 7;
 pub struct Terraform<'a> {
     pub cost: &'a TerraformCost,
     pub tables: &'a PopulationTables,
-    /// The planet's race (the original takes the race with the most
-    /// people there, planet slot `0x2a8`).
+    /// The species with the most people there (planet slot `0x2a8`).
     pub species: &'a SpeciesHabitability,
     /// `TFormRin` adds, rounded, 0 to 7 (empire slot `0x358`, `0x676460`).
     pub level: u8,
@@ -393,6 +396,7 @@ mod tests {
             atmosphere: 50,
             temperature: Fixed::ZERO,
             temperature_index: 50 + distance,
+            look: None,
             terraformed: None,
             destroyed: false,
             regions: vec![Region {
@@ -407,6 +411,7 @@ mod tests {
                 buildings: Vec::new(),
                 area_buildings: Default::default(),
                 labourers: Default::default(),
+                eco_raised: 0,
                 infrastructure: Fixed::ONE,
                 specials: Vec::new(),
                 marked: Default::default(),

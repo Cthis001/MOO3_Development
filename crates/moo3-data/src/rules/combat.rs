@@ -9,6 +9,10 @@
 //! are in seconds. All files are optional: without them there is no
 //! space combat data.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x4ae450: Reads the weapon, warhead and fighter sheets.
+
 use super::{Ctx, RuleSet};
 use crate::error::Result;
 

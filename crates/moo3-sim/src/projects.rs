@@ -147,6 +147,20 @@ pub struct Project {
     pub overruns: u32,
     /// Whether the last overrun was a discovery (`+40`).
     pub discovered: bool,
+    /// Whether it ran over in the last turn it was worked on, discovered
+    /// or not: the technology screen tells it either way (`0x4588f0`).
+    pub late: bool,
+}
+
+impl Project {
+    /// The turns it still needs, at least 1; 1,000 for one with no money
+    /// (`0x560c50`, less the part of a roll it adds).
+    pub fn turns_left(&self) -> i64 {
+        if self.rate <= 0 {
+            return 1000;
+        }
+        ((self.cost - self.points + self.rate - 1) / self.rate).max(1)
+    }
 }
 
 /// What an empire brings to its overrun, discovery and bonus scores: its
@@ -194,6 +208,7 @@ impl StableHash for App {
                 h.i64(p.overrun_total);
                 h.u32(p.overruns);
                 h.bool(p.discovered);
+                h.bool(p.late);
             }
         }
     }
@@ -344,6 +359,7 @@ impl Project {
             overrun_total: 0,
             overruns: 0,
             discovered: false,
+            late: false,
         }
     }
 
@@ -665,6 +681,7 @@ pub fn turn(
         }
         p.turns += 1;
         p.points += p.rate;
+        p.late = false;
         let point = overrun_point(
             rules,
             tech_over(rules, research, i, p.funding, scores) + p.overrun_roll,
@@ -675,6 +692,7 @@ pub fn turn(
             let pct = (progress * Fixed::from_int(100)).trunc();
             overrun(rules, &rules.applications[i], &mut p, pct, rng);
             p.discovered = discovery(rules, scores, rng);
+            p.late = true;
             late = p.discovered;
         }
         if p.points >= p.cost {
@@ -685,8 +703,7 @@ pub fn turn(
             continue;
         }
         if late {
-            let left = (p.cost - p.points + p.rate - 1) / p.rate.max(1);
-            told.push((i, Told::Overrun(left.max(1))));
+            told.push((i, Told::Overrun(p.turns_left())));
         }
         if (p.cost * 9) / 10 <= p.points {
             told.push((i, Told::Prototype));
@@ -883,6 +900,7 @@ mod tests {
             level,
         };
         ResearchRules {
+            keys: Default::default(),
             schools: vec![SchoolRule { id: "AA".into() }],
             fields: vec![FieldRule {
                 id: "Fa".into(),

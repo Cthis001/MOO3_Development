@@ -19,16 +19,63 @@ and sound tracks.
 
 ## Playing them
 
-Bink is a closed format. The only full decoder outside RAD's library is
-FFmpeg's, so the rewrite does not carry one. `moo3_client::movie` runs
-the player's own `ffmpeg`, from `MOO3_FFMPEG` or else from `PATH`.
+The game decodes the movies itself (`moo3_data::bink`, plan 9.54), from the
+player's own install. Nothing is converted or written to disk, and no other
+program is needed.
 
-* One process turns the pictures into raw RGBA frames. A reader thread
-  holds at most eight frames ahead.
-* A second process turns the sound into 44.1 kHz 16-bit stereo, which is
-  handed to the mixer whole. The map music is held while it plays.
-* The movie's clock starts once the sound is ready, after two seconds at
-  most. Late frames are dropped.
+* One thread decodes the pictures and holds at most eight ahead. Another decodes
+  the whole sound track, which goes to the mixer at its own rate. The map music is
+  held while it plays.
+* The movie's clock starts once the first picture and the sound are ready, after
+  two seconds at most for the sound. Late frames are dropped.
 
-With no FFmpeg, or with `--no-movies`, the movies are skipped, as the
-original skips them when its movie switch is off.
+With `--no-movies`, or the option off, the movies are skipped, as the original
+skips them when its movie switch is off.
+
+## The Bink files
+
+There are 163: the 13 above, and 150 clips in `Movies.mob` (142 ambassadors in
+`Movies/Diplomacy`, 400 x 299 at 15 frames a second with no sound, and 8 suns in
+`Movies/Suns`, 128 x 128 with an alpha plane). All are revision `i`, and all sound
+is the cosine-transform kind (track flag `0x1000`), so the decoder does only those.
+
+The layout of the format is publicly known. The code is this project's own; its
+fixed tables were read from the original's `binkw32.dll` (file offsets below).
+
+**File.** After the 44-byte header each sound track has a largest packet size, a
+rate with flags (`0x2000` stereo) and a number, in three lists. Then come the
+packets' offsets, one per picture and one for the end; the lowest bit marks a
+picture that needs no other. A packet holds each track's sound (a 32-bit size, then
+the data) and then the picture.
+
+**Pictures.** An alpha plane (header flag `0x100000`), brightness, red difference,
+blue difference; a 32-bit size stands before the alpha plane and before the
+brightness. A plane is rows of 8 x 8 blocks and ends on a 32-bit boundary. Bits are
+read lowest first.
+
+* A plane starts with the code trees of nine lists: block kinds, kinds inside
+  doubled blocks, colours, bit patterns, movement across and down, averages of
+  whole blocks, averages of changes, and run lengths. Before each row of blocks, a
+  list that has run out is topped up; a count of 0 ends it for the plane.
+* A tree is one of sixteen fixed prefix codes (`0x39f50`) with its symbols in a
+  sent order. Colours are two halves, the high one coded by the last high one.
+* Ten block kinds: unchanged, doubled to 16 x 16, moved, runs along one of sixteen
+  orders (`0x3a0a8`), moved plus differences, frequencies, one colour, moved plus
+  frequencies, two colours with a bit pattern, and plain colours.
+* Frequencies are sent in the order at `0x3a060`, by size from the largest, in
+  groups of twenty that split into fours and then ones. They are weighted by one of
+  sixteen steps: tables at `0x3a4c0` for whole blocks and `0x3c500` for changes.
+  Both are MPEG's standard matrices, stored row by row though they are written in
+  diagonal order, times the step and the fast transform's factors, rounded through
+  single precision. The code works all 2,048 values out exactly.
+
+**Sound.** Blocks of 1,024 values (2,048 from 44.1 kHz), each channel by itself: two
+values in full, a loudness for each band of hearing, then runs of values of one
+width. The inverse cosine transform gives the samples, and the last sixteenth of a
+block fades into the next.
+
+**Checked.** Every picture of all 163 files is the same as FFmpeg's, every pixel of
+every plane; the sound differs by at most 2 of 32,768. A picture takes 0.3 to 7 ms.
+`real_movies_decode` keeps three of the files to sums taken from FFmpeg's output.
+The colours are turned to red, green and blue as television levels; this was
+compared with FFmpeg's, not with the original's screen.

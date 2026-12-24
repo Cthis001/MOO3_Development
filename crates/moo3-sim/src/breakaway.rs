@@ -14,6 +14,8 @@
 // docs/parity/function-verdicts.tsv):
 // - 0x675c00: Empire slot 341: makes a planet the capital and moves the seat of government.
 // - 0x6761d0: Empire slot 90: takes a planet (breakaway, Guardian).
+// - 0x675e50: Breaks up each planet of a bankrupt empire.
+// - 0x559a50: A new empire's copy of the old one's technologies.
 
 use moo3_core::{EmpireId, StarId};
 
@@ -129,6 +131,7 @@ impl GameState {
         if let Some(e) = self.empire_mut_by_id(owner) {
             if e.home == Some(star) && e.capital == Some(orbit) {
                 e.capital = None;
+                e.capital_lost = why;
             }
         }
     }
@@ -171,9 +174,9 @@ impl GameState {
     }
 
     /// A computer empire founded by the planet at `star`, `orbit` leaving
-    /// `parent` (`0x4adbf0`), in the next slot; `None` when all 32 are
-    /// taken (the original reuses a dead empire's slot, which the port,
-    /// keeping the dead, does not).
+    /// `parent` (`0x4adbf0`), in the next slot or, with all 32 used, the
+    /// lowest that a dead empire left ([`GameState::free_slot`]); `None`
+    /// when there is none.
     ///
     /// It is of the parent's race (the planet's people are), with a
     /// government drawn as at the start of a game and a name grown from
@@ -184,18 +187,22 @@ impl GameState {
     /// not when the parent is the New Orions). The planet is its capital
     /// (slot 341).
     pub fn found_empire(&mut self, parent: EmpireId, star: StarId, orbit: u8) -> Option<EmpireId> {
-        if self.empires.len() >= MAX_EMPIRES {
-            return None;
-        }
         let p = self.empire(parent)?.clone();
-        let id = EmpireId(self.empires.len() as u32);
+        let id = if self.empires.len() < MAX_EMPIRES {
+            EmpireId(self.empires.len() as u32)
+        } else {
+            let id = self.free_slot()?;
+            self.clear_slot(id);
+            id
+        };
         let mut rng = self.rng(crate::state::streams::BREAKAWAY, u64::from(id.0));
         let mut e = Empire::new(id, String::new(), Controller::Ai, p.race, Some(star));
         e.capital = Some(orbit);
         // Its player record draws a flag and a colour (`0x6b3980`,
         // `0x6b39e0`), as a computer player's at the start of a game.
-        let flags: Vec<u8> = self.empires.iter().map(|o| o.flag).collect();
-        let colours: Vec<u8> = self.empires.iter().map(|o| o.colour).collect();
+        let others = || self.empires.iter().filter(|o| o.id != id);
+        let flags: Vec<u8> = others().map(|o| o.flag).collect();
+        let colours: Vec<u8> = others().map(|o| o.colour).collect();
         e.flag = crate::empire::draw_flag(&flags, &mut rng.clone());
         e.colour = crate::empire::draw_colour(&colours, &mut rng.clone());
         e.press = crate::empire::START_PRESS;
@@ -229,7 +236,10 @@ impl GameState {
         // new empire never has them (original bug 130).
         e.tech.effects = Default::default();
         e.designs = p.designs.clone();
-        self.empires.push(e);
+        match self.empires.get_mut(id.0 as usize) {
+            Some(slot) => *slot = e,
+            None => self.empires.push(e),
+        }
         let explored: Vec<StarId> = (0..self.galaxy.stars.len())
             .map(|s| StarId(s as u32))
             .filter(|&s| self.fog.is_explored(parent, s))
@@ -246,6 +256,90 @@ impl GameState {
             }
         }
         Some(id)
+    }
+
+    /// The lowest slot from 1 whose empire is dead (`0x4adbf0`; the
+    /// original empties a slot as its empire dies, `0x4ae1b0`). Not one
+    /// whose empire still owns a planet, as one that resigned may, nor a
+    /// person's: their game goes by its number.
+    fn free_slot(&self) -> Option<EmpireId> {
+        let died = |id| self.victory.deaths.iter().any(|d| d.empire == id);
+        self.empires
+            .iter()
+            .skip(1)
+            .filter(|e| !e.alive && e.controller == Controller::Ai && died(e.id))
+            .map(|e| e.id)
+            .find(|&id| self.planets_of(id).is_empty())
+    }
+
+    /// Empties a dead empire's slot for another: its history goes to
+    /// [`crate::events::Events::fallen`], and nothing names it any more,
+    /// as the original's `0x4ae1b0` leaves it (its relations, `0x5c0670`,
+    /// its seat, `0x5c0ed0`, its artifacts, `0x464c70`, and the empire
+    /// itself with its ships, leaders and spies).
+    fn clear_slot(&mut self, id: EmpireId) {
+        let slot = id.0 as usize;
+        let deaths = &mut self.victory.deaths;
+        let death = deaths.iter().rposition(|d| d.empire == id);
+        let death = death.map(|i| deaths.remove(i));
+        if let Some(e) = self.empires.get(slot) {
+            let from = self.events.since(id);
+            self.events.fallen.push(crate::events::Fallen {
+                empire: id,
+                name: e.name.clone(),
+                race: e.race,
+                flag: e.flag,
+                colour: e.colour,
+                death,
+                from,
+                until: self.events.history.len(),
+            });
+        }
+        self.events.active.retain(|e| e.empire != id);
+        if slot < crate::events::SLOTS {
+            self.events.power[slot] = moo3_core::Fixed::ZERO;
+            self.events.ranks[slot] = 1;
+        }
+        self.diplomacy.forget(id);
+        self.senate.forget(id);
+        self.spies.forget(id);
+        self.fog.forget(id);
+        self.hired.forget(id);
+        self.antarans.expeditions.retain(|x| x.empire != id);
+        for list in &mut self.antarans.holders {
+            list.retain(|&h| h != id);
+        }
+        for s in self.fleets.ships.iter_mut().filter(|s| s.owner == id) {
+            s.gone = true;
+            s.task_force = None;
+        }
+        for t in self.fleets.task_forces.iter_mut().filter(|t| t.owner == id) {
+            t.rings = Default::default();
+            t.travel = None;
+            t.route.clear();
+            t.colonize = None;
+            t.disbanded = true;
+        }
+        let bit = !(1u32 << id.0);
+        for s in self.galaxy.systems.iter_mut().flatten() {
+            s.blockaded.retain(|&b| b != id);
+            for p in &mut s.planets {
+                p.migration_targets &= bit;
+                for r in &mut p.body.regions {
+                    if r.holder == Some(id) {
+                        r.holder = None;
+                    }
+                }
+            }
+        }
+        for e in &mut self.empires {
+            if e.fight == Some(id) {
+                e.fight = None;
+            }
+            if e.smackdown == Some(id) {
+                e.smackdown = None;
+            }
+        }
     }
 
     /// An empire's own people.
@@ -296,6 +390,7 @@ impl GameState {
         if let Some(e) = self.empire_mut_by_id(owner) {
             if e.home == Some(star) && e.capital == Some(orbit) {
                 e.capital = None;
+                e.capital_lost = why;
             }
         }
     }
@@ -387,15 +482,7 @@ impl GameState {
 /// One struck in the last few turns
 /// ([`crate::classes::Standing::struck`] 2 or more) is kept while it has
 /// anyone at all.
-///
-/// An outpost's planet is spared: the original's outpost ship leaves the
-/// planet with no owner (`0x462bc0` lands only on an unowned planet and
-/// marks the outpost apart), where the port gives it the outpost's
-/// empire.
 pub fn few_people(p: &crate::system::Planet) -> bool {
-    if p.outpost.is_some() {
-        return false;
-    }
     let people = p
         .body
         .regions

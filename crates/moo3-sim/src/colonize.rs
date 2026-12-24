@@ -61,26 +61,22 @@ fn pick_region(planet: &Planet, owner: (EmpireId, Option<People>)) -> Option<usi
     best.map(|(i, _)| i)
 }
 
-/// Land `population` of `owner`'s people in a region and give it the
-/// planet. The original gives the planet at the turn's ownership check
-/// (`0x69c8b0`), and with it every region (planet slot `0x228`,
-/// `0x693c90`): natives living in the others stay who they are and
-/// answer to the new owner.
-fn settle(
+/// Put `population` of `owner`'s people down in a region of a planet
+/// nobody owns (region slots 14 and 13). The region is the empire's now,
+/// the planet not yet: it goes to it at the turn's ownership check
+/// ([`crate::migration::claimant`]) once a whole unit of its people lives
+/// there, so a pod on a poor planet may need a second one, or years of
+/// growth. Until then more pods may land.
+fn put_down(
     planet: &mut Planet,
     region: usize,
     (owner, own): (EmpireId, Option<People>),
     population: Fixed,
 ) {
-    planet.owner = Some(owner);
-    crate::migration::rename(&mut planet.body.regions, None, own);
-    planet.keep_target_of(owner);
     if let Some(r) = planet.body.regions.get_mut(region) {
-        r.people = None;
-        r.population += population;
-        if r.population < min_population() {
-            r.population = Fixed::ZERO;
-        }
+        r.people = own;
+        r.holder = Some(owner);
+        crate::migration::add(r, population);
     }
 }
 
@@ -91,6 +87,9 @@ enum Landing {
     /// It has pods but could not land (`bVar3` / `bVar4`); whether for
     /// want of a region, and whether it was a colony ship.
     Failed { no_region: bool, colony: bool },
+    /// An outpost ship found an outpost there already, and whose it is, if
+    /// anyone's.
+    OutpostThere(Option<EmpireId>),
     /// It has no pods.
     NoPods,
 }
@@ -119,14 +118,17 @@ fn land(
             };
         };
         let pop = colonists.colony[class] * Fixed::from_int(design.colony_pods);
-        settle(planet, region, owner, pop);
+        put_down(planet, region, owner, pop);
         Landing::Landed { colony }
     } else if design.outpost_pods > 0 {
-        if planet.owner.is_some() || planet.outpost.is_some() {
+        if planet.owner.is_some() {
             return Landing::Failed {
                 no_region: false,
                 colony,
             };
+        }
+        if planet.outpost.is_some() {
+            return Landing::OutpostThere(planet.outpost_of());
         }
         let Some(region) = pick_region(planet, owner) else {
             return Landing::Failed {
@@ -136,10 +138,20 @@ fn land(
         };
         // An outpost lands the same amount whatever its pod count.
         planet.outpost = Some(region as u8);
-        settle(planet, region, owner, colonists.outpost[class]);
+        put_down(planet, region, owner, colonists.outpost[class]);
         Landing::Landed { colony }
     } else {
         Landing::NoPods
+    }
+}
+
+/// What an outpost ship tells its owner when the planet has an outpost
+/// already (`0x462bc0`): whose it is, or that it is nobody's.
+fn outpost_there(owner: EmpireId, whose: Option<EmpireId>) -> crate::reports::Report {
+    use crate::reports::{kind, Report, Value};
+    match whose {
+        Some(e) => Report::new(owner, kind::OWNED_OUTPOST_EXISTS).value2(Value::Empire(e)),
+        None => Report::new(owner, kind::UNOWNED_OUTPOST_EXISTS),
     }
 }
 
@@ -156,27 +168,35 @@ fn guards<'a>(
     empires: &'a [EmpireView<'_>],
     star: moo3_core::StarId,
 ) -> impl Iterator<Item = EmpireId> + 'a {
+    let forces = fleets
+        .task_forces
+        .iter()
+        .filter(move |t| t.active() && t.travel.is_none() && t.star == star)
+        .map(|t| t.owner);
+    forces.chain(system_guards(fleets, empires, star))
+}
+
+/// The empires with system ships at a star.
+fn system_guards<'a>(
+    fleets: &'a Fleets,
+    empires: &'a [EmpireView<'_>],
+    star: moo3_core::StarId,
+) -> impl Iterator<Item = EmpireId> + 'a {
     let system = |s: &crate::fleet::Ship| {
         empires
             .get(s.owner.0 as usize)
             .and_then(|e| e.designs.get(usize::from(s.design)))
             .is_some_and(|d| d.kind == crate::fleet::HullKind::System)
     };
-    let forces = fleets
-        .task_forces
-        .iter()
-        .filter(move |t| t.active() && t.travel.is_none() && t.star == star)
-        .map(|t| t.owner);
-    let ships = fleets
+    fleets
         .ships
         .iter()
         .filter(move |s| !s.gone && s.star == star && system(s))
-        .map(|s| s.owner);
-    forces.chain(ships)
+        .map(|s| s.owner)
 }
 
 /// The kind of treaty in force between two empires (`0x5b2f00`).
-fn treaty(diplomacy: &Diplomacy, a: EmpireId, b: EmpireId) -> Option<u8> {
+pub(crate) fn treaty(diplomacy: &Diplomacy, a: EmpireId, b: EmpireId) -> Option<u8> {
     diplomacy
         .relation(a, b)
         .and_then(|r| r.treaty.as_ref())
@@ -224,7 +244,9 @@ fn kept_away(
 ///   outpost's `OutpostShipLanded`, `0x462bc0`, has no row either);
 /// * the first ship of the task force that finds no region,
 ///   `ColonyFailedNoRegion` or `OutpostFailedNoRegion` (one flag for
-///   both).
+///   both);
+/// * each outpost ship that finds an outpost there, `OwnedOutpostExists`
+///   or `UnownedOutpostExists`.
 pub fn land_colonies(
     fleets: &mut Fleets,
     systems: &mut [Option<StarSystem>],
@@ -260,7 +282,7 @@ pub fn land_colonies(
         let here = Value::Planet { star, orbit };
         // Someone has settled it: the task force keeps trying each turn.
         if let Some(holder) = planet.owner {
-            if holder != crate::guardian::GUARDIAN && planet.outpost.is_none() {
+            if holder != crate::guardian::GUARDIAN {
                 let has = |pods: fn(&Design) -> bool| {
                     let tf = &fleets.task_forces[i];
                     tf.rings
@@ -343,6 +365,10 @@ pub fn land_colonies(
                         reports.push(Report::new(owner, kind).value1(here.clone()));
                     }
                 }
+                Landing::OutpostThere(whose) => {
+                    failed = true;
+                    reports.push(outpost_there(owner, whose).value1(here.clone()));
+                }
                 Landing::NoPods => {
                     no_pods = true;
                     if core.contains(&id) && design.mission < 8 {
@@ -367,9 +393,9 @@ pub fn land_colonies(
         }
         tf.colonize = None;
         if no_pods && !failed {
-            // Ships without pods stay on to guard the system (mission 2;
-            // not ported further) when the commonest ship mission in the
-            // core, transports aside, has a garrison kind.
+            // Ships without pods stay on to guard the system when the
+            // commonest ship mission in the core, transports aside, has a
+            // garrison kind: the task force's new mission and name.
             let mut best = None;
             let mut most = 0;
             for (k, &n) in kinds.iter().enumerate() {
@@ -378,7 +404,25 @@ pub fn land_colonies(
                     best = Some(k);
                 }
             }
-            if matches!(best, Some(0..=4 | 6)) {
+            let garrison = match best {
+                Some(0 | 2) => Some((0, "LRSS_Garrison")),
+                Some(1) => Some((1, "SRSS_Garrison")),
+                Some(3) => Some((2, "IF_Garrison")),
+                Some(4) => Some((3, "Carrier_Garrison")),
+                Some(6) => Some((4, "Recon_Garrison")),
+                _ => None,
+            };
+            if let Some((mission, name)) = garrison {
+                tf.mission = mission;
+                tf.name = name.to_owned();
+                // Order 73 is not taken after a retreat (`0x49bf50`).
+                if !tf.blocked {
+                    tf.duty = Some(crate::fleet::Duty {
+                        kind: crate::fleet::duty::GUARD,
+                        target: star,
+                        against: None,
+                    });
+                }
                 continue;
             }
         }
@@ -420,6 +464,26 @@ pub(crate) fn contested(
 ) -> bool {
     guards(fleets, empires, star)
         .any(|o| o != empire && treaty(diplomacy, empire, o) != Some(FULL_ALLIANCE))
+}
+
+/// The other empires that keep `empire`'s computer from choosing a planet
+/// of a system to settle (`0x6248f0`): those with a planet there (system
+/// slot 75) and system ships of their own there, unless they are full
+/// allies. Task forces do not count.
+pub(crate) fn closed(
+    fleets: &Fleets,
+    system: &StarSystem,
+    empires: &[EmpireView<'_>],
+    diplomacy: &Diplomacy,
+    (star, empire): (moo3_core::StarId, EmpireId),
+) -> bool {
+    let foreign = |o: EmpireId| {
+        o != empire
+            && system.planets.iter().any(|p| p.owner == Some(o))
+            && treaty(diplomacy, empire, o) != Some(FULL_ALLIANCE)
+    };
+    system.planets.iter().any(|p| p.owner.is_some_and(foreign))
+        && system_guards(fleets, empires, star).any(foreign)
 }
 
 /// Land every system ship sent to settle a planet of its own system
@@ -498,6 +562,9 @@ pub fn land_system_ships(
                 };
                 reports.push(report.value1(here));
             }
+            Landing::OutpostThere(whose) => {
+                reports.push(outpost_there(owner, whose).value1(here));
+            }
             Landing::NoPods => {}
         }
     }
@@ -541,6 +608,50 @@ mod tests {
             r.holder = Some(EmpireId(2));
         }
         assert_eq!(pick_region(&p, (me, mine)), None);
+    }
+
+    /// A colony ship puts its people down and no more: the planet is the
+    /// empire's once a whole unit of them lives there.
+    #[test]
+    fn a_planet_is_claimed_with_a_whole_unit_of_people() {
+        let me = EmpireId(1);
+        let own = Some(People {
+            species: 2,
+            race: 4,
+        });
+        let pods = |colony_pods| Design {
+            data: None,
+            name: String::new(),
+            kind: crate::fleet::HullKind::Star,
+            mission: 8,
+            warp_speed: Fixed::ONE,
+            colony_pods,
+            outpost_pods: 0,
+            troop_capacity: 0,
+            hull_size: 0,
+            bombard: Fixed::ZERO,
+            cost: Fixed::ZERO,
+            deleted: false,
+            obsolete: false,
+            combat: Default::default(),
+        };
+        let each = Fixed::parse_decimal("0.35").unwrap();
+        let table = Colonists {
+            colony: [each; 8],
+            ..Default::default()
+        };
+        let mut p = planet(vec![region([None; 3], 0)]);
+        p.owner = None;
+        for landed in 1..=3 {
+            let went = land(&mut p, &pods(1), (me, own), 0, &table);
+            assert!(matches!(went, Landing::Landed { colony: true }));
+            assert_eq!(p.owner, None);
+            let r = &p.body.regions[0];
+            assert_eq!((r.people, r.holder), (own, Some(me)));
+            assert_eq!(r.population, each * Fixed::from_int(landed));
+            let claimed = crate::migration::claimant(&p.body.regions);
+            assert_eq!(claimed, (landed == 3).then_some(me));
+        }
     }
 
     /// Who may land beside another empire's ships, by the treaty between
@@ -633,7 +744,8 @@ mod tests {
             trade_mult: Fixed::ONE,
         }];
         // For each treaty: kept from a free system, from theirs, from a
-        // shared one, and their system ships' own settling.
+        // shared one, and their system ships' own settling. A computer
+        // chooses no planet of a system of theirs without a full alliance.
         for (kind, want) in [
             (None, [true; 4]),
             (Some(NON_AGGRESSION_PACT), [true; 4]),
@@ -651,6 +763,16 @@ mod tests {
                 contested(&fleets, &empires, &s.diplomacy, me, star),
             ];
             assert_eq!(got, want, "{kind:?}");
+            let shut = |systems: &[Option<StarSystem>]| {
+                let system = systems[star.0 as usize].as_ref().unwrap();
+                closed(&fleets, system, &empires, &s.diplomacy, (star, me))
+            };
+            let theirs_shut = kind != Some(FULL_ALLIANCE);
+            assert_eq!(
+                [shut(&free), shut(&theirs), shut(&both)],
+                [false, theirs_shut, theirs_shut],
+                "{kind:?}"
+            );
         }
         // My own ships never keep me away.
         fleets.ships = vec![ship(me)];
