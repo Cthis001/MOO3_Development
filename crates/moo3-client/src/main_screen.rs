@@ -6931,7 +6931,7 @@ pub fn planet_order_active(
     };
     let free = p
         .owner
-        .map_or(true, |o| o.0 >= moo3_sim::guardian::GUARDIAN.0);
+        .is_none_or(|o| o.0 >= moo3_sim::guardian::GUARDIAN.0);
     match button {
         0 => free,
         1 => free && p.outpost_of() != Some(viewer),
@@ -7948,34 +7948,61 @@ pub(crate) mod tests {
             ));
         }
         assert_eq!(seen, want);
-        let buttons = |name| [0, 1, 2].map(|k| planet_order_active(&state, me, k, find(name)));
-        assert_eq!(buttons("Achird I"), [false; 3]);
-        assert_eq!(buttons("Tegmine III"), [false, false, true]);
-        assert_eq!(buttons("Alahain-B II"), [true, true, false]);
-        assert_eq!(buttons("Chi Caneri III"), [false; 3]);
-        let ceti = buttons("Alpha Ceti III");
-        eprintln!(
-            "Alpha Ceti III: {ceti:?}, Tarsin II: {:?}",
-            buttons("Tarsin II")
+        assert_eq!(
+            details("Tegmine III", 3)[..2],
+            ["Classification 1: Frontier", "Classification 2: Large"]
         );
-        assert!(ceti[0]);
-        // The Kinokovi planets QA saw under Revolt and under Unrest.
-        for filters in [1, 2] {
+        assert_eq!(
+            details("Tegmine III", 4),
+            ["Beam, Fighter", "Orbitals: 0", "Ground Units: 0"]
+        );
+        // The buttons. Set Migration goes by the average of the regions'
+        // fill, not by all the people over all the room: Tarsin I (8/11) is
+        // grey, Tarsin II (22/30) is not.
+        let grey = [false; 3];
+        let migration = [false, false, true];
+        let ships = [true, true, false];
+        let want = [
+            ("Achird I", grey),
+            ("Chi Caneri III", grey),
+            ("Tarsin I", grey),
+            ("Tegmine IV", grey),
+            ("Voross III", grey),
+            ("Voross IV", grey),
+            ("Tegmine III", migration),
+            ("Tania II", migration),
+            ("Tarsin II", migration),
+            ("Tarsin III", migration),
+            ("Tarsin IV", migration),
+            ("Alahain-B II", ships),
+            ("Alpha Ceti III", ships),
+        ];
+        let seen = want.map(|(name, _)| {
+            let at = find(name);
+            (
+                name,
+                [0, 1, 2].map(|k| planet_order_active(&state, me, k, at)),
+            )
+        });
+        assert_eq!(seen, want);
+        // Revolt, Unrest and both list the same seven planets.
+        for filters in [1, 2, 3] {
             let picks = PlanetPicks {
                 sort: [0, 0],
                 view: 0,
                 filters,
             };
             let spots = planets_list(&state, me, &names, picks).2;
-            eprintln!("{} planets", spots.len());
-            for name in [
+            let want = [
                 "Chi Caneri III",
                 "Klystron II",
                 "Klystron III",
                 "Klystron IV",
-            ] {
-                assert!(spots.contains(&find(name)), "{name}");
-            }
+                "Tarsin I",
+                "Tarsin II",
+                "Tarsin III",
+            ];
+            assert_eq!(spots, want.map(find), "{filters}");
         }
     }
 
