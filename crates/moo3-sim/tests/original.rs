@@ -1328,7 +1328,10 @@ fn saved_spaceports_follow_the_rules() {
                     let Some((_, earlier)) = &last else { continue };
                     let (was, now) = (at(earlier).unwrap(), at(&state).unwrap());
                     let taxes = state.empire(now.owner.unwrap()).unwrap().taxes;
-                    let tax = now.tax_rate + taxes.system + taxes.empire;
+                    // The rate the turn was played with: a person's
+                    // viceroys have moved theirs as the save opened.
+                    let own = Fixed::from_raw(planet.colony.as_ref().unwrap().field_80);
+                    let tax = own + taxes.system + taxes.empire;
                     let people = was.body.regions[r].population;
                     let efficiency = moo3_sim::spaceports::efficiency(&rules.dea, people);
                     assert_eq!(efficiency, saved, "{file}: star {star} region {r}");
@@ -1433,7 +1436,8 @@ fn saved_events_rates_and_labourers_carry_on() {
                     continue;
                 };
                 if small.game.turn == 1 {
-                    assert_eq!(p.tax_rate, e.taxes.planet, "{file}");
+                    let own = saved.colony.as_ref().unwrap().field_80;
+                    assert_eq!(own, e.taxes.planet.raw(), "{file}");
                     first += 1;
                 }
             }
@@ -2240,6 +2244,58 @@ fn a_loaded_planet_taxes_as_the_original_shows() {
     assert_eq!(tax, 11672);
     let (spent, _) = moo3_sim::spending::planet_spending(&state, p);
     assert_eq!(p.budget.balance + tax - spent.total(), 108_400);
+}
+
+/// The original's own turns 201 to 205 of the KLACKON game (QA,
+/// 2026-12-24): each autosave holds the rate the turn was played with, and
+/// the screens the viceroy's next one. Turn 202 left Achird II to IV restless,
+/// and its screen shows 17% where the save holds 18.9%.
+#[test]
+fn a_loaded_turn_shows_the_viceroys_new_rates() {
+    let saves = saves();
+    let install = moo3_data::install::Install::from_env();
+    let (Some(Ok(install)), false) = (install, saves.is_empty()) else {
+        eprintln!("skipped: no saves in the install");
+        return;
+    };
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(std::sync::Arc::new(moo3_sim::FleetRules::new(
+            &rules, &designs,
+        ))),
+        ..Default::default()
+    };
+    let shown = |state: &moo3_sim::GameState| {
+        let (at, _) = achird(state);
+        let planets = &state.galaxy.systems[at].as_ref().unwrap().planets;
+        [0, 1, 2, 3].map(|i| (planets[i].tax_rate.to_f64() * 1000.0).round() as i64 / 10)
+    };
+    let mut checked = 0;
+    for (turn, rates) in [(201, [18; 4]), (202, [18, 17, 17, 17]), (203, [18; 4])] {
+        let name = format!("AutoSave_{turn:05}.gam");
+        for path in saves
+            .iter()
+            .filter(|p| p.file_name().is_some_and(|n| *n == *name))
+        {
+            let data = std::fs::read(path).unwrap();
+            let file = path.display().to_string();
+            let mut state = moo3_sim::GameState::from_original(&data, &file, &config).unwrap();
+            if !state.galaxy.names.iter().any(|n| n == "Achird") {
+                continue;
+            }
+            println!("{file}: {:?}", shown(&state));
+            assert_eq!(shown(&state), rates, "{file}");
+            // Played from turn 201 the port opens turn 202 the same way.
+            if turn == 201 {
+                state.advance_turn();
+                assert_eq!(shown(&state), [18, 17, 17, 17], "after {file}");
+            }
+            checked += 1;
+        }
+    }
+    println!("{checked} saves of the KLACKON game checked");
 }
 
 /// The areas count twice only until a turn is played.

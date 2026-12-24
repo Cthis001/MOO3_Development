@@ -1522,6 +1522,9 @@ pub(crate) struct EmpireEconomy<'a> {
     /// The person's orders its AI keeps, which hold the viceroy back
     /// ([`crate::government::KeptOrder`]).
     pub kept_orders: &'a [crate::government::KeptOrder],
+    /// Its viceroys have set this turn's tax rates already, as a person's
+    /// do when their turn opens ([`run_viceroys`]).
+    pub viceroys_ran: bool,
 }
 
 /// The modifiers a planet's economy starts from: the race's and the
@@ -1583,6 +1586,7 @@ fn standing_modifiers(
             effects: fx,
             holdings: &e.holdings,
             kept_orders: &e.kept_orders,
+            viceroys_ran: false,
             military_grants: 0,
         })
         .collect();
@@ -3094,6 +3098,58 @@ fn military_item(
     None
 }
 
+/// The viceroy of one planet sets its tax rate (`0x6436d0`). A planet with
+/// its viceroy off keeps its rate (planet slot 241).
+fn run_viceroy(
+    gov: &moo3_data::rules::government::GovernmentTables,
+    government: u8,
+    taxes: &TaxRates,
+    kept: &[crate::government::KeptOrder],
+    star: usize,
+    planet: &mut Planet,
+) {
+    if planet.viceroy_off {
+        return;
+    }
+    let rate = viceroy_rate(
+        gov,
+        government,
+        taxes,
+        planet.tax_rate,
+        planet_unrest(&planet.body.regions).trunc(),
+        crate::government::kept_step(kept, moo3_core::StarId(star as u32), planet.orbit),
+    );
+    // An order only when the rate changes (order 4).
+    if rate != (planet.tax_rate * Fixed::from_int(1000)).trunc() {
+        planet.tax_rate = Fixed::from_int(rate).div_int(1000);
+    }
+}
+
+/// The viceroys of a person's planets, as their turn opens: the original
+/// runs the person's own AI player then (`0x4ac4b0`), so its screens show
+/// the new rates at once. A computer's run with the turn ([`produce`]).
+pub(crate) fn run_viceroys(
+    rules: &RaceRules,
+    systems: &mut [Option<StarSystem>],
+    e: &crate::empire::Empire,
+) {
+    for (star, system) in systems.iter_mut().enumerate() {
+        for planet in system.iter_mut().flat_map(|s| &mut s.planets) {
+            let race = rules.race_for(e.id, e.race);
+            if planet.owner == Some(e.id) && race.is_some() {
+                run_viceroy(
+                    &rules.government,
+                    e.government,
+                    &e.taxes,
+                    &e.kept_orders,
+                    star,
+                    planet,
+                );
+            }
+        }
+    }
+}
+
 /// One turn of every owned planet's economy (see `crate::economy`): the
 /// planet spends its budget (buying research), the viceroy sets the
 /// planet's tax rate, each region's unrest is updated, the planet
@@ -3173,25 +3229,16 @@ pub(crate) fn produce(
         // The figures the orders read count what was just finished.
         refresh_upkeep(rules, &info, &mods, turn, (star, empire.id), planet);
         let gov = &rules.government;
-        // No one gives orders while a game is made, and a planet with its
-        // viceroy off keeps its rate (`0x6436d0` checks planet slot 241).
-        if !turn.opening && !planet.viceroy_off {
-            let rate = viceroy_rate(
+        // No one gives orders while a game is made.
+        if !turn.opening && !empire.viceroys_ran {
+            run_viceroy(
                 gov,
                 empire.government,
                 &empire.taxes,
-                planet.tax_rate,
-                planet_unrest(&planet.body.regions).trunc(),
-                crate::government::kept_step(
-                    empire.kept_orders,
-                    moo3_core::StarId(star as u32),
-                    planet.orbit,
-                ),
+                empire.kept_orders,
+                star,
+                planet,
             );
-            // An order only when the rate changes (order 4).
-            if rate != (planet.tax_rate * Fixed::from_int(1000)).trunc() {
-                planet.tax_rate = Fixed::from_int(rate).div_int(1000);
-            }
         }
         let total_rate = planet.tax_rate + empire.taxes.system + empire.taxes.empire;
         // Spaceports (their slot 33, with the planet's staffing) count
