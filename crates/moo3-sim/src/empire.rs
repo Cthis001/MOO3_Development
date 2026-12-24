@@ -371,8 +371,8 @@ pub const BUDGET_ITEMS: usize = 4;
 /// Grants to planets: every empire pays it at the end of its update
 /// (`0x65d830`, pass 121).
 pub const GRANTS: usize = 0;
-/// Military grants: paid each turn, and buy build points for the planets'
-/// military queues (`crate::military_grants`).
+/// Military grants: paid each turn, and spent on the planets' military
+/// queues after their own money ([`crate::military_grants`], `0x633990`).
 pub const MILITARY_GRANTS: usize = 1;
 /// Additional research: paid each turn, and buys research points.
 pub const ADDITIONAL_RESEARCH: usize = 2;

@@ -477,47 +477,6 @@ through slot 186.
 `Command::SetGift` (tag 86) is order 101. The save import reads `+0xac` and
 `+0xb0`. None of the saves in hand has a gift.
 
-## Military grants (plan 9.39)
-
-Budget item 1 leaves the treasury with the other items early in empire slot 78
-(`0x6777c0`). At the end of the slot, once every planet has spent its own budget,
-`0x633990` spends it on the planets' military queues. It needs the empire's
-military ministry, which every empire has.
-
-**The list.** Planet slot 45 (`0x69be90`) adds the planet when its military
-queue still holds something and its industry is above 0. An entry is `0x38`
-bytes: the planet; the building it may do before clean-up counts (`+8`); what an
-AU costs with its clean-up after that (`+0x10`, `0x6a0010`); and what each of the
-eight price tiers still sells (`+0x18`, industry less what the planet bought
-there, from slot 365; the last tier has no end once the planet has bought
-anything). The allowance at `+8` is meant to be what the planet can still absorb,
-but `0x6a03f0` clears the pollution before it subtracts, so it is all the planet
-absorbs, or 0 with anything to clean.
-
-**Paying.** `n` points in tier `t` cost `P = ceil(n × OverDriveProd)`, at the
-empire's `OverProd` level (empire slot 213). With the allowance `f` rounded: `P`
-when `P < f` (and `f` goes down by it), else `f + ceil((P − f) × factor)` (and
-`f` is 0). With less money than that, the points are the money over the price
-(times the factor), rounded, and the money is gone. The points go into the queue
-as the planet's own do (`0x665470`), but do not count as a turn, so an item that
-has never had a turn is not finished by them.
-
-**The order.** Each planet starts in its first tier with room; within a tier the
-planets with the most industry come first (`0x633910`). For tiers 0 to 6:
-
-1. The front items the tier has more room for than they need, and that the money
-   pays for whole, or that have had 5 turns, are bought in a random order, each
-   as far as the tier goes. This repeats until there are none (at most 10,000
-   times).
-2. Then each planet in order fills its whole queue as far as the tier goes, and
-   moves to the next tier.
-
-In the last tier the planets take turns, the front item each, for three rounds at
-most. What is left goes back to the treasury (slot `0x450`).
-
-**Ported** in `moo3_sim::military_grants`, right after the planets spend. Before,
-the money left the treasury and bought nothing.
-
 ## Pulling areas down (5.10)
 
 An area is pulled down in two steps: an order marks it, and the planet
@@ -646,6 +605,70 @@ much closer to the original: the New Orions' capital spends 3,770 AU on
 turn 9 against 3,758 in the save (5,544 before), and the average gap in a
 planet's shares went from 138 to 65 thousandths. The shares match exactly
 on 11 of 47 planet turns, as before.
+
+## Military grants (`0x633990`)
+
+The empire's budget item 1. The last thing the update after the orders
+(empire slot 78, `0x6777c0`) does, once all its planets have spent their
+own money (slot 45), is to spend it on their military queues. It needs the
+empire's AI object and its military ministry, which a person's empire has
+too, and does nothing at 0. The money left at the end goes back into the
+treasury, before slot 77 notes what the treasury starts with.
+
+**Who is helped.** Slot 45 puts a planet on the list when its own points
+left something in its military queue and its industry is at least 1. The
+entry holds:
+
+* the points each price tier can still sell: the industry less what the
+  planet bought in that tier; the last tier has no limit. A planet that
+  spent nothing on building has its industry in all eight.
+* what may be built before clean-up counts (`+8`), and `f` from there
+  (`+0x10`, `0x6a0010`). The first is meant to be the pollution the planet
+  still absorbs after its own building, but `0x6a03f0` sets the pollution to
+  0 (`0x6a04d8`) before it subtracts, so it is all the planet absorbs, or 0
+  with anything left to clean, and it is read as AU
+  ([`original-bugs.md`](../original-bugs.md), 128).
+
+**What points cost.** `money = ceil(points x OverDriveProd[tier][level])`,
+where `level` is the empire's `OverProd` adds, rounded (empire slot 213).
+What the planet absorbs is used up first; past it, money counts `f` times.
+
+**The order.** Each planet starts in the first tier it can still buy in.
+Within a tier the biggest industry comes first. For tiers 0 to 6:
+
+1. Planets whose first item both the tier and the money can finish, or
+   whose first item has had points for five turns, are drawn evenly until
+   none is left, and each buys what its first item needs. This repeats
+   while it finds any (at most 10,000 times).
+2. Then each planet in turn buys what the tier can still sell it, for its
+   whole queue, and moves to the end of the next tier.
+
+In the last tier each planet buys one item at a time in turn, for three
+tries a planet. When the money does not reach, what there is buys
+`round(money / price)` points and that is the end. In step 2 money that is
+exactly enough counts as too little. The division (`0x6f4850`) shifts the
+money in 32 bits, so from 32,768 AU it may come out below 0, which the
+queue reads as no limit ([`original-bugs.md`](../original-bugs.md), 132).
+
+The points go in through `0x665470` with its last argument 0, which does
+not count as a turn of building. An item on its first turn is therefore
+held one point short, and is paid for in full
+([`original-bugs.md`](../original-bugs.md), 129).
+
+**Ported** as `military_grants::spend`, called at the end of
+`homeworld::spend_budgets`. Until then the port took the money and bought
+nothing.
+
+**Against the autosaves** (70 turn pairs of one game, turns 30 to 100): the
+points put into the front item of each military queue, port over original,
+for items the port and the original both have.
+
+| Turns | Computer, before | after | Person, before | after |
+|---|---|---|---|---|
+| 30 to 39 | 0.915 | 1.011 | 0.910 | 1.022 |
+| 40 to 59 | 0.898 | 0.997 | 0.861 | 1.004 |
+| 60 to 79 | 0.865 | 0.992 | 0.877 | 1.036 |
+| 80 to 100 | 0.883 | 1.012 | 0.788 | 1.036 |
 
 ## Planet upkeep (pass 171)
 

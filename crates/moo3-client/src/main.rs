@@ -1425,7 +1425,9 @@ fn content_pictures(
     let areas = moo3_client::screen::areas(layout, origin, &View::default());
     for t in &content.tables {
         if let Some(area) = areas.iter().find(|a| a.name == t.rect) {
-            out.extend(table(painter, area, t));
+            // The finance ledger has a row template of its own.
+            let rows = moo3_client::ledger::rows(layout, area, t, painter);
+            out.extend(rows.unwrap_or_else(|| table(painter, area, t)));
         }
     }
     out
@@ -3606,6 +3608,22 @@ impl Hud {
         {
             self.open_diplomacy();
         }
+        self.open_election(&session.state, session.player);
+    }
+
+    /// An election that waits for the player's vote opens the foreign
+    /// office at the senate by itself as the galaxy map comes up, after a
+    /// turn and on a load. The SitRep does not open then, whatever its
+    /// setting (`0x450220`, `0x4516b0`).
+    fn open_election(&mut self, state: &GameState, player: Option<EmpireId>) {
+        if !main_screen::election_waits(state, player) {
+            return;
+        }
+        self.open = Some(main_screen::FOREIGN_OFFICE_FRAME.to_owned());
+        self.sitrep_waits = false;
+        (self.fo_senate, self.fo_diplomacy) = (true, false);
+        self.fo_propose = false;
+        self.fo_bills.close();
     }
 
     /// The open screen's layout, where it goes, and what it shows.
@@ -5342,7 +5360,7 @@ impl Hud {
             return out;
         };
         let parts = moo3_client::screen::areas(tab, at, &View::default());
-        if self.fo_bills.bill.is_none() && !self.fo_propose {
+        if !self.fo_propose {
             let box_at = parts
                 .iter()
                 .find(|a| a.name == main_screen::ELECTION_AT)
@@ -5350,7 +5368,7 @@ impl Hud {
             if let (Some(l), Some(b), Some(c)) = (
                 panel(main_screen::ELECTION_PANEL),
                 box_at,
-                main_screen::election_content(state, player, queued),
+                main_screen::election_content(state, player, queued, &self.names.strings),
             ) {
                 out.push((l, b, c));
             }
@@ -5402,7 +5420,7 @@ impl Hud {
                     .and_then(|n| n.parse::<usize>().ok())
                     .and_then(|b| b.checked_sub(1));
                 return Some((
-                    button.and_then(|b| main_screen::ballot_order(state, b)),
+                    button.and_then(|b| main_screen::ballot_order(state, player, queued, b)),
                     picks,
                 ));
             }
@@ -6239,6 +6257,10 @@ impl Hud {
                         .iter()
                         .any(|a| a.name == main_screen::PROPOSE_OPEN && a.contains(q))
                 });
+                if open && state.senate.election {
+                    // Greyed meanwhile (`0x43b610`).
+                    return (true, None);
+                }
                 if open {
                     self.fo_propose = true;
                     self.fo_bills.close();
@@ -6252,8 +6274,9 @@ impl Hud {
                 };
                 let mut bills = self.fo_bills.clone();
                 if let Some(order) = bills.click(&game, &self.all, at, q) {
-                    // A bill's panel takes the place of a new one's.
-                    self.fo_propose &= bills.bill.is_none();
+                    // A bill's or law's panel takes the place of a new
+                    // bill's.
+                    self.fo_propose &= !bills.panel_open();
                     self.fo_bills = bills;
                     return (true, order);
                 }
@@ -10026,7 +10049,7 @@ impl Hud {
             return self.setup_pictures(window);
         }
         if let (Some(layout), Some(mut assets)) = (self.layout.clone(), self.assets.take()) {
-            let view = if self.main {
+            let mut view = if self.main {
                 let mut v = main_screen::view(state, player);
                 v.open = self.open.clone();
                 // A star system has no bar of the empire's figures.
@@ -10049,6 +10072,7 @@ impl Hud {
                 fonts: &mut fonts,
                 scale,
             };
+            moo3_client::ledger::follow_treasury(&layout, &mut view, &mut painter);
             let mut out = Vec::new();
             if self.main {
                 out = self.system_backdrop(state, player, queued, &mut painter);
@@ -11700,6 +11724,7 @@ impl App {
                                 &self.session.state,
                                 self.session.player,
                             );
+                            hud.open_election(&self.session.state, self.session.player);
                             self.scene = Scene::build_for(&self.session.state, self.session.player);
                             self.open_view();
                             None
@@ -13298,6 +13323,9 @@ fn main() -> ExitCode {
     let mut session = Session::new(state, player);
     hud.new_game_notes(record.as_ref());
     hud.saved_sitrep(record.as_ref(), &session.state, session.player);
+    if args.open.is_none() {
+        hud.open_election(&session.state, session.player);
+    }
     session.record = record;
     session.staged = staged.is_some();
     let mut net = net;
@@ -14282,6 +14310,30 @@ mod tests {
         assert!(hud.foreign_office_open());
         assert_eq!((hud.fo_senate, hud.fo_diplomacy), (false, true));
         assert_eq!((hud.fo_exchange.them, hud.fo_theme), (None, None));
+    }
+
+    /// An election opens the office at the senate by itself, and the
+    /// SitRep that was to come up stays shut; not once the vote is given.
+    #[test]
+    fn an_election_opens_the_senate_by_itself() {
+        use moo3_sim::senate::seat;
+        let (mut hud, mut state) = notes_game();
+        let me = Some(EmpireId(1));
+        state.senate.seats[1] = seat::MEMBER;
+        hud.open = Some(main_screen::SITREP.to_owned());
+        hud.sitrep_waits = true;
+        hud.fo_senate = false;
+        hud.open_election(&state, me);
+        assert_eq!(hud.open.as_deref(), Some(main_screen::SITREP));
+        state.senate.election = true;
+        state.senate.leaders = [Some(EmpireId(2)), Some(EmpireId(1))];
+        hud.open_election(&state, me);
+        assert!(hud.foreign_office_open() && hud.fo_senate && !hud.fo_diplomacy);
+        assert!(!hud.sitrep_waits);
+        state.senate.ballots[1] = Some(EmpireId(2));
+        hud.open = None;
+        hud.open_election(&state, me);
+        assert_eq!(hud.open, None);
     }
 
     /// Where each SitRep link leads (`0x456740`).

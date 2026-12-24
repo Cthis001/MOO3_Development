@@ -310,6 +310,9 @@ pub enum Command {
     },
     /// Vote for `candidate` in the senate's next presidential election.
     SenateBallot { candidate: EmpireId },
+    /// Ignore the senate's law `law` (its `Orion Senate Laws` row), or heed
+    /// it again (order `0x28`).
+    IgnoreLaw { law: u16, on: bool },
     /// AU a turn for intelligence (budget item 8, order 1): paid each
     /// turn, then the office pays its spies' upkeep and trains recruits
     /// with what is left.
@@ -831,7 +834,8 @@ impl Command {
             Self::KeepTaskForce { .. } => 92,
             Self::ScrapTaskForce { .. } => 93,
             Self::ScrapShips { .. } => 120,
-            Self::DismissLeader { .. } => 121,
+            Self::IgnoreLaw { .. } => 121,
+            Self::DismissLeader { .. } => 123,
             Self::ClearDuty { .. } => 94,
             Self::SetDesignObsolete { .. } => 95,
             Self::TributeBudget { .. } => 96,
@@ -1002,6 +1006,10 @@ impl CommandBuffer {
                 }
                 Command::SenateBallot { candidate } => {
                     w.extend(candidate.0.to_le_bytes());
+                }
+                Command::IgnoreLaw { law, on } => {
+                    w.extend(law.to_le_bytes());
+                    w.push(u8::from(*on));
                 }
                 Command::IntelligenceBudget { amount }
                 | Command::MaintenanceBudget { amount }
@@ -1986,11 +1994,15 @@ impl CommandBuffer {
                 94 => Command::ClearDuty {
                     task_force: TaskForceId(r.u32()?),
                 },
+                121 => Command::IgnoreLaw {
+                    law: r.u16()?,
+                    on: r.u8()? != 0,
+                },
                 120 => Command::ScrapShips {
                     ships: r.units()?.into_iter().map(ShipId).collect(),
                     on: r.u8()? != 0,
                 },
-                121 => Command::DismissLeader { place: r.u8()? },
+                123 => Command::DismissLeader { place: r.u8()? },
                 93 => Command::ScrapTaskForce {
                     task_force: TaskForceId(r.u32()?),
                     on: r.u8()? != 0,
@@ -2530,6 +2542,7 @@ mod tests {
         .push(Command::SenateBallot {
             candidate: EmpireId(1),
         })
+        .push(Command::IgnoreLaw { law: 20, on: true })
         .push(Command::IntelligenceBudget { amount: 120 })
         .push(Command::RecruitSpy { circle: 3 })
         .push(Command::CancelRecruit { index: 1 })

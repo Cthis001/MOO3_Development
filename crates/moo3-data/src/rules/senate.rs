@@ -52,6 +52,11 @@ pub struct LawRules {
     pub title: String,
     pub closing: String,
     pub proposal: String,
+    /// `Summary` (`+0x28`) and `Law Description` (`+0x38`): the strings
+    /// the law's own panel shows (`0x438220`), e.g. `LW05SUM` and
+    /// `LQ05LAW`. The game has no strings for the descriptions.
+    pub summary: String,
+    pub description: String,
     /// `Start Sitrep` (`+0x30`): the report kind posted when it passes
     /// (`0x5c4240`), e.g. `LW01SSIT`.
     pub start_sitrep: String,
@@ -145,6 +150,8 @@ pub fn load(set: &RuleSet) -> Result<SenateRules> {
                 title: text(t, 1, row).trim().to_owned(),
                 closing: text(t, 2, row).trim().to_owned(),
                 proposal: text(t, 3, row).trim().to_owned(),
+                summary: text(t, 4, row).trim().to_owned(),
+                description: text(t, 5, row).trim().to_owned(),
                 start_sitrep: text(t, 6, row).to_owned(),
                 duration: atoi(text(t, 8, row)),
                 dice: atoi(text(t, 9, row)),
@@ -211,6 +218,7 @@ mod tests {
             (&*law.title, &*law.closing, &*law.proposal),
             ("T", "C", "P")
         );
+        assert_eq!((&*law.summary, &*law.description), ("S", "L"));
         assert_eq!(law.modifiers.len(), 2);
         assert_eq!(&s.lottery[..4], &[1, 0, 2, 0]);
         assert_eq!(s.new_orions.base, 9);

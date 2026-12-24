@@ -36,10 +36,13 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// scraps single ships (`Command::ScrapShips`). That build also reads which
 /// designs an original save marks obsolete, so an older save of a game
 /// begun from an original one with such marks stops at its first turn as
-/// "another build or other rules". Version 15 added the orders that keep a
-/// governor's posts and pull down or mark buildings (104 to 106), and the one
-/// that dismisses a leader (121).
-pub(crate) const VERSION: u16 = 15;
+/// "another build or other rules". Version 15 added the order to ignore a
+/// law of the senate (`Command::IgnoreLaw`). That build also counts the
+/// laws' years and who ignores them in the state's hash, so older saves
+/// stop at their first turn the same way. Version 16 added the orders that
+/// keep a governor's posts and pull down or mark buildings (104 to 106), the
+/// one that names a star (122) and the one that dismisses a leader (123).
+pub(crate) const VERSION: u16 = 16;
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]

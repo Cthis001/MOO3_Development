@@ -54,8 +54,9 @@ impl Site {
     }
 
     /// Buy `points` at `tier`, or what `money` reaches. Returns the money
-    /// left.
-    fn buy(&mut self, price: Fixed, tier: usize, points: i64, money: i64) -> i64 {
+    /// left. With `over`, money that is just enough counts as too little:
+    /// the points are then the money over the last point's price.
+    fn buy(&mut self, price: Fixed, tier: usize, points: i64, money: i64, over: bool) -> i64 {
         let cost = self.cost(price, points);
         let plain = ceil(price * Fixed::from_int(points));
         let mut each = price;
@@ -67,7 +68,7 @@ impl Site {
             }
             each = price * self.factor;
         }
-        let (points, left) = if money < cost {
+        let (points, left) = if money < cost || (over && money == cost) {
             let reach = reach(money, each);
             let unlimited = reach == i64::from(i32::MAX);
             (if unlimited { reach } else { reach.min(points) }, 0)
@@ -156,7 +157,7 @@ pub(crate) fn spend(
                 let i = ready.remove(rng.below(ready.len() as u64) as usize);
                 let points = sites[i].front().min(sites[i].room[tier]);
                 if points > 0 {
-                    left = sites[i].buy(price, tier, points, left);
+                    left = sites[i].buy(price, tier, points, left, false);
                 }
             }
         }
@@ -169,7 +170,7 @@ pub(crate) fn spend(
             }
             let points = points_left(&sites[i].queue).min(sites[i].room[tier]);
             if points > 0 {
-                left = sites[i].buy(price, tier, points, left);
+                left = sites[i].buy(price, tier, points, left, true);
             }
             tiers[tier + 1].push_back(i);
         }
@@ -185,7 +186,7 @@ pub(crate) fn spend(
         if sites[i].queue.is_empty() {
             turns -= 1;
         } else if points > 0 {
-            left = sites[i].buy(price, TIERS - 1, points, left);
+            left = sites[i].buy(price, TIERS - 1, points, left, false);
             last.push_back(i);
             turns -= 1;
         }

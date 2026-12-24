@@ -578,7 +578,7 @@ impl SenateItem {
 }
 
 /// An 8-byte id as the original writes it: its characters last to first.
-fn tag_text(v: u64) -> String {
+pub fn tag_text(v: u64) -> String {
     v.to_le_bytes()
         .iter()
         .take_while(|&&b| b != 0)

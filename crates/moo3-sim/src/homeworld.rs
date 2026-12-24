@@ -2028,7 +2028,7 @@ pub(crate) struct EmpireIncome {
     /// What its planets' gifts brought this turn ([`crate::gifts`]), for
     /// the treasury.
     pub gifts: i64,
-    /// What its military grants found nothing to buy with.
+    /// What the military grants did not spend, back in the treasury.
     pub grants_left: i64,
     /// The gifts its planets will send next turn, for the ledger.
     pub planned_gifts: i64,
@@ -2510,7 +2510,21 @@ fn spend_budgets(
             granted[slot].push(((star, index), mods, site));
         }
     }
-    for ((slot, empire), sites) in empires.iter().enumerate().zip(granted) {
+    for ((slot, empire), mut sites) in empires.iter().enumerate().zip(granted) {
+        // In the order the empire gained its planets (`0x69be90` is called
+        // so); planets of one industry keep it.
+        sites.sort_by_key(|((star, index), ..)| {
+            let system = empire.holdings.iter().position(|h| h.0 as usize == *star);
+            let orbit = systems[*star]
+                .as_ref()
+                .and_then(|s| s.planets.get(*index))
+                .map(|p| p.orbit);
+            let place = system.and_then(|i| {
+                let held = &empire.holdings[i].1;
+                held.iter().position(|o| Some(*o) == orbit)
+            });
+            (system.unwrap_or(usize::MAX), place.unwrap_or(usize::MAX))
+        });
         let Some(info) = rules.race_for(empire.id, empire.race) else {
             continue;
         };

@@ -422,8 +422,8 @@ pub struct Bought {
     pub research: i64,
     /// The research points each price tier sold (colony `+0x1b0`).
     pub research_tiers: [i64; TIERS],
-    /// What went into building, and the build points each price tier
-    /// sold for it.
+    /// The money spent on the three build queues, and the build points
+    /// each price tier sold for it (slot 365).
     pub building: i64,
     pub build_tiers: [i64; TIERS],
     /// Build points for the military queue.

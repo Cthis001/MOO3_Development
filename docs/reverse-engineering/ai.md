@@ -786,6 +786,25 @@ system defence's orbital and system ships. Pass 153 added the planetary
 defence building and the deployment centre, both ordered with
 `BuildBuilding` into the military queue.
 
+**How often system colony ships come.** From one turn-2 save, END TURN
+only, the original finished a `SystemColony` ship on turn 27 and the port
+none by turn 51. The order was not the cause: over 70 pairs of autosaves
+the original ordered one for 80 of 5,337 free places (1.50%), and the port
+76 of 4,778 (1.59%). The queues were too slow, as the military grants were
+paid and never spent ([`economy-turn.md`](economy-turn.md), "Military
+grants"). The person's empire from that save, same seeds before and after:
+
+| | Before | After |
+|---|---|---|
+| Games with one by turn 27 (of 300) | 1 | 20 |
+| Games with one by turn 30 (of 300) | 24 | 45 |
+| Games with one by turn 51 (of 50) | 16 | 28 |
+| First colony ship by turn 13 (of 300) | 9 | 233 |
+| Second colony ship by turn 19 (of 300) | 9 | 204 |
+
+The original's own run had colony ships on turns 13 and 19. One on turn 27
+is now an uncommon draw, not a missing rule.
+
 Pass 181 added the system colony ship (`Ctx::system_colony_ship`), and
 plan 9.3 the shipyard module (`shipyard_module`). An order for a module
 the planet has already ordered this turn is dropped (no planet in the

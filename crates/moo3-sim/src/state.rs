@@ -447,6 +447,8 @@ impl GameState {
         let of_slot = |slot: u8| e.of_slot(slot);
         senate.bills = crate::original::senate_bills(&small.senate.bills, &races.senate, &of_slot);
         senate.laws = crate::original::senate_bills(&small.senate.laws, &races.senate, &of_slot);
+        crate::original::senate_ballots(&small.senate, &e.slots, &mut senate);
+        crate::original::ignored_laws(&players, &races.senate, &of_slot, &mut senate);
         let mut state = Self {
             seed,
             turn: u32::from(small.game.turn.max(1)) - 1,
@@ -542,6 +544,11 @@ impl GameState {
         state.snapshot_power();
         let history = crate::original::power_history(&small.power, &e.slots, &state.empires);
         state.events.keep_history(history);
+        // The candidates of an election under way are not in the save.
+        let mut rng = GameRng::stream(state.seed, &[state.turn_key(), streams::DIPLOMACY, 2]);
+        let ranks = (!state.events.history.is_empty()).then_some(state.events.ranks);
+        let ranks = ranks.as_ref().map(|r| &r[..]);
+        state.senate.find_candidates(ranks, &mut rng);
         // A person's starting task forces are formed by the military's
         // turn step (`tAIMilitary_v9`, `0x6242e0`: on turn 1, for an
         // empire a person plays, `0x6383b0`), after the turn-1 autosave is
@@ -1495,6 +1502,10 @@ impl GameState {
             .collect();
         let races = self.races.clone();
         if let Some(rules) = &races {
+            if !self.senate.ignored.is_empty() {
+                let parties = self.parties(rules);
+                self.senate.resent_ignored(&mut self.diplomacy, &parties);
+            }
             // Every empire's AI (`tAIEmpire`, run for people too) orders a
             // ruler for an empty ruler's place (order 82, three seeds) and a
             // plain leader for its second place (order 83).
@@ -1561,11 +1572,7 @@ impl GameState {
                 // ledger, and the interest on it when in debt (slot 302,
                 // the first thing slot 77 does).
                 e.ledger.start_treasury = e.treasury;
-                e.ledger.debt_interest = if e.treasury < 0 {
-                    (Fixed::from_int(e.treasury) * crate::spending::empire_debt_rate(e)).round()
-                } else {
-                    0
-                };
+                e.ledger.debt_interest = debt_interest(e, e.treasury);
             }
             // Systems gained or lost since the last turn.
             for i in 0..self.empires.len() {
@@ -1636,10 +1643,16 @@ impl GameState {
                     taxes: e.taxes,
                     oppression: e.oppression,
                     slave_oppression: e.slave_oppression,
-                    military_grants: e.budget_items[crate::empire::MILITARY_GRANTS],
                     effects: fx,
                     holdings: &e.holdings,
                     kept_taxes: &e.kept_taxes,
+                    // Paid with the orders (`pay_budget_items`), which do
+                    // not come while a game is made.
+                    military_grants: if e.alive && !self.opening {
+                        e.budget_items[crate::empire::MILITARY_GRANTS].max(0)
+                    } else {
+                        0
+                    },
                 })
                 .collect();
             let rates = self.fleet_rules.as_ref().map(|r| r.maintenance);
@@ -1723,14 +1736,19 @@ impl GameState {
                             .value2(Value::Number(i64::from(count))),
                     );
                 }
+                // The military grants nothing was left to build with go
+                // back at once, so the turn starts with them.
+                if i.grants_left > 0 {
+                    e.treasury = e.treasury.saturating_add(i.grants_left);
+                    e.ledger.start_treasury = e.ledger.start_treasury.saturating_add(i.grants_left);
+                    e.ledger.debt_interest = debt_interest(e, e.ledger.start_treasury);
+                }
                 e.treasury = e.treasury.saturating_add(i.taxes);
                 e.ledger.taxes = i.taxes;
                 // The planets' gifts reach the treasury at the end of slot
                 // 77 (`+0x32c`), and the ledger shows the next ones
                 // (`+0x330`, empire slot 26).
                 e.treasury = e.treasury.saturating_add(i.gifts);
-                // Military grants with nothing left to buy come back.
-                e.treasury = e.treasury.saturating_add(i.grants_left);
                 e.ledger.planet_gifts = i.planned_gifts;
                 let mut mods = rules
                     .race_for(e.id, e.race)
@@ -3178,6 +3196,9 @@ impl GameState {
             holdings: &holdings,
             stars: self.galaxy.stars.len() as i64,
             ranks: (!self.events.history.is_empty()).then_some(&self.events.ranks[..]),
+            // The original counts turns from 1, and the turn goes up before
+            // the senate meets.
+            year: crate::senate::year(i64::from(self.turn) + 2),
         };
         let electing = self.senate.election;
         let dues = crate::senate::senate_turn(
@@ -3549,8 +3570,9 @@ impl GameState {
     }
 
     /// The rest of slot 78's payments: military maintenance (item 9),
-    /// additional research and military grants (items 2 and 1), then the
-    /// unrest item
+    /// additional research and military grants (items 2 and 1; the grants
+    /// are spent once the planets have spent their own money,
+    /// [`crate::military_grants`]), then the unrest item
     /// ([`crate::budget::unrest`]), which reaches the planets in the
     /// empire's planet order, then the grants to planets (item 0,
     /// `0x65d830`), which every empire pays, a person's too (pass 121).
@@ -4301,6 +4323,7 @@ impl GameState {
                 | Command::SenateSecond { .. }
                 | Command::SenateVote { .. }
                 | Command::SenateBallot { .. }
+                | Command::IgnoreLaw { .. }
                 | Command::IntelligenceBudget { .. }
                 | Command::MaintenanceBudget { .. }
                 | Command::TributeBudget { .. }
@@ -4826,6 +4849,14 @@ impl GameState {
                 self.senate
                     .ballot(id, *candidate)
                     .map_err(Rejection::Invalid)
+            }
+            (Issuer::Empire(id), Command::IgnoreLaw { law, on }) => {
+                let rules = self.races.as_ref().ok_or(Rejection::NotAllowed)?;
+                if usize::from(*law) >= rules.senate.laws.len() {
+                    return Err(Rejection::Invalid(format!("no law {law}")));
+                }
+                self.senate.ignore(id, *law, *on);
+                Ok(())
             }
             (Issuer::Empire(id), Command::IntelligenceBudget { amount }) => {
                 self.spies.office_mut(id).budget = i64::from(*amount);
@@ -7126,6 +7157,15 @@ fn tax_rate(rate: u16) -> Result<Fixed, Rejection> {
 /// Highest oppression and slave oppression (`AgentOppress` has rows 0 to
 /// 10).
 const MAX_OPPRESSION: u8 = 10;
+
+/// The interest on a treasury in debt (empire slot 302), 0 or less.
+fn debt_interest(e: &Empire, treasury: i64) -> i64 {
+    if treasury < 0 {
+        (Fixed::from_int(treasury) * crate::spending::empire_debt_rate(e)).round()
+    } else {
+        0
+    }
+}
 
 /// The stream a leader hired in turn `key` draws its name from
 /// ([`crate::leaders::christen`]).

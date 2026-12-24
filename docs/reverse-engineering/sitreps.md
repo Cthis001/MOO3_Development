@@ -306,6 +306,12 @@ Personnel screen; "Diplomacy" the Foreign Office; a bill the ORION SENATE
 tab. Each closes the SitRep. The port keeps the links as spans of the text
 (`sitrep::Link`) and follows them in `Hud::follow`.
 
+In QA's captures the line takes in the one character after the name: the
+stop of "Onnahee VII.", the mark of "Tania III!", the space of "Diplomacy
+messages". A bill is a link while it is proposed or seconded; in a failed
+bill's or an adopted law's report its name is plain, as is what a queue
+built. The port does the same (from the captures; not traced in the exe).
+
 ## The port's texts against the original's (plan 8.6)
 
 Every report the sim raises is written from its `ReportType` row's own

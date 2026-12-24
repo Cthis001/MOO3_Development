@@ -1461,7 +1461,7 @@ fn saved_bills_and_laws_load() {
         ..Default::default()
     };
     let senate_rules = &rules.senate;
-    let mut checked = 0;
+    let (mut checked, mut elections) = (0, 0);
     for path in &saves {
         let data = std::fs::read(path).unwrap();
         let file = path.display().to_string();
@@ -1481,11 +1481,34 @@ fn saved_bills_and_laws_load() {
                 };
                 assert_eq!(id, item.id(), "{file}");
                 assert_eq!(u32::from(bill.stage), item.field_1c, "{file}");
+                assert_eq!(bill.years.map(|y| y as u32), item.field_a8, "{file}");
                 checked += 1;
             }
         }
+        // An election under way has its two candidates, whom the save
+        // leaves out, and the ballots cast; none is left from the last one.
+        let senate = &state.senate;
+        if senate.election {
+            let [Some(a), Some(b)] = senate.leaders else {
+                panic!("{file}: no candidates");
+            };
+            let votes = |e: moo3_core::EmpireId| senate.votes[e.0 as usize];
+            assert!(senate.can_vote(a) && senate.can_vote(b) && a != b, "{file}");
+            assert!(votes(a) >= votes(b), "{file}");
+            let others = (0..32).map(moo3_core::EmpireId);
+            assert!(
+                others
+                    .filter(|&e| e != a && senate.can_vote(e))
+                    .all(|e| votes(e) <= votes(b)),
+                "{file}"
+            );
+            elections += 1;
+        } else {
+            assert_eq!(senate.leaders, [None; 2], "{file}");
+            assert!(senate.ballots.iter().all(Option::is_none), "{file}");
+        }
     }
-    eprintln!("{checked} senate items checked");
+    eprintln!("{checked} senate items and {elections} elections checked");
 }
 
 /// A save's senate keeps each member's votes (the second number of

@@ -5,15 +5,17 @@ replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
 lost-assault and new-spy SitRep lines) is `git show d31be87:handoff.md`.
 
-Main's own threads since PR 488 are merged into this branch (up to PR 500). What
-they left still stands: `git show 33fa0da:handoff.md` (SitRep links, but for
-dismissing a leader, done here), `git show 65d445e:handoff.md`, `git show 201aa30:handoff.md`,
+Main's own threads since PR 488 are merged into this branch (up to PR 505). What
+they left still stands: `git show e79e711:handoff.md` (military grants and colony ships),
+`git show 0cf7f1a:handoff.md` (the senate over turns), `git show 1beb248:handoff.md`
+(SitRep links; dismissing a leader is done here), `git show 3d571bc:handoff.md` (Finance ledger), `git show 65d445e:handoff.md`, `git show 201aa30:handoff.md`,
 `git show 8a1ec29:handoff.md`, `git show 6dbbf4b:handoff.md` (PRs 495 to 499),
 `git show 765adaf:handoff.md` (diplomacy messages),
 `git show 17d3fdc:handoff.md` (SHIP TASK FORCE screen),
 `git show 47c2699:handoff.md` (Antaran portrait), `git show dcc64b0:handoff.md`
 (staged invasion) and the "Not done" list in `git show 5a93319:handoff.md`. The
-merge made this branch's network protocol 17, its save version 15 and its `KeepPosts` order 106.
+merges made this branch's network protocol 18, its save version 16, its `KeepPosts`
+order 106 and its `DismissLeader` order 123.
 
 ## What this thread did
 
@@ -111,8 +113,9 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
   numerous people; planets keep their first leader; each orbital belongs to its
   planet (`fleet::Ship::orbit`); CUSTOMIZE's mineral and biodiversity picks work.
 * 9.39: the 377 small rule functions have verdicts. They led to military grants
-  (`moo3_sim::military_grants`), which now buy build points for the planets'
-  military queues.
+  (`moo3_sim::military_grants`), which buy build points for the planets'
+  military queues. PR 505 ported them too; the merge kept one, with what each had
+  right (the allowance is all a planet absorbs, bug 128; planets in the order gained).
 * 9.41: the 50 same-data functions are read; only battle debris (9.15) is missing.
 * 9.40: the 541 small functions of the QA areas are read; no gap.
 * 9.42: the 2,267 unclassified functions are linked to the code that uses them

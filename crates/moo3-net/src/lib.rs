@@ -47,10 +47,11 @@ pub use turn::{
 /// combats per turn to the settings; 12 the order that says how a person
 /// takes part in a battle; 13 the order that names a planet; 14 the
 /// bombardment phase's order; 15 the order for a task force put together
-/// by hand; 16 the order that scraps single ships; 17 commits passed on as
-/// they come, the news of who left or came back, the last turn's orders to
-/// a new host, and the order that dismisses a leader.
-pub const PROTOCOL: u16 = 17;
+/// by hand; 16 the order that scraps single ships;
+/// 17 the order to ignore a senate law; 18 commits passed on as they come,
+/// the news of who left or came back, the last turn's orders to a new host,
+/// and the order that dismisses a leader.
+pub const PROTOCOL: u16 = 18;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
