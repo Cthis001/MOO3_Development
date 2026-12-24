@@ -3686,22 +3686,34 @@ pub fn remove_order(
     }
 }
 
-/// The viewer's planet before or after the one at `at`, in the planets
-/// screen's unsorted order, going round.
+/// The planet before or after the one at `at` in `all`, going round
+/// (`0x4c7c30`, `0x572210`): from one not in it the first, or going back the
+/// last. `end` goes straight to that end instead: the last, or the first.
 pub fn step_planet(
-    state: &GameState,
-    empire: EmpireId,
+    all: &[(usize, u8)],
     at: (usize, u8),
     back: bool,
+    end: bool,
 ) -> Option<(usize, u8)> {
-    let all: Vec<(usize, u8)> = planet_rows(state, empire)
-        .iter()
-        .map(|r| (r.star, r.orbit))
-        .collect();
-    let n = all.len();
-    let i = all.iter().position(|&p| p == at)?;
-    let j = if back { (i + n - 1) % n } else { (i + 1) % n };
-    all.get(j).copied()
+    let now = all.iter().position(|&p| p == at).filter(|_| !end);
+    let next = now.and_then(|i| {
+        let i = if back { i.checked_sub(1)? } else { i + 1 };
+        all.get(i)
+    });
+    let ends = [all.first(), all.last()];
+    next.or(ends[usize::from(back != end)]).copied()
+}
+
+/// The empire's planets as it lists them (slot `0x2d4`, `0x6763b0`): system
+/// by system as it first gained one there, and in each as it gained them.
+pub fn held_planets(state: &GameState, empire: EmpireId) -> Vec<(usize, u8)> {
+    let mut held = state
+        .empire(empire)
+        .map(|e| e.holdings.clone())
+        .unwrap_or_default();
+    moo3_sim::sharing::hold(&mut held, empire, &state.galaxy.systems);
+    let one = |(star, orbits): (u32, Vec<u8>)| orbits.into_iter().map(move |o| (star as usize, o));
+    held.into_iter().flat_map(one).collect()
 }
 
 /// A number in Roman numerals, as planets are numbered within a system.
@@ -10326,14 +10338,18 @@ pub(crate) mod tests {
         // Stepping goes round the empire's planets.
         let n = rows.len();
         let mut p = at;
+        let all: Vec<_> = rows.iter().map(|r| (r.star, r.orbit)).collect();
         for _ in 0..n {
-            p = step_planet(&state, me, p, false).unwrap();
+            p = step_planet(&all, p, false, false).unwrap();
         }
         assert_eq!(p, at);
-        assert_eq!(
-            step_planet(&state, me, at, true),
-            Some((rows[n - 1].star, rows[n - 1].orbit))
-        );
+        let (first, last) = (Some(all[0]), Some(all[n - 1]));
+        assert_eq!(step_planet(&all, at, true, false), last);
+        // Shift goes to an end, and so does one that is not in the list.
+        assert_eq!(step_planet(&all, at, false, true), last);
+        assert_eq!(step_planet(&all, all[n - 1], true, true), first);
+        assert_eq!(step_planet(&all, (999, 1), false, false), first);
+        assert_eq!(step_planet(&all, (999, 1), true, false), last);
     }
 
     #[test]

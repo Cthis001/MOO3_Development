@@ -5624,6 +5624,37 @@ impl Hud {
         self.all.get(&name.to_ascii_lowercase())
     }
 
+    /// The planet the arrows of the planet screen go to, and their keys
+    /// (`0x572210`). Opened from the Planets list it is the next of the
+    /// player's own in that list as it stands, sorted and filtered
+    /// (`0x4c7c30`); opened by its key, the next as the empire lists them, or
+    /// with Shift the last or first. From the star system screen or the
+    /// SitRep there are no arrows, and the keys go through the player's own
+    /// planets of that system (`0x4918c0`).
+    fn next_planet(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        back: bool,
+    ) -> Option<(usize, u8)> {
+        let me = main_screen::shown_empire(state, player)?;
+        let at = self.info_at?;
+        let mut held = main_screen::held_planets(state, me);
+        let mut end = false;
+        match self.planet.opener {
+            Opener::List => {
+                let own = self.planet_spots(state, player)?.into_iter();
+                held = own.filter(|p| held.contains(p)).collect();
+            }
+            Opener::Key => end = self.keys.shift_key(),
+            Opener::System | Opener::Sitrep => {
+                held.retain(|p| p.0 == at.0);
+                held.sort_unstable();
+            }
+        }
+        main_screen::step_planet(&held, at, back, end)
+    }
+
     /// Does what the planet screen asked for, and gives its order.
     fn planet_done(
         &mut self,
@@ -5645,6 +5676,9 @@ impl Hud {
                 self.ground_orders.extend(new);
             }
             Done::To(star, orbit) => self.info_at = Some((star, orbit)),
+            Done::Next { back } => {
+                self.info_at = self.next_planet(state, player, back).or(self.info_at);
+            }
             Done::Form => {
                 use moo3_client::formation_window::Goes;
                 let me = main_screen::shown_empire(state, player);
@@ -13674,15 +13708,10 @@ impl App {
                 });
             }
             HotKey::Planet { back } => {
-                let at = self.hud.info_at.zip(viewer);
-                if let Some(((star, orbit), e)) = at {
-                    if self.hud.open.as_deref() == Some(main_screen::PLANET_INFO) {
-                        let next = main_screen::step_planet(state, e, (star, orbit), back);
-                        if let Some(next) = next {
-                            // The screen stays as it was opened.
-                            let opener = self.hud.planet.opener;
-                            self.hud.open_planet(next, opener);
-                        }
+                if self.hud.open.as_deref() == Some(main_screen::PLANET_INFO) {
+                    if let Some(next) = self.hud.next_planet(state, me, back) {
+                        self.hud.planet.moved();
+                        self.hud.info_at = Some(next);
                     }
                 }
             }
@@ -16286,6 +16315,61 @@ mod tests {
         let less = scroll_bar::LineFit { total, ..fit };
         assert!(total > fit.shown && total < fit.total);
         assert_eq!(hud.planet_bar.first(less), total - fit.shown);
+    }
+
+    /// The planet screen's arrows go through the player's planets as the
+    /// Planets list has them (`0x4c7c30`), here by name as it opens, or as
+    /// the empire gained them when the screen's key opened it (`0x572210`).
+    #[test]
+    fn the_next_planet_goes_by_what_opened_the_screen() {
+        use moo3_client::planet_screen::Done;
+        let Some((mut hud, state, me)) = planets_screen() else {
+            return;
+        };
+        let stars = |hud: &mut Hud, back: bool| {
+            let mut out: Vec<String> = Vec::new();
+            for _ in 0..12 {
+                hud.planet_done(Done::Next { back }, &state, me, &[]);
+                let star = hud.info_at.unwrap().0;
+                let name = &state.galaxy.names[star];
+                if out.last() != Some(name) {
+                    out.push(name.clone());
+                }
+            }
+            out
+        };
+        let achird = state.galaxy.names.iter().position(|n| n == "Achird");
+        let home = (achird.unwrap(), 1);
+        hud.open_planet(home, Opener::List);
+        let seen = stars(&mut hud, false);
+        assert_eq!(seen[..3], ["Achird", "Bleoberis", "Drakka"]);
+        // Not by the systems' numbers, where Tarsin follows Achird.
+        let rows = main_screen::planet_rows(&state, me.unwrap());
+        let by_number = rows.iter().find(|r| r.star > home.0).unwrap();
+        assert_eq!(state.galaxy.names[by_number.star], "Tarsin");
+        // The list's sort is followed, others' planets are passed over.
+        hud.planet_sort = [1, 0];
+        hud.open_planet(home, Opener::List);
+        let held = main_screen::held_planets(&state, me.unwrap());
+        let mut all = hud.planet_spots(&state, me).unwrap();
+        all.retain(|p| held.contains(p));
+        for k in 0..all.len() {
+            hud.info_at = Some(all[k]);
+            let next = all[(k + 1) % all.len()];
+            assert_eq!(hud.next_planet(&state, me, false), Some(next));
+            hud.info_at = Some(next);
+            assert_eq!(hud.next_planet(&state, me, true), Some(all[k]));
+        }
+        // By the key, the empire's own list.
+        hud.open_planet(held[0], Opener::Key);
+        assert_eq!(hud.next_planet(&state, me, false), Some(held[1]));
+        assert_eq!(hud.next_planet(&state, me, true), held.last().copied());
+        // From the star system screen, that system's.
+        hud.open_planet(home, Opener::System);
+        for _ in 0..6 {
+            hud.info_at = hud.next_planet(&state, me, false);
+            assert_eq!(hud.info_at.unwrap().0, home.0);
+        }
     }
 
     /// The picked line's mark lies under what the line shows, at the

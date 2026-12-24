@@ -1,33 +1,36 @@
-# Handoff: the planet's funding sliders change its figures (row 9.24), 2026-12-24
+# Handoff: small screen gaps of the section 9 QA (row 7.14), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
-`git show 7297120:handoff.md` (GROUND FORCES' recruits and lists, #557) and the
-ones it names; their "Left" and "For the next QA" still stand.
+`git show e21aca2:handoff.md` (the planet's funding sliders, #559) and the ones
+it names; their "Left" and "For the next QA" still stand.
 
 ## What this thread did
 
-Plan, trace and figures:
-[`docs/plans/planet-spending-slider.md`](docs/plans/planet-spending-slider.md);
-the original's rules are in `ui-layouts.md`, "The funding sliders".
+Plan, rules and outcome: [`docs/plans/section-9-small-gaps.md`](docs/plans/section-9-small-gaps.md).
 
-* Moving a slider changes Production, Pollution, Expenses, Ending Bank and
-  Production Points at once, as in the original. A tax rate, the gift box and
-  build orders count in them too (`main_screen::ordered_planet`).
-* The sliders hold AU (`planet_screen/funds.rs`): the drag, the words, the
-  arrows (1% or 1 AU) and a press beside the thumb follow the original.
+* Ten small differences QA found on the KLACKON turn-200 save are fixed: the
+  most people on free planets, the FORCES button's words, the right click on a
+  build order (it needs Shift), the planet picked as a system opens, the Planets
+  list's place and mark, groups in AVAILABLE ITEMS, Escape on the map, white for
+  planets nobody holds, and the order of the next-planet arrows.
+* The state hash and the saves are as they were: only screens read the change
+  in the sim (`GameState::planet_room`).
 
 ## Left
 
-* Production Points of Achird I on turn 201: 3778, original 3777.
-* The sliders lowered by another's rise are ordered as the person's own; the
-  original marks them as not.
-* A new tax rate's income shows at once; the original shows it when the screen
-  is opened again.
+* On the player's own planets, whether the most people also goes by VIEW BY's
+  species in a game just loaded. The program allows it; nobody looked.
+* A filter that hides the picked planet should drop the pick (`0x4c881b`).
+* `.` and `,` with the star system screen alone pick the next planet in the
+  original.
 
 ## For the next QA
 
-* Hold a slider's arrow and its bar in the window: they repeat after 1 s and
-  0.5 s, then every 0.1 s. Only the rules are tested, not the window.
-* Raise a slider past what is left over: the others go down an AU each in turn.
+* VIEW BY Geodic on the turn-200 save, then play a turn and look again: by the
+  program Alzirr I and II, Alpha Ceti III and Griflet III should now read
+  another figure, that of the people who live there. The port does so.
+* Shift and a right click on a build order entry: the original should scrap it.
+* Open a planet from the Planets list with another PRIMARY picked and press the
+  next arrow: it should follow the sorted list.

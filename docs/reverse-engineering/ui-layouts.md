@@ -1724,6 +1724,16 @@ where the small panel's was.
   previous and next for the planets list (1, 2) and the hot key (6,
   `0x571d80`) alone (`0x573ea8`); Back for all but the star system screen,
   to the planets list, the SitRep (5) or, for the hot key, the map (`0x5717c7`).
+- **The arrows to the next and previous planet** (`0x572210`). Opened from
+  the Planets list they go through the player's own planets in that list as it
+  stands, sorted and filtered, and round at its ends (`0x4c7c30`, over the list
+  `0x958a70`); with nothing sorted that is by the system's name. Opened by its
+  key they follow the empire's own list (slot `0x2d4`, `0x6763b0`): system by
+  system as it first gained one there; with Shift they go to the last or first.
+  The keys `.` and `,` (actions `0x45`, `0x46` in `0x452620`) press them. Where
+  the arrows are not shown the keys go through the player's planets of that
+  system (`0x4918c0`). With the star system screen alone they pick the next
+  planet there; the port does not do that.
 - **RENAME** (`0x572600`): `Planet_RenameObject` takes the button's place. A
   name with no letter is refused, and its first letter is made a capital.
 - **ENVIRONMENT** (`0x57e290`, `0x57e790`): the ground, the rings of a

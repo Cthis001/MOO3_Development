@@ -477,6 +477,10 @@ pub enum Done {
     Back,
     /// Another planet.
     To(usize, u8),
+    /// The next or previous planet, in the order of what opened the screen.
+    Next {
+        back: bool,
+    },
     /// GO TO GROUND FORCE CREATION.
     Form,
 }
@@ -601,7 +605,7 @@ impl PlanetScreen {
     }
 
     /// Forgets what was picked, for another planet; the open panel stays.
-    fn moved(&mut self) {
+    pub fn moved(&mut self) {
         *self = PlanetScreen {
             opener: self.opener,
             panel: self.panel,
@@ -957,12 +961,10 @@ impl PlanetScreen {
         let done = match name {
             ms::PLANET_BACK => Done::Back,
             ms::PLANET_PREVIOUS | ms::PLANET_NEXT => {
-                let back = name == ms::PLANET_PREVIOUS;
-                let next = g
-                    .me()
-                    .and_then(|me| ms::step_planet(g.state, me, g.at(), back));
                 self.moved();
-                next.map_or(Done::Stay, |(s, o)| Done::To(s, o))
+                Done::Next {
+                    back: name == ms::PLANET_PREVIOUS,
+                }
             }
             "RnmePltR" => {
                 if self.rename.is_none() {
