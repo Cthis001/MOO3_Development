@@ -231,13 +231,12 @@ pub fn circle_name(strings: Option<&moo3_data::Strings>, circle: u8) -> String {
 }
 
 /// The name of `OperativeNames` row `n`, as the situation reports give it.
-pub fn operative_name(state: &GameState, strings: Option<&moo3_data::Strings>, n: i64) -> String {
-    let ids = state.races.as_ref().map(|r| &r.spies.name_ids);
+pub fn operative_name(state: &GameState, n: i64) -> String {
+    let names = state.races.as_ref().map(|r| &r.spies.name_texts);
     usize::try_from(n)
         .ok()
-        .and_then(|i| ids?.get(i))
-        .and_then(|id| strings?.get(id.trim()))
-        .map_or_else(|| format!("Operative {}", n + 1), |s| s.trim().to_owned())
+        .and_then(|i| names?.get(i).cloned())
+        .unwrap_or_else(|| format!("Operative {}", n + 1))
 }
 
 fn empire_name(state: &GameState, id: EmpireId) -> String {
@@ -247,12 +246,13 @@ fn empire_name(state: &GameState, id: EmpireId) -> String {
         .unwrap_or_else(|| format!("Empire {}", id.0))
 }
 
-/// The other living empires, in empire order.
+/// The empires a spy can be put into (`0x446000` with 1): every one the
+/// viewer has met, the New Orions too, in empire order.
 fn others(state: &GameState, me: EmpireId) -> Vec<EmpireId> {
     state
         .empires
         .iter()
-        .filter(|e| e.alive && e.id != me && e.id != moo3_sim::empire::NEW_ORIONS)
+        .filter(|e| e.alive && e.id != me)
         .filter(|e| {
             // Only empires the player has met: on the first turn the
             // original's list is empty.
@@ -453,16 +453,16 @@ impl<'a> Office<'a> {
                 })
             })
             .collect();
-        let rules = self.state.races.as_deref();
         out.extend(self.queued.iter().filter_map(|c| {
             let &Command::RecruitSpy { circle } = c else {
                 return None;
             };
-            let time = rules.map_or(0, |r| r.spies.training(usize::from(circle)).0);
+            // The bare cost, as those already in line (no `SpyCost`).
+            let recruit = self.state.spy_recruit(me, circle);
             Some(Trainee {
                 circle,
-                cost: self.state.spy_recruit_cost(me, circle).unwrap_or(0),
-                left: time,
+                cost: recruit.as_ref().map_or(0, |r| r.cost),
+                left: recruit.map_or(0, |r| r.left),
                 index: None,
                 cancelled: false,
             })
@@ -611,7 +611,7 @@ impl<'a> Office<'a> {
             self.orders(slot, s)
         };
         for (rect, words) in [
-            ("espRALNm", operative_name(self.state, self.strings, s.name)),
+            ("espRALNm", operative_name(self.state, s.name)),
             ("espRALCi", circle_name(self.strings, s.circle)),
             ("espRALSt", status),
         ] {
@@ -1129,16 +1129,19 @@ pub fn spy_list_content(office: &Office<'_>, picks: &Picks) -> ScreenContent {
     let v = &mut c.view;
     let picked = picked.and_then(|p| spies.iter().find(|(slot, _)| *slot == p));
     let texts = match picked {
-        Some((slot, s)) => [
-            operative_name(state, strings, s.name),
-            circle_name(strings, s.circle),
-            activity(state, s, strings),
-            office.orders(*slot, s),
-            s.cloak.to_string(),
-            s.luck.to_string(),
-            s.dagger.to_string(),
-            s.loyalty.to_string(),
-        ],
+        Some((slot, s)) => {
+            let f = state.spy_figures(me, s);
+            [
+                operative_name(state, s.name),
+                circle_name(strings, s.circle),
+                activity(state, s, strings),
+                office.orders(*slot, s),
+                f.cloak.to_string(),
+                f.luck.to_string(),
+                f.dagger.to_string(),
+                f.loyalty.to_string(),
+            ]
+        }
         None => ["", "", "", "", "0", "0", "0", "0"].map(str::to_owned),
     };
     let rects = [
@@ -1405,6 +1408,29 @@ mod tests {
         let office = state.spies.office_mut(me);
         office.spies[2].as_mut().unwrap().status = status::PRISON;
         assert!(rows(&state, List::Agents).is_empty());
+    }
+
+    #[test]
+    fn a_spy_can_be_put_into_the_new_orions_once_met() {
+        let mut state = game();
+        let orions = moo3_sim::empire::NEW_ORIONS;
+        let (me, them) = (state.empires[1].id, state.empires[2].id);
+        meet(&mut state, me, them);
+        assert_eq!(empire_row(&state, Some(me), 0), Some(them));
+        meet(&mut state, me, orions);
+        assert_eq!(empire_row(&state, Some(me), 0), Some(orions));
+        assert_eq!(empire_row(&state, Some(me), 1), Some(them));
+        with_spies(&mut state, me, them);
+        let picks = Picks {
+            spy: Some(0),
+            insert_to: Some(orions),
+            ..Picks::default()
+        };
+        let insert = Command::InsertSpy {
+            spy: 0,
+            target: orions,
+        };
+        assert_eq!(office(&state, me, &[]).insert(&picks), [Act::Queue(insert)]);
     }
 
     #[test]
