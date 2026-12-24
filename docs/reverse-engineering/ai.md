@@ -671,7 +671,7 @@ count, counted up once per try, passes 2):
    capital's system (planet slot 301, `0x6a62c0`). With fewer systems
    (systems with planets, empire slot 83's list) than `min systems`, `L`
    becomes `L × systems / min systems` (integer division).
-2. A roll `[0, 100)` of the main stream (`0x9d8ec8`, not the AI stream)
+2. A roll `[0, 100)` of the AI stream (`0x9d8ec8`)
    under `L` tries a **system defence** (`0x62a880`, below). That ends the
    try when it queues something.
 3. Otherwise, for the system's main planet (system `+0x1c`) outside the
