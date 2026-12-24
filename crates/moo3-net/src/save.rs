@@ -48,7 +48,9 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// government areas give in the original's order and prices a loaded original
 /// save's clean-up before its first turn too, so older saves can stop at a turn.
 /// Version 18 added the orders for colony and outpost targets (126, 127).
-pub(crate) const VERSION: u16 = 18;
+/// Version 19 added the order that takes a design's ships out of the build
+/// queues (128) and the one that forbids forced labour (129).
+pub(crate) const VERSION: u16 = 19;
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]

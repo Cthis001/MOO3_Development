@@ -5,10 +5,9 @@
 //! rounds. The result is the planet's spending shares (order 6). See
 //! `docs/reverse-engineering/planet-governor.md`, "The spending split".
 //!
-//! Left out, since the port has none of them: the ministries' requests for
-//! a planet (`0x61b720`, type 6), fixed amounts and pollution clean-up
-//! (all 0 here), and the requests for research buildings when research
-//! money outruns the capacity.
+//! A person's own orders for the shares are kept some turns
+//! ([`crate::government::KeptOrder`]) and hold the split in bands
+//! ([`Request`]).
 
 use moo3_core::Fixed;
 
@@ -31,6 +30,8 @@ const TERRAFORM_WEIGHT: i64 = 50;
 /// A band a category's amount is held in (`0x61bb00`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Band {
+    /// The amount asked for; the military's own band asks for its top.
+    mid: i64,
     lo: i64,
     hi: i64,
 }
@@ -39,6 +40,40 @@ fn clamp(x: i64, band: Option<Band>) -> i64 {
     match band {
         Some(b) => x.min(b.hi).max(b.lo),
         None => x,
+    }
+}
+
+/// A person's kept order for one of the planet's shares (`0x61b720`, order
+/// 6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Request {
+    pub category: u8,
+    /// Its share, in thousandths.
+    pub share: i64,
+    /// Its weight, rounded up. From 10 up the amount is held still; each
+    /// point below lets it move 10 thousandths more either way.
+    pub weight: i64,
+}
+
+impl Request {
+    /// The band it holds its category's amount in, of a budget of `b`.
+    fn band(&self, b: i64) -> Band {
+        let part = |share: i64| (share * b / 1000).min(b);
+        let share = self.share.min(1000);
+        let mid = part(share);
+        let room = (10 - self.weight) * 10;
+        if room < 1 {
+            return Band {
+                mid,
+                lo: mid,
+                hi: mid,
+            };
+        }
+        Band {
+            mid,
+            lo: part((share - room).max(0)),
+            hi: part((share + room).min(1000)),
+        }
     }
 }
 
@@ -87,6 +122,8 @@ pub struct SplitInput {
     /// Whether industry capacity is under 15 and the improvement queue
     /// starts with an industry area.
     pub factory_first: bool,
+    /// The person's kept orders for the planet's shares.
+    pub requests: Vec<Request>,
 }
 
 /// What a queue's item still needs, as the split sees it.
@@ -202,9 +239,11 @@ fn military_band(s: i64, floor: Fixed, cap: Fixed, upkeep: i64) -> Band {
     let low = (lo + (hi - lo).div_int(4)).max(Fixed::from_int(5).div_int(100));
     let high = lo + ((hi - lo) * Fixed::from_int(3)).div_int(4);
     let s = Fixed::from_int(s);
+    let hi = ((s * high).trunc() - upkeep).max(0);
     Band {
+        mid: hi,
         lo: ((s * low).trunc() - upkeep).max(0),
-        hi: ((s * high).trunc() - upkeep).max(0),
+        hi,
     }
 }
 
@@ -263,16 +302,30 @@ fn cut(amounts: &mut [i64; CATEGORIES], bands: &[Option<Band>; CATEGORIES], budg
 /// (AU a turn).
 const ASK_INCOME: i64 = 1000;
 
+/// What the split comes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Split {
+    /// The shares, in thousandths, of categories 0 to 5.
+    pub shares: [i64; SET],
+    /// The money the planet asks its empire for.
+    pub ask: i64,
+    /// The money that goes to research, and the capacity it was set
+    /// against: above it the planet asks for better research
+    /// ([`crate::research_requests::capacity_asks`]).
+    pub research: i64,
+    pub capacity: i64,
+}
+
 /// The spending shares, in thousandths, for categories 0 to 5.
 pub fn split(i: &SplitInput) -> [i64; SET] {
-    split_and_ask(i).0
+    split_and_ask(i).shares
 }
 
 /// The shares, and the money the planet asks its empire for (`0x64c780`,
 /// 0 for none): what its income lacks of [`ASK_INCOME`]; 1000 more than
 /// its debt when that is over twice its gross product; and when its money
 /// pays for all it wants, instead of those, twice that less its balance.
-pub fn split_and_ask(i: &SplitInput) -> ([i64; SET], i64) {
+pub fn split_and_ask(i: &SplitInput) -> Split {
     let mut ask = (ASK_INCOME - i.income).max(0);
     let mut amounts = [0i64; CATEGORIES];
     let mut bands: [Option<Band>; CATEGORIES] = [None; CATEGORIES];
@@ -281,29 +334,57 @@ pub fn split_and_ask(i: &SplitInput) -> ([i64; SET], i64) {
     if deep_debt {
         ask = ask.max(ASK_INCOME - i.balance);
     } else if b >= 1 {
-        if let Some(wants) = plan(i, &mut amounts, &mut bands) {
-            ask = (2 * wants - i.balance).max(0);
-        }
+        ask = plan(i, &mut amounts, &mut bands).unwrap_or(ask);
     }
-    (shares(&amounts, &bands, b.max(1)), ask)
+    Split {
+        shares: shares(&amounts, &bands, b.max(1)),
+        ask,
+        research: amounts[RESEARCH],
+        capacity: i.research_capacity,
+    }
 }
 
 fn total(amounts: &[i64; CATEGORIES]) -> i64 {
     amounts.iter().sum()
 }
 
-/// Set the amounts. Returns what the planet wants in all when its money
-/// covers that.
+/// Set the amounts. Returns what the planet asks its empire for when that
+/// is not what its income lacks: when its money covers all it wants, or a
+/// person has fixed every share.
 fn plan(
     i: &SplitInput,
     amounts: &mut [i64; CATEGORIES],
     bands: &mut [Option<Band>; CATEGORIES],
 ) -> Option<i64> {
     let b = i.budget;
+    for r in &i.requests {
+        if let Some(band) = bands.get_mut(usize::from(r.category)) {
+            *band = Some(r.band(b));
+        }
+    }
+    for (amount, band) in amounts.iter_mut().zip(&*bands).skip(1) {
+        *amount = band.map_or(0, |b| b.mid.max(0));
+    }
+    // The clean-up of what is asked for so far, over that of nothing
+    // (`0x64c890`).
+    let building = amounts[MILITARY] + amounts[PLANETARY] + amounts[IMPROVEMENTS];
+    let fixed = i.fixed + i.pollution.cost(building) - i.pollution.cost(0);
+    let held = |b: &Option<Band>| b.is_some_and(|b| b.lo == b.mid && b.mid == b.hi);
+    if bands[1..=RESEARCH].iter().all(held) {
+        // Nothing left to decide.
+        let sum = total(amounts);
+        if b < sum {
+            cut(amounts, bands, b);
+        }
+        let over = sum + fixed - (i.income + i.granted);
+        return (over > 0).then_some(over);
+    }
     // The target, less fixed costs and pollution clean-up.
-    let aim = target(i.income + i.granted, i.balance, b, i.policy) - i.fixed;
+    let aim = target(i.income + i.granted, i.balance, b, i.policy) - fixed;
     let s = b.min(aim.max(0));
-    let band = military_band(s, i.military_floor, i.military_cap, i.military_upkeep);
+    let own = military_band(s, i.military_floor, i.military_cap, i.military_upkeep);
+    let asked = bands[MILITARY];
+    let band = asked.map_or(own, |asked| narrowed(asked, own));
     bands[MILITARY] = Some(band);
     amounts[MILITARY] = clamp(band.lo, bands[MILITARY]);
     let mut sum = total(amounts);
@@ -334,7 +415,8 @@ fn plan(
     let wanted = |q: usize| i.queue_costs[q].iter().sum::<i64>();
     let military_raw = wanted(0);
     let military = clamp(military_raw, bands[MILITARY]);
-    let (planetary, improvements) = (wanted(1), wanted(2));
+    let planetary = clamp(wanted(1), bands[PLANETARY]);
+    let improvements = clamp(wanted(2), bands[IMPROVEMENTS]);
     let research = clamp(i.research_want, bands[RESEARCH]);
     let terraform = i.terraform_want.max(0);
     // Cleaning up after the building (slot 131, `0x6a0980`). The rounds
@@ -361,8 +443,21 @@ fn plan(
             amounts[RESEARCH] = clamp(research + rest, bands[RESEARCH]).max(0);
         }
     }
-    rebalance(i, amounts, bands, military_raw);
-    (s >= want).then_some(want)
+    rebalance(i, amounts, bands, (military_raw, asked.is_some()));
+    (s >= want).then_some((2 * want - i.balance).max(0))
+}
+
+/// A person's band for the military with the war footing's own: where they
+/// overlap, else the nearest end of the person's.
+fn narrowed(asked: Band, own: Band) -> Band {
+    let (lo, hi) = if own.lo >= asked.hi {
+        (asked.hi, asked.hi)
+    } else if own.hi <= asked.lo {
+        (asked.lo, asked.lo)
+    } else {
+        (asked.lo.max(own.lo), asked.hi.min(own.hi))
+    };
+    Band { lo, hi, ..asked }
 }
 
 /// Three rounds of the first, second and third items' wants, shared by
@@ -453,7 +548,7 @@ fn rebalance(
     i: &SplitInput,
     amounts: &mut [i64; CATEGORIES],
     bands: &mut [Option<Band>; CATEGORIES],
-    military_want: i64,
+    (military_want, asked): (i64, bool),
 ) {
     let (m, r) = (amounts[MILITARY], amounts[RESEARCH]);
     let capacity = i.research_capacity;
@@ -472,9 +567,26 @@ fn rebalance(
     if moved == 0 {
         return;
     }
-    // The band the split set for the military is dropped.
-    bands[MILITARY] = None;
-    amounts[MILITARY] = m + moved;
+    // The band the split set for the military is dropped; a person's opens
+    // up to as far above their share as its floor is below.
+    bands[MILITARY] = bands[MILITARY].filter(|_| asked).map(|mut band| {
+        if band.hi < band.mid {
+            let top = 2 * band.mid - band.lo;
+            if top <= i.budget {
+                band.hi = top;
+            } else if i.budget > 0 {
+                band.hi = i.budget;
+            }
+        }
+        band
+    });
+    amounts[MILITARY] = clamp(m + moved, bands[MILITARY]);
+    // What it has no room for goes back.
+    let back = moved - (amounts[MILITARY] - m);
+    if back > 0 {
+        let research = (amounts[RESEARCH] + back).max(0);
+        amounts[RESEARCH] = clamp(research, bands[RESEARCH]);
+    }
 }
 
 /// Each category's share of the budget (slot 252), cut to 1000 in all:
@@ -552,10 +664,11 @@ mod tests {
         // A target of 1000 with a floor of 10% and a cap of 30%: 15% and
         // 25% (a hair under, in the game's fixed point), less 60 of
         // upkeep, and never below 0.
+        let band = |lo, hi| Band { mid: hi, lo, hi };
         let (lo, hi) = (Fixed::from_int(10), Fixed::from_int(30));
-        assert_eq!(military_band(1000, lo, hi, 0), Band { lo: 149, hi: 249 });
-        assert_eq!(military_band(1000, lo, hi, 60), Band { lo: 89, hi: 189 });
-        assert_eq!(military_band(1000, lo, hi, 400), Band { lo: 0, hi: 0 });
+        assert_eq!(military_band(1000, lo, hi, 0), band(149, 249));
+        assert_eq!(military_band(1000, lo, hi, 60), band(89, 189));
+        assert_eq!(military_band(1000, lo, hi, 400), band(0, 0));
         // In the split, the floor the military starts at drops with it.
         let mut i = input();
         i.queue_costs = [[0; ITEMS]; 3];
@@ -667,7 +780,7 @@ mod tests {
         // left too, research gets only what it wants.
         assert_eq!(s, [0, 116, 63, 133, 0, 200]);
         // The whole want is 513.
-        assert_eq!(split_and_ask(&i).1, 2 * 513 - 400);
+        assert_eq!(split_and_ask(&i).ask, 2 * 513 - 400);
     }
 
     #[test]
@@ -707,7 +820,7 @@ mod tests {
         i.research_want = 5000;
         let mut plain = input();
         plain.research_want = 5000;
-        assert_eq!(split_and_ask(&i).1, split_and_ask(&plain).1);
+        assert_eq!(split_and_ask(&i).ask, split_and_ask(&plain).ask);
     }
 
     #[test]
@@ -715,22 +828,56 @@ mod tests {
         // It cannot pay for all it wants: up to an income of 1000.
         let mut i = input();
         i.research_want = 5000;
-        assert_eq!(split_and_ask(&i).1, 400);
+        assert_eq!(split_and_ask(&i).ask, 400);
         i.income = 1200;
-        assert_eq!(split_and_ask(&i).1, 0);
+        assert_eq!(split_and_ask(&i).ask, 0);
         // It can: twice its wants, less its balance.
         let mut i = input();
         i.queue_costs = [[50, 0, 0], [30, 0, 0], [100, 0, 0]];
         i.research_want = 200;
         // Military 83 (its floor), 30, 100 and 200.
-        assert_eq!(split_and_ask(&i).1, 2 * 413 - 400);
+        assert_eq!(split_and_ask(&i).ask, 2 * 413 - 400);
         i.balance = 5000;
         i.budget = 5600;
-        assert_eq!(split_and_ask(&i).1, 0);
+        assert_eq!(split_and_ask(&i).ask, 0);
         // Deep in debt: 1000 more than the debt.
         let mut i = input();
         i.balance = -2000;
-        assert_eq!(split_and_ask(&i), ([0; SET], 3000));
+        let s = split_and_ask(&i);
+        assert_eq!((s.shares, s.ask), ([0; SET], 3000));
+    }
+
+    #[test]
+    fn a_persons_shares_hold_the_split() {
+        let ask = |category: usize, share, weight| Request {
+            category: category as u8,
+            share,
+            weight,
+        };
+        let mut i = input();
+        i.queue_costs = [[50, 0, 0], [30, 0, 0], [100, 0, 0]];
+        i.research_want = 200;
+        assert_eq!(split(&i), [0, 83, 30, 100, 0, 346]);
+        // Held still while the weight is 10 or more: planetary projects
+        // get their 150, and research has that much less.
+        i.requests = vec![ask(PLANETARY, 150, 30)];
+        assert_eq!(split(&i), [0, 83, 150, 100, 0, 226]);
+        // A weight of 8 lets it move 20 thousandths either way.
+        i.requests = vec![ask(PLANETARY, 150, 8)];
+        assert_eq!(split(&i), [0, 83, 130, 100, 0, 246]);
+        // The military's own band (83 to 139) gives way to the person's.
+        i.requests = vec![ask(MILITARY, 300, 30)];
+        assert_eq!(split(&i)[MILITARY], 300);
+        i.requests = vec![ask(MILITARY, 0, 30)];
+        assert_eq!(split(&i)[MILITARY], 0);
+        // With every share fixed there is nothing to split, whatever the
+        // target; the planet asks for what its income does not cover.
+        i.requests = (MILITARY..=RESEARCH).map(|k| ask(k, 180, 10)).collect();
+        let s = split_and_ask(&i);
+        assert_eq!((s.shares, s.ask), ([0, 180, 180, 180, 180, 180], 300));
+        // More than the budget is cut in the usual order.
+        i.requests = (MILITARY..=RESEARCH).map(|k| ask(k, 300, 10)).collect();
+        assert_eq!(split(&i).iter().sum::<i64>(), 1000);
     }
 
     #[test]

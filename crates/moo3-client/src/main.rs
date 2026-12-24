@@ -582,7 +582,8 @@ fn dimmed() -> Placed {
 }
 
 /// The black over the whole screen, its bars too, behind the panels that
-/// save and load: what is behind shows at a quarter of its light.
+/// save and load or ask to quit, the hot key list and the alarm clock's box
+/// (`0x7092d0` with 12): what is behind shows at a quarter of its light.
 fn shaded() -> Placed {
     let mut dim = dimmed();
     dim.image.rgba[3] = main_screen::SHADE;
@@ -1599,8 +1600,8 @@ impl moo3_client::screen::Painter for InstallPainter<'_> {
         self.assets.model(file, object, display, size, self.scale)
     }
 
-    fn base(&mut self, file: &str, least: f32, size: [f32; 2]) -> Option<Image> {
-        self.assets.base(file, least, size, self.scale)
+    fn station(&mut self, file: &str, size: [f32; 2]) -> Option<Image> {
+        self.assets.station(file, size, self.scale)
     }
 }
 
@@ -2032,9 +2033,14 @@ impl Hud {
             return None;
         }
         let chosen = fleet_chosen(&rows, panel);
-        let append = self.keys.shift_key();
+        use moo3_client::orders::Way;
+        let way = match (self.keys.control_key(), self.keys.shift_key()) {
+            (true, _) => Way::Straight,
+            (_, true) => Way::On,
+            _ => Way::Lanes,
+        };
         Some(moo3_client::orders::send_picked(
-            state, me, &chosen, to, append, queued,
+            state, me, &chosen, to, way, queued,
         ))
     }
 
@@ -2078,6 +2084,31 @@ impl Hud {
         }
         let (scale, _) = main_screen::fit(camera.viewport);
         moo3_client::scene::star_at(state, camera, p, MAP_REACH * scale)
+    }
+
+    /// The turns the task forces picked in the open fleet panel need to the
+    /// star under the pointer, for a click there: "ETA: 5 turn(s)", or
+    /// "3 - 5" when they differ (`TFRCSETA`, `0x44d290`).
+    fn arrival(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<(moo3_core::StarId, String)> {
+        let star = self.map_star?;
+        let (_, _, _, rows) = self.fleet_panel_parts(state, player, queued)?;
+        let sends = self.fleet_panel_send(state, player, queued, star)?;
+        let chosen = fleet_chosen(&rows, self.fleet_panel.as_ref()?);
+        let orders = [queued, &sends].concat();
+        let (low, high) = moo3_client::orders::arrival(state, &chosen, &orders)?;
+        let turns = if low == high {
+            low.to_string()
+        } else {
+            format!("{low} - {high}")
+        };
+        let words = self.names.strings.get("TFRCSETA");
+        let words = words.unwrap_or("ETA: %numTurns% turn(s)");
+        Some((star, words.replace("%numTurns%", &turns)))
     }
 
     /// The routes the map draws: those of the player's task forces picked
@@ -3129,6 +3160,7 @@ impl Hud {
         self.battle = self.battle_of(row).and_then(|b| {
             moo3_client::battle_view::View::new(state, b, self.planet_pictures.as_ref())
                 .map(|v| v.seen_by(self.phase.me, self.phase.timer))
+                .map(|v| v.detailed(state, self.settings.lists[5]))
         });
         // The turn is played again with it: whoever controls the battle has
         // their side wait for orders, and either way it runs to the whole
@@ -3185,6 +3217,7 @@ impl Hud {
         let pictures = self.planet_pictures.as_ref();
         let new =
             record.and_then(|b| moo3_client::battle_view::View::new(&session.state, b, pictures));
+        let new = new.map(|v| v.detailed(&session.state, self.settings.lists[5]));
         if let Some(mut new) = new {
             new.carry(&old);
             self.battle = Some(new);
@@ -5580,6 +5613,7 @@ impl Hud {
                 self.withdrawn.push(old);
                 return Some(new);
             }
+            Done::Not(old) => self.withdrawn.push(old),
             Done::To(star, orbit) => self.info_at = Some((star, orbit)),
             Done::Form => {
                 use moo3_client::formation_window::Goes;
@@ -7150,10 +7184,25 @@ impl Hud {
                         return (true, None);
                     }
                     if on(main_screen::MARK_OBSOLETE) {
-                        let order =
-                            main_screen::mark_obsolete_order(state, player, self.current_picks);
+                        let picks = self.current_picks;
+                        let order = main_screen::mark_obsolete_order(state, player, picks);
+                        let marks = matches!(
+                            order,
+                            Some(Command::SetDesignObsolete { obsolete: true, .. })
+                        );
+                        if marks && self.keys.shift_key() {
+                            let clear = main_screen::clear_queued_order(state, player, picks, true);
+                            self.ground_orders.extend(clear);
+                        }
                         return (true, order);
                     }
+                }
+                let clear = |a: &moo3_client::screen::Area| a.name == main_screen::CLEAR_QUEUED;
+                if tables.iter().any(|a| clear(a) && a.contains(q)) {
+                    let started = self.keys.shift_key();
+                    let picks = self.current_picks;
+                    let order = main_screen::clear_queued_order(state, player, picks, started);
+                    return (true, order);
                 }
                 // A line of the parts box picks that part (`0x516630`).
                 let line = content.tables.iter().find_map(|t| {
@@ -8008,6 +8057,44 @@ impl Hud {
         true
     }
 
+    /// The pointer at `p` (in the window) with the left button held: on the
+    /// planet screen it drags a spending bar or an entry of a build queue.
+    fn planet_drag(
+        &mut self,
+        p: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> bool {
+        let (scale, at) = self.fit;
+        let q = [0, 1].map(|i| (p[i] - at[i]) / scale);
+        let mut planet = self.planet.clone();
+        let game = self.planet_game(state, player, queued);
+        let used = game.is_some_and(|g| planet.drag(&g, q));
+        self.planet = planet;
+        used
+    }
+
+    /// The left button let go at `p` (in the window): whether the planet
+    /// screen had something dragged, and the order that gives.
+    fn planet_drop(
+        &mut self,
+        p: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> (bool, Option<Command>) {
+        let (scale, at) = self.fit;
+        let q = [0, 1].map(|i| (p[i] - at[i]) / scale);
+        let mut planet = self.planet.clone();
+        let game = self.planet_game(state, player, queued);
+        let done = game.and_then(|g| planet.drop(&g, q));
+        self.planet = planet;
+        let used = done.is_some();
+        let order = done.and_then(|d| self.planet_done(d, state, player, queued));
+        (used, order)
+    }
+
     /// The SHIP TASK FORCE screen, in layout coordinates.
     fn task_force_pictures(
         &self,
@@ -8304,36 +8391,27 @@ impl Hud {
                 .all
                 .get(&main_screen::QUIT_CURRENT_PANEL.to_ascii_lowercase())
             {
-                let parts = moo3_client::screen::areas(panel, [0.0, 0.0], &View::default());
-                if let Some(whole) = parts.first() {
-                    out.push(dark_backing(whole.at, whole.size));
-                }
+                out.push(shaded());
                 out.extend(lay_out(panel, [0.0, 0.0], &View::default(), painter));
             }
         }
         if self.net_lost {
             if let Some(panel) = self.layout_named(main_screen::NET_LOST) {
                 moo3_client::screen::cover();
+                out.push(shaded());
                 out.extend(lay_out(panel, [0.0, 0.0], &View::default(), painter));
             }
         }
         if self.hot_list {
             if let Some(panel) = self.layout_named(moo3_client::hotkeys::LAYOUT) {
                 moo3_client::screen::cover();
-                let parts = moo3_client::screen::areas(panel, [0.0, 0.0], &View::default());
-                if let Some(whole) = parts.first() {
-                    out.push(dark_backing(whole.at, whole.size));
-                }
+                out.push(shaded());
                 out.extend(lay_out(panel, [0.0, 0.0], &View::default(), painter));
             }
         }
         if self.confirm_exit {
             if let Some(panel) = self.all.get(&main_screen::EXIT_PANEL.to_ascii_lowercase()) {
-                // Its picture is see-through on the right: back it.
-                let parts = moo3_client::screen::areas(panel, [0.0, 0.0], &View::default());
-                if let Some(whole) = parts.first() {
-                    out.push(dark_backing(whole.at, whole.size));
-                }
+                out.push(shaded());
                 out.extend(lay_out(panel, [0.0, 0.0], &View::default(), painter));
             }
         }
@@ -8462,11 +8540,7 @@ impl Hud {
             if let Some(l) = self.all.get(&ALARM_LAYOUT.to_ascii_lowercase()) {
                 let mut view = View::default();
                 view.texts.insert(ALARM_TEXT.into(), words.clone());
-                // Its tile is see-through: back it.
-                let parts = moo3_client::screen::areas(l, [0.0, 0.0], &view);
-                if let Some(whole) = parts.first() {
-                    out.push(dark_backing(whole.at, whole.size));
-                }
+                out.push(shaded());
                 out.extend(lay_out(l, [0.0, 0.0], &view, painter));
             }
         }
@@ -10248,6 +10322,12 @@ impl Hud {
             let shown = entries.into_iter();
             out.extend(shown.filter_map(|p| moo3_client::image::clipped(p, list.at, list.end())));
         }
+        if let (Some(words), Some(panel)) = (v.prompt(&self.names), self.layout_named(sys::PROMPT))
+        {
+            let mut view = View::default();
+            view.texts.insert(sys::PROMPT_TEXT.into(), words);
+            out.extend(lay_out(panel, sys::AREA_AT, &view, painter));
+        }
         if let Some(content) = sys::planet_forces_content(state, player, v) {
             if let Some(panel) = self.layout_named(sys::FORCES_PLANET) {
                 out.extend(content_pictures(panel, sys::AREA_AT, &content, painter));
@@ -10289,7 +10369,7 @@ impl Hud {
         let mut order = None;
         let mut done = false;
         if on(&bar, sys::SURVEY_TAB) {
-            v.forces = false;
+            (v.forces, v.asks) = (false, None);
             done = true;
         } else if on(&bar, sys::FORCES_TAB) {
             v.forces = true;
@@ -10392,7 +10472,7 @@ impl Hud {
                     sys::SET_MIGRATION,
                 ] {
                     if on(&parts, button) {
-                        order = sys::button_order(state, player, &self.names, &v, queued, button);
+                        order = v.press_force_button(state, player, &self.names, queued, button);
                         done = true;
                         break;
                     }
@@ -10420,7 +10500,13 @@ impl Hud {
                 // second press of a double click gives none: it would send
                 // colonists or troops down unasked.)
                 let again = v.planet == Some(orbit);
-                if let Some(me) = player.filter(|_| right || (again && !self.double)) {
+                // A button that waits for a planet has it.
+                let answer = (!right)
+                    .then(|| v.answer(state, player, &self.names, queued, orbit))
+                    .flatten();
+                if let Some(given) = answer {
+                    order = given;
+                } else if let Some(me) = player.filter(|_| right || (again && !self.double)) {
                     let at = (v.star, orbit);
                     order = self.planet_orders(at, right, state, me, queued);
                 }
@@ -10430,7 +10516,7 @@ impl Hud {
                 v.planet = Some(orbit);
                 v.rename = None;
             } else if sys::on_star(q) {
-                v.planet = None;
+                (v.planet, v.asks) = (None, None);
             }
             done = true;
         }
@@ -10668,6 +10754,23 @@ impl Hud {
             }
         }
         out.extend(self.map_fleets(state, player, queued, camera, painter, (lo, hi)));
+        // The turns to the star under the pointer, 20 to its right
+        // (`TFrcsETA`, 17 high).
+        let arrival = self.arrival(state, player, queued);
+        let arrival =
+            arrival.and_then(|(star, words)| Some((scene::star_point(state, star)?, words)));
+        if let (Some((at, words)), Some(style)) = (arrival, style.as_ref()) {
+            let mut st = style.clone();
+            (st.colour, st.size) = (Some([255; 3]), 12.0);
+            if let Some(img) = moo3_client::screen::Painter::text(painter, &words, &st) {
+                let (px, _) = camera.project(at);
+                let down = (17.0 * scale - img.height as f32) / 2.0;
+                out.push(Placed::at(
+                    img,
+                    [(px[0] + 20.0 * scale).round(), (px[1] + down).round()],
+                ));
+            }
+        }
         // Nothing of the map runs past the original's screen into the
         // window's black bars.
         [under, out].map(|part| {
@@ -12024,6 +12127,7 @@ impl App {
                     self.hud.battle = first.and_then(|b| {
                         moo3_client::battle_view::View::new(&self.session.state, b, pictures)
                             .map(|v| v.seen_by(self.hud.phase.me, self.hud.phase.timer))
+                            .map(|v| v.detailed(&self.session.state, self.hud.settings.lists[5]))
                     });
                 }
                 // Or the ground combat phase, with no space battle to see.
@@ -13166,6 +13270,12 @@ impl App {
 
     /// The pointer at `q`, in the layout's pixels, with a scroll bar's thumb
     /// held: the thumb follows it.
+    /// Drags what the planet screen has held to `p` in the window.
+    fn planet_drag(&mut self, p: [f32; 2]) -> bool {
+        let (state, queued) = (&self.session.state, self.session.queued());
+        self.hud.planet_drag(p, state, self.session.player, queued)
+    }
+
     fn drag_thumb(&mut self, q: [f32; 2]) {
         let (state, queued) = (&self.session.state, self.session.queued());
         self.hud.drag_thumb(q, state, self.session.player, queued);
@@ -13636,7 +13746,7 @@ impl ApplicationHandler for App {
                     if self.hud.front_drag(now) {
                         self.refresh();
                     }
-                } else if self.front_held && self.hud.ship_drag(now) {
+                } else if self.front_held && (self.hud.ship_drag(now) || self.planet_drag(now)) {
                     self.refresh();
                 } else {
                     self.roll_over(now);
@@ -13644,7 +13754,13 @@ impl ApplicationHandler for App {
                 }
                 self.cursor = now;
             }
-            WindowEvent::ModifiersChanged(m) => self.hud.keys = m.state(),
+            WindowEvent::ModifiersChanged(m) => {
+                self.hud.keys = m.state();
+                // Ctrl sends the picked task forces another way.
+                if self.hud.map_star.is_some() {
+                    self.refresh();
+                }
+            }
             // A click or a key skips the movie; Escape skips them all.
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
@@ -13720,6 +13836,20 @@ impl ApplicationHandler for App {
                     if dropped {
                         self.refresh();
                         return;
+                    }
+                    if left {
+                        let p = self.cursor;
+                        let (used, order) = self.hud.planet_drop(p, state, player, queued);
+                        if used {
+                            for old in self.hud.withdrawn.drain(..) {
+                                self.session.withdraw(&old);
+                            }
+                            if let Some(order) = order {
+                                self.session.queue(order);
+                            }
+                            self.refresh();
+                            return;
+                        }
                     }
                     (false, None)
                 };
@@ -14667,6 +14797,16 @@ fn main() -> ExitCode {
                     hud.drag_thumb(q, &session.state, player, session.queued());
                 } else {
                     hud.ship_drop(*to, &session.state, player, session.queued());
+                    let (state, queued) = (&session.state, session.queued());
+                    let (_, order) = hud.planet_drop(*to, state, player, queued);
+                    for old in hud.withdrawn.drain(..) {
+                        eprintln!("taken back: {old:?}");
+                        session.withdraw(&old);
+                    }
+                    if let Some(order) = order {
+                        eprintln!("order: {order:?}");
+                        session.queue(order);
+                    }
                 }
             }
             moo3_client::thumb::release();
@@ -14848,6 +14988,12 @@ fn main() -> ExitCode {
                 let under = moo3_client::screen::help_under(at);
                 hud.help.at(at, under, None, std::time::Instant::now());
                 hud.help.ask();
+            }
+            // The way and the turns to a star, with task forces picked.
+            if hud.fleet_panel.is_some() {
+                hud.map_star =
+                    hud.star_under(&session.state, player, session.queued(), &camera, at);
+                scene.routes = hud.routes(&session.state, player, session.queued(), &camera);
             }
         }
         if let Some(view) = &mut hud.battle {
@@ -15314,6 +15460,7 @@ mod tests {
             blocked: false,
             fresh: false,
             strike_orbit: None,
+            landings: 0,
         });
         id
     }

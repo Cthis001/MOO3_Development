@@ -20,7 +20,7 @@ rule. **BLOCKED** = cannot be tested until a stated feature exists.
 | 9.10 | Reports never posted | Partly covered | Most of the row was done by PR 487; what is left is listed below |
 | 9.11 | Spy risk | Covered since | Risk right for 5,544 of 5,571 pairs; it was 4,627, and 0 of the 944 above 0 |
 | 9.35 | Power ranking | Covered since | From a save the power is exact for 738 of 744 empires; after one turn the place is right 548 of 655 times (it was 179) |
-| 9.36 | Ships and task forces | Partly checked | Old designs piled up; fixed, now within 1.5% of the original's a turn on. The row's other parts are open |
+| 9.36 | Ships and task forces | Covered since | Old designs piled up; fixed, now within 1.5% of the original's a turn on. The row's other parts are in or needed nothing |
 | 9.38 | Unread spreadsheets | Checked | No gap: 10 of the 14 file names are not in `moo3.exe`, and nothing in a game uses the other three the port does not read |
 
 Not looked at yet: every other open row of section 9, and all of its Screen and
@@ -184,8 +184,37 @@ categories, garrisons, attack targets, the New Orions' strike, system
 defence ships, spies (talents, skills, missions, blame) and where migrants
 go (which also keeps only entries of a fifth of the largest).
 
-Still off: planetary shields (4 / 16), `MoblCent` (7 / 15), task forces
-(9.4).
+**Local defence** (2026-12-24). Items the computers added over single
+turns from the original's saves of turns 70 to 99, original / port:
+
+| | Original | Before | Now |
+|---|---|---|---|
+| Planetary shields | 13 | 3 | 19 |
+| Missile bases | 13 | 27 | 12 |
+| Beam bases | 47 | 38 | 48 |
+| Space bases | 61 | 55 | 71 |
+| Orbital ships | 26 | 10 | 25 |
+| System warships | 100 | 66 | 94 |
+| Deployment centres | 25 | 20 | 22 |
+
+Three causes: the choice of the building (original bug 161), the
+threatened stars ([`ai.md`](../reverse-engineering/ai.md), "Border and
+threatened stars"), and which colonies count as the least defended fifth
+(the newest, not those with the highest star numbers).
+
+**Whom computers attack.** Only systems on the enemy's own list of
+threatened stars (`0x631e10`); all 53 attacks the original started in
+turns 50 to 99 are. The port took any system. It now starts 60 in the same
+single turns.
+
+**Research goals (2026-12-24).** The governors' requests to research were
+missing, so a computer empire never had a research goal in the port. Over 132
+draws (14 saves, one turn on) the original has none in 85, factory efficiency in
+27 and other tags in 20; the port now has 82, 38 and 12. A ticket in the draw
+was also twice as heavy for empires that know any technology; in the original
+that is for holders of an Antaran artifact. Rule:
+[`planet-governor.md`](../reverse-engineering/planet-governor.md), "Asking for
+research".
 
 ## 9.4 Settling, scouting and defence
 
@@ -218,6 +247,15 @@ Defence forms on the same 12 turns, for the same empires, as the original, and
 for the same system all but once (one more system on turn 94). An earlier count of
 the original's left out task forces with a name already in use, so its figures
 (21 colony forces, 17 scouts, 9 defence) were too low.
+
+**Attacks, 2026-12-24.** New task forces on attack duty over the same 30 single
+turns: the original 34 with 184 ships, the port 41 with 257 before and 35 with
+232 now. All 18 of the original's troop transports are now sent on the same turn,
+to the same star, with as many ships and units. Three causes: the troops wanted
+were short by the units aboard transports on their way, not by their room; ships
+still regrouping were counted as able to carry; and stars never explored were left
+out though their owner was met. The warships' targets, missions and sizes are
+drawn, so they differ.
 
 After 70+30, with the expeditions now read counted on both sides: task forces
 124/112, ships in them 318/337, ships in the reserve

@@ -6,9 +6,15 @@
 //! behind it is. The ministry reads the requests on its next turn: a
 //! lottery ([`draw`]) between them and a few tickets that stand for
 //! nothing settles its goal for the turn ([`plan`]).
+//!
+//! The planets' governors ask too, the same turn ([`governor_asks`],
+//! [`capacity_asks`]): for each thing a planet wants that fewer than two
+//! known buildings would give it. Most goals in the original's saves come
+//! from them.
 
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):
+// - 0x643190: A governor's requests for research.
 // - 0x46ea70: A battle's end: its results feed the research requests.
 // - 0x55bc50: Technologies by state (another list).
 // - 0x55bfe0: Technologies by state (known, available, ...).
@@ -119,6 +125,95 @@ pub struct Goal {
     pub weight: i32,
 }
 
+/// What a planet's governor asks research for once it has filled its
+/// queues (`0x643190`). `goals` are its goals with how many buildings and
+/// areas it could add serve each. A goal that fewer than two serve, and
+/// whose priority is above 1, is asked for: the priority over one more
+/// than their number.
+///
+/// The original reads the priority as unsigned, so one below 0 is a huge
+/// number: with nothing to serve it the weight comes out as the priority
+/// itself, below 0, but with one item it is about 2,147,483,600
+/// ([`crate`]'s bug 162).
+///
+/// The job of a planet has no leader to add to the weight, and the
+/// distance from the empire's capital comes off it (`0x655650`, in whole
+/// parsecs).
+pub fn governor_asks(goals: &[(Tag, Fixed, u32)], distance: i64) -> Vec<ResearchRequest> {
+    goals
+        .iter()
+        .filter(|&&(_, _, serve)| serve < 2)
+        .filter_map(|&(tag, priority, serve)| {
+            let p = priority.trunc() as u32;
+            (p > 1).then(|| ResearchRequest {
+                tag,
+                weight: i64::from((p / (serve + 1)) as i32) - distance,
+            })
+        })
+        .collect()
+}
+
+/// What a planet asks research for when its spending split puts more money
+/// into research than its capacity (the end of `0x64c910`): research
+/// capacity and efficiency, both weighing ten times the excess over the
+/// capacity, at most 1000, or 1000 with no capacity at all.
+pub fn capacity_asks(money: i64, capacity: i64, distance: i64) -> Vec<ResearchRequest> {
+    let (money, capacity) = (money as u32, capacity as u32);
+    if money <= capacity {
+        return Vec::new();
+    }
+    let weight = ((money - capacity).wrapping_mul(10))
+        .checked_div(capacity)
+        .map_or(1000, |w| w.min(1000));
+    ["ReseaCap", "ReseaEff"]
+        .map(|tag| ResearchRequest {
+            tag: Tag::new(tag),
+            weight: i64::from(weight) - distance,
+        })
+        .to_vec()
+}
+
+/// The original's weighted list in its own 32 bits ([`crate::ground::weighted_pick`]
+/// has the rule): a governor's huge weights make the squares, their sum
+/// and the average wrap, and a weight of 2,147,483,645 counts as 9. The
+/// draw gives 0 when nothing has weight.
+fn pick(tickets: &[(usize, i32)], rng: &mut GameRng) -> usize {
+    let square = |w: i32| if w < 1 { 0 } else { w.wrapping_mul(w) };
+    let sum = |least: i32| {
+        tickets
+            .iter()
+            .map(|t| square(t.1))
+            .filter(|&s| s >= least)
+            .fold(0i32, i32::wrapping_add)
+    };
+    let total = sum(0);
+    if total == 0 {
+        // `0x4209c0`: the heaviest, when it is above 0 at all.
+        let most = tickets.iter().map(|t| t.1).max().unwrap_or(0);
+        return tickets
+            .iter()
+            .rev()
+            .find(|t| most > 0 && t.1 == most)
+            .map_or(0, |t| t.0);
+    }
+    let n = i64::try_from(tickets.len()).unwrap_or(i64::MAX).max(1);
+    let floor = Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO);
+    let share = Fixed::from_int(i64::from(total)).div_int(n) * floor;
+    let least = crate::projects::ceil(share).max(0) as i32;
+    let roll = rng.range_i64(0, i64::from(sum(least))) as u32;
+    let mut so_far = 0u32;
+    for &(id, w) in tickets.iter().rev() {
+        let s = square(w);
+        if s >= least && s > 0 {
+            so_far = so_far.wrapping_add(s as u32);
+            if roll < so_far {
+                return id;
+            }
+        }
+    }
+    0
+}
+
 /// What a request gains from the leader of the job that files it
 /// (`0x68f310`): the military's own job (kind `0x25`) is in the third
 /// band of `0x929748` (`45 44 36 24 8 1`), which `0x9291a0` (`5 5 3 2 1
@@ -150,8 +245,8 @@ fn half(v: u32) -> u32 {
 }
 
 /// The research goal lottery (`0x656070`, `0x655650`). Every request is a
-/// ticket weighing its own weight plus `bonus` (the requester's leader,
-/// less 1 for an empire with no capital). With `n` requests, their
+/// ticket of its weight, which already has the requester's leader and
+/// distance in it. With `n` requests, their
 /// average weight `avg` and the spread `range` between the heaviest and
 /// the lightest (10 and 100 with none), four more tickets follow:
 ///
@@ -163,30 +258,30 @@ fn half(v: u32) -> u32 {
 /// * `n + 2`, likewise between the project with the least lead and the
 ///   one that needs the highest level: `avg` for the first, `range` for
 ///   the second, plus half of `avg`;
-/// * `n + 3`: twice the heaviest request, or half of `avg` for an empire
-///   that knows no technology.
+/// * `n + 3`: half of `avg`, or twice the heaviest request for an empire
+///   that got a technology from an Antaran artifact (`artifact`).
 ///
 /// A ticket weighing 0 is left out; the rest are drawn by their weights
-/// squared ([`crate::ground::weighted_pick`], floor 0.2). All of the
+/// squared ([`pick`], floor 0.2). All of the
 /// arithmetic is the original's unsigned 32-bit.
 pub fn draw(
     requests: &[ResearchRequest],
-    bonus: i64,
     slow: &[SlowProject],
-    knows_any: bool,
+    artifact: bool,
     rng: &mut GameRng,
 ) -> Drawn {
     let floor = Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO);
     let n = requests.len();
-    let mut tickets: Vec<(usize, i64)> = Vec::new();
-    let add = |tickets: &mut Vec<(usize, i64)>, id: usize, w: u32| {
-        if w != 0 {
-            tickets.push((id, i64::from(w as i32)));
+    let mut tickets: Vec<(usize, i32)> = Vec::new();
+    let add = |tickets: &mut Vec<(usize, i32)>, id: usize, w: u32| {
+        // `0x4201c0` takes no more than 32,001.
+        if w != 0 && tickets.len() <= 32_000 {
+            tickets.push((id, w as i32));
         }
     };
     let (mut sum, mut least, mut most) = (0u32, i32::MAX, i32::MIN);
     for (i, r) in requests.iter().enumerate() {
-        let w = (r.weight + bonus) as i32;
+        let w = r.weight as i32;
         add(&mut tickets, i, w as u32);
         sum = sum.wrapping_add(w as u32);
         least = least.min(w);
@@ -261,7 +356,7 @@ pub fn draw(
         };
         add(&mut tickets, n + 2, w.wrapping_add(half(avg)));
     }
-    let last = if knows_any {
+    let last = if artifact {
         // With no request the heaviest is still the lowest number there
         // is, and twice that wraps to 0.
         (most as u32).wrapping_shl(1)
@@ -270,11 +365,11 @@ pub fn draw(
     };
     add(&mut tickets, n + 3, last);
 
-    let ticket = crate::ground::weighted_pick(&tickets, floor, rng).unwrap_or(0);
+    let ticket = pick(&tickets, rng);
     let weight = tickets
         .iter()
         .filter(|t| t.0 == ticket)
-        .fold(0i32, |a, t| a.wrapping_add(t.1 as i32));
+        .fold(0i32, |a, t| a.wrapping_add(t.1));
     Drawn { ticket, weight }
 }
 
@@ -351,7 +446,7 @@ pub fn plan(
     rules: &ResearchRules,
     research: &Research,
     requests: &[ResearchRequest],
-    has_capital: bool,
+    artifact: bool,
     rng: &mut GameRng,
 ) -> Plan {
     let apps = research.apps.len().min(rules.applications.len());
@@ -395,12 +490,7 @@ pub fn plan(
             _ => {}
         }
     }
-    let knows_any = research
-        .apps
-        .iter()
-        .any(|a| a.project.is_some_and(|p| p.state == state::COMPLETE));
-    let bonus = REQUESTER_BONUS - i64::from(!has_capital);
-    let drawn = draw(requests, bonus, &slow, knows_any, rng);
+    let drawn = draw(requests, &slow, artifact, rng);
     let mut plan = Plan {
         goal: Goal {
             tag: None,
@@ -459,6 +549,57 @@ mod tests {
     }
 
     #[test]
+    fn a_governor_asks_for_what_fewer_than_two_things_give() {
+        let t = |n: &str| Tag::new(n);
+        let asks = governor_asks(
+            &[
+                (t("ManufEff"), Fixed::from_int(900), 0),
+                (t("MineEff"), Fixed::from_int(900), 1),
+                (t("BioHaEff"), Fixed::from_int(900), 2),
+                // Above 1 as a whole number only.
+                (t("GovEff"), f(19, 10), 0),
+                // Below 0: read as unsigned.
+                (t("DEAFarm"), Fixed::from_int(-5), 0),
+                (t("DEAMine"), Fixed::from_int(-5), 1),
+            ],
+            20,
+        );
+        let got: Vec<(Tag, i64)> = asks.iter().map(|a| (a.tag, a.weight)).collect();
+        assert_eq!(
+            got,
+            vec![
+                (t("ManufEff"), 880),
+                (t("MineEff"), 430),
+                (t("DEAFarm"), -25),
+                (t("DEAMine"), 2_147_483_645 - 20),
+            ]
+        );
+    }
+
+    #[test]
+    fn money_above_the_capacity_asks_for_better_research() {
+        let weights =
+            |m, c| -> Vec<i64> { capacity_asks(m, c, 5).iter().map(|a| a.weight).collect() };
+        assert!(weights(100, 100).is_empty());
+        assert_eq!(weights(250, 100), vec![10, 10]);
+        assert_eq!(weights(100_000, 100), vec![995, 995]);
+        assert_eq!(weights(1, 0), vec![995, 995]);
+    }
+
+    /// A weight of 2,147,483,645 squares to 9 in 32 bits, so it wins only
+    /// against small ones.
+    #[test]
+    fn a_huge_weight_hardly_counts() {
+        let mut rng = GameRng::new(1);
+        let mut won = [0; 2];
+        for _ in 0..1000 {
+            won[pick(&[(0, 3), (1, 2_147_483_645)], &mut rng)] += 1;
+        }
+        assert!(won[0] > 400 && won[1] > 400, "{won:?}");
+        assert_eq!(pick(&[(0, 100), (1, 2_147_483_645)], &mut rng), 0);
+    }
+
+    #[test]
     fn a_lag_asks_harder_the_further_behind() {
         let one = Fixed::ONE;
         let best = [f(18, 10), f(15, 10), f(12, 10), one];
@@ -504,7 +645,7 @@ mod tests {
         // to 0 and is left out.
         for seed in 0..20 {
             let mut rng = GameRng::new(seed);
-            let d = draw(&[], REQUESTER_BONUS, &[], true, &mut rng);
+            let d = draw(&[], &[], true, &mut rng);
             assert_eq!(
                 d,
                 Drawn {
@@ -520,18 +661,18 @@ mod tests {
         let requests = [
             ResearchRequest {
                 tag: Tag::new("ArmorVal"),
-                weight: 1000,
+                weight: 1003,
             },
             ResearchRequest {
                 tag: Tag::new("NearDamg"),
-                weight: 300,
+                weight: 303,
             },
         ];
-        // 1003 and 303: average 653, spread 700.
+        // Average 653, spread 700.
         let mut seen = std::collections::BTreeSet::new();
         for seed in 0..300 {
             let mut rng = GameRng::new(seed);
-            let d = draw(&requests, REQUESTER_BONUS, &[], true, &mut rng);
+            let d = draw(&requests, &[], true, &mut rng);
             let want = match d.ticket {
                 0 => 1003,
                 1 => 303,
@@ -545,10 +686,10 @@ mod tests {
         // The light request is under a fifth of the average square, so it
         // never wins.
         assert_eq!(seen.into_iter().collect::<Vec<_>>(), vec![0, 2, 5]);
-        // An empire that knows nothing has half the average at the end.
+        // An empire with no artifact has half the average at the end.
         let mut rng = GameRng::new(1);
         let d = (0..300)
-            .map(|_| draw(&requests, REQUESTER_BONUS, &[], false, &mut rng))
+            .map(|_| draw(&requests, &[], false, &mut rng))
             .find(|d| d.ticket == 5);
         assert_eq!(d.map(|d| d.weight), Some(326));
     }
@@ -564,7 +705,7 @@ mod tests {
         let mut seen = std::collections::BTreeSet::new();
         for seed in 0..300 {
             let mut rng = GameRng::new(seed);
-            let d = draw(&[], REQUESTER_BONUS, &slow, true, &mut rng);
+            let d = draw(&[], &slow, true, &mut rng);
             match d.ticket {
                 0 => assert_eq!(d.weight, 30),
                 1 | 2 => assert!(d.weight == 105 || d.weight == 15, "{d:?}"),
@@ -667,23 +808,23 @@ mod tests {
             [
                 ResearchRequest {
                     tag: Tag::new("ArmorVal"),
-                    weight: 1000,
+                    weight: 1003,
                 },
                 ResearchRequest {
                     tag: Tag::new("NearDamg"),
-                    weight: 1000,
+                    weight: 1003,
                 },
             ]
         }
 
         /// The plans of 300 seeds, each with the request that won, if one
-        /// did. The projects known to nobody make the last ticket half
-        /// the average, so both requests win often.
+        /// did. The last ticket is half the average, so both requests win
+        /// often.
         fn plans(rules: &ResearchRules, research: &Research) -> Vec<Plan> {
             (0..300)
                 .map(|seed| {
                     let mut rng = GameRng::new(seed);
-                    plan(rules, research, &requests(), true, &mut rng)
+                    plan(rules, research, &requests(), false, &mut rng)
                 })
                 .collect()
         }

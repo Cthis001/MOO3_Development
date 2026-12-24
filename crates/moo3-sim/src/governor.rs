@@ -7,14 +7,13 @@
 //!
 //! The goals the eight areas serve are scored, and the system and
 //! imperial seats' own goals ([`system_seat`], [`imperial_seat`], pass
-//! 102), and the empire's regional zoning ([`zone`], plan 9.32). Not
-//! ported: a person's area requests and the planet's average factory
-//! efficiency. Buildings are
+//! 102), and the empire's regional zoning ([`zone`], plan 9.32) and a
+//! person's area requests ([`PlanetFacts::asked`]). Buildings are
 //! priced by [`building_priority`] (pass 93).
 
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):
-// - 0x643190: Governor's finish: request bookkeeping and the empire's planet-defence value.
+// - 0x643190: Governor's finish: which goals to ask research for (crate::research_requests).
 
 use moo3_core::{Fixed, GameRng};
 use moo3_data::rules::PlanetAiValues;
@@ -134,6 +133,11 @@ impl Goals {
         )
     }
 
+    /// Every goal with its priority, in the map's order.
+    pub fn iter(&self) -> impl Iterator<Item = (Tag, Fixed)> + '_ {
+        self.0.iter().copied()
+    }
+
     /// The goal's priority, 0 for one not in the map.
     pub fn get(&self, g: Tag) -> Fixed {
         self.find(g).unwrap_or(Fixed::ZERO)
@@ -207,6 +211,74 @@ impl Supply {
     }
 }
 
+/// A farm or mine as [`scrap`] looks at it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Producer {
+    pub region: usize,
+    pub slot: usize,
+    pub kind: AreaKind,
+    /// What it made last turn (area `+0x40`, slot 26).
+    pub made: Fixed,
+    /// The farm efficiency its region's fertility gives (`0x6695e0`).
+    pub yields: Fixed,
+    /// The region's fertility level, 1 to 9.
+    pub fertility: usize,
+    /// The region's mineral level, 0 to 5.
+    pub minerals: usize,
+}
+
+/// The farm or mine (`kind`) the governor marks to be pulled down
+/// (`0x643e30`), if any. It looks for one when the planet's supply is
+/// over `Scrp?Pct` percent of its needs and its balance over `Scrp?Amt`.
+/// Farms in regions of poor fertility and mines in regions poor in
+/// minerals may go when they make less than `Keep?Pct` percent of the
+/// spare *food*: the original asks the mines about the food too
+/// (`docs/original-bugs.md`). One is drawn, the least productive the
+/// likeliest, against keeping them all.
+pub fn scrap(
+    v: &PlanetAiValues,
+    kind: AreaKind,
+    food: &Supply,
+    minerals: &Supply,
+    areas: &[Producer],
+    rng: &mut GameRng,
+) -> Option<(usize, usize)> {
+    let farms = kind == AreaKind::Farm;
+    let (supply, percent, amount, keep) = if farms {
+        (food, "ScrpFPct", "ScrpFAmt", "KeepFPct")
+    } else {
+        (minerals, "ScrpMPct", "ScrpMAmt", "KeepMPct")
+    };
+    let plenty = supply.ratio(Fixed::ZERO).max(Fixed::ZERO) > v.get(percent).div_int(100)
+        && supply.balance > v.get(amount)
+        && !supply.short();
+    if !plenty {
+        return None;
+    }
+    let bar = (food.balance * v.get(keep)).div_int(100);
+    let mut entries: Vec<(Option<(usize, usize)>, i64)> = areas
+        .iter()
+        .filter(|a| a.kind == kind && a.made < bar)
+        .filter_map(|a| {
+            let (poor, double) = if farms {
+                (a.yields <= Fixed::from_int(5), a.minerals > 3)
+            } else {
+                (a.minerals < 3, a.fertility > 7)
+            };
+            let made = a.made.round();
+            let weight = if double { made * -2 } else { -made };
+            poor.then_some((Some((a.region, a.slot)), weight))
+        })
+        .collect();
+    let least = entries.iter().map(|e| e.1).min().unwrap_or(0).min(0);
+    for e in &mut entries {
+        e.1 += 1 - least;
+    }
+    entries.push((None, 2 * (1 - least)));
+    let floor = Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO);
+    crate::ground::weighted_pick(&entries, floor, rng).flatten()
+}
+
 /// What a queued factory counts for in the scoring (`0x648a90`): the
 /// minerals and bio goods it will use and what it will make, from the
 /// table's base efficiency and capacity for industry and the conversion
@@ -273,12 +345,16 @@ pub struct PlanetFacts {
     pub counts: [u8; 9],
     /// Areas of each kind (by code) in the improvement queue.
     pub queued: [u8; 9],
+    /// The area kinds (by code) its owner asked for that wait for their
+    /// place ([`crate::zoning::asked`]).
+    pub asked: [bool; 9],
     /// What the queued farms and mines would give, and the queued
     /// factories would make.
     pub queued_food: Fixed,
     pub queued_minerals: Fixed,
     pub queued_industry: Fixed,
-    /// Some region could grow food, or mine minerals.
+    /// Some region with room for an area could grow food, or mine minerals
+    /// (`0x645a6d` on: farms or mines there already make no difference).
     pub food_regions: bool,
     pub mineral_regions: bool,
     /// The worst region unrest, at least 0 (slot `0x2cc`).
@@ -319,6 +395,9 @@ pub struct PlanetFacts {
     /// The empire's research points over its research capacity, over its
     /// `OverRsch` plus 1 ([`research_use`]).
     pub research_use: Fixed,
+    /// The points its building money usually buys an AU (`0x643050`, see
+    /// [`crate::spending::Budget::usual_yield`]).
+    pub usual_yield: Fixed,
     /// Terraforming can go on: what finishing costs (slot `0x1e8`) and the
     /// money estimate (slot `0x1e4`).
     pub terraform: Option<(Fixed, Fixed)>,
@@ -482,6 +561,7 @@ pub fn score_from(base: Goals, v: &PlanetAiValues, f: &PlanetFacts) -> Goals {
     g.add(goal::EMPLOYEE, u * val("UnemPri"));
     // Areas already queued.
     let any_queued = f.queued.iter().any(|&n| n > 0);
+    let any_asked = f.asked.contains(&true);
     for code in 1..=8 {
         let Some(kind) = AreaKind::from_code(code) else {
             continue;
@@ -490,15 +570,21 @@ pub fn score_from(base: Goals, v: &PlanetAiValues, f: &PlanetFacts) -> Goals {
         // An area's own goal starts over at 0: what `Modifiers.txt` and the
         // development plans gave it is lost (`0x644c70`).
         g.set(goal::dea(kind), Fixed::ZERO);
+        // What a person asked for comes before every other area.
+        if f.asked[code as usize] {
+            g.add(goal::dea(kind), val("PlayDEAI"));
+        } else if any_asked {
+            g.add(goal::dea(kind), -val("PlayDEAD"));
+        }
         g.add(goal::dea(kind), -(val("DEARedNB") * Fixed::from_int(n)));
         if any_queued {
             g.add(goal::dea(kind), -val("DEARedAB"));
         }
     }
-    if count(f, AreaKind::Farm) == 0 && !f.food_regions {
+    if !f.food_regions {
         g.add(goal::DEA_FARM, -val("PlayDEAD"));
     }
-    if count(f, AreaKind::Mine) == 0 && !f.mineral_regions {
+    if !f.mineral_regions {
         g.add(goal::DEA_MINE, -val("PlayDEAD"));
     }
     // Food.
@@ -577,6 +663,15 @@ pub fn score_from(base: Goals, v: &PlanetAiValues, f: &PlanetFacts) -> Goals {
         // The minerals' value and the size of `d`, together.
         let short = mineral + Fixed::from_int(d.trunc().abs());
         g.add(goal::MANUF_EFF, short * val("FactEff"));
+    }
+    // Building money that buys less than a point an AU.
+    if f.usual_yield < one {
+        for goal in [goal::MANUF_EFF, goal::OVER_PROD] {
+            g.add(
+                goal,
+                Fixed::from_int(((one - f.usual_yield) * val("FactEff")).round()),
+            );
+        }
     }
     g.add(goal::DEA_MANU, d * val("ManDEA"));
     g.add(goal::MANUF_CONV, val("FactCons"));
@@ -1086,6 +1181,67 @@ mod tests {
     }
 
     #[test]
+    fn a_planet_with_food_to_spare_pulls_down_poor_farms() {
+        let v = values(&[
+            ("ScrpFPct", 200),
+            ("ScrpFAmt", 75),
+            ("KeepFPct", 30),
+            ("ScrpMPct", 150),
+            ("ScrpMAmt", 75),
+            ("KeepMPct", 50),
+        ]);
+        let n = Fixed::from_int;
+        let supply = |eaten, balance| Supply {
+            eaten: n(eaten),
+            produced: n(eaten + balance),
+            balance: n(balance),
+            ..Supply::default()
+        };
+        let area = |slot, kind, made| Producer {
+            region: 0,
+            slot,
+            kind,
+            made: n(made),
+            yields: n(5),
+            fertility: 3,
+            minerals: 2,
+        };
+        let (farm, mine) = (AreaKind::Farm, AreaKind::Mine);
+        // 30% of 100 spare food is the bar for farms.
+        let areas = [area(0, farm, 29), area(1, farm, 30)];
+        let went = |food: &Supply, minerals: &Supply, areas: &[Producer], kind| {
+            let mut went = [0; 3];
+            for seed in 0..200 {
+                let pick = scrap(&v, kind, food, minerals, areas, &mut GameRng::new(seed));
+                went[pick.map_or(2, |p| p.1)] += 1;
+            }
+            went
+        };
+        let none = supply(10, 0);
+        let g = went(&supply(50, 100), &none, &areas, farm);
+        // The keeping has twice the largest weight, 60 to 1 here, and a
+        // farm far below the average is left out of the draw.
+        assert_eq!(g, [0, 0, 200]);
+        // One that makes nothing against one that makes much.
+        let areas = [area(0, farm, 0), area(1, farm, 29)];
+        let g = went(&supply(50, 100), &none, &areas, farm);
+        assert!(g[0] > 20 && g[1] == 0 && g[2] > g[0], "{g:?}");
+        // Not enough to spare: by share, by amount.
+        assert_eq!(went(&supply(100, 100), &none, &areas, farm)[2], 200);
+        assert_eq!(went(&supply(10, 75), &none, &areas, farm)[2], 200);
+        // Good soil is kept.
+        let mut good = areas;
+        good[0].yields = n(6);
+        good[1].yields = n(6);
+        assert_eq!(went(&supply(50, 100), &none, &good, farm)[2], 200);
+        // Mines go by the spare food, so without any they all stay.
+        let mines = [area(0, mine, 0), area(1, mine, 29)];
+        let rich = supply(50, 100);
+        assert_eq!(went(&none, &rich, &mines, mine)[2], 200);
+        assert!(went(&supply(50, 100), &rich, &mines, mine)[0] > 20);
+    }
+
+    #[test]
     fn seats_are_worth_building_where_the_original_would() {
         let main = SeatFacts {
             is_main: true,
@@ -1274,6 +1430,27 @@ mod tests {
         let g = score_from(g, &values(&[("PopCap", 0)]), &f);
         assert_eq!(g.get(goal::DEA_FARM), Fixed::ZERO);
         assert_eq!(g.get(goal::MAX_POP), Fixed::from_int(3));
+    }
+
+    /// A kind the owner asked for gains `PlayDEAI`; every other kind loses
+    /// `PlayDEAD`, and with nothing asked for none does.
+    #[test]
+    fn a_persons_requests_come_before_other_areas() {
+        let v = values(&[("PlayDEAI", 500), ("PlayDEAD", 2000)]);
+        let mut f = PlanetFacts {
+            population: Fixed::ONE,
+            jobs: Fixed::ONE,
+            food_regions: true,
+            mineral_regions: true,
+            ..PlanetFacts::default()
+        };
+        let plain = score(&v, &f);
+        f.asked[usize::from(AreaKind::Research.code())] = true;
+        let asked = score(&v, &f);
+        let gain = |g: Tag| asked.get(g) - plain.get(g);
+        assert_eq!(gain(goal::DEA_RESEARCH), Fixed::from_int(500));
+        assert_eq!(gain(goal::DEA_FARM), Fixed::from_int(-2000));
+        assert_eq!(gain(goal::DEA_MINE), Fixed::from_int(-2000));
     }
 
     #[test]

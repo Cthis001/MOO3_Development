@@ -174,6 +174,11 @@ pub struct Empire {
     pub oppression: i64,
     /// Slave oppression (empire `+0x204`), which feeds research overruns.
     pub slave_oppression: i64,
+    /// Forced labour is forbidden (empire `+0x1fc`, order 22 with setting
+    /// 3): the empire takes no labourers and holds none. Every empire
+    /// starts with it allowed, for no species or government of the shipped
+    /// table forbids it.
+    pub no_labourers: bool,
     /// The war footing (empire `+0x14c`, set by order 22 with setting 0):
     /// 0 peace and prosperity, 1 peace through strength, 2 limited war,
     /// 3 total war, 4 holy war. It starts at 0.
@@ -274,6 +279,12 @@ pub struct Empire {
     /// its last turn (`+0x39c`, see [`crate::trade_stars::note_near`]), in
     /// star order.
     pub near_stars: Vec<moo3_core::StarId>,
+    /// Its border and threatened stars, and the other empires' systems met
+    /// inside its border (`+0x37c`, `+0x36c`, `+0x38c`; see
+    /// [`crate::frontier`]), in star order.
+    pub border_stars: Vec<moo3_core::StarId>,
+    pub threatened_stars: Vec<moo3_core::StarId>,
+    pub met_stars: Vec<moo3_core::StarId>,
     /// The Heavy Foot of Government (`+0x28`): what the empire's size
     /// multiplies its building prices, upkeep and spies' pay by
     /// ([`crate::upkeep::heavy_foot`]), 1 for a small one. Worked out at
@@ -321,14 +332,13 @@ pub struct Empire {
     pub ledger: Ledger,
     /// Research points this turn (empire `+0x110`): what its planets
     /// bought, and after the diplomacy step what the senate's trade and
-    /// research agreements added.
+    /// research agreements added. The next turn's step after the orders
+    /// (`0x55cf00`) spends them.
     pub research: i64,
-    /// What the diplomacy step added to [`Empire::research`] (slot 307):
-    /// the original spends `+0x110` in the next turn's step after the
-    /// orders (`0x55cf00`), so these points reach the fields; the port
-    /// spends a turn's points in its own turn, so it adds them to the
-    /// next turn's.
-    pub research_carry: i64,
+    /// What the diplomacy step added to [`Empire::research`] this turn
+    /// (`+0x13c`, slot 307), which the estimate of the next turn's points
+    /// counts again.
+    pub research_brought: i64,
     /// Progress in the fields of study.
     pub tech: crate::research::Research,
     /// Ship designs, by the index ships use.
@@ -354,9 +364,9 @@ pub struct Empire {
     pub ruler: Option<crate::leaders::Ruler>,
     /// The plain leader in the empire's job of kind `0x2b` (`+0x238`).
     pub deputy: Option<crate::leaders::PlainLeader>,
-    /// A person's planet tax orders its AI keeps for a while, which hold
-    /// the viceroy back ([`crate::government::KeptTax`]).
-    pub kept_taxes: Vec<crate::government::KeptTax>,
+    /// A person's orders for planets' taxes and spending shares its AI
+    /// keeps for a while, which hold the viceroy back ([`crate::government::KeptOrder`]).
+    pub kept_orders: Vec<crate::government::KeptOrder>,
     /// The plain leaders in the empire's other jobs: its home
     /// ministries, intelligence office, military and territorial
     /// administration.
@@ -506,6 +516,7 @@ impl Empire {
             taxes: TaxRates::default(),
             oppression: 0,
             slave_oppression: 0,
+            no_labourers: false,
             war_footing: 0,
             spending_policy: BALANCED,
             zoning: ZONING_NATURAL,
@@ -531,6 +542,9 @@ impl Empire {
             systems: Vec::new(),
             shared_stars: Vec::new(),
             near_stars: Vec::new(),
+            border_stars: Vec::new(),
+            threatened_stars: Vec::new(),
+            met_stars: Vec::new(),
             heavy_foot: Fixed::ONE,
             asks: Vec::new(),
             government_turns: crate::government::CHANGE_TURNS,
@@ -546,7 +560,7 @@ impl Empire {
             holdings: Vec::new(),
             ledger: Default::default(),
             research: 0,
-            research_carry: 0,
+            research_brought: 0,
             tech: Default::default(),
             designs: Vec::new(),
             entourage: Default::default(),
@@ -557,7 +571,7 @@ impl Empire {
             labourers: Vec::new(),
             ruler: None,
             deputy: None,
-            kept_taxes: Vec::new(),
+            kept_orders: Vec::new(),
             jobs: crate::leaders::Jobs::default(),
             troop_pool: Vec::new(),
         }
@@ -621,7 +635,13 @@ impl StableHash for Empire {
             h.u32(s.0);
         }
         // Only stars noted are hashed, so games without them hash as before.
-        for (code, set) in [(0x4e, &self.shared_stars), (0x6e, &self.near_stars)] {
+        for (code, set) in [
+            (0x4e, &self.shared_stars),
+            (0x6e, &self.near_stars),
+            (0x37, &self.border_stars),
+            (0x36, &self.threatened_stars),
+            (0x38, &self.met_stars),
+        ] {
             if !set.is_empty() {
                 h.u8(code);
                 h.u32(set.len() as u32);
@@ -638,6 +658,10 @@ impl StableHash for Empire {
         if self.press != 0 {
             h.u8(0x50);
             h.u8(self.press);
+        }
+        // Only forbidden labour is hashed, so games hash as before.
+        if self.no_labourers {
+            h.u8(0x4c);
         }
         // Only a zoning that is not natural is hashed, so games hash as before.
         if self.zoning != ZONING_NATURAL {
@@ -732,7 +756,7 @@ impl StableHash for Empire {
             h.bytes(orbits);
         }
         h.i64(self.research);
-        h.i64(self.research_carry);
+        h.i64(self.research_brought);
         h.value(&self.tech);
         h.value(&self.designs);
         for place in &self.entourage {
@@ -763,10 +787,10 @@ impl StableHash for Empire {
         if !self.jobs.is_empty() {
             h.value(&self.jobs);
         }
-        // Likewise only when a person has kept a tax order.
-        if !self.kept_taxes.is_empty() {
-            h.u32(self.kept_taxes.len() as u32);
-            for k in &self.kept_taxes {
+        // Likewise only when a person's orders are kept.
+        if !self.kept_orders.is_empty() {
+            h.u32(self.kept_orders.len() as u32);
+            for k in &self.kept_orders {
                 h.value(k);
             }
         }

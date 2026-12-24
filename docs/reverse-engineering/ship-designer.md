@@ -28,9 +28,18 @@ list of the empire's AI military (`0x62d040`) through `0x6382f0`, when
 the empire has one. The port keeps it on `Research::refits`, as the
 group of missions each class marks (the same class or group twice
 changes nothing), for every empire. Technologies known at game start go
-through the same code, and the original redesigns once at game setup: a
-computer empire's own 45 designs come before its 8 starting ones in the turn 1
-save. The port does the same before it gives out the starting ships.
+through the same code.
+
+**At game setup** (`tEmpire` slot 76, `0x672d40`) every empire that is not a
+person's designs its ships for missions 0 to 9 in that order (`0x6380d0`,
+mode 0), whatever it learned: a computer empire's own 45 designs, by mission,
+come before its 8 starting ones in the turn 1 save. This leaves the list of
+learned parts alone: in the saves of turns 1 and 5 every empire's list still
+marks carriers, indirect fire and defence, everything, armour, then beams.
+So **on turn 16 each computer empire redesigns for every mission**, in the
+order 4, 5, 3, 0, 1, 2, 6 to 9. The port emptied the list at setup until
+2026-12-24, so its computers kept their first designs until they learned
+something for the mission.
 
 `0x637da0` walks the technologies the empire learned since the last
 time (AI empire `+0x274` count, `+0x278` items, 8-byte class tags). Each

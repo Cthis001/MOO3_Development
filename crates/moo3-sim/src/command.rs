@@ -426,6 +426,11 @@ pub enum Command {
     /// (`0x6a9510`, which sends an order 61 for each): of the first three
     /// items of each queue, those nothing was put into yet.
     DropOldBuilds,
+    /// Take the ships of one design out of all the issuer's military
+    /// queues (empire slot 69, `0x6a9430`): of the first three items of
+    /// each queue, those nothing was put into yet go; with `started` the
+    /// others are marked to be scrapped.
+    ClearDesignBuilds { design: u16, started: bool },
     /// The military AI's garrison lists as its turn leaves them (no order
     /// in the original, which writes its own lists): the entries it added,
     /// each with its list, then the troops sent, as the list, the entry and
@@ -438,6 +443,9 @@ pub enum Command {
     /// (by its place in the planet's list of forces) to break up at the
     /// end of the turn, its units going back to the pool (order 78).
     BreakUpForce { star: StarId, orbit: u8, force: u16 },
+    /// Take order 78's mark off such a force (order 78 with 0,
+    /// `0x59d870`: the planet screen's Cancel Disband).
+    KeepForce { star: StarId, orbit: u8, force: u16 },
     /// Mark one of the issuer's task forces to be disbanded at the end of
     /// the turn, its ships going back to the empire (order 79).
     DisbandTaskForce { task_force: TaskForceId },
@@ -560,6 +568,10 @@ pub enum Command {
     /// 2 balanced (empire `+0x208`), which its planets' governors follow
     /// when they choose areas ([`crate::governor`]).
     SetZoning { policy: u8 },
+    /// Allow or forbid forced labour in the issuer's empire (order 22 with
+    /// setting 3, empire `+0x1fc`). Forbidding it lets every labourer go at
+    /// once ([`crate::labour::free`]).
+    SetForcedLabour { allowed: bool },
     /// Form a task force of `mission` and `size` from the issuer's free
     /// starships at `star` and send it on an Antaran expedition at once
     /// (the AI's `0x62d0a0`: the task force builder, then order 86).
@@ -798,8 +810,10 @@ impl Command {
             Self::Redesign { .. } => 39,
             Self::ForgetRefits => 40,
             Self::DropOldBuilds => 104,
+            Self::ClearDesignBuilds { .. } => 128,
             Self::MarkBuilding { .. } => 105,
             Self::BreakUpForce { .. } => 41,
+            Self::KeepForce { .. } => 130,
             Self::DisbandTaskForce { .. } => 42,
             Self::FormColonyTaskForce {
                 star: None,
@@ -827,6 +841,7 @@ impl Command {
             Self::SpyRisk { .. } => 60,
             Self::SetPressFreedom { .. } => 61,
             Self::SetZoning { .. } => 125,
+            Self::SetForcedLabour { .. } => 129,
             Self::FormExpedition { .. } => 62,
             Self::AddCasusBelli { .. } => 63,
             Self::SetFightTarget { .. } => 64,
@@ -1056,6 +1071,7 @@ impl CommandBuffer {
                 Command::SpyFocus { focus } => w.push(*focus),
                 Command::SetPressFreedom { level } => w.push(*level),
                 Command::SetZoning { policy } => w.push(*policy),
+                Command::SetForcedLabour { allowed } => w.push(u8::from(*allowed)),
                 Command::AddCasusBelli { toward, value } => {
                     w.extend(toward.0.to_le_bytes());
                     w.extend(value.to_le_bytes());
@@ -1233,6 +1249,10 @@ impl CommandBuffer {
                     w.extend(share.to_le_bytes());
                 }
                 Command::ForgetRefits | Command::DropOldBuilds => {}
+                Command::ClearDesignBuilds { design, started } => {
+                    w.extend(design.to_le_bytes());
+                    w.push(u8::from(*started));
+                }
                 Command::KeepPosts { new, sent } => {
                     w.extend((new.len() as u32).to_le_bytes());
                     for (list, p) in new {
@@ -1251,7 +1271,8 @@ impl CommandBuffer {
                         w.extend(more.to_le_bytes());
                     }
                 }
-                Command::BreakUpForce { star, orbit, force } => {
+                Command::BreakUpForce { star, orbit, force }
+                | Command::KeepForce { star, orbit, force } => {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
                     w.extend(force.to_le_bytes());
@@ -1708,6 +1729,10 @@ impl CommandBuffer {
                 39 => Command::Redesign { mission: r.u8()? },
                 40 => Command::ForgetRefits,
                 104 => Command::DropOldBuilds,
+                128 => Command::ClearDesignBuilds {
+                    design: r.u16()?,
+                    started: r.u8()? != 0,
+                },
                 105 => Command::MarkBuilding {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
@@ -1777,6 +1802,9 @@ impl CommandBuffer {
                 57 => Command::SpyFocus { focus: r.u8()? },
                 61 => Command::SetPressFreedom { level: r.u8()? },
                 125 => Command::SetZoning { policy: r.u8()? },
+                129 => Command::SetForcedLabour {
+                    allowed: r.u8()? != 0,
+                },
                 63 => Command::AddCasusBelli {
                     toward: EmpireId(r.u32()?),
                     value: r.u32()? as i32,
@@ -2066,6 +2094,11 @@ impl CommandBuffer {
                 93 => Command::ScrapTaskForce {
                     task_force: TaskForceId(r.u32()?),
                     on: r.u8()? != 0,
+                },
+                130 => Command::KeepForce {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    force: r.u16()?,
                 },
                 41 => Command::BreakUpForce {
                     star: StarId(r.u32()?),
@@ -2690,6 +2723,10 @@ mod tests {
         .push(Command::Redesign { mission: 4 })
         .push(Command::ForgetRefits)
         .push(Command::DropOldBuilds)
+        .push(Command::ClearDesignBuilds {
+            design: 513,
+            started: true,
+        })
         .push(Command::KeepPosts {
             new: vec![(
                 2,
@@ -2705,6 +2742,11 @@ mod tests {
             sent: vec![(2, 0, 9)],
         })
         .push(Command::BreakUpForce {
+            star: StarId(3),
+            orbit: 2,
+            force: 1,
+        })
+        .push(Command::KeepForce {
             star: StarId(3),
             orbit: 2,
             force: 1,
@@ -2825,6 +2867,7 @@ mod tests {
         })
         .push(Command::SetPressFreedom { level: 4 })
         .push(Command::SetZoning { policy: 2 })
+        .push(Command::SetForcedLabour { allowed: false })
         .push(Command::FormExpedition {
             star: StarId(5),
             mission: 1,

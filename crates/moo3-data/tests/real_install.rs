@@ -947,7 +947,7 @@ fn the_radio_report_has_its_lines_and_voices() {
 /// every family and hull.
 #[test]
 fn every_orbital_base_reads() {
-    use moo3_data::mesh;
+    use moo3_data::qsm;
     let Some(install) = install() else { return };
     let mut mob = MobArchive::open(install.graphics_mob()).unwrap();
     let files: Vec<String> = mob
@@ -957,17 +957,17 @@ fn every_orbital_base_reads() {
         .collect();
     assert_eq!(files.len(), 26);
     for f in &files {
-        let m = mesh::Mesh::parse(f, &mob.read(f).unwrap()).unwrap();
-        assert!(!m.faces.is_empty(), "{f}");
+        let m = qsm::Mesh::parse(f, &mob.read(f).unwrap()).unwrap();
+        assert!(!m.triangles.is_empty(), "{f}");
         for t in &m.textures {
-            let path = format!("{}{t}", mesh::TEXTURES);
+            let path = format!("{}{t}", qsm::TEXTURES);
             assert!(mob.read(&path).is_ok(), "{f} {t}");
         }
     }
     for species in 0..20 {
         for hull in 0..14 {
-            let name = mesh::base_file(species, hull);
-            assert!(files.contains(&format!("{}{name}", mesh::FOLDER)), "{name}");
+            let name = qsm::orbital_file(species, hull);
+            assert!(files.contains(&format!("{}{name}", qsm::FOLDER)), "{name}");
         }
     }
 }

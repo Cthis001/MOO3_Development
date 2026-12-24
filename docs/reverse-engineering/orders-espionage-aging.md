@@ -51,14 +51,38 @@ All fields are big-endian on the wire, like every other event.
 `0x61d270` fills a 104-entry static table (`0x9c5300`, 24 bytes per entry).
 Per type it stores:
 
-* how many arguments make two commands "the same order" (0-3), used by the
-  equality check (`tAICommand*` slot 13). It most likely lets a re-issued
-  order replace the old one instead of stacking.
-* a small number (0, 10, 12 or 20) that looks like a priority or execution
-  group.
+* `+4`: how many arguments make two orders "the same order" (0 to 3), used
+  when a person's order is kept (below): a new one replaces the kept one
+  for the same thing.
+* `+5`: for how many turns a person's order of the type is kept: 0 (not
+  kept), 10, 12 (types 6 and 61) or 20 (types 18 and 92).
 
-Types `0x2a`-`0x50` get extra ordering rules (sorted by their second
-argument), consistent with queue-like orders such as build lists.
+**Kept orders.** When a person's order (`+0x10` is 0) of a kept type is
+carried out (`0x61ce10`), the empire's AI makes a record of it, with a
+weight of twice the ruler's ability and 5, that loses 2 each turn. Its
+ministers read these records and move away from the person's choice only a
+little (`10 - weight`) while one lasts. Readers found: the viceroy's tax
+rate (type 4, [`government-unrest-research.md`](government-unrest-research.md)),
+its spending split (type 6, [`planet-governor.md`](planet-governor.md),
+"Requests"), the research sliders (types 57 and 58) and the finance
+adviser (types 59 and 60). The last two change nothing for a person: after
+turn 1 neither minister sends sliders of its own for one. Type 60 has no row
+of its own in the table, so it is never kept.
+
+### Order of execution
+
+Orders wait in one list kept sorted by `0x61ca30`: by type, and types
+`0x2a` to `0x50` by their second argument too. An order equal to
+one already there goes in front of the equal one the binary search lands
+on. Before the turn `0x4a6480` sorts every player's orders into one list
+the same way.
+
+The port does not follow this. It carries out each empire's orders in the
+order they were given, empire by empire. A person's screens show what each
+order does as it is given, and orders on a build queue name places in it,
+so another order could end in a different queue from the one shown. The
+difference can only show when orders of two empires, or two orders of
+one, touch the same thing in the same turn.
 
 ### Who issues which types
 

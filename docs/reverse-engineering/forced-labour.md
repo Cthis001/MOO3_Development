@@ -53,8 +53,14 @@ Labourers live in three places:
 It runs only when empire setting 3 (`+0x1fc`, "no slaves") is 0. The
 setting is 1 when the empire's `SlaveOppress` value for its species and
 government is -1; the shipped table has none, so every empire may hold
-labourers. When it changes to 1, `0x67d320` frees them all, which adds
-`PopulationPerEmancipatedFLU` people each: none.
+labourers. After the start only the player changes it, with the Empire
+screen's Allowed and Disallowed (order 22 with setting 3, `0x678d80`); a new
+government leaves it, and no computer empire sends it. When it changes to 1,
+`0x67d320` frees them all, which adds `PopulationPerEmancipatedFLU` people
+each: none. A region taken by an empire that forbids it is freed as well
+(`0x6bcb28`). The setting also counts, as 1 point at most, in how the two
+empires' governments take to each other (`0x5b1da0`). In the port:
+`Empire::no_labourers`, `labour::free`.
 
 Just before, `0x673550` runs each of the empire's own labourers' survival
 check (slot 5) and deletes those that fail (counted at `+0x624`).
@@ -68,13 +74,19 @@ check (slot 5) and deletes those that fail (counted at `+0x624`).
    class is `SpFLUGen` (special slot `0x30`), found or not: a roll in
    `[0, trunc(Domestic Special))` whose answer is dropped, then that many
    labourers (9) of the special's kind (`+0x48`, slot `0x6c`), species
-   (`+0x40`) and race (`+0x44`), unless the special's race number is the
-   empire's (empire `+0x81`). Only the number within the species is
-   compared, so a Human empire (race 0) gets none from any race-0
-   generator, Bulrathi or Klackon alike (bug 19 in
-   [original-bugs.md](../original-bugs.md)). The port's
-   `labour::recruit` does both; the port's labourers take the owner's
-   race and species, as its planets hold one race.
+   (`+0x40`) and race (`+0x44`). The step leaves out a generator
+   whose race number is the empire's (empire `+0x81`), but the two are never
+   the same: `0x6cb3a0` gives each empire's own race record the empire's
+   slot plus 4 (the autosaves hold 4 for the New Orions, 5 for the person,
+   28 and up for computers), and a generator's race is a row of the race
+   table, 0 to 3. So every generator gives its labourers. Until 2026-12-24
+   the port compared the race table's number instead, and an empire of race
+   0 got nothing from most generators: on turns 196 to 200 of the KLACKON
+   game the computers' areas took on 252 labourers where the original's took
+   on 506 (counted by area). Now their
+   labourers are within about 1% of the saves (4 to 7% short before; plan
+   9.65). The first kind of labourer is of the planet's first people
+   (planet slot `0x2a8`). The port's `labour::recruit` does both.
 2. **Wants** (planet slot `0x4c8`, `0x6a3ab0`). Each planet fills a want
    per kind, organic and robotic:
    * kind 7: half its regions, rounded, less the labourers it has, when

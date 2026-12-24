@@ -738,7 +738,7 @@ and so on, weights 28 and 30) never match a planet. Where slot 15 is
 called was not found; the port ages the records at the start of each
 turn's orders, which the saves cannot tell apart.
 
-**In the port**: `empire.kept_taxes` (`government::KeptTax`), kept by
+**In the port**: `empire.kept_orders` (`government::KeptOrder`), kept by
 `SetPlanetTax` from a person and aged in `apply_orders`, and
 `government::kept_step` into `viceroy_rate` (tests
 `a_kept_tax_order_holds_the_viceroy_back`, `real_viceroy_switch`). Saves

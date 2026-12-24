@@ -236,8 +236,15 @@ and the oppression they expect.
 region that is not the owner's own people's. Left out:
 
 - People as food: done since, see "Harvesters feeding" below.
-- Another empire's picks. Migrants from it keep their species and race in
-  the port, but only their race's plain row.
+- Another empire's picks: done since for races changed with CUSTOMIZE
+  (`CustomRace::people`). The original gives every player's race a record of
+  its own, numbered by slot + 4 (`0x6cb3a0`), so there two empires of one
+  race are always two peoples; in the port they are one when neither has
+  picks of its own. A race's standard picks go with its people too, onto
+  a planet another empire took (plan 9.6): until then the port gave them
+  the bare row, and a Cynoid mine under a Nommo empire made 12 where the
+  KLACKON game's saves have 14. Mines equal to the next save there went
+  from 64 of 68 to 68 of 69.
 - The AI's region score (`0x6bd690`) takes the region's species, or the
   asking empire's for an empty region. The port uses the owner's for all.
 
@@ -854,8 +861,8 @@ ships lost, as the port had it. A side with nothing in the battle has lost at
 the first look (`0x544d10`), so a fleet that waits over planets it does not
 assault blockades them every turn without a shot.
 
-The planet governor's scrapping of farms and mines (`0x643e30`, not in the
-port) and the region reference (`0x6c1990`) read the mark too, and so does
+The planet governor's scrapping of farms and mines (`0x643e30`,
+[`planet-governor.md`](planet-governor.md)) and the region reference (`0x6c1990`) read the mark too, and so does
 the PLANETS screen's Blockaded filter (`0x4ce2c0`): own planets in a
 blockaded system.
 
@@ -950,8 +957,8 @@ So an empire pays more only once its systems are crowded, and size alone
 costs nothing. A system the empire has lost stays in its list, without
 planets, and still counts. A last term, -0.01 times empire `+0x658`
 (accounts `+0x80`), is left out of the port: slot 330 (`0x6744a0`) sets it
-only for an empire of more than 5 planets with something from slot
-`0x41c`, and no save compared needed it.
+only for an empire of more than 5 planets with robot labourers (slot
+`0x41c` with 1), and the shipped game makes none.
 
 It multiplies building prices (`0x664a70`, after `mBuildAU`), a planet's
 upkeep (after `mMaintAU`), a spy's upkeep (`0x6ccc50`), the spy office's

@@ -29,7 +29,8 @@ weights and the entourage list; it seeds its own random stream
   icons are file names without their size (`EvonLeader04_`, then `LRG` or
   `SML`; `leader_space_`, then `lg` or `sm`). Species and race do not
   weigh in the hiring; the leader's name is drawn for them (step 3). One shipped item has no operator
-  (`gTaxColl*.98`, `Cynoid 4`); the port skips it.
+  (`gTaxColl*.98`, `Cynoid 4`); the original's parser (`0x418560`) splits each
+  item at `=` and refuses one with nothing after it, so the port skips it too.
 - `EntourageLeaderProbabilities`: four chances, by how many entourage
   places are taken (0.1, 0.03, 0.02, 0.01 shipped).
 
@@ -99,7 +100,7 @@ kind that picks a leader's ability table: classes 0 to 3 are Admin, 6
 HallsofPower, 4 Diplomatic, 5 Military.
 
 The empire makes its jobs when it is set up (`0x6714a0`): the ruler
-(kind `0x2c`, class 0 by the table, at `+0x20`; see "Open: the ruler's table" below), kind `0x2b` (`+0x238`), `0x27`, six
+(kind `0x2c`, class 0 by the table, at `+0x20`; see "The ruler's table" below), kind `0x2b` (`+0x238`), `0x27`, six
 from the list at `0x9262e0` (`0x26 0x21 0x14 0x12 0x05 0x03`), `0x25`,
 `0x1b` and `0x1c`. Planets (`0x693690`, kinds 7, `0x15`, `0x17`), task
 forces, sectors and systems make theirs.
@@ -206,11 +207,15 @@ and 14 (type and nature) and its ability for slot 19.
   (office job 0) and the owner's government offices leader (home job 0);
   see [`spies.md`](spies.md), "The cover-up".
 
-**Open: the ruler's table.** `0x929798` gives kind `0x2c` class 0, which
-is Admin, and `0x6908f0` reads the job's kind (`0x6916b0` on the job) as
-the plain leaders do; the port rolls rulers with the Diplomatic table, as
-this page said ("class 4") before. Not changed here: it changes every
-ruler's ability weights, so it needs its own check against saved rulers.
+**The ruler's table** (plan 9.35). `0x929798` gives kind `0x2c` class 0,
+which is Admin, and `0x6908f0` reads the job's kind (`0x6916b0` on the
+job) as the plain leaders do. The port rolled rulers with the Diplomatic
+table until then. It made no difference: `AbilityModGovAdmin`,
+`…HallsofPower` and `…Diplomatic` hold the same numbers, and clout is
+dropped. Open: replaying the original's generator from every possible
+three seeds does not give a saved Meklar or Cynoid ruler's name (fixed
+draws) at any of the first 60 draws, so the names may not come from the
+ruler's stream.
 
 ## Names
 
