@@ -392,11 +392,11 @@ fn fill(rgba: [u8; 4], at: [f32; 2], size: [f32; 2]) -> Placed {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A painter whose words are ten pixels wide and white, however long.
-    struct Fake;
+    pub(crate) struct Fake;
 
     impl Painter for Fake {
         fn picture(&mut self, _: &str) -> Option<Image> {

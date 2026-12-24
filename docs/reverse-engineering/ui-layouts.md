@@ -208,7 +208,8 @@ last in `Hud::screens` and `Hud::front_pictures`), drawn and scrolled by
 `dropdown::Dropdown`; START NEW GAME, PERSONNEL, the planet, task force and
 formation windows, the foreign matrix and the diplomacy exchange keep their
 own state and use the same `Dropdown`. It scrolls by whole lines, by the
-thumb, the track and the wheel, and Escape closes it.
+thumb, the track and the wheel. Escape closes it, but on the planet window,
+the foreign matrix and the diplomacy exchange, where it closes the screen.
 
 Field 6 of a text hook is its colour in 15-bit RGB (`0x7fff` white, 0
 black, `screen::colour_15`). About 1,760 texts are white, 3,020 have 0

@@ -3653,7 +3653,13 @@ impl Hud {
         Some((screen, panel, at))
     }
 
-    fn setup_pictures(&mut self, window: [f32; 2]) -> Vec<Placed> {
+    fn setup_pictures(
+        &mut self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+        window: [f32; 2],
+    ) -> Vec<Placed> {
         let (scale, at) = Hud::setup_fit(window);
         self.fit = (scale, at);
         let (Some((screen, panel, panel_at)), Some(setup)) =
@@ -3723,6 +3729,9 @@ impl Hud {
                 });
             }
         }
+        if let Some(list) = self.list(state, player, queued) {
+            out.extend(list.pictures(&mut painter));
+        }
         transform(&mut out, scale, at);
         self.assets = Some(assets);
         self.fonts = fonts;
@@ -3731,11 +3740,17 @@ impl Hud {
 
     /// A click on the setup screen: what it asks for waits in
     /// `setup_actions` for the app.
-    fn setup_click(&mut self, p: [f32; 2]) {
+    fn setup_click(&mut self, p: [f32; 2], right: bool) {
         use moo3_client::screen::{areas, hit};
         use moo3_client::setup::Field;
         let (scale, at) = self.fit;
         let q = [(p[0] - at[0]) / scale, (p[1] - at[1]) / scale];
+        if let Some((i, a)) = self.seat_box(q) {
+            if !right {
+                self.open_list(ListBox::Seat(i), &a);
+            }
+            return;
+        }
         let Some((screen, panel, panel_at)) = self.setup_layouts() else {
             return;
         };
@@ -4811,12 +4826,12 @@ impl Hud {
     }
 
     /// A click on the FLEETS tab, but for its drop-down boxes
-    /// ([`Hud::fleet_sort_box`]): a line of the task force list picks it; a Show box ticks; the
-    /// task force buttons mark the picked one to be disbanded or scrapped
-    /// or take the mark off (orders 79 and 77); the ship buttons mark the
-    /// picked row's ships to be scrapped; CLOSE closes the screen.
-    /// Returns the new picks, the order, and whether the screen closes,
-    /// or nothing when the click is not on it.
+    /// ([`Hud::fleet_sort_box`]): a line of the task force list picks it; a
+    /// Show box ticks; the task force buttons mark the picked one to be
+    /// disbanded or scrapped or take the mark off (orders 79 and 77); the
+    /// ship buttons mark the picked row's ships to be scrapped; CLOSE closes
+    /// the screen. Returns the new picks, the order, and whether the screen
+    /// closes, or nothing when the click is not on it.
     #[allow(clippy::type_complexity)]
     fn fleets_click(
         &self,
@@ -5548,7 +5563,6 @@ impl Hud {
                     picks,
                 ));
             }
-            let me = main_screen::shown_empire(state, player);
             match name.as_deref() {
                 Some(main_screen::PROPOSE_SHUT) => {
                     picks.0 = false;
@@ -5558,18 +5572,6 @@ impl Hud {
                     let order =
                         main_screen::propose_order(state, player, self.fo_kind, self.fo_target);
                     return Some((order, picks));
-                }
-                Some(main_screen::PROPOSE_EMPIRE) => {
-                    // The box goes round the empires.
-                    let all = me
-                        .map(|me| main_screen::propose_targets(state, me))
-                        .unwrap_or_default();
-                    let now = self
-                        .fo_target
-                        .and_then(|t| all.iter().position(|e| *e == t))
-                        .unwrap_or(0);
-                    picks.2 = all.get((now + 1) % all.len().max(1)).copied();
-                    return Some((None, picks));
                 }
                 _ => {}
             }
@@ -5888,7 +5890,7 @@ impl Hud {
             return (true, None);
         }
         if self.setup.is_some() {
-            self.setup_click(p);
+            self.setup_click(p, right);
             return (true, None);
         }
         let Some(layout) = self.layout.as_ref().filter(|_| self.main) else {
@@ -6438,6 +6440,12 @@ impl Hud {
                     }
                     _ => {}
                 }
+            }
+            if let Some(a) = self.propose_box(screen, origin, q, state, player, queued) {
+                if !right {
+                    self.open_list(ListBox::Propose, &a);
+                }
+                return (true, None);
             }
             if let Some((order, picks)) =
                 self.senate_extras_click(screen, origin, q, state, player, queued)
@@ -7287,7 +7295,7 @@ impl Hud {
     /// A click on the ground battle window: READY gives its orders.
     fn ground_click(&mut self, q: [f32; 2], right: bool, state: &GameState) {
         use moo3_client::ground_window::{
-            group_at, FIGURES, LAYOUT, OVERVIEW_AT, OVERVIEW_LIST, UNIT_LIST,
+            group_at, FIGURES, LAYOUT, OVERVIEW_AT, OVERVIEW_LIST, PLAN, UNIT_LIST,
         };
         let (Some(window), Some(l)) = (
             self.ground.as_mut(),
@@ -7318,8 +7326,14 @@ impl Hud {
             self.ground = None;
             return self.invasion.close();
         }
+        if hit.name == PLAN {
+            if !right && window.plan_list(state, &self.names.strings).is_some() {
+                self.open_list(ListBox::BattlePlan, hit);
+            }
+            return;
+        }
         let at = (group_at(&parts, q), hit.name.as_str());
-        if let Some(orders) = window.click(at, right, state) {
+        if let Some(orders) = window.click(at) {
             if let Some((_, globe)) = &mut self.siege {
                 globe.hit(moo3_client::siege_globe::BATTLE);
             }
@@ -10361,7 +10375,7 @@ impl Hud {
             return self.battle_pictures(state, player, window);
         }
         if self.setup.is_some() {
-            return self.setup_pictures(window);
+            return self.setup_pictures(state, player, queued, window);
         }
         if let (Some(layout), Some(mut assets)) = (self.layout.clone(), self.assets.take()) {
             let mut view = if self.main {
@@ -11848,9 +11862,9 @@ impl App {
                         setup.games.len()
                     ));
                 }
-                Action::NextEmpire(n) => {
+                Action::Empire { player, person } => {
                     if let Some(l) = &self.lobby {
-                        l.order(LobbyOrder::NextEmpire(n));
+                        l.order(LobbyOrder::Empire { player, person });
                     }
                 }
                 Action::Say(text) => match &self.lobby {
@@ -12549,7 +12563,7 @@ impl App {
         if self.hud.keys_wait() {
             return;
         }
-        self.hud.list_open = None;
+        self.hud.close_list();
         // A Master's note takes Space, its button, and no other key.
         if self.hud.notes.showing().is_some() {
             if key == HotKey::SitRep {
@@ -13309,6 +13323,7 @@ impl ApplicationHandler for App {
                 match key {
                     Some(moo3_client::setup::Key::Text(t)) if t == "`" => {
                         self.hud.chat.open = !self.hud.chat.open;
+                        self.hud.close_list();
                     }
                     None => self.hud.chat.open = false,
                     Some(k) => {
@@ -14731,6 +14746,86 @@ mod tests {
             assert!(hud.close_list());
             assert!(!hud.close_list(), "Escape has nothing left to close");
         }
+    }
+
+    /// The empire box of the senate's PROPOSE NEW BILL, and those on the
+    /// players' rows of a saved game about to be hosted.
+    #[test]
+    fn the_senates_and_the_lobbys_boxes_open_lists() {
+        use moo3_client::setup::{Action, SeatShown, Setup};
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let (_, mut state) = notes_game();
+        let me = Some(EmpireId(1));
+        state.senate.seats[1] = moo3_sim::senate::seat::MEMBER;
+        let mut hud = Hud::load(Some(&install), 1, None);
+        hud.main = true;
+        hud.settings.masters_notes = false;
+        hud.fit = (1.0, [0.0, 0.0]);
+        // Clicks over the window until one opens a list.
+        let mut found = None;
+        for (x, y) in (100..600)
+            .step_by(12)
+            .flat_map(|y| (50..750).step_by(40).map(move |x| (x, y)))
+        {
+            hud.open = Some(main_screen::FOREIGN_OFFICE_FRAME.to_owned());
+            (hud.fo_senate, hud.fo_diplomacy, hud.fo_propose) = (true, false, true);
+            hud.fo_matrix = Default::default();
+            let p = [x as f32, y as f32];
+            hud.click(p, false, &state, me, &[]);
+            if hud.list(&state, me, &[]).is_some() {
+                found = Some(p);
+                break;
+            }
+        }
+        let p = found.expect("the bill's empire box opens a list");
+        let list = hud.list(&state, me, &[]).unwrap();
+        let all = main_screen::propose_targets(&state, EmpireId(1));
+        assert_eq!((list.items.len(), list.picked), (all.len(), 0));
+        let last = all.len() - 1;
+        let line = [
+            list.at[0] + 5.0,
+            list.at[1] + list.size[1] * last as f32 + 3.0,
+        ];
+        hud.click(line, false, &state, me, &[]);
+        assert_eq!(hud.fo_target, all.last().copied());
+        hud.click(p, true, &state, me, &[]);
+        assert!(hud.list(&state, me, &[]).is_none(), "a right click");
+
+        hud.open = None;
+        let mut setup = Setup::new("Cy");
+        setup.hosting = true;
+        let seat = |name: &str, person: usize| SeatShown {
+            name: name.into(),
+            empire: Some(["Velor", "Quan"][person].into()),
+            empires: vec!["Velor".into(), "Quan".into()],
+            person,
+        };
+        setup.players = vec![seat("Cy", 0), seat("Di", 1)];
+        hud.setup = Some(setup);
+        let spots = (0..600)
+            .step_by(6)
+            .flat_map(|y| (0..800).step_by(20).map(move |x| [x as f32, y as f32]));
+        let on = spots
+            .into_iter()
+            .find(|q| hud.seat_box(*q).is_some_and(|(i, _)| i == 1));
+        let on = on.expect("the guest's empire box");
+        hud.click(on, true, &state, me, &[]);
+        assert!(hud.list(&state, me, &[]).is_none(), "a right click");
+        hud.click(on, false, &state, me, &[]);
+        let list = hud.list(&state, me, &[]).unwrap();
+        assert_eq!((list.items[0].words.as_str(), list.picked), ("Velor", 1));
+        hud.click([list.at[0] + 5.0, list.at[1] + 3.0], false, &state, me, &[]);
+        assert_eq!(
+            hud.setup_actions,
+            [Action::Empire {
+                player: 1,
+                person: 0
+            }]
+        );
+        assert!(hud.list(&state, me, &[]).is_none());
     }
 
     #[test]

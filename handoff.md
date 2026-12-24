@@ -3,7 +3,7 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before (section 9
-discovery, PR 508) is `git show ca1756a:handoff.md`; what it lists as next still
+discovery, PR 508) is `git show 7375793:handoff.md`; what it lists as next still
 stands.
 
 ## What this thread did
@@ -13,11 +13,12 @@ original's list works: `docs/reverse-engineering/ui-layouts.md`, the DDMENUTX
 part of the widget notes.
 
 * No drop-down box steps any more. A click opens its list, a line picks, any
-  other click or Escape closes it, a right click does nothing.
+  other click closes it. The boxes this thread moved ignore a right click.
 * `dropdown.rs` draws every list from its box's own picture and type, ten lines
   at most, then a scroll bar (thumb, track, wheel).
 * `open_list.rs` (client binary) holds the one open list of the department
-  screens, the chat panel and the HISTORY graph: `ListBox` names the box,
+  screens, the chat panel, the HISTORY graph, PROPOSE NEW BILL, the ground
+  battle's plan and the lobby's empire boxes: `ListBox` names the box,
   `Hud::list_lines` its lines and `Hud::list_pick` what a line does. A new box
   needs a `ListBox` entry and those two arms.
 * START NEW GAME's five lists open too (`new_game::Screen::open`).
@@ -25,6 +26,9 @@ part of the widget notes.
 
 ## What is next
 
+* Escape with a list open on the planet window, the foreign matrix or the
+  diplomacy exchange closes the whole screen; a right click still opens the lists
+  of those and of PERSONNEL and the formation window.
 * NEW DESIGN's boxes pick through `main_screen::pick_design_box`, which still
   drops the design made. `new_design_click` keeps its old stepping for its first
   three targets, which nothing calls now but a test: take it out with the

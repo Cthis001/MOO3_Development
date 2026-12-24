@@ -35,6 +35,12 @@ pub(crate) enum ListBox {
     Plan(&'static str),
     /// The empire the chat goes to.
     ChatEmpire,
+    /// The empire PROPOSE NEW BILL is about.
+    Propose,
+    /// The plan of the ground battle that waits for its orders.
+    BattlePlan,
+    /// The saved empire of the hosted game's player with this place.
+    Seat(usize),
 }
 
 /// The box whose list is open, where it is, and the screen it is on.
@@ -44,6 +50,8 @@ pub(crate) struct OpenList {
     at: [f32; 2],
     size: [f32; 2],
     on: Option<String>,
+    /// Where the chat panel was, which moves as a turn ends.
+    chat: Option<[f32; 2]>,
 }
 
 impl Hud {
@@ -54,6 +62,7 @@ impl Hud {
             at: area.at,
             size: area.size,
             on: self.open.clone(),
+            chat: self.chat_at(),
         });
     }
 
@@ -62,23 +71,27 @@ impl Hud {
         let list = self.list_open.as_ref()?;
         let asked = self.confirm_exit || self.confirm_new || self.net_lost || self.menu;
         let panels = self.saves.is_some() || self.options.is_some();
+        let notes = self.notes.showing().is_some() || self.alarm_box.is_some();
         let up = match (&self.front, list.of) {
             (Some(Front::End(s)), ListBox::GraphBy) => s.history,
             (Some(_), _) => false,
-            (None, ListBox::ChatEmpire) => self.chat_at().is_some(),
+            (None, ListBox::Seat(_)) => self.setup.is_some(),
+            (None, ListBox::ChatEmpire) => list.chat.is_some() && list.chat == self.chat_at(),
+            (None, ListBox::BattlePlan) => self.ground.is_some(),
             (None, _) => {
                 let busy = self.scheduling || self.orbital.up || self.invasion.up || self.hot_list;
                 list.on == self.open && !busy && self.encyclopedia.is_none() && !self.keys_wait()
             }
         };
-        (up && !asked && !panels).then_some(list)
+        (up && !asked && !panels && !notes).then_some(list)
     }
 
-    /// Closes the open list; whether one was up.
+    /// Closes the open list, PERSONNEL's own too; whether one was up.
     pub(crate) fn close_list(&mut self) -> bool {
         let up = self.list_up().is_some();
         self.list_open = None;
-        up
+        let circles = std::mem::take(&mut self.personnel.menu);
+        up || (circles && self.open.is_some())
     }
 
     /// The empire the victory screen analyses.
@@ -175,6 +188,15 @@ impl Hud {
                 let lines = others.into_iter().map(|(_, name)| name).collect();
                 (lines, self.chat.empire)
             }
+            ListBox::Propose => empires(main_screen::propose_targets(state, me()?), self.fo_target),
+            ListBox::BattlePlan => {
+                let window = self.ground.as_ref()?;
+                window.plan_list(state, &self.names.strings)?
+            }
+            ListBox::Seat(i) => {
+                let seat = self.setup.as_ref()?.players.get(i)?;
+                (seat.empires.clone(), seat.person)
+            }
         })
     }
 
@@ -251,6 +273,16 @@ impl Hud {
             }
             ListBox::Plan(rect) => dev_plans::pick(rect, line, &mut self.plan_picks),
             ListBox::ChatEmpire => self.chat.pick_empire(line),
+            ListBox::Propose => {
+                let all = main_screen::propose_targets(state, me?);
+                self.fo_target = all.get(line).copied();
+            }
+            ListBox::BattlePlan => self.ground.as_mut()?.pick_plan(state, line),
+            ListBox::Seat(player) => {
+                let person = line;
+                self.setup_actions
+                    .push(moo3_client::setup::Action::Empire { player, person });
+            }
         }
         None
     }
@@ -279,6 +311,51 @@ impl Hud {
                 };
                 Some((ListBox::Fleets(menu), a))
             })
+    }
+
+    /// PROPOSE NEW BILL's empire box at `q`.
+    pub(crate) fn propose_box(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        q: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<Area> {
+        let extras = self.senate_extras(screen, origin, state, player, queued);
+        let (panel, at, content) = extras
+            .iter()
+            .find(|e| e.0.name == main_screen::PROPOSE_PANEL)?;
+        let parts = moo3_client::screen::areas(panel, *at, &content.view);
+        moo3_client::screen::hit(&parts, q)
+            .filter(|a| a.name == main_screen::PROPOSE_EMPIRE)
+            .cloned()
+    }
+
+    /// The empire box at `q` on a player's row of the hosted game, and
+    /// that player's place.
+    pub(crate) fn seat_box(&self, q: [f32; 2]) -> Option<(usize, Area)> {
+        use moo3_client::{screen::areas, setup};
+        let s = self.setup.as_ref().filter(|s| s.hosting)?;
+        let (screen, ..) = self.setup_layouts()?;
+        let list = areas(&screen, [0.0, 0.0], &s.content().view)
+            .into_iter()
+            .find(|a| a.name == setup::GAMES && a.contains(q))?;
+        let rows = s.rows();
+        let row = ((q[1] - list.at[1]) / setup::GAME_ROW) as usize;
+        let i = s
+            .games_first
+            .min(rows.len().saturating_sub(setup::GAME_ROWS))
+            + row;
+        let (name, view) = rows.get(i)?;
+        let l = self.all.get(&name.to_ascii_lowercase())?;
+        let pos = l.roots().next()?.position().unwrap_or_default();
+        let y = list.at[1] + row as f32 * setup::GAME_ROW;
+        areas(l, [list.at[0] - pos[0], y - pos[1]], view)
+            .into_iter()
+            .find(|a| a.name == setup::PLAYER_EMPIRE && a.contains(q))
+            .map(|a| (i, a))
     }
 
     /// The chat panel's empire box, when there is anyone to pick.
