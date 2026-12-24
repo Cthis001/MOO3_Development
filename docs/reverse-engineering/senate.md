@@ -206,7 +206,7 @@ every empire with a seat and every law whose target it is not: if the
 empire does not ignore the law (slot 323, a map at `+0x6b8`), the law's
 `Modifiers` are read into an `EvEmpMod` effect; if it ignores it, every
 other empire with a seat takes `CasusBel += -5` (tag `IgnorLaw`) against
-it.
+it. From a casus belli of 0 the damping makes each -5 a -1.
 
 **The modifiers never reach the empire.** The senate calls the effect's
 slot 4 (`0x67ebc0`), which only tells the player, and deletes it. The slot
@@ -216,6 +216,16 @@ random events' step calls (`0x6baf20`). The saves agree: on turns 196 to
 (`HFofGovt *= 0.95, ManufEff *= 0.98, SPortEff *= 1.05`), and only without
 it do the members' Heavy Foot and planets' industry match (original bug
 125).
+
+Only the interface ignores a law (the law's panel): order `0x28`
+(`0x6755d9`) sets the empire's flag for that law, on or off, and asks for
+no seat. No computer empire sends it. The flags are in the save (the
+empire's `+0x6b8`).
+
+A law carries two years, when it was put forward (`+0xa8`) and when it
+came into force (`+0xac`): the game's years a turn (`+0x28`, 1.5 in every
+save seen) times the turn, rounded down. The saves' laws of turns 37, 41,
+61, 65, 191 and 195 say 55, 61, 91, 97, 286 and 292.
 
 ### The election (`0x5c34c0`)
 
@@ -228,6 +238,11 @@ the term is set to 20 and the election ends. A president other than the
 New Orions is passed to `0x4ae400(president, 2)`: when the game's
 victory settings include it, the president wins the game (plan 5.7).
 
+A save does not hold the two leaders. Loading one saved during an election
+finds them again (`0x5c1a50` calls `0x5c2610`). The list at the senate's
+`+0x48` holds the ballots during an election and the last one's shares
+otherwise.
+
 ### What the port does
 
 The senate, its seats, votes, trade, bills, laws, punishments, leaders
@@ -236,12 +251,12 @@ and elections as above, run first in the diplomacy turn, with the orders
 pass, last and lapse, but change nothing, as in the original. Members come from the starting
 positions' inner group and make contact at game start.
 
-Not ported: the New Orions (no empire 0 yet, plan 5.6), so their seat,
-votes and starting presidency; ignoring a law; a law's `End Sitrep`
-(each law's turn, `0x5c4210`, not traced);
-the condemnation mark; the diplomatic victory (5.7); the AI's proposals
-(below); races' own senate picks (setups still default to the coin
-toss).
+A loaded save brings the members' votes, the ballots cast in an election
+(and its two leaders, found again), the laws' years and the laws each
+empire ignores. The order `IgnoreLaw` is the original's `0x28`.
+
+Not ported: a law's `End Sitrep` (each law's turn, `0x5c4210`, not
+traced), and the condemnation mark, which nothing found reads.
 
 ## The AI in the senate (pass 68)
 
@@ -306,8 +321,8 @@ count, and a member with a vote above 0 is not asked again.
 
 **In the port** (`senate_ai.rs`, `ai.rs` `senate`): seconds, votes and
 ballots as above, from the empire's AI stream. The vote order now
-carries the vote (`vote` 1 abstain, 2 against, 3 for). Proposals are not
-ported.
+carries the vote (`vote` 1 abstain, 2 against, 3 for). Proposals are the
+next section.
 
 ## The AI's proposals (pass 70)
 
@@ -353,7 +368,15 @@ itself, x 5 when they hold a treaty (x 10 a full alliance, `0x5be280`),
 0 at war, x 1 otherwise. No check for one already pending.
 
 **The draw** (`0x622180`): one entry; order `0x25` proposes it
-(`0x5c1e50`).
+(`0x5c1e50`). Adding an entry of weight 0 does nothing (`0x4201c0` returns
+at once), and a draw from a list with nothing in it answers 0
+(`0x420760`), which `0x622180` takes as the place of the first candidate.
+So when every candidate weighs 0, the first is proposed. Isolation's
+`Punishment Lottery` weight is 0, and this is the only way it comes up
+(`original-bugs.md`, 121).
+
+The New Orions send no proposals about other empires: `0x6210b0` answers -1
+for empire 0.
 
 ### What the port does
 
@@ -361,4 +384,27 @@ itself, x 5 when they hold a treaty (x 10 a full alliance, `0x5be280`),
 `foreign_office` step with its messages, and `SenatePropose` orders.
 Empire slot 93 is read as the race's species family, and the place and
 power come from the last power snapshot.
+
+### Measured over turns (2026-12-23, row 8.5)
+
+QA's turn-2 save, played to turn 20 with no orders, 50 stream seeds:
+
+| | Before the weight-0 fix | After |
+|---|---|---|
+| Members' bills, all seeds | 115 | 141 |
+| A seed's bills: mean, range | 2.3, 0 to 5 | 2.82, 0 to 7 |
+| Seeds with 4 or more | 13 | 18 |
+| Seconded | 10 | 12 |
+| Passed, voted down | 2, 7 | 4, 7 |
+| Isolations | 0 | 28 |
+
+After the fix the bills are 58 commendations, 33 total wars, 28 isolations,
+14 condemnations, 5 expulsions and 3 limited wars. The election opens at
+turn 21 in every seed.
+
+Few bills are seconded, in the original too: its own saves of turns 30 to
+100 hold 8 members' bills, 4 of them isolations and none seconded, and 3 of
+4 laws seconded. The port over the same turns (16 seeds) had 17 of 148
+seconded. One watched run of the original (turns 2 to 25) had 4 members'
+bills in its SitRep lines. That is one sample and says nothing of a rate.
 

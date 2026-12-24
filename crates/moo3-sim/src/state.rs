@@ -432,6 +432,8 @@ impl GameState {
         let of_slot = |slot: u8| e.of_slot(slot);
         senate.bills = crate::original::senate_bills(&small.senate.bills, &races.senate, &of_slot);
         senate.laws = crate::original::senate_bills(&small.senate.laws, &races.senate, &of_slot);
+        crate::original::senate_ballots(&small.senate, &e.slots, &mut senate);
+        crate::original::ignored_laws(&players, &races.senate, &of_slot, &mut senate);
         let mut state = Self {
             seed,
             turn: u32::from(small.game.turn.max(1)) - 1,
@@ -526,6 +528,11 @@ impl GameState {
         state.snapshot_power();
         let history = crate::original::power_history(&small.power, &e.slots, &state.empires);
         state.events.keep_history(history);
+        // The candidates of an election under way are not in the save.
+        let mut rng = GameRng::stream(state.seed, &[state.turn_key(), streams::DIPLOMACY, 2]);
+        let ranks = (!state.events.history.is_empty()).then_some(state.events.ranks);
+        let ranks = ranks.as_ref().map(|r| &r[..]);
+        state.senate.find_candidates(ranks, &mut rng);
         // A person's starting task forces are formed by the military's
         // turn step (`tAIMilitary_v9`, `0x6242e0`: on turn 1, for an
         // empire a person plays, `0x6383b0`), after the turn-1 autosave is
@@ -1418,6 +1425,10 @@ impl GameState {
             .collect();
         let races = self.races.clone();
         if let Some(rules) = &races {
+            if !self.senate.ignored.is_empty() {
+                let parties = self.parties(rules);
+                self.senate.resent_ignored(&mut self.diplomacy, &parties);
+            }
             // Every empire's AI (`tAIEmpire`, run for people too) orders a
             // ruler for an empty ruler's place (order 82, three seeds) and a
             // plain leader for its second place (order 83).
@@ -2980,6 +2991,9 @@ impl GameState {
             holdings: &holdings,
             stars: self.galaxy.stars.len() as i64,
             ranks: (!self.events.history.is_empty()).then_some(&self.events.ranks[..]),
+            // The original counts turns from 1, and the turn goes up before
+            // the senate meets.
+            year: crate::senate::year(i64::from(self.turn) + 2),
         };
         let electing = self.senate.election;
         let dues = crate::senate::senate_turn(
@@ -3052,9 +3066,9 @@ impl GameState {
         }
     }
 
-    /// An empire's modifiers: race, technologies, leaders and laws.
+    /// An empire's modifiers: race, technologies and leaders.
     /// The empire's modifiers: its race's, with its technologies,
-    /// leaders, laws, government and events.
+    /// leaders, government and events.
     pub fn empire_modifiers(&self, id: EmpireId) -> crate::modifiers::Modifiers {
         match &self.races {
             Some(rules) => self.empire_mods(rules, id),
@@ -4064,6 +4078,7 @@ impl GameState {
                 | Command::SenateSecond { .. }
                 | Command::SenateVote { .. }
                 | Command::SenateBallot { .. }
+                | Command::IgnoreLaw { .. }
                 | Command::IntelligenceBudget { .. }
                 | Command::MaintenanceBudget { .. }
                 | Command::TributeBudget { .. }
@@ -4584,6 +4599,14 @@ impl GameState {
                 self.senate
                     .ballot(id, *candidate)
                     .map_err(Rejection::Invalid)
+            }
+            (Issuer::Empire(id), Command::IgnoreLaw { law, on }) => {
+                let rules = self.races.as_ref().ok_or(Rejection::NotAllowed)?;
+                if usize::from(*law) >= rules.senate.laws.len() {
+                    return Err(Rejection::Invalid(format!("no law {law}")));
+                }
+                self.senate.ignore(id, *law, *on);
+                Ok(())
             }
             (Issuer::Empire(id), Command::IntelligenceBudget { amount }) => {
                 self.spies.office_mut(id).budget = i64::from(*amount);
@@ -6157,7 +6180,7 @@ impl StableHash for GameState {
 /// original reads them from the empire's modifier list, which also gets
 /// government modifiers; not ported yet. Technology effects are added
 /// where they are read.)
-/// An empire's modifiers: race, technologies, leaders and laws.
+/// An empire's modifiers: race, technologies and leaders.
 fn empire_mods(rules: &RaceRules, e: &Empire) -> crate::modifiers::Modifiers {
     rules
         .race_for(e.id, e.race)

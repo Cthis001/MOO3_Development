@@ -19,6 +19,18 @@ fn picture_name(hook: &Node) -> Option<&str> {
     })
 }
 
+/// Whether a value button (`SMVALBTN`) is smart-stretched over its rect
+/// (`0x734460`, `0x733b80`): bits 4 and 8 of its kind, its first byte. Of
+/// the layouts' buttons only kinds 5 (the senate election's ABSTAIN) and 9
+/// (the planets screen's order buttons) have one.
+fn fills_rect(hook: &Node) -> bool {
+    let kind = hook.values.iter().find_map(|v| match v {
+        Value::U8(k) => Some(*k),
+        _ => None,
+    });
+    kind.is_some_and(|k| k & 0xc != 0)
+}
+
 /// How opaque a stretched tile is drawn: the last field of an `SMSTTILE`
 /// or `TRISTILE` (`iiisiii`: ids, picture, mode, scale, opacity). The
 /// SitRep's report backing and header tab (`ReprtBkg`, `Tab`) are 0.25,
@@ -310,7 +322,8 @@ pub struct View {
     pub nudge: std::collections::BTreeMap<String, [f32; 2]>,
     /// Colours the game tints a rect's white pictures with at run time
     /// (`tBitmapInfoDisplay` and tile colour, `+0x4c`): by the rect's
-    /// name, `name#n` (the n-th rect of that name) or `name/picture`.
+    /// name, `name@x,y`, `name#n` (the n-th rect of that name) or
+    /// `name/picture`.
     pub tints: std::collections::BTreeMap<String, [u8; 3]>,
     /// The panel open from a tab (`SMRTAPTR`'s target): its tab is drawn
     /// pressed.
@@ -331,6 +344,9 @@ pub struct View {
     /// layouts say 0 (black) but show (235, 235, 220) on cthis's
     /// screenshot of the original (plan 7.14, E1).
     pub light: bool,
+    /// Words given at run time stay on one line at the layout's own size,
+    /// as a ledger row's do, instead of wrapping and shrinking to fit.
+    pub unwrapped: bool,
     /// How opaque the game makes a rect's pictures (`BINFODSP`, `+0x40`)
     /// at run time, by its name or as `parent/name`: the highlight of a
     /// list's row, 0 unless it is picked.
@@ -640,7 +656,8 @@ const UNDERLINE_GAP: f32 = 2.0;
 const LINK_RECT: &str = "HYPRLINK";
 
 /// Underlines the links of a text's drawn `lines` (each at its place, as
-/// high as said), in the words' colour, or in black under the pointer
+/// high as said), each through the one character after its name as the
+/// original's are ("Tania III!", the space after "Diplomacy"), in the words' colour, or in black under the pointer
 /// (`0x702ef0`); and keeps where they are ([`links_shown`]).
 fn underline(
     lines: &[String],
@@ -664,10 +681,13 @@ fn underline(
     for (line, &(at, high)) in lines.iter().zip(places) {
         // The pieces between the marks: every other one is a link.
         let mut before = String::new();
-        for (i, piece) in line.split(LINK_END).enumerate() {
+        let mut pieces = line.split(LINK_END).enumerate().peekable();
+        while let Some((i, piece)) = pieces.next() {
             if i % 2 == 1 {
+                let next = pieces.peek().and_then(|(_, p)| p.chars().next());
+                let name: String = piece.chars().chain(next).collect();
                 let at = [at[0] + wide(&before), at[1]];
-                let size = [wide(piece), high];
+                let size = [wide(&name), high];
                 let lit = is_lit(LINK_RECT, at);
                 let [r, g, b] = if lit {
                     [0, 0, 0]
@@ -804,6 +824,10 @@ fn tint_of(
     if let Some(c) = view.tints.get(name) {
         return Some(*c);
     }
+    let [x, y] = rect.position().unwrap_or_default();
+    if let Some(c) = view.tints.get(&format!("{name}@{x},{y}")) {
+        return Some(*c);
+    }
     let n = layout
         .nodes
         .iter()
@@ -899,29 +923,46 @@ fn place(
         let class = hook.class.text();
         let class = class.as_str();
         if class == "SMRBHOOK" {
-            // A radio group: its picture holds four frames, off and on
-            // first; each button gets one at its corner.
-            let Some(strip) = picture_name(hook).and_then(|n| paint.picture(n)) else {
-                continue;
-            };
-            let h = strip.height / 4;
+            // A radio group: its picture holds four frames, off, on and
+            // their greyed ones (the view's button 3, by the group);
+            // each button gets one at its corner. A button that names a
+            // picture of its own has that (the senate election's ABSTAIN).
             let chosen = view
                 .radio
                 .get(&format!("{name}@{},{}", pos[0], pos[1]))
                 .or_else(|| view.radio.get(&name))
                 .copied();
+            let grey = view
+                .buttons
+                .get(&format!("{name}@{},{}", pos[0], pos[1]))
+                .or_else(|| view.buttons.get(&name))
+                == Some(&3);
             for (i, b) in radio_buttons(layout, rect).into_iter().enumerate() {
                 // A hidden button shows no frame either.
                 if hidden(layout, b, &b.name.text(), view) {
                     continue;
                 }
-                let frame = u32::from(chosen == Some(i));
+                let own = layout
+                    .hooks(b)
+                    .into_iter()
+                    .find(|h| h.class.text() == "SMVALBTN");
+                let Some(strip) = own
+                    .and_then(picture_name)
+                    .or_else(|| picture_name(hook))
+                    .and_then(|n| paint.picture(n))
+                else {
+                    continue;
+                };
+                let on = u32::from(chosen == Some(i)) + if grey { 2 } else { 0 };
                 let p = b.position().unwrap_or_default();
-                let x = guide(&strip);
-                out.push(Placed::at(
-                    strip.crop(x, frame * h, strip.width - x, h),
-                    [at[0] + p[0], at[1] + p[1]],
-                ));
+                let p = [at[0] + p[0], at[1] + p[1]];
+                let image = frame(&strip, on);
+                match b.size() {
+                    Some(size) if own.is_some_and(fills_rect) => {
+                        out.extend(Placed::nine_slice(&image, p, size));
+                    }
+                    _ => out.push(Placed::at(image, p)),
+                }
             }
         } else if matches!(class, "CALBKI32" | "CALBKATO" | "SMRTAPTR") {
             // Every button shows its picture: the first frame unless the
@@ -1033,12 +1074,8 @@ fn place(
             }
             let x = guide(&strip);
             let image = strip.crop(x, frame * h, strip.width - x, h);
-            // Kind 9 is a button the size of its rect (the planets
-            // screen's Send Colony Ship), smart-stretched over it.
-            if matches!(
-                hook.values.iter().find(|v| matches!(v, Value::U8(_))),
-                Some(Value::U8(9))
-            ) {
+            // The planets screen's Send Colony Ship (kind 9).
+            if fills_rect(hook) {
                 out.extend(Placed::nine_slice(&image, at, size));
             } else {
                 out.push(Placed::at(image, at));
@@ -1222,6 +1259,8 @@ fn place(
                 view.pictures
                     .get(&format!("{bare}/{name}"))
                     .or_else(|| view.pictures.get(&name))
+                    // Or by its place, like the ballot's two portraits.
+                    .or_else(|| view.pictures.get(&format!("{name}@{},{}", pos[0], pos[1])))
             })
             .flatten();
             let Some(image) = set
@@ -1371,7 +1410,7 @@ fn place(
             let words = match text {
                 Some(w) => {
                     // The game's own words, given at run time, wrap.
-                    style.wrap |= !shared;
+                    style.wrap |= !shared && !view.unwrapped;
                     w.clone()
                 }
                 None => fill(
@@ -2689,7 +2728,8 @@ mod tests {
             &mut out,
         );
         let sizes: Vec<_> = out.iter().map(|p| p.size).collect();
-        assert_eq!(sizes, [[35.0, 10.0], [65.0, 10.0], [40.0, 1.0]]);
+        // The line runs on under the space after the name.
+        assert_eq!(sizes, [[35.0, 10.0], [65.0, 10.0], [45.0, 1.0]]);
         let line = out[1].at;
         assert_eq!(out[2].at, [line[0], line[1] + 10.0]);
         assert_eq!(
@@ -2698,7 +2738,7 @@ mod tests {
         );
         let links = links_shown();
         assert_eq!(links.len(), 1);
-        assert_eq!((links[0].at, links[0].size), (line, [40.0, 10.0]));
+        assert_eq!((links[0].at, links[0].size), (line, [45.0, 10.0]));
         assert_eq!(links[0].label, "Tond III");
         assert!(links_shown().is_empty());
         // Under the pointer.
@@ -2715,6 +2755,21 @@ mod tests {
         assert_eq!(out[2].image.rgba, [0, 0, 0, 255]);
         set_lit(None);
         links_shown();
+        // Under a stop, but not the spaces after it; and to the text's end.
+        for (after, wide) in [("!  Now", 45.0), ("", 40.0)] {
+            let words = format!("{}{after}", linked("Tond III"));
+            let mut out = Vec::new();
+            place_text(
+                [10.0, 20.0],
+                [200.0, 40.0],
+                &words,
+                &style,
+                &mut Ink,
+                &mut out,
+            );
+            assert_eq!(out[1].size, [wide, 1.0], "{after:?}");
+            links_shown();
+        }
     }
 
     #[test]
@@ -2900,5 +2955,75 @@ mod tests {
         let placed = lay_out(&layout, [0.0, 0.0], &view, &mut Strip);
         let frames: Vec<([f32; 2], u8)> = placed.iter().map(|p| (p.at, p.image.rgba[0])).collect();
         assert_eq!(frames, [([15.0, 15.0], 0), ([15.0, 40.0], 1)]);
+    }
+
+    #[test]
+    fn a_radio_groups_button_can_have_its_own_picture() {
+        // The senate election's ABSTAIN: its own picture, and kind 5, whose
+        // bit 4 stretches it over the button's rect.
+        let mut group = rect(1, [2, 0, 0, 0, 10], [10.0, 10.0], [100.0, 60.0]);
+        group.name = tag("Group");
+        let mut a = rect(2, [0, 1, 0, 3, 20], [5.0, 5.0], [29.0, 31.0]);
+        a.name = tag("Btn1");
+        let mut b = rect(3, [0, 1, 2, 0, 30], [5.0, 30.0], [40.0, 20.0]);
+        b.name = tag("Btn2");
+        let button = |id, of, kind, picture: &str| {
+            let mut h = hook(id, of, 0, "SMVALBTN", Value::U8(kind));
+            h.values.push(Value::Strs(vec![picture.into()]));
+            h
+        };
+        let layout = Layout {
+            name: "Radios".into(),
+            flags: 0,
+            nodes: vec![
+                group,
+                hook(10, 1, 0, "SMRBHOOK", Value::Str("box".into())),
+                a,
+                button(20, 2, 1, "box"),
+                b,
+                button(30, 3, 5, "pill"),
+            ],
+        };
+        struct Strips;
+        impl Painter for Strips {
+            fn picture(&mut self, name: &str) -> Option<Image> {
+                // Four 3-high frames, each filled with its number, and 100
+                // more for the pill.
+                let base = if name == "pill" { 100 } else { 0 };
+                Some(Image {
+                    width: 3,
+                    height: 12,
+                    rgba: (0..12u8).flat_map(|y| [base + y / 3; 12]).collect(),
+                })
+            }
+            fn text(&mut self, _: &str, _: &TextStyle) -> Option<Image> {
+                None
+            }
+        }
+        let draw = |chosen, grey: bool| {
+            let mut view = View::default();
+            view.radio.insert("Group".into(), chosen);
+            if grey {
+                view.buttons.insert("Group".into(), 3);
+            }
+            lay_out(&layout, [0.0, 0.0], &view, &mut Strips)
+        };
+        for (chosen, grey, boxed, pill) in
+            [(1, false, 0, 101), (0, false, 1, 100), (0, true, 3, 102)]
+        {
+            let placed = draw(chosen, grey);
+            // The box at its own size, then the pill in nine pieces that
+            // fill its rect.
+            assert_eq!(placed.len(), 10);
+            assert_eq!(placed[0].image.rgba[0], boxed);
+            assert_eq!(placed[0].size, [3.0, 3.0]);
+            assert!(placed[1..].iter().all(|p| p.image.rgba[0] == pill));
+            assert_eq!(placed[1].at, [15.0, 40.0]);
+            let last = &placed[9];
+            assert_eq!(
+                [last.at[0] + last.size[0], last.at[1] + last.size[1]],
+                [55.0, 60.0]
+            );
+        }
     }
 }
