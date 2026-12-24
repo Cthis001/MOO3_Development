@@ -587,3 +587,91 @@ fn planet_money() {
         }
     });
 }
+
+/// What spies do in a turn, over many dice: the `SpyMissions` rows, and
+/// for each save how often each mission's reports come in one turn with
+/// `MOO3_SPY_SEEDS` seeds (40), then how many technologies the person in
+/// it loses over ten turns with a quarter as many. Run as the probe above,
+/// with `spy_missions` for the test name.
+#[test]
+#[ignore = "measuring tool: needs MOO3_INSTALL_DIR with autosaves; run with --ignored --nocapture"]
+fn spy_missions() {
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to an install with saves in SaveGameFiles");
+        return;
+    }
+    let seeds = std::env::var("MOO3_SPY_SEEDS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(40u64);
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(Arc::new(moo3_sim::FleetRules::new(&rules, &designs))),
+        ..Default::default()
+    };
+    let spies = &config.races.as_ref().unwrap().spies;
+    println!("openness {:?}", spies.activity.map(|a| a.to_f64()));
+    for m in &spies.missions {
+        println!(
+            "{} circle {} ops {} balls {} {} {:?} turns {} -> {} / {}",
+            m.id, m.circle, m.ops, m.balls, m.class, m.modifiers, m.turns, m.source, m.target
+        );
+    }
+    let told: std::collections::BTreeSet<&str> = spies
+        .missions
+        .iter()
+        .flat_map(|m| [m.source.as_str(), m.target.as_str()])
+        .filter(|s| !s.is_empty())
+        .collect();
+    for path in &saves {
+        let data = std::fs::read(path).unwrap();
+        let file = path.display().to_string();
+        let start = GameState::from_original(&data, &file, &config).unwrap();
+        println!("\n{file}");
+        for (i, o) in start.spies.offices.iter().enumerate() {
+            for s in o.spies.iter().flatten().filter(|s| s.status != 0) {
+                println!(
+                    "  empire {i} spy in {:?}: circle {} status {} dagger {} cloak {} edge {:?}",
+                    s.target,
+                    s.circle,
+                    s.status,
+                    s.dagger,
+                    s.cloak,
+                    s.target.map(|t| o.advantage[t.0 as usize])
+                );
+            }
+        }
+        let mut kinds: BTreeMap<String, u32> = BTreeMap::new();
+        for seed in 0..seeds {
+            let mut played = start.clone();
+            played.seed = seed + 1;
+            played.advance(&[]);
+            for r in &played.reports {
+                if told.contains(r.kind.as_str()) {
+                    *kinds
+                        .entry(format!("{} to {}", r.kind, r.empire.0))
+                        .or_default() += 1;
+                }
+            }
+        }
+        println!("  one turn, {seeds} seeds: {kinds:#?}");
+        for seed in 0..seeds / 4 {
+            let mut played = start.clone();
+            played.seed = seed + 1;
+            let mut stolen = Vec::new();
+            for _ in 0..10 {
+                played.advance(&[]);
+                for r in &played.reports {
+                    if r.kind == "StealTechT" {
+                        stolen.push((played.turn, r.empire.0));
+                    }
+                }
+            }
+            println!("  ten turns, seed {}: stolen from {stolen:?}", seed + 1);
+        }
+    }
+}
