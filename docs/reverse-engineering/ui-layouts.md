@@ -2848,6 +2848,34 @@ The history graph leaves out the newest snapshot in the original too: its
 saves hold one snapshot more than the turn (201 on turn 200), and each
 empire's line ends at the turn (`+0x34`, set by `0x6b9750`).
 
+### A technology followed from the SitRep (8.8)
+
+Checked on the KLACKON save of turn 200 with the link of "Spies have stolen
+the Sub-Light Drives technologies from us!":
+
+* The link (`0x456740`) keeps the technology's id (`0x9c2478`) and presses
+  the TECHNOLOGY tab, which then opens on MATRIX (`0x45b860`). The MATRIX
+  tab's own code (`0x45b4f0`) sets VIEW BY to the player each time.
+* The rows are laid out with the followed technology's row at the top
+  (`0x45a4c0`: its row wins over the last known one's), as far as the list
+  scrolls, whether or not it was already in sight.
+* **String keys ignore case.** `0x6e8490` puts the key in capitals
+  (`0x6e7760`) before it looks it up. The tech sheet's `TBWrpD03` is
+  `TBWRPD03` in `wsTechnology.txt`; about 90 of the sheet's description
+  keys differ from the strings in case alone, and the port showed none of
+  those texts. The cost, hull space and speed are written out in the
+  string; the game fills nothing in.
+* **Scroll bars with nothing to scroll** (`0x706c10`). The thumb gets no
+  length. With `0x40` in the flags of its `SCRLTHMB` (the first byte: 66,
+  not 2) the arrows and the track go too; without it the arrows are only
+  greyed. 33 thumbs in the shipped layouts have the mark, `TechDShk` (this
+  description) among them; the matrix's rows (`MatrxShk`) do not.
+* **Tabs.** Opening a tab puts `Backgrnd` on top of the other parts and
+  then the tab on top of that (`0x45b4f0` for MATRIX, `0x458c70` for
+  RESEARCH, both by `0x6eccb0`). So the shut tab ends behind the panel's
+  top line and the open one runs into the panel. `Technology_screen` and
+  `Technology_screen2` list their parts in those two orders.
+
 ## Planets screen's LOCATION tab (QA v5)
 
 The Planets screen's tabs (`Planets_Info2` and `Planets_Location`) switch
@@ -3665,8 +3693,7 @@ builds the list again. The list marks obsolete designs with `SDSCSLOB`.
   the port's scroll thumb for text that needs no scrolling. A thumb of no
   length is no longer drawn on any screen.
 - With no spy, the original shows 0 for the figures and greys AGENT
-  INSERTION and the retire button. The port leaves the figures blank and the
-  buttons lit.
+  INSERTION and the retire button. The port does too.
 
 ## Planets list's order and words (QA round 15)
 
@@ -3833,7 +3860,8 @@ the leader's job (`0x443cb0`), and `0x68f9b0` empties the place, with no report.
 port's is `Command::DismissLeader`. The leader is not hired again.
 
 **SPY TRAINING** (`0x4457a0`, `0x445680`). A row (`Leaders_Esp_Train`) shows the circle,
-what is left to pay (cost x turns left / turns in all, `0x6cd8c0`) and the turns till it
+what is left to pay (cost x turns left / turns in all, `0x6cd8c0`, without `SpyCost`, also
+for one just taken on) and the turns till it
 is done, with those of the rows above. DELETE SELECTED marks a row, dark red, and becomes
 RESUME TRAINING; a recruit taken on the same turn leaves at once (`0x6ce7d0`). RECRUIT
 THIS SPY TYPE is meant to be grey on a full line (`0x446610`, `0x445140`), but the check
@@ -3842,11 +3870,15 @@ runs too early as the screen opens, so it is lit until the first press.
 **AGENTS IN THE FIELD, AGENT INSERTION** (`0x446000`). A row (`Leaders_Esp_Empire`) has
 the empire's flag in its colour, its name and the number of agents. The name is red while
 agents there are called home; RECALL AGENTS then says CANCEL RECALL (`LDRSECRE`).
+AGENT INSERTION lists every empire slot the viewer has had contact with (`0x445fb0`,
+`0x5bdf80`) but its own, in slot order, so the New Orions come first.
 
 **LIST OF SPIES** (`0x445990`). Spies abroad come first, then those at home, each from the
 office's last to its first (`0x448e30`). The last column is the spy's order, if it has
 one, else what it is doing. AGENT INSERTION is grey unless the spy is at home. With no
-spy the figures are 0. Unticking the retire box gives the spy back its orders.
+spy the figures are 0. Cloak, dagger, luck and loyalty are shown with the owner's
+modifiers (`0x6ccd10`, `0x6cce70`, 1 to 10; `0x6ccba0`, no limit; `0x6ccb00`, at most 100).
+Unticking the retire box gives the spy back its orders.
 
 A double click on a row presses its list's button. A list that fits has a bar with no
 thumb and grey arrows; an empty one has lit arrows and no thumb.

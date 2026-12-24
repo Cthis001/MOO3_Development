@@ -224,8 +224,8 @@ fn leads(state: &GameState, names: &Names, kind: &str, id: &str, name: &str) -> 
         }
         "Leaders" => Some(Link::Leaders),
         "Spies" => {
-            let ids = state.races.as_ref().map_or(0, |r| r.spies.name_ids.len());
-            let shown = |n: &i64| crate::personnel::operative_name(state, Some(&names.strings), *n);
+            let ids = state.races.as_ref().map_or(0, |r| r.spies.name_texts.len());
+            let shown = |n: &i64| crate::personnel::operative_name(state, *n);
             (0..ids as i64)
                 .find(|n| shown(n).trim() == name)
                 .map(Link::Spy)
@@ -408,7 +408,7 @@ fn value_text(state: &GameState, names: &Names, v: &Value) -> String {
             crate::main_screen::bill_title(state, &names.strings, *id, *target)
         }
         Value::Number(n) => n.to_string(),
-        Value::Spy(n) => crate::personnel::operative_name(state, Some(&names.strings), *n),
+        Value::Spy(n) => crate::personnel::operative_name(state, *n),
         Value::Text(name) | Value::Leader(name) => name.clone(),
         Value::Area(code) => crate::main_screen::area_name(names, u8::try_from(*code).unwrap_or(0)),
         Value::Units { kind, count } => {
