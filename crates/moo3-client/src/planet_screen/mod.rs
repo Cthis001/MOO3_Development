@@ -62,6 +62,8 @@ pub struct Game<'a> {
     pub queued: &'a [Command],
     pub layouts: &'a Layouts,
     pub pictures: Option<&'a PlanetPictures>,
+    /// Whether a Shift key is down.
+    pub shift: bool,
 }
 
 impl<'a> Game<'a> {
@@ -557,6 +559,8 @@ pub struct PlanetScreen {
     /// The ITEMIZED BUILD LIST open: 0 the military queue, 1 the
     /// planetary one.
     queue: Option<u8>,
+    /// The picked offer and how many; [`economics::GROUP`] is its own line,
+    /// not one of the numbers under it.
     build: Option<(economics::Choice, u8)>,
     /// The picked entry of the open queue.
     entry: Option<u8>,
@@ -974,7 +978,8 @@ impl PlanetScreen {
                 self.scroll.remove(TEXT_LIST);
             }
             Act::Build(c, count) | Act::Number(c, count) => {
-                self.pick_build(c, count);
+                let line = matches!(act, Act::Build(..));
+                self.pick_build(c, if line { economics::GROUP } else { count });
                 // The second press of a double click builds it, or opens or
                 // folds the branch on the line that has one (`0x5756d0`).
                 if last == Some(act) {

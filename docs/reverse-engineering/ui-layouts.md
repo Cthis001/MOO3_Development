@@ -697,7 +697,8 @@ or the viewer's own where nobody lives. It sets
 * on planets not the viewer's, the fertility word, for the regions nobody
   lives in (below), and the gravity's colour (`0x4c9e70`);
 * the species of the empty regions in the most population (`0x4cbc60`, slot
-  171; a region with people keeps its own people's limit, `0x6bc420`);
+  171; a region with people keeps its own people's limit, `0x6bc420`, but
+  only once a turn has been played: `population.md`, "The cache");
 * the Fertility sort.
 
 The Terraform Zone sort and the Similar Environment filter (`0x4ce2c0`:
@@ -1535,9 +1536,10 @@ want to exit the game?", `EXITPROG`) or `MainUI_QuitCurrentGame_Panel`
 `pic_errorwindow` with CANCEL (`CncelBtR`) and CONFIRM (`CnfrmBtR`).
 
 The port draws the list over everything on a dark backing. A click
-anywhere closes it, and Quit Game asks with the exit panel, since the
-port has no main menu to go back to yet. Escape with nothing open asks
-too, and a second Escape cancels. The other items do nothing yet. The
+anywhere closes it, and Quit Game asks with the exit panel. Escape with
+nothing open asks the other question, whether to end the current game
+(`0x452160` calls `0x44e400`, as New Game does), and a second Escape
+cancels; Enter is its CONFIRM (`0x44e390`). The
 panel's text is 16 point in a 211x59 rect and wraps to three lines in the
 port's wider font. Wrapped text too tall for its rect is now drawn
 smaller, down to 70% of its size, before any of it is cut.
@@ -1894,15 +1896,23 @@ What the controls do (traced 2026-12-21, panel setup at `0x5766a0`):
 - An entry is a drop target (`0x575b40`): an item dropped on entry `k`
   that sits at place `i` of the military queue is moved there (`i != k`)
   with order 61's move (`0x666c00(i, k, empire, 0)`).
-- A right click on an entry (`0x575a80`) picks it and presses `BQItmBtn`
-  (both slot `0x58`, a click; the button's is `0x734ec0`, which calls its
-  callback `0x5750e0`), so it scraps the entry at once.
+- A right click on an entry with **Shift** down (`0x575a80`, which
+  `0x5767b4` puts on the right-button handlers, `RTMBHDLR`, of `BldItem0` to
+  `BldItem2`; it asks `0x6e4b80`, `GetKeyState(VK_SHIFT)`) picks it and
+  presses `BQItmBtn` (both slot `0x58`, a click; the button's is `0x734ec0`,
+  which calls its callback `0x5750e0`), so it scraps the entry at once.
+  Without Shift a right click does nothing, not even pick. (An earlier
+  version of this page left the Shift out.)
 - A second click on an entry or an available item within half a second
   (`0x7336d0`, the wait at `0x93b0a8`) sets the component's byte `+0x21`
   for that click, and `0x5756d0` then presses `BQItmBtn`: on an entry it is
   SCRAP ITEM, points or not, as below; on an available item BUILD ITEM; on a
   ground unit's or ship's own line it opens or folds the branch of numbers
   instead. The port does the same.
+- A group's own line and the numbers 1, 5 and 10 under it are toggles of
+  their own (`0x575d60`, `0x575f20`), and `0x5756d0` lights the one that was
+  clicked: a click on an open group lights the group, not its 1. Both build
+  one.
 - Picking an entry or an available item (`0x5756d0`) fills
   SELECTED ITEM DETAILS (`0x5754b0`: name, description, picture,
   `PLTBQCST` cost and turns) and names the button: BUILD ITEM
@@ -1936,7 +1946,7 @@ one dragged onto another takes its place (`MoveBuild`, the same move as the
 original's drop); with an entry picked the button reads SCRAP ITEM and takes it out
 (`RemoveBuild`), or marks it (`ScrapBuild`, tag 124: `BuildItem::scrap`,
 which `zoning::drop_scrapped` acts on once the empire's orders are done).
-A right click on an entry scraps it at once. The lock sends `SetRepeat` and shows the planet's
+A right click on an entry with Shift down scraps it at once. The lock sends `SetRepeat` and shows the planet's
 repeat as this turn's orders leave it. The list shows this turn's moves
 and removals at once.
 
@@ -2590,8 +2600,11 @@ layout says how many show: Planets 4, the shipyards' two FLEETS lists 10 and 13,
 Game 3, the Combat Scheduler 4. No line is cut (`0x704d00`). An arrow or a notch
 of the wheel, however far it was turned, goes one line (`0x7074f0`,
 `0x7075a0`), the track a page (`0x707450`), and a dragged thumb gives the line
-its place rounds down to and stays where it is (`0x707380`). A new order or
-filter goes back to the top, or as far as shows the picked line (`0x705210`).
+its place rounds down to and stays where it is (`0x707380`). A new order, view
+or filter (`0x4c8760`) keeps the list's place: slot 24 (`0x704fb0`) sets the
+first line to 0, but then the thumb (`0x7072d0`) hands its own line back
+(`0x704de0`), no further than the new end. The picked line is then brought just
+into view, whichever side it is on (`0x705260`).
 The Planets list does so (`scroll_bar::Lines`). The port's other lists still go
 by `screen::bar_step`, which rounds a dragged thumb to the nearest line. Page
 Up, Page Down, Up and Down over such a list (`0x7075a0`) are not in the port.
@@ -2789,7 +2802,10 @@ line's bottom border is the next one's top. `0x4c9030` builds a line:
   is always `PLSRPOPU`, "Population : current / max", the most being
   what the planet holds for the viewer's race.
 
-`PlanSelBig` highlights the picked line.
+`PlanSelBig` highlights the picked line: `pic_bluehighlight_1pb`, itself 40%
+solid, at full strength, so (41, 81, 99) over black. `0x705590` puts it at the
+line's place. In a picture of the original it lies under what the line shows:
+the bar, the words and the white lines keep their colours.
 
 The holder column's species and race words, the list's own order, the
 money line and Shipyard Capacity are ported since; see "Planets list's
@@ -3758,7 +3774,7 @@ below is placed from the map rect's corner (`StarDspR`, 2,22).
 
 **The view (`0x492190`).** Eight orbit slots. A slot with a planet gets
 its ring, picture `orbitring%02d` (`Graphics/UI/System`), tinted its
-holder's colour (palette colour 6 for no one, grey when contested). A
+holder's colour (colour 6, white, for no one, grey when contested). A
 planet nobody owns takes the colour of the one empire with people there,
 its name in small letters; with several, the player's colour and brackets
 if it is one of them, else the grey. The
@@ -3769,8 +3785,12 @@ by 535). Every planet is drawn at the camera's angle (`fpatan` of the
 camera's place), so they lie on one line out from the star, each with
 its name, size 11, under it. A picked planet has the
 `target_sys` marker: `SML` under size 4, `MED` under 8, else `LRG`
-(`0x48fb00`). On opening, the player's first planet there is picked
-(`tSysViewSurveyMode_v12`, `0x491f80`), or none.
+(`0x48fb00`). On opening, the player's main planet there is picked
+(`tSysViewSurveyMode_v12`, `0x491f80`, the presence's `+0x1c`), or none:
+the first planet the empire gained there (slot 74, `0x6d9d60`), until a
+system seat is finished on another (slot 14, `0x6d9d30`) or it is lost (slot
+15, `0x6d9d00`: then the first of those left). So it is not always the
+innermost: V at Drakka and IV at Tania on the turn-200 KLACKON save.
 
 **Clicks (`0x48fb00`).** A planet picks it and refills the shown tab
 (SURVEY `0x48ea50` and `0x58bee0`, FORCES `0x48f800`). A click on the

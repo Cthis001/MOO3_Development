@@ -157,10 +157,12 @@ impl Lines {
         self.first.min(fit.last())
     }
 
-    /// The top of the list, or as little further as shows line `picked`
-    /// (`0x705210`).
-    pub fn showing(picked: Option<usize>, shown: usize) -> Lines {
-        let first = picked.map_or(0, |i| (i + 1).saturating_sub(shown));
+    /// Where the bar was, as its lines changed (`0x4c8760`: the thumb gives
+    /// its line back, `0x707380`), or as little further as shows line
+    /// `picked` (`0x705260`).
+    pub fn kept(self, picked: Option<usize>, fit: LineFit) -> Lines {
+        let was = self.first(fit);
+        let first = picked.map_or(was, |i| was.min(i).max((i + 1).saturating_sub(fit.shown)));
         Lines { first, left: None }
     }
 
@@ -385,9 +387,13 @@ mod tests {
         assert_eq!(to.first(fit), 10);
         crate::thumb::release();
         // A picked line is brought just into view.
-        assert_eq!(Lines::showing(Some(3), 4), top);
-        assert_eq!(Lines::showing(Some(9), 4).first(fit), 6);
-        assert_eq!(Lines::showing(None, 4), top);
+        assert_eq!(top.kept(Some(3), fit), top);
+        assert_eq!(top.kept(Some(9), fit).first(fit), 6);
+        let at = top.step(5, fit);
+        assert_eq!(at.kept(None, fit), at);
+        assert_eq!(at.kept(Some(7), fit), at);
+        assert_eq!(at.kept(Some(2), fit).first(fit), 2);
+        assert_eq!(at.kept(None, LineFit { total: 6, ..fit }).first, 2);
     }
 
     #[test]

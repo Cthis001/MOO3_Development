@@ -302,11 +302,11 @@ impl Hud {
             }
             ListBox::PlanetSort(i) => {
                 self.planet_sort[i] = line;
-                self.planets_top(state, player);
+                self.planets_again(state, player);
             }
             ListBox::PlanetView => {
                 self.planet_view = line;
-                self.planets_top(state, player);
+                self.planets_again(state, player);
             }
             ListBox::PlanetDetails => self.planet_details = line,
             ListBox::Government => {

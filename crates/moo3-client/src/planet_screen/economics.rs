@@ -51,6 +51,9 @@ const FIGURES: [(&str, &str); 5] = [
 ];
 /// The numbers of an order the list offers (`0x575f20`).
 const COUNTS: [u8; 3] = [1, 5, 10];
+/// An offer's own line, which is picked apart from the numbers under it
+/// (`0x575d60`) and orders one.
+pub(super) const GROUP: u8 = 0;
 /// A queue holds no more than this many entries (`0x5750e0`).
 const PLACES: usize = 3;
 /// From where the panel shortens its sums and what they add up
@@ -663,7 +666,7 @@ impl PlanetScreen {
             };
             let open = self.opened.contains(&c);
             let picked = |n: u8| build == Some((c, n));
-            line(10.0, 1, Act::Build(c, 1), picked(1) && !open);
+            line(10.0, 1, Act::Build(c, 1), picked(GROUP));
             if open {
                 for n in COUNTS {
                     line(22.0, n, Act::Number(c, n), picked(n));
@@ -679,7 +682,7 @@ impl PlanetScreen {
         let entry = self.entry.and_then(|k| queue.get(usize::from(k)));
         let shown = match (entry, build) {
             (Some(i), _) => Some((choice_of(i), i.clone())),
-            (None, Some((c, n))) => item(g, c, n).map(|i| (c, i)),
+            (None, Some((c, n))) => item(g, c, n.max(1)).map(|i| (c, i)),
             _ => None,
         };
         let mut picture = String::new();
@@ -725,11 +728,15 @@ impl PlanetScreen {
         }
     }
 
-    /// A press on a queue's entry: it is picked. A right one does what
-    /// SCRAP ITEM does to it (`0x575a80`), and so does the second press of
-    /// a double click (`last` is what the first was on; `0x5756d0` presses
+    /// A press on a queue's entry: it is picked. A right one with Shift
+    /// down does what SCRAP ITEM does to it (`0x575a80`; without Shift it
+    /// does nothing, `0x6e4b80`), and so does the second press of a double
+    /// click (`last` is what the first was on; `0x5756d0` presses
     /// the button).
     pub(super) fn entry(&mut self, g: &Game, k: u8, right: bool, last: Option<Act>) -> Done {
+        if right && !g.shift {
+            return Done::Stay;
+        }
         self.build = None;
         self.scroll.remove(TEXT_LIST);
         self.entry = Some(k);
@@ -823,7 +830,7 @@ impl PlanetScreen {
         // A building just ordered is no longer offered.
         let offered = |c: &Choice| offers(g, &p, queue).contains(c);
         let picked = self.build.filter(|(c, _)| held < PLACES && offered(c));
-        let Some((c, count)) = picked else {
+        let Some((c, count)) = picked.map(|(c, n)| (c, n.max(1))) else {
             return Done::Stay;
         };
         Done::Order(match c {

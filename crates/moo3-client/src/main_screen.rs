@@ -8112,6 +8112,45 @@ pub(crate) mod tests {
         assert_eq!(on(&state, 3), [true, true, false]);
     }
 
+    /// What QA read off the original on the save just loaded (row 7.14):
+    /// on a planet nobody owns every region counts for the species VIEW BY
+    /// names, lived in or not. Once a turn is played the regions with
+    /// people hold their own people's limit (original bug 36).
+    #[test]
+    fn free_planets_most_people_match_the_original_on_the_turn_200_save() {
+        let Some((mut state, me, names)) = turn_200() else {
+            return;
+        };
+        let words = planet_view_words(&names);
+        let most = |state: &GameState, name: &str, view: &str| {
+            let systems = state.galaxy.systems.iter().enumerate();
+            let mut all = systems.filter_map(|(star, s)| Some((star, s.as_ref()?)));
+            let p = all.find_map(|(star, s)| {
+                let mut planets = s.planets.iter().enumerate();
+                planets.find(|(i, _)| planet_name(state, star, *i) == name)
+            });
+            let p = p.expect(name).1;
+            let view = words.iter().position(|w| w == view).expect(view);
+            let asked = shown_species(state, me, p, view).map(|s| s as u8);
+            state.planet_room(p, me, asked).to_f64().round() as i64
+        };
+        let seen = [
+            ("Alahain-B II", "Geodic", 6),
+            ("Alpha Ceti III", "Geodic", 16),
+            ("Alzirr I", "Geodic", 53),
+            ("Alzirr II", "Geodic", 39),
+            ("Griflet III", "Geodic", 64),
+            ("Alahain-B II", "Cybernetik", 23),
+            ("Alahain-B II", "Harvesters", 10),
+            ("Alahain-B II", "Insectoid", 18),
+        ];
+        let port = seen.map(|(name, view, _)| (name, view, most(&state, name, view)));
+        assert_eq!(port, seen);
+        state.advance(&[]);
+        let own = most(&state, "Alahain-B II", "Dominant");
+        assert_eq!(most(&state, "Alahain-B II", "Cybernetik"), own);
+    }
+
     /// QA saw these in the original on the same save (row 7.14).
     #[test]
     fn ratings_match_the_original_on_the_turn_200_save() {
