@@ -52,7 +52,7 @@ One commit a step. Anything left is named in the plan row.
 Checked on the same save, freshly loaded, opened from the Planets tab. Every
 figure QA gave for the original is now the port's. The traces are in
 `docs/reverse-engineering/ui-layouts.md`, "What the planet screen's figures
-are"; the original's own mistakes are rows 137 to 141 of
+are"; the original's own mistakes are rows 142 to 146 of
 `docs/original-bugs.md`.
 
 The section 9 work (PR 508) had already closed step 2 (Subsistence,
@@ -62,9 +62,9 @@ The section 9 work (PR 508) had already closed step 2 (Subsistence,
 |---|---|---|
 | 1 | `0x493c50` draws the star and the row only over the star system view; anything else opens over the darkened map (`0x5714e0`). Both pictures were right | Map, no star, no row |
 | 2 | Closed by PR 508 | Subsistence |
-| 3 | Short amounts from 10,000 (sums) and 100,000 AU (parts). Tax Income is worked out as things stand (`0x69d930`), not last turn's; a loaded game counts its government areas twice (row 137); the areas' multipliers round before the base (`0x66bdce`); the colony factor is the saved one (colony `+0x1f8`). EXPENSES has research money and the first clean-up | Tax 11672, income 11.7k, expenses 6870 (2681 + 1155 + 3034 + 0), banks 103.6k and 108.4k |
-| 4 | `0x57d7f5` reads planet `+0x48`, the idle share of people times all the taxes on them, not the 19% tax rate beside it; 18.37% comes out as 19% (row 139). Causes were not worked out on loading (`0x6997f0`) | 19%, 43%, 0.0 across 8 regions, HighTax; 0.409, 0.161, 0.247 |
-| 5a | `0x57c750` reads ` StpPow`, which the generator lacks (row 140) | 100% / 0, Orbitals 2 |
+| 3 | Short amounts from 10,000 (sums) and 100,000 AU (parts). Tax Income is worked out as things stand (`0x69d930`), not last turn's; a loaded game counts its government areas twice (row 142); the areas' multipliers round before the base (`0x66bdce`); the colony factor is the saved one (colony `+0x1f8`). EXPENSES has research money and the first clean-up | Tax 11672, income 11.7k, expenses 6870 (2681 + 1155 + 3034 + 0), banks 103.6k and 108.4k |
+| 4 | `0x57d7f5` reads planet `+0x48`, the idle share of people times all the taxes on them, not the 19% tax rate beside it; 18.37% comes out as 19% (row 144). Causes were not worked out on loading (`0x6997f0`) | 19%, 43%, 0.0 across 8 regions, HighTax; 0.409, 0.161, 0.247 |
+| 5a | `0x57c750` reads ` StpPow`, which the generator lacks (row 145) | 100% / 0, Orbitals 2 |
 | 5b | First force picked (`0x579cb0`); its figures add the sector leader's ability (`0x59e7d0`). More... is hidden for a force (`0x734960`), and there is no Move button in either game | 67, 10, 235, 80, 90, 15 and the squad's picture |
 | 5c | A line counts as high as its point size (`0x72d700`); the port set bottom lines 4 pixels high, on every screen | Second lines under the first |
 | 5d | The level is the one it was formed with (`+0x1f`) | Trained |

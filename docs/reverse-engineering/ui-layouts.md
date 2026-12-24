@@ -1440,19 +1440,19 @@ Set beside the original's with KLACKON's turn-200 save, Achird I
 - **Tax Income** (`0x69d930`): the planet's gross product and trade at its
   rate, by its own `mTaxColl` and `gTaxColl`; where the planet collects for
   its system, also the system's (`0x6da4c0`). Right after a load each
-  government area is counted twice (`original-bugs.md`, row 137).
+  government area is counted twice (`original-bugs.md`, row 142).
   The areas push with the colony factor the turn worked with (colony
   `+0x1f8`, saved), not one for the people there now.
 - **EXPENSES**: production is the building points' price and the research
   money; maintenance the upkeep and the clean-up it starts with
-  (`0x69a0f0`, `0x6a0c80`); pollution `0x6a0570` (row 138).
+  (`0x69a0f0`, `0x6a0c80`); pollution `0x6a0570` (row 143).
 - **Unemployment and Employment** (`0x57d7f5`): the idle and employed shares,
-  `x 100 + 0.5`, then `%.0f` (row 139). The **unrest count** (`0x699ae0`)
+  `x 100 + 0.5`, then `%.0f` (row 144). The **unrest count** (`0x699ae0`)
   adds up the peopled regions' unrest, never under 0; the **factors**
   (`0x6997f0`, region slot 5 `0x6be540`) are the first four causes, without
   the unrest states themselves.
 - **The shield** (`0x57c750`): `PlnShd01`'s ` StpPow`, 1 when it has none,
-  and the planet's `PlanShld` (row 140).
+  and the planet's `PlanShld` (row 145).
 - **A ground force** goes by the type (`+0x1d`), size (`+0x1e`) and level
   (`+0x1f`) it was formed with, whatever its units are now. The first force
   is picked as the panel opens. Its figures are the means over the units
@@ -1487,8 +1487,19 @@ The larger ECONOMICS panel (`0x576ac0`, `0x577470`):
 - **ITEMIZED BUILD LIST** (`0x574de0`, `0x575f20`): buildings as plain
   lines; ground units and ships as branches of 1, 5 and 10 (`" x %d"`).
   Ground units are technologies too, so they stand among the buildings in
-  the technologies' order (`0x55be80`, `0x666020`), then the designs by
-  number (`0x665b60`).
+  the order of the technologies' map (`0x55be80`, `0x666020`; the id's last
+  letter counts most, so Mobile, Magazine, `AutoAssm`, `SpcMarin`,
+  `ComCntr`, Infantry; `main_screen::map_order`), then the designs by
+  number (`0x665b60`; an orbital only while the planet has room for one more,
+  slots 157 and 158).
+  What a queue is not offered (built, queued, not for this planet) is in
+  [`planet-governor.md`](planet-governor.md), "The queue's limits"; the port
+  asks `GameState::building_offers`. The list is filled again after each
+  order, and a picked item no longer in it is dropped.
+- **Ground units** go by their technologies' names (`0x665270`, the string of
+  the technology's `kUnicode` code) and words (`0x574110`, `kUnicodD`).
+  `GCUTSpcM` is in two string files, "Marine" in `wsGroundCombat` and "Space
+  Marines" in `wsTechnology`; the original's list shows the first.
   BUILD ITEM works while the queue holds fewer than three (`0x5750e0`).
 - A picture name's `-i` turns its colours round: the lock `but_lock-i` is
   white on the black heading.
@@ -1543,8 +1554,19 @@ What the controls do (traced 2026-12-21, panel setup at `0x5766a0`):
 - An entry is a drop target (`0x575b40`): an item dropped on entry `k`
   that sits at place `i` of the military queue is moved there (`i != k`)
   with order 61's move (`0x666c00(i, k, empire, 0)`).
-- A right click on an entry (`0x575a80`) shows it and lights
-  `BQItmBtn`. Picking an entry or an available item (`0x5756d0`) fills
+- A right click on an entry (`0x575a80`) picks it and presses `BQItmBtn`
+  (both slot `0x58`, a click; the button's is `0x734ec0`, which calls its
+  callback `0x5750e0`), so in the original it scraps the entry at once. The
+  port's right click only picks.
+- A second click on an entry or an available item within half a second
+  (`0x7336d0`, the wait at `0x93b0a8`) sets the component's byte `+0x21`
+  for that click, and `0x5756d0` then presses `BQItmBtn`: on an entry it is
+  SCRAP ITEM, points or not, as below; on an available item BUILD ITEM; on a
+  ground unit's or ship's own line it opens or folds the branch of numbers
+  instead. The port does this on entries (not yet on available items); its
+  own first click may have moved another entry there, and the second then
+  takes that move back.
+- Picking an entry or an available item (`0x5756d0`) fills
   SELECTED ITEM DETAILS (`0x5754b0`: name, description, picture,
   `PLTBQCST` cost and turns) and names the button: BUILD ITEM
   (`BQBUILD`) for an available item, SCRAP ITEM or UNSCRAP ITEM
@@ -2391,6 +2413,13 @@ II's Mass Synthesizer says 1 turn, as the original's: a queue asks for no
 more points than it has money for (`economy-turn.md`, "Money for the build
 queues").
 
+The two arrows at the lines' ends (`ToMiltQB`, `ToPlntQB` in
+`PlanStat_Det_Queue`, both `0x4ca4e0`) open the planet's screen as from the
+list, on ECONOMICS with the build list of the military queue (`0x90fb78` = 1)
+or the planetary one (2). They move nothing in a queue. The arrows of the
+other details (`ToPEconB`, `ToPMiltB`, `ToClassB`, `ToPInfrB`) open other
+panels the same way and are not ported.
+
 ### Last turn's ledger from a save (plan 9.65)
 
 The import reads the treasury at the start of the cycle (empire `+0x148`)
@@ -2425,7 +2454,8 @@ same terms.
   line shows the last such field's level. `but_lock` stacks six frames of
   18 (off, on, their lit and greyed frames), not the four most check boxes
   have.
-* **Upcoming possibilities.** Up to three `UpPossb%d` boxes, each a
+* **Upcoming possibilities.** Three `UpPossb%d` boxes, of which the original
+  fills two at most (see "What the list holds" below), each a
   technology's small picture (`TechIcnR`) and name. The pictures are the
   `TechApplications` sheet's `IconName` column in `Graphics/UI/Tech`: the
   big one 130 by 82, the small one `<name>_SM` 32 by 32 (`Wonder-SM`, 28
@@ -2465,6 +2495,27 @@ lines in that order (`main_screen::school_order`), picks the first line
 when the screen opens, and shows a school's first possibility until
 another is picked. The sim's own `research::map_key` puts BS before EB,
 which the saves' order does not bear out; see the plan's row 7.11.
+
+**What the list holds (7.14).** The school press asks `0x55be80` for the
+technologies at status 1 with an allowance of 5. It walks the technology map
+in its key order and adds each one at the end of a list, so the list is in key
+order too: ids compared from the last letter back, as for the schools (every
+save read keeps its technologies in that order). Of those the press takes, in
+turn, each one that
+
+* has no `HIDETHIS` among its sort tags (`+0x44`/`+0x48`, `0x457cd3` to
+  `0x457d06`), and
+* has a field of the school in the empire's own requirement list, in any
+  place, not only first (`0x5599a0`, `0x457d40` to `0x457d78`),
+
+and stops after **two** (`0x457ebe`), though it clears three boxes
+(`0x457b5c`). `0x55b800` also gives 2 (open) for a technology on the empire's
+list at `+0x34` (`0x55d5a0` puts it there when an artifact gives it); its
+project is then at 2 as well, so the port needs no list of its own.
+The port took the first three in the sim's `research::map_key` order, which
+puts the last four letters first but reads them forwards, and looked for
+`HIDETHIS` in the id. On the turn-200 KLACKON save the original's rules give
+all six lists as its screen shows them (`main_screen::upcoming`).
 
 The port draws the school lines from `SchlFndR` (`Hud::school_lines`):
 the name picks the school, the arrows move its slider a step (order 57).
@@ -3687,8 +3738,8 @@ has that list, so in NEW DESIGN it returns at once.
   `0x5099a0` copies the **last** one into the work design (its size,
   class, mission, armour and parts), or `0x504480` makes a default when
   there are none. `0x516b40(1, 1)` then shows it: the drop-downs
-  (`SDDDMnu0`-`2`) get its size, class and mission, the NAME box a new
-  name (`SysCorOut098` in cthis's turn-26 screenshot), the bucket its
+  (`SDDDMnu0`-`2`) get its size, class and mission, the NAME box the
+  last design's name (`SysCorOut098` in cthis's turn-26 screenshot), the bucket its
   parts with the first line picked, and CONFIRM DESIGN (`SDButn06`) is
   shown. CLEAR QUEUED (`ClrQuedB`) is hidden (`+0x9c`).
 - CURRENT DESIGNS (flag 0): the three drop-downs are the filters (Ship
@@ -3755,6 +3806,161 @@ builds the list again. The list marks obsolete designs with `SDSCSLOB`.
   row's marks (`0x512a60`). The turn scraps what is marked; see "FLEETS:
   short names, rows and scrap marks (QA round 15)".
 
+## Ship Design: the item panels (8.7)
+
+Traced for plan row 8.7 (`docs/plans/8.7-ship-design-panels.md`). The work
+design is the designer object at `0x958e7c`; its lists of parts are the
+port's `designer::Catalog`.
+
+### Who opens a panel, and who closes it
+
+`0x51cba0` hooks the four buttons: WEAPONS (`SDButn14`) `0x51b4d0`, ENGINES
+(`tn15`) `0x51bb30`, DEFENSE (`tn16`) `0x51beb0`, SPECIALS (`tn17`)
+`0x51c960`. Each hooks its own CANCEL (`tn19`) and CONFIRM (`tn20`).
+
+- While a panel is open (`0x51b170(1)`) these are greyed: +, -, REMOVE ITEM,
+  AUTO-BUILD (`tn21`), CONFIRM DESIGN (`tn06`), the NEW or CURRENT DESIGNS
+  tab that is not open, Hide Obsolete and MARK OBSOLETE. `0x51b170(0)` puts
+  them back; +, - and REMOVE ITEM go to the states of the picked line
+  (`0x958e78` to `0x958e7a`). The Size, Class and Mission boxes are left
+  alone.
+- CANCEL (`0x518a80`, `0x51b650`, `0x51bcc0`, `0x51c3b0`) only presses the
+  panel's own button shut. CONFIRM does so too, then adds the part, picks the
+  armour line (`0x958e84` = 0), marks the design changed (`0x90b080` = 1) and
+  shows it again (`0x516b40(0, 0)`).
+- The NEW and CURRENT DESIGNS tabs (`0x5175f0`, `0x517630`), CLOSE and
+  AUTO-BUILD (`0x5179a0`) ask DISCARD CHANGES? (`SDSTXT20`) while the design
+  is marked changed. Not ported here.
+
+### What CONFIRM does
+
+| Panel | Code | Adds |
+|---|---|---|
+| Direct fire | `0x518ac0`, `0x508850` | the weapon, at place 1 (right after the empty space) |
+| Missiles | `0x507670` | the rack, at place 1 |
+| Fighters | `0x50acc0` | the fighters, at place 1 |
+| System Drive | `0x51b690`, `0x506e70`, `0x508810` | the engine at the speed in the box, last |
+| Warp Engines | `0x507060` | the warp drive, last |
+| Defense | `0x51bd00`, `0x5087c0`, `0x508ae0`, `0x508be0` | the shield if ADD SHIELDS is ticked, last; then always the armour class and thickness |
+| Specials | `0x51c3f0`, `0x508880` | the picked special, last; nothing when no line is picked |
+
+`0x506910` adds by the class's `Pick_Limit`: 0 and 1 replace the part of that
+class, 3 refuses the same part twice, 2 always makes a new line (the same
+weapon twice is two lines). **Nothing refuses a part that does not fit**: the
+capacity goes over and red. ADD SHIELDS unticked adds none and does not take
+the design's shields out (`original-bugs.md`).
+
+### Weapons
+
+The panel opens on DIRECT FIRE (`0x51afb0`; `0x958ebc` is 2, MISSILES 1
+`0x51adb0`, FIGHTERS 0 `0x51abf0`). Every list opens on its first line and
+every count on 1. The lists are the catalog's (`+0x530` on), in its order.
+
+- **A technology picked** (`0x5191b0` and `0x5070d0`, `0x519550` and
+  `0x507360`, `0x51a000` and `0x50a9c0`) lists the modifications of its kind
+  (the modification's `+0x40` against the weapon's row) and clears their
+  ticks. Direct fire also goes back to the first mount and to a count of 1,
+  without writing the 1 in the box (`original-bugs.md`).
+- **Check boxes** (`AddBtn03` to `10`, `AddTxt09` to `16`): direct fire fills
+  them in order. Missiles and fighters put up to four modifications in the
+  left column and the chassis's options in the right one. With nothing to
+  list the first says NO MODIFICATIONS AVAILABLE (`SDSTXT38`). `0x518b50`
+  turns one on or off.
+- **Chassis options** (`+0x188` missiles, `+0x320` fighters) are never
+  cleared, neither by a technology nor by opening the panel again, whose
+  boxes come up unticked (`original-bugs.md`).
+- **Counts** (`0x51aab0`, `0x51ab00`, `0x51ab50`, `0x51aba0`): 1 to 999. A
+  held arrow repeats every 0.04 s (`0x90b4ec`). HOW MANY? is the weapon's
+  count; MISSILES PER RACK `+0x16c`, RACK COUNT `+0x170`.
+
+### The figures
+
+`0x5189c0` has `0x500b80` write the part's lines and `0x516290` lay them out
+in the panel's `SDIR....` rect. `0x512000` leaves out the name, mount,
+modifications, speed, rack size, thickness and weapon, so what is left is:
+
+| Line | From | Shown |
+|---|---|---|
+| Cost | the part's `+0x18` | rounded |
+| Space Used | `+0x38`; a missile's own space, not its rack's | two places, the rest cut off (`0x6f3bf0`) |
+| Max Damage | near damage | rounded |
+| Max Range (direct fire) | where its damage falls to nothing (`+0x68`) | rounded |
+| Recharge | a weapon's fire delay (`+0xb0`); for missiles and fighters the chassis's own factor | two places |
+
+They are for **one** weapon, missile or fighter, whatever the counts. The
+recharge of a missile or a fighter is the chassis's factor alone, not the
+warhead's delay times it, which is why a Nuclear Warhead shows 0.09 sec.
+
+### Engines
+
+ENGINE TYPE is System Drive or Warp Engines (`SDSTXT62`, `63`) and opens on
+the first. The technology opens on the design's own engine (`+0x118`) or warp
+drive (`+0x128`), else the first (`0x51b9e0`). Picking one (`0x51b7f0`) writes
+its best speed, rounded, after MAXIMUM SPEED and into the speed
+box. The box (`0x51b780`) turns a number above the best into the best; for a
+warp drive it always goes back to the best.
+STATISTICS shows Cost and Space Used of the part as listed, so the space is its
+share of the hull (`+0x38`) and does not follow the speed box.
+
+### Defense
+
+Opens on the design's armour class and thickness and its shield technology
+and generator (`+0x130`, `+0x12c`, `+0x114`, `+0x110`), else the first of
+each. ADD SHIELDS opens **ticked**. With no shield technology both shield
+boxes and ADD SHIELDS are greyed; with no generator the generator box and ADD
+SHIELDS are.
+
+### Specials
+
+`0x51c650` lists the catalog's specials with the first picked; the name and
+description of the picked one show beside it (`0x51c480`).
+
+### The Size, Class and Mission boxes
+
+Size (`0x5177e0`, `0x5088b0`) and class (`0x517820`, `0x5089c0`) replace that
+part of the frame and work the totals out again, so engines, warp drives and
+shields take their share of the new hull. Then only the ship model and the
+capacity are drawn again. Mission (`0x517860`, `0x504400`) sets the mission
+and draws nothing. The details lines keep the old words until the design is
+next shown whole (`original-bugs.md`). None renames the design or marks it
+changed. If the last design was confirmed (`0x958e80` = 0) a box first starts
+a new one (`0x517320`).
+
+### CONFIRM DESIGN
+
+`0x5185f0` checks the design (`0x508ea0`) and says THIS DESIGN IS INVALID
+(`SDSTXT21`) when it fails or has no name.
+
+**Not explained**: the QA pictures show CONFIRM DESIGN greyed on an overfull
+hull. Only four places in the program name the button (`0x516950`,
+`0x516b40`, `0x51b170`, `0x51cba0`) and none looks at the capacity. The port
+does what the pictures show.
+
+### Names and order
+
+- **Missions**: the box and the details line show the words of the rules row's
+  `Unicode` key (`SHPMLRSS`, Long Range Attack), as the running original does.
+  `0x5a0920` returns the first eight bytes of the row in memory. What the
+  screen shows means they hold the `Unicode` key and not the row's own
+  (`LRSS`, which has no string); the loader was not traced for it.
+- **Parts**: by their `TA` code. The strings write most codes in capitals and
+  some as the sheet does (`TASensr1`, Focus Detection Array); the port only
+  tried capitals and fell back on the sheet's `Sensor I`.
+- **Required systems**: a new design (`0x4ff1e0`) puts each in at place 1, so
+  they come out in the reverse of the catalog's order: Life Support, Crew
+  Quarters, Bridge.
+- **The design's name**: `0x5066e0` (the number is the count of designs and
+  one) names designs from AUTO-BUILD and the AI only. NEW DESIGN copies the
+  last design's **own** name (`0x5099a0`).
+- **The count** is of places, deleted designs' too. A save keeps the places:
+  on the KLACKON turn 200 save the player has 465, 183 of them held, and the
+  last is `OrbBcrCar465`, so AUTO-BUILD makes `StrCruLR466`. The port packs a
+  loaded save's designs, so the client reads the count from the names the game
+  gave (`designer::design_count`). It is short by the unnamed ones when the
+  last designs were named by the player. The computer empires' own names after
+  such a load still count the packed list (`StrCruLR184`): keeping the places
+  would change the state's hash, so that is left.
+
 ## Policies' words (QA round 15)
 
 - The low and high lines of the Oppressometer (`0x42af60`) are the strings
@@ -3792,8 +3998,7 @@ builds the list again. The list marks obsolete designs with `SDSCSLOB`.
 from the `SDEI` strings: for the armour line its cost, thickness, points and
 threshold; for a part its cost, space and own figures, its modifications
 last. The capacity bar's red part stops short of the top by the space still
-free (`0x516410`), and the figures turn red when the parts do not fit. In the
-port the panel is blank while a list of parts to add is open.
+free (`0x516410`), and the figures turn red when the parts do not fit.
 
 ## FLEETS: system rows, places and cut words (copy B, KLACKON turn 200)
 

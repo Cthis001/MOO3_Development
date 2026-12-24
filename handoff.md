@@ -3,6 +3,9 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before:
+`git show 04dbc9c:handoff.md` (upcoming possibilities, 7.14),
+`git show df74a181:handoff.md` (Ship Design's item panels, 8.7),
+`git show e7e80f9:handoff.md` (the planet's build list, 9.24),
 `git show f0c4a698:handoff.md` (fresh galaxies and autosaves, 8.12),
 `git show 8e7162c:handoff.md` (the star system screen, 9.26),
 `git show a49804a:handoff.md` (drop-down lists, 7.14),
@@ -38,7 +41,9 @@ Changes that reach further than that screen:
 * Look over screens with middle or bottom text (drop-downs, Development Plans, the foreign
   matrix, the intelligence dossiers) beside the original's.
 * Load the save afresh before comparing: Tax Income is lower until the first turn is played, in
-  the original too ([`original-bugs.md`](docs/original-bugs.md), row 137).
+  the original too ([`original-bugs.md`](docs/original-bugs.md), row 142).
+* Not checked: text of several lines at the bottom of a box, shrunk text, and whether working
+  out Tax Income at every redraw slows the planet and star system screens late in a game.
 
 ## Not done
 

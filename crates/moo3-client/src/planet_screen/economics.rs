@@ -3,6 +3,7 @@
 //! and the ITEMIZED BUILD LIST of a queue (`0x574de0`, `0x575f20`).
 
 use super::*;
+use moo3_sim::fleet::HullKind;
 use moo3_sim::modifiers::Tag;
 use moo3_sim::planet_buildings::Queue;
 use moo3_sim::shipyard::BuildItem;
@@ -318,8 +319,7 @@ fn name(g: &Game, c: Choice, count: u8) -> String {
     let name = match c {
         Choice::Building(tag) => military::tech_name(g, tag),
         Choice::Item(ms::BuildPick::Troop(k)) => {
-            let name = ms::UNIT_NAMES.get(usize::from(k)).copied();
-            name.unwrap_or("Unit").to_owned()
+            ms::unit_name(g.names, usize::from(k)).unwrap_or_else(|| "Unit".to_owned())
         }
         Choice::Item(ms::BuildPick::Design(d)) => {
             design(g, d).map(|d| d.name.clone()).unwrap_or_default()
@@ -414,23 +414,45 @@ fn item(g: &Game, c: Choice, count: u8) -> Option<BuildItem> {
     }
 }
 
-/// What a queue's list offers: buildings, then for the military queue
-/// ground units and ships.
-fn offers(g: &Game, which: u8) -> Vec<Choice> {
+/// Whether the planet has room for one more orbital: it holds three, and
+/// three more for each moon (slots 157 and 158, read at `0x665b60`).
+fn orbital_room(g: &Game, p: &Planet) -> bool {
+    let me = g.me();
+    let mut there = moo3_sim::fleet::Stations::default();
+    let ships = g.state.fleets.ships.iter().filter(|s| !s.gone);
+    for s in ships.filter(|s| Some(s.owner) == me) {
+        if design(g, s.design).is_some_and(|d| d.kind == HullKind::Orbital) {
+            there.add(s, 1);
+        }
+    }
+    let room = 3 * p.moons.len() as i64 + 3;
+    me.is_some_and(|me| there.at(me, g.star_id(), g.orbit) < room)
+}
+
+/// What a queue of the planet `p`, as this turn's orders leave it, still
+/// takes: buildings (`0x666020`), then for the military queue ground units
+/// and ships.
+fn offers(g: &Game, p: &Planet, which: u8) -> Vec<Choice> {
     let me = g.me().and_then(|id| g.state.empire(id));
     let (Some(e), Some(rules)) = (me, g.state.races.as_deref()) else {
         return Vec::new();
     };
     let want = [Queue::Military, Queue::Planetary][usize::from(which.min(1))];
-    let picks = match (which, g.planet()) {
-        (0, Some(planet)) => ms::build_picks(g.state, e, planet),
+    let picks = match which {
+        0 => ms::build_picks(g.state, e, p),
         _ => Vec::new(),
     };
-    let (units, ships): (Vec<_>, Vec<_>) = picks
+    let (units, mut ships): (Vec<_>, Vec<_>) = picks
         .into_iter()
         .partition(|p| matches!(p, ms::BuildPick::Troop(_)));
+    if which == 0 && !orbital_room(g, p) {
+        ships.retain(|s| match s {
+            ms::BuildPick::Design(d) => design(g, *d).is_some_and(|d| d.kind != HullKind::Orbital),
+            ms::BuildPick::Troop(_) => true,
+        });
+    }
     // Ground units are technologies like the buildings, so the two share
-    // the technologies' order (`0x55be80`, `0x666020`).
+    // the order of the technologies' map (`0x55be80`, `0x666020`).
     let unit = |id: &str| {
         let kind = moo3_sim::ground::UNIT_TECH
             .iter()
@@ -438,14 +460,16 @@ fn offers(g: &Game, which: u8) -> Vec<Choice> {
         let pick = ms::BuildPick::Troop(u8::try_from(kind).ok()?);
         units.contains(&pick).then_some(Choice::Item(pick))
     };
+    let taken = g.state.building_offers(e.id, g.star, p, want);
     let building = |a: &moo3_sim::projects::AppRule| {
         let tag = Tag::new(&a.id);
-        let ours = moo3_sim::planet_buildings::queue_of(a) == Some(want);
-        let item = ours.then(|| g.state.building_item(e.id, g.star_id(), g.orbit, tag));
-        item?.is_ok().then_some(Choice::Building(tag))
+        taken.contains(&tag).then_some(Choice::Building(tag))
     };
-    let apps = rules.research.applications.iter();
-    let known = apps.filter_map(|a| unit(&a.id).or_else(|| building(a)));
+    let mut apps: Vec<_> = rules.research.applications.iter().collect();
+    apps.sort_by_cached_key(|a| ms::map_order(&a.id));
+    let known = apps
+        .into_iter()
+        .filter_map(|a| unit(&a.id).or_else(|| building(a)));
     known.chain(ships.into_iter().map(Choice::Item)).collect()
 }
 
@@ -626,7 +650,9 @@ impl PlanetScreen {
         }
         let row = template(g, "Planet_BQItem_Branch")?;
         let mut rows = Vec::new();
-        for c in offers(g, which) {
+        let offered = offers(g, p, which);
+        let build = self.build.filter(|(c, _)| offered.contains(c));
+        for c in offered {
             let several = matches!(c, Choice::Item(_));
             let mut line = |x: f32, count: u8, act: Act, lit: bool| {
                 let mut r = Row::new(row, x, 19.0);
@@ -636,7 +662,7 @@ impl PlanetScreen {
                 rows.push(r);
             };
             let open = self.opened.contains(&c);
-            let picked = |n: u8| self.build == Some((c, n));
+            let picked = |n: u8| build == Some((c, n));
             line(10.0, 1, Act::Build(c, 1), picked(1) && !open);
             if open {
                 for n in COUNTS {
@@ -651,7 +677,7 @@ impl PlanetScreen {
         }
         l.rows(ms::BUILD_ITEMS, self.first(ms::BUILD_ITEMS), rows);
         let entry = self.entry.and_then(|k| queue.get(usize::from(k)));
-        let shown = match (entry, self.build) {
+        let shown = match (entry, build) {
             (Some(i), _) => Some((choice_of(i), i.clone())),
             (None, Some((c, n))) => item(g, c, n).map(|i| (c, i)),
             _ => None,
@@ -679,7 +705,7 @@ impl PlanetScreen {
             None => ("BQBUILD", "BUILD ITEM"),
         };
         l.text(ms::BUILD_ITEM, g.word(key, or));
-        if entry.is_none() && (self.build.is_none() || queue.len() >= PLACES) {
+        if entry.is_none() && (build.is_none() || queue.len() >= PLACES) {
             l.view.buttons.insert(ms::BUILD_ITEM.into(), 3);
         }
         Some(l)
@@ -701,10 +727,41 @@ impl PlanetScreen {
 
     /// A press on a queue's entry: it is picked, or the picked one goes to
     /// its place (the original drags it there, `0x575b40`). A right one
-    /// only ever picks (`0x575a80`).
-    pub(super) fn entry(&mut self, g: &Game, k: u8, right: bool) -> Done {
+    /// only ever picks. The second press of a double click (`last` is
+    /// what the first did) does what SCRAP ITEM does (`0x5756d0` presses
+    /// the button), and a move the first made is taken back.
+    pub(super) fn entry(&mut self, g: &Game, k: u8, right: bool, last: Option<Clicked>) -> Done {
         self.build = None;
         self.scroll.remove(TEXT_LIST);
+        if let Some(last) = last.filter(|l| l.entry == k) {
+            self.entry = Some(k);
+            let Some(moved) = last.moved else {
+                return self.build_or_scrap(g);
+            };
+            // The queue as it was before the move.
+            let Some(at) = g.queued.iter().rposition(|c| *c == moved) else {
+                return Done::Stay;
+            };
+            let queued = [&g.queued[..at], &g.queued[at + 1..]].concat();
+            let done = self.build_or_scrap(&Game {
+                queued: &queued,
+                ..*g
+            });
+            return match done {
+                Done::Order(order) => Done::Instead(moved, order),
+                done => done,
+            };
+        }
+        let done = self.pick_or_move(g, k, right);
+        let moved = match &done {
+            Done::Order(order) => Some(order.clone()),
+            _ => None,
+        };
+        self.clicked = Some(Clicked { entry: k, moved });
+        done
+    }
+
+    fn pick_or_move(&mut self, g: &Game, k: u8, right: bool) -> Done {
         let held = self.entry.take().filter(|_| !right);
         let (Some(from), Some(queue)) = (held, self.queue) else {
             self.entry = Some(k);
@@ -802,7 +859,10 @@ impl PlanetScreen {
                 at,
             });
         }
-        let Some((c, count)) = self.build.filter(|_| held < PLACES) else {
+        // A building just ordered is no longer offered.
+        let offered = |c: &Choice| offers(g, &p, queue).contains(c);
+        let picked = self.build.filter(|(c, _)| held < PLACES && offered(c));
+        let Some((c, count)) = picked else {
             return Done::Stay;
         };
         Done::Order(match c {

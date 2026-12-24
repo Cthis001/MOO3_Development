@@ -605,18 +605,15 @@ fn a_save_plays_on() {
     }
 }
 
-/// Designs keep their obsolete mark (`+0xba`). In every save past the
-/// opening the starting Scout Ship is one its empire has replaced, as the
-/// original's FLEETS tab shows it (cthis's turn 26, the turn-200 save).
-#[test]
-fn saved_designs_keep_their_obsolete_mark() {
+/// The turn-200 KLACKON save of the install, if it has one.
+fn turn_200() -> Option<moo3_sim::GameState> {
     let saves = saves();
     let Some(path) = saves
         .iter()
         .find(|p| p.file_name().unwrap().to_string_lossy() == "KLACKON  Turn 0200.gam")
     else {
         eprintln!("skipped: no turn-200 KLACKON save in the install");
-        return;
+        return None;
     };
     let install = moo3_data::install::Install::from_env().unwrap().unwrap();
     let rules = install.rules().unwrap().game_rules().unwrap();
@@ -629,12 +626,54 @@ fn saved_designs_keep_their_obsolete_mark() {
         ..Default::default()
     };
     let data = std::fs::read(path).unwrap();
-    let state = moo3_sim::GameState::from_original(&data, "turn 200", &config).unwrap();
+    Some(moo3_sim::GameState::from_original(&data, "turn 200", &config).unwrap())
+}
+
+/// Designs keep their obsolete mark (`+0xba`). In every save past the
+/// opening the starting Scout Ship is one its empire has replaced, as the
+/// original's FLEETS tab shows it (cthis's turn 26, the turn-200 save).
+#[test]
+fn saved_designs_keep_their_obsolete_mark() {
+    let Some(state) = turn_200() else {
+        return;
+    };
     let e = state.empires.iter().find(|e| e.name == "KLACKON").unwrap();
     let mark = |name: &str| e.designs.iter().find(|d| d.name == name).unwrap().obsolete;
     assert!(mark("Scout Ship"));
     let newest = e.designs.last().unwrap();
     assert!(!newest.obsolete, "{}", newest.name);
+}
+
+/// Achird I's build lists in the original on the turn-200 save: the
+/// Automated Assembly Module among the military queue's units and ships,
+/// and nothing but the Imperial Seat of Government for the planetary one.
+#[test]
+fn a_planets_queues_offer_what_the_originals_did() {
+    use moo3_sim::planet_buildings::Queue;
+    let Some(state) = turn_200() else {
+        return;
+    };
+    let me = state
+        .empires
+        .iter()
+        .find(|e| e.name == "KLACKON")
+        .unwrap()
+        .id;
+    let star = state
+        .galaxy
+        .names
+        .iter()
+        .position(|n| n == "Achird")
+        .unwrap();
+    let system = state.galaxy.systems[star].as_ref().unwrap();
+    let p = &system.planets[0];
+    assert_eq!(p.owner, Some(me));
+    let offers = |queue| {
+        let tags = state.building_offers(me, star, p, queue);
+        tags.iter().map(|t| t.to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(offers(Queue::Military), ["AutoAssm"]);
+    assert_eq!(offers(Queue::Planetary), ["ImpeSeat"]);
 }
 
 /// A saved task force keeps its heading: one between stars is going to
