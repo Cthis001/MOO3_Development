@@ -201,7 +201,9 @@ cloak plus dagger, 10 when the target's risk is 0 (else -5), luck,
 loyalty, 10 for Fully Indoctrinated, 5 for Old School, less the target's
 pressure (as above), plus the edge; and the saving roll (`0x68a420`), the
 `SpySavingRolls` die under luck, half of cloak plus dagger, the skill
-bonuses, less the pressure, plus the edge.
+bonuses, less the pressure, plus the edge. Both compare without
+sign (`0x68a3fd`, `0x68a594`), so a sum below 0 always passes
+(`docs/original-bugs.md`).
 
 The outcomes chain into each other; the port's `Dice` follows each table:
 insertion (slot 44) and extraction (41) lead to evasion (40), papers (45)

@@ -32,7 +32,14 @@ Found beside it: the lottery of missions (and of a new spy's talents and skills)
 * Ten turns, 20 seeds: 163 thefts, 27 from KLACKON (1.35 a game).
 * The save's own dice, no orders: the first theft from KLACKON comes on turn 208, then 209,
   on main as well. A QA game that stops before that sees none.
-* Spies after turns 1 to 5, port (20 games) against the original's saves of one game: at home
-  28.6 and 28.6, in the field 8.2 and 9.6, in prison 2.9 and 3.6, in the field in KLACKON 0.6
-  and 2.2. The last is not explained: no other 64 port games reached the original's count,
-  yet the sending rule (`0x623180`) reads the same but for dead empires, now left out.
+* Follow-up (QA on 5de48fd, turns 201 to 214, every battle ceded: no theft). Ceding shifts
+  the dice, so the thefts of turns 208 and 209 need not come. Over 73 pairs of original
+  saves (turns 30 to 100 and 196 to 200, `spy_fates`), of 271 turns a computer's spy spent in
+  the field the original has 203 still there, 43 gone and 25 in prison; the port gives 202.0,
+  40.6 and 28.5. Spies sent end in the field 72 times against 65.5. From each save of turns
+  200 to 205 the port sends spies of the same places (`spy_moves`), and KLACKON loses a
+  technology in 16 to 50 of 100 turns.
+* So the original's five saves of turns 201 to 205, with 2.2 spies in the field in KLACKON
+  a turn, and its three thefts on turn 204 are most likely a lucky stretch, not another rule.
+  Every step of the dice was read again against the exe; one difference, two checks whose
+  compare has no sign, never came up in these saves and is now as the original's.
