@@ -163,7 +163,8 @@ pub(crate) fn map_key(id: &str) -> [u8; 8] {
 
 /// What sorts ids as the original's maps do (`0x45bf70`, `0x45bff0`): their
 /// first eight letters sit right-aligned in eight bytes and compare from the
-/// last one back.
+/// last one back. Its saves bear this out; `map_key` reads each half
+/// forwards, and the rules still go by it (plan 7.11).
 pub fn map_order(id: &str) -> Vec<u8> {
     let mut padded = format!("{id:>8}").into_bytes();
     padded.truncate(8);
@@ -877,11 +878,21 @@ mod tests {
     }
 
     #[test]
-    fn map_order_compares_the_last_four_bytes_first() {
+    fn map_key_compares_the_last_four_bytes_first() {
         // "   Antar" keys on "ntar", "   Ecnmy" on "cnmy".
         assert!(map_key("Ecnmy") < map_key("Antar"));
         assert!(map_key("BS") < map_key("EB"));
         assert!(map_key("thCm") > map_key("Const"));
+    }
+
+    #[test]
+    fn map_order_compares_from_the_last_letter_back() {
+        // As the original lists them (`0x55bfe0`), and its saves.
+        let ids = ["Beam10", "AFBeam10", "APBeam10", "CnBeam10", "AFMass10"];
+        assert!(ids.is_sorted_by_key(|id| map_order(id)));
+        assert!(map_order("AFMass10") < map_order("Beam10M1"));
+        // Eight letters count.
+        assert_eq!(map_order("CloneCplx"), map_order("CloneCpl"));
     }
 
     #[test]

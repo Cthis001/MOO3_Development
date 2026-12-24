@@ -156,7 +156,8 @@ finds another one.
 | 143 | **Escape with a drop-down list open closes the whole screen.** The list has no Escape of its own, so the key presses the close button of the screen under it. | `0x452620`, `0x452160`; nothing in `tDropDownMenuHook` reads the key | The same in the game (`Hud::escape`) | [ui-layouts.md](reverse-engineering/ui-layouts.md), the DDMENUTX notes |
 | 144 | **Closing the Technology screen shifts the research shares again.** The screen sends all six schools' shares as orders that each make the others give or take, so the game can keep other shares than the screen showed: from an even start, five presses up on Social Sciences show 12, 17, 17, 17, 16, 21 and are kept as 15, 16, 16, 16, 16, 21. Read from the code, not yet seen in the original. | `0x45bae0`, order 57 with flag 0 (`0x55c930`) | Ported the same way (`main_screen::school_orders`) | [research.md](reverse-engineering/research.md) |
 | 145 | **Revolt and Unrest are the same filter on the Planets screen.** Ticking either box, or both, lists every known planet with an unrest state of 1 to 4, other empires' too. The code has a test for each box alone (Unrest 1 to 3, Revolt 4), but it is never reached. | `0x4ce5e2` checks both flags at once (`0x3000`), so `0x4ce610` to `0x4ce65b` never act | Kept (`planet_passes` in `main_screen.rs`) | [ui-layouts.md](reverse-engineering/ui-layouts.md), "Filters, details and order buttons" |
-| 150 | **A save loaded from the GAME MENU can play its turn differently.** After a fresh start the same save and orders always give the same turn, but the list sorts keep a counter that no load resets, so equal items can come out in another order and the computer players' choices and the later dice shift. Seen by QA; the counters as its cause are inferred from the code. In a network game it could make machines disagree. | Sort counters, for example `0x959578` (military build orders `0x639e80`), `0x959570`, `0x9592cc` | **Left out on purpose:** the port plays a loaded turn the same from any menu, which network games need | [turn-and-multiplayer.md](reverse-engineering/turn-and-multiplayer.md), "After a reload" |
+| 146 | **Troops regroup twice as fast as told.** Units of a force that broke up wait 5 turns by the report, but their empire's turn takes one off at its start and one at its end: they are free in three. | `0x6736f0`, `0x59f8b0`, `0x59e560` | Kept (`ground::regroup_pool`, `train_pool`) | [ground-combat.md](reverse-engineering/ground-combat.md), "Forming forces and the unit pool (pass 41)" |
+| 147 | **A save loaded from the GAME MENU can play its turn differently.** After a fresh start the same save and orders always give the same turn, but the list sorts keep a counter that no load resets, so equal items can come out in another order and the computer players' choices and the later dice shift. Seen by QA; the counters as its cause are inferred from the code. In a network game it could make machines disagree. | Sort counters, for example `0x959578` (military build orders `0x639e80`), `0x959570`, `0x9592cc` | **Left out on purpose:** the port plays a loaded turn the same from any menu, which network games need | [turn-and-multiplayer.md](reverse-engineering/turn-and-multiplayer.md), "After a reload" |
 
 ## Fixed rather than kept
 
@@ -204,6 +205,14 @@ These original faults are corrected:
   purchase clears the counts of what was sold before it (`0x6a1490`, called for each by
   `0x6774c0`). The port shows the same number (`spending::research_estimate`)
   ([ui-layouts.md](reverse-engineering/ui-layouts.md)).
+
+* **How an offer is worded never changes the answer.** The tables that say so (`EmphasisModifiers`,
+  `MissedByModifier` in `ForeignRelations.txt`) have their column's heading a line too low, so the game
+  finds no column in them and every value stays 0 (`0x6f5670`, `0x6f63b0`, `0x5bf110`). Begging and
+  demanding do as well as stating. The port does the same
+  ([diplomacy.md](reverse-engineering/diplomacy.md), "The AI's side").
+* **Exchange Items lists planets the player has never seen**, by name, all but the other empire's
+  capital (`0x430850`, `0x5b9630`). The port does the same (same page, "The order of the lists").
 
 ## Dead code, not a fault
 

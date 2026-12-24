@@ -865,7 +865,7 @@ impl GrowthTerms {
         tables: &PopulationTables,
         planet: &Planet,
         info: &RaceInfo<'_>,
-        mods: &Modifiers,
+        (mods, growth): (&Modifiers, &Modifiers),
         lists: &[Modifiers],
         owned: bool,
     ) -> Self {
@@ -886,8 +886,8 @@ impl GrowthTerms {
             food,
             tag,
             modifiers: GrowthModifiers {
-                mult: mods.mul(tag),
-                add: mods.add(tag),
+                mult: growth.mul(tag),
+                add: growth.add(tag),
             },
         }
     }
@@ -924,6 +924,8 @@ pub(crate) struct PlanetLists {
     /// What every people here reads after its own race's modifiers: the
     /// asking empire's technologies, then the planet's own list.
     chain: Modifiers,
+    /// How many of the chain's first entries are the asking empire's.
+    asker: usize,
     /// The asking empire's people and their picks. An empire's race is a
     /// record of its own (`0x4adaf0`: the race's row with the picks put
     /// on it), so the picks go with its people, not with its planets.
@@ -958,6 +960,7 @@ impl PlanetLists {
             own = Some((crate::migration::people_of(info), picks.collect()));
             chain.extend_from_slice(effects);
         }
+        let asker = chain.len();
         chain.extend_from_slice(&planet.event_effects);
         for _ in 0..copies {
             chain.extend(crate::specials::planet_effects(planet));
@@ -967,11 +970,21 @@ impl PlanetLists {
         }
         Self {
             chain: Modifiers(chain),
+            asker,
             own,
             regions: region_lists(rules, planet),
             copies,
             owned,
         }
+    }
+
+    /// The lists of a planet nobody had settled when they were built: it
+    /// has no colony record (`+0x15c`) until the ownership check makes one
+    /// (`0x6923c0`), and without it planet slot 46 (`0x6a1f20`) leaves the
+    /// planet's own list out. The regions' lists still count.
+    pub(crate) fn bare(mut self) -> Self {
+        self.chain.0.truncate(self.asker);
+        self
     }
 
     /// The row of modifiers `info`'s people bring (`0x6cab60`).
@@ -1002,7 +1015,10 @@ impl PlanetLists {
         (0..self.copies).fold(race.mul(tag) * self.chain.mul(tag), |a, _| a * own)
     }
 
-    /// What `info`'s people read here.
+    /// What `info`'s people read here. On a planet nobody owns the asking
+    /// empire's technologies count for the limit (`0x6bc420` asks for the
+    /// region's holder) but not for how fast people grow, which only
+    /// reads the planet's own chain.
     pub(crate) fn terms(
         &self,
         tables: &PopulationTables,
@@ -1011,7 +1027,17 @@ impl PlanetLists {
     ) -> GrowthTerms {
         let mut mods = self.row(info);
         mods.0.extend_from_slice(&self.chain.0);
-        GrowthTerms::new(tables, planet, info, &mods, &self.regions, self.owned)
+        let mut growth = self.row(info);
+        let from = if self.owned { 0 } else { self.asker };
+        growth.0.extend_from_slice(&self.chain.0[from..]);
+        GrowthTerms::new(
+            tables,
+            planet,
+            info,
+            (&mods, &growth),
+            &self.regions,
+            self.owned,
+        )
     }
 
     /// What each region holds when asked for no species, as an empty
@@ -1046,6 +1072,15 @@ impl PlanetLists {
     }
 }
 
+/// A planet as one empire (or nobody) reads it, for [`grow`].
+struct Asker<'a> {
+    lists: PlanetLists,
+    /// The empire's own race.
+    own: Option<RaceInfo<'a>>,
+    /// What each people here reads, as they are met.
+    terms: Vec<(People, Option<GrowthTerms>)>,
+}
+
 /// One turn of population growth on every planet with people
 /// (`0x6bccc0` per region, from planet slot 358, `0x699150`, which each
 /// star runs for all its planets, owned or not), fed by the share of
@@ -1062,7 +1097,10 @@ impl PlanetLists {
 /// count twice ([`crate::specials::copies`]). So do those of a planet
 /// settled this turn (`fresh`, by star and orbit): the colony ships land
 /// before growth, after the turn's lists were built
-/// ([`PlanetLists::new`]).
+/// ([`PlanetLists::new`]). There a region's limit counts the technologies
+/// of the empire that holds the region (`+0x8`), its growth rate does not
+/// ([`PlanetLists::terms`]). One where nobody lived either (`bare`) does
+/// not read its own list ([`PlanetLists::bare`]).
 ///
 /// Returns each region's change, planet by planet in the systems' order,
 /// for [`apply_growth`].
@@ -1071,6 +1109,7 @@ pub(crate) fn grow(
     systems: &[Option<StarSystem>],
     empires: &[(u8, &[Entry])],
     fresh: &[(moo3_core::StarId, u8)],
+    bare: &[(moo3_core::StarId, u8)],
 ) -> Vec<Vec<Fixed>> {
     let tables = &rules.population;
     let mut out = Vec::new();
@@ -1088,31 +1127,55 @@ pub(crate) fn grow(
         if owner.is_none() && planet.body.regions.iter().all(|r| r.others().is_none()) {
             continue;
         }
-        let lists = PlanetLists::new(
-            rules,
-            planet,
-            owner.as_ref().map(|(i, fx)| (i, *fx)),
-            fresh.contains(&(star, planet.orbit)),
-        );
-        let copies = lists.copies;
-        let terms = |info: &RaceInfo<'_>| lists.terms(tables, planet, info);
-        let own = owner.as_ref().map(|(info, _)| terms(info));
-        let mut others: Vec<(crate::system::People, Option<GrowthTerms>)> = Vec::new();
+        // The planet as its owner reads it or, when nobody owns it, as the
+        // empire that holds each region does.
+        let fresh = fresh.contains(&(star, planet.orbit));
+        let bare = bare.contains(&(star, planet.orbit));
+        let mut askers: Vec<(Option<EmpireId>, Asker<'_>)> = Vec::new();
         let mut deltas = Vec::new();
         for (i, region) in planet.body.regions.iter().enumerate() {
-            let t = match region.others() {
-                None => own.as_ref(),
-                Some(people) => {
-                    let at = match others.iter().position(|(p, _)| *p == people) {
-                        Some(at) => at,
-                        None => {
-                            others.push((people, rules.people(people).map(|i| terms(&i))));
-                            others.len() - 1
-                        }
-                    };
-                    others[at].1.as_ref()
+            let holder = planet.owner.or(region.holder);
+            let at = match askers.iter().position(|(e, _)| *e == holder) {
+                Some(at) => at,
+                None => {
+                    let who = holder
+                        .and_then(|o| Some((o, empires.get(o.0 as usize)?)))
+                        .and_then(|(o, &(c, fx))| rules.race_for(o, c).map(|i| (i, fx)));
+                    let read = who.as_ref().map(|(i, fx)| (i, *fx));
+                    let mut lists = PlanetLists::new(rules, planet, read, fresh);
+                    if bare {
+                        lists = lists.bare();
+                    }
+                    askers.push((
+                        holder,
+                        Asker {
+                            lists,
+                            own: who.map(|(i, _)| i),
+                            terms: Vec::new(),
+                        },
+                    ));
+                    askers.len() - 1
                 }
             };
+            let asker = &mut askers[at].1;
+            let me = asker.own.as_ref().map(crate::migration::people_of);
+            // On a planet nobody owns every region names its people.
+            let people = region.others().or(me.filter(|_| owner.is_some()));
+            let at = people.map(|people| {
+                let known = asker.terms.iter().position(|(p, _)| *p == people);
+                known.unwrap_or_else(|| {
+                    let info = if Some(people) == me {
+                        asker.own
+                    } else {
+                        rules.people(people)
+                    };
+                    let terms = info.map(|i| asker.lists.terms(tables, planet, &i));
+                    asker.terms.push((people, terms));
+                    asker.terms.len() - 1
+                })
+            });
+            let lists = &asker.lists;
+            let t = at.and_then(|at| asker.terms[at].1.as_ref());
             deltas.push(t.map_or(Fixed::ZERO, |t| {
                 growth(
                     tables,
@@ -1121,7 +1184,7 @@ pub(crate) fn grow(
                     t.class,
                     region.ecosystem,
                     t.food,
-                    t.modifiers(&lists.regions[i], copies),
+                    t.modifiers(&lists.regions[i], lists.copies),
                 )
                 .delta
             }));
@@ -2107,8 +2170,14 @@ pub(crate) struct EmpireIncome {
     pub research_tiers: [i64; crate::spending::TIERS],
     pub research_capacity: Fixed,
     /// Ship queue items finished this turn, with the star and the orbit of
-    /// the planet they were built at.
-    pub built: Vec<(moo3_core::StarId, u8, crate::shipyard::BuildItem)>,
+    /// the planet they were built at, and the people aboard
+    /// ([`crate::fleet::Ship::people`]).
+    pub built: Vec<(
+        moo3_core::StarId,
+        u8,
+        crate::shipyard::BuildItem,
+        Option<People>,
+    )>,
     /// Every queue item finished this turn, for its report: the planet's
     /// star and orbit, the item, and whether the military queue made it.
     pub finished: Vec<(moo3_core::StarId, u8, crate::shipyard::BuildItem, bool)>,
@@ -2698,9 +2767,9 @@ fn military_item(
         let again = crate::shipyard::repeat(&item, here.0 as usize, planet.orbit);
         income.repeats.extend(again);
     }
+    let me = crate::migration::people_of(&info);
+    let who = crate::migration::main_people(&planet.body.regions, Some(me));
     if item.troop {
-        let me = crate::migration::people_of(&info);
-        let who = crate::migration::main_people(&planet.body.regions, Some(me));
         let people = match who {
             Some(p) if p != me => rules.people(p),
             Some(_) => Some(info),
@@ -2712,7 +2781,9 @@ fn military_item(
     } else if item.building.is_some() {
         return Some(item);
     } else {
-        income.built.push((here, planet.orbit, item));
+        // The planet's main people crew it (`0x666e50`).
+        let crew = who.filter(|&p| p != me);
+        income.built.push((here, planet.orbit, item, crew));
     }
     None
 }
@@ -2750,7 +2821,7 @@ pub(crate) fn produce(
     // Ships just finished guard their systems against piracy already.
     let mut piracy = turn.piracy.to_vec();
     for (e, got) in empires.iter().zip(&income) {
-        for (star, _, item) in &got.built {
+        for (star, _, item, _) in &got.built {
             let guard = (turn.built_guard)(e.id, item);
             if let Some(entry) = piracy
                 .iter_mut()
