@@ -356,7 +356,7 @@ fn icon(g: &Game, c: Choice) -> String {
     match c {
         Choice::Item(ms::BuildPick::Design(d)) => match design(g, d) {
             Some(d) if d.kind == moo3_sim::fleet::HullKind::Orbital => {
-                format!("{}OrbitalIcon", military::FAMILIES[family])
+                military::orbital_icon(family)
             }
             Some(d) => military::ship_icon(family, d),
             None => String::new(),

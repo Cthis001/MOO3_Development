@@ -3,6 +3,7 @@
 use moo3_data::assets::FontTable;
 use moo3_data::layout::LayoutFile;
 use moo3_data::model::ModelFile;
+use moo3_data::qsm::{self, Mesh};
 use moo3_data::{Install, MobArchive};
 
 use crate::image::Image;
@@ -23,6 +24,8 @@ pub struct Assets {
     /// The `.vsx` files read so far; `None` for one that is missing or
     /// damaged.
     models: std::collections::BTreeMap<String, Option<ModelFile>>,
+    /// The orbital stations' models read so far, with their textures.
+    stations: std::collections::BTreeMap<String, Option<Station>>,
     /// How long the 3D models have been turning, in seconds.
     pub model_time: f32,
     /// Whether a turning model was drawn since this was last cleared: the
@@ -37,6 +40,9 @@ pub struct Assets {
     /// talking ambassador for their still.
     pub live: Option<(String, Image)>,
 }
+
+/// A station's model and its textures.
+type Station = (Mesh, Vec<Option<Image>>);
 
 /// A sun's movie: its frames, and how many a second.
 type Sun = (Vec<Image>, f64);
@@ -89,6 +95,7 @@ impl Assets {
             // Only the turning ships need it.
             objects: MobArchive::open(install.objects_mob()).ok(),
             models: std::collections::BTreeMap::new(),
+            stations: std::collections::BTreeMap::new(),
             model_time: 0.0,
             turning: false,
             animations: Default::default(),
@@ -188,6 +195,27 @@ impl Assets {
         let image = crate::model::draw(model, object, display, time, size, zoom)?;
         self.turning |= display.spin != [0.0; 3];
         Some(image)
+    }
+
+    /// An orbital station (a `.QSM` file in `Graphics.mob`) as it stands
+    /// now, in a rect of `size` layout pixels of `zoom` window pixels.
+    pub fn station(&mut self, file: &str, size: [f32; 2], zoom: f32) -> Option<Image> {
+        if !self.stations.contains_key(file) {
+            let read = self.read_station(file);
+            self.stations.insert(file.to_owned(), read);
+        }
+        let (mesh, textures) = self.stations.get(file)?.as_ref()?;
+        self.turning = true;
+        let time = self.model_time;
+        Some(crate::station::draw(file, mesh, textures, time, size, zoom))
+    }
+
+    fn read_station(&mut self, file: &str) -> Option<Station> {
+        let bytes = self.graphics.read(&format!("{}{file}", qsm::FOLDER)).ok()?;
+        let mesh = Mesh::parse(file, &bytes).ok()?;
+        let of = |name: &String| self.picture(&format!("{}{name}", qsm::TEXTURES)).ok();
+        let textures = mesh.textures.iter().map(of).collect();
+        Some((mesh, textures))
     }
 
     /// A `.vsx` file in `Objects.mob`, read once.

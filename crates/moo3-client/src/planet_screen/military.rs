@@ -47,6 +47,17 @@ const UNIT_ICONS: [&str; 11] = [
 ];
 pub(crate) const FAMILIES: [&str; 8] = ["Hum", "Eth", "Geo", "Cyb", "Ich", "Har", "Ins", "Sau"];
 
+/// The small picture of a race family's orbital stations (`0x4d65d0`).
+/// The fish races' is spelt its own way.
+pub(super) fn orbital_icon(family: usize) -> String {
+    let family = match FAMILIES.get(family) {
+        Some(&"Ich") => "Ith",
+        Some(family) => family,
+        None => "Ori",
+    };
+    format!("{family}OrbitalIcon")
+}
+
 /// The species group of an empire's race; the first for one with none.
 pub(super) fn family(g: &Game, owner: EmpireId) -> usize {
     family_of(g.state, owner)
@@ -346,7 +357,7 @@ impl PlanetScreen {
         if Some(owner) == g.me() {
             let ships = self.orbitals(g);
             if !ships.is_empty() {
-                let icon = format!("{}OrbitalIcon", FAMILIES[family(g, owner)]);
+                let icon = orbital_icon(family(g, owner));
                 let words = [
                     g.word("TFSYSORB", "Orbital stations"),
                     ships.len().to_string(),
@@ -409,7 +420,7 @@ impl PlanetScreen {
             let mut r = Row::new(ship, 16.0, 27.0);
             r.text("ShipTmpR", d.name.clone());
             let icon = if d.kind == HullKind::Orbital {
-                format!("{}OrbitalIcon", FAMILIES[family(g, owner)])
+                orbital_icon(family(g, owner))
             } else {
                 ship_icon(family(g, owner), d)
             };
@@ -477,8 +488,11 @@ impl PlanetScreen {
                         l.text(&format!("{rect}/EUINRect@43,0"), w);
                     }
                     if style == 0 {
-                        let icon = format!("{}OrbitalIcon", FAMILIES[family(g, s.owner)]);
-                        l.view.pictures.insert("ShipVoxR".into(), icon);
+                        let hull = hull_place(d);
+                        let file = moo3_data::qsm::orbital_file(species(g, s.owner), hull);
+                        let model = (file, String::new());
+                        l.view.models.insert("OrbtQSMR".into(), model);
+                        l.hide(&["ShipVoxR"]);
                     } else {
                         let file = moo3_data::model::ships_file(species(g, s.owner), true);
                         let object = moo3_data::model::ship_object(hull_place(d));
@@ -486,9 +500,18 @@ impl PlanetScreen {
                     }
                 }
             }
+            // The stations' large picture, and a system ship.
+            Some(ForcePick::Orbitals) => {
+                let own = g.me().map_or(0, |me| family(g, me));
+                let icon = format!("{}_LG", orbital_icon(own));
+                l.view.pictures.insert("ShipVoxR".into(), icon);
+            }
+            Some(ForcePick::System(owner)) => {
+                let icon = format!("{}SysShip", FAMILIES[family(g, owner)]);
+                l.view.pictures.insert("ShipVoxR".into(), icon);
+            }
             _ => l.hide(&["ShipVoxR"]),
         }
-        l.hide(&["OrbtQSMR"]);
         for rect in ["TaskFrcR", "TFrcShpR"] {
             if rect == shown {
                 l.view.shift.insert(rect.into(), [0.0, -158.0]);

@@ -235,11 +235,19 @@ pub trait Painter {
     ) -> Option<Image> {
         None
     }
+    /// An orbital station (a `.QSM` file), in a rect of `size` layout
+    /// pixels.
+    fn station(&mut self, _file: &str, _size: [f32; 2]) -> Option<Image> {
+        None
+    }
     /// The words for a string-table key.
     fn words(&mut self, _key: &str) -> Option<String> {
         None
     }
 }
+
+/// The end of an orbital station's model file.
+const STATION: &str = ".QSM";
 
 /// What to change when laying a layout out: rects to leave out (with
 /// everything inside them; `name#n` for the n-th of several alike, or
@@ -1387,8 +1395,16 @@ fn place(
             }
             let above = parent.split('@').next().unwrap_or(parent);
             let shown = view.models.get(&name).or_else(|| view.models.get(above));
+            let shown = shown.filter(|(f, _)| !f.ends_with(STATION));
             let image = shown.and_then(|(f, o)| paint.model(f, o, &display, size));
             if let Some(image) = image {
+                out.push(Placed { image, at, size });
+            }
+        } else if class == "QSMDISPL" {
+            let above = parent.split('@').next().unwrap_or(parent);
+            let shown = view.models.get(&name).or_else(|| view.models.get(above));
+            let shown = shown.filter(|(f, _)| f.ends_with(STATION));
+            if let Some(image) = shown.and_then(|(f, _)| paint.station(f, size)) {
                 out.push(Placed { image, at, size });
             }
         } else if TEXT_HOOKS.contains(&class) {

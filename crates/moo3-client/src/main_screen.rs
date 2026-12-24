@@ -5168,13 +5168,22 @@ pub fn new_design_view(
         .and_then(|r| r.race_for(e.id, e.race))
         .map_or(0, |i| i.race.species);
     let hull = nd.draft.as_ref().and_then(|d| d.hull).unwrap_or(nd.hull);
-    v.models.insert(
-        DESIGN_MODEL.into(),
+    let style = nd.draft.as_ref().and_then(|d| d.style).unwrap_or(nd.style);
+    let orbital = catalog
+        .styles
+        .get(style)
+        .and_then(|c| moo3_sim::designer::base_of(&c.item))
+        .is_some_and(|b| b.application.0 == *b"TAORBITL");
+    let model = if orbital {
+        // A station, not a ship (`0x517720`).
+        (moo3_data::qsm::orbital_file(species, hull), String::new())
+    } else {
         (
             moo3_data::model::ships_file(species, true),
             moo3_data::model::ship_object(hull),
-        ),
-    );
+        )
+    };
+    v.models.insert(DESIGN_MODEL.into(), model);
     let mut parts = Table::new("SDBucket", &[0], &[]);
     match &nd.draft {
         Some(d) if nd.adding.is_some() => {
