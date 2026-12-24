@@ -1,40 +1,48 @@
-# Handoff: chance after a reload as the original's (row 9.91), 2026-12-24
+# Handoff: Regional Zoning and the room on unowned planets, 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before is
-`git show d360771:handoff.md`; what it and the older ones it names list
-as next still stands.
+`git show 1d001b0:handoff.md` (scroll bar thumbs, game menu); what it and the
+ones it names list as left, next or for the next QA still stands.
 
 ## What this thread did
 
-Plan and numbers: [`docs/plans/chance-after-reload.md`](docs/plans/chance-after-reload.md).
+Plan: [`docs/plans/9.32-empire-zoning.md`](docs/plans/9.32-empire-zoning.md).
+Rules: `ui-layouts.md`, "Empire policies"; `planet-governor.md`, "Zones";
+`population.md`, "In the planets list".
 
-* The original: the same save and orders give the same turn; other orders shift
-  most later dice, everybody's. Traced from the exe and 88 saves, not replayed.
-* The port: those steps draw one after another on one stream a turn. A step
-  takes it with `GameState::take_dice` and must give it back with `keep_dice`.
-  A step run inside another gets a branch, not the same numbers. Computer
-  players, battles, growth and migration keep streams of their own (`rng`).
-* War declarations are as frequent as the original's; nothing changed there.
-  The wars after turn 200 come from the player's own declaration in that save.
-* Port saves made before this stop at their first turn ("another build or other
-  rules"). Comparisons against state hashes from before it do not hold.
+* Regional Zoning is a policy of each empire (`Empire::zoning`), set by a click
+  (`Command::SetZoning`, tag 125) and read from original saves. The planet
+  governors follow it by the original's rules, so a loaded game whose person has
+  Specialized or Balanced plays differently from before.
+* The Planets list gives planets nobody owns the room they have for the viewer's
+  people, not 0 (`GameState::planet_room`).
+* Network protocol 19, save version 17. Games where every empire is Natural hash
+  as before.
+* Development Plans LOAD and SAVE and the research forecast came with PR 508.
 
-## For the next QA
+## Checked with the original's data
 
-* Reload a save twice with the same orders: the same turn. With other orders:
-  other events, trade changes and spy results within a few turns.
-* From the KLACKON turn 200 save Kinokovi and Talauius are at war on turn 201 in
-  every port game, from a call waiting in the save. Does the original show it?
+* The KLACKON turn-200 save opens on Specialized; clicks on the buttons and
+  their labels change it.
+* Four unowned planets of a turn-1 game (Unuk I to IV: 48, 24, 29, 36) show the
+  figures of the original's own picture of that save.
+* `driver.sh compare` on autosaves 196 to 200: no count got worse, a few got
+  better, but the player's balance is up to 8% further off in total. Not traced.
+* Not tried: a turn played after changing the zoning, and saving and loading a
+  development plan in the window.
 
-## What is next
+## Left
 
-* **The last kind of message sent is never forgotten** (`last_sent`): the
-  original clears it at step 4 of every turn (`0x5b4b06`). In the port one offer
-  keeps the wait for the next of its group at 0 and the same kind is never sent
-  twice running, which probably means too few offers from computer empires (QA's
-  lead from row 8.4). A small rule fix; count the messages before and after.
-* A failed war roll's relation penalty (`FailMods`) is not ported.
-* The port's steps run in its own order (expeditions first, for example), and
-  the planets' scrapping shares one stream where the original has one a planet.
+* 9 of the 25 install-gated `original` tests fail on the turn 196 to 198
+  autosaves now in the install, on main as here. Cause unknown.
+* A planet special shows as "-" without a name (Yhe II, seed 2, turn 1), seen
+  before PR 520, which may have mended it.
+
+* Forced labour's Allowed and Disallowed (empire setting 3, `+0x1fc`) is not in
+  the sim; the radio only shows Allowed.
+* The Planets list's VIEW BY has only Dominant; the original's room follows the
+  species picked there.
+* Colony ship and AI lookups (`PlanetLists::new`) still add the asking empire's
+  `MaxPop` on planets nobody owns; the original does so for the Guardian only.

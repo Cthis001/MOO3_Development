@@ -1466,7 +1466,7 @@ fn planets(
                     rules,
                     plan_goals.clone(),
                     (&sites, population, jobs),
-                    (research_use, defence),
+                    (research_use, defence, e.zoning),
                     &mods,
                     planet,
                     military,
@@ -1785,7 +1785,7 @@ fn governor_pick(
     rules: &crate::homeworld::RaceRules,
     plans: governor::Goals,
     (sites, population, jobs): (&crate::homeworld::AreaSites, Fixed, Fixed),
-    (research_use, defence): (Fixed, i64),
+    (research_use, defence, zoning): (Fixed, i64, u8),
     mods: &crate::modifiers::Modifiers,
     planet: &crate::system::Planet,
     system_military: usize,
@@ -1838,6 +1838,7 @@ fn governor_pick(
         research_use,
         defence,
         terraform: sites.terraform,
+        specialized: zoning == crate::empire::ZONING_SPECIALIZED,
         ..PlanetFacts::default()
     };
     for r in &planet.body.regions {
@@ -1889,7 +1890,8 @@ fn governor_pick(
     }
     // The goals start at what the empire's development plans for the
     // planet's classes add (`0x643c80`).
-    let goals = governor::score_from(plans, &rules.planet_ai, &f);
+    let mut goals = governor::score_from(plans, &rules.planet_ai, &f);
+    governor::zone(&mut goals, &rules.planet_ai, &f, zoning, rng);
     // Room left once the queued areas are placed.
     let general_room = sites
         .regions

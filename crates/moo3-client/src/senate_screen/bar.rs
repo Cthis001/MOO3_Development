@@ -44,6 +44,10 @@ impl Fit {
             self.track() - self.thumb()
         }
     }
+    /// How far the thumb goes for the list to move by its box's height.
+    fn page(self) -> f32 {
+        self.way() * self.room / (self.tall - self.room).max(1.0)
+    }
 }
 
 impl Bar {
@@ -66,18 +70,23 @@ impl Bar {
     }
 
     /// The bar after a press `y` down it: its arrows step, and its track
-    /// moves the thumb by its own length.
+    /// moves the list by its box's height (`0x706b60`). A press on the
+    /// thumb holds it, and it goes with the pointer ([`crate::thumb`]).
     pub fn press(self, y: f32, fit: Fit) -> Bar {
+        if let Some([top, _]) = crate::thumb::dragged() {
+            return Bar(top.min(fit.way()));
+        }
         let at = self.0.min(fit.way());
         if y < SCROLL_ARROW {
             self.step(-1, fit)
         } else if y >= fit.room - SCROLL_ARROW {
             self.step(1, fit)
         } else if y - SCROLL_ARROW < at {
-            self.by(-fit.thumb(), fit)
+            self.by(-fit.page(), fit)
         } else if y - SCROLL_ARROW >= at + fit.thumb() {
-            self.by(fit.thumb(), fit)
+            self.by(fit.page(), fit)
         } else {
+            crate::thumb::grab(at, fit.way());
             self
         }
     }
@@ -181,6 +190,28 @@ mod tests {
         // On the thumb nothing, past it a thumb's length.
         assert_eq!(one.press(25.0, fit), one);
         assert_eq!(one.press(95.0, fit).above(fit), 68.0);
+    }
+
+    #[test]
+    fn a_held_thumb_follows_the_pointer() {
+        let fit = Fit {
+            room: 112.0,
+            tall: 180.0,
+        };
+        let one = Bar::default().step(1, fit);
+        let bar = crate::thumb::press([300.0, 25.0], || one.press(25.0, fit));
+        assert_eq!(bar, one);
+        let mut to = bar;
+        crate::thumb::again(4.0, || to = bar.press(25.0, fit));
+        assert_eq!(to.0, 9.0);
+        // From where it was taken, not from where it is.
+        crate::thumb::again(6.0, || to = to.press(25.0, fit));
+        assert_eq!(to.0, 11.0);
+        crate::thumb::again(500.0, || to = to.press(25.0, fit));
+        assert_eq!(to.above(fit), 68.0);
+        crate::thumb::again(-500.0, || to = to.press(25.0, fit));
+        assert_eq!(to, Bar::default());
+        crate::thumb::release();
     }
 
     #[test]
