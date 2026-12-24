@@ -2582,11 +2582,11 @@ panels are the same with `Empire_SavePlanEntry`, a name only. In the port:
 `scroll_bar::Bar` is the bar traced for the Senate (`0x706c10`, `0x706950`): an
 arrow or a notch of the wheel moves the thumb five pixels, the track moves the
 list by its box's height, and rows are cut at the box's edges. The Senate's
-lists, the save and load panels, the SitRep and the three
-lists of an exchange use it.
+lists, the save and load panels, the SitRep, the three
+lists of an exchange, and SHIP DESIGN's designs and parts use it.
 
 A list the layout makes with `SDYNHOOK` moves by whole lines instead, and the
-layout says how many show: Planets 4, Ship Design's two lists 10 and 13, End
+layout says how many show: Planets 4, the shipyards' two FLEETS lists 10 and 13, End
 Game 3, the Combat Scheduler 4. No line is cut (`0x704d00`). An arrow or a notch
 of the wheel, however far it was turned, goes one line (`0x7074f0`,
 `0x7075a0`), the track a page (`0x707450`), and a dragged thumb gives the line
@@ -4541,6 +4541,35 @@ free (`0x516410`), and the figures turn red when the parts do not fit.
 - **MILITARY STRENGTH** of the diplomacy exchange (`0x4319d0`) counts the live
   ships of the empire's task forces (slot `0x3dc`). Antaran expeditions are in
   another list (`+0x274`) and do not count.
+
+## SHIP DESIGN: the rows of its two lists (2026-12-24)
+
+Both lists are filled from a row template of their own, one row under the other.
+The list's rect has an `AUTOSTCK` with a gap of 0 (neither has a `SDYNHOOK`), so
+rows stand as far apart as the template is high:
+
+| | CURRENT DESIGNS' designs | The design's parts, on both tabs |
+|---|---|---|
+| Filled by | `0x517cd0` | `0x516b40`, words from `0x5094c0` |
+| Row template | `CurrentDesignEntry`, 115 by **17** | `BucketItem`, 284 by **15** |
+| List's rect | `SR000000`, 115 by 89, in `Tab10006` | `SDBucket`, 284 by 194 |
+| Box that cuts it | 115 by 89 | 284 by 192 |
+| Words (`SRTEXT`) | font 4, 12 points, black, 2 across | font 2 (the wide one), 10 points, white, 2 across and 1 down |
+| Rows that show | 5 and the top 4 pixels of a sixth | 12 and the top 12 pixels of a thirteenth |
+| Thumb (`SCRLTHMB`) | `SH000000` | `SH000007` |
+
+- The first row starts at the top of the box, with no margin.
+- cthis's turn-26 screenshot of the original agrees: designs 17 apart, parts 15.
+- **Picked row.** The template's `SMSTTILE` names no picture; a pick sets it to
+  `c4white_semi` (`0x517c10`, `0x516630`), so a picked design is a pale grey
+  over the list's ground, not light blue.
+- **Scrolling.** Both boxes have a `SCRRHOOK`, so they move by pixels ("Lists that
+  scroll by pixels") and cut rows at both edges. With everything showing the arrows
+  are grey and there is no thumb. `0x516b40` puts the parts back to the top
+  only when they all fit, so another part or design leaves them where they are.
+- In the port: `moo3_client::design_lists`. Going back to the top of the designs
+  as a filter changes is the port's choice; what the original does then is not
+  traced.
 
 ## FLEETS: row spacing and the order of equal names (2026-12-24)
 
