@@ -53,8 +53,7 @@ write-ups: `docs/reverse-engineering/senate.md` ("The AI's proposals",
 ## For the next QA
 
 On a game at turn 21: the tab opening by itself, the portraits' and flags'
-places, the greyed ballot after a vote, and whether the original's ABSTAIN
-looks pressed (dark top edge) before one: the exe says so, but at a third of
-its size a screenshot was read as unpressed. On a game with a law in force: the
-law panel's place and row heights, and its last line ("#LQ05LAW#" and the
+places, and the greyed ballot after a vote. (ABSTAIN starting pressed is
+settled: QA's shot of the original has the dark top edge.) On a game with a
+law in force: the law panel's place and row heights, and its last line ("#LQ05LAW#" and the
 like, bug 124).
