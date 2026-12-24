@@ -3648,6 +3648,26 @@ last. The capacity bar's red part stops short of the top by the space still
 free (`0x516410`), and the figures turn red when the parts do not fit. In the
 port the panel is blank while a list of parts to add is open.
 
+## FLEETS: system rows, places and cut words (copy B, KLACKON turn 200)
+
+- **System rows** (`0x512e80`) take the system record's own list (system
+  `+0x98`, slots `0x14c` and `0x15c`): its system ships. Orbital ships are
+  in their planet's list and show on no row; a system with only those has
+  none (`0x513f70`).
+- **Location** (`0x512fe0`): the star it is at, or `-> ` and the star its lane
+  leads to; ` -> ` and the route's last star when that is another; ` (n)`,
+  the turns (`0x49cda0`: what is left of the lane and each later leg over
+  the speed, added up, then rounded up once). The arrows are fixed in the exe.
+  An unexplored star ahead reads `SDSCDEUX` ("Unexp."). Sort By Location goes
+  by the first star's name alone (`0x513560`).
+- **Words are not cut** (`0x72d240` to `0x778a80` pass no width). "LR Attack" is
+  47 wide in a cell of 40 inside a column of 52. The port lets the words run
+  to the column's edge (`View::column`); the ship list's long names stop at their
+  cell, which ends with the column.
+- **MILITARY STRENGTH** of the diplomacy exchange (`0x4319d0`) counts the live
+  ships of the empire's task forces (slot `0x3dc`). Antaran expeditions are in
+  another list (`+0x274`) and do not count.
+
 ## FLEETS: short names, rows and scrap marks (QA round 15)
 
 - **Names.** The task force list takes its sizes from `FLSVS` (Detach, Squad,

@@ -10,5 +10,7 @@ Evidence: QA copy B, round 5, against main 345925b (`qaB_20_choose_race.png`,
 4. CHOOSE PLAYER RACE: the chosen race's name shows on its card.
 5. Look at all three with the real install, next to QA's captures of the original.
 6. Tests, PR on top of 508 once it is merged, merge on green (Windows, Linux), handoff.
+7. Added by QA later the same day: the list does not scroll, so saves past the ninth
+   cannot be loaded. Bar, thumb and wheel as the original's; the picked save stays in view.
 
 Not here: lists that open (another thread), the other gaps of QA's sections 22 and 24.
