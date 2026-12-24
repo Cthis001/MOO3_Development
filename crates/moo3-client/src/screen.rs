@@ -331,6 +331,9 @@ pub struct View {
     /// layouts say 0 (black) but show (235, 235, 220) on cthis's
     /// screenshot of the original (plan 7.14, E1).
     pub light: bool,
+    /// Words given at run time stay on one line at the layout's own size,
+    /// as a ledger row's do, instead of wrapping and shrinking to fit.
+    pub unwrapped: bool,
     /// How opaque the game makes a rect's pictures (`BINFODSP`, `+0x40`)
     /// at run time, by its name or as `parent/name`: the highlight of a
     /// list's row, 0 unless it is picked.
@@ -1371,7 +1374,7 @@ fn place(
             let words = match text {
                 Some(w) => {
                     // The game's own words, given at run time, wrap.
-                    style.wrap |= !shared;
+                    style.wrap |= !shared && !view.unwrapped;
                     w.clone()
                 }
                 None => fill(
