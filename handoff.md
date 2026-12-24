@@ -4,15 +4,15 @@ This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md).
 
-This branch, `claude/project-thread-p02op6`, stands on
-`claude/project-thread-lky2vw`, whose own notes still count and are not
-repeated here: `git show ca66cda:handoff.md`. That branch goes in first.
+This branch, `claude/project-thread-p02op6`, stands on main with PR #508 (the
+section 9 work), whose own notes still count and are not repeated here:
+`git show 7375793:handoff.md`.
 
 ## What this thread did
 
 Checked the star system screen against the 21 rows of
 [`docs/plans/9.26-star-system-screen.md`](docs/plans/9.26-star-system-screen.md)
-on cthis's turn-200 save at Achird. Most were done on `lky2vw` already. Fixed:
+on cthis's turn-200 save at Achird. Most were done by PR #508 already. Fixed:
 
 * The green mark and the Specials line leave out a special that has lost its
   name (Achird V's splinter colony), and name a region's special before the
@@ -23,6 +23,8 @@ on cthis's turn-200 save at Achird. Most were done on `lky2vw` already. Fixed:
 * The mission's badge has its own size (32 by 32); an entry has a backing only
   when it is picked.
 * Buttons that cannot be pressed show the original's greyed picture.
+* The bar of the empire's figures is off the screen in the original too, on
+  both tabs (`0x4516b0`); the port already did that.
 
 What was traced is in
 [`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md), "Star system
@@ -33,7 +35,8 @@ screen", and [`planet-specials.md`](docs/reverse-engineering/planet-specials.md)
 * The `SystemOperational_*` battle-time panels (with 8.1), and the rest of row
   9.26's "Left".
 * The original goes on naming a ruin after it is gone, since the planet keeps
-  its name in `+0x138`. The port does not read those two slots.
+  its name in `+0x138`. The port does not read those two slots (row 136 of
+  [`original-bugs.md`](docs/original-bugs.md)).
 * A planet's name still gets `(Battle)`, `(Invade)`, `(Bomb)` or `(Destroy)`.
   The original adds no word; no other sign of those orders was found in its view.
 * The list's thumb cannot be dragged, only pressed beside.
