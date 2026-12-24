@@ -173,9 +173,12 @@ pub const SCHOOL_LINE_STEP: f32 = 28.0;
 pub const SCHOOL_DOWN: [f32; 2] = [104.0, 119.0];
 pub const SCHOOL_UP: [f32; 2] = [192.0, 207.0];
 pub const SCHOOL_NAME_END: f32 = 99.0;
-/// How far the slider's thumb (14 wide) can travel along its 74-wide
-/// track.
-const SCHOOL_TRACK: f32 = 60.0;
+/// How long the slider's track is, and how wide the marker that sits with
+/// its middle where the green ends (`UISLDRTM` kind 5, `0x705b60`).
+const SCHOOL_TRACK: f32 = 74.0;
+const SCHOOL_MARKER: f32 = 14.0;
+/// The slider's bar, in the school line's `FundLvlR`.
+const SCHOOL_BAR: &str = "FundLvlR/@16,1";
 
 /// The schools in the order the RESEARCH tab lists them, by school: the
 /// empire's school map (`0x458de7`), whose ids sit right-aligned in eight
@@ -230,10 +233,10 @@ pub fn school_lines(
         v.texts.insert("FndPercR".into(), format!("{to}%"));
         v.texts.insert("SchlNmeR@261,0".into(), format!("L{level}"));
         v.checks.insert("FndLockR".into(), s.locked);
-        v.shift.insert(
-            "Thumb".into(),
-            [f32::from(to.min(100)) / 100.0 * SCHOOL_TRACK, 0.0],
-        );
+        let share = f32::from(to.min(100)) / 100.0;
+        v.bars.insert(SCHOOL_BAR.into(), share);
+        let marker = share * SCHOOL_TRACK - SCHOOL_MARKER / 2.0;
+        v.shift.insert("Thumb".into(), [marker, 0.0]);
         out.push(v);
     }
     out
@@ -4849,7 +4852,9 @@ pub fn new_design_view(
             .map(|m| m.name.clone())
             .unwrap_or_default(),
     );
-    // The race family's ship of the picked size turns beside them.
+    // The race family's ship of the picked size turns beside them, or, for
+    // the class Orbital, its base, which is another kind of model
+    // (`0x517720`).
     let species = state
         .races
         .as_ref()
@@ -9375,6 +9380,11 @@ mod tests {
         // Outside the senate there is nothing to propose.
         state.senate.seats[1] = seat::OUT;
         assert!(propose_order(&state, Some(me), Some(2), Some(them)).is_none());
+            // The green runs to the share, and the marker is centred on
+            // where it ends.
+            let share = f32::from(s.slider.min(100)) / 100.0;
+            assert_eq!(v.bars[SCHOOL_BAR], share);
+            assert_eq!(v.shift["Thumb"], [share * 74.0 - 7.0, 0.0]);
         let c = propose_content(&state, Some(me), None, None, &[], &Default::default()).unwrap();
         assert_eq!(c.tables[0].rows.len(), 15);
         assert!(c.view.hide.iter().any(|h| h == PROPOSE_SEND));
@@ -10052,7 +10062,7 @@ pub fn budget_tab(
     let (shares, items) = budget_items(state, e, queued);
     v.values.insert(
         "TOTAL SPENT:  %value% AU".into(),
-        items.iter().sum::<i64>().to_string(),
+        crate::amounts::grouped(items.iter().sum()),
     );
     // The first slider row is the layout's own; three copies go under it.
     let names = strings.and_then(|s| s.list("BFSLI"));
@@ -10063,7 +10073,7 @@ pub fn budget_tab(
         }
         let item = SLIDER_ITEMS[i];
         r.values
-            .insert("%value% AU".into(), items[item].to_string());
+            .insert("%value% AU".into(), crate::amounts::grouped(items[item]));
         // The thumb centred on the share; the unrest slider's cost marks
         // (`0x679950`) are not drawn.
         let x = f32::from(shares[item]) / 1000.0 * SLIDER_WIDTH;
@@ -10096,6 +10106,7 @@ mod policy_tests {
                 banner: Default::default(),
                 picks: None,
             })
+        // With commas (`0x4220a0`, mode 2 of `0x5641b0`).
             .collect();
         GameState::with_empires(9, &GalaxyConfig::default(), &setups)
     }
@@ -10292,6 +10303,27 @@ mod policy_tests {
         );
         let (shares, items) = budget_items(&s, &e, &[want]);
         assert_eq!(shares[2], 400);
+    #[test]
+    fn the_spending_amounts_have_commas() {
+        let mut s = state();
+        let id = shown_empire(&s, None).unwrap();
+        let items = [1234, 0, 2_345_678, 999];
+        let e = s.empires.iter_mut().find(|e| e.id == id).unwrap();
+        e.budget_items = items;
+        let (v, rows) = budget_tab(0, &s, None, &[], None);
+        let total = crate::amounts::grouped(items.iter().sum());
+        assert_eq!(v.values["TOTAL SPENT:  %value% AU"], total);
+        let shown: Vec<&String> = std::iter::once(&v)
+            .chain(&rows)
+            .map(|r| &r.values["%value% AU"])
+            .collect();
+        let want: Vec<String> = SLIDER_ITEMS
+            .iter()
+            .map(|&i| crate::amounts::grouped(items[i]))
+            .collect();
+        assert_eq!(shown, want.iter().collect::<Vec<_>>());
+    }
+
         let available = s.budget_available(e.id).unwrap();
         assert_eq!(items[2], moo3_sim::empire::budget_amount(400, available));
     }

@@ -19,10 +19,13 @@ fn picture_name(hook: &Node) -> Option<&str> {
     })
 }
 
-/// Whether a value button (`SMVALBTN`) is smart-stretched over its rect
-/// (`0x734460`, `0x733b80`): bits 4 and 8 of its kind, its first byte. Of
-/// the layouts' buttons only kinds 5 (the senate election's ABSTAIN) and 9
-/// (the planets screen's order buttons) have one.
+/// Whether a button is smart-stretched over its rect (`0x734460`,
+/// `0x733b80`, which draws them all): bits 4 and 8 of its kind, its first
+/// byte. Its ends keep their size and only the middle stretches, as the
+/// top bar's treasury piece and the NEW DESIGN tab's slants show. Nearly
+/// every plain button and tab has one; of the value buttons (`SMVALBTN`)
+/// only kinds 5 (the senate election's ABSTAIN) and 9 (the planets
+/// screen's order buttons) do.
 fn fills_rect(hook: &Node) -> bool {
     let kind = hook.values.iter().find_map(|v| match v {
         Value::U8(k) => Some(*k),
@@ -359,6 +362,10 @@ fn placement(hook: &Node) -> u8 {
     hook.values
         .iter()
         .rev()
+    /// Slider bars (`UISLDRBR`): how much of each is filled, 0 to 1, by
+    /// its rect as `name@x,y` or, inside another rect, `parent/name@x,y`.
+    /// One the view leaves out draws nothing.
+    pub bars: std::collections::BTreeMap<String, f32>,
         .find_map(|v| match v {
             Value::U8(b) => Some(*b),
             _ => None,
@@ -1037,14 +1044,10 @@ fn place(
                     [0, 0, 0]
                 });
             }
-            // A screen's side tab (`but_lefttab`, `but_righttab`, 127
-            // wide) stretched over a wider rect keeps its rounded ends and
-            // stretches its middle, as the original's DEVELOPMENT PLANS
-            // tab (cthis's screenshot): stretched whole, its end cut the
-            // words off.
-            let side_tab = class == "SMRTAPTR"
-                && (matches!(file, "but_lefttab" | "but_righttab") || file.starts_with("but_acdn"));
-            if (heading || side_tab) && (image.width as f32) < size[0] {
+            // One the size of its rect is left whole: cut up, its parts can
+            // part by a pixel when the window is scaled.
+            let own = size == [image.width as f32, image.height as f32];
+            if fills_rect(hook) && !own || heading && (image.width as f32) < size[0] {
                 out.extend(Placed::nine_slice(&image, at, size));
             } else {
                 out.push(Placed { image, at, size });
@@ -1088,6 +1091,31 @@ fn place(
             else {
                 continue;
             };
+        } else if class == "UISLDRBR" {
+            // A slider's bar (`0x713880`): its colour from the rect's left
+            // edge to the value the game gives it. Every one lies flat.
+            let bare = parent.split('@').next().unwrap_or(parent);
+            let place = format!("{name}@{},{}", pos[0], pos[1]);
+            let share = view
+                .bars
+                .get(&format!("{bare}/{place}"))
+                .or_else(|| view.bars.get(&place));
+            let colour = hook.values.iter().find_map(|v| match v {
+                Value::U16(c) => Some(colour_15(*c)),
+                _ => None,
+            });
+            if let (Some(share), Some([r, g, b])) = (share, colour) {
+                let wide = (share.clamp(0.0, 1.0) * size[0]).round();
+                if wide > 0.0 {
+                    let mut image = Image::new(1, 1);
+                    image.rgba.copy_from_slice(&[r, g, b, 255]);
+                    out.push(Placed {
+                        image,
+                        at,
+                        size: [wide, size[1]],
+                    });
+                }
+            }
             let [r, g, b] = colour_15(*c);
             let mut dot = Image::new(1, 1);
             dot.rgba.copy_from_slice(&[r, g, b, 255]);
@@ -3027,3 +3055,80 @@ mod tests {
         }
     }
 }
+
+    /// A button strip: four frames 5 wide and 3 high, no guide line.
+    struct Button;
+    impl Painter for Button {
+        fn picture(&mut self, _: &str) -> Option<Image> {
+            Some(Image {
+                width: 5,
+                height: 12,
+                rgba: (0..60u8).flat_map(|i| [i, i, i, 200]).collect(),
+            })
+        }
+        fn text(&mut self, _: &str, _: &TextStyle) -> Option<Image> {
+            None
+        }
+    }
+
+    #[test]
+    fn a_button_keeps_its_ends_when_its_kind_says() {
+        // Bits 4 and 8 of a button's kind: its corners keep their size and
+        // only the middle stretches (the treasury's 48-wide `but_au` over
+        // 239, the NEW DESIGN tab's 57 over 162).
+        for class in ["CALBKATO", "CALBKI32", "SMRTAPTR"] {
+            for (kind, whole) in [(5, false), (20, false), (9, false), (1, true)] {
+                let mut h = hook(10, 1, 0, class, Value::U8(kind));
+                h.values.push(Value::Strs(vec!["pill".into()]));
+                let layout = Layout {
+                    name: "B".into(),
+                    flags: 0,
+                    nodes: vec![rect(1, [0, 0, 0, 0, 10], [10.0, 10.0], [50.0, 3.0]), h],
+                };
+                let placed = lay_out(&layout, [0.0, 0.0], &View::default(), &mut Button);
+                if whole {
+                    assert_eq!(placed.len(), 1, "{class} {kind}");
+                    continue;
+                }
+                let ends: Vec<_> = placed
+                    .iter()
+                    .filter(|p| p.at[0] == 10.0 || p.at[0] + p.size[0] == 60.0)
+                    .collect();
+                assert_eq!(ends.len(), 6, "{class} {kind}");
+                assert!(ends.iter().all(|p| p.size[0] == 2.0));
+                // One the size of its picture is drawn in one piece.
+                let mut own = layout.clone();
+                own.nodes[0] = rect(1, [0, 0, 0, 0, 10], [10.0, 10.0], [5.0, 3.0]);
+                let placed = lay_out(&own, [0.0, 0.0], &View::default(), &mut Button);
+                assert_eq!(placed.len(), 1, "{class} {kind}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_slider_fills_to_its_value() {
+        // `UISLDRBR`: its colour (992, pure green) from the left edge to
+        // its share of the rect, a whole pixel; only where the view says.
+        let mut h = hook(10, 1, 0, "UISLDRBR", Value::U16(992));
+        h.values
+            .extend([Value::Str(String::new()), Value::U8(1), Value::U32(0)]);
+        let mut r = rect(1, [0, 0, 0, 0, 10], [16.0, 1.0], [74.0, 15.0]);
+        r.name = tag("Bar");
+        let layout = Layout {
+            name: "S".into(),
+            flags: 0,
+            nodes: vec![r, h],
+        };
+        let mut view = View::default();
+        assert!(lay_out(&layout, [0.0, 0.0], &view, &mut Button).is_empty());
+        for (share, wide) in [(0.17, 13.0), (1.0, 74.0), (2.0, 74.0)] {
+            view.bars.insert("Bar@16,1".into(), share);
+            let placed = lay_out(&layout, [0.0, 0.0], &view, &mut Button);
+            assert_eq!(placed.len(), 1);
+            assert_eq!(placed[0].at, [16.0, 1.0]);
+            assert_eq!(placed[0].size, [wide, 15.0]);
+            assert_eq!(placed[0].image.rgba, [0, 255, 0, 255]);
+        }
+        view.bars.insert("Bar@16,1".into(), 0.0);
+        assert!(lay_out(&layout, [0.0, 0.0], &view, &mut Button).is_empty());
+    }
