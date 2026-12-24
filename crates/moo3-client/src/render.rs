@@ -28,16 +28,17 @@ struct ViewUniform {
     _pad2: [f32; 2],
 }
 
-fn instance(s: &Shape) -> Instance {
+fn instance(s: &Shape, camera: &Camera) -> Instance {
+    let flat = |p| camera.flat(p);
     let (a, b, color, size, kind) = match *s {
-        Shape::Disc { at, radius, color } => (at, at, color, radius, 0),
-        Shape::Ring { at, radius, color } => (at, at, color, radius, 1),
+        Shape::Disc { at, radius, color } => (flat(at), flat(at), color, radius, 0),
+        Shape::Ring { at, radius, color } => (flat(at), flat(at), color, radius, 1),
         Shape::Line {
             from,
             to,
             width,
             color,
-        } => (from, to, color, width, 2),
+        } => (flat(from), flat(to), color, width, 2),
     };
     Instance {
         a,
@@ -54,9 +55,11 @@ pub struct Painter {
     pipeline: wgpu::RenderPipeline,
     view_buffer: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
+    device: wgpu::Device,
     instances: wgpu::Buffer,
     capacity: u64,
-    count: u32,
+    shapes: Vec<Shape>,
+    routes: Vec<moo3_client::scene::Route>,
     format: wgpu::TextureFormat,
     /// The nebulae, once the install's pictures are known.
     clouds: Option<Clouds>,
@@ -473,9 +476,11 @@ impl Painter {
             pipeline,
             view_buffer,
             bind_group,
+            device: device.clone(),
             instances: Self::instance_buffer(device, capacity),
             capacity,
-            count: 0,
+            shapes: Vec::new(),
+            routes: Vec::new(),
             format,
             clouds: None,
             puffs: Vec::new(),
@@ -498,18 +503,9 @@ impl Painter {
 
     /// Uploads a new scene; called when the game changes, not every frame.
     pub fn set_scene(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene) {
-        // The lanes go first, two lines each, filled in as they are drawn.
         self.lanes.clone_from(&scene.lanes);
-        let data: Vec<Instance> = scene.shapes.iter().map(instance).collect();
-        let first = self.lanes.len() as u64 * 2;
-        let needed = first + data.len() as u64;
-        if needed > self.capacity {
-            self.capacity = needed.next_power_of_two();
-            self.instances = Self::instance_buffer(device, self.capacity);
-        }
-        let at = first * std::mem::size_of::<Instance>() as u64;
-        queue.write_buffer(&self.instances, at, bytemuck::cast_slice(&data));
-        self.count = u32::try_from(needed).unwrap_or(u32::MAX);
+        self.shapes.clone_from(&scene.shapes);
+        self.routes.clone_from(&scene.routes);
         self.motes.clone_from(&scene.dust);
         if self.dust.is_none() && !self.motes.is_empty() {
             self.dust = moo3_client::dust::pictures()
@@ -546,18 +542,64 @@ impl Painter {
 
     /// The lanes as they are at this moment: the two sides as one line
     /// three of the original's pixels wide, and the line itself over it.
-    fn lane_lines(&self, scale: f32) -> Vec<Instance> {
+    fn lane_lines(&self, camera: &Camera, scale: f32) -> Vec<Instance> {
         let seconds = (self.detail > 1).then_some(self.time);
         let mut out = Vec::with_capacity(self.lanes.len() * 2);
         for l in &self.lanes {
             let [line, sides] = l.colors(seconds);
             for (width, color) in [(3.0, sides), (1.0, line)] {
-                out.push(instance(&Shape::Line {
+                let line = Shape::Line {
                     from: l.from,
                     to: l.to,
                     width: width * scale,
                     color,
-                }));
+                };
+                out.push(instance(&line, camera));
+            }
+        }
+        out
+    }
+
+    /// The picked task forces' routes at this moment: dashes a pixel wide,
+    /// white with grey on either side.
+    fn route_lines(&self, camera: &Camera, scale: f32) -> Vec<Instance> {
+        use moo3_client::scene::{dashes, ROUTE};
+        let zoom = camera.zoom.max(0.001);
+        let mut out = Vec::new();
+        for r in &self.routes {
+            let mut points: Vec<[f32; 2]> = r.points.iter().map(|&p| camera.flat(p)).collect();
+            if let Some(first) = points.first_mut() {
+                *first = [0, 1].map(|i| first[i] + r.off[i] / zoom);
+            }
+            for pair in points.windows(2) {
+                let (a, b) = (pair[0], pair[1]);
+                let by = [b[0] - a[0], b[1] - a[1]];
+                let long = by[0].hypot(by[1]);
+                if long <= 0.0 {
+                    continue;
+                }
+                let way = by.map(|v| v / long);
+                // Pixels of the original's screen to parsecs.
+                let k = scale / zoom;
+                let at = |along: f32, aside: f32| {
+                    let (x, y) = (along * k, aside * k);
+                    [
+                        a[0] + way[0] * x - way[1] * y,
+                        a[1] + way[1] * x + way[0] * y,
+                    ]
+                };
+                for [from, to] in dashes(long / k, self.time) {
+                    for (aside, color) in [(-1.0, ROUTE[1]), (1.0, ROUTE[1]), (0.0, ROUTE[0])] {
+                        out.push(Instance {
+                            a: at(from, aside),
+                            b: at(to, aside),
+                            color,
+                            size: scale,
+                            kind: 2,
+                            _pad: [0.0; 2],
+                        });
+                    }
+                }
             }
         }
         out
@@ -574,7 +616,7 @@ impl Painter {
         camera: &Camera,
         stars: &mut Overlay,
     ) {
-        let (scale, corner) = moo3_client::main_screen::fit(camera.viewport);
+        let (scale, _) = moo3_client::main_screen::fit(camera.viewport);
         let view = ViewUniform {
             center: camera.center,
             zoom: camera.zoom,
@@ -583,20 +625,25 @@ impl Painter {
             _pad2: [0.0; 2],
         };
         queue.write_buffer(&self.view_buffer, 0, bytemuck::bytes_of(&view));
-        queue.write_buffer(
-            &self.instances,
-            0,
-            bytemuck::cast_slice(&self.lane_lines(scale)),
-        );
-        // Only inside the original's 800 by 600 screen: the window's bars
-        // either side of it stay black.
-        let (s, at) = (scale, corner);
-        let x = at[0].max(0.0).floor() as u32;
-        let y = at[1].max(0.0).floor() as u32;
-        let w = ((moo3_client::main_screen::WIDTH * s).ceil() as u32)
-            .min((camera.viewport[0] as u32).saturating_sub(x));
-        let h = ((moo3_client::main_screen::HEIGHT * s).ceil() as u32)
-            .min((camera.viewport[1] as u32).saturating_sub(y));
+        // The lanes, the shapes over them, and last the routes.
+        let mut lines = self.lane_lines(camera, scale);
+        lines.extend(self.shapes.iter().map(|s| instance(s, camera)));
+        let under = lines.len() as u32;
+        lines.extend(self.route_lines(camera, scale));
+        let all = lines.len() as u32;
+        if lines.len() as u64 > self.capacity {
+            self.capacity = (lines.len() as u64).next_power_of_two();
+            self.instances = Self::instance_buffer(&self.device, self.capacity);
+        }
+        queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(&lines));
+        // Only between the menu bar and the tabs of the original's screen;
+        // the window's bars either side of it stay black.
+        let (lo, hi) = moo3_client::main_screen::map_box(camera.viewport);
+        let edge = |v: f32, most: f32| v.round().clamp(0.0, most) as u32;
+        let [wide, high] = camera.viewport;
+        let (x, y) = (edge(lo[0], wide), edge(lo[1], high));
+        let w = edge(hi[0], wide).saturating_sub(x);
+        let h = edge(hi[1], high).saturating_sub(y);
         let inside = |label, load, encoder: &mut wgpu::CommandEncoder| {
             let mut pass = encoder
                 .begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -623,26 +670,27 @@ impl Painter {
         };
         {
             let mut pass = inside("map", wgpu::LoadOp::Clear(BACKGROUND), encoder);
-            if self.count > 0 {
+            if under > 0 {
                 pass.set_pipeline(&self.pipeline);
                 pass.set_bind_group(0, &self.bind_group, &[]);
                 pass.set_vertex_buffer(0, self.instances.slice(..));
-                pass.draw(0..4, 0..self.count);
+                pass.draw(0..4, 0..under);
             }
         }
         stars.paint(queue, encoder, target, camera.viewport);
         let mut pass = inside("nebulae and dust", wgpu::LoadOp::Load, encoder);
         let turned = if self.detail > 1 { self.time } else { 0.0 };
         if let Some(c) = &mut self.clouds {
-            let corners: Vec<CloudCorner> = moo3_client::nebula::triangles(&self.puffs, turned)
-                .iter()
-                .map(|k| CloudCorner {
-                    at: k.at,
-                    uv: k.uv,
-                    alpha: k.alpha,
-                    picture: k.picture,
-                })
-                .collect();
+            let corners: Vec<CloudCorner> =
+                moo3_client::nebula::triangles(&self.puffs, turned, camera)
+                    .iter()
+                    .map(|k| CloudCorner {
+                        at: k.at,
+                        uv: k.uv,
+                        alpha: k.alpha,
+                        picture: k.picture,
+                    })
+                    .collect();
             c.count = u32::try_from(corners.len()).unwrap_or(0);
             if c.count > 0 && u64::from(c.count) <= c.capacity {
                 queue.write_buffer(&c.corners, 0, bytemuck::cast_slice(&corners));
@@ -659,7 +707,7 @@ impl Painter {
                 .iter()
                 .enumerate()
                 .map(|(i, m)| Speck {
-                    at: [m.at[0], m.at[1]],
+                    at: camera.flat(m.at),
                     alpha: moo3_client::dust::brightness(i, m.at[2], seconds),
                     picture: u32::from(m.picture.max(1) - 1),
                 })
@@ -669,6 +717,12 @@ impl Painter {
             pass.set_bind_group(0, &d.bind_group, &[]);
             pass.set_vertex_buffer(0, d.specks.slice(..));
             pass.draw(0..4, 0..specks.len() as u32);
+        }
+        if all > under {
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_vertex_buffer(0, self.instances.slice(..));
+            pass.draw(0..4, under..all);
         }
     }
 }

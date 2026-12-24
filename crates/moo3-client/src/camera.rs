@@ -38,12 +38,30 @@ impl Camera {
         }
     }
 
+    /// A galaxy point as the turned map has it, from the middle of the
+    /// view: across the screen, down it, and towards the viewer.
+    pub fn turned(&self, p: [f32; 3]) -> [f32; 3] {
+        [p[0] - self.center[0], p[1] - self.center[1], p[2]]
+    }
+
+    /// The point of the plane drawn where the galaxy point `p` is, on a
+    /// map that is not turned: what the shaders take.
+    pub fn flat(&self, p: [f32; 3]) -> [f32; 2] {
+        let t = self.turned(p);
+        [t[0] + self.center[0], t[1] + self.center[1]]
+    }
+
+    /// The pixel a galaxy point is drawn at, and how many pixels it is
+    /// nearer the viewer than the view's middle.
+    pub fn project(&self, p: [f32; 3]) -> ([f32; 2], f32) {
+        let t = self.turned(p).map(|v| v * self.zoom);
+        let half = self.viewport.map(|v| v / 2.0);
+        ([t[0] + half[0], t[1] + half[1]], t[2])
+    }
+
     /// The pixel a galaxy point is drawn at.
-    pub fn to_screen(&self, p: [f32; 2]) -> [f32; 2] {
-        [
-            (p[0] - self.center[0]) * self.zoom + self.viewport[0] / 2.0,
-            (p[1] - self.center[1]) * self.zoom + self.viewport[1] / 2.0,
-        ]
+    pub fn to_screen(&self, p: [f32; 3]) -> [f32; 2] {
+        self.project(p).0
     }
 
     /// The galaxy point under a pixel.
@@ -122,11 +140,11 @@ mod tests {
         let mut c = Camera::new([800.0, 600.0]);
         c.center = [10.0, -5.0];
         c.zoom = 4.0;
-        assert!(close(c.to_screen([10.0, -5.0]), [400.0, 300.0]));
+        assert!(close(c.to_screen([10.0, -5.0, 0.0]), [400.0, 300.0]));
         // A larger y is lower on the screen, as in the original.
-        assert!(c.to_screen([10.0, 0.0])[1] > 300.0);
-        let p = [37.5, 12.25];
-        assert!(close(c.to_world(c.to_screen(p)), p));
+        assert!(c.to_screen([10.0, 0.0, 0.0])[1] > 300.0);
+        let p = [37.5, 12.25, 3.0];
+        assert!(close(c.to_world(c.to_screen(p)), [p[0], p[1]]));
     }
 
     #[test]
@@ -135,7 +153,7 @@ mod tests {
         // 800 by 600 screen Zhardan's star is 320 left of and 237 above
         // Unuk's.
         let unuk = [-4.340866, 67.89087];
-        let zhardan = [-57.341843, 28.423813];
+        let zhardan = [-57.341843, 28.423813, 0.0];
         let mut c = Camera::new([800.0, 600.0]);
         c.open_on(unuk);
         let at = c.to_screen(zhardan);
@@ -164,7 +182,7 @@ mod tests {
     #[test]
     fn pan_follows_the_drag() {
         let mut c = Camera::new([800.0, 600.0]);
-        let p = [3.0, 4.0];
+        let p = [3.0, 4.0, 0.0];
         let before = c.to_screen(p);
         c.pan(20.0, -10.0);
         assert!(close(c.to_screen(p), [before[0] + 20.0, before[1] - 10.0]));
@@ -174,7 +192,7 @@ mod tests {
     fn fit_shows_the_whole_box() {
         let mut c = Camera::new([800.0, 600.0]);
         c.fit([-100.0, -50.0], [300.0, 50.0]);
-        for p in [[-100.0, -50.0], [300.0, 50.0]] {
+        for p in [[-100.0, -50.0, 0.0], [300.0, 50.0, 0.0]] {
             let s = c.to_screen(p);
             assert!((0.0..=800.0).contains(&s[0]) && (0.0..=600.0).contains(&s[1]));
         }
