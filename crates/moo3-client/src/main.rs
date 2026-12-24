@@ -1565,6 +1565,13 @@ fn content_pictures(
     out
 }
 
+/// The SAVE GAME or LOAD GAME panel's list box.
+fn saves_list(panel: &moo3_data::layout::Layout) -> Option<moo3_client::screen::Area> {
+    moo3_client::screen::areas(panel, [0.0, 0.0], &View::default())
+        .into_iter()
+        .find(|a| a.name == moo3_client::saves::LIST)
+}
+
 /// What a click on the Personnel screen hit ([`Hud::personnel_hit`]).
 struct PersonnelHit {
     panel: String,
@@ -2252,7 +2259,6 @@ fn table(
             colour: matches!(
                 t.rect,
                 moo3_client::setup::MESSAGES
-                    | moo3_client::saves::LIST
                     | main_screen::FLEET_SHIPS
                     | main_screen::CURRENT_DESIGN_LIST
             )
@@ -4247,6 +4253,11 @@ impl Hud {
                 self.fo_matrix.fill(&game, &mut content.view);
             }
         }
+        if screen.name == main_screen::TECH_SCREEN {
+            let tab = main_screen::TECH_TABS[usize::from(self.tech_matrix)];
+            let over = [main_screen::TECH_BACK, tab].map(str::to_owned);
+            content.view.raise.extend(over);
+        }
         if screen.name == main_screen::TECH_SCREEN && self.tech_matrix {
             content
                 .view
@@ -5556,18 +5567,11 @@ impl Hud {
         self.sounds.push(moo3_client::screen::PANEL_OPENS);
     }
 
-    /// Scrolls the technology matrix so the picked technology shows.
+    /// Scrolls the technology matrix to the picked technology's row.
     fn scroll_matrix_to_pick(&mut self, state: &GameState, player: Option<EmpireId>) {
-        let Some((pick, (rows, first))) = self.matrix_pick.zip(self.matrix_rows(state, player))
-        else {
-            return;
-        };
-        let shown = main_screen::MATRIX_ROWS_SHOWN;
-        let Some(at) = rows.iter().position(|r| r.apps.contains(&pick)) else {
-            return;
-        };
-        if !(first..first + shown).contains(&at) {
-            self.matrix_scroll = Some(at.min(rows.len().saturating_sub(shown)));
+        let rows = self.matrix_pick.zip(self.matrix_rows(state, player));
+        if let Some((pick, (rows, _))) = rows {
+            self.matrix_scroll = main_screen::matrix_row_of(&rows, pick);
         }
     }
 
@@ -5974,6 +5978,21 @@ impl Hud {
         out
     }
 
+    /// The pointer dragged to window point `p` with the button held, over
+    /// the SAVE GAME or LOAD GAME panel: its list's thumb follows it.
+    fn saves_drag(&mut self, p: [f32; 2]) -> bool {
+        let (scale, at) = self.fit;
+        let q = [0, 1].map(|i| (p[i] - at[i]) / scale);
+        let Some(panel) = self.saves.as_mut().filter(|s| s.ask.is_none()) else {
+            return false;
+        };
+        self.all
+            .get(&panel.layout().to_ascii_lowercase())
+            .and_then(saves_list)
+            .filter(|a| a.contains(q))
+            .is_some_and(|a| panel.list_drag([q[0] - a.at[0], q[1] - a.at[1]], a.size))
+    }
+
     /// A click (in layout coordinates) on the GAME OPTIONS screen or the
     /// SAVE GAME or LOAD GAME panel: whether one was up and took it.
     fn panel_click(&mut self, q: [f32; 2]) -> bool {
@@ -6024,12 +6043,9 @@ impl Hud {
                 let list = parts
                     .iter()
                     .find(|a| a.name == moo3_client::saves::LIST && a.contains(q));
-                let content = panel.content(&|_| String::new());
                 match (list, panel.ask) {
                     (Some(a), None) => {
-                        if let Some(row) = content.tables[0].row_at(a.at[1], q[1]) {
-                            panel.pick(row);
-                        }
+                        panel.list_click([q[0] - a.at[0], q[1] - a.at[1]], a.size);
                     }
                     _ => {
                         let name = moo3_client::screen::hit(&parts, q).map(|a| a.name.clone());
@@ -8179,10 +8195,14 @@ impl Hud {
         let mut out = Vec::new();
         if let Some(saves) = &self.saves {
             let race = |r: u8| self.races.get(usize::from(r)).cloned().unwrap_or_default();
-            let content = saves.content(&race);
+            let view = saves.content();
             if let Some(panel) = self.all.get(&saves.layout().to_ascii_lowercase()) {
                 moo3_client::screen::cover();
-                out.extend(content_pictures(panel, [0.0, 0.0], &content, painter));
+                out.extend(lay_out(panel, [0.0, 0.0], &view, painter));
+                let entry = self.all.get(&saves.entry().to_ascii_lowercase());
+                if let (Some(entry), Some(a)) = (entry, saves_list(panel)) {
+                    out.extend(saves.rows_drawn(entry, (a.at, a.size), &race, painter));
+                }
             }
             let ask = saves
                 .question()
@@ -13154,6 +13174,10 @@ impl ApplicationHandler for App {
                         self.camera.keep_in(bounds);
                     }
                     self.moved_map();
+                } else if self.front_held && self.hud.saves.is_some() {
+                    if self.hud.saves_drag(now) {
+                        self.refresh();
+                    }
                 } else if self.front_held && self.hud.front.is_some() {
                     if self.hud.front_drag(now) {
                         self.refresh();
@@ -13384,6 +13408,13 @@ impl ApplicationHandler for App {
                 // An open list keeps the wheel from the screen under it.
                 if moo3_client::dropdown::wheel((-steps).round() as isize) {
                     self.refresh();
+                    return;
+                }
+                if let Some(s) = &mut self.hud.saves {
+                    if s.ask.is_none() {
+                        s.scroll((-steps).round() as isize);
+                        self.refresh();
+                    }
                     return;
                 }
                 if let Some(Front::End(s)) = &mut self.hud.front {
@@ -15376,6 +15407,61 @@ mod tests {
         hud.open = None;
         hud.open_election(&state, me);
         assert_eq!(hud.open, None);
+    }
+
+    /// "Spies have stolen the Sub-Light Drives technologies from us!" in
+    /// the KLACKON save of turn 200, followed: as the original shows it.
+    #[test]
+    fn a_stolen_technologys_link_shows_as_in_the_original() {
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let Some(save) = std::env::var_os("MOO3_KLACKON_SAVE") else {
+            eprintln!("skipped: set MOO3_KLACKON_SAVE to the KLACKON save of turn 200 to run");
+            return;
+        };
+        let root = install.root().to_string_lossy().into_owned();
+        let (state, me, _) = load_game(&save.to_string_lossy(), Some(&root), None).unwrap();
+        let mut hud = Hud::load(Some(&install), 1, None);
+        hud.main = true;
+        // Another school, and rows scrolled away.
+        hud.tech_school = 0;
+        hud.matrix_scroll = Some(7);
+        hud.matrix_info_scroll = 3;
+        hud.follow(&SitrepLink::Research("WarpDrv3".into()), &state, me, &[]);
+        let names = |r: &main_screen::MatrixRow| -> Vec<String> {
+            let apps = &state.races.as_ref().unwrap().research.applications;
+            let name = |&i: &usize| main_screen::Names::get(&hud.names.techs, &apps[i].id);
+            r.apps.iter().map(name).collect()
+        };
+        let (rows, first) = hud.matrix_rows(&state, me).unwrap();
+        let shown = &rows[first..first + main_screen::MATRIX_ROWS_SHOWN];
+        let shown: Vec<_> = shown.iter().map(|r| (r.level, names(r))).collect();
+        let row = |level, names: &[&str]| {
+            let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
+            (level, names)
+        };
+        assert_eq!(
+            shown,
+            [
+                row(9, &["Sub-Light Drives", "Catalyst Design"]),
+                row(10, &[]),
+                row(11, &[]),
+                row(12, &["ECM II"]),
+            ]
+        );
+        let (screen, origin, content) = hud.open_content(&state, me, &[]).unwrap();
+        // The panel over the shut tab, and the open one over the panel.
+        assert_eq!(content.view.raise, ["Backgrnd", "TMatrixR"]);
+        let (_, _, panel) = hud.tech_panel(screen, origin, &state, me, &[]).unwrap();
+        assert_eq!(panel.view.texts["Header#2"], "Sub-Light Drives, LEVEL 9");
+        let words = &panel.view.texts[main_screen::MATRIX_INFO_LIST];
+        assert!(words.starts_with("Sub-Light Drives allow maximum mobility"));
+        for figure in ["158", "9%", "133"] {
+            assert!(words.contains(figure), "{figure} in {words}");
+        }
+        assert_eq!(panel.view.scroll[main_screen::MATRIX_INFO_LIST], 0);
     }
 
     /// Where each SitRep link leads (`0x456740`).
