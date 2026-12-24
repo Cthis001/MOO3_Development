@@ -437,6 +437,30 @@ impl Owner {
             insert: add(mods, "SpInsert"),
         }
     }
+
+    fn figures(&self, s: &Spy) -> Figures {
+        Figures {
+            cloak: (s.cloak + self.cloak).clamp(1, 10),
+            dagger: (s.dagger + self.dagger).clamp(1, 10),
+            luck: s.luck + self.luck,
+            loyalty: (s.loyalty + self.loyalty).min(100),
+        }
+    }
+}
+
+/// What a spy counts for and the screens show: its own figures with its
+/// owner's modifiers (`0x6ccd10`, `0x6cce70`, `0x6ccba0`, `0x6ccb00`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Figures {
+    pub cloak: i64,
+    pub dagger: i64,
+    pub luck: i64,
+    pub loyalty: i64,
+}
+
+/// The figures of `s`, whose owner has `mods`.
+pub fn figures(mods: &Modifiers, s: &Spy) -> Figures {
+    Owner::new(mods).figures(s)
 }
 
 impl Spy {
@@ -541,16 +565,16 @@ struct Dice<'a> {
 
 impl Dice<'_> {
     fn luck(&self, s: &Spy) -> i64 {
-        s.luck + self.owner.luck
+        self.owner.figures(s).luck
     }
     fn cloak(&self, s: &Spy) -> i64 {
-        (s.cloak + self.owner.cloak).clamp(1, 10)
+        self.owner.figures(s).cloak
     }
     fn dagger(&self, s: &Spy) -> i64 {
-        (s.dagger + self.owner.dagger).clamp(1, 10)
+        self.owner.figures(s).dagger
     }
     fn loyalty(&self, s: &Spy) -> i64 {
-        (s.loyalty + self.owner.loyalty).min(100)
+        self.owner.figures(s).loyalty
     }
     fn fingered(&self, s: &Spy) -> i64 {
         s.fingered + self.owner.fingered
@@ -1604,26 +1628,32 @@ pub fn training_places(rules: &SpyRules, mods: &Modifiers) -> i64 {
     rules.max_training + add(mods, "SpyTotal")
 }
 
+/// A recruit of `circle` as it joins the line. Its cost is the bare one:
+/// `SpyCost` counts only for what the treasury pays ([`recruit_cost`]).
+pub fn new_recruit(rules: &SpyRules, mods: &Modifiers, circle: u8) -> Recruit {
+    let circle = if usize::from(circle) < CIRCLES {
+        circle
+    } else {
+        0
+    };
+    let (time, cost) = rules.training(usize::from(circle));
+    let time = time + add(mods, "SpyTime");
+    Recruit {
+        circle,
+        time,
+        left: time,
+        cost,
+        loyalty: rules.loyalty,
+    }
+}
+
 /// `0x6cdc40`: queues a recruit if there is room ([`training_places`]).
 pub fn enqueue(rules: &SpyRules, mods: &Modifiers, office: &mut Office, circle: u8) -> bool {
     let room = training_places(rules, mods);
     if i64::try_from(office.queue.len()).unwrap_or(i64::MAX) >= room {
         return false;
     }
-    let c = if usize::from(circle) < CIRCLES {
-        circle
-    } else {
-        0
-    };
-    let (time, cost) = rules.training(usize::from(c));
-    let time = time + add(mods, "SpyTime");
-    office.queue.push(Some(Recruit {
-        circle: c,
-        time,
-        left: time,
-        cost,
-        loyalty: rules.loyalty,
-    }));
+    office.queue.push(Some(new_recruit(rules, mods, circle)));
     true
 }
 
@@ -2425,6 +2455,52 @@ mod tests {
         let s = spies.offices[0].spies[0].as_ref().unwrap();
         assert_eq!(s.status, status::PRISON);
         assert_eq!(s.luck, 0, "-1, then -3 floored at 0");
+    }
+
+    /// `SpLuck`, `SpCloak` and `SpDagger` as QA's turn 100 save has them,
+    /// and a cheaper `SpyCost`.
+    fn spy_mods() -> Modifiers {
+        let entry = |tag, op, value| crate::modifiers::Entry {
+            tag: Tag::new(tag),
+            op,
+            value,
+        };
+        use crate::modifiers::Combine::{Add, Mul};
+        Modifiers(vec![
+            entry("SpLuck", Add, Fixed::from_int(15)),
+            entry("SpCloak", Add, Fixed::from_int(2)),
+            entry("SpDagger", Add, Fixed::from_int(1)),
+            entry("SpyCost", Mul, Fixed::from_ratio(3, 4).unwrap()),
+        ])
+    }
+
+    #[test]
+    fn a_spys_figures_count_its_owners_modifiers() {
+        let mods = spy_mods();
+        let shown = |cloak, dagger, luck, loyalty| {
+            let s = Spy {
+                cloak,
+                dagger,
+                luck,
+                loyalty,
+                ..Spy::new(EmpireId(1))
+            };
+            let f = figures(&mods, &s);
+            [f.cloak, f.dagger, f.luck, f.loyalty]
+        };
+        // The four spies of that save, as the original shows them.
+        assert_eq!(shown(6, 3, 13, 80), [8, 4, 28, 80]);
+        assert_eq!(shown(5, 10, -10, 95), [7, 10, 5, 95]);
+        assert_eq!(shown(1, 10, -8, 95), [3, 10, 7, 95]);
+        assert_eq!(shown(8, 9, 26, 95), [10, 10, 41, 95]);
+    }
+
+    #[test]
+    fn a_recruit_keeps_its_bare_cost() {
+        let (r, mods) = (rules(), spy_mods());
+        let (_, bare) = r.training(3);
+        assert_eq!(new_recruit(&r, &mods, 3).cost, bare);
+        assert!(recruit_cost(&r, &mods, 3) < bare);
     }
 
     #[test]

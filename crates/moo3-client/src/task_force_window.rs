@@ -1494,18 +1494,20 @@ mod tests {
         w.click(game, &areas(), p, false, false, Held::default())
     }
 
-    /// Picks line `i` of the dropdown.
+    /// Picks line `i` of the dropdown, scrolling to it where it does not show.
     fn pick(w: &mut Window, game: Game<'_>, menu: Menu, i: usize) {
         let all = areas();
         let (_, panel, [x, y]) = MENUS.into_iter().find(|m| m.0 == menu).unwrap();
         let p = all.iter().find(|a| a.name == panel).unwrap().at;
         press(w, game, [p[0] + x + 5.0, p[1] + y + 5.0]);
-        let list = w.menu(game, &all).unwrap();
-        press(
-            w,
-            game,
-            [list.at[0] + 5.0, list.at[1] + 17.0 * i as f32 + 5.0],
-        );
+        let mut list = w.menu(game, &all).unwrap();
+        if i >= crate::dropdown::SHOWN {
+            list.pictures(&mut crate::dropdown::tests::Fake);
+            assert!(crate::dropdown::wheel(i as isize));
+            list = w.menu(game, &all).unwrap();
+        }
+        let row = (i - list.first) as f32;
+        press(w, game, [list.at[0] + 5.0, list.at[1] + 17.0 * row + 5.0]);
         assert_eq!(w.menu, None);
     }
 

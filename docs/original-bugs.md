@@ -146,7 +146,8 @@ finds another one.
 | 133 | **Some of the encyclopedia's keywords find nothing.** The search compares what stands between two commas, blanks and all, and some lists have a blank after a comma ("Spectral Class, Sun"), so "sun" does not find that topic. | `0x498860`, `0x498b10`; `EGK_` strings of `wsEncyclopediaTitles.txt` | Fixed: the blanks do not count (`encyclopedia::Book::find`) | [ui-layouts.md](reverse-engineering/ui-layouts.md), "Galactic Encyclopedia" |
 | 134 | **Ceding the ground battles speaks of bombardments.** CEDE ALL in the ground combat phase shows "Resolving Remaining Bombardments"; only NEXT PHASE shows "Resolving Remaining Ground Combats". | `0x488320` shows `SCHWAIT1` | Kept (`Hud::cede_ground`) | [ground-combat.md](reverse-engineering/ground-combat.md), "The ground combat phase" |
 | 135 | **The hot key list names the wrong keys.** It says F6 Planets, F7 Shipyards and F8 Victory, but F6 opens the foreign office, F7 the planets, F8 the shipyards and F9 victory. It says `<` and `>` go to the first and last planet, but they do what `,` and `.` do: previous and next. | Key table `0x41b6d8` to `0x41b99c`; the list is `MainUI_Hotkeys` | The keys and the list are both the original's (`moo3_client::hotkeys`) | [observed-original.md](parity/observed-original.md), "Hot keys and help text" |
-| 136 | **Computers defend their deployment centres first only by chance.** Threatened systems are sorted with the capital first, then those with a Mobilization Center, then those with more than two lanes, then by value. For the second and third the comparison says that each of two differing systems goes before the other, so it depends on which was looked at last. | `0x62d4a0`, sorted by `0x63b920` | Kept (`military_ai::defence_order`) | [ai.md](reverse-engineering/ai.md), "Defending colonies" |
+| 136 | **A planet goes on naming a ruin that is gone.** A special's name is taken out of the planet's two name slots when it is removed, but a ruin's is not, so the green mark and the Specials line stay after the ruin is deleted (Orion III, Barnard I and Nilus I in a turn-200 save). | Slots `+0x138`, `+0x140`, cleared by `0x693ee0`; read by `0x6b2a00` | Not kept: the port does not read the slots, so the mark and the name go with the ruin (`system_screen::named_specials`) | [planet-specials.md](reverse-engineering/planet-specials.md) |
+| 137 | **Computers defend their deployment centres first only by chance.** Threatened systems are sorted with the capital first, then those with a Mobilization Center, then those with more than two lanes, then by value. For the second and third the comparison says that each of two differing systems goes before the other, so it depends on which was looked at last. | `0x62d4a0`, sorted by `0x63b920` | Kept (`military_ai::defence_order`) | [ai.md](reverse-engineering/ai.md), "Defending colonies" |
 
 ## Fixed rather than kept
 
@@ -182,6 +183,12 @@ These original faults are corrected:
 * RECRUIT THIS SPY TYPE is lit on a full training line until something is pressed, and then does
   nothing: its check (`0x445140`) runs before the screen is up. The port greys it from the start
   ([ui-layouts.md](reverse-engineering/ui-layouts.md), "Personnel: leaders and spies").
+
+* A spy taken out of training on a later turn is refunded at its full price (`0x6cd8c0`), though
+  `SpyCost` changed what was paid (`0x6cda80`): with a cheaper `SpyCost` the empire gains. The port
+  does the same ([spies.md](reverse-engineering/spies.md)).
+* A comment beside a heading in `SpyNames.txt` counts as the first name, so one new spy in 1,087
+  is called "No Name". The port does the same (same page).
 
 * The top bar's forecast of next turn's research, the number in brackets, comes out too high. The
   additional research money is priced as if only the last planet had bought research: each planet's
