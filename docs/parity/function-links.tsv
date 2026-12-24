@@ -1,0 +1,2268 @@
+addr	size	linked	areas	via	state
+0x401cd0	53	call	Engine	0x401c50	
+0x403dd0	247	call	Events, Antarans, New Orions	0x404780	
+0x403f20	17	call	Engine, Diplomacy	0x4c62d0	
+0x403f40	53	call	Engine, Diplomacy	0x4c62d0	
+0x4051a0	23	call	Events, Antarans, New Orions, Engine, Economy and population	0x404780	
+0x4051e0	23	call	Events, Antarans, New Orions, Engine	0x404780	
+0x405220	23	call	Events, Antarans, New Orions, Engine	0x404780	
+0x4067c0	19	call	Economy and population, Engine	0x4062d0	
+0x40bb60	22	beside	Galaxy and specials	0x40b890	
+0x412280	104	call	Engine, Save and network, Galaxy and specials, Victory and reports	0x40dca0	
+0x412620	70	call	Engine, Ground combat, Economy and population, AI	0x40bdd0	
+0x413120	5	call	Engine, Victory and reports	0x4129c0	
+0x4156e0	33	call	Engine, Events, Antarans, New Orions, Galaxy and specials	0x404780	
+0x415710	33	call	Events, Antarans, New Orions, Galaxy and specials, Engine	0x404780	
+0x415740	38	call	New game setup, Engine	0x410c90	
+0x4157d0	62	call	Economy and population, Engine	0x403ad0	
+0x415810	33	call	Engine, Events, Antarans, New Orions	0x404780	
+0x415840	33	call	Galaxy and specials, Engine	0x40b890	
+0x415b10	53	call	Galaxy and specials, Events, Antarans, New Orions	0x40a780	
+0x415bc0	86	beside	Galaxy and specials, Space combat	0x415b50	
+0x415c80	64	beside	Galaxy and specials, Space combat	0x415b50	
+0x415cc0	16	beside	Galaxy and specials, Space combat	0x415b50	
+0x415cd0	106	call	Events, Antarans, New Orions, Galaxy and specials, Engine	0x404780	
+0x415d40	134	call	Engine, Events, Antarans, New Orions, Galaxy and specials	0x404780	
+0x416400	47	call	Engine	0x411d30	
+0x416430	62	call	Engine, Library, Events, Antarans, New Orions, Senate	0x411d30	
+0x4164a0	33	call	Engine, Economy and population	0x414080	
+0x416550	90	call	Engine, Events, Antarans, New Orions	0x404780	
+0x4165b0	62	call	Galaxy and specials, Engine	0x40b890	
+0x4166e0	191	call	Economy and population	0x4159c0	
+0x4167f0	191	call	Galaxy and specials	0x415aa0	
+0x416900	191	call	Galaxy and specials	0x415b50	
+0x416c10	38	call	Engine, Economy and population	0x414080	
+0x416c40	91	call	Engine	0x416a60	
+0x416ca0	90	call	Engine	0x416a60	
+0x417780	1032	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x417cb0	24	call	Engine	0x4542f0	
+0x417cd0	24	call	Engine, Space combat, Other rules, Turn processing and orders	0x4a88d0	
+0x417dd0	24	call	Engine, Space combat	tGameStateMain_v3	
+0x417df0	24	call	Engine, Space combat	tGameStateMain_v3	
+0x417f50	24	call	Ships and task forces	tModifyTaskForceEvent_v11	
+0x418010	24	call	Space combat, Engine	0x4bd990	
+0x419e20	30	beside	Modifiers and rule tables	0x419030	
+0x41b9b0	108	call	Space combat, Engine	0x4d8db0	
+0x41ba40	1072	call	Engine, Ground combat, Library	0x43d760	
+0x41be70	66	pointer	Engine, Ground combat, Library	0x43d760	
+0x41fe30	33	call	Engine, Victory and reports, Diplomacy, Space combat	0x41efd0	
+0x41fe60	61	call	Engine, Ground combat, Library	0x43d760	
+0x421160	104	call	Engine	0x421810	
+0x421230	45	call	Engine	0x421260	
+0x421aa0	819	call	Engine	0x421ee0	empire game
+0x422090	1	call	Engine	0x421ee0	
+0x4220a0	368	call	Engine	0x421ee0	empire game
+0x422220	73	call	Engine	0x421ee0	empire game
+0x422270	51	call	Engine	0x421ee0	
+0x422760	215	call	Engine	0x4228b0	game
+0x422a10	24	beside, through call	Engine	0x4228b0	
+0x422a30	118	beside	Engine	0x4228b0	
+0x424280	537	call	Engine	0x424c60	
+0x4244c0	517	call	Engine	0x424c60	game
+0x426040	670	beside, through call	Engine	0x4258c0	game
+0x4262f0	848	beside	Engine	0x4258c0	game
+0x426d50	73	pointer	Engine	0x426da0	
+0x427c90	284	call	Engine, Modifiers and rule tables	0x423940	
+0x427db0	22	beside	Engine	0x4276d0	
+0x427e70	466	call	Modifiers and rule tables, Engine	0x423940	
+0x428160	116	call	Engine, Modifiers and rule tables, Space combat	0x423940	
+0x4281e0	188	call	Engine, Modifiers and rule tables	0x423420	
+0x4286f0	232	call	Engine	0x4542f0	
+0x428d80	128	call	Modifiers and rule tables	0x423940	
+0x428e00	3	call	Modifiers and rule tables, Victory and reports	0x423940	
+0x428e10	3	call	Modifiers and rule tables, Victory and reports	0x423940	
+0x428e20	33	call	Engine, Turn processing and orders, Ground combat, Ships and task forces	0x4282a0	
+0x428e80	1070	call	Space combat, Engine, Victory and reports, Turn processing and orders	0x42e4b0	
+0x429440	61	call	Modifiers and rule tables, Engine	0x423940	
+0x429480	109	call	Engine	0x429520	
+0x4294f0	33	call	Modifiers and rule tables, Engine	0x423940	
+0x4296b0	237	call	Engine	0x429520	
+0x429940	33	call	Ships and task forces	0x429830	
+0x429a00	106	call	Ships and task forces	0x429830	
+0x429b30	1787	pointer	Engine	0x42a3c0	game
+0x42a980	200	beside, through call	Engine, AI	0x42a8e0	
+0x42aa50	39	beside, through call	Engine, AI	0x42a8e0	game
+0x42aaf0	218	call	AI	0x42acb0	game
+0x42abe0	199	call	AI	0x42acb0	game
+0x42c280	1249	beside, through call	Engine	0x42bf50	game
+0x42cca0	365	beside	Engine	0x42bf50	empire game
+0x42dc10	123	beside, through call	AI	0x42d9d0	
+0x42de00	97	beside, through call	Engine, AI	0x42dd10	
+0x42e400	61	call	Engine, AI	0x42bf50	
+0x42e440	109	call	Engine, AI	0x42bf50	
+0x42e530	233	call	Engine, AI	0x42bf50	
+0x42e7d0	151	beside	Engine, Diplomacy	0x42e7a0	
+0x42e870	33	beside, through call	Engine, Diplomacy	0x42e7a0	
+0x42e900	53	beside, through call	Engine, Diplomacy	0x42e7a0	
+0x42e940	51	pointer	Engine, Space combat	0x424c60	game
+0x42eaf0	930	call	Engine, Space combat	0x424c60	game
+0x42eea0	119	call	Save and network	0x454f80	game
+0x42f170	85	call	Engine, Victory and reports, AI	0x42f520	empire
+0x42f460	40	call	AI	0x432460	
+0x42f490	76	call	AI	0x432460	
+0x42f500	31	call	Diplomacy	tQuidProQuoMessage_v14	
+0x430f30	438	call	AI	0x432460	game
+0x4377c0	600	call	Engine	0x43a1e0	empire game
+0x437a30	1086	call	Engine	0x43a1e0	empire game
+0x43b370	665	beside	Engine, Senate	0x43ae20	empire game
+0x43c7d0	158	call	Engine, Research	0x430270	
+0x43c870	231	call	Engine, Diplomacy, Victory and reports	0x42f760	
+0x43c9f0	166	call	Engine, Victory and reports	0x42f520	
+0x43d280	142	call	Engine	0x4368f0	
+0x43da50	33	call	Engine, Victory and reports	0x43caa0	
+0x43dd30	85	call	Engine, Victory and reports	0x43caa0	
+0x43e000	33	call	Engine, Victory and reports	0x43caa0	
+0x43e100	61	call	Diplomacy	0x43e070	
+0x43e140	391	call	Ground combat, Victory and reports	0x43e2e0	
+0x4437a0	69	call	Ground combat, Engine, Space combat	0x43e2e0	
+0x4439a0	74	call	Engine	0x449440	
+0x443a20	176	call	Engine	0x4470f0	
+0x443ae0	86	call	Engine	0x4470f0	
+0x443c10	99	call	Engine	0x444290	
+0x443c80	41	call	Engine	0x444290	
+0x443dd0	19	call	Economy and population, Engine	0x443df0	
+0x443e50	105	call	Engine	0x444290	
+0x443f50	140	call	Engine	0x4470f0	
+0x443fe0	141	call	Engine	0x447860	
+0x444070	74	call	Engine	0x444290	
+0x4440e0	67	call	Engine	0x4470f0	
+0x444130	247	call	Engine	0x444290	game
+0x444230	86	call	Engine	0x444290	
+0x444ff0	145	call	Engine	0x445140	
+0x4450f0	32	call	Engine	0x445140	
+0x445110	40	call	Engine	0x445140	
+0x4452b0	215	call	Engine	0x4451c0	game
+0x445390	63	call	Engine	0x445140	
+0x4453d0	71	call	Engine	0x444fb0	empire game
+0x445420	108	call	Economy and population, Engine	0x443df0	empire game
+0x445990	434	call	Engine	0x4470f0	
+0x445b50	26	call	Victory and reports	0x5876b0	
+0x445b70	798	call	Engine	0x4470f0	game
+0x445e90	285	call	Engine	0x447860	empire game
+0x445fb0	66	call	Engine	0x447860	game
+0x446000	1037	call	Engine	0x447860	game
+0x446410	90	call	Engine	0x445140	empire game
+0x446470	33	call	Engine	0x445140	
+0x4464a0	31	pointer	Engine	0x4470f0	
+0x446610	50	call	Engine	0x445140	game
+0x446800	111	call	Engine	0x447860	
+0x446880	94	call	Engine	0x447860	
+0x4468e0	94	call	Engine	0x447860	
+0x446940	54	call	Engine	0x447860	
+0x446980	171	call	Engine	0x447860	game
+0x446b00	64	call	Engine	0x4470f0	
+0x446b40	74	pointer	Engine	0x4470f0	game
+0x446bf0	64	call	Engine	0x447860	
+0x446c30	60	pointer	Engine	0x447860	
+0x446c70	131	call	Engine	0x447860	game
+0x446d00	145	beside, through call	Engine	0x4465a0	game
+0x446f30	210	beside	Engine	0x4465a0	game
+0x447350	218	call	Engine	0x447860	game
+0x4479b0	665	call	Engine	0x4470f0	game
+0x447cb0	1191	call	Engine	0x4470f0	game
+0x448160	199	call	Engine	0x4470f0	game
+0x4488c0	9	call	Engine, Espionage	0x447240	
+0x448920	34	call	Engine	0x4470f0	
+0x448950	37	call	Engine	0x447860	
+0x448980	34	call	Engine	0x4470f0	
+0x4489b0	87	call	Engine	0x447860	
+0x448a10	44	call	Engine	0x447860	
+0x448a40	68	call	Engine	0x4470f0	
+0x448a90	19	call	Engine	0x447860	
+0x448ab0	43	call	Engine	0x448ce0	
+0x448ae0	13	call	Engine	0x447860	
+0x448b00	52	call	Engine	0x448ce0	
+0x448b50	76	call	Engine	0x4470f0	
+0x448ba0	90	call	Engine	0x4470f0	
+0x448c00	72	call	Engine	0x4470f0	empire
+0x448c50	136	call	Economy and population, Engine	0x443df0	
+0x448dd0	83	call	Engine	0x4ce870	
+0x449790	57	call	Engine, Space combat	0x449440	game
+0x44a850	122	beside, through call	Engine	0x44a620	
+0x44b210	159	call	Engine	0x44b5f0	game
+0x44b2b0	119	pointer	Engine, AI	0x432460	game
+0x44b3b0	68	call	Engine, Space combat	0x449440	
+0x44b400	242	call	Engine	0x44b5f0	game
+0x44e630	170	beside	Engine	0x44e530	game
+0x44f210	815	call	Victory and reports, Engine	0x450220	empire game
+0x452f70	12	call	Engine	0x5714e0	
+0x452f80	181	call	Engine	0x44b5f0	
+0x453060	112	call	Engine	0x44b5f0	
+0x453350	33	call	Engine, Victory and reports	0x450220	
+0x453380	61	call	Engine	0x44b5f0	
+0x4533c0	33	call	Engine	0x44b5f0	
+0x4534b0	85	call	Engine, Victory and reports	0x450220	
+0x453c40	42	call	Engine	0x4c1a60	
+0x453c70	48	call	Engine	0x4c1a60	
+0x453cb0	180	call	Engine	0x4c1a60	game
+0x453d70	234	call	Engine	0x4c1a60	game
+0x453e60	91	call	Engine	0x4c1a60	
+0x453ec0	270	call	Engine	0x4c1a60	game
+0x453fd0	113	call	Engine	0x4c1a60	game
+0x454530	474	call	Engine	0x4c1a60	game
+0x454710	1269	call	Engine	0x4c1a60	game
+0x454c10	42	call	Engine	0x4c1a60	
+0x455b10	84	pointer	Engine	0x455e90	game
+0x457690	737	call	Engine	0x44db40	game
+0x457980	1	call	Engine	0x44db40	game
+0x458320	265	beside	Engine	0x458180	empire game
+0x45be50	113	beside, through call	Research	0x45bdb0	
+0x45bed0	158	call	Events, Antarans, New Orions, Engine, Research, Save and network	0x4e4df0	
+0x45c780	53	call	Economy and population	0x4e69d0	
+0x45c7c0	109	beside, through call	AI, Engine	0x45c760	
+0x45c830	75	call	Engine	0x45a4c0	
+0x45c970	33	call	Engine	0x45c070	
+0x45c9a0	191	beside, through call	Engine	0x45c880	
+0x45ce00	34	call	Engine	0x45c070	
+0x45d020	33	call	Engine	0x45c070	
+0x45d0c0	61	call	Engine	0x45c070	empire game senate
+0x45f4c0	3457	call	Engine	0x4603d0	game
+0x4617e0	114	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x460e90	
+0x4618b0	51	call	Engine	tApplication_v0	
+0x461920	6	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x461c50	686	beside	Engine	0x461910	game
+0x461f10	17	call	Engine, Space combat, Victory and reports, Other rules	tGameStateEditorPanels_v8	
+0x461f70	41	call	Engine, Space combat, Victory and reports, Other rules	tGameStateEditorPanels_v8	
+0x461fa0	42	call	Engine, Space combat, Victory and reports, Other rules	tGameStateEditorPanels_v8	
+0x461fd0	28	call	Engine, Space combat, Victory and reports, Other rules	tGameStateEditorPanels_v8	
+0x461ff0	28	call	Engine, Space combat, Victory and reports, Other rules	tGameStateEditorPanels_v8	
+0x4622e0	17	call	AI	0x666e50	
+0x462b90	46	beside	Victory and reports	0x4627c0	
+0x464840	55	call	Engine	0x45e510	
+0x464f70	17	call	Diplomacy	0x4ac0a0	
+0x464f90	41	call	Engine	0x4ad1c0	
+0x465650	70	call	Engine, Save and network	0x4657b0	
+0x4656a0	53	call	Events, Antarans, New Orions, Economy and population	0x463ea0	
+0x465750	48	call	Engine	0x4ad1c0	
+0x4657e0	191	call	Events, Antarans, New Orions	0x4656e0	
+0x465a20	67	call	Engine	0x465a70	
+0x465bc0	33	call	Engine	0x465a70	
+0x465cd0	40	call	Engine	0x42f760	
+0x465d00	13	call	Save and network	0x6163b0	
+0x465d10	13	call	Save and network	0x6163b0	
+0x465da0	93	call	Engine	0x42f760	
+0x4664d0	38	call	Engine	0x42f760	
+0x466500	33	call	Engine	0x465c30	
+0x4667c0	384	call	Engine	0x466740	
+0x466950	83	call	Engine	0x42f760	
+0x466a20	170	call	Victory and reports, Engine	0x466ad0	
+0x467350	83	call	Turn processing and orders, Engine	0x466bb0	
+0x467450	114	call	Victory and reports, Engine, AI	0x466fe0	
+0x46a3b0	49	call	Space combat, Engine, AI	tCombatSchedulerActions_v11	
+0x46a3f0	53	call	Save and network, Economy and population	tCombatResultsForPlayer_v11	
+0x46a460	61	call	Save and network, Economy and population	tCombatResultsForPlayer_v11	
+0x46ca20	84	pointer	Space combat	tQuery_EstimatedDamage_v0	
+0x46d430	528	call	Space combat, Save and network	0x46d380	game
+0x46ee70	34	pointer	Space combat	tSCAI_TaskForceAIBase_v0	
+0x46f590	133	pointer	Space combat	tQuery_FireWeapons_v0	
+0x4741a0	235	call	Victory and reports, Engine, Ground combat	0x47fe00	
+0x475550	553	call	Engine	0x4836c0	game
+0x475d00	148	call	Space combat	tBombardmentDoneEvent_v11	
+0x479960	51	call	Engine, Space combat, Galaxy and specials	0x4762d0	
+0x479bf0	1322	call	Ground combat	0x485310	empire game
+0x47a8f0	113	call	Engine, AI	0x6fc580	
+0x47a970	190	call	Turn processing and orders, Space combat	0x473a90	
+0x47aa90	253	call	Ground combat, Turn processing and orders, Engine	0x4758f0	
+0x47b4b0	142	call	Space combat	0x471710	
+0x47cd50	33	call	Space combat, Engine	0x46f2b0	
+0x47cdb0	33	call	Space combat, Engine	0x46fe40	
+0x47cde0	33	call	Space combat, Engine	0x46f2b0	
+0x47cec0	101	call	Ground combat, Turn processing and orders, Engine	0x4758f0	
+0x47cf40	53	call	Space combat, Save and network	0x470a30	
+0x47d000	33	call	Space combat, Engine	0x46a9a0	
+0x47d100	53	call	Space combat, Engine	0x46f2b0	
+0x47d3e0	53	call	Turn processing and orders	0x46adb0	
+0x47d450	53	call	Victory and reports, Engine, Turn processing and orders	0x4721f0	
+0x47d510	71	call	Engine, Turn processing and orders	0x4722a0	
+0x47d590	53	call	Space combat	0x471710	
+0x47d5d0	33	call	Space combat	0x471710	
+0x47d860	241	call	Space combat	caseD_2	
+0x47dd30	90	call	Engine	0x47da90	
+0x47ddd0	230	call	Space combat, Engine	0x46fe40	
+0x47dec0	225	call	Space combat, Engine	0x46f2b0	
+0x47dfb0	66	call	Ground combat, Turn processing and orders, Engine, Space combat	0x4758f0	
+0x47e000	119	call	Engine, Space combat, Save and network	0x47c140	
+0x47e090	109	call	Engine	0x47c570	
+0x47eaf0	179	call	Ground combat	0x47d6f0	
+0x47ebf0	105	call	Ground combat, Engine	0x47b2b0	
+0x47eca0	48	call	Engine, Space combat, Save and network	0x47c140	
+0x47ecd0	215	call	Engine, Space combat, Save and network	0x47c140	
+0x47ee00	187	call	Engine	0x47e2e0	
+0x47f830	11	beside, through call	Victory and reports	0x47f5d0	
+0x484b50	271	call	Space combat, Engine	0x481750	game
+0x486100	841	beside	Economy and population, Engine	tMoonScanData_v9	empire game
+0x486800	185	beside, through call	Engine, Ground combat	0x486700	game
+0x486f80	79	call	Ground combat	0x486fd0	game
+0x487e60	27	call	Ground combat, Engine	0x486fd0	
+0x487ea0	356	call	Ships and task forces	tModifyTaskForceEvent_v11	game
+0x4880e0	1	beside	Ground combat	0x486fd0	game
+0x4884d0	91	call	Engine	0x4b62e0	game
+0x488be0	58	pointer	Engine	tStarDisplay_v13	
+0x48c110	35	call	Engine	0x48b480	
+0x48c140	13	call	Engine	tStarDisplayPanner_v4	
+0x48c150	13	call	Engine	tStarDisplayPanner_v5	
+0x48dce0	33	call	Engine	0x48c160	
+0x48dd40	33	call	Engine	0x48d7a0	
+0x48dd70	34	call	Engine	0x48d7a0	
+0x48ddd0	48	call	Engine	0x48c160	
+0x48e720	303	call	Engine	0x492190	
+0x48e870	183	call	Engine	0x492190	
+0x4918c0	304	call	Engine	0x452620	game
+0x4919f0	246	call	Engine, Victory and reports	0x44fd00	
+0x491ba0	24	call	Engine, Victory and reports	0x455e90	
+0x491bc0	94	call	Economy and population	tMoon_v30	game
+0x491c20	143	call	Victory and reports	0x490220	game
+0x491cb0	39	call	Victory and reports	0x490220	
+0x491d30	450	call	Victory and reports	0x490220	game
+0x4935e0	182	call	Engine	0x491f10	
+0x4936a0	461	call	Engine	0x491f10	game
+0x494e40	70	call	Victory and reports	0x490220	
+0x494e90	137	call	Victory and reports	0x490220	game
+0x4951d0	269	call	Engine, Victory and reports	0x4897b0	
+0x4952e0	62	beside, through call	Engine	0x494670	
+0x495320	111	beside	Engine	0x494670	game
+0x495550	5701	beside, through call	Engine	0x494670	game
+0x496bb0	181	beside, through call	Engine	0x494670	game
+0x496fe0	167	call	Engine	0x492190	
+0x497b60	33	call	Engine	0x492190	
+0x497c00	38	call	Engine	0x492190	
+0x497ca0	46	call	Engine	0x44db40	
+0x498360	104	call	Victory and reports	0x497c30	
+0x498860	661	call	Victory and reports	0x4b7540	game
+0x498b10	652	call	Victory and reports	0x4b7540	game
+0x499510	91	call	Engine, Victory and reports	0x498720	game
+0x499690	53	call	Engine	0x498720	
+0x499890	46	call	Economy and population	0x49a580	
+0x499d20	308	call	Ships and task forces, Save and network	tFlotilla_v1	
+0x49a860	35	beside	Economy and population, Ships and task forces	0x49a580	
+0x49bc00	4	call	Engine	0x5132a0	
+0x49bc10	4	call	Engine	0x515360	
+0x49c250	175	call	Engine, Research	0x44b5f0	game
+0x49c300	175	beside, through call	AI, Victory and reports	0x49c1a0	game
+0x49c3b0	175	beside, through call	AI, Victory and reports	0x49c1a0	game
+0x49cb80	12	call	Economy and population	0x49a580	
+0x49cb90	10	call	Economy and population	0x49a580	
+0x49cd90	16	call	Engine	0x44b5f0	
+0x49d370	1528	call	Engine	0x44b5f0	star
+0x49e3b0	23	call	Engine	0x589100	
+0x49e3d0	23	call	Engine	0x589100	
+0x49e430	7	call	Engine	0x5710d0	
+0x49f1b0	167	call	Research	0x578ba0	game
+0x49f260	29	call	Engine	0x57b640	
+0x49f280	29	call	Victory and reports, Research	0x4deef0	
+0x49f2a0	24	call	Victory and reports, Research	0x4deef0	
+0x4a2ae0	37	call	AI	0x4a2b40	
+0x4a2b10	44	call	AI	0x4a2b40	
+0x4a3b10	22	beside	AI	0x4a3a60	
+0x4a41d0	91	call	AI	0x4a2b40	
+0x4a4260	94	call	AI	0x4a2a70	
+0x4a4390	61	call	AI	0x4a33c0	
+0x4a4b30	53	call	AI	0x4a41a0	
+0x4a4c60	53	call	AI	0x4a4230	
+0x4a5440	25	call	Engine, Turn processing and orders	0x4a5040	
+0x4a5be0	346	call	Space combat, Engine	tCombatSchedulerActions_v11	game
+0x4a5d40	182	call	Engine	0x4a86d0	game
+0x4a5e00	263	beside, through call	Space combat, Turn processing and orders	0x4a5b40	game
+0x4a5f10	640	beside, through call	Space combat, Turn processing and orders	0x4a5b40	game
+0x4a65f0	226	call	Turn processing and orders	0x4a66e0	game
+0x4a6a70	97	call	Engine, Turn processing and orders, Victory and reports	0x4a5040	
+0x4a6b70	97	call	Engine	tQueryPing_v11	
+0x4a6e30	425	call	Victory and reports, Engine	0x4acc40	
+0x4a7160	310	call	Engine	0x449440	game
+0x4a77c0	635	call	Turn processing and orders	0x4a88a0	
+0x4a7f10	102	call	Engine	tGameStateTest2_v2	game
+0x4a7f80	102	call	Engine	0x4a86d0	game
+0x4a83e0	3	call	Engine	tGameStateMultiPlayerScreen_v4	
+0x4a8510	68	call	Engine	0x4f08d0	game
+0x4a8670	93	call	Engine	0x4f12c0	game
+0x4a92d0	29	beside, through call	Engine	0x4a9140	
+0x4ab4a0	97	call	Engine	0x4a72f0	
+0x4ab510	169	call	Engine	0x449440	
+0x4ab6e0	77	call	Engine, Library	0x4ab730	
+0x4ab760	61	call	Engine	0x4a7020	
+0x4ab7a0	75	call	Engine	0x4a7350	
+0x4ab7f0	33	call	Victory and reports, Engine	0x4acc40	
+0x4ab820	53	call	Engine	0x4a7020	
+0x4ab860	67	call	Engine	0x4a7350	
+0x4ab8b0	33	call	Victory and reports, Engine	0x4acc40	
+0x4ab8e0	61	call	Engine	0x4a7020	
+0x4ab920	48	call	Engine	0x449440	
+0x4ab950	33	call	Victory and reports, Engine	0x4acc40	
+0x4abf70	103	call	Engine	0x4ad1c0	
+0x4ac100	49	call	Diplomacy	0x4ac0a0	
+0x4ac5c0	244	call	Turn processing and orders, Engine, Space combat	0x4bd990	game
+0x4ac6c0	298	call	Engine	0x4a88d0	game
+0x4ac800	221	call	Engine	0x4ad1c0	game
+0x4acad0	33	call	Engine	0x4ad1c0	
+0x4acb00	33	call	Engine	0x4ad1c0	
+0x4ad920	68	call	Engine, Ground combat, Space combat	0x42a270	
+0x4ad970	213	call	Engine, Ground combat, Space combat, Espionage	0x42a270	
+0x4ada50	145	call	Engine, Ground combat, Espionage, Space combat	0x42fb30	empire game
+0x4ae5a0	76	call	Engine	0x4ad1c0	
+0x4aeb40	238	call	Engine, Victory and reports, Space combat, Espionage	0x4ad1c0	game
+0x4af030	39	call	Engine, Other rules	0x4a88d0	
+0x4af260	33	call	Engine, Senate	0x4ad1c0	
+0x4af2c0	69	call	Engine	0x4ad1c0	
+0x4af340	33	call	Victory and reports, Engine	0x4acc40	
+0x4af430	34	call	Events, Antarans, New Orions, Save and network	0x4af090	
+0x4af460	85	call	Engine	0x5c5190	
+0x4af530	230	call	Events, Antarans, New Orions	0x4af3a0	
+0x4af730	91	call	Victory and reports, AI	0x4af370	
+0x4af790	74	call	Engine, Save and network	0x55ddb0	
+0x4af7e0	150	call	Save and network, Engine	0x55ddb0	
+0x4af880	22	call	Engine, Save and network	0x55ddb0	
+0x4af8a0	204	call	Save and network, Research	0x55df50	
+0x4b0850	299	call	Engine	0x4a88d0	game
+0x4b0ae0	181	call	Engine	0x449440	
+0x4b1840	30	beside	Save and network, Engine	0x4b14b0	
+0x4b1860	241	call	Engine	0x4b0ba0	
+0x4b1960	69	call	Save and network	0x4b14b0	
+0x4b1a90	155	call	Engine	0x449440	
+0x4b1b30	498	call	Engine	0x4b0ba0	
+0x4b2410	33	call	Engine	0x4b1e50	
+0x4b2440	53	call	Victory and reports, Engine	0x4af9f0	
+0x4b2500	278	call	Engine	0x4b0ba0	
+0x4b2620	507	call	Engine	0x4b0ba0	
+0x4b2830	870	call	Engine	0x4b0ba0	
+0x4b2ba0	134	call	Engine	0x4b0ba0	
+0x4b2c30	77	call	Engine	0x4b1e50	
+0x4b5b30	206	call	Research	0x578ba0	empire game
+0x4b5d90	11	call	Engine	0x44d9b0	game
+0x4b5e80	9	call	Space combat	0x401000	
+0x4b6090	53	call	Space combat	0x4b4540	
+0x4b6b80	57	beside	Engine	0x4b62e0	game
+0x4b7060	163	call	Victory and reports	0x4b7fa0	game
+0x4b7110	211	call	Victory and reports	0x4b7540	game
+0x4b7a50	160	call	Victory and reports	0x4b7fa0	
+0x4b7af0	97	pointer	Victory and reports	0x4b7fa0	
+0x4b7bd0	190	call	Victory and reports	0x4b7b60	game
+0x4b7c90	577	call	Victory and reports	0x4b7fa0	game
+0x4b7ee0	179	call	Victory and reports	0x4b7540	game
+0x4b8310	59	call	Engine	0x44db40	game
+0x4b8910	67	call	Victory and reports	tEndGameInformation_v0	
+0x4b8960	88	call	Victory and reports	0x4b8a40	
+0x4b8b90	40	call	Victory and reports	0x4b90f0	
+0x4b8bc0	67	call	Victory and reports	0x4b89c0	
+0x4b8ec0	12	beside	Victory and reports	0x4b8c10	
+0x4b92d0	88	call	Engine	tDynamicScrollHook_v21	game
+0x4baa10	52	call	Engine, Turn processing and orders	0x4ba780	
+0x4bad10	67	call	Modifiers and rule tables, Engine	0x4bcc60	
+0x4be370	168	call	Space combat	0x401000	game
+0x4bf810	209	call	Space combat	0x401000	game
+0x4c0e80	931	call	Space combat	0x401000	game
+0x4c2a20	26	call	Engine, Space combat	0x4bd990	
+0x4c2a40	35	call	Engine, Space combat	0x4542f0	game
+0x4c2a70	201	call	Space combat	0x4bd990	
+0x4c2b40	71	call	Space combat, Engine	0x4bd990	
+0x4c32b0	61	call	Engine	0x4c3600	
+0x4c3c91	14	call	Engine	caseD_1b	
+0x4c3e70	233	call	Engine, Turn processing and orders	0x4542f0	
+0x4c4510	636	call	Events, Antarans, New Orions	0x4c4bc0	game
+0x4c47a0	724	call	Engine, Events, Antarans, New Orions	tGameStateGenericWait_v4	game
+0x4c7ad0	89	call	Engine	0x4cd6c0	
+0x4c7b30	68	call	Engine	0x5721d0	planet
+0x4c7b80	154	call	Engine	0x5721d0	game
+0x4c7c30	210	call	Engine	0x5721d0	game
+0x4c7e40	142	call	Engine, Economy and population	0x4cd940	empire game
+0x4c7ed0	34	call	Engine	0x4cd940	game
+0x4c7f00	274	call	Engine	0x4c8170	
+0x4c8020	47	call	Engine	0x4c8170	game
+0x4c8500	165	call	Engine	0x4cca00	
+0x4c85b0	134	call	Engine	0x4ccdd0	
+0x4c8710	70	call	Engine	0x4c8170	game
+0x4c8840	229	pointer	Engine	0x4ccdd0	game
+0x4c8ae0	999	call	Engine	0x4ccdd0	game
+0x4c8ed0	101	call	Engine	0x4ccdd0	
+0x4c8f40	35	call	Engine	0x4ccdd0	
+0x4c8f70	168	call	Engine	0x4ccdd0	game
+0x4c9030	140	call	Engine	0x4ccdd0	game
+0x4c9120	93	call	Engine	0x4ccdd0	
+0x4c9180	427	call	Engine	0x4cca00	
+0x4c9340	206	call	Engine	0x4ccdd0	game
+0x4c9420	38	call	Engine	0x4ccdd0	
+0x4c9450	71	call	Engine	0x4ccdd0	
+0x4c94a0	140	call	Engine	0x4ccdd0	empire
+0x4c9530	363	call	Engine	0x4ccdd0	game
+0x4c96b0	593	call	Engine	0x4ccdd0	game
+0x4c9910	344	call	Engine	0x4ccdd0	game
+0x4c9a70	302	call	Engine	0x4ccdd0	
+0x4c9bb0	273	call	Engine	0x4ccdd0	game
+0x4c9cd0	123	call	Engine	0x4ccdd0	
+0x4c9d60	68	call	Engine	0x4ccdd0	
+0x4c9db0	8	call	Engine	0x51cba0	
+0x4c9dc0	6	call	Engine	0x4ccdd0	
+0x4c9dd0	68	call	Engine	0x4ccdd0	
+0x4c9e20	69	call	Engine	0x4ccdd0	
+0x4c9e70	1394	call	Engine	0x4ccdd0	game
+0x4ca400	205	call	Engine	0x4ccdd0	planet
+0x4ca660	739	call	Engine	0x4ccdd0	game
+0x4ca950	1845	call	Engine	0x4ccdd0	game
+0x4cb5b0	832	call	Engine	0x4ccdd0	game
+0x4cb8f0	423	call	Engine	0x4ccdd0	game
+0x4cbaa0	108	call	Engine	0x4ccdd0	
+0x4cbb20	301	call	Engine	0x4ccdd0	game
+0x4cbc60	445	call	Engine	0x4ccdd0	game
+0x4cbe30	31	call	Engine	0x4cd6c0	game
+0x4cbe50	310	call	Engine	0x4cd6c0	game planet
+0x4cbfa0	115	call	Engine	0x4cd6c0	
+0x4cc020	201	call	Engine	0x4cca00	game planet
+0x4cd0f0	79	call	Engine	0x4cc2b0	game
+0x4cd140	79	call	Engine	0x4cc2b0	game
+0x4cd640	115	call	Engine	0x4cc2b0	game star
+0x4ced30	68	call	Engine	0x4cca00	
+0x4cee40	221	call	Engine	0x4cd6c0	
+0x4cef30	159	call	Engine	0x4cd6c0	
+0x4cf160	53	call	Engine	0x4cefe0	
+0x4cf1a0	67	call	Engine	0x4cca00	
+0x4cf270	29	pointer	Engine	0x4cca00	
+0x4cf2d0	33	call	Engine	0x4cca00	
+0x4d2c70	483	call	Space combat	0x401000	game
+0x4d2e60	633	call	Space combat	0x401000	game
+0x4d3700	545	call	Space combat	0x401000	game
+0x4d3930	9305	call	Space combat	0x401000	game
+0x4d5db0	465	call	Space combat	0x401000	game
+0x4d5f90	96	call	Space combat	0x401000	
+0x4d65d0	114	call	Engine, Research	0x4d6d50	empire game star
+0x4da880	113	call	Engine, Economy and population	0x4d6d50	
+0x4db2a0	259	call	Engine	tGameStateStarMapTest_v8	
+0x4db590	11	call	Space combat, Engine	tGameStateStarMapTest_v2	
+0x4dda10	312	call	Victory and reports	0x4deef0	
+0x4ddbc0	1488	call	Engine, Victory and reports	tGameStateTaskForceScreen_v8	game
+0x4de250	1374	call	Engine, Victory and reports	tGameStateTaskForceScreen_v8	game
+0x4de7c0	1007	call	Engine, Victory and reports	tGameStateTaskForceScreen_v8	game
+0x4dff20	117	call	Victory and reports, Research	0x4deef0	
+0x4dffb0	77	call	Victory and reports, Research	0x4deef0	
+0x4e0000	113	call	Engine, Victory and reports	tGameStateTaskForceScreen_v4	empire game
+0x4e01b0	1	call	Space combat	0x401000	
+0x4e06a0	690	call	Space combat	0x401000	game
+0x4e0be0	484	call	Engine	0x4e3210	game
+0x4e23f0	169	call	Space combat	0x401000	game
+0x4e3de0	873	call	Engine	0x4e3210	game
+0x4e60e0	185	call	Space combat	0x401000	game
+0x4e61a0	185	call	Space combat	0x401000	game
+0x4e6550	33	call	Engine, Research	0x4e0960	
+0x4e6580	34	call	Engine, Research	0x4e0960	
+0x4e71f0	33	beside	Engine	tGameStateTestEmpire_v8	
+0x4e7240	33	beside, through call	Engine	tGameStateTestEmpire_v8	
+0x4eaf70	403	call	Engine	0x4542f0	game
+0x4eb400	53	call	Engine	0x4eb3d0	
+0x4eb480	33	call	Engine	0x4eb3d0	
+0x4eb4d0	85	call	Engine	tGameStateBoilerplate_v0	
+0x4eb6b0	155	call	Engine	tGameStateBoilerplate_v0	
+0x4eb750	257	call	Engine	tGameStateBoilerplate_v0	
+0x4eb860	304	call	Engine	tGameStateBoilerplate_v0	
+0x4ed240	157	call	Engine	0x4eb530	
+0x4ed2f0	151	call	Engine	tGameStateBoilerplate_v0	
+0x4ed3e0	114	call	Engine	0x4eb530	
+0x4ed460	91	call	Engine	tGameStateBoilerplate_v0	
+0x4ed4e0	114	call	Engine	tGameStateBoilerplate_v0	
+0x4ed560	116	call	Engine	tGameStateBoilerplate_v0	
+0x4ed5e0	20	call	Engine	tGameStateBoilerplate_v0	
+0x4ed600	74	call	Engine	tGameStateBoilerplate_v0	
+0x4ed650	22	call	Engine	tGameStateBoilerplate_v0	
+0x4ed6a0	3	call	Victory and reports, Engine	0x4ed920	
+0x4ee240	4	call	Engine, Turn processing and orders	0x44e530	
+0x4ee250	50	call	Victory and reports, Save and network	0x4ed810	
+0x4ef3f0	158	call	Engine	0x4efbf0	game
+0x4ef4e0	385	pointer	Engine	0x4ef840	game
+0x4efe60	76	beside	Engine	0x4efbf0	game
+0x4f0c90	157	pointer	Engine	0x4f0d30	
+0x4f1da0	97	call	Engine	0x449440	game
+0x4f1e10	72	call	Galaxy and specials	0x6d80b0	
+0x4f2110	12	call	Space combat	0x4bd990	
+0x4f25b0	615	call	Engine, Ground combat, Espionage, Space combat	0x42fb30	dice
+0x4f2900	112	call	Engine, Ground combat, Espionage, Space combat	0x42fb30	
+0x4f2a80	112	call	Engine, Ground combat, Espionage, Space combat	0x42fb30	
+0x4f2b00	61	call	Engine, Victory and reports	0x4f1f80	
+0x4f2ba0	69	call	Engine	0x4f2050	
+0x4f3180	206	call	Engine	0x48e3b0	
+0x4f3350	28	beside	Engine, Ground combat	0x4f3250	
+0x4f3370	141	call	Ground combat	0x4f4e80	
+0x4f3910	9	call	Engine, Victory and reports, Ground combat	0x442050	
+0x4f3920	3	call	Engine	0x48e3b0	
+0x4f3930	565	call	Ground combat	0x4f4e80	
+0x4f3b70	696	call	Ground combat	0x4f4e80	
+0x4f4960	321	call	Engine, Victory and reports, Ground combat	0x442050	
+0x4f4ab0	269	call	Engine	0x48e3b0	
+0x4f4bc0	13	call	Save and network	tRegionScanLvl3Data_v10	
+0x4f4bd0	13	call	Save and network	tRegionScanLvl3Data_v10	
+0x4f4be0	21	call	Engine, Victory and reports, Ground combat	0x442050	
+0x4f4c00	21	call	Engine, Victory and reports, Ground combat	0x442050	
+0x4f4c20	21	call	Engine, Victory and reports, Ground combat	0x442050	
+0x4f4c40	21	call	Engine, Victory and reports, Ground combat	0x442050	
+0x4f5670	160	call	Ground combat	0x4f4e80	
+0x4f5710	97	call	Ground combat	0x4f4e80	
+0x4f6050	70	call	Ground combat, Engine	0x4f30c0	
+0x4f60a0	33	call	Ground combat, Engine	0x4f30c0	
+0x4f60d0	114	call	Engine	0x48e3b0	
+0x4f6340	33	call	Engine	0x4f6210	
+0x4f6390	53	call	Engine	0x4f6210	
+0x4f6470	35	call	Research	0x578ba0	
+0x4f64a0	13	call	Save and network	tPayTributeToYouMessage_v25	
+0x4f64b0	13	call	Save and network	tPayTributeToYouMessage_v25	
+0x4f64c0	20	call	Research	0x578ba0	
+0x4f64e0	57	call	Research	0x578ba0	
+0x4f6e50	112	call	Research, Engine, Space combat	0x578ba0	
+0x4f6ed0	456	call	Research, Engine, Space combat	0x578ba0	
+0x4f70b0	310	call	Research, Engine, Space combat	0x578ba0	
+0x4f71f0	117	call	Research, Engine, Space combat	0x578ba0	
+0x4f7270	724	call	Engine, Space combat	tSCD_FormationManuvering_v2	
+0x4f7590	687	call	Research	0x578ba0	
+0x4f7850	45	call	Research, Engine, Space combat	0x578ba0	
+0x4f7880	33	call	Research, Engine, Space combat	0x578ba0	
+0x4f78b0	68	call	Research, Engine, Space combat	0x578ba0	
+0x4f7900	68	call	Research, Engine, Space combat	0x578ba0	
+0x4f8390	3	pointer	Space combat, Engine, Save and network, Victory and reports	0x4f7950	
+0x4f8440	7304	call	Research, Engine, Space combat	0x578ba0	
+0x4fa120	182	call	Research, Engine, Space combat	0x578ba0	
+0x4ff850	50	pointer	Space combat	tFighterChassisModification_v0	
+0x4ffc40	50	pointer	Space combat	tMissileChassisModification_v0	
+0x5005e0	35	call	Space combat, Engine	0x401000	
+0x500610	135	call	Engine	0x5189c0	game
+0x5006a0	1053	call	Engine	0x5189c0	game
+0x500ac0	57	call	Engine	0x4d30e0	
+0x504440	14	call	Ships and task forces	0x504480	
+0x504470	7	call	Engine	0x5189c0	
+0x506a60	106	call	Ships and task forces	0x506910	
+0x5070b0	25	call	Engine	0x51cba0	
+0x507310	50	call	Engine	0x5189c0	
+0x507360	438	call	Ships and task forces, Engine	0x504480	game
+0x508ce0	7	call	Engine	0x51cba0	
+0x508cf0	7	call	Engine	0x51cba0	
+0x509170	7	call	Space combat, Engine	0x401000	
+0x509180	7	call	Space combat, Engine	0x401000	
+0x509190	7	call	Space combat, Engine	0x401000	
+0x5091a0	7	call	Space combat, Engine	0x401000	
+0x5091b0	7	call	Space combat	0x401000	
+0x5091c0	7	call	Engine	0x51cba0	
+0x5091d0	7	call	Space combat	0x401000	
+0x5091e0	7	call	Space combat	0x401000	
+0x5091f0	7	call	Engine	0x5189c0	
+0x509200	7	call	Engine	0x519550	
+0x509220	7	call	Engine	0x519550	
+0x509240	7	beside, through call	Engine	0x509230	
+0x509250	7	beside, through call	Engine	0x509230	
+0x509260	7	call	Engine	0x51cba0	
+0x509270	7	call	Engine	0x519550	
+0x509280	7	call	Engine	0x519550	
+0x509290	7	call	Engine	0x519550	
+0x5092a0	7	call	Engine	0x519550	
+0x5092b0	507	call	Engine	0x51cba0	
+0x5094c0	669	call	Engine	0x5189c0	game
+0x509790	257	call	Engine	0x5189c0	
+0x5098a0	32	call	Space combat	0x401000	
+0x5098c0	32	call	Space combat, Engine	0x401000	
+0x5098e0	7	call	Engine	0x4d30e0	
+0x5098f0	7	call	Engine	0x4d30e0	
+0x509900	78	call	Engine, Ships and task forces	0x4d30e0	
+0x509950	74	call	Engine	0x51cba0	
+0x5099a0	1038	call	Engine	0x51cba0	empire
+0x50a720	7	call	Engine	0x51cba0	
+0x50a730	7	call	Engine	0x51cba0	
+0x50a740	7	call	Engine	0x51cba0	
+0x50a750	7	call	Engine	0x51cba0	
+0x50a760	353	call	Engine	0x51cba0	game
+0x50a8d0	54	call	Engine	0x51cba0	
+0x50a910	34	call	Engine	0x5189c0	
+0x50bd70	685	call	Ships and task forces	0x4fb980	
+0x50c030	685	call	Ships and task forces	0x4fb980	
+0x50c2f0	685	call	Ships and task forces	0x4fb980	
+0x50c5b0	685	call	Ships and task forces	0x4fb980	
+0x50c870	685	call	Ships and task forces	0x4fb980	
+0x50cb30	685	call	Ships and task forces	0x4fb980	
+0x50cdf0	685	call	Ships and task forces	0x4fb980	
+0x50d0b0	685	call	Ships and task forces	0x4fb980	
+0x50d370	685	call	Ships and task forces	0x4fb980	
+0x50d630	685	call	Ships and task forces	0x4fb980	
+0x50d8f0	685	call	Ships and task forces	0x4fb980	
+0x50dbb0	685	call	Ships and task forces	0x4fb980	
+0x50de70	685	call	Ships and task forces	0x4fb980	
+0x50e130	685	call	Ships and task forces	0x4fb980	
+0x50e3f0	685	call	Ships and task forces	0x4fb980	
+0x50e6b0	685	call	Ships and task forces	0x4fb980	
+0x50e970	685	call	Ships and task forces	0x4fb980	
+0x50ec30	685	call	Ships and task forces	0x4fb980	
+0x50eef0	685	call	Ships and task forces	0x4fb980	
+0x50f1b0	685	call	Ships and task forces	0x4fb980	
+0x50fe90	62	call	Ships and task forces	0x508d60	
+0x50fed0	33	call	Ships and task forces, Engine	0x4fa270	
+0x50ff00	53	call	Ships and task forces, AI	0x4fb980	
+0x50ffb0	183	call	Ships and task forces	0x4fb980	
+0x510070	183	call	Ships and task forces	0x4fb980	
+0x510130	183	call	Ships and task forces	0x4fb980	
+0x5101f0	183	call	Ships and task forces	0x4fb980	
+0x5102b0	183	call	Ships and task forces	0x4fb980	
+0x510370	183	call	Ships and task forces	0x4fb980	
+0x510430	183	call	Ships and task forces	0x4fb980	
+0x5104f0	183	call	Ships and task forces	0x4fb980	
+0x5105b0	183	call	Ships and task forces	0x4fb980	
+0x510670	183	call	Ships and task forces	0x4fb980	
+0x510730	183	call	Ships and task forces	0x4fb980	
+0x5107f0	183	call	Ships and task forces	0x4fb980	
+0x5108b0	183	call	Ships and task forces	0x4fb980	
+0x510970	183	call	Ships and task forces	0x4fb980	
+0x510a30	183	call	Ships and task forces	0x4fb980	
+0x510af0	183	call	Ships and task forces	0x4fb980	
+0x510bb0	183	call	Ships and task forces	0x4fb980	
+0x510c70	183	call	Ships and task forces	0x4fb980	
+0x510d30	183	call	Ships and task forces	0x4fb980	
+0x510df0	183	call	Ships and task forces	0x4fb980	
+0x510eb0	111	call	Ships and task forces	0x4fb980	
+0x510f20	111	call	Ships and task forces	0x4fb980	
+0x510f90	111	call	Ships and task forces	0x4fb980	
+0x511000	111	call	Ships and task forces	0x4fb980	
+0x511070	111	call	Ships and task forces	0x4fb980	
+0x5110e0	111	call	Ships and task forces	0x4fb980	
+0x511150	111	call	Ships and task forces	0x4fb980	
+0x5111c0	111	call	Ships and task forces	0x4fb980	
+0x511230	111	call	Ships and task forces	0x4fb980	
+0x5112a0	111	call	Ships and task forces	0x4fb980	
+0x511310	111	call	Ships and task forces	0x4fb980	
+0x511380	111	call	Ships and task forces	0x4fb980	
+0x5113f0	111	call	Ships and task forces	0x4fb980	
+0x511460	111	call	Ships and task forces	0x4fb980	
+0x5114d0	111	call	Ships and task forces	0x4fb980	
+0x511540	111	call	Ships and task forces	0x4fb980	
+0x5115b0	111	call	Ships and task forces	0x4fb980	
+0x511620	111	call	Ships and task forces	0x4fb980	
+0x511690	111	call	Ships and task forces	0x4fb980	
+0x511700	111	call	Ships and task forces	0x4fb980	
+0x511770	33	call	Engine	0x50f9c0	
+0x5117a0	191	call	Ships and task forces	0x50ff40	
+0x5118b0	62	call	Engine	0x50f9c0	
+0x5118f0	272	call	Research	0x578ba0	game
+0x511a50	1181	call	Engine	0x5189c0	game
+0x511f00	120	call	Engine	0x5189c0	
+0x511f80	113	call	Engine	0x5189c0	
+0x512000	455	call	Engine	0x5189c0	
+0x512210	459	call	Engine	0x5189c0	
+0x512410	38	call	Engine	0x5189c0	
+0x512440	27	call	Engine	0x5189c0	game
+0x5124b0	40	call	Engine	0x514770	
+0x512500	39	call	Engine	0x514770	
+0x512530	88	beside, through call	Space combat, Engine	0x511a10	
+0x512590	173	call	Engine	0x514770	empire game star
+0x512650	188	beside, through call	Space combat, Engine	0x511a10	empire game star
+0x512710	32	call	Engine	0x514770	
+0x512740	42	call	Engine	0x514770	
+0x512770	4	call	Engine	0x514770	
+0x512780	30	call	Engine	0x514770	
+0x5127a0	4	beside, through call	Space combat, Engine	0x511a10	
+0x5127b0	13	call	Engine	0x514770	
+0x5127c0	34	call	Engine	0x514770	
+0x5127f0	95	call	Engine	0x514770	
+0x512850	46	call	Engine	0x514770	
+0x512880	72	call	Engine	0x514770	game
+0x5128d0	77	beside, through call	Space combat, Engine	0x511a10	game
+0x512930	38	beside, through call	Space combat, Engine	0x511a10	
+0x512960	150	call	Engine	0x514770	
+0x512a00	32	beside, through call	Space combat, Engine	0x511a10	
+0x512a20	27	beside, through call	Space combat, Engine	0x511a10	
+0x512a40	21	beside, through call	Space combat, Engine	0x511a10	
+0x512a60	19	beside, through call	Space combat, Engine	0x511a10	
+0x512a80	30	call	Engine	0x514770	
+0x512aa0	225	beside, through call	Space combat, Engine	0x511a10	
+0x512b90	41	beside, through call	Space combat, Engine	0x511a10	
+0x512bc0	55	call	Engine	0x51e400	
+0x512c30	46	call	Engine	0x512c00	
+0x512f20	176	call	Engine	0x515360	game star
+0x512fe0	559	beside, through call	Engine	0x512e80	game star
+0x513210	132	call	Engine	0x515360	game
+0x5132f0	150	call	Engine	0x515360	
+0x513390	28	beside, through call	Engine	0x5132a0	
+0x5133b0	28	beside, through call	Engine	0x5132a0	
+0x5133d0	354	call	Engine	0x514770	
+0x513560	167	call	Engine	0x515360	star
+0x513610	54	call	Engine	0x515360	
+0x513650	118	beside, through call	Engine	0x5132a0	
+0x5136d0	19	beside, through call	Engine	0x5132a0	
+0x513740	66	call	Engine	0x515440	
+0x513790	523	call	Engine	0x514770	
+0x513a10	616	call	Engine	0x515360	
+0x513ca0	217	beside, through call	Engine	0x513c90	
+0x513d80	217	beside, through call	Engine	0x513c90	
+0x513e60	89	call	Engine	0x515440	game
+0x513ec0	31	call	Engine	0x515440	
+0x513ee0	31	beside, through call	Engine	0x513c90	
+0x513f00	98	call	Engine	0x51cba0	game
+0x514140	117	beside, through call	Engine	0x513f70	game
+0x5141c0	146	beside, through call	Engine	0x513f70	game
+0x514310	867	beside, through call	Engine	0x5142f0	
+0x514680	48	beside, through call	Engine	0x5142f0	
+0x5146b0	35	beside	Engine	0x5142f0	
+0x514840	85	beside, through call	Engine	0x514770	game
+0x5148a0	78	beside	Engine	0x514770	game
+0x514950	160	beside, through call	Engine	0x514770	
+0x5149f0	524	beside, through call	Engine	0x514770	game
+0x514c00	257	beside, through call	Engine	0x514770	
+0x514d10	20	beside, through call	Engine	0x514770	
+0x514d30	20	beside, through call	Engine	0x514770	
+0x514d50	792	beside, through call	Engine	0x514770	game
+0x515070	35	beside	Engine	0x514770	
+0x515400	56	call	Engine	0x514770	game
+0x515570	262	beside	Engine	0x515440	game
+0x515940	151	call	Engine	0x515a70	
+0x5161f0	150	call	Engine	0x5189c0	
+0x516290	377	call	Engine	0x5189c0	game
+0x516410	526	call	Engine	0x5189c0	game
+0x516630	761	call	Engine	0x5189c0	game
+0x516950	356	call	Engine	0x5189c0	empire game
+0x516b40	1985	call	Engine	0x5189c0	game
+0x517320	470	call	Engine	0x51cba0	game
+0x517670	87	beside, through call	Engine	0x5160b0	game
+0x5176d0	70	beside, through call	Engine	0x5160b0	game
+0x517720	187	beside	Engine	0x5160b0	game
+0x517900	59	call	Engine	0x51cba0	game
+0x517c10	177	pointer	Engine	0x51cba0	
+0x517cd0	1080	call	Engine	0x51cba0	empire game
+0x518200	175	beside	Engine	0x5160b0	game
+0x5185f0	398	pointer	Engine	0x51cba0	game
+0x51afb0	392	call	Engine	0x51cba0	game
+0x51b170	839	call	Engine	0x51cba0	game
+0x51be20	48	pointer	Engine	0x51cba0	
+0x51be50	48	pointer	Engine	0x51cba0	
+0x51be80	48	pointer	Engine	0x51cba0	
+0x51beb0	1249	pointer	Engine	0x51cba0	game
+0x51c480	453	beside, through call	Engine	0x519550	game
+0x51c650	772	beside	Engine	0x519550	game
+0x51d2d0	180	call	Engine	0x5189c0	
+0x51d390	1314	call	Engine	0x515360	
+0x51d8d0	1042	call	Engine	0x514770	
+0x51dcf0	138	call	Engine	0x514770	
+0x51e9a0	61	call	Engine	0x515c40	
+0x51e9e0	53	call	Engine	0x513f70	
+0x51ea20	48	call	Engine	0x512c00	
+0x51ea50	145	call	Engine	0x512c60	
+0x51eaf0	119	call	Engine	0x51e400	
+0x51eb80	33	call	Engine	0x512c00	
+0x51ebb0	53	call	Engine	0x514770	
+0x51ebf0	94	call	Engine	0x514770	
+0x51ec50	33	call	Engine	0x514770	
+0x51ec80	461	call	Engine	0x515360	
+0x51ee60	429	call	Engine	0x514770	
+0x51f060	191	call	Engine	0x514770	
+0x51f120	221	call	Engine	0x515360	
+0x51f350	185	call	Engine	0x51de60	
+0x51f450	109	call	Engine	0x51de60	
+0x526a00	29	beside	Save and network, Space combat	0x526140	
+0x527080	82	pointer	Space combat	tSC_Hull_v0	
+0x527140	50	pointer	Space combat	tSC_Armor_v0	
+0x527360	113	call	Space combat, Engine	0x520000	
+0x527a50	71	call	Turn processing and orders	0x51fd10	
+0x527aa0	33	call	Space combat, Turn processing and orders, Engine	0x51f960	
+0x527ad0	53	call	Turn processing and orders, Galaxy and specials, Save and network	0x51f670	
+0x527b10	48	call	Turn processing and orders	0x51f880	
+0x527b90	119	call	Engine, Galaxy and specials	0x523fa0	
+0x527cc0	53	call	Turn processing and orders	0x51fd90	
+0x527d30	53	call	Turn processing and orders	0x51fdf0	
+0x527da0	53	call	Galaxy and specials, Engine, Space combat	0x51fef0	
+0x527de0	48	call	Engine, Galaxy and specials, Space combat	0x51fef0	
+0x527e40	71	call	Save and network, Engine	0x526140	
+0x527ef0	53	call	Engine, Save and network	0x526140	
+0x528110	187	call	Engine	0x527c20	
+0x528710	185	call	Engine	0x527f60	
+0x528880	191	call	Engine	0x5283f0	
+0x52fb00	99	call	Engine, Space combat	0x535120	
+0x52fb70	120	call	Engine, Space combat	0x535120	
+0x52fbf0	25	call	Engine, Space combat	0x535120	
+0x52fc10	113	call	Engine, Space combat	0x535120	
+0x52fc90	25	call	Engine, Space combat	0x535120	
+0x52fcb0	16	call	Engine, Space combat	0x535120	
+0x530f80	275	call	Engine, Space combat	tGameStateTestFormation_v2	
+0x531250	132	call	Engine, Space combat	tGameStateTestFormation_v2	
+0x5316f0	89	call	Space combat, Engine	0x4d8db0	
+0x531750	85	call	Space combat, Engine	0x4d8db0	
+0x5317b0	95	call	Space combat, Engine	0x4d8db0	
+0x531810	91	call	Space combat, Engine	0x4d8db0	
+0x532a90	179	call	Engine, Space combat	tSCD_FormationManuvering_v2	
+0x538d30	361	call	Engine	tSCD_StartWeaponsEffect_v11	
+0x53b830	38	call	Space combat	0x539a10	
+0x53b860	33	call	Space combat, Engine	0x539a10	
+0x53b890	53	call	Space combat, Engine	0x52f650	
+0x53b950	53	call	Engine, Space combat	0x52f650	
+0x53b9f0	96	call	Space combat, Engine	0x52f650	
+0x53ba50	3	call	Space combat, Engine	0x52f650	
+0x53ba60	3	call	Space combat, Engine	0x52f650	
+0x53baa0	53	call	Space combat, Engine	0x52f650	
+0x53bc90	70	call	Space combat, Engine	0x53add0	
+0x53c110	38	call	Space combat, Engine	0x53d550	
+0x53c160	60	call	Engine, Space combat	0x470a30	
+0x53c1d0	35	call	Space combat	0x53d7f0	
+0x53c950	40	call	Turn processing and orders, Engine	0x46adb0	
+0x53cd00	491	call	Engine	tSCD_VisualEffectsRequest_v11	
+0x53d690	308	call	Space combat, Save and network	0x53c5f0	
+0x549420	392	call	Space combat	0x546d60	
+0x549a80	59	call	Space combat	0x546d60	
+0x549ac0	301	call	Space combat	0x546d60	
+0x549bf0	419	call	Space combat	0x546d60	
+0x549da0	422	call	Space combat	0x546d60	
+0x549f50	172	call	Space combat	0x546d60	
+0x54a000	172	call	Space combat	0x546d60	
+0x54a0b0	172	call	Space combat	0x546d60	
+0x54a160	172	call	Space combat	0x546d60	
+0x54a210	234	call	Space combat	0x546d60	
+0x54a300	245	call	Space combat	0x546d60	
+0x552ab0	40	call	Space combat	0x552b00	
+0x5544b0	53	call	Space combat, Turn processing and orders	0x544950	
+0x554520	53	call	Space combat, Turn processing and orders	0x544950	
+0x5545e0	53	call	Space combat, Turn processing and orders	0x544950	
+0x5546a0	53	call	Galaxy and specials, Turn processing and orders, Engine	0x545960	
+0x554d30	16	call	Space combat	0x553b90	
+0x555350	33	call	Engine, AI	0x555220	
+0x5553a0	53	call	AI, Engine, Economy and population	0x55a010	
+0x559a90	93	call	Events, Antarans, New Orions, Save and network	0x55a610	
+0x559b10	86	call	Economy and population, Diplomacy, Engine	0x4e69d0	
+0x559e30	230	call	Economy and population	tPlanet_v20	
+0x55a280	33	pointer	AI	0x55a010	
+0x55a350	321	call	Economy and population	0x4e69d0	
+0x55a4a0	359	call	Engine, Economy and population	0x4d2bb0	game
+0x55af70	470	call	Economy and population	0x4e69d0	
+0x55b150	215	call	Diplomacy, Engine	0x4ac0a0	
+0x55b660	49	call	Engine, Diplomacy, Economy and population	0x4c62d0	
+0x55c180	188	call	Engine, Research	0x4e0960	
+0x55dda0	11	call	Engine, Economy and population	0x4d2bb0	
+0x560f30	158	call	New game setup, Save and network	0x556a00	
+0x560fd0	293	call	Save and network, Research	0x55df50	
+0x562c80	146	call	Engine, Research	0x4e0960	
+0x563130	33	call	Engine, Research, Diplomacy, AI	0x555690	
+0x563160	62	call	Research	0x557d60	
+0x5631a0	33	call	Engine	0x561790	
+0x5631d0	34	call	Research	0x557d60	
+0x563200	33	call	Engine	0x561ce0	
+0x563230	62	call	Research	0x557d60	
+0x563270	33	call	Engine	0x562260	
+0x5632a0	20	call	Save and network	0x55df50	
+0x5633a0	48	call	Economy and population	0x4e69d0	
+0x563400	48	call	Economy and population	0x4e69d0	
+0x563460	53	call	AI	0x55a010	
+0x5634a0	48	call	Economy and population	0x4e69d0	
+0x563500	48	call	Economy and population, Diplomacy, Engine	0x4e69d0	
+0x563560	33	call	AI	0x55a010	
+0x563590	53	call	Events, Antarans, New Orions	0x5635d0	
+0x563600	33	call	Events, Antarans, New Orions, Save and network	0x55a610	
+0x563660	33	call	Events, Antarans, New Orions, Save and network	0x55a610	
+0x5636c0	33	call	Events, Antarans, New Orions, Save and network	0x55a610	
+0x563b70	3	call	AI	0x563d20	
+0x563e40	63	call	Engine	0x4457a0	game
+0x563e80	88	call	Engine, Victory and reports	0x420dd0	game
+0x563ee0	88	call	Engine, Victory and reports	0x420dd0	game
+0x563f40	125	call	Engine, Victory and reports	0x4222b0	game
+0x563fc0	174	call	Engine, Victory and reports	0x445680	
+0x564080	173	call	Engine, Victory and reports, AI	0x422b30	game
+0x5641b0	209	call	Engine, Victory and reports, Economy and population	0x420dd0	
+0x564290	197	call	Engine	0x4444f0	game
+0x564360	86	call	Engine	0x444290	game
+0x5643c0	126	beside, through call	AI, Engine	0x564130	game
+0x5644f0	76	call	Engine	0x564440	
+0x564540	103	call	Engine	0x5189c0	game
+0x5645b0	84	call	Engine, Victory and reports	0x4215c0	
+0x564760	194	call	Engine, Senate	0x423160	game
+0x564830	191	call	Engine	0x4219c0	
+0x5648f0	208	call	Engine	0x5189c0	
+0x5649c0	124	call	Engine	0x420ff0	game
+0x564ea0	557	call	Engine, Galaxy and specials	0x5650e0	
+0x567bf0	9	call	Victory and reports	0x490220	
+0x56dcd0	52	call	Engine, Galaxy and specials	tUIMapDisplay_v13	
+0x56dd60	45	call	Engine, Galaxy and specials	tUIMapDisplay_v13	
+0x5709c0	157	call	Engine	0x44b5f0	
+0x570a70	246	call	Engine	0x570b70	
+0x570e50	72	call	Engine, Victory and reports	0x450220	empire game
+0x571380	53	call	Victory and reports	0x56edc0	
+0x571c00	254	pointer	Engine	0x571d10	game
+0x571e90	109	call	Economy and population, Space combat	0x578540	
+0x571f00	139	call	Economy and population	tResearchDEA_v35	game
+0x571f90	95	call	Economy and population	0x578540	game
+0x572110	177	call	Economy and population, Engine	0x578540	game
+0x574110	948	call	Economy and population, Engine	0x578540	empire game
+0x574a20	938	call	Economy and population, Engine	0x578540	game
+0x574de0	761	call	Economy and population, Engine	0x578540	game
+0x5754b0	523	beside	Economy and population, Engine	tEmpire_v16	game
+0x575d60	433	call	Economy and population, Engine	0x578540	game
+0x575f20	1255	call	Economy and population, Engine	0x578540	game
+0x576410	66	beside	Economy and population, Engine	tEmpire_v16	game
+0x577010	329	call	Space combat	0x401000	game
+0x577160	232	call	Economy and population, Engine	0x577470	
+0x577250	538	call	Economy and population, Engine	0x577470	game
+0x577ec0	221	call	Economy and population, Engine	0x578540	game
+0x57e100	400	call	Economy and population	tMoon_v19	game
+0x57e290	1054	call	Space combat	0x401000	game
+0x57e790	938	call	Space combat	0x401000	empire game
+0x582ce0	28	beside	Engine, Economy and population	0x5815e0	
+0x583430	2712	call	Space combat	0x401000	game
+0x584060	1031	call	Space combat	0x401000	game
+0x584470	284	call	Space combat	0x401000	
+0x5845b0	284	call	Space combat	0x401000	
+0x5846d0	859	call	Space combat	0x401000	game
+0x584bd0	285	call	Space combat	0x401000	
+0x584ee0	74	call	Economy and population	0x57f430	
+0x584f30	74	call	Economy and population	0x57f430	
+0x584f80	53	call	Economy and population	0x578540	
+0x585050	67	call	Economy and population	0x57f430	
+0x585ac0	926	call	Space combat	0x401000	game
+0x586370	1431	call	Economy and population	0x586110	game
+0x586910	593	call	Economy and population	0x586110	game
+0x586f20	315	call	Economy and population	0x586110	game
+0x5870f0	120	call	Space combat	0x401000	
+0x587620	137	call	Save and network, Victory and reports	tCombatResultsForPlayer_v11	
+0x587980	15	call	Diplomacy	0x4c62d0	
+0x587ca0	169	call	Turn processing and orders, Engine	tGameStatePlayingGame_v6	
+0x5880b0	241	call	Victory and reports, Engine	0x450220	
+0x5881b0	174	call	Victory and reports, Engine	0x450220	game
+0x5886c0	248	call	Engine, Turn processing and orders, Victory and reports	tGameStatePlayingGame_v6	
+0x58be50	140	call	Engine	0x491f10	game
+0x58c5d0	19	call	Engine, Research, Economy and population, AI	0x458180	
+0x58c840	30	call	Engine	0x58cf20	
+0x58ce60	61	call	Engine	0x58cf20	
+0x58cef0	33	call	Engine	0x58cf20	
+0x58d080	9	call	AI	0x590240	
+0x58d900	9	call	AI	0x590240	
+0x58d910	27	call	AI	0x590240	
+0x58ddd0	26	call	AI	0x590240	
+0x58e150	10	call	AI	0x590240	
+0x58e5f0	9	call	AI	0x590240	
+0x58eb50	3	call	AI	0x590240	
+0x58efd0	9	call	AI	0x590240	
+0x58f1a0	9	call	AI	0x590240	
+0x58f370	23	call	AI	0x590240	
+0x58f500	30	call	AI	0x590240	
+0x58f7b0	37	call	AI	0x590240	
+0x58fa40	4	call	Economy and population	0x6a4580	
+0x58fa60	9	call	AI	0x590240	
+0x58fac0	41	call	Space combat, Research	0x4b4540	
+0x590eb0	24	call	Economy and population	tEmpire_v11	
+0x5910e0	113	call	Space combat	0x4b4540	
+0x591160	54	call	Space combat, Engine, Victory and reports	0x4b4060	
+0x5946c0	80	call	Space combat	0x591ea0	
+0x594710	33	call	AI, Economy and population, Engine	0x590880	
+0x594740	33	call	Victory and reports, Space combat, Engine	0x591970	
+0x594770	33	call	Economy and population, Engine	0x590e00	
+0x5947a0	70	call	AI	0x5924b0	
+0x5947f0	33	call	Engine, AI	0x5924b0	
+0x594820	67	call	AI, Economy and population	0x590880	
+0x5948a0	62	call	Economy and population, Engine	0x590e00	
+0x594ab0	38	call	Engine	0x5948e0	
+0x594c70	155	call	Ground combat	0x59afd0	
+0x596830	255	call	Ground combat	0x59afd0	
+0x599790	8	call	Engine, Ground combat	0x443650	
+0x599cb0	7	call	Engine, Ground combat	0x43ff70	
+0x599d20	67	call	Engine, Space combat	0x43ff70	
+0x59ac30	59	call	Engine, Ground combat	0x443650	
+0x59b7b0	62	call	Ground combat	0x599f00	
+0x59b7f0	33	call	Ground combat, Engine	0x596480	
+0x59b8a0	81	call	Victory and reports	0x4acc40	
+0x59b920	40	call	Engine	0x4ad1c0	
+0x59b950	32	call	Ships and task forces	tModifyTaskForceEvent_v11	
+0x59b970	32	call	Ships and task forces	tModifyTaskForceEvent_v11	
+0x59b990	60	call	Ships and task forces	tModifyTaskForceEvent_v11	
+0x59b9e0	268	call	Ground combat, Engine	0x486fd0	
+0x59baf0	48	call	Ships and task forces	tModifyTaskForceEvent_v11	
+0x59bb20	433	call	Ships and task forces	tModifyTaskForceEvent_v11	game
+0x59bce0	370	call	Ships and task forces	tModifyTaskForceEvent_v11	
+0x59c0e0	27	call	Engine, Ground combat	0x59be60	
+0x59c670	70	call	Engine	0x4b62e0	
+0x59cad0	96	call	Ground combat	0x59c6c0	
+0x59d450	77	call	Victory and reports, Engine	0x4acc40	
+0x59d4a0	33	call	Engine	0x59cc80	
+0x59d870	175	call	Research	0x578ba0	game
+0x59df70	154	call	Research	0x578ba0	game
+0x59e090	4	call	Research	0x578ba0	
+0x59e0a0	154	call	Research	0x578ba0	game
+0x59e1a0	123	call	Research	0x578ba0	
+0x59e230	14	call	Research	0x578ba0	
+0x59e240	14	call	Research	0x578ba0	
+0x59e250	14	call	Research	0x578ba0	
+0x59e260	14	call	Research	0x578ba0	
+0x59e270	14	call	Research	0x578ba0	
+0x59e280	116	call	Research	0x578ba0	
+0x59e5a0	26	call	Engine, Ground combat	0x440ef0	
+0x59f650	39	call	Space combat	0x4b4540	
+0x59f6a0	37	call	Space combat, Research	0x4b4540	
+0x5a03d0	10	call	Ships and task forces	0x5a0c80	
+0x5a0640	10	call	Ships and task forces	0x5a0c80	
+0x5a08f0	13	call	Ships and task forces	0x5a0c80	
+0x5a0920	26	call	Ships and task forces, AI	0x4fb980	
+0x5a1040	19	pointer	AI, Victory and reports	0x5a0ea0	
+0x5a1800	144	call	Victory and reports	0x4deef0	game
+0x5a18d0	23	call	Victory and reports	0x4deef0	
+0x5a1950	47	call	Victory and reports	0x4deef0	
+0x5a19e0	171	call	Engine	tGameStateTaskForceScreen_v8	
+0x5a1d10	397	call	Victory and reports, Engine	0x4deef0	
+0x5a1ea0	580	call	Victory and reports	0x4deef0	
+0x5a2d20	24	call	Engine, Ships and task forces	0x4e0080	
+0x5a2d60	7	call	Engine, Victory and reports	tGameStateTaskForceScreen_v8	
+0x5a3710	150	call	Ships and task forces	0x5a2d70	
+0x5a4650	755	call	AI	0x5a3a90	
+0x5a4fe0	82	call	Victory and reports, Engine	0x4deef0	
+0x5a67f0	80	call	Ships and task forces	0x5a3c40	
+0x5a6840	33	call	Ships and task forces, Engine	0x5a10d0	
+0x5a68d0	38	call	AI	0x5a3ba0	
+0x5a6900	33	call	Ships and task forces, Engine	0x5a10d0	
+0x5a6930	38	call	AI	0x5a3a90	
+0x5a6960	33	call	Ships and task forces, Engine	0x5a10d0	
+0x5a6990	33	call	AI, Engine	0x5a27d0	
+0x5a69c0	62	call	AI	0x5a1180	
+0x5a6a00	33	call	Ships and task forces, Engine	0x5a10d0	
+0x5a6a30	264	call	AI	0x5a3a90	
+0x5a6b40	122	call	AI	0x5a3a90	
+0x5a6da0	48	call	Engine	0x5a6bc0	
+0x5a6f20	10	call	Ships and task forces	caseD_c	
+0x5a7bf0	19	beside	Space combat	0x5a7b10	
+0x5ab220	654	call	Engine, Space combat	tSCD_FormationManuvering_v2	
+0x5ad970	33	call	Victory and reports	0x5a8910	
+0x5ad9a0	33	call	Victory and reports	0x5a8910	
+0x5ad9d0	114	call	Victory and reports	0x5a8910	
+0x5adb90	34	call	Victory and reports	0x5a8910	
+0x5adbf0	62	call	Victory and reports	0x5a8910	
+0x5b14c0	3	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x5b14d0	3	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x5b14e0	1	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x5b7830	21	call	Engine, AI, Victory and reports, Diplomacy	0x430270	
+0x5b7ce0	46	pointer	Engine, Diplomacy	0x5b7c20	
+0x5b8ff0	81	beside	Diplomacy	tEconomicTradeAgreementMessage_v10	
+0x5b93b0	321	call	Engine, Diplomacy	0x42fb30	
+0x5bc430	302	call	Diplomacy, Engine, AI	tFulfillAllianceObligationMessage_v26	
+0x5beb90	94	call	Engine	0x5c0800	
+0x5c0610	36	call	Engine	0x4355a0	relation
+0x5c0a80	53	call	Senate	0x5c0a00	
+0x5c0bf0	33	call	Engine	0x5c0ac0	
+0x5c0ca0	25	call	Engine, Victory and reports	0x438f20	
+0x5c1180	81	call	Engine	0x43a1e0	
+0x5c11e0	51	call	Engine	0x43a1e0	game
+0x5c1340	24	call	Leaders, Engine, Senate	tLeaderJob_v1	
+0x5c13d0	87	beside, through call	Victory and reports, Senate	0x5c1360	
+0x5c1540	54	call	Engine	0x45e510	
+0x5c1580	114	call	Engine, Victory and reports	0x43ae20	
+0x5c1a80	157	call	Diplomacy	0x4ac0a0	
+0x5c1d20	8	call	Senate	0x622840	
+0x5c20a0	144	call	Engine	0x5c78f0	
+0x5c2130	166	pointer	Engine	0x5c78f0	
+0x5c4a20	40	call	Victory and reports, Engine	0x5c2e80	
+0x5c5280	27	call	Engine	0x43a1e0	
+0x5c7ce0	38	call	Save and network	0x608cc0	
+0x5c7d10	33	call	Engine	0x5c78f0	
+0x5cab60	176	call	Engine, Victory and reports	0x43caa0	
+0x5cd9f0	28	beside	AI, Save and network	0x5cd970	
+0x5cef90	172	call	Save and network, AI	tAIMilitary_v17	
+0x5cf040	89	call	Save and network, AI	tAIMilitary_v17	
+0x5d03a0	149	call	Save and network, AI	0x5d02d0	
+0x5d4cd0	870	call	Engine	0x741b00	
+0x5d5090	1397	call	Save and network	0x6f30e0	
+0x5d5cf0	33	call	Engine	0x6f2040	
+0x5d5d20	61	call	Engine	0x6f2040	
+0x5d6a90	48	call	Save and network, AI	0x5d69f0	
+0x5da410	150	beside	Engine	tSpinnerCallBackButtonInt32_v5	
+0x5f45b0	48	call	Save and network, Economy and population	0x5f2250	
+0x5f4730	53	call	Economy and population, Leaders, AI, Engine	tEmpire_v132	
+0x5f9000	31	call	Space combat	tFighterChassisModification_v9	
+0x60a6e0	73	call	Save and network, Economy and population	0x60a0c0	
+0x60b740	34	call	Save and network, AI, Ships and task forces	0x60a0c0	
+0x60b800	95	call	Save and network, Economy and population	0x60a730	
+0x60b8c0	80	call	Engine, Economy and population	0x60b860	
+0x615ca0	38	call	Save and network	0x615460	
+0x615cd0	33	call	Galaxy and specials, Engine	0x615820	
+0x619a50	194	call	AI	0x61aca0	
+0x619b20	54	call	AI	0x61aca0	
+0x619b60	60	call	AI	0x61aca0	
+0x619ba0	311	call	AI	0x61aca0	
+0x619ce0	132	call	AI	0x61aca0	
+0x619d70	135	call	AI	0x61aca0	
+0x619e10	17	call	AI	0x61aca0	
+0x619e30	225	beside, through call	Galaxy and specials, AI	tOffRoadLane_v1	
+0x619f20	3	beside, through call	Galaxy and specials, AI	tOffRoadLane_v1	
+0x619f30	279	call	AI	0x61aca0	
+0x61a060	128	call	AI	0x61aca0	
+0x61a0f0	149	beside, through call	Galaxy and specials, AI	tOffRoadLane_v1	
+0x61a190	47	beside, through call	Galaxy and specials, AI	tOffRoadLane_v1	
+0x61a1c0	184	call	AI	0x61aca0	
+0x61a290	95	call	AI	0x61aca0	
+0x61a2f0	105	call	AI	0x61aca0	
+0x61a360	215	beside, through call	Galaxy and specials, AI	tOffRoadLane_v1	
+0x61a440	66	beside, through call	Galaxy and specials, AI	tOffRoadLane_v1	
+0x61a490	24	call	AI	0x61a510	
+0x61a4b0	95	call	AI	0x61a510	
+0x61a580	114	call	AI	0x61a510	
+0x61a600	143	call	AI	0x61aca0	
+0x61a6a0	97	call	AI	0x61afc0	
+0x61a710	101	beside, through call	AI	0x61a510	
+0x61a780	85	beside, through call	AI	0x61a510	
+0x61a7e0	23	beside, through call	AI	0x61a510	
+0x61a800	23	beside, through call	AI	0x61a510	
+0x61a820	218	call	Ground combat, Engine, Turn processing and orders, Library	0x4516b0	
+0x61a900	23	beside, through call	AI	0x61a510	
+0x61a920	31	beside, through call	AI	0x61a510	
+0x61a940	20	beside	AI	0x61a510	
+0x61a9a0	79	beside, through call	AI	0x61a510	
+0x61a9f0	31	beside, through call	AI	0x61a510	
+0x61aad0	318	beside, through call	AI	0x61a510	
+0x61ac10	133	beside, through call	AI	0x61a510	
+0x61ad30	50	call	AI	0x61afc0	
+0x61ada0	97	beside, through call	AI	0x61ad70	
+0x61ae10	69	beside, through call	AI	0x61ad70	
+0x61ae60	52	call	AI	0x61a510	
+0x61aea0	52	call	AI	0x61a510	
+0x61aee0	38	beside, through call	AI	0x61ad70	
+0x61af10	34	call	AI	0x61afc0	
+0x61af40	81	call	AI	0x61afc0	
+0x61afa0	19	pointer	AI	0x61afc0	
+0x61b0e0	122	call	AI	0x61afc0	
+0x61b160	32	call	AI	0x61a510	
+0x61b180	13	call	AI	0x61a510	
+0x61c290	184	beside	AI	0x61c260	
+0x61c940	49	call	AI	0x61c9c0	
+0x61c980	51	call	Engine	0x6b0b40	
+0x626170	147	call	Engine, Victory and reports, AI	0x48de80	
+0x629e70	29	beside	AI	0x6297a0	
+0x62d480	29	beside	AI	0x62d0a0	empire
+0x62f220	22	beside	AI	0x62ef00	
+0x639bc0	685	call	AI	0x628680	
+0x639e80	685	call	AI	0x6297a0	
+0x63a140	685	call	AI	0x62d5d0	
+0x63b030	20	call	AI	0x623980	
+0x63b440	53	call	AI	0x6297a0	
+0x63b560	53	call	AI	0x62d0a0	
+0x63b6e0	183	call	AI	0x628680	
+0x63b7a0	183	call	AI	0x6297a0	
+0x63b860	183	call	AI	0x62d5d0	
+0x63b920	111	call	AI	0x62d5d0	
+0x63b990	111	call	AI	0x6297a0	
+0x63ba00	111	call	AI	0x628680	
+0x63bcd0	109	call	AI, Engine	0x63a900	
+0x63bf90	53	call	AI	0x63b3b0	
+0x63c1b0	212	call	AI, Engine	0x63a900	
+0x641630	187	call	Economy and population	0x640e70	
+0x641730	109	call	Economy and population, Engine	0x640340	
+0x641920	109	call	Economy and population, Engine	0x640470	
+0x641b40	109	call	Economy and population, Engine	0x6401f0	
+0x641be0	109	call	Leaders, Engine	0x6400c0	
+0x641c50	185	call	Leaders, Engine	0x6400c0	
+0x641d50	193	call	Economy and population, Engine	0x6401f0	
+0x641e70	195	call	Economy and population, Engine	0x640470	
+0x6527f0	98	pointer	AI	tAIPlanet_v0	
+0x652f30	66	call	AI	0x643280	
+0x653420	68	call	AI	0x643280	
+0x6534a0	61	call	AI	0x643280	
+0x6535c0	53	call	AI	tAIPlanet_v18	
+0x653dc0	33	call	Engine	0x653bc0	
+0x653e10	61	call	Engine	0x653bc0	
+0x653e50	244	call	Events, Antarans, New Orions	0x6b3b10	
+0x653f50	54	call	Turn processing and orders	0x6b3c10	
+0x654b90	29	beside	AI	0x654ac0	
+0x659170	53	call	AI	0x6577a0	
+0x659290	53	call	AI	0x654bd0	
+0x659b60	79	beside	AI	0x659b10	
+0x65e480	106	call	AI	0x61db80	
+0x65e5d0	150	call	Space combat	0x65ec30	
+0x65e670	261	call	Engine, Space combat, Victory and reports	0x41efd0	
+0x65e780	305	call	Engine, Space combat, Victory and reports	0x41efd0	
+0x65e8c0	70	call	Engine	0x44a160	
+0x65e910	57	call	Engine, Turn processing and orders, Space combat	tStartUpInfo_v11	
+0x65e950	27	call	Save and network	0x7418c0	
+0x65e970	286	call	Engine, Space combat, Turn processing and orders	tStartUpInfo_v11	
+0x65eaa0	77	call	Engine	0x44a160	
+0x65ebc0	102	call	Engine, Turn processing and orders	tStartUpInfo_v11	
+0x65ed30	79	call	Engine, Save and network	0x4b0980	
+0x65ed80	423	call	Engine, Save and network	0x4b0980	
+0x65ef60	63	call	Engine, Save and network	0x4b0980	
+0x65efb0	66	call	Engine, Save and network	0x4b0980	
+0x65f000	98	call	Engine	tBufFile_v7	
+0x65f070	68	call	Save and network, Engine	0x4b0980	
+0x65f0c0	64	call	Engine	tBufFile_v16	
+0x65f230	86	call	Engine, Turn processing and orders	0x4b0ba0	
+0x65f380	47	call	Engine, Space combat	tBufFile_v0	
+0x65fa00	20	call	Engine, Save and network, Victory and reports, Turn processing and orders	0x42a3c0	
+0x65fa20	32	call	Engine, Save and network, Turn processing and orders	0x42a3c0	
+0x65fa40	98	call	Engine, Save and network, Victory and reports, Turn processing and orders	0x42a3c0	
+0x65faf0	95	call	Engine, Save and network, Turn processing and orders	0x42a3c0	
+0x65fb50	191	call	Engine, Turn processing and orders, Save and network	0x4b0630	
+0x65fc90	191	call	Engine, Turn processing and orders	0x4b0300	
+0x65fd90	512	call	Engine, Save and network, AI, Space combat	0x4a9cf0	
+0x660030	60	call	Save and network, Engine, Victory and reports, Space combat	0x453a20	
+0x660070	177	call	Engine, Space combat, Events, Antarans, New Orions, Espionage	0x49f070	
+0x660170	60	call	Engine, Save and network, Victory and reports, Leaders	0x42a3c0	
+0x6601b0	1221	call	Space combat, Engine	0x4ae7b0	
+0x6607e0	155	call	Engine	tGameStatePlanetTest_v2	
+0x660880	106	call	Engine, Save and network, Turn processing and orders	0x42a3c0	
+0x6608f0	455	call	Engine, Space combat, Save and network, AI	0x4a9cf0	
+0x660ac0	526	call	Ground combat, Engine	0x773580	
+0x660ce0	52	call	Space combat, Ground combat	0x4bd990	
+0x660d20	20	call	Victory and reports, Engine	0x42f520	
+0x660d40	172	call	Space combat, Ground combat	0x4bd990	
+0x660e00	126	call	Engine	0x660eb0	
+0x660ef0	133	call	Engine, Space combat	tGameStateFSMovie_v3	
+0x660f80	34	call	Engine	0x742670	
+0x660fb0	56	call	Victory and reports, Space combat, Engine	0x41efd0	
+0x660ff0	71	call	Engine	0x4a9b00	
+0x661040	186	call	Engine, Space combat	0x4a9b00	
+0x661580	179	call	Space combat, Engine	0x4ae7b0	
+0x661660	112	call	Engine, Space combat	0x4ae7b0	
+0x6617c0	61	call	Engine, Save and network, Victory and reports, Turn processing and orders	0x42a3c0	
+0x661800	75	call	Engine	tGameStatePlanetTest_v2	
+0x661850	33	call	Engine, Save and network, Victory and reports, Turn processing and orders	0x42a3c0	
+0x661880	69	call	Space combat	0x660680	
+0x6618d0	61	call	Space combat	0x661150	
+0x661bd0	119	call	Engine	tBasicFileFS_v3	
+0x662310	477	call	Turn processing and orders	0x65ecc0	
+0x662510	101	call	Engine	tBasicFileFS_v3	
+0x662580	36	call	Engine	tFSFileSystemObject_v0	
+0x662880	204	call	Engine	tFSFileObject_v16	
+0x662950	87	call	Engine	0x65ed00	
+0x6629b0	40	call	Engine	tFSHierarchicalFileObject_v0	
+0x662ae0	198	call	Engine	0x65ed00	
+0x662bb0	25	call	Engine	0x65ed00	
+0x663d10	55	call	Engine, Save and network	0x4b0980	
+0x663d50	104	call	Engine	0x65f110	
+0x663dc0	124	call	Engine, Save and network	0x4b0980	
+0x663e40	158	call	Engine, Save and network	0x4b0980	
+0x663ee0	113	call	Engine	0x65f110	
+0x663f60	67	call	Engine, Save and network	0x4b0980	
+0x6640e0	33	call	Engine	0x663fb0	
+0x664130	53	call	Engine	0x663fb0	
+0x664980	102	call	Engine, Economy and population	0x581330	
+0x6651a0	86	call	Economy and population	0x69b540	
+0x665430	61	call	Economy and population	0x69b540	
+0x666b00	253	call	Economy and population	tPlanet_v20	game
+0x667760	72	call	Events, Antarans, New Orions	0x6a2c40	
+0x667820	129	call	Economy and population	tPlanet_v47	
+0x667d70	12	call	Economy and population	0x57f430	
+0x6692c0	31	call	Diplomacy	0x6bd690	
+0x669380	126	call	Economy and population	tPlanet_v23	
+0x669400	101	call	Diplomacy	0x6bd690	
+0x669470	87	call	Diplomacy	0x6bd690	
+0x66f2f0	25	call	Economy and population	0x66f0a0	star
+0x670680	102	call	Economy and population	0x6707d0	
+0x670750	3	call	AI	0x584d40	
+0x6707b0	18	call	AI, Engine	0x42a870	
+0x6713f0	33	call	AI	0x671320	
+0x671460	61	call	AI	0x671320	
+0x677bd0	81	call	Economy and population	tEmpire_v280	
+0x67e4c0	33	call	AI, Economy and population, Engine	0x6714a0	
+0x67e4f0	33	call	Economy and population, Engine	tEmpire_v78	
+0x67e590	62	call	AI, Economy and population, Engine	0x6714a0	
+0x67e5d0	77	call	Economy and population, Engine	tEmpire_v78	
+0x67e620	39	beside	Economy and population, Save and network	0x67e540	
+0x67eb10	51	call	Galaxy and specials	0x681960	
+0x67eb80	55	beside, through call	Victory and reports, Economy and population	0x67eb50	
+0x67ef90	56	beside, through call	Economy and population, Leaders	tPlanetModifiersEffect_v9	
+0x67f1c0	29	beside, through call	Leaders, Research	tLeaderModifiersEffect_v7	
+0x67f5c0	29	beside, through call	Research	tResearchEffect_v7	
+0x67f9d0	29	beside, through call	Research, Espionage	tResearchFieldEffect_v7	
+0x67fde0	29	beside, through call	Espionage, Space combat	tResearchSabotageEffect_v7	
+0x680070	36	beside, through call	Space combat, Economy and population	tCollateralDamageEffect_v7	
+0x6805f0	36	beside, through call	Economy and population, Ground combat	tDestroyBuildingEffect_v7	
+0x680dd0	33	beside, through call	Ground combat, Espionage	tDestroyReserveGrunts_v4	
+0x681a00	34	pointer	Leaders	tEntourageLeaderEffect_v0	
+0x681a90	34	pointer	Espionage	tStealTechnologyEffect_v0	
+0x681b20	34	pointer	Economy and population	tDestroyBuildingEffect_v0	
+0x681bb0	34	pointer	Space combat	tCollateralDamageEffect_v0	
+0x681c40	34	pointer	Espionage	tResearchSabotageEffect_v0	
+0x681cd0	34	pointer	Research	tResearchFieldEffect_v0	
+0x681d60	34	pointer	Research	tResearchEffect_v0	
+0x6829d0	38	call	Economy and population	tDestroyBuildingEffect_v4	
+0x682a00	33	call	Economy and population, Engine	tDestroyBuildingEffect_v4	
+0x684a80	33	call	Economy and population, Engine	0x6838d0	
+0x684ab0	48	call	Economy and population, Engine	0x6838d0	
+0x684ae0	334	beside	Engine, AI	0x6845d0	
+0x684fe0	23	call	AI	0x42acb0	
+0x686920	34	beside, through call	Victory and reports	0x6868f0	
+0x68ca70	21	call	Engine	0x4457a0	
+0x68f340	38	call	Engine, Leaders	0x68e5b0	
+0x68fe80	25	call	AI	0x49a260	
+0x690580	28	beside	Leaders	0x6903d0	
+0x6905a0	389	call	Engine	0x4ad1c0	
+0x692200	202	beside	AI, Economy and population	0x6921c0	
+0x693340	66	pointer	Economy and population	tMoonAPI_v0	
+0x6933e0	73	call	Engine	0x6b0b40	
+0x698500	236	call	Engine	0x6b0b40	
+0x6985f0	369	call	Engine	0x6b0b40	
+0x699060	149	call	Economy and population	tPlanet_v44	empire
+0x69f250	25	call	Economy and population	tPlanet_v23	
+0x69f270	25	call	Economy and population	tPlanet_v23	
+0x69f290	25	call	Economy and population	tPlanet_v23	
+0x69f2b0	25	call	Economy and population	tPlanet_v23	
+0x69f2d0	25	call	Economy and population	tPlanet_v23	empire
+0x6a07b0	406	beside	Economy and population	0x6a03f0	
+0x6a0ba0	213	beside	Economy and population	0x6a03f0	
+0x6a3530	286	beside	Events, Antarans, New Orions, AI	0x6a2c40	empire
+0x6a3ba0	84	beside	AI, Economy and population	0x6a3790	dice game
+0x6a6250	5	call	Engine	0x6b0b40	
+0x6a8da0	116	call	Engine	0x6b0b40	game
+0x6acd40	35	beside	Economy and population, AI	tPlanet_v70	empire
+0x6ada90	32	beside	AI, Ships and task forces	0x6ad7d0	
+0x6aed90	322	call	Engine	0x6b0b40	
+0x6aef00	314	call	Engine	0x6b0b40	
+0x6af3f0	7	call	Engine	0x6b0b40	
+0x6af400	133	call	Engine	0x6b0b40	
+0x6af500	100	beside, through call	Economy and population, Engine	tPlanetBase_v0	
+0x6af570	63	call	Engine	0x6b0b40	
+0x6af5b0	63	call	Engine	0x6b0b40	
+0x6af5f0	168	call	AI	0x6a76f0	
+0x6b08d0	33	call	Engine	0x6b0200	
+0x6b0900	33	call	Engine	0x6b0550	
+0x6b0a40	61	call	AI	0x6a76f0	
+0x6b0a80	33	call	AI	0x6a76f0	
+0x6b0ae0	38	call	Engine	0x6b0200	
+0x6b0b10	38	call	Engine	0x6b0550	
+0x6b1480	324	call	New game setup	0x4116c0	
+0x6b2470	24	call	Economy and population, Victory and reports, Engine	tPlanet_v18	
+0x6b2490	197	call	Economy and population, Engine	tPlanet_v18	
+0x6b26b0	57	call	Save and network, Economy and population	tPlanetScanLvl3Data_v26	
+0x6b2830	57	call	Save and network, Engine, Economy and population	tPlanetScanLvl4Data_v26	
+0x6b28b0	204	call	Economy and population, Victory and reports, Engine	tPlanet_v18	
+0x6b29c0	57	call	Save and network, Economy and population	tPlanetScanPerfectData_v26	
+0x6b2de0	13	beside	Economy and population	tRegionScanPerfectData_v12	
+0x6b3a80	30	call	Engine, Galaxy and specials, AI, Ground combat	0x424c60	
+0x6b3ae0	43	call	Diplomacy	0x4ac0a0	
+0x6b3f30	56	call	Diplomacy	0x4ac0a0	
+0x6b3f70	124	call	Diplomacy	0x4ac0a0	
+0x6b3ff0	23	call	Engine, AI, Galaxy and specials, Economy and population	0x405260	
+0x6b4030	22	call	Leaders, Engine	0x405260	
+0x6b40b0	52	call	Diplomacy	0x4ac0a0	
+0x6b4400	51	call	Engine, AI, Economy and population, Galaxy and specials	0x432460	
+0x6b45e0	28	beside	Economy and population	0x6b44f0	
+0x6b9550	38	call	Economy and population	0x6b76b0	
+0x6b9580	33	call	Engine, Space combat, Economy and population	0x6b5fe0	
+0x6b95b0	61	call	Economy and population	0x6b6340	
+0x6b95f0	33	call	Economy and population, Engine	0x6b6340	
+0x6b9650	256	call	Engine	0x4ad1c0	
+0x6b9d10	120	call	Engine	0x4603d0	
+0x6b9de0	106	call	Engine	0x460e90	
+0x6ba030	187	call	Turn processing and orders, Engine	0x6b9750	
+0x6ba0f0	65	call	Engine	0x4ad1c0	
+0x6ba220	27	call	Engine	0x4603d0	
+0x6ba240	26	call	Engine	0x4603d0	
+0x6ba280	88	call	Engine	0x4603d0	
+0x6ba320	78	call	Turn processing and orders, Engine	0x6b9750	
+0x6ba370	28	call	Engine	0x4ad1c0	
+0x6ba480	52	call	Engine	0x6bbc20	
+0x6bab40	88	call	Economy and population	0x6baba0	
+0x6bb310	78	call	Events, Antarans, New Orions	tRandomEvent_v2	
+0x6bbfd0	281	call	Economy and population	tMoonAPI_v0	
+0x6bf7c0	25	call	Diplomacy	0x6bd690	
+0x6bf7e0	25	call	Diplomacy	0x6bd690	
+0x6bf800	25	call	Diplomacy	0x6bd690	
+0x6bf820	25	call	Diplomacy	0x6bd690	
+0x6bf840	25	call	Diplomacy	0x6bd690	
+0x6bf860	25	call	Diplomacy	0x6bd690	
+0x6bf880	25	call	Diplomacy	0x6bd690	
+0x6bff00	25	call	Economy and population	0x6bf9f0	
+0x6bff20	25	call	Economy and population	0x6bf9f0	
+0x6c2210	444	call	Economy and population	0x6c04e0	
+0x6c23d0	119	call	Economy and population	0x6c04e0	
+0x6c2450	239	call	Economy and population	0x6c04e0	
+0x6c2550	327	call	Economy and population	0x6c04e0	
+0x6c26b0	79	call	Economy and population	0x6c04e0	
+0x6c4e90	230	beside, through call	Economy and population, Galaxy and specials	tSpecialImp_v22	
+0x6c4fc0	149	beside, through call	Galaxy and specials	tSpecTerraformRemove_v19	
+0x6c50d0	149	beside, through call	Galaxy and specials	tSpecDeplete_v17	
+0x6c5510	156	beside, through call	Galaxy and specials	0x6c51f0	
+0x6c5720	191	beside, through call	Galaxy and specials, Victory and reports	tSpecRuin_v8	dice
+0x6c62e0	399	beside, through call	Events, Antarans, New Orions, Galaxy and specials	0x6c62b0	empire game
+0x6c6e20	37	beside	Galaxy and specials, Space combat	tSpecTerraformRemove_v20	
+0x6c7a90	80	call	Events, Antarans, New Orions, Engine	0x404780	
+0x6c9b50	27	call	Engine	0x4ad1c0	
+0x6c9bf0	11	call	AI	0x694000	
+0x6ca790	51	call	Engine	0x424c60	
+0x6cae40	104	call	Engine, Victory and reports, AI, Economy and population	0x4319d0	
+0x6caeb0	24	call	Engine, Victory and reports	0x4cd4f0	
+0x6caed0	120	call	Engine	0x4c1a60	
+0x6cb900	29	beside	Economy and population, Engine	0x6cb740	
+0x6cba50	236	call	Engine, Save and network	0x6cb940	
+0x6cbd40	68	call	Engine	0x424c60	
+0x6cbfb0	53	call	Engine	0x6cb940	
+0x6cbff0	67	call	Engine, Save and network	0x6cb940	
+0x6cc070	53	call	Engine	0x6cb940	
+0x6cc0b0	48	call	Engine, Save and network	0x6cb940	
+0x6cd7b0	197	call	Espionage	0x6ce080	game
+0x6cdc40	156	call	Espionage	0x6ce080	
+0x6cdce0	35	call	Espionage	0x6ce620	
+0x6ce050	36	call	Espionage	tIntelligenceOffices_v12	game
+0x6ce0b0	576	call	Engine	0x445140	
+0x6ce300	85	call	Engine	0x445140	
+0x6ce690	39	call	Engine, Espionage	0x444fb0	
+0x6ce760	4	call	Engine	0x4457a0	
+0x6ce7d0	158	call	Engine	0x445140	
+0x6d0370	61	call	Espionage	0x6ced70	
+0x6d03e0	61	call	Espionage	0x6ced70	
+0x6d2260	65	call	Espionage	0x6cda80	
+0x6d9350	33	call	Galaxy and specials, Engine	tNeutronStar_v64	
+0x6d96d0	38	call	Galaxy and specials, Engine	tNeutronStar_v64	
+0x6dc990	190	call	Engine, Galaxy and specials	0x6dd4d0	
+0x6dcc90	182	call	Save and network, AI	tWarpLanePosition_v10	star
+0x6dd130	54	call	Galaxy and specials, Engine	0x40e880	
+0x6dd5b0	35	call	Galaxy and specials, Engine	0x410190	
+0x6dd6f0	34	pointer	Galaxy and specials	tOffRoadLane_v2	
+0x6dd830	34	pointer	Other rules	tWormHole_v2	
+0x6dde00	38	call	Galaxy and specials	0x6dd240	
+0x6dde30	33	call	Engine	0x6dd950	
+0x6ddf10	19	pointer	Engine	0x6dd950	
+0x6de710	365	call	Engine	tDDSurfMgr_v9	
+0x6de880	49	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x6e0600	74	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x6e0e30	47	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x6e18a0	71	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x6e48f0	63	beside	Engine	tDDSurface_v11	
+0x6e4a80	81	beside	Engine	tDDSurface_v11	
+0x6e4b60	21	call	Engine, Turn processing and orders, Modifiers and rule tables, Space combat	0x44b5f0	
+0x6e4b80	21	call	Engine, Space combat, Economy and population, Victory and reports	0x452620	
+0x6e4ba0	522	call	Engine	0x48a860	
+0x6e4dc0	43	beside, through call	Engine	tOSDisplayMgr_v0	
+0x6e4e30	94	beside, through call	Engine	0x6e4df0	
+0x6e4e90	85	beside, through call	Engine	0x6e4df0	
+0x6e4ef0	329	beside, through call	Engine	0x6e4df0	
+0x6e5040	38	beside	Engine	0x6e4df0	
+0x6e59d0	48	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x6e5a00	48	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x6e5a30	73	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x6e5af0	16	call	Victory and reports, Engine	0x7397c0	
+0x6e5b00	13	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x6e5b10	341	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x6e5c70	118	beside, through call	Engine	0x6e5990	
+0x6e5d70	262	call	Engine, Victory and reports, Space combat, Ground combat	0x47f5d0	
+0x6e5e80	29	call	Engine, Space combat, Victory and reports, Ships and task forces	0x401d30	
+0x6e5ec0	31	call	Engine, Space combat, Victory and reports, Economy and population	0x404230	
+0x6e5ee0	31	call	Engine, Space combat, Victory and reports, Espionage	0x409400	
+0x6e5f00	38	call	Engine, Victory and reports, Diplomacy, AI	0x423420	
+0x6e5f30	33	call	Engine, Space combat, Victory and reports, Economy and population	0x401d30	
+0x6e5f60	17	call	Espionage	0x6e6470	
+0x6e5fa0	27	call	Ships and task forces	0x6e6300	
+0x6e5fc0	16	call	Save and network, Engine, Space combat, Ships and task forces	0x401d30	
+0x6e5fd0	73	call	Engine, Space combat, Save and network, Modifiers and rule tables	0x424c60	
+0x6e6250	23	call	Diplomacy, Space combat, Engine	0x418560	
+0x6e6270	19	call	Engine	0x6e9c10	
+0x6e6290	66	call	Engine, Victory and reports, Space combat, Ground combat	0x47f5d0	
+0x6e62f0	16	call	Engine, Victory and reports	0x523fa0	
+0x6e6370	67	call	Save and network, Engine, Library	tDropDownMenuText_v3	
+0x6e63c0	9	call	Engine, Save and network, Diplomacy, Modifiers and rule tables	0x418560	
+0x6e6410	90	call	Engine, Space combat, Espionage, Modifiers and rule tables	0x4bcc60	
+0x6e64d0	81	call	Engine, Space combat, Victory and reports, Diplomacy	0x404230	
+0x6e6530	134	call	Engine, Space combat, Victory and reports, Diplomacy	0x4091f0	
+0x6e6620	140	call	Galaxy and specials, Victory and reports, Economy and population, Diplomacy	0x406880	
+0x6e66b0	31	call	Engine, Victory and reports, Diplomacy	0x4ed920	
+0x6e66d0	31	call	Engine, New game setup	0x556a00	
+0x6e6730	32	call	Engine, Ships and task forces	0x6f0c90	
+0x6e6790	59	call	Engine, Victory and reports, Space combat, Ground combat	0x47f5d0	
+0x6e67d0	59	call	Engine, Victory and reports, Space combat, Save and network	0x466b20	
+0x6e6850	62	call	Space combat, Engine, Save and network	0x47c570	
+0x6e6890	81	call	Save and network, Diplomacy, Space combat, Economy and population	0x404030	
+0x6e6940	17	call	Space combat, Engine, Library, AI	0x40f0f0	
+0x6e6980	27	call	Research	0x6e6f80	
+0x6e69a0	4	call	Engine, Space combat, Save and network, Library	0x454f80	
+0x6e69c0	106	call	Research	0x6e6f80	
+0x6e6a40	82	call	Library	0x7a18c0	
+0x6e6be0	143	call	Engine, Space combat, Save and network	0x742670	
+0x6e6cf0	57	call	Space combat, Library	0x72a5f0	
+0x6e6d30	51	call	Engine, Victory and reports, Space combat, Ground combat	0x47f5d0	
+0x6e6d70	60	call	Library, Space combat	0x6e7a70	
+0x6e6db0	71	call	Space combat, Engine, Library	0x40f0f0	
+0x6e6e00	86	call	Space combat, Library, AI, Engine	0x61b910	
+0x6e6e80	170	call	Engine	0x6fbb20	
+0x6e6f30	73	call	Engine, Space combat	0x47c140	
+0x6e7000	29	call	Victory and reports, Engine, Diplomacy, Space combat	0x455e90	
+0x6e7030	22	call	Diplomacy, Engine	0x6e5f80	
+0x6e7050	37	call	Engine	0x6e9630	
+0x6e7080	27	call	Victory and reports, Leaders, Turn processing and orders	0x6e7520	
+0x6e70a0	27	call	Research	0x6e6aa0	
+0x6e70c0	118	call	Space combat, Engine	0x6e6210	
+0x6e7150	679	call	Diplomacy, Space combat, Engine	0x418560	
+0x6e7420	235	call	Research	0x6e6aa0	
+0x6e7610	237	call	Engine, Space combat, Save and network	0x742670	
+0x6e7710	59	call	Galaxy and specials, Engine	0x6e6090	
+0x6e7790	30	call	Engine, Victory and reports	0x523fa0	
+0x6e8590	145	call	Save and network, New game setup	0x454f80	
+0x6e8630	202	call	Leaders	0x63dae0	
+0x6e8a90	61	call	Victory and reports, Engine	0x6e7800	
+0x6e8b50	53	call	Engine	0x6e7860	
+0x6e8b90	67	call	Engine	0x6e8700	
+0x6e8e60	66	call	Save and network	0x743a70	
+0x6e8eb0	66	call	Space combat	0x65ec30	
+0x6e8f00	66	call	Engine, Victory and reports, Space combat, Diplomacy	0x404780	
+0x6e8f50	66	call	Engine	tFSDirectory_v7	
+0x6e8fa0	66	call	Engine, Space combat, Victory and reports, Economy and population	0x404030	
+0x6e8ff0	113	call	Engine, Victory and reports, Space combat, Ground combat	0x404030	
+0x6e9090	17	call	Diplomacy	0x6ea430	
+0x6e90d0	22	call	Engine	0x6ea4a0	
+0x6e90f0	27	call	Space combat, Engine, Turn processing and orders, Diplomacy	0x6e9f60	
+0x6e9110	27	call	Engine, Diplomacy	0x4a97b0	
+0x6e9130	27	call	Engine	0x6e9630	
+0x6e9150	142	call	Engine, Space combat, Turn processing and orders, Galaxy and specials	0x6e9f60	
+0x6e91f0	20	call	Save and network, Engine, Victory and reports	0x429a70	
+0x6e9210	47	call	Engine, Victory and reports, Save and network, Diplomacy	0x419030	
+0x6e9240	189	call	Engine, Victory and reports, Diplomacy, Space combat	0x41efd0	
+0x6e9310	4	call	Engine, Leaders, Victory and reports, Space combat	0x424c60	
+0x6e9320	175	call	Engine, Diplomacy	0x4a97b0	
+0x6e93d0	22	call	Engine, Victory and reports, Diplomacy	0x455e90	
+0x6e9430	23	call	Save and network, Economy and population, Engine, Victory and reports	0x454c40	
+0x6e9450	191	call	Save and network, Engine, Victory and reports, Economy and population	0x454c40	
+0x6e9510	211	call	Save and network, Economy and population, Ships and task forces, Engine	0x454f80	
+0x6e9720	56	call	Engine	0x455e90	
+0x6e9760	148	call	Engine	0x6e9630	
+0x6e9810	58	call	Engine	0x65eaf0	
+0x6e9890	116	call	Engine	0x65eaf0	
+0x6e9910	28	call	Engine, Diplomacy, Space combat	tDiploMatic_v13	
+0x6e9960	37	call	Economy and population, Space combat, Engine	caseD_a	
+0x6e9ab0	124	call	Engine, Turn processing and orders	0x4b0630	
+0x6e9b90	19	call	Engine, Diplomacy, Library, Save and network	0x4542f0	
+0x6e9bb0	19	call	Engine	0x455e90	
+0x6e9c40	69	call	Engine, Ground combat, Space combat, Victory and reports	0x47f840	
+0x6e9c90	263	call	Research	0x6e9b40	
+0x6e9da0	318	call	Engine, Diplomacy, Library, Save and network	0x4542f0	
+0x6e9ef0	71	call	Engine, Economy and population, Modifiers and rule tables, Ground combat	0x4258c0	
+0x6e9f40	23	call	Engine, Leaders, Victory and reports, Turn processing and orders	0x490220	
+0x6e9ff0	55	call	Save and network	0x743a70	
+0x6ea030	67	call	Engine, Space combat, Economy and population	0x4a8050	
+0x6ea350	54	call	Leaders	0x63ecc0	
+0x6ea390	66	call	Engine, Save and network, Space combat, Economy and population	0x429a70	
+0x6ea3e0	80	call	Engine, Diplomacy	tFSDirectory_v25	
+0x6ea4c0	159	call	Engine, Turn processing and orders, Space combat	0x4a97b0	
+0x6ea560	81	call	Engine, Victory and reports, Space combat, Leaders	0x41bec0	
+0x6ea620	33	call	Engine, Victory and reports, Space combat, Turn processing and orders	0x42a3c0	
+0x6ea6b0	33	call	Engine, Leaders, Economy and population, Space combat	0x4ab2b0	
+0x6ea750	78	call	Engine	0x6ea4a0	
+0x6ea9d0	64	call	Engine, Turn processing and orders	0x4b0630	
+0x6eaa10	165	call	Engine, Economy and population, Modifiers and rule tables, Ground combat	0x4258c0	
+0x6eaac0	47	call	Save and network, Economy and population, Engine, Victory and reports	0x454c40	
+0x6eada0	154	call	Victory and reports	0x6eace0	
+0x6eae50	62	call	Victory and reports	0x4b7540	
+0x6eae90	111	call	Victory and reports	0x4b7540	
+0x6eaf10	77	call	Victory and reports	0x4b7540	
+0x6eaf60	173	call	Victory and reports	0x4b7540	
+0x6eb010	304	call	Engine	0x422b30	
+0x6eb140	230	call	Engine, Victory and reports	0x450220	
+0x6eb2e0	103	call	Victory and reports	0x6eace0	
+0x6eb4c0	33	call	Engine	0x6eb350	
+0x6eb510	53	call	Engine	0x6eb350	
+0x6eb6a0	201	call	Engine, Galaxy and specials	0x453510	
+0x6eb770	9	pointer	Engine, Galaxy and specials	0x453510	
+0x6ebb70	2724	call	Engine, Galaxy and specials	tUIMapDisplay_v13	
+0x6ec870	36	call	Engine, Victory and reports, Space combat	0x530450	
+0x6ec8a0	98	call	Other rules	tComponentBase_v0	
+0x6ec9c0	115	call	Engine, Victory and reports	tGameStateEventTest_v4	
+0x6ecaa0	384	call	Engine, Victory and reports, Economy and population, Space combat	0x420ed0	
+0x6ecc30	48	call	Engine, Other rules	0x48b1c0	
+0x6ecc60	37	call	Engine, Space combat, Victory and reports, Other rules	tGameStateEditorPanels_v8	
+0x6ecc90	19	call	Engine, Space combat, Victory and reports, Other rules	tGameStateEditorPanels_v8	
+0x6eccb0	98	call	Engine, Victory and reports, Economy and population, Ground combat	0x420ed0	
+0x6ecd40	231	call	Engine, Space combat, Turn processing and orders, Victory and reports	0x4b62e0	
+0x6ece30	17	call	Engine, Library	0x421810	
+0x6ece50	33	call	Engine, Victory and reports, Economy and population, Space combat	0x4368f0	
+0x6ece80	7	call	Engine, Library	0x7083a0	
+0x6ecf10	100	call	Space combat, Victory and reports, Engine	0x530450	
+0x6ecf80	35	call	Space combat, Engine	0x530450	
+0x6ed670	52	call	Engine, Victory and reports, Library	0x450220	
+0x6ed6b0	69	call	Engine, Space combat, Ground combat, Victory and reports	0x4215c0	
+0x6ed700	46	call	Engine, Victory and reports	0x43a1e0	
+0x6ed730	60	call	Engine, Space combat, AI, Economy and population	0x4219c0	
+0x6ed8a0	50	call	Engine, Victory and reports	0x465c30	
+0x6ed8e0	25	call	Engine	0x4893a0	
+0x6edf50	52	call	Engine	0x70cdf0	
+0x6ee070	73	call	Engine	tGameStateEventTest_v4	
+0x6ee110	163	call	Engine	0x4c8170	
+0x6ee1d0	114	call	Engine	0x4c8170	
+0x6ee250	157	call	Engine, Victory and reports, Ground combat, Space combat	0x420ff0	
+0x6ee300	40	call	Engine, Victory and reports, Space combat, Economy and population	0x41ae80	
+0x6ee330	97	call	Engine	tUINodeRectDroppableDrag_v12	
+0x6ee500	85	call	Engine, Economy and population, AI, Victory and reports	0x41ae80	
+0x6ee560	81	call	Engine	tGameStateEventTest_v4	
+0x6ee5c0	32	call	Engine	tGameStateEventTest_v4	
+0x6ee5e0	321	call	Space combat	0x4bd990	
+0x6ee7d0	79	call	Engine	tGameStateEventTest_v4	
+0x6ee820	134	call	Engine	tGameStateEventTest_v4	
+0x6ef170	146	call	Engine, Victory and reports	tGameStateEventTest_v4	
+0x6ef210	90	call	Engine, Space combat, Other rules, Turn processing and orders	tComponentBase_v0	
+0x6ef270	107	call	Engine, Victory and reports, Economy and population, Ground combat	0x420ed0	
+0x6ef3d0	20	call	Engine	0x6ef340	
+0x6ef450	151	call	Engine, Space combat	tGameStateMain_v3	
+0x6ef4f0	38	call	Engine	tEditableUIBase_v0	
+0x6ef540	145	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b6100	
+0x6ef5e0	33	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b6100	
+0x6ef830	229	call	Engine, Victory and reports, Economy and population, Galaxy and specials	0x422b30	
+0x6ef920	25	call	Engine	0x48b1c0	
+0x6eff40	84	call	Engine	0x6efeb0	
+0x6f0210	52	call	Engine	tGraphicScrollThumb_v12	
+0x6f0290	22	call	Engine, Ground combat, Galaxy and specials	tStarDisplay_v13	
+0x6f0960	465	call	Engine, Victory and reports, Space combat, Ground combat	0x40a490	
+0x6f0bc0	138	call	Engine, Victory and reports, Economy and population, AI	0x420dd0	
+0x6f13e0	120	call	Engine	0x741b00	
+0x6f1460	36	call	Engine	0x741b00	
+0x6f1490	203	call	Engine, Space combat, Ground combat, Victory and reports	0x47f840	
+0x6f1560	30	call	Engine, Space combat, Ground combat, Victory and reports	0x47f840	
+0x6f1580	46	call	Engine, Victory and reports, Ground combat, Space combat	0x424c60	
+0x6f15b0	36	call	Engine, Victory and reports, Ground combat, Space combat	0x424c60	
+0x6f15e0	85	call	Engine, Space combat, Ground combat, Victory and reports	0x47f840	
+0x6f1d70	48	call	Engine, Save and network, Ground combat, Victory and reports	0x6f30e0	
+0x6f1da0	75	call	Engine, Ground combat	tGameStateStarMapTest_v8	
+0x6f1df0	233	call	Engine, Space combat, Galaxy and specials	0x4f6c30	
+0x6f1ee0	24	call	Engine, Galaxy and specials, Space combat	0x4db3b0	
+0x6f2640	23	call	Engine	0x7247a0	
+0x6f2660	45	call	Engine	0x741b00	
+0x6f2690	62	call	Engine, Save and network	0x6f3370	
+0x6f2720	190	call	Engine	tBasicDataTagLineArtDisplay_v12	
+0x6f27e0	113	call	Engine, Save and network	0x6f2bc0	
+0x6f2860	39	call	Save and network	0x6f30e0	
+0x6f2990	92	call	Engine, Space combat, Ground combat, Library	0x7aa0c0	
+0x6f29f0	24	call	Library	0x7aa0c0	
+0x6f2a10	92	call	Engine, Victory and reports, Ground combat, Space combat	0x424c60	
+0x6f2a70	24	call	Engine	0x4276d0	
+0x6f2a90	32	call	Save and network	0x6f30e0	
+0x6f2ab0	89	call	Engine	0x48e3b0	
+0x6f2b10	169	call	Engine, Space combat, Ground combat, Victory and reports	0x47f840	
+0x6f2c60	146	call	Engine	0x741b00	
+0x6f2d00	59	call	Engine	0x48e3b0	
+0x6f2d40	114	call	Engine, Library	0x7437e0	
+0x6f2dc0	103	call	Engine	tGameStateEventTest_v4	
+0x6f2e30	85	call	Engine, Space combat, Turn processing and orders, Victory and reports	0x4b62e0	
+0x6f3520	66	call	Save and network	0x743a70	
+0x6f3570	92	call	Engine, Space combat	0x742670	
+0x6f35d0	110	call	Engine	0x7437e0	
+0x6f3650	32	call	Engine, Victory and reports, Space combat, Espionage	0x4ad1c0	
+0x6f3670	310	call	Engine	0x6f2bc0	
+0x6f37e0	112	call	Engine, Save and network	0x6f2bc0	
+0x6f3860	74	call	Engine	0x6f2950	
+0x6f38b0	88	call	Engine	0x741b00	
+0x6f6c40	9	call	Engine, Space combat, Turn processing and orders, Victory and reports	tGameStateFileCopy_v0	
+0x6f6ed0	76	call	Engine, Space combat, Turn processing and orders, Economy and population	0x401000	
+0x6f6f20	90	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x6f6f80	90	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x6f6fe0	90	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x6f7040	115	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x6f70c0	31	beside, through call	Space combat, Engine	0x6f6e30	
+0x6f75e0	308	call	Engine	0x6f7570	
+0x6f7720	45	call	Engine	0x6f7820	
+0x6f7750	4	call	Engine	0x6f7820	
+0x6f7900	31	call	Events, Antarans, New Orions	0x462020	
+0x6f7970	126	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x6f79ee	48	beside	Engine	0x6f7960	
+0x6f7a1e	71	beside	Engine	0x6f7960	
+0x6f7a70	104	beside, through call	Engine	0x6f7960	
+0x6f7ae0	43	beside, through call	Engine	0x6f7960	
+0x6f7b10	12	call	Events, Antarans, New Orions	0x462020	
+0x6f7b20	12	beside, through call	Engine	0x6f7960	
+0x6f7b40	12	call	Engine	0x7437e0	
+0x6f7b50	17	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x6f7b70	17	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x6f7b90	17	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x6f7bb0	35	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x6f7be0	28	call	Engine	0x6f70f6	
+0x6f7c00	182	call	Engine	0x6f9cd0	
+0x6f7ef0	172	call	Engine, Space combat	0x6f6e30	
+0x6f9d80	57	call	Engine	0x6f9cd0	
+0x6f9dc0	57	call	Engine	0x6f9cd0	
+0x6f9e60	186	call	Engine	0x6f9cd0	
+0x6f9f20	269	call	Engine	0x6f9cd0	
+0x6fa040	362	call	Engine	0x6f9cd0	
+0x6fa1c0	40	call	Space combat, Engine, Turn processing and orders	tCombatResultsForPlayer_v0	
+0x6fa1f0	66	call	Engine, Turn processing and orders	0x6fab60	
+0x6fade0	168	call	Engine, Space combat, Turn processing and orders, Ground combat	0x4b62e0	
+0x6fae90	68	call	Turn processing and orders	0x6fb020	
+0x6fb3e0	1058	call	Engine, Space combat, Turn processing and orders, Ground combat	0x4b62e0	
+0x6fb820	39	call	Economy and population, Engine	0x422490	
+0x6fb8c0	66	call	Turn processing and orders, Save and network	0x4a6190	
+0x6fb940	181	call	Save and network	0x4a6480	
+0x6fba00	91	call	Save and network	0x4a6480	
+0x6fbab0	110	call	AI, Engine	0x4ae130	
+0x6fbbd0	169	call	Engine	0x51cba0	
+0x6fbc80	178	call	Economy and population, Engine	0x422490	
+0x6fbd40	222	call	Economy and population, Engine	0x422490	
+0x6fbe40	25	call	Economy and population, Engine	0x422490	
+0x6fbe60	25	call	Engine, AI	0x4b9db0	
+0x6fbef0	424	beside, through call	Engine	0x6fbec0	
+0x6fc0a0	149	beside, through call	Engine	0x6fbec0	
+0x6fc180	562	call	Engine	0x4a7e70	
+0x6fc560	18	call	Space combat	0x4bd990	
+0x6fc6e0	96	call	Engine	tEditRouteGroups_v11	
+0x6fc8c0	67	call	Engine	0x6fc670	
+0x6fc9b0	188	call	Engine, Space combat, Turn processing and orders, Ground combat	0x4b62e0	
+0x6fca80	115	beside, through call	Engine	0x6fc910	
+0x6fd4f0	53	call	Engine, Victory and reports	0x6fa900	
+0x6fd560	67	call	Turn processing and orders	0x6fc3c0	
+0x6fd5e0	53	call	Engine, Victory and reports	0x6fa900	
+0x6fd650	67	call	Turn processing and orders	0x6fc3c0	
+0x6fd6d0	53	call	Engine, Victory and reports	0x6fa900	
+0x6fd740	67	call	Turn processing and orders	0x6fc3c0	
+0x6fd7c0	53	call	Victory and reports, Engine	0x6fa900	
+0x6fd800	48	call	Engine, Turn processing and orders	0x6fab60	
+0x6fe270	130	call	Engine, Ground combat, Economy and population, Space combat	0x4368f0	
+0x6fe320	131	call	Engine, AI, Economy and population, Space combat	0x42acb0	
+0x6fe3b0	47	call	Library	0x7a9bc0	
+0x6fe3e0	15	call	Engine	0x43a1e0	
+0x6fe3f0	72	call	Library	0x7a9bc0	
+0x6fe440	41	call	Engine	0x4368f0	
+0x6fe660	143	call	Engine	0x4e3210	
+0x6ffc60	131	call	Engine	0x4c1230	
+0x6ffcf0	119	call	Engine	0x519550	
+0x7000b0	60	call	Engine	0x492190	
+0x700280	103	call	Engine, AI, Research	0x4219c0	
+0x7004d0	89	call	Engine	0x440ef0	
+0x700b50	25	call	Engine	tSmartRadioButtonHook_v0	
+0x700b70	13	call	Engine	tSpinnerCallBackButtonInt32_v4	
+0x700b80	13	beside, through call	Engine	0x700af0	
+0x7030d0	25	call	Engine	tHyperlinkHandler_v5	
+0x7032f0	13	call	Engine	tHyperlinkHandler_v4	
+0x703300	13	call	Engine	tHyperlinkHandler_v5	
+0x703ed0	62	call	Engine	0x703f10	
+0x7041f0	334	call	Engine	0x704070	
+0x707f60	61	call	Engine	0x5d31f0	
+0x7080f0	131	call	Engine, AI	0x432460	
+0x708180	148	call	Engine	0x740790	
+0x7089a0	32	call	Engine	0x44e400	
+0x708ec0	248	call	Engine, Victory and reports	0x424c60	
+0x709270	90	call	Engine, Victory and reports	0x424c60	
+0x709330	48	call	Engine	tDynamicScrollHook_v21	
+0x709770	108	call	Engine	0x5d31f0	
+0x709cf0	60	call	Engine	0x5d31f0	
+0x709da0	33	call	Engine, Space combat	0x709d30	
+0x70adf0	67	call	Engine, Economy and population, Ground combat, Victory and reports	0x424c60	
+0x70af20	25	beside	Engine	0x70aec0	
+0x70bd40	43	call	Engine, Space combat	0x48aff0	
+0x70c6c0	91	call	Engine	tGameStatePlanetTest_v4	
+0x70cf10	40	call	Space combat, Engine	0x4b3290	
+0x70cf40	33	call	Engine	0x70ceb0	
+0x70cfc0	75	call	Engine	tUINodeRectDroppableDrag_v12	
+0x70fb10	7	call	Space combat	0x4b30f0	
+0x70fe80	69	call	Engine, Space combat	0x420ed0	
+0x710a30	44	call	Engine, Space combat	0x5d31f0	
+0x711bb0	86	call	Engine	0x433a40	
+0x711c10	25	call	Engine	0x711cd0	
+0x711c30	13	call	Engine	tUINodeRectAutoScroll_v4	
+0x711c40	13	call	Engine	tUINodeRectAutoScroll_v5	
+0x711f30	1015	call	Engine	0x711cd0	
+0x7127a0	685	call	Engine	tUINodeRectListView_v19	
+0x712ad0	183	call	Engine	tUINodeRectListView_v19	
+0x712b90	111	call	Engine	tUINodeRectListView_v19	
+0x712d00	118	call	Engine	tGameStateSRTest_v3	
+0x713cf0	47	call	Engine, Victory and reports, Ground combat, Space combat	0x43e2e0	
+0x713d20	26	call	Engine, Victory and reports, Economy and population	0x442050	
+0x713f60	180	call	Engine	0x5d31f0	
+0x7146a0	24	call	Engine, Library	0x4be680	
+0x7146c0	47	call	Engine, Victory and reports, Ground combat	0x434eb0	
+0x7146f0	22	call	Economy and population	0x41ae80	
+0x714710	22	call	Engine, Space combat, Ground combat, Victory and reports	0x4444f0	
+0x714770	129	call	Engine	tSmartStretchTile_v12	
+0x714c60	230	call	Engine, Victory and reports, Space combat	0x4368f0	
+0x714d50	75	call	Engine	tUIToolGridLines_v0	
+0x714da0	77	call	Engine	tUIToolGridLines_v3	
+0x714df0	71	call	Engine	tUIToolGridLines_v4	
+0x714f10	83	call	Engine, Ground combat	0x485310	
+0x714f70	176	call	Engine	0x48e990	
+0x715020	43	call	Engine	0x48de80	
+0x715050	23	call	Engine	0x48de80	
+0x715070	23	call	Engine	0x48de80	
+0x7150f0	33	call	Engine	0x715120	
+0x715a60	108	call	Engine	0x5d31f0	
+0x716270	20	call	Engine, Victory and reports, Research	0x4d30e0	
+0x716290	57	call	Research, Library	0x578ba0	
+0x7162d0	21	call	Victory and reports, Research	0x4deef0	
+0x7162f0	21	call	Research, Library	0x578ba0	
+0x71a5f0	100	call	Engine	0x5d31f0	
+0x71a660	35	call	Engine	tUIToolGridLines_v5	
+0x71a690	13	call	Engine	tUIToolGridLines_v4	
+0x71a6a0	13	call	Engine	tUIToolGridLines_v5	
+0x71b3c0	34	call	Engine	tUIToolGridLines_v5	
+0x71b3f0	33	call	Engine	0x71af50	
+0x71bb90	59	call	Economy and population	0x586b70	
+0x71bfb0	55	call	Economy and population, Engine	0x586110	
+0x71c010	198	call	Economy and population	0x586b70	
+0x71c0e0	80	call	Economy and population	0x586b70	
+0x71e380	52	call	Engine	tRadioButtonHook_v12	
+0x7219c0	34	call	Space combat	0x401000	
+0x726ca0	75	call	Engine	tUINodeListItem_v12	
+0x729480	66	call	Engine	0x4be110	
+0x72a4a0	70	call	Engine	tSoundFilePlayer_v0	
+0x72a8d0	35	call	Engine	tSoundFilePlayer_v5	
+0x72a900	13	call	Engine	tSoundFilePlayer_v4	
+0x72a910	13	call	Engine	tSoundFilePlayer_v5	
+0x72ac20	191	call	Space combat, Engine	0x72a5f0	
+0x72af00	33	call	Engine	0x72ad90	
+0x72af50	61	call	Engine	0x72ad90	
+0x72af90	476	call	Engine, Space combat	tGameStatePlanetTest_v4	
+0x72baa0	29	call	Engine	0x7086e0	
+0x72bcc0	114	call	Engine, Victory and reports, Space combat, Research	0x423420	
+0x72bd40	47	call	Engine	tSRTextDisplay_v12	
+0x72bd70	109	call	Engine	0x72ba60	
+0x72bde0	136	call	Engine	0x7086e0	
+0x72be70	363	call	Engine	0x72bac0	
+0x72c000	226	call	Engine	0x72d240	
+0x72c0f0	2144	call	Engine	0x72d240	
+0x72c980	505	call	AI, Engine	0x432460	
+0x72cb80	144	call	AI, Engine	0x432460	
+0x72cc10	909	call	Engine	0x72d240	
+0x72eb80	621	call	Engine	0x5d31f0	
+0x72f7c0	131	call	Engine	0x730570	
+0x72f900	54	call	Turn processing and orders, Engine	tGameStatePlayingGame_v2	
+0x731050	196	call	Engine, Modifiers and rule tables	0x426da0	
+0x731180	78	call	Engine, Victory and reports	0x424c60	
+0x7311d0	116	call	Engine, Space combat	0x492190	
+0x731340	43	call	Engine	0x492190	
+0x731370	41	call	Space combat	0x5ab930	
+0x7315f0	23	call	Victory and reports	0x490220	
+0x732260	136	call	Engine	0x72d240	
+0x7322f0	97	call	Engine	0x72d240	
+0x733200	33	call	Engine	0x72d240	
+0x733230	53	call	Engine	0x72d240	
+0x733270	33	call	Engine	0x72d240	
+0x7332e0	77	call	Engine	0x72d240	
+0x7334f0	26	call	Engine	tDropDownMenuText_v52	
+0x733510	158	call	Engine	0x733330	
+0x7336a0	40	call	Engine	0x4893a0	
+0x7339f0	119	call	Engine	0x48bf20	
+0x734d90	64	call	Engine, Space combat	0x440ef0	
+0x734e10	35	call	Engine, Space combat, Ground combat, Economy and population	0x47ff30	
+0x734e40	33	call	Engine	0x734dd0	
+0x734f20	25	call	Engine	0x700a00	
+0x737270	89	call	Engine	0x5d31f0	
+0x737f70	30	call	Engine, Victory and reports, Diplomacy, AI	0x423420	
+0x737f90	160	call	Engine, Victory and reports, Diplomacy, AI	0x423420	
+0x7380a0	154	call	Engine, Victory and reports, Economy and population, Space combat	0x42acb0	
+0x738150	142	call	Engine, Ground combat, Victory and reports, Economy and population	0x43e2e0	
+0x738360	34	call	Engine, Victory and reports, AI, Space combat	0x423420	
+0x738390	654	call	Engine, Victory and reports, Diplomacy, AI	0x423420	
+0x7387a0	34	pointer	Engine	tDoubleDataField_v0	
+0x738820	34	pointer	Engine	tInt64DataField_v0	
+0x738850	179	call	Diplomacy	0x7381e0	
+0x738930	112	call	Diplomacy	0x7381e0	
+0x7389b0	61	call	Engine, Victory and reports, Diplomacy, AI	0x423420	
+0x7389f0	75	call	Engine, Victory and reports, Diplomacy, AI	0x423420	
+0x738a40	33	call	Engine, Victory and reports, Diplomacy, AI	0x423420	
+0x738ba0	41	call	Engine	0x739fc0	
+0x738d00	130	call	Space combat, Engine	0x41b270	
+0x738e90	144	call	Space combat, Engine	0x41b270	
+0x739090	65	call	Engine, Space combat	0x452620	
+0x7390e0	22	call	Engine, Space combat	0x452620	
+0x739100	102	call	Space combat, Engine	0x4d8db0	
+0x739170	26	call	Space combat, Engine	0x4d8db0	
+0x739230	103	call	Space combat	0x738f60	
+0x7393c0	53	call	Space combat	0x738df0	
+0x739430	53	call	Engine	0x738dc0	
+0x739470	67	call	Space combat, Engine	0x41b270	
+0x7396d0	6	call	Engine, Space combat, Victory and reports, Ground combat	0x41efd0	
+0x7396e0	68	call	Engine	0x739fc0	
+0x739750	62	call	Victory and reports, Engine	0x7397c0	
+0x739be0	97	call	Victory and reports	0x7397c0	
+0x739ce0	97	call	Victory and reports	0x7397c0	
+0x739d50	61	call	Engine, Victory and reports	0x739fc0	
+0x739d90	48	call	Victory and reports, Engine	0x7397c0	
+0x739dc0	33	call	Engine	0x739fc0	
+0x739df0	53	call	Victory and reports, Engine	0x7397c0	
+0x739e30	48	call	Victory and reports, Engine	0x7397c0	
+0x739e60	33	call	Engine	0x739fc0	
+0x73ac10	11	call	Engine, Ground combat, Library	0x43d760	
+0x73b540	69	call	Engine	0x73a2b0	
+0x73b830	100	beside	Engine	0x73b5c0	
+0x73b8a0	254	call	Engine	0x740790	
+0x73b9a0	337	call	Engine	0x740790	
+0x73bd50	169	call	Library	0x7a9eb0	
+0x73be00	319	call	Library, Engine	0x741b00	
+0x73c070	39	pointer	Engine, Library	0x741b00	
+0x73c0a0	608	call	Engine, Library	0x741b00	
+0x73c300	239	call	Engine, Space combat, Victory and reports, Other rules	0x4b62e0	
+0x73c490	22	call	Engine, Space combat, Victory and reports, Other rules	0x4b62e0	
+0x73c4b0	949	call	Engine, Space combat, Victory and reports, Other rules	0x4b62e0	
+0x73c870	171	call	Library, Engine	0x741b00	
+0x73cc70	156	beside	Engine	0x73bb00	
+0x740610	295	call	Library, Engine	0x741b00	
+0x7409b0	482	call	Engine	0x6ef940	
+0x740ba0	149	call	Engine, Library	0x6efae0	
+0x740c40	880	call	Engine, Library	0x741b00	
+0x741070	78	beside, through call	Engine, Save and network	0x740790	
+0x7410d0	226	beside	Engine, Save and network	0x740790	
+0x7418a0	17	call	Engine, Victory and reports	0x442050	
+0x742130	861	call	Engine	0x741b00	
+0x7424a0	445	call	Engine	0x742670	
+0x742e00	114	call	Space combat	0x401000	
+0x742e80	994	call	Engine	0x7437e0	
+0x7432f0	901	call	Engine	0x741b00	
+0x743680	82	call	Engine	0x7437e0	
+0x7436e0	180	call	Engine	0x7437e0	
+0x7437a0	53	call	Engine	0x7437e0	
+0x743f30	78	call	Engine	0x741b00	
+0x7442d0	374	beside	Save and network, Engine	0x743a70	
+0x744450	94	call	Engine, Library	0x741b00	
+0x744700	188	pointer	Engine, Library	0x741b00	
+0x7448d0	83	call	Engine	0x5d31f0	
+0x744970	583	call	Engine, Library	0x741b00	
+0x744e10	286	call	Engine, Space combat	tSCD_FormationManuvering_v2	
+0x745c90	32	pointer	Galaxy and specials	0x745170	
+0x745e10	105	call	Engine	0x750b10	
+0x745ed0	316	call	Engine, Victory and reports	tStarTargetingSystem_v12	
+0x746220	111	call	Engine, Space combat	0x7462a0	
+0x74a9e0	895	call	Engine	0x7779e0	
+0x74ad60	750	call	Engine, Space combat, Victory and reports, Other rules	tGameStateEditorPanels_v8	
+0x74b050	1256	call	Engine	0x756700	
+0x74b560	1106	call	Engine, Space combat, Turn processing and orders, Victory and reports	0x4b62e0	
+0x752130	1	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x756200	218	call	Engine, Space combat, Turn processing and orders, Victory and reports	0x4b62e0	
+0x7566e0	26	call	Engine	0x759ed0	
+0x757040	23	call	Engine, Space combat, Turn processing and orders, Victory and reports	0x4b62e0	
+0x757800	1640	call	Engine, Space combat, Turn processing and orders, Victory and reports	0x4b62e0	
+0x7580e0	1221	call	Engine, Space combat, Turn processing and orders, Victory and reports	0x4b62e0	
+0x7585e0	764	call	Engine, Space combat, Turn processing and orders, Victory and reports	0x4b62e0	
+0x7588e0	98	call	Engine	0x757060	
+0x758950	79	call	Space combat	0x4bd990	
+0x75a560	72	call	Engine	0x759ed0	
+0x75a5b0	33	call	Engine, Space combat, Turn processing and orders, Victory and reports	0x4b62e0	
+0x75a5e0	5544	call	Engine, Space combat, Turn processing and orders, Victory and reports	0x4b62e0	
+0x75cc90	907	call	Engine, Space combat, Victory and reports, Other rules	tGameStateEditorPanels_v8	
+0x75d030	523	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x75d250	8	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x75d350	193	call	Engine	0x750b10	
+0x75d420	71	call	Engine	0x75e0a0	
+0x75d470	405	call	Engine	0x75e0a0	
+0x75d610	1445	call	Engine	0x75e0a0	
+0x75dbc0	247	call	Engine	0x75e0a0	
+0x75dcc0	147	call	Engine	0x75e0a0	
+0x75dd60	162	call	Engine	0x75e0a0	
+0x75de10	144	call	Engine	0x75e0a0	
+0x75dea0	63	call	Engine	0x75e0a0	
+0x75dee0	135	call	Engine	0x75e0a0	
+0x75df70	300	call	Engine	0x758be0	
+0x75e320	1	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x75ec40	3	call	Engine	0x750b10	
+0x769570	173	call	Save and network	0x454f80	
+0x769620	26	call	Engine, Galaxy and specials, Space combat	tUIMapDisplay_v13	
+0x769640	26	call	Engine, Galaxy and specials, Space combat	tUIMapDisplay_v13	
+0x769660	26	call	Engine, Galaxy and specials, Space combat	tUIMapDisplay_v13	
+0x76c0c0	18	call	Engine, Ground combat	0x43e2e0	
+0x76c0e0	26	call	Engine	0x4a5040	
+0x76c100	60	call	Space combat	tGameStateSpaceCombat_v5	
+0x76c140	47	call	Space combat	0x532b50	
+0x76c170	82	beside, through call	Space combat	0x76c090	
+0x76c1e0	6	call	Engine, Space combat, Galaxy and specials	0x48a860	
+0x76e0b0	19	call	Ground combat	0x76e6d0	
+0x76e0d0	45	call	Engine	0x76e100	
+0x76e2c0	19	beside	Ground combat, Engine	0x76e1d0	
+0x76e2e0	34	call	Engine, Ground combat	0x771100	
+0x76e310	4	call	Engine, Space combat, Ground combat	0x538530	
+0x76e320	112	call	Engine, Ground combat	0x771100	
+0x76e390	64	beside	Ground combat, Engine	0x76e1d0	
+0x76e3e0	6	call	Engine	0x76e650	
+0x76e3f0	21	call	Engine	tPlayingSound_v5	
+0x76e410	427	call	Ground combat, Engine	0x76e6d0	
+0x76e6c0	4	call	Engine	0x76e5d0	
+0x76e890	4	call	Engine	0x770140	
+0x76e8a0	32	call	Engine, Ground combat	0x770140	
+0x76e8c0	7	call	Engine	0x771100	
+0x76e8d0	8	call	Engine	0x771100	
+0x76e8e0	6	call	Engine	0x771100	
+0x76ed40	61	call	Engine	0x76e8f0	
+0x76ed80	33	call	Engine	0x76e8f0	
+0x7701a0	29	call	Engine	0x771100	
+0x7701c0	42	call	Engine	0x771100	
+0x770300	55	call	Engine	tSoundFilePlayer_v5	
+0x770500	4	call	Ground combat	0x771770	
+0x770560	25	call	Engine, Ground combat	0x76ef20	
+0x7705d0	8	call	Engine, Ground combat, Space combat	0x43e2e0	
+0x7705e0	4	call	Engine	0x771100	
+0x770640	119	call	Engine, Ground combat	0x770020	
+0x770700	48	call	Ground combat, Engine	0x771020	
+0x770730	203	call	Engine, Ground combat	0x770020	
+0x770890	57	pointer	Engine	0x7708d0	
+0x770910	80	call	Engine	0x7708d0	
+0x770ff0	33	call	Engine	0x770340	
+0x7710c0	60	call	Ground combat	0x771770	
+0x771950	104	call	Engine, Ground combat, Space combat, Save and network	0x59afd0	
+0x7719d0	57	call	Victory and reports, Engine	0x4acc40	
+0x771a30	568	call	Engine	0x771100	
+0x771c80	364	call	Engine	0x771100	
+0x771e10	66	call	Engine	0x771100	
+0x771f80	117	call	Engine, Ground combat, Space combat	0x43e2e0	
+0x772000	32	call	Engine	tSoundFilePlayer_v0	
+0x772020	43	call	Save and network	0x454f80	
+0x7720a0	200	call	Engine	0x771100	
+0x772dd0	33	call	Ground combat, Engine	0x771020	
+0x772e00	34	call	Engine	0x772910	
+0x772e30	33	call	Engine	0x772910	
+0x772e60	61	call	Engine	tSoundFileManager_v3	
+0x772ed0	33	call	Engine	tSoundFileManager_v3	
+0x772f00	61	call	Engine	tSoundFileManager_v3	
+0x772f70	33	call	Engine	tSoundFileManager_v3	
+0x772fa0	61	call	Engine	tSoundFileManager_v3	
+0x773010	33	call	Engine	tSoundFileManager_v3	
+0x773040	61	call	Engine	0x770f70	
+0x7730b0	33	call	Engine	tSoundFileManager_v3	
+0x7730e0	61	call	Ground combat, Engine	0x771020	
+0x773570	12	call	Engine	0x76ef20	
+0x7741a0	178	call	Ground combat, Engine, Space combat	0x4bd990	
+0x7743e0	57	call	Engine	0x774950	
+0x7745b0	57	call	Ground combat, Engine	0x771250	
+0x7745f0	19	call	Ground combat, Engine, Space combat	0x43e2e0	
+0x774610	475	call	Engine	0x774d00	
+0x7747f0	233	call	Engine	0x774d00	
+0x7748f0	81	beside, through call	Engine	0x7744b0	
+0x7749f0	261	call	Ground combat, Engine	0x76e1d0	
+0x774b10	271	call	Engine	0x774d00	
+0x774c30	205	beside, through call	Engine	0x774950	
+0x774da0	208	call	Engine, Ground combat	0x771250	
+0x775330	64	beside, through call	Engine	0x775210	
+0x775370	207	beside, through call	Engine	0x775210	
+0x775510	823	beside	Engine	0x775210	
+0x7758c0	30	call	Engine, Space combat, Turn processing and orders, Victory and reports	0x4b62e0	
+0x775900	166	call	Engine, Space combat, Turn processing and orders, Victory and reports	0x4b62e0	
+0x7759b0	27	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x7759d0	8	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x7759e0	71	call	Engine, Space combat, Victory and reports, Other rules	tGameStateEditorPanels_v8	
+0x775a30	115	call	Engine	0x488cf0	
+0x775b10	52	call	Engine, Ground combat	0x48b5d0	
+0x775bf0	23	call	Engine	0x4f3e40	
+0x775c10	13	call	Engine, Ground combat	0x4f2eb0	
+0x775c30	14	call	Engine	tStarTargetingSystem_v12	
+0x775c70	13	call	Engine	0x721580	
+0x775c90	14	call	Engine, Ground combat	tStarDisplay_v13	
+0x775cb0	14	call	Engine, Ground combat	tStarDisplay_v13	
+0x775cd0	14	call	Engine	tStarTargetingSystem_v12	
+0x775d30	182	call	Engine	tDropDownChoice_v24	
+0x775e60	1559	call	Engine, Ground combat	0x488cf0	
+0x776570	186	call	Engine	0x6fedc0	
+0x776690	422	call	Engine, Ground combat, Victory and reports	tStarTargetingSystem_v12	
+0x776890	2029	call	Engine	0x48e990	
+0x7772c0	634	call	Engine, Space combat, Galaxy and specials	0x4f6c30	
+0x7775a0	171	call	Victory and reports	0x56edc0	
+0x777650	210	call	Engine, Ground combat	0x488cf0	
+0x777730	28	call	Engine	0x488cf0	
+0x777770	28	call	Engine	0x713b40	
+0x777790	28	call	Engine	0x775b50	
+0x7777b0	28	call	Engine	0x488aa0	
+0x777820	143	call	Engine, Space combat, Turn processing and orders, Victory and reports	0x4b62e0	
+0x7778b0	277	call	Engine, Space combat, Turn processing and orders, Victory and reports	0x4b62e0	
+0x778120	27	call	Space combat	0x4bd990	
+0x778140	148	call	Engine, Galaxy and specials	0x778240	
+0x7781e0	92	call	Engine, Space combat	tStarDisplay_v13	
+0x778300	92	call	Galaxy and specials, Engine	tUIMapDisplay_v13	
+0x778890	325	call	Engine, Ground combat, Galaxy and specials	0x4f4e80	
+0x7789e0	78	call	Engine, Ground combat, Galaxy and specials	0x4f4e80	
+0x778a30	32	call	Engine, Victory and reports	tStarTargetingSystem_v12	
+0x778a80	313	call	Engine, Galaxy and specials	tStarTargetingSystem_v13	
+0x778bc0	324	call	Engine, Galaxy and specials	0x488b20	
+0x778fe0	23	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x779380	703	call	Engine	0x48c160	
+0x779650	382	call	Engine, Ground combat	0x488cf0	
+0x7797e0	509	call	Engine, Ground combat	0x488cf0	
+0x7799f0	537	call	Engine, Ground combat	0x488cf0	
+0x779c10	619	call	Engine, Ground combat	0x488cf0	
+0x779f60	228	call	Engine, Ground combat	0x488cf0	
+0x77a050	210	call	Research, Library	0x578ba0	
+0x77b230	222	call	Engine	0x48c160	
+0x77c290	27	call	Engine	tApplication_v0	
+0x77c2b0	29	call	Engine	0x462040	
+0x77c2d0	292	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x77c400	34	call	Engine, Turn processing and orders, Space combat, Victory and reports	0x4b0630	
+0x77c430	55	call	Engine, Space combat, Victory and reports, Other rules	tGameStateEditorPanels_v8	
+0x77c470	27	call	Events, Antarans, New Orions	0x462020	
+0x77c490	129	call	Events, Antarans, New Orions	0x462020	
+0x77c690	66	call	Space combat, Engine	tGameStateMain_v3	
+0x77c760	76	call	Space combat	0x77c850	
+0x77cf90	137	call	Engine	tBasicFileZip_v3	
+0x77d120	191	call	Engine	0x77d0e0	
+0x77d300	112	call	Space combat	0x77d020	
+0x782790	74	call	Engine, Library	0x79d4f0	
+0x7b3320	33	call	Engine	0x7b31b0	
+0x7b3370	53	call	Engine	0x7b31b0	
+0x7b3950	22	call	Engine	0x7b3700	
+0x7b3970	14	call	Engine	0x7b3700	
+0x7b3980	4	call	Engine	0x7b3700	
+0x7b3990	22	call	Engine	0x7b3700	
+0x7b39b0	10	call	Engine	0x7b3700	
+0x7b39c0	4	call	Engine	0x7b3700	
+0x7b39d0	88	call	Engine	0x7b3700	
+0x7b3fc0	244	call	Engine	0x7b3700	
+0x7b4800	138	call	Engine	0x7b3700	
+0x7b5110	26	call	Engine	tGARBImage_v74	
+0x7b5130	79	call	Engine	0x7b8c40	
+0x7b5180	46	call	Engine	0x7b8c40	
+0x7b5460	622	call	Engine	0x7b5350	
+0x7b56e0	17	call	Engine	0x7b5350	
+0x7b5830	682	call	Engine	0x7b5700	
+0x7b5af0	17	call	Engine	0x7b5700	
+0x7b63d0	220	call	Engine	0x7b6000	
+0x7b6860	590	call	Engine	0x7b64b0	
+0x7b6ac0	660	call	Engine	0x7b64b0	
+0x7b96f0	53	call	Engine	0x7b60e0	
+0x7b9760	53	call	Engine	0x7b60e0	
+0x7b9a10	33	call	Engine	0x7b98c0	
+0x7b9a60	53	call	Engine	0x7b98c0	
+0x7b9cb0	73	call	Library, Space combat	0x77cab0	
+0x7ba400	92	call	Ground combat, Engine	0x773580	
+0x7baa10	37	call	Ground combat, Engine	0x773580	
+0x7baa90	37	call	Engine, Economy and population, AI, Ships and task forces	0x401bf0	
+0x7bacd0	120	call	Library, Engine	0x412670	
+0x7bad50	57	call	Save and network, Library, Engine, Turn processing and orders	0x4038e0	
+0x7bae40	84	call	Engine, Space combat, Save and network, Espionage	0x4896a0	
+0x7baea0	45	call	Engine, AI, Galaxy and specials, Leaders	0x405260	
+0x7baed0	57	call	Engine, AI, Economy and population, Galaxy and specials	0x405260	
+0x7baf10	17	call	Engine, Save and network, Library, Space combat	0x411d30	
+0x7baf70	366	call	Engine, Library, Economy and population, Space combat	0x411d30	
+0x7bb100	23	call	Engine, Library, Economy and population, Space combat	0x411d30	
+0x7bb120	202	call	Engine, Library, Economy and population, Space combat	0x411d30	
+0x7bb1f0	74	call	Engine, Library, Economy and population, Space combat	0x411d30	
+0x7bb240	156	call	Engine, Library, Economy and population, Space combat	0x411d30	
+0x7bb2e0	1298	call	Engine, Library, Economy and population, Space combat	0x411d30	
+0x7bb810	73	call	Engine, Library, Economy and population, Space combat	0x411d30	
+0x7bb8f0	243	call	Engine, Library, Economy and population, Space combat	0x411d30	
+0x7bba10	776	call	Engine, Library, Economy and population, Space combat	0x411d30	
+0x7bbd30	59	call	Engine, Library, Economy and population, Space combat	0x411d30	
+0x7bbdd0	17	call	Engine, Space combat, Library, Save and network	0x42a3c0	
+0x7bc0b0	23	call	Engine, AI, Economy and population, Research	0x42a8e0	
+0x7bc0d0	274	call	Engine, AI, Economy and population, Research	0x42a8e0	
+0x7bc230	16	call	Space combat, Engine	tGameStateStarMapTest_v2	
+0x7bc240	77	call	Engine	0x4516b0	
+0x7bc290	152	call	Engine	0x777a10	
+0x7bc330	55	call	Engine	0x777a10	
+0x7bc370	280	call	Engine	0x4516b0	
+0x7bc490	353	call	Engine	0x777a10	
+0x7bc600	64	call	Engine	0x4516b0	
+0x7bc640	45	call	Engine	0x777a10	
+0x7bc670	76	call	Engine	0x777a10	
+0x7bc6c0	18	call	Engine	0x4516b0	
+0x7bc6e0	125	call	Engine	0x777a10	
+0x7bc770	81	call	Engine	0x4516b0	
+0x7bc7d0	68	call	Engine	0x777a10	
+0x7bc820	61	call	Engine	0x777a10	
+0x7bc860	158	call	Engine	0x777a10	
+0x7bc900	218	call	Engine	0x777a10	
+0x7bc9f0	2022	call	Engine	0x777a10	
+0x7bd3e0	125	call	Diplomacy	rng_range	
+0x7bd460	168	call	Galaxy and specials, Turn processing and orders, Engine	0x46b480	
+0x7bd520	326	call	Library, Engine, Space combat	tStarDisplay_v13	
+0x7bd690	28	call	Engine, Espionage, Library	tIntelligenceOffices_v4	
+0x7bd700	25	call	Engine, Galaxy and specials	0x492190	
+0x7bd720	785	call	Engine	0x7bee70	
+0x7bda60	405	call	Engine	0x7bee70	
+0x7bdc10	537	call	Engine	0x7bee70	
+0x7bde40	680	call	Engine	0x7bee70	
+0x7be110	187	call	Engine	0x7bee70	
+0x7be1e0	1208	call	Engine	0x7bee70	
+0x7be6d0	1622	call	Engine	0x7bee70	
+0x7bee00	104	call	Library, Engine	tConsolePrintf_v1	
+0x7bef40	80	call	Library, Victory and reports, Engine	0x6df340	
+0x7bef90	26	call	Engine	0x6df340	
+0x7befb0	53	call	Library, Victory and reports, Engine	0x498780	
+0x7beff0	184	call	Turn processing and orders, Engine	0x4a6190	
+0x7bf0c0	31	call	Turn processing and orders, Engine	0x4a6190	
+0x7bf1a0	85	call	Engine	0x7bfb60	
+0x7bf200	126	call	Engine	0x7bfb60	
+0x7bf290	122	call	Engine	0x7bfb60	
+0x7bf310	82	call	Engine	0x7bfb60	
+0x7bf370	55	call	Engine	0x7bfb60	
+0x7bf3b0	144	call	Engine	0x7bfb60	
+0x7bf440	114	call	Engine	0x7bfb60	
+0x7bf4c0	120	call	Engine	0x7bfb60	
+0x7bf540	48	call	Engine	0x7bfb60	
+0x7bf570	52	call	Engine	0x7bfb60	
+0x7bf5b0	70	call	Engine	0x7bfb60	
+0x7bf600	118	call	Engine	0x7bfb60	
+0x7bf680	112	call	Engine	0x7bfb60	
+0x7bf700	93	call	Engine	0x7bfb60	
+0x7bf760	222	call	Engine	0x7bfb60	
+0x7bf840	16	call	Engine	0x7bfdf0	
+0x7bf850	33	call	Engine	0x7bfd70	
+0x7bf880	356	call	Engine	0x7bfb60	
+0x7bf9f0	204	call	Engine	0x7bfb60	
+0x7bfac0	49	call	Engine	0x7bfb60	
+0x7bfb00	82	call	Engine	0x7bfb60	
+0x7bfd10	46	call	Library, Engine, AI, Turn processing and orders	0x4ac000	
+0x7bfd40	40	call	Library, Space combat, Diplomacy	0x4ac0a0	
+0x7bfe50	27	call	Library, Engine, Space combat	0x6df340	
+0x7bfe70	41	call	Library, Space combat, Engine	0x59fe80	
+0x7bfea0	33	call	Library, Engine	0x6638d0	
+0x7bfed0	44	call	Library, Space combat	0x75eec0	
+0x7bff00	54	call	Library	0x7c7150	
+0x7bff40	34	call	Library, Engine, Space combat	tFSFileObject_v16	

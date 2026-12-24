@@ -26,6 +26,14 @@
 // - 0x6c4320: Sector slot 31: jobs filled over jobs, summed over its planets (planet slot 31).
 // - 0x66eb80: Research area slot 18: its capacity.
 // - 0x66ece0: Research area slot 29: its efficiency, from BaseCapacity row 2.
+// - 0x582d60: Area base figures: jobs, capacity, employees and industry stream.
+// - 0x5d6610: Area base figures: jobs, capacity, employees and industry stream.
+// - 0x669510: Area base figures: jobs, capacity, employees and industry stream.
+// - 0x669530: Area base figures: jobs, capacity, employees and industry stream.
+// - 0x669550: Area base figures: jobs, capacity, employees and industry stream.
+// - 0x6696e0: Area base figures: jobs, capacity, employees and industry stream.
+// - 0x6a4410: Area base figures: jobs, capacity, employees and industry stream.
+// - 0x6a44d0: Area base figures: jobs, capacity, employees and industry stream.
 
 use moo3_core::{Fixed, StableHash, StateHasher};
 use moo3_data::rules::dea::{DeaTables, READ_AREAS};

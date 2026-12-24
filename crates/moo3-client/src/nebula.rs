@@ -14,10 +14,10 @@
 //!
 //! The port's map is flat and seen from above, so the cubes are
 //! projected straight down onto the galactic plane. The faces add their
-//! light to what is behind them (the pictures are black where the cloud
-//! is thin), in the pictures' own (not linear) colour values, as the
-//! original's 16-bit software renderer does; it draws them with mode
-//! `0x84`, which was not traced further.
+//! light to what is behind them, stars and lanes too, in the pictures'
+//! own (not linear) colour values and in the 32 steps a colour the
+//! original's 16-bit screen has (mode `0x84`; `nebula.wgsl`). The
+//! pictures are black where the cloud is thin.
 
 use moo3_sim::GameState;
 
@@ -141,10 +141,10 @@ pub struct Corner {
 }
 
 /// The original's turn tables (`0x9d95c4` and `0x9db5c4`, 8192 steps):
-/// `cos` and `sin`.
+/// the sine and the cosine, as `0x744ce0` fills them.
 fn trig(a: i16) -> (f32, f32) {
     let t = f32::from(a) * std::f32::consts::TAU / 8192.0;
-    (t.cos(), t.sin())
+    (t.sin(), t.cos())
 }
 
 /// The puff's turning, as `0x6eb780` builds it: the three turns applied
@@ -184,40 +184,39 @@ pub fn angles_at(p: &Puff, seconds: f32) -> [i16; 3] {
     out
 }
 
-/// A face's first triangle seen square on, in square galaxy units: the
-/// face is 0.75 (`0x90f2d8`) of the size from the centre each way.
-const FULL: f32 = (SIZE * 0.75 * 2.0) * (SIZE * 0.75 * 2.0) * 0.5;
+/// The puff's faces (`0x5688c0`): the axis each looks along and which way,
+/// then the axes its picture's across and down follow.
+const FACES: [(usize, f32, usize, usize); 6] = [
+    (2, 1.0, 0, 1),
+    (2, -1.0, 0, 1),
+    (0, -1.0, 1, 2),
+    (0, 1.0, 1, 2),
+    (1, -1.0, 0, 2),
+    (1, 1.0, 0, 2),
+];
 
 /// The triangles of every face of `puffs`, two to a face, turned on by
-/// `seconds`. Each face's light is how much of it shows from above: the
-/// projected area of its first triangle, capped at 0.95 (`0x90f350`).
-/// The original divides the triangle's area on screen by the view's
-/// scale squared (the projection's `+0x14`) and by the size squared
-/// times 6 (`0.5 x 4 x 3`); the scale was not traced to a number, so the
-/// port takes the share of the face's own area, which gives the
-/// brightness of the original's screenshots (a face seen square on is
-/// at the cap). The original's light also fades a puff near the camera
-/// (between 0.7 and 1, `0x568840`); the port's view is always far off,
-/// so that is 1.
-pub fn triangles(puffs: &[Puff], seconds: f32) -> Vec<Corner> {
-    let s = SIZE * 0.75;
+/// `seconds`. A face lies the puff's size from its centre and spreads
+/// that and 0.75 (`0x90f2d8`) of it more each way, so the faces cross.
+/// Its light is the area its first triangle shows from above over the
+/// size squared times 6 (`0.5 x 4 x 3`), at most 0.95 (`0x90f350`). The
+/// original also shrinks and dims a puff by its depth (`0x568840`, range
+/// 500, between 0.7 and 1), which is 1 at every height a star has.
+pub fn triangles(puffs: &[Puff], seconds: f32, camera: &crate::Camera) -> Vec<Corner> {
+    let spread = SIZE * 1.75;
+    let full = SIZE * SIZE * 6.0;
     let axes = [[1.0f32, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     let mut out = Vec::with_capacity(puffs.len() * 36);
     for p in puffs {
         let m = turning(angles_at(p, seconds));
         let place = |v: [f32; 3]| -> [f32; 2] {
-            let x = m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2] + p.centre[0];
-            let y = m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2] + p.centre[1];
-            [x, y]
+            let on = |r: usize| m[r][0] * v[0] + m[r][1] * v[1] + m[r][2] * v[2] + p.centre[r];
+            camera.flat([on(0), on(1), on(2)])
         };
-        for (k, &picture) in p.faces.iter().enumerate() {
-            // Faces +x, -x, +y, -y, +z, -z; the other two axes run
-            // across the face.
-            let axis = k / 2;
-            let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
-            let n = axes[axis].map(|c| c * s * sign);
-            let u = axes[(axis + 1) % 3].map(|c| c * s);
-            let v = axes[(axis + 2) % 3].map(|c| c * s);
+        for (&picture, (axis, sign, across, down)) in p.faces.iter().zip(FACES) {
+            let n = axes[axis].map(|c| c * SIZE * sign);
+            let u = axes[across].map(|c| c * spread);
+            let v = axes[down].map(|c| c * spread);
             let corner = |a: f32, b: f32| {
                 place([
                     n[0] + a * u[0] + b * v[0],
@@ -226,12 +225,12 @@ pub fn triangles(puffs: &[Puff], seconds: f32) -> Vec<Corner> {
                 ])
             };
             let c1 = corner(1.0, 1.0);
-            let c2 = corner(1.0, -1.0);
-            let c3 = corner(-1.0, 1.0);
+            let c2 = corner(-1.0, 1.0);
+            let c3 = corner(1.0, -1.0);
             let c4 = corner(-1.0, -1.0);
             let twice = (c3[0] * c1[1] + c1[0] * c2[1] + c2[0] * c3[1])
                 - (c3[1] * c1[0] + c1[1] * c2[0] + c2[1] * c3[0]);
-            let alpha = (twice.abs() * 0.5 / FULL).clamp(0.0, 0.95);
+            let alpha = (twice.abs() * 0.5 / full).clamp(0.0, 0.95);
             let picture = u32::from(picture.clamp(1, PICTURES as u8) - 1);
             let at = |at: [f32; 2], uv: [f32; 2]| Corner {
                 at,
@@ -319,7 +318,7 @@ mod tests {
         // With no turn the cube sits square (the tables give the first
         // turn a quarter turn at 0, which only swaps two axes): two faces
         // face the viewer and four are edge on.
-        let t = triangles(&[flat], 0.0);
+        let t = triangles(&[flat], 0.0, &crate::Camera::new([800.0, 600.0]));
         assert_eq!(t.len(), 36);
         let lights: Vec<f32> = t.chunks(6).map(|f| f[0].alpha).collect();
         let lit = lights.iter().filter(|&&a| a > 0.1).count();
@@ -330,7 +329,7 @@ mod tests {
         // Spinning moves the corners but keeps every light in range.
         let mut spun = flat;
         spun.spin = [100.0, 50.0, 25.0];
-        let moved = triangles(&[spun], 3.0);
+        let moved = triangles(&[spun], 3.0, &crate::Camera::new([800.0, 600.0]));
         assert_ne!(moved[0].at, t[0].at);
         assert!(moved.iter().all(|c| (0.0..=0.95).contains(&c.alpha)));
     }

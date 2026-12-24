@@ -40,6 +40,15 @@
 // - 0x679650: Empire slot 158: order 0xc to the spy office (operation points and their cost);
 //   Command::SpyOperations.
 // - 0x67d500: Empire slot 163: order 0xb to the spy office (buy item i); Command::SpyItem.
+// - 0x689bc0: Spies on the bench, away, or by empire; training and upkeep.
+// - 0x68c330: Spies on the bench, away, or by empire; training and upkeep.
+// - 0x68c380: Spies on the bench, away, or by empire; training and upkeep.
+// - 0x68ca90: Spies on the bench, away, or by empire; training and upkeep.
+// - 0x68e020: Spies on the bench, away, or by empire; training and upkeep.
+// - 0x6ccf70: Spies on the bench, away, or by empire; training and upkeep.
+// - 0x6cd8c0: Spies on the bench, away, or by empire; training and upkeep.
+// - 0x6d25e0: Spies on the bench, away, or by empire; training and upkeep.
+// - 0x6ce6c0: How many spies an office may hold (SpyTotal).
 
 use moo3_core::hash::{StableHash, StateHasher};
 use moo3_core::{EmpireId, Fixed, GameRng, StarId};
@@ -263,6 +272,11 @@ pub trait Host {
     fn steal(&mut self, victim: EmpireId, thief: EmpireId, rng: &mut GameRng) -> Option<usize>;
     /// The id of technology `app`, for a report.
     fn tech_id(&self, app: usize) -> Option<String>;
+    /// `empire`'s capital planet (empire slot 85), for a report.
+    fn capital(&self, empire: EmpireId) -> Option<(moo3_core::StarId, u8)> {
+        let _ = empire;
+        None
+    }
     /// Post a situation report.
     fn report(&mut self, report: Report);
     /// Whether `a` and `b` have a relation record (`0x5b36a0`).
@@ -290,6 +304,36 @@ pub trait Host {
 }
 
 impl Spies {
+    /// Nothing is left of `e`: its office, the spies in it or on their way
+    /// to it, and the missions still acting for or against it.
+    pub fn forget(&mut self, e: EmpireId) {
+        let i = e.0 as usize;
+        if let Some(o) = self.offices.get_mut(i) {
+            *o = Office::default();
+        }
+        for o in &mut self.offices {
+            for s in &mut o.spies {
+                if s.as_ref().is_some_and(|s| s.target == Some(e)) {
+                    *s = None;
+                }
+                if let Some(s) = s {
+                    s.result_target = s.result_target.filter(|&t| t != e);
+                    if s.order_target == Some(e) {
+                        (s.order, s.order_target) = (order::NONE, None);
+                    }
+                }
+            }
+            for a in [&mut o.advantage, &mut o.risk, &mut o.caught] {
+                if let Some(a) = a.get_mut(i) {
+                    *a = 0;
+                }
+            }
+        }
+        for l in &mut self.lasting {
+            *l = l.filter(|l| l.owner != e && l.target != e);
+        }
+    }
+
     pub fn office(&self, e: EmpireId) -> Option<&Office> {
         self.offices.get(e.0 as usize)
     }
@@ -1170,9 +1214,13 @@ impl Dice<'_> {
         let unrest = self.rng.range_i64(1, row.unrest_die + 1) + row.unrest_mod;
         if matches!(level, Some(2..=4)) {
             // Slot 59 (`0x689ed0`): `EvEmpMod` `MdUnrest-=` on the target,
-            // which posts no report and whose modifier the ageing step
-            // drops.
+            // whose modifier the ageing step drops; the target hears
+            // `CitizenFearT` with its capital.
             let _ = crate::events::effect_of("EvEmpMod", &format!("MdUnrest-={unrest}"), self.rng);
+            let mut r = Report::new(target, crate::reports::kind::CITIZEN_FEAR);
+            let capital = self.host.capital(target);
+            r.value1 = capital.map(|(star, orbit)| Value::Planet { star, orbit });
+            self.host.report(r);
         }
         match self.accused(s, target) {
             Some(accused) => self.diplomatic_fallout(target, accused, level),
@@ -1550,10 +1598,15 @@ pub fn recruit_cost(rules: &SpyRules, mods: &Modifiers, circle: usize) -> i64 {
     (Fixed::from_int(cost) * mods.mul(Tag::new("SpyCost"))).trunc()
 }
 
-/// `0x6cdc40`: queues a recruit if there is room (`MaxSpiesPerBurner`
-/// plus `SpyTotal`).
+/// How many recruits an office trains at once (`0x6ce6c0`):
+/// `MaxSpiesPerBurner` plus `SpyTotal`.
+pub fn training_places(rules: &SpyRules, mods: &Modifiers) -> i64 {
+    rules.max_training + add(mods, "SpyTotal")
+}
+
+/// `0x6cdc40`: queues a recruit if there is room ([`training_places`]).
 pub fn enqueue(rules: &SpyRules, mods: &Modifiers, office: &mut Office, circle: u8) -> bool {
-    let room = rules.max_training + add(mods, "SpyTotal");
+    let room = training_places(rules, mods);
     if i64::try_from(office.queue.len()).unwrap_or(i64::MAX) >= room {
         return false;
     }
@@ -2566,8 +2619,10 @@ mod tests {
         let mut log = Log::default();
         phase(&world, &mut spies, 5, &mut log, &mut GameRng::new(5));
         assert!(log.flags.is_empty());
-        // Empire modifiers post no target report: only the owner hears.
-        assert_eq!(log.reports.len(), 1);
+        // The owner hears of the mission, the target of its people's fear.
+        let told: Vec<_> = log.reports.iter().map(|r| r.kind.as_str()).collect();
+        assert_eq!(told.len(), 2, "{told:?}");
+        assert!(told.contains(&crate::reports::kind::CITIZEN_FEAR));
     }
 
     #[test]

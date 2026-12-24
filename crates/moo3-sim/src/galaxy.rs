@@ -14,6 +14,12 @@
 //! and shields included, reads a nebula (rechecked in 5.12), so the port
 //! has none. A nebula is only drawn on the map (`moo3_client::nebula`).
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x403920: Star types, specials at a star and its lists, made with the galaxy.
+// - 0x4184e0: Star types, specials at a star and its lists, made with the galaxy.
+// - 0x6da430: Star types, specials at a star and its lists, made with the galaxy.
+
 use moo3_core::trig::{self, CIRCLE};
 use moo3_core::{Fixed, GameRng, StableHash, StarId, StateHasher, Vec2};
 use moo3_data::rules::galaxy::{GalaxyConfiguration, GalaxyMenu, OffroadLanes};
@@ -381,7 +387,8 @@ fn polar(rng: &mut GameRng, radius: i64) -> (Vec2, i64) {
     let r = rng.range_i64(0, radius);
     let (s, c) = trig::sin_cos(angle);
     let r_fx = Fixed::from_int(r);
-    (Vec2::new(r_fx * c, r_fx * s), r)
+    // Across by the sine (`0x9d95c4`), along by the cosine (`0x9db5c4`).
+    (Vec2::new(r_fx * s, r_fx * c), r)
 }
 
 struct Layout<'a> {
@@ -441,7 +448,7 @@ impl Layout<'_> {
             for _ in 0..c.segments {
                 let (s, co) = trig::sin_cos(angle as u32);
                 let len = Fixed::from_int(length);
-                point = Vec2::new(point.x + len * co, point.y + len * s);
+                point = Vec2::new(point.x + len * s, point.y + len * co);
                 for _ in 0..per_segment {
                     if self.full() {
                         break;

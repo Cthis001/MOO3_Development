@@ -269,6 +269,13 @@ mod tests {
             rating: [3, 3],
             battleground: [1, 1],
             species: [0, 3],
+            forces: Vec::new(),
+            holders: Vec::new(),
+            turns: 0,
+            before: Default::default(),
+            after: Default::default(),
+            ordered: [false; 2],
+            person: true,
             value: 0,
             rng: GameRng::new(7),
         }

@@ -147,6 +147,45 @@ pub fn draw(map: &Image, clouds: Option<&Image>, turn: u32) -> Image {
     out
 }
 
+/// `ball` made `px` across by averaging, or as it is when no larger: a
+/// moon is a tenth of its map's height, too little for the window's own
+/// smoothing.
+pub fn shrunk(ball: Image, px: u32) -> Image {
+    let (w, h) = (ball.width, ball.height);
+    if px == 0 || px >= w || px >= h {
+        return ball;
+    }
+    let mut out = Image::new(px, px);
+    let span = |i: u32, whole: u32| i * whole / px..((i + 1) * whole).div_ceil(px);
+    for y in 0..px {
+        for x in 0..px {
+            let (mut sum, mut solid, mut count) = ([0u32; 3], 0u32, 0u32);
+            for sy in span(y, h) {
+                for sx in span(x, w) {
+                    let i = ((sy * w + sx) * 4) as usize;
+                    let Some(&[r, g, b, a]) = ball.rgba.get(i..i + 4) else {
+                        continue;
+                    };
+                    let a = u32::from(a);
+                    sum = [
+                        sum[0] + r as u32 * a,
+                        sum[1] + g as u32 * a,
+                        sum[2] + b as u32 * a,
+                    ];
+                    solid += a;
+                    count += 1;
+                }
+            }
+            let i = ((y * px + x) * 4) as usize;
+            if let (Some(p), true) = (out.rgba.get_mut(i..i + 4), solid > 0) {
+                let c = sum.map(|v| (v / solid) as u8);
+                p.copy_from_slice(&[c[0], c[1], c[2], (solid / count) as u8]);
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -201,6 +240,17 @@ mod tests {
         assert!(red(12) - red(4) > red(49) - red(41));
         let turned = draw(&map, None, 90);
         assert!((i32::from(at(&turned, 45, 45)[0]) - 101).abs() <= 1);
+    }
+
+    #[test]
+    fn a_small_ball_keeps_its_colour_and_a_large_one_its_size() {
+        let whole = draw(&plain(160), None, 0);
+        assert_eq!(shrunk(whole.clone(), 120), whole);
+        let small = shrunk(whole, 10);
+        assert_eq!((small.width, small.height), (10, 10));
+        assert_eq!(at(&small, 4, 5), [160, 160, 160, 255]);
+        assert_eq!(at(&small, 8, 5), [100, 100, 100, 255]);
+        assert!(at(&small, 0, 0)[3] < 128);
     }
 
     #[test]

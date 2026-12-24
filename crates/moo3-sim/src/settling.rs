@@ -14,6 +14,10 @@
 // - 0x625a70: A colony ship's target: the player's list first (empty for computers), else the draw
 //   the port makes.
 // - 0x6d3b40: A free scout's star for the explore step.
+// - 0x462300: A colony landing or a planet that may be asked for.
+// - 0x462320: A colony landing or a planet that may be asked for.
+// - 0x5a6ec0: A colony landing or a planet that may be asked for.
+// - 0x63c3c0: A colony landing or a planet that may be asked for.
 
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
@@ -57,14 +61,32 @@ pub(crate) fn base_value(regions: &[ColonyRegion], gravity: Fixed, growth: &[Fix
     sum * (gravity * gravity)
 }
 
-/// A planet is a colony (slot 300) when someone owns it and it is not an
-/// outpost; an outpost (slot `0x138`) when an outpost ship settled it.
-fn colony(p: &Planet) -> bool {
-    p.owner.is_some() && p.outpost.is_none()
-}
+/// The empires with something at each star, as the original keeps a system
+/// object for each (`tSystemImp`), and whether it is a planet (slot 75) or
+/// only people on planets nobody owns, outposts among them (slot 78).
+pub(crate) type Present = Vec<Vec<(EmpireId, bool)>>;
 
-fn outpost(p: &Planet) -> bool {
-    p.owner.is_some() && p.outpost.is_some()
+pub(crate) fn present(systems: &[Option<StarSystem>]) -> Present {
+    let at = |s: &Option<StarSystem>| {
+        let mut out: Vec<(EmpireId, bool)> = Vec::new();
+        let planets = s.iter().flat_map(|s| &s.planets);
+        for e in planets.clone().filter_map(|p| p.owner) {
+            if !out.iter().any(|&(o, _)| o == e) {
+                out.push((e, true));
+            }
+        }
+        let unowned = planets.filter(|p| p.owner.is_none());
+        for e in unowned
+            .flat_map(|p| &p.body.regions)
+            .filter_map(|r| r.holder)
+        {
+            if !out.iter().any(|&(o, _)| o == e) {
+                out.push((e, false));
+            }
+        }
+        out
+    };
+    systems.iter().map(at).collect()
 }
 
 /// The ways out of each star that computer empires use: star lanes, then
@@ -136,9 +158,11 @@ pub(crate) struct Report {
     pub other_colony: bool,
     pub other_outpost: bool,
     /// Counted along every path out of the star (slot `0xb8`), when it has
-    /// nothing here and the star is not interior: systems with no planet
-    /// of anyone's, its own colonies at interior and other stars, other
-    /// empires' colonies and outposts, and whether its capital was met.
+    /// nothing here and the star is not interior: systems with nobody
+    /// there, those it has colonies in at interior and other stars, other
+    /// empires with colonies in a system and with outposts only (each
+    /// once a system, full allies left out), and whether its capital was
+    /// met.
     pub empty: i64,
     pub own_interior: i64,
     pub own_border: i64,
@@ -195,15 +219,13 @@ impl Map<'_> {
     }
 
     fn own_colony(&self, empire: EmpireId, star: usize) -> bool {
-        self.planets(star)
-            .iter()
-            .any(|p| p.owner == Some(empire) && colony(p))
+        self.planets(star).iter().any(|p| p.owner == Some(empire))
     }
 
     fn foreign_colony(&self, empire: EmpireId, star: usize) -> bool {
         self.planets(star)
             .iter()
-            .any(|p| p.owner != Some(empire) && colony(p))
+            .any(|p| p.owner.is_some_and(|o| o != empire))
     }
 
     /// Slot `0xb4` from each neighbour: the nearest systems first, so a
@@ -263,9 +285,17 @@ impl Map<'_> {
         all
     }
 
+    /// A full ally of the empire's, whom the report leaves out
+    /// (`0x5be280`, test `0x17`).
+    fn ally(&self, empire: EmpireId, other: EmpireId) -> bool {
+        crate::colonize::treaty(self.diplomacy, empire, other)
+            == Some(crate::diplomacy::FULL_ALLIANCE)
+    }
+
     /// Slot `0xb8` (`0x6d67a0`): count what lies along every path out.
     fn count(
         &self,
+        present: &Present,
         empire: EmpireId,
         star: usize,
         depth: u8,
@@ -276,9 +306,9 @@ impl Map<'_> {
             return;
         }
         let (mut own, mut other) = (false, false);
-        for p in self.planets(star) {
-            if p.owner == Some(empire) {
-                if colony(p) {
+        for &(e, colony) in &present[star] {
+            if e == empire {
+                if colony {
                     if self.home == Some(StarId(star as u32)) {
                         r.capital = true;
                     }
@@ -289,8 +319,8 @@ impl Map<'_> {
                     }
                     own = true;
                 }
-            } else if p.owner.is_some() {
-                if colony(p) {
+            } else if !self.ally(empire, e) {
+                if colony {
                     r.foreign_colonies += 1;
                 } else {
                     r.foreign_outposts += 1;
@@ -307,46 +337,43 @@ impl Map<'_> {
         path.push(star);
         for &n in self.links.near.get(star).map_or(&[][..], |l| l.as_slice()) {
             if !path.contains(&n) && depth > 1 {
-                self.count(empire, n, depth - 1, path, r);
+                self.count(present, empire, n, depth - 1, path, r);
             }
         }
         path.pop();
     }
 
     /// Star slot `0xa8` for `empire` at `star`.
-    pub(crate) fn report(&self, empire: EmpireId, star: usize) -> Report {
+    pub(crate) fn report(&self, present: &Present, empire: EmpireId, star: usize) -> Report {
         let mut r = Report {
             interior: self.interior(empire, star),
             reach: self.reaches(empire, star),
             ..Report::default()
         };
         let mut own_here = false;
-        for p in self.planets(star) {
-            if p.owner == Some(empire) {
-                if colony(p) {
-                    r.own_colony = true;
-                    own_here = true;
-                } else if outpost(p) {
-                    r.own_outpost = true;
-                    own_here = true;
-                }
-            } else if colony(p) {
-                r.other_colony = true;
-            } else if outpost(p) {
-                r.other_outpost = true;
+        for &(e, colony) in &present[star] {
+            if e == empire {
+                r.own_colony |= colony;
+                r.own_outpost |= !colony;
+                own_here = true;
+            } else if !self.ally(empire, e) {
+                r.other_colony |= colony;
+                r.other_outpost |= !colony;
             }
         }
         let near = self.links.near.get(star).map_or(&[][..], |l| l.as_slice());
+        let foreign =
+            |&(e, colony): &(EmpireId, bool)| colony && e != empire && !self.ally(empire, e);
         r.enemy_near = near
             .iter()
-            .any(|&n| self.explored(empire, n) && self.foreign_colony(empire, n));
+            .any(|&n| self.explored(empire, n) && present[n].iter().any(foreign));
         if own_here || r.interior {
             return r;
         }
         let mut path = vec![star];
         for &n in near {
             if self.enclosed(empire, n, REACH, &mut path) {
-                self.count(empire, n, REACH, &mut path, &mut r);
+                self.count(present, empire, n, REACH, &mut path, &mut r);
             }
         }
         r
@@ -409,9 +436,7 @@ pub(crate) fn free(r: &Region, empire: EmpireId, own: Option<People>) -> bool {
 /// where another empire has, twice again where both have, and twice with
 /// natives of one unit or more. `None` with no region [`free`]: the
 /// planet is worth nothing.
-///
-/// The original asks only for 0.1 of an empire that has its outpost
-/// there; in the port such a planet has an owner.
+/// An empire that has its outpost there needs only 0.1.
 pub(crate) fn peopled(planet: &Planet, empire: EmpireId, own: Option<People>) -> Option<i64> {
     let regions = &planet.body.regions;
     if !regions.iter().any(|r| free(r, empire, own)) {
@@ -421,7 +446,11 @@ pub(crate) fn peopled(planet: &Planet, empire: EmpireId, own: Option<People>) ->
         let held = regions.iter().filter(|r| r.holder == holder);
         held.fold(Fixed::ZERO, |a, r| a + r.population)
     };
-    let many = |e: EmpireId| of(Some(e)) > dec("0.25");
+    let outpost = planet.outpost_of();
+    let many = |e: EmpireId| {
+        let few = if outpost == Some(e) { "0.1" } else { "0.25" };
+        of(Some(e)) > dec(few)
+    };
     let ours = many(empire);
     let theirs = regions
         .iter()

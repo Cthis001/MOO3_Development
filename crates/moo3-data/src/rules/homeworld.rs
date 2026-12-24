@@ -2,6 +2,10 @@
 //! uses it is in `docs/reverse-engineering/star-system-generation.md`
 //! ("Homeworlds").
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x4116c0: Reads the default homeworld and the ground combat sheet for a new game.
+
 use super::{Ctx, RuleSet};
 use crate::error::{DataError, Result};
 use crate::sheet::Row;

@@ -7,6 +7,8 @@
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):
 // - 0x665b60: A technology's queue list: adds the areas (case 2).
+// - 0x667300: Finished queue items leave the queue, or an item is moved in it.
+// - 0x6ac820: Finished queue items leave the queue, or an item is moved in it.
 
 use moo3_core::{Fixed, StableHash, StateHasher};
 
@@ -44,6 +46,10 @@ pub struct BuildItem {
     /// An economy area's region (placement code `0x020000RR`, entry
     /// `+0x24`), chosen when it is queued (see [`crate::zoning`]).
     pub region: Option<u8>,
+    /// The owner has it marked to be scrapped (entry `+0x30`, see
+    /// `Command::ScrapBuild`): it goes once the turn's orders are in, so
+    /// no item keeps it from one turn to the next.
+    pub scrap: bool,
 }
 
 impl StableHash for BuildItem {
@@ -67,6 +73,9 @@ impl StableHash for BuildItem {
         if let Some(r) = self.region {
             h.u8(b'R');
             h.u8(r);
+        }
+        if self.scrap {
+            h.u8(b'S');
         }
     }
 }
@@ -98,6 +107,7 @@ impl BuildItem {
             troop: false,
             governor: false,
             region: None,
+            scrap: false,
         }
     }
 }
@@ -157,8 +167,6 @@ pub fn progress(queue: &mut Vec<BuildItem>, points: i64) -> Vec<BuildItem> {
 /// (`0x665470` with its last argument 0): it does not count as a turn of
 /// building, except for an item that costs nothing.
 pub(crate) fn progress_granted(queue: &mut Vec<BuildItem>, points: i64) -> Vec<BuildItem> {
-    // The points are read unsigned, so a negative count is no limit.
-    let points = if points < 0 { i64::MAX } else { points };
     put_points(queue, points, 0, |_| true).0
 }
 
@@ -309,6 +317,7 @@ mod tests {
             troop: false,
             governor: false,
             region: None,
+            scrap: false,
         };
         let mut q = vec![item(50), item(30), item(40)];
         let done = progress(&mut q, 70);
@@ -335,6 +344,7 @@ mod tests {
             troop: false,
             governor: false,
             region: None,
+            scrap: false,
         }];
         // Turn 1: keeps back a point for each of the 2 turns still to go.
         assert!(progress(&mut q, 100).is_empty());

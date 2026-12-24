@@ -28,6 +28,15 @@
 //! Structural damage (a table that never ends, a table with no headings) is
 //! an error.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x6f6180: Finds a table, row, column or cell of a spreadsheet by name.
+// - 0x6f61f0: Finds a table, row, column or cell of a spreadsheet by name.
+// - 0x6f6270: Finds a table, row, column or cell of a spreadsheet by name.
+// - 0x6f62f0: Finds a table, row, column or cell of a spreadsheet by name.
+// - 0x6f6350: Finds a table, row, column or cell of a spreadsheet by name.
+// - 0x6f6430: Finds a table, row, column or cell of a spreadsheet by name.
+
 use std::fmt;
 
 use crate::error::{DataError, Result};

@@ -7,6 +7,11 @@
 //! sim does not report yet is found by comparing the state before and
 //! after the turn.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x587500: Leader names as links, and which of a report's texts is shown.
+// - 0x7bc1f0: Leader names as links, and which of a report's texts is shown.
+
 use moo3_core::EmpireId;
 use moo3_data::rules::sitrep::{Priority, ReportType};
 use moo3_sim::reports::{kind, Report, Value};
@@ -766,6 +771,8 @@ mod tests {
     fn planet(owner: Option<EmpireId>) -> Planet {
         Planet {
             migration_targets: 0,
+            condemned: Vec::new(),
+            leader: None,
             name: String::new(),
             moves: Default::default(),
             unrest_causes: Vec::new(),
@@ -781,6 +788,7 @@ mod tests {
                 atmosphere: 0,
                 temperature: Fixed::ZERO,
                 temperature_index: 0,
+                look: None,
                 terraformed: None,
                 destroyed: false,
                 regions: Vec::new(),

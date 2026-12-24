@@ -8,15 +8,16 @@
 //! (`EGK_KEY`) and related topics (`EGR_KEY`); `wsEncyclopedia.txt` holds
 //! its text (`EGC_KEY`).
 //!
-//! The port browses it: the table of contents or the subject index (every
-//! topic by title) in the list on the left, and the picked topic's title,
-//! picture, related topics and text on the right. Keyword search is not
-//! ported.
+//! The port browses it: the table of contents, the subject index (every
+//! topic by title, but those whose title starts with "*") or what a keyword
+//! search found in the list on the left, and the picked topic's title,
+//! picture, related topics and text on the right.
 
 use moo3_data::Strings;
 
-use crate::image::Placed;
-use crate::screen::{Align, Painter, TextStyle, View};
+use crate::image::{clipped, Placed};
+use crate::screen::{linked, Align, Painter, TextStyle, View};
+use crate::setup::{Key, TextField};
 
 /// The window's layout and where it goes: under the top bar.
 pub const LAYOUT: &str = "EncyclopediaScreen";
@@ -30,6 +31,21 @@ pub const ROW: f32 = 21.0;
 pub const LIST_INSIDE: [f32; 2] = [1.0, 1.0];
 pub const LIST_WIDTH: f32 = 218.0;
 pub const LIST_ROWS: usize = 18;
+/// How much of the box shows rows: the nineteenth is cut.
+pub const LIST_HEIGHT: f32 = 393.0;
+/// The list's scroll bar thumb.
+const LIST_THUMB: &str = "SH000001";
+/// The keyword box, its words' place in it, and its button (`0x4b7890`,
+/// which Enter in the box runs too).
+pub const FIND_BOX: &str = "TextEntR";
+const FIND_WORDS: &str = "TextEntR/@3,2";
+pub const FIND: &str = "FindBRct";
+/// The longest keyword (the last number of the box's `SRTXTEDT`).
+const FIND_MAX: usize = 28;
+/// The words a search leaves out (`UNI_ARTS`), and the order the index
+/// sorts by (`UNI_SORT`: each entry's letters are alike).
+const ARTICLES: &str = "UNI_ARTS";
+const ORDER: &str = "UNI_SORT";
 /// The topic's text list (`SR000000` in `BodyRect`).
 pub const BODY: &str = "SR000000";
 pub const BODY_BOX: &str = "BodyRect";
@@ -38,6 +54,11 @@ pub const ALSO: &str = "AlsoRect";
 pub const CONTENTS_BUTTON: &str = "RadioTOC";
 pub const INDEX_BUTTON: &str = "RadioInd";
 pub const CLOSE: &str = "CloseRct";
+/// Where a row's words start, and a topic's under its heading; and the
+/// tile behind the picked one (`0x4b7bd0`).
+const EDGE: f32 = 5.0;
+const INDENT: f32 = 10.0;
+const PICKED: &str = "c4white_semi";
 /// The topic shown before any is picked (`0x4b7b60` falls back to
 /// `EGT_EROR`): "*Welcome", picture `TFMetThe`, text "Please make your
 /// selection.".
@@ -53,23 +74,21 @@ pub struct Topic {
     pub picture: String,
     /// Related topics, by index.
     pub also: Vec<usize>,
-}
-
-/// A line of the table of contents.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Line {
-    Heading(String),
-    Gap,
-    /// A chapter and its topics, by index.
-    Chapter(String, Vec<usize>),
-    Topic(usize),
+    /// The words it is found by, in small letters.
+    pub keywords: Vec<String>,
 }
 
 /// The whole encyclopedia.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Book {
     pub topics: Vec<Topic>,
-    pub contents: Vec<Line>,
+    /// The table of contents: each heading, blanks before it and all, and
+    /// its topics, by index.
+    pub contents: Vec<(String, Vec<usize>)>,
+    /// The words a search leaves out.
+    pub articles: Vec<String>,
+    /// The letters in the index's order, those alike together.
+    pub order: Vec<String>,
 }
 
 impl Book {
@@ -97,25 +116,33 @@ impl Book {
                 text: text(format!("EGC_{key}")),
                 picture: text(format!("EGI_{key}")).trim().to_owned(),
                 also: Vec::new(),
+                keywords: text(format!("EGK_{key}"))
+                    .split(',')
+                    .map(|w| w.trim().to_lowercase())
+                    .filter(|w| !w.is_empty())
+                    .collect(),
             });
         }
+        book.articles = text(ARTICLES.into())
+            .split(',')
+            .map(|w| w.trim().to_lowercase())
+            .collect();
+        book.order = text(ORDER.into())
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect();
         let index = |k: &str| topic_keys.iter().position(|t| t == k.trim());
         for i in 0..book.topics.len() {
             let related = text(format!("EGR_{}", book.topics[i].key));
-            book.topics[i].also = related.split(',').filter_map(index).collect();
+            let mut also: Vec<usize> = related.split(',').filter_map(index).collect();
+            also.sort_by_key(|&t| book.rank(&book.topics[t].title));
+            book.topics[i].also = also;
         }
         for (_, k) in keys {
             let line = text(k);
             let (title, list) = line.split_once(':').unwrap_or((line.as_str(), ""));
-            let title = title.trim();
             let topics: Vec<usize> = list.split(',').filter_map(index).collect();
-            book.contents.push(if !topics.is_empty() {
-                Line::Chapter(title.to_owned(), topics)
-            } else if title.is_empty() {
-                Line::Gap
-            } else {
-                Line::Heading(title.to_owned())
-            });
+            book.contents.push((title.trim_end().to_owned(), topics));
         }
         book
     }
@@ -125,77 +152,149 @@ impl Book {
         self.topics.iter().position(|t| t.key == WELCOME)
     }
 
-    /// The topics by title, for the subject index.
+    /// Where a title sorts (`0x6eace0`): letter by letter by the order's
+    /// entries, any other letter before them all, a shorter title first.
+    fn rank(&self, title: &str) -> Vec<usize> {
+        let place = |c| self.order.iter().position(|alike| alike.contains(c));
+        title
+            .chars()
+            .map(|c| place(c).map_or(0, |n| n + 1))
+            .collect()
+    }
+
+    /// The topics by title, for the subject index: those whose title
+    /// starts with "*" are left out (`0x497cd0`).
     pub fn index(&self) -> Vec<usize> {
-        let mut all: Vec<usize> = (0..self.topics.len()).collect();
-        all.sort_by_key(|&i| self.topics[i].title.to_ascii_lowercase());
+        let listed = |&i: &usize| !self.topics[i].title.starts_with('*');
+        let mut all: Vec<usize> = (0..self.topics.len()).filter(listed).collect();
+        all.sort_by_key(|&i| self.rank(&self.topics[i].title));
         all
     }
+
+    /// The topics found by `words` (`0x498860`, `0x498b10`): one of their
+    /// keywords is the words, in any letters, the articles left out of
+    /// them.
+    pub fn find(&self, words: &str) -> Vec<usize> {
+        let words = words.to_lowercase();
+        let kept: Vec<&str> = words
+            .split_whitespace()
+            .filter(|w| !self.articles.iter().any(|a| a == w))
+            .collect();
+        let words = kept.join(" ");
+        let found = |&i: &usize| self.topics[i].keywords.contains(&words);
+        (0..self.topics.len()).filter(found).collect()
+    }
+}
+
+/// What the list shows.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Listed {
+    #[default]
+    Contents,
+    Index,
+    /// What a keyword search found.
+    Found(Vec<usize>),
 }
 
 /// The open window.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Window {
-    /// The subject index rather than the table of contents.
-    pub index: bool,
+    pub listed: Listed,
     /// The first line of the list shown, and of the topic's text.
     pub first: usize,
     pub text_first: usize,
     pub picked: Option<usize>,
+    /// The keyword box, and whether it takes the keys.
+    pub keyword: TextField,
+    pub typing: bool,
 }
 
-/// A row of the list: its words, whether it is a heading, and the topic a
-/// click on it opens.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A row of the list: a heading, in bold letters, or the topic a click on
+/// it opens, set in from the left under a heading.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Row {
     pub words: String,
-    pub heading: bool,
+    pub indent: f32,
     pub topic: Option<usize>,
 }
 
 impl Window {
-    /// The list's rows: the table of contents, each chapter followed by
-    /// its topics when it has more than one, or the subject index.
+    /// The window as it opens, on the table of contents and `picked`.
+    pub fn open(picked: Option<usize>) -> Window {
+        Window {
+            picked,
+            keyword: TextField::new(FIND_MAX),
+            ..Window::default()
+        }
+    }
+
+    /// The list's rows: the table of contents and the subject index with
+    /// their headings (`0x4b7c90`; the index has one at each new first
+    /// letter), or the topics found.
     pub fn rows(&self, book: &Book) -> Vec<Row> {
-        let topic = |i: usize, indent: &str| Row {
-            words: format!("{indent}{}", book.topics[i].title),
-            heading: false,
+        let heading = |words: &str| Row {
+            words: words.to_owned(),
+            indent: EDGE,
+            topic: None,
+        };
+        let topic = |i: usize, indent: f32| Row {
+            words: book.topics[i].title.clone(),
+            indent,
             topic: Some(i),
         };
-        if self.index {
-            return book.index().into_iter().map(|i| topic(i, "")).collect();
-        }
         let mut out = Vec::new();
-        for line in &book.contents {
-            match line {
-                Line::Heading(h) => out.push(Row {
-                    words: h.trim_end_matches(':').to_owned(),
-                    heading: true,
-                    topic: None,
-                }),
-                Line::Gap => out.push(Row {
-                    words: String::new(),
-                    heading: false,
-                    topic: None,
-                }),
-                Line::Chapter(title, topics) => {
-                    out.push(Row {
-                        words: title.clone(),
-                        heading: false,
-                        topic: topics.first().copied(),
-                    });
-                    if topics.len() > 1 {
-                        out.extend(topics.iter().map(|&i| topic(i, "   ")));
-                    }
+        match &self.listed {
+            Listed::Contents => {
+                for (title, topics) in &book.contents {
+                    out.push(heading(title));
+                    out.extend(topics.iter().map(|&i| topic(i, INDENT)));
                 }
-                Line::Topic(i) => out.push(topic(*i, "")),
             }
-        }
-        // No gap at the very top.
-        while out.first().is_some_and(|r| r.words.is_empty()) {
-            out.remove(0);
+            Listed::Index => {
+                let mut last = Vec::new();
+                for i in book.index() {
+                    let title = &book.topics[i].title;
+                    let first: String = title.chars().take(1).collect();
+                    let rank = book.rank(&first);
+                    if rank != last {
+                        out.push(heading(&first));
+                        last = rank;
+                    }
+                    out.push(topic(i, INDENT));
+                }
+            }
+            Listed::Found(topics) => out.extend(topics.iter().map(|&i| topic(i, EDGE))),
         }
         out
+    }
+
+    /// Shows the table of contents or the index, from the top; nothing
+    /// changes when it shows already.
+    pub fn list(&mut self, listed: Listed) {
+        if self.listed != listed {
+            self.listed = listed;
+            self.first = 0;
+        }
+    }
+
+    /// FIND IT, or Enter in the box: lists the topics the keyword finds;
+    /// nothing while the box is empty.
+    pub fn find(&mut self, book: &Book) {
+        if !self.keyword.text.is_empty() {
+            self.listed = Listed::Found(book.find(&self.keyword.text));
+            self.first = 0;
+        }
+    }
+
+    /// A key while the box takes them; none (Escape) leaves the box.
+    pub fn key(&mut self, key: Option<&Key>, book: &Book) {
+        match key {
+            Some(Key::Enter) => self.find(book),
+            Some(Key::Tab) | None => self.typing = false,
+            Some(key) => {
+                self.keyword.key(key);
+            }
+        }
     }
 
     /// The last first row that still fills the list.
@@ -212,12 +311,28 @@ impl Window {
     /// What the layout shows: the list's mode and the picked topic.
     pub fn view(&self, book: &Book) -> View {
         let mut v = View::default();
-        v.radio.insert("RadIndex".into(), usize::from(self.index));
-        v.checks.insert(CONTENTS_BUTTON.into(), !self.index);
-        v.checks.insert(INDEX_BUTTON.into(), self.index);
+        // After a search neither button is pressed.
+        let (contents, index) = (
+            self.listed == Listed::Contents,
+            self.listed == Listed::Index,
+        );
+        let chosen = [contents, index].iter().position(|&on| on);
+        v.radio
+            .insert("RadIndex".into(), chosen.unwrap_or(usize::MAX));
+        v.checks.insert(CONTENTS_BUTTON.into(), contents);
+        v.checks.insert(INDEX_BUTTON.into(), index);
+        v.texts
+            .insert(FIND_WORDS.into(), self.keyword.shown(self.typing));
         // The list's rows are drawn by [`Window::rows_drawn`].
         v.hide.push("SR000001".into());
-        v.hide.push("TOCScrTh".into());
+        let total = self.rows(book).len();
+        if total > LIST_ROWS {
+            let part = [self.first, LIST_ROWS].map(|n| n as f32 / total as f32);
+            v.thumbs.insert(LIST_THUMB.into(), part);
+        } else {
+            v.still.push(LIST_THUMB.into());
+        }
+        v.greyed.push(BODY.into());
         // With none picked, the welcome topic (`0x4b7b60`); a title's
         // leading "*" is dropped (`0x4b7540`).
         let shown = self.picked.or_else(|| book.welcome());
@@ -228,11 +343,11 @@ impl Window {
                 v.texts.insert(BODY.into(), t.text.clone());
                 v.scroll.insert(BODY.into(), self.text_first);
                 v.sizes.insert(BODY.into(), [361.0, 168.0]);
-                let also: Vec<&str> = t
+                // Each a link (`0x4b7240`).
+                let also: Vec<String> = t
                     .also
                     .iter()
-                    .filter_map(|&i| book.topics.get(i))
-                    .map(|t| t.title.as_str())
+                    .map(|&i| linked(&book.topics[i].title))
                     .collect();
                 v.texts.insert(ALSO.into(), also.join(", "));
                 if t.picture.is_empty() {
@@ -256,51 +371,39 @@ impl Window {
     pub fn rows_drawn(&self, book: &Book, list: [f32; 2], paint: &mut dyn Painter) -> Vec<Placed> {
         let mut out = Vec::new();
         let k = paint.scale();
-        for (n, row) in self
-            .rows(book)
-            .into_iter()
-            .skip(self.first)
-            .take(LIST_ROWS)
-            .enumerate()
-        {
-            if row.words.is_empty() {
-                continue;
-            }
-            let lit = row.topic.is_some() && row.topic == self.picked;
-            // Dark words on the list's pale box; headings in red, the
-            // open topic in blue.
-            let colour = if row.heading {
-                Some([120, 0, 0])
-            } else if lit {
-                Some([0, 0, 170])
-            } else {
-                Some([12, 14, 24])
+        let end = [list[0] + LIST_WIDTH, list[1] + LIST_HEIGHT];
+        let rows = self.rows(book).into_iter().skip(self.first);
+        for (n, row) in rows.take(LIST_ROWS + 1).enumerate() {
+            let top = list[1] + n as f32 * ROW;
+            let mut put = |image, at, size| {
+                out.extend(clipped(Placed { image, at, size }, list, end));
             };
+            if row.topic.is_some() && row.topic == self.picked {
+                if let Some(image) = paint.picture(PICKED) {
+                    put(image, [list[0], top], [LIST_WIDTH, ROW]);
+                }
+            }
+            // `EncyclopediaEntry`'s words, a heading's in the wide font.
             let style = TextStyle {
                 words: String::new(),
                 key: None,
-                size: 10.0,
-                font: 1,
+                size: 12.0,
+                font: if row.topic.is_some() { 4 } else { 2 },
                 align: Align::Left,
                 valign: Align::Centre,
                 wrap: false,
                 breaks: false,
-                one_line: false,
+                one_line: true,
                 inset: 0.0,
                 drop: 0.0,
-                colour,
+                colour: Some([0, 0, 0]),
             };
             let Some(image) = paint.text(&row.words, &style) else {
                 continue;
             };
-            let h = image.height as f32 / k;
-            let w = (image.width as f32 / k).min(LIST_WIDTH - 10.0);
-            let top = list[1] + n as f32 * ROW;
-            out.push(Placed {
-                image,
-                at: [list[0] + 5.0, top + (ROW - h) / 2.0],
-                size: [w, h],
-            });
+            let size = [image.width as f32 / k, image.height as f32 / k];
+            let at = [list[0] + row.indent, top + (ROW - size[1]) / 2.0];
+            put(image, at, size);
         }
         out
     }
@@ -338,11 +441,15 @@ mod tests {
         }
         b.topics[0].also = vec![1];
         b.contents = vec![
-            Line::Gap,
-            Line::Heading("Getting Started:".into()),
-            Line::Chapter("Situation Report".into(), vec![0]),
-            Line::Chapter("Planet Screen".into(), vec![1, 2]),
+            ("  Getting Started".into(), vec![]),
+            (String::new(), vec![]),
+            ("Situation Report".into(), vec![0]),
+            ("Planet Screen".into(), vec![1, 2]),
         ];
+        b.order = ["Pp", "Uu", "Zz"].map(str::to_owned).to_vec();
+        b.articles = ["a", "the"].map(str::to_owned).to_vec();
+        b.topics[1].keywords = vec!["planet".into(), "home world".into()];
+        b.topics[2].keywords = vec!["planet".into()];
         b
     }
 
@@ -355,32 +462,56 @@ mod tests {
         assert_eq!(
             words,
             [
-                "Getting Started",
+                "  Getting Started",
+                "",
                 "Situation Report",
+                "Using the SitRep",
                 "Planet Screen",
-                "   Planets",
-                "   Zoo"
+                "Planets",
+                "Zoo"
             ]
         );
-        assert!(rows[0].heading);
-        assert_eq!(rows[1].topic, Some(0));
-        assert_eq!(rows[2].topic, Some(1));
+        assert_eq!(rows[2].topic, None);
+        assert_eq!((rows[3].topic, rows[3].indent), (Some(0), INDENT));
     }
 
     #[test]
     fn the_index_lists_topics_by_title_and_a_pick_shows_one() {
         let b = book();
         let mut w = Window {
-            index: true,
+            listed: Listed::Index,
             ..Window::default()
         };
         let words: Vec<_> = w.rows(&b).into_iter().map(|r| r.words).collect();
-        assert_eq!(words, ["Planets", "Using the SitRep", "Zoo"]);
-        assert!(w.list_click(&b, [0.0, 0.0], [10.0, ROW * 1.5]));
+        assert_eq!(words, ["P", "Planets", "U", "Using the SitRep", "Z", "Zoo"]);
+        // A heading opens nothing.
+        assert!(w.list_click(&b, [0.0, 0.0], [10.0, ROW * 2.5]));
+        assert_eq!(w.picked, None);
+        assert!(w.list_click(&b, [0.0, 0.0], [10.0, ROW * 3.5]));
         assert_eq!(w.picked, Some(0));
         let v = w.view(&b);
         assert_eq!(v.texts["TopicRct"], "Using the SitRep");
-        assert_eq!(v.texts[ALSO], "Planets");
+        assert_eq!(v.texts[ALSO], linked("Planets"));
+    }
+
+    #[test]
+    fn a_keyword_lists_the_topics_it_finds() {
+        let b = book();
+        let mut w = Window::open(None);
+        // Enter in the empty box does nothing.
+        w.key(Some(&Key::Enter), &b);
+        assert_eq!(w.listed, Listed::Contents);
+        w.key(Some(&Key::Text("The Planet".into())), &b);
+        w.key(Some(&Key::Enter), &b);
+        assert_eq!(w.listed, Listed::Found(vec![1, 2]));
+        let rows = w.rows(&b);
+        assert_eq!((rows[0].topic, rows[0].indent), (Some(1), EDGE));
+        let v = w.view(&b);
+        assert!(!v.checks[CONTENTS_BUTTON] && !v.checks[INDEX_BUTTON]);
+        // Only a whole keyword counts.
+        assert_eq!(b.find("home world"), [1]);
+        assert!(b.find("home").is_empty());
+        assert!(b.find("the").is_empty());
     }
 
     #[test]
@@ -391,7 +522,7 @@ mod tests {
             title: "*Welcome".into(),
             text: "Please make your selection.".into(),
             picture: "TFMetThe".into(),
-            also: Vec::new(),
+            ..Topic::default()
         });
         let v = Window::default().view(&b);
         assert_eq!(v.texts["TopicRct"], "Welcome");
@@ -419,13 +550,18 @@ mod install_tests {
         assert!(sitrep.text.contains("Situation Report"));
         let w = Window::default();
         let rows = w.rows(&book);
-        assert_eq!(rows[0].words, "Getting Started");
-        assert!(rows[0].heading);
+        assert_eq!(rows[0].words.trim(), "Getting Started");
+        assert_eq!(rows[0].topic, None);
+        // A search finds the race by its name.
+        let found = book.find("the Psilon");
+        assert!(found.iter().any(|&i| book.topics[i].key == "4PSI"));
         let welcome = &book.topics[book.welcome().unwrap()];
         assert_eq!(welcome.title, "*Welcome");
         assert_eq!(welcome.picture, "TFMetThe");
         assert!(welcome.text.contains("Please make your selection."));
-        // Every topic is in the index once.
-        assert_eq!(book.index().len(), book.topics.len());
+        // The index leaves out the jokes, whose titles start with "*".
+        let index = book.index();
+        assert!(index.len() > 100 && index.len() < book.topics.len());
+        assert!(!index.iter().any(|&i| book.topics[i].title.starts_with('*')));
     }
 }

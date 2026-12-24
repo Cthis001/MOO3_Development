@@ -125,6 +125,8 @@ impl Controller {
 /// How an empire is set up at the start of a game.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmpireSetup {
+    /// Empty for a computer empire the game names after its race's people
+    /// ([`crate::names::NameRules::empire`]).
     pub name: String,
     pub controller: Controller,
     pub start: StartPreference,
@@ -152,6 +154,10 @@ pub struct Empire {
     /// The capital's orbit at `home` (empire `+0x84`): the homeworld, until
     /// the capital check moves it (see [`crate::capital`]).
     pub capital: Option<u8>,
+    /// Why its last capital left it (`+0x88`, [`crate::breakaway::reason`]):
+    /// what it dies of when its last planet goes. Not hashed: it only
+    /// tells a death's reason, which is.
+    pub capital_lost: u8,
     /// The race, as a race choice ([`race_choice`]).
     pub race: u8,
     /// Its flag (player `+0x1c`, 1 to [`FLAGS`]) and colour (player
@@ -189,6 +195,17 @@ pub struct Empire {
     /// each empire has its own. Off at the start. Computer empires do
     /// not read it.
     pub auto_colonize: bool,
+    /// The military AI's garrison lists (`+0x2b0`, `+0x2bc`, `+0x2c8`):
+    /// the unrest list with the margin, the unrest list, the threats. They
+    /// only ever grow ([`crate::military_ai::garrison`]). Not in saved
+    /// games of the original, which starts them afresh on loading.
+    pub posts: [Vec<crate::military_ai::Post>; 3],
+    /// Planets its AI has sent a system colony ship to (its
+    /// `tColonyRequest`s with state 2, set by order 34). It sends no other
+    /// ship there until the planet has had an owner, even when the ship
+    /// was lost or the colony died out (plan 9.72). A task force's own
+    /// planet is not kept here: its request is taken only while it goes.
+    pub settling: Vec<(StarId, u8)>,
     /// The New Orions' military only: the empire they mean to punish (the
     /// military's `+0x27c`, set by `0x638610`), `None` for none (0).
     pub smackdown: Option<EmpireId>,
@@ -471,6 +488,8 @@ impl Empire {
             auto_colonize: false,
             smackdown: None,
             smackdowns: 0,
+            posts: Default::default(),
+            settling: Vec::new(),
             research_requests: Vec::new(),
             research_goal: Default::default(),
             budget_shares: START_SHARES,
@@ -488,6 +507,7 @@ impl Empire {
             asks: Vec::new(),
             government_turns: crate::government::CHANGE_TURNS,
             capital: None,
+            capital_lost: 0,
             other_series: false,
             bankrupt: false,
             rate_adjust: [moo3_core::Fixed::ZERO; 2],
@@ -603,6 +623,22 @@ impl StableHash for Empire {
         if let Some(t) = self.smackdown {
             h.u8(0x53);
             h.value(&t);
+        }
+        // Only entries are hashed, so games without garrisons hash as before.
+        for (i, list) in self.posts.iter().enumerate() {
+            if !list.is_empty() {
+                h.u8(0x60 + i as u8);
+                h.u32(list.len() as u32);
+                list.iter().for_each(|p| h.value(p));
+            }
+        }
+        if !self.settling.is_empty() {
+            h.u8(0x63);
+            h.u32(self.settling.len() as u32);
+            for (star, orbit) in &self.settling {
+                h.value(star);
+                h.u8(*orbit);
+            }
         }
         if self.smackdowns != 0 {
             h.u8(0x73);

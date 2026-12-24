@@ -624,7 +624,9 @@ gives and takes any. On turns 196 to 200 of the KLACKON game and the
 install's early saves, regions whose infrastructure is within 0.01 of the
 save went from 10,577 of 12,617 to 11,340 with the slave oppression and
 11,776 with the earlier labourers too (`tests/original.rs`,
-`saved_infrastructure_goes_by_last_turns_labourers`).
+`saved_infrastructure_goes_by_last_turns_labourers`). On the saves of turns 1
+to 10 alone, 905 of 998 do: some home planets come out 0.01 short in every
+region at once, on some turns and not on others. The cause is not known.
 
 ## Tax income (`tPlanet` slot 41, `0x6b4ab0`)
 

@@ -113,20 +113,20 @@ const STAR_HEADING: &str = "b14i_50trans_1pb";
 /// The colour of a rule the player breaks.
 pub const BROKEN_RULE: [u8; 3] = [255, 0, 0];
 
+/// A hook's key into the string tables, when it holds one.
+fn string_key(v: &Value) -> Option<String> {
+    let Value::Tag(t) = v else { return None };
+    let plain = |b: &u8| b.is_ascii_graphic() || *b == b' ' || *b == 0;
+    (t.0.iter().all(plain))
+        .then(|| t.text())
+        .filter(|k| !k.is_empty())
+}
+
 impl TextStyle {
     pub fn of(hook: &Node) -> Option<TextStyle> {
         let v = &hook.values;
         let words = v.get(3)?.as_str()?.to_owned();
-        let key = match v.get(4)? {
-            Value::Tag(t)
-                if t.0
-                    .iter()
-                    .all(|b| b.is_ascii_graphic() || *b == b' ' || *b == 0) =>
-            {
-                Some(t.text()).filter(|k| !k.is_empty())
-            }
-            _ => None,
-        };
+        let key = string_key(v.get(4)?);
         let size = v.get(5)?.as_f32()?;
         // Field 6 is the text's colour, 15-bit RGB (`0x7fff` white, 0
         // black). The original draws the words in it: on the Technology
@@ -212,7 +212,7 @@ pub trait Painter {
     /// How much lower the original sets a line than its drawn size gives,
     /// in layout pixels, and how much taller it counts the line: it lays
     /// text out by the font's height at 96 pixels an inch but draws most
-    /// fonts smaller (see `pixels_a_point` in the client). GAME OPTIONS'
+    /// fonts smaller (see `spacing` in the client). GAME OPTIONS'
     /// value boxes put "Off" 3 pixels lower than the port did.
     fn sink(&mut self, _style: &TextStyle) -> (f32, f32) {
         (0.0, 0.0)
@@ -269,6 +269,9 @@ pub struct View {
     pub values: std::collections::BTreeMap<String, String>,
     pub shift: std::collections::BTreeMap<String, [f32; 2]>,
     pub pictures: std::collections::BTreeMap<String, String>,
+    /// Rects (by name) whose stretched tile (`SMSTTILE`) the game changes
+    /// at run time.
+    pub tiles: std::collections::BTreeMap<String, String>,
     pub radio: std::collections::BTreeMap<String, usize>,
     /// Rects (by name, or `name@x,y`) whose only text sits at the top,
     /// where the game draws a title over a panel.
@@ -317,14 +320,22 @@ pub struct View {
     /// no thumb and their arrows are greyed.
     pub still: Vec<String>,
     /// Scrolling texts, by the name their box's `SCRRHOOK` gives them,
-    /// whose bar shows only while there is more than fits.
+    /// whose bar shows only while there is more than fits, besides those
+    /// whose layout says so (`0x40` in the thumb's flags).
     pub bare: Vec<String>,
+    /// Scrolling texts, by the same names, whose bar loses its thumb and
+    /// has its arrows greyed while there is no more than fits.
+    pub greyed: Vec<String>,
     /// Rects (by name) whose tiles stored at opacity 0 stay unseen: the
     /// game shows them at run time (the technology matrix's lit and
     /// ghosted boxes, `TechApp%d`, `GhostedR`).
     pub unlit: Vec<String>,
     /// Rects, by name, whose words are cut at their right edge.
     pub clip: Vec<String>,
+    /// Rects, by name, whose words may run past them up to the right edge
+    /// of the rect around them: the original cuts no words (`0x778a80`),
+    /// and the next column covers what runs into it.
+    pub column: Vec<String>,
     /// Rects, by name, whose words the original draws at another size than
     /// the layout's points give here.
     pub points: std::collections::BTreeMap<String, f32>,
@@ -339,10 +350,13 @@ pub struct View {
     /// The panel open from a tab (`SMRTAPTR`'s target): its tab is drawn
     /// pressed.
     pub open: Option<String>,
-    /// Rects (by name) drawn after their sibling rects, over them: the
-    /// original draws Start New Game's Chosen Race box over the options
+    /// Rects (by name) drawn after their sibling rects, over them, in this
+    /// order: the original draws Start New Game's Chosen Race box over the options
     /// panel listed after it (plan 7.14, B4).
     pub raise: Vec<String>,
+    /// How full the bars (`UISLDRBR`) of these rects are, and their
+    /// colour.
+    pub bars: std::collections::BTreeMap<String, (f32, [u8; 3])>,
     /// Rects (by name) whose run-time picture keeps its shape: its top
     /// rows (the value) left off, then scaled to fill the rect's height or
     /// width, whichever leaves none of the rect bare, and its middle cut
@@ -350,11 +364,6 @@ pub struct View {
     /// zoomed in and without the 35-row grey name bar Race Picks writes
     /// the race's name on, plan 7.14, B4).
     pub cover: std::collections::BTreeMap<String, u32>,
-    /// The game writes this panel's black words in the screens' light
-    /// text: the system screen's survey and economics panels, whose
-    /// layouts say 0 (black) but show (235, 235, 220) on cthis's
-    /// screenshot of the original (plan 7.14, E1).
-    pub light: bool,
     /// Words given at run time stay on one line at the layout's own size,
     /// as a ledger row's do, instead of wrapping and shrinking to fit.
     pub unwrapped: bool,
@@ -362,10 +371,6 @@ pub struct View {
     /// at run time, by its name or as `parent/name`: the highlight of a
     /// list's row, 0 unless it is picked.
     pub fades: std::collections::BTreeMap<String, f32>,
-    /// Slider bars (`UISLDRBR`): how much of each is filled, 0 to 1, by
-    /// its rect as `name@x,y` or, inside another rect, `parent/name@x,y`.
-    /// One the view leaves out draws nothing.
-    pub bars: std::collections::BTreeMap<String, f32>,
 }
 
 /// A `BINFODSP`'s placement byte, its last (`+0x44`, read by
@@ -379,23 +384,6 @@ fn placement(hook: &Node) -> u8 {
             _ => None,
         })
         .unwrap_or(1)
-}
-
-/// The middle of `image` below its first `top` rows, with the shape of
-/// `size`, as much of it as fits across or down.
-fn covered(image: Image, top: u32, size: [f32; 2]) -> Image {
-    let top = top.min(image.height.saturating_sub(1));
-    let image = image.crop(0, top, image.width, image.height - top);
-    let (w, h) = (image.width as f32, image.height as f32);
-    let scale = (size[0] / w).max(size[1] / h);
-    if scale <= 0.0 || !scale.is_finite() {
-        return image;
-    }
-    let cw = ((size[0] / scale).round() as u32).clamp(1, image.width);
-    let ch = ((size[1] / scale).round() as u32).clamp(1, image.height);
-    let x = (image.width - cw) / 2;
-    let y = (image.height - ch) / 2;
-    image.crop(x, y, cw, ch)
 }
 
 /// A `BINFODSP` picture in its rect by its placement byte: 0 stretches it
@@ -471,6 +459,9 @@ pub fn radio_buttons<'a>(layout: &'a Layout, group: &Node) -> Vec<&'a Node> {
     buttons
 }
 
+/// A greyed button's words.
+const GREYED_WORDS: [u8; 3] = [156, 154, 156];
+
 /// Where a rect goes: its place in its parent, moved by the view.
 fn place_of(rect: &Node, name: &str, origin: [f32; 2], view: &View) -> [f32; 2] {
     let pos = rect.position().unwrap_or_default();
@@ -514,6 +505,50 @@ pub fn fill(words: &str, view: &View) -> String {
         }
     }
     out.push_str(rest);
+    out
+}
+
+/// `text` in lines that `fits` takes, as the original breaks them
+/// (`0x72c0f0`): after a space, which counts as part of the line, or a
+/// hyphen, and inside a word only when the word alone is too long. Rects
+/// without the original's own flag (`exact` off) break at spaces alone.
+fn broken(text: &str, exact: bool, fits: &mut dyn FnMut(&str) -> bool) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut line = String::new();
+    // A link's name (between two marks) is never broken.
+    let mut link = false;
+    let ends = |c: char| {
+        link ^= c == LINK_END;
+        c == ' ' || (exact && c == '-' && !link)
+    };
+    for piece in text.split_inclusive(ends) {
+        let longer = format!("{line}{piece}");
+        if fits(&longer) {
+            line = longer;
+            continue;
+        }
+        if !line.is_empty() {
+            out.push(line.trim_end().to_owned());
+        }
+        line = piece.to_owned();
+        while exact && !line.contains(LINK_END) && !fits(&line) {
+            // As many letters as fit, one at least.
+            let cuts: Vec<usize> = line.char_indices().map(|(i, _)| i).skip(1).collect();
+            let word = line.trim_end();
+            if fits(word) {
+                break;
+            }
+            let Some(&first) = cuts.first() else {
+                break;
+            };
+            let at = cuts.iter().rev().find(|&&i| fits(&line[..i]));
+            let rest = line.split_off(*at.unwrap_or(&first));
+            out.push(std::mem::replace(&mut line, rest));
+        }
+    }
+    if !line.trim_end().is_empty() {
+        out.push(line.trim_end().to_owned());
+    }
     out
 }
 
@@ -569,36 +604,32 @@ fn broken_lines(
     } else {
         words
     };
+    // The strings' own line ends, where their files wrap, are no more than
+    // the blank between two words.
+    let unwrapped;
+    let words = if words.contains(['\n', '\r']) {
+        let parts = words.split(['\n', '\r']).map(str::trim);
+        let parts: Vec<&str> = parts.filter(|p| !p.is_empty()).collect();
+        unwrapped = parts.join(" ");
+        unwrapped.as_str()
+    } else {
+        words
+    };
     for l in words.split("/p").map(str::trim) {
         let Some(whole) = draw_line(l, style, paint) else {
             continue;
         };
         let two_lines = size[1] * k >= 2.0 * whole.height as f32;
-        if !style.wrap
-            || !(two_lines || style.breaks)
-            || whole.width as f32 <= room
-            || !l.contains(' ')
-        {
+        if !style.wrap || !(two_lines || style.breaks) || (whole.width as f32) < room {
             lines.push((whole, l.to_owned()));
             continue;
         }
         // Break between words: the longest run of words that fits.
-        let mut line = String::new();
-        for word in l.split(' ') {
-            let longer = if line.is_empty() {
-                word.to_owned()
-            } else {
-                format!("{line} {word}")
-            };
-            let fits = draw_line(&longer, style, paint).is_some_and(|i| i.width as f32 <= room);
-            if fits || line.is_empty() {
-                line = longer;
-            } else {
-                lines.extend(draw_line(&line, style, paint).map(|i| (i, line)));
-                line = word.to_owned();
-            }
+        for line in broken(l, style.breaks, &mut |t| {
+            draw_line(t, style, paint).is_some_and(|i| (i.width as f32) < room)
+        }) {
+            lines.extend(draw_line(&line, style, paint).map(|i| (i, line)));
         }
-        lines.extend(draw_line(&line, style, paint).map(|i| (i, line)));
     }
     lines
 }
@@ -616,7 +647,7 @@ pub(crate) fn place_text(
     let mut drawn = style.clone();
     if style.wrap && !style.breaks {
         // Wrapped words that run past the rect's bottom are drawn smaller
-        // first (the port's fonts are wider than the original's), down to
+        // first, down to
         // two thirds of their size; what still does not fit is cut.
         let mut smaller = style.clone();
         let tall = |lines: &[(Image, String)]| {
@@ -778,7 +809,8 @@ fn draw_lines(
         let x = match style.align {
             Align::Left => at[0],
             Align::Right => at[0] + size[0] - w,
-            Align::Centre => at[0] + ((size[0] - w) / 2.0).max(0.0),
+            // Past both edges alike (AGENTS IN THE FIELD).
+            Align::Centre => at[0] + (size[0] - w) / 2.0,
         } + style.inset;
         out.push(Placed {
             image,
@@ -906,6 +938,10 @@ fn place(
         // the tile's corners alone made a stray square.
         return;
     }
+    if bar.is_some_and(|b| b[1] <= 0.0) {
+        // An empty list's bar: no thumb, and its arrows lit.
+        return;
+    }
     if let Some(&[start, length]) = bar {
         let track = TRACK.with(std::cell::Cell::get);
         let along = usize::from(track[1] > track[0]);
@@ -957,6 +993,10 @@ fn place(
                 if hidden(layout, b, &b.name.text(), view) {
                     continue;
                 }
+                // Greyed (or the view's button 3, by `group/name`): the
+                // last two frames.
+                let grey =
+                    grey || view.buttons.get(&format!("{name}/{}", b.name.text())) == Some(&3);
                 let own = layout
                     .hooks(b)
                     .into_iter()
@@ -1040,7 +1080,7 @@ fn place(
             // A greyed button's words are grey (156, 154, 156 in cthis's
             // screenshot of the original's RECALL AGENTS).
             if frame == 3 && class != "SMRTAPTR" {
-                tab_words = Some([156, 154, 156]);
+                tab_words = Some(GREYED_WORDS);
             }
             // A screen's tab (`but_lefttab`, `but_toptab3_i`...) has white
             // words when open and black ones when not, whatever its
@@ -1081,7 +1121,7 @@ fn place(
             let grey = view.buttons.get(&format!("{bare}/{name}")) == Some(&3);
             let frame = u32::from(on) + if grey && strip.height >= 4 * h { 2 } else { 0 };
             if grey {
-                tab_words = Some([156, 154, 156]);
+                tab_words = Some(GREYED_WORDS);
             }
             let x = guide(&strip);
             let image = strip.crop(x, frame * h, strip.width - x, h);
@@ -1090,31 +1130,6 @@ fn place(
                 out.extend(Placed::nine_slice(&image, at, size));
             } else {
                 out.push(Placed::at(image, at));
-            }
-        } else if class == "UISLDRBR" {
-            // A slider's bar (`0x713880`): its colour from the rect's left
-            // edge to the value the game gives it. Every one lies flat.
-            let bare = parent.split('@').next().unwrap_or(parent);
-            let place = format!("{name}@{},{}", pos[0], pos[1]);
-            let share = view
-                .bars
-                .get(&format!("{bare}/{place}"))
-                .or_else(|| view.bars.get(&place));
-            let colour = hook.values.iter().find_map(|v| match v {
-                Value::U16(c) => Some(colour_15(*c)),
-                _ => None,
-            });
-            if let (Some(share), Some([r, g, b])) = (share, colour) {
-                let wide = (share.clamp(0.0, 1.0) * size[0]).round();
-                if wide > 0.0 {
-                    let mut image = Image::new(1, 1);
-                    image.rgba.copy_from_slice(&[r, g, b, 255]);
-                    out.push(Placed {
-                        image,
-                        at,
-                        size: [wide, size[1]],
-                    });
-                }
             }
         } else if class == "SRFRECT" || class == "CNSRRECT" {
             // A plain rect in a 15-bit colour: filled (`SRFRECT`, the new
@@ -1194,6 +1209,21 @@ fn place(
                 at: p,
                 size: sz,
             });
+        } else if class == "UISLDRBR" {
+            // How full a bar is, under the outline listed after it.
+            let Some(&(part, [r, g, b])) = view.bars.get(&name) else {
+                continue;
+            };
+            let long = (size[0] * part.clamp(0.0, 1.0)).round();
+            if long > 0.0 {
+                let mut dot = Image::new(1, 1);
+                dot.rgba.copy_from_slice(&[r, g, b, 255]);
+                out.push(Placed {
+                    image: dot,
+                    at,
+                    size: [long, size[1]],
+                });
+            }
         } else if class == "DDMENUTX" {
             // A drop-down's box: its picture stacks seven rows, the box
             // (a fill and a down arrow at the right) up, lit, pressed and
@@ -1299,7 +1329,9 @@ fn place(
                     .or_else(|| view.pictures.get(&format!("{name}@{},{}", pos[0], pos[1])))
             })
             .flatten();
+            let tile = view.tiles.get(&name).filter(|_| class == "SMSTTILE");
             let Some(image) = set
+                .or(tile)
                 .map(String::as_str)
                 .or_else(|| picture_name(hook))
                 .and_then(|n| paint.picture(n))
@@ -1324,10 +1356,6 @@ fn place(
             }
             // A picture the game sets at run time fills its rect.
             if set.is_some() && size[0] > 0.0 && size[1] > 0.0 && !view.placed.contains(&name) {
-                let image = match view.cover.get(&name) {
-                    Some(top) => covered(image, *top, size),
-                    None => image,
-                };
                 out.push(Placed { image, at, size });
             } else if ICONS.contains(&class) && size[0] > 0.0 && size[1] > 0.0 {
                 out.push(icon(image, at, size, placement(hook)));
@@ -1342,9 +1370,16 @@ fn place(
                     image = image.crop(0, 0, image.width, size[1] as u32);
                 }
                 let over = (image.height as f32 - size[1]).max(0.0);
-                let heading = name == "Tab" && picture_name(hook) != Some("c1ix_2pb");
+                let of = picture_name(hook).unwrap_or_default();
+                let heading = (name == "Tab" && of != "c1ix_2pb") || of.starts_with("b13iii_2pb");
                 let over = if heading { over } else { 0.0 };
-                let (at, size) = ([at[0], at[1] - over], [size[0], size[1] + over]);
+                // One turned upside down (`-f`, SPY TRAINING's) has its
+                // empty half at the foot.
+                let turned = of
+                    .rsplit_once('-')
+                    .is_some_and(|(_, how)| how.contains('f'));
+                let up = if turned { 0.0 } else { over };
+                let (at, size) = ([at[0], at[1] - up], [size[0], size[1] + over]);
                 let mut parts = Placed::nine_slice(&image, at, size);
                 if let Some(a) = tile_opacity(class, hook) {
                     parts.iter_mut().for_each(|p| p.fade(a));
@@ -1377,14 +1412,14 @@ fn place(
             let Some(mut style) = TextStyle::of(hook) else {
                 continue;
             };
-            if view.light && style.colour == Some([0, 0, 0]) {
-                style.colour = None;
-            }
             let in_parent = format!("{parent}/{name}@{},{}", pos[0], pos[1]);
-            if class == "SRTXTEDT" || view.dark.contains(&name) || view.dark.contains(&in_parent) {
+            let dark = view.dark.contains(&name) || view.dark.contains(&in_parent);
+            if class == "SRTXTEDT" || dark {
                 style.colour = Some(TYPED_TEXT);
             }
-            if let Some(c) = tab_words {
+            // Words the screen says are dark stay so on a pressed button
+            // (the chosen race's name, on its card's white bar).
+            if let Some(c) = tab_words.filter(|c| !dark || *c == GREYED_WORDS) {
                 style.colour = Some(c);
             }
             if let Some(&points) = view.points.get(&name) {
@@ -1473,11 +1508,17 @@ fn place(
                         p.fade(alpha);
                     }
                 }
-                // Words the view clips stop at the rect's right edge (the
-                // FLEETS rows' cells, cthis's screenshot of the original).
-                if view.clip.contains(&name) {
+                // Words the view clips stop at the rect's right edge, or at
+                // their column's (the FLEETS rows' cells).
+                let edge = if view.clip.contains(&name) {
+                    Some(at[0] + size[0])
+                } else if view.column.contains(&name) {
+                    Some(at[0] - pos[0] + TRACK.with(std::cell::Cell::get)[0])
+                } else {
+                    None
+                };
+                if let Some(right) = edge {
                     let k = paint.scale();
-                    let right = at[0] + size[0];
                     for p in &mut out[start..] {
                         let over = p.at[0] + p.size[0] - right;
                         if over > 0.0 && p.size[0] > 0.0 {
@@ -1507,8 +1548,10 @@ fn place(
     for child in children.iter().filter(|c| !raised(c)) {
         place(layout, (child, &full), at, view, paint, out);
     }
-    for child in children.iter().filter(|c| raised(c)) {
-        place(layout, (child, &full), at, view, paint, out);
+    for name in &view.raise {
+        for child in children.iter().filter(|c| c.name.text() == *name) {
+            place(layout, (child, &full), at, view, paint, out);
+        }
     }
     TRACK.with(|t| t.set(track));
     TAB_WORDS.with(|t| t.set(words));
@@ -1613,6 +1656,12 @@ pub fn scroll_by(y: f32, height: f32, name: &str, first: usize) -> isize {
     bar_step(y, height, first, s.total, s.shown)
 }
 
+/// The first line or row of list `name`, now at `first`, after a click at
+/// `y` down its vertical scroll bar `height` tall.
+pub fn bar_pressed(y: f32, height: f32, name: &str, first: usize) -> usize {
+    scroll_step(name, first, scroll_by(y, height, name, first))
+}
+
 /// How far a click at `y` down a vertical scroll bar `height` tall moves
 /// a list of `total` lines or rows that shows `shown` from its `first`:
 /// one by the arrows, a page by the track either side of the thumb,
@@ -1660,6 +1709,20 @@ fn find_inside<'a>(layout: &'a Layout, rect: &Node, name: &str) -> Option<(&'a N
         let (n, p) = find_inside(layout, c, name)?;
         let at = c.position().unwrap_or_default();
         Some((n, [at[0] + p[0], at[1] + p[1]]))
+    })
+}
+
+/// Whether the scroll bar whose thumb is called `thumb` goes, arrows and
+/// all, while everything fits: `0x40` in the thumb's flags (`0x706c10`).
+fn bar_goes(layout: &Layout, thumb: &str) -> bool {
+    layout.nodes.iter().any(|n| {
+        n.class.text() == "SCRLTHMB"
+            && n.values
+                .iter()
+                .any(|v| matches!(v, Value::Tag(t) if t.text() == thumb))
+            && n.values
+                .iter()
+                .any(|v| matches!(v, Value::U8(flags) if flags & 0x40 != 0))
     })
 }
 
@@ -1726,8 +1789,12 @@ fn scroll_box(
             let n = scrolled.total as f32;
             [scrolled.first as f32 / n, scrolled.shown as f32 / n]
         };
-        v.thumbs.entry(thumb).or_insert(t);
-        if scrolled.last == 0 && view.bare.contains(&name) {
+        if scrolled.last == 0 && view.greyed.contains(&name) {
+            v.still.push(thumb.clone());
+        }
+        v.thumbs.entry(thumb.clone()).or_insert(t);
+        let goes = view.bare.contains(&name) || bar_goes(layout, &thumb);
+        if scrolled.last == 0 && goes {
             // The bar's parts are the box's children but the list.
             let parts = layout
                 .children(rect)
@@ -1846,10 +1913,31 @@ fn stack_rows(
     // Each row's height, and the heights its texts take.
     let mut heights = Vec::new();
     let mut grown = Vec::new();
+    // A row that is itself a text can be taller than the box: the stack
+    // then moves by that text's lines, its pictures cut at the box.
+    let mut smooth = None;
     for row in &rows {
         let rname = row.name.text();
         let mut h = row.size().unwrap_or_default()[1];
         let mut sizes = Vec::new();
+        let rpos = row.position().unwrap_or_default();
+        let hooks = layout.hooks(row);
+        let style = hooks
+            .iter()
+            .find(|h| TEXT_HOOKS.contains(&h.class.text().as_str()))
+            .and_then(|h| TextStyle::of(h));
+        if let (Some(words), Some(mut style)) = (view.texts.get(&rname), style) {
+            style.wrap = true;
+            let wide = row.size().unwrap_or_default()[0];
+            let lines = text_lines([wide, h], words, &style, paint);
+            let step = paint.line_step(&style);
+            let (down, _) = paint.sink(&style);
+            let tall = lines.iter().map(|i| step.unwrap_or(i.height as f32 / k));
+            let one = tall.clone().next().unwrap_or(1.0).max(1.0);
+            h = h.max(tall.sum::<f32>() + down.max(0.0));
+            sizes.push((format!("{rname}@{},{}", rpos[0], rpos[1]), [wide, h]));
+            smooth = Some(one);
+        }
         for c in layout.children(row) {
             let cname = c.name.text();
             let cpos = c.position().unwrap_or_default();
@@ -1881,6 +1969,38 @@ fn stack_rows(
         }
         heights.push(h);
         grown.push(sizes);
+    }
+    if let Some(line) = smooth {
+        let tall: f32 = heights.iter().sum();
+        let last = ((tall - room).max(0.0) / line).ceil() as usize;
+        let first = want.min(last);
+        let up = (first as f32 * line).min((tall - room).max(0.0));
+        let mut y = -up;
+        let mut drawn = Vec::new();
+        for (i, row) in rows.iter().enumerate() {
+            let pos = row.position().unwrap_or_default();
+            let mut v = view.clone();
+            let name = format!("{}@{},{}", row.name.text(), pos[0], pos[1]);
+            v.shift.insert(name, [0.0, y - pos[1]]);
+            for (placed, s) in &grown[i] {
+                v.sizes.insert(placed.clone(), *s);
+            }
+            place(layout, (row, path), at, &v, paint, &mut drawn);
+            y += heights[i];
+        }
+        let (lo, hi) = ([f32::MIN, at[1]], [f32::MAX, at[1] + room]);
+        out.extend(
+            drawn
+                .into_iter()
+                .filter_map(|p| crate::image::clipped(p, lo, hi)),
+        );
+        let shown = (room / line).floor().max(1.0) as usize;
+        return Scrolled {
+            first,
+            total: last + shown,
+            shown,
+            last,
+        };
     }
     let total = rows.len();
     // The furthest first row: the one from which the rest just fit.
@@ -2010,8 +2130,193 @@ thread_local! {
     };
 }
 
+/// A control's help text (`SRMOVRTX`): its place, and the words or their
+/// key in the string tables (`wsHelpText.txt`), which wins.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Help {
+    pub at: [f32; 2],
+    pub size: [f32; 2],
+    pub words: String,
+    pub key: Option<String>,
+    /// Not help, but a box to type in (`SRTXTEDT`).
+    pub types: bool,
+}
+
+thread_local! {
+    /// The controls with help drawn since the last [`begin_shown`], kept as
+    /// `SHOWN` keeps the clickable ones. One with no words is a panel's
+    /// cover ([`cover`]).
+    static HELPS: std::cell::RefCell<(Vec<Help>, Vec<Help>)> = const {
+        std::cell::RefCell::new((Vec::new(), Vec::new()))
+    };
+}
+
+/// The help of the control on top at `p` (in the window), if any.
+pub fn help_under(p: [f32; 2]) -> Option<Help> {
+    HELPS.with(|s| {
+        s.borrow()
+            .1
+            .iter()
+            .rev()
+            .find(|h| !h.types && h.contains(p))
+            .filter(|h| h.key.is_some() || !h.words.is_empty())
+            .cloned()
+    })
+}
+
+impl Help {
+    fn contains(&self, p: [f32; 2]) -> bool {
+        (0..2).all(|i| p[i] >= self.at[i] && p[i] < self.at[i] + self.size[i])
+    }
+
+    /// Whether it hides what is under it ([`cover`]).
+    fn covers(&self) -> bool {
+        !self.types && self.key.is_none() && self.words.is_empty()
+    }
+}
+
+/// Whether a box to type in is at `p` (in the window), with no panel over
+/// it.
+pub fn types_under(p: [f32; 2]) -> bool {
+    HELPS.with(|s| {
+        s.borrow()
+            .1
+            .iter()
+            .rev()
+            .find(|h| (h.types || h.covers()) && h.contains(p))
+            .is_some_and(|h| h.types)
+    })
+}
+
+/// Notes the help of `rect` and everything inside it.
+fn note_help(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View) {
+    let name = rect.name.text();
+    if hidden(layout, rect, &name, view) {
+        return;
+    }
+    let at = place_of(rect, &name, origin, view);
+    for hook in layout.hooks(rect) {
+        let types = hook.class.text() == "SRTXTEDT";
+        if types {
+            HELPS.with(|s| {
+                s.borrow_mut().0.push(Help {
+                    at,
+                    size: rect.size().unwrap_or_default(),
+                    words: String::new(),
+                    key: None,
+                    types,
+                });
+            });
+        }
+        if hook.class.text() != "SRMOVRTX" {
+            continue;
+        }
+        let words = hook.values.get(3).and_then(Value::as_str);
+        let help = Help {
+            at,
+            size: rect.size().unwrap_or_default(),
+            words: words.unwrap_or_default().to_owned(),
+            key: hook.values.get(4).and_then(string_key),
+            types: false,
+        };
+        if help.key.is_some() || !help.words.is_empty() {
+            HELPS.with(|s| s.borrow_mut().0.push(help));
+        }
+    }
+    for child in layout.children(rect) {
+        note_help(layout, child, at, view);
+    }
+}
+
+/// The help box of `layout` ([`crate::help_text::LAYOUT`]) with `words` in
+/// it (`0x41aed0`): as tall as they need, and twice as wide for its text
+/// when they would be over twice its height. `place` says where a box of a
+/// size goes, and whether its picture is turned left to right and upside
+/// down.
+pub fn help_box(
+    layout: &Layout,
+    words: &str,
+    place: impl Fn([f32; 2]) -> ([f32; 2], [bool; 2]),
+    paint: &mut dyn Painter,
+) -> Vec<Placed> {
+    let mut out = Vec::new();
+    let parts = areas(layout, [0.0, 0.0], &View::default());
+    let (Some(whole), Some(text)) = (
+        parts.first(),
+        parts.iter().find(|a| a.name == "TextRect").cloned(),
+    ) else {
+        return out;
+    };
+    let rects = || {
+        let rect = |n: &&Node| n.kind == moo3_data::layout::Kind::Rect;
+        layout.nodes.iter().filter(rect)
+    };
+    let style = rects()
+        .find(|n| n.name.text() == "TextRect")
+        .and_then(|n| layout.hooks(n).into_iter().find_map(TextStyle::of));
+    let Some(mut style) = style else {
+        return out;
+    };
+    style.wrap = true;
+    // The original measures a line by its point size at 96 pixels an inch,
+    // though it draws them closer: three lines make a box 7 pixels taller.
+    let line = style.size * 4.0 / 3.0;
+    let mut lines = |width: f32| {
+        let lines = text_lines([width, f32::MAX], words, &style, paint);
+        let tall = lines.len() as f32 * line;
+        (lines, tall)
+    };
+    let [mut w, mut h] = text.size;
+    let (mut shown, mut tall) = lines(w);
+    if tall > h {
+        if tall > 2.0 * h {
+            w *= 2.0;
+            (shown, tall) = lines(w);
+        }
+        h = tall;
+    }
+    let more = [w - text.size[0], h - text.size[1]];
+    let size = [whole.size[0] + more[0], whole.size[1] + more[1]];
+    let (at, [across, down]) = place(size);
+    for part in &parts {
+        let tile = rects().find(|n| n.name.text() == part.name).and_then(|n| {
+            let hooks = layout.hooks(n);
+            hooks
+                .into_iter()
+                .find(|h| h.class.text() == "SMSTTILE")
+                .map(|h| (picture_name(h), h.name.text() == "HelpTxtG"))
+        });
+        let Some((Some(name), turns)) = tile else {
+            continue;
+        };
+        let Some(mut picture) = paint.picture(name) else {
+            continue;
+        };
+        if turns && across {
+            picture = picture.mirrored();
+        }
+        if turns && down {
+            picture = picture.flipped();
+        }
+        let d = [part.at[0] - whole.at[0], part.at[1] - whole.at[1]];
+        let to = [at[0] + d[0], at[1] + d[1]];
+        out.extend(Placed::nine_slice(&picture, to, size));
+    }
+    let to = [
+        at[0] + text.at[0] - whole.at[0],
+        at[1] + text.at[1] - whole.at[1],
+    ];
+    draw_lines(to, [w, h], shown, &style, paint, &mut out);
+    out
+}
+
 /// Forget the rects drawn before: the screen is being drawn again.
 pub fn begin_shown() {
+    HELPS.with(|s| {
+        let mut s = s.borrow_mut();
+        s.0.clear();
+        s.1.clear();
+    });
     SHOWN.with(|s| {
         let mut s = s.borrow_mut();
         s.0.clear();
@@ -2057,6 +2362,15 @@ pub fn cover() {
         local: [-1.0e5, -1.0e5],
         lights: false,
     };
+    HELPS.with(|s| {
+        s.borrow_mut().0.push(Help {
+            at: all.at,
+            size: all.size,
+            words: String::new(),
+            key: None,
+            types: false,
+        });
+    });
     SHOWN.with(|s| s.borrow_mut().0.push(all));
 }
 
@@ -2224,6 +2538,15 @@ pub fn transform(placed: &mut [Placed], scale: f32, origin: [f32; 2]) {
                 .collect();
         s.1.extend(moved);
     });
+    HELPS.with(|s| {
+        let mut s = s.borrow_mut();
+        let mut moved = std::mem::take(&mut s.0);
+        for h in &mut moved {
+            h.at = [origin[0] + h.at[0] * scale, origin[1] + h.at[1] * scale];
+            h.size = [h.size[0] * scale, h.size[1] * scale];
+        }
+        s.1.append(&mut moved);
+    });
 }
 
 /// Every picture and text of a layout, in drawing order, with its top-left
@@ -2237,6 +2560,7 @@ pub fn lay_out(
     let mut out = Vec::new();
     for root in layout.roots() {
         place(layout, (root, ""), origin, view, paint, &mut out);
+        note_help(layout, root, origin, view);
     }
     let clickable = areas(layout, origin, view)
         .into_iter()
@@ -2311,6 +2635,7 @@ pub fn lay_out_node_at(
         paint,
         &mut out,
     );
+    note_help(layout, rect, [at[0] - pos[0], at[1] - pos[1]], view);
     out
 }
 
@@ -2467,8 +2792,8 @@ mod tests {
 
     #[test]
     fn a_scrolling_text_shows_what_fits_and_its_thumb_follows() {
-        // Ten 40-wide words, two to a line: five lines, two fit in 40.
-        let words = ["wwwwwwww"; 10].join(" ");
+        // Ten 35-wide words, two to a line: five lines, two fit in 40.
+        let words = ["wwwwwww"; 10].join(" ");
         let l = scroll_box_layout("");
         let mut view = View::default();
         view.texts.insert("List".into(), words);
@@ -2505,6 +2830,56 @@ mod tests {
         assert_eq!(thumb(&placed), ([90.0, 24.0], [10.0, 16.0]));
         assert_eq!(scrolled("List").map(|s| s.first), Some(3));
         assert_eq!(scroll_step("List", 3, -1), 2);
+    }
+
+    /// A bar whose thumb the layout marks (`0x40` in its flags, the
+    /// technology MATRIX's description) shows only when there is more than
+    /// fits; one without the mark (the matrix's rows) always does.
+    #[test]
+    fn a_marked_scroll_bar_goes_when_all_its_words_fit() {
+        let bar = |flags: u8, words: &str| {
+            let mut l = scroll_box_layout("");
+            let thumb = l.nodes.iter_mut().find(|n| n.class == tag("SCRLTHMB"));
+            thumb.unwrap().values.insert(3, Value::U8(flags));
+            let mut view = View::default();
+            view.texts.insert("List".into(), words.into());
+            view.scroll.insert("List".into(), 0);
+            let placed = lay_out(&l, [0.0, 0.0], &view, &mut Fake);
+            placed.iter().filter(|p| p.at[0] == 90.0).count()
+        };
+        let long = ["wwwwwww"; 10].join(" ");
+        assert_eq!((bar(2, "short"), bar(66, "short")), (1, 0));
+        assert_eq!((bar(2, &long), bar(66, &long)), (1, 1));
+    }
+
+    /// Raised rects go over the others in the order given: the technology
+    /// screen puts its panel, then the open tab, over the shut one.
+    #[test]
+    fn raised_rects_are_drawn_in_the_order_given() {
+        let mut nodes = vec![rect(1, [2, 0, 0, 0, 0], [0.0; 2], [100.0; 2])];
+        for (i, name) in ["Open", "Panel", "Shut"].into_iter().enumerate() {
+            let (id, at) = (2 + i as u32, 10.0 * (i + 1) as f32);
+            let (last, next) = ([0, 2, 3][i], [3, 4, 0][i]);
+            let mut r = rect(id, [0, 1, last, next, 20 + id], [at, 0.0], [5.0, 5.0]);
+            r.name = tag(name);
+            nodes.push(r);
+            nodes.push(hook(20 + id, id, 0, "BINFODSP", Value::Str("frame".into())));
+        }
+        let l = Layout {
+            name: "Tabs".into(),
+            flags: 0,
+            nodes,
+        };
+        let order = |raise: &[&str]| -> Vec<f32> {
+            let view = View {
+                raise: raise.iter().map(|r| (*r).to_owned()).collect(),
+                ..View::default()
+            };
+            let placed = lay_out(&l, [0.0, 0.0], &view, &mut Fake);
+            placed.iter().map(|p| p.at[0]).collect()
+        };
+        assert_eq!(order(&[]), [10.0, 20.0, 30.0]);
+        assert_eq!(order(&["Panel", "Open"]), [30.0, 20.0, 10.0]);
     }
 
     #[test]
@@ -2763,7 +3138,7 @@ mod tests {
         // Room for 13 letters: the name goes to the next line whole.
         place_text(
             [10.0, 20.0],
-            [65.0, 40.0],
+            [66.0, 40.0],
             &words,
             &style,
             &mut Ink,
@@ -2788,7 +3163,7 @@ mod tests {
         let mut out = Vec::new();
         place_text(
             [10.0, 20.0],
-            [65.0, 40.0],
+            [66.0, 40.0],
             &words,
             &style,
             &mut Ink,
@@ -2950,6 +3325,21 @@ mod tests {
             lay_out(&panel("OK", 0xa2), [0.0, 0.0], &view, &mut Fake).len(),
             1
         );
+    }
+
+    /// The original's line breaks: a line's last space counts, a hyphen
+    /// ends a piece, and only a word too long for a line is cut.
+    #[test]
+    fn lines_break_as_the_originals() {
+        let mut ten = |t: &str| t.chars().count() < 10;
+        let mut at = |t: &str, exact: bool| broken(t, exact, &mut ten);
+        // "Humans cla" is ten with its space, one too many.
+        assert_eq!(at("Humans cl to", true), ["Humans", "cl to"]);
+        assert_eq!(at("Humans c to", true), ["Humans c", "to"]);
+        assert_eq!(at("QX-214-ZEID", true), ["QX-214-", "ZEID"]);
+        assert_eq!(at("QX-214-ZEID b", false), ["QX-214-ZEID", "b"]);
+        assert_eq!(at("abcdefghijkl m", true), ["abcdefghi", "jkl m"]);
+        assert_eq!(at("abcdefghijkl m", false), ["abcdefghijkl", "m"]);
     }
 
     #[test]
@@ -3116,33 +3506,5 @@ mod tests {
                 assert_eq!(placed.len(), 1, "{class} {kind}");
             }
         }
-    }
-
-    #[test]
-    fn a_slider_fills_to_its_value() {
-        // `UISLDRBR`: its colour (992, pure green) from the left edge to
-        // its share of the rect, a whole pixel; only where the view says.
-        let mut h = hook(10, 1, 0, "UISLDRBR", Value::U16(992));
-        h.values
-            .extend([Value::Str(String::new()), Value::U8(1), Value::U32(0)]);
-        let mut r = rect(1, [0, 0, 0, 0, 10], [16.0, 1.0], [74.0, 15.0]);
-        r.name = tag("Bar");
-        let layout = Layout {
-            name: "S".into(),
-            flags: 0,
-            nodes: vec![r, h],
-        };
-        let mut view = View::default();
-        assert!(lay_out(&layout, [0.0, 0.0], &view, &mut Button).is_empty());
-        for (share, wide) in [(0.17, 13.0), (1.0, 74.0), (2.0, 74.0)] {
-            view.bars.insert("Bar@16,1".into(), share);
-            let placed = lay_out(&layout, [0.0, 0.0], &view, &mut Button);
-            assert_eq!(placed.len(), 1);
-            assert_eq!(placed[0].at, [16.0, 1.0]);
-            assert_eq!(placed[0].size, [wide, 15.0]);
-            assert_eq!(placed[0].image.rgba, [0, 255, 0, 255]);
-        }
-        view.bars.insert("Bar@16,1".into(), 0.0);
-        assert!(lay_out(&layout, [0.0, 0.0], &view, &mut Button).is_empty());
     }
 }

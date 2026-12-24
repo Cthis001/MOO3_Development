@@ -13,10 +13,10 @@ type Archive = MobArchive<std::io::BufReader<std::fs::File>>;
 /// An orbital base: its model and its textures, in the model's order.
 type Base = (Mesh, Vec<Option<Image>>);
 
-/// The asset archives of an install, opened once.
 /// Seconds a frame of a layout's animation shows.
 const ANIMATION_STEP: f32 = 0.05;
 
+/// The asset archives of an install, opened once.
 pub struct Assets {
     graphics: Archive,
     /// Picture paths by lower-case file name without extension.
@@ -36,6 +36,33 @@ pub struct Assets {
     pub turning: bool,
     /// The `.ifl` animations read so far, by path.
     animations: std::collections::BTreeMap<String, Vec<Image>>,
+    movies: Option<Archive>,
+    /// The last sun drawn, by name.
+    sun: Option<(String, Sun)>,
+    /// A picture that stands in for the one of that name for now: a
+    /// talking ambassador for their still.
+    pub live: Option<(String, Image)>,
+}
+
+/// A sun's movie: its frames, and how many a second.
+type Sun = (Vec<Image>, f64);
+
+fn sun_frames(name: &str, data: Vec<u8>) -> Result<Sun, String> {
+    let movie = moo3_data::bink::Movie::parse(name, data).map_err(|e| e.to_string())?;
+    let mut video = movie.video();
+    let mut frames = Vec::new();
+    for i in 0..movie.header.frames as usize {
+        let Some((_, packet)) = movie.packets(i) else {
+            break;
+        };
+        video.decode(packet).map_err(|e| e.to_string())?;
+        frames.push(Image {
+            width: movie.header.width,
+            height: movie.header.height,
+            rgba: video.rgba(),
+        });
+    }
+    Ok((frames, movie.header.fps()))
 }
 
 impl Assets {
@@ -72,6 +99,9 @@ impl Assets {
             model_time: 0.0,
             turning: false,
             animations: Default::default(),
+            movies: MobArchive::open(install.movies_mob()).ok(),
+            sun: None,
+            live: None,
         })
     }
 
@@ -85,6 +115,9 @@ impl Assets {
     /// (`pic_background_1pb`). An animation (`name.ifl`) gives its first
     /// frame.
     pub fn picture_named(&mut self, name: &str) -> Option<Image> {
+        if let Some((_, live)) = self.live.as_ref().filter(|l| l.0 == name) {
+            return Some(live.clone());
+        }
         let path = self.by_name.get(&name.to_ascii_lowercase())?.clone();
         if path.to_ascii_lowercase().ends_with(".ifl") {
             // The frame for now: `ANIMBMP`s play at a twentieth of a
@@ -103,6 +136,36 @@ impl Assets {
             return frames.get(at).cloned();
         }
         self.picture(&path).ok()
+    }
+
+    /// Show a clip's picture `clip` where the still `name` goes.
+    pub fn show_clip(&mut self, name: &str, clip: &Image) {
+        // Not over the clip's last picture.
+        self.live = None;
+        let still = self.picture_named(name);
+        self.live = still.map(|s| (name.to_owned(), crate::clips::over(&s, clip)));
+    }
+
+    /// The star system screen's sun now: the frame of its small movie,
+    /// which plays round and round (`0x492190`), 128 by 128.
+    pub fn sun(&mut self, name: &str) -> Option<Image> {
+        if self.sun.as_ref().is_none_or(|s| s.0 != name) {
+            let clip = format!("Movies/Suns/{name}.bik");
+            let data = self.movies.as_mut()?.read(&clip);
+            let frames = data
+                .map_err(|e| e.to_string())
+                .and_then(|d| sun_frames(&clip, d))
+                .unwrap_or_else(|e| {
+                    eprintln!("sun: {e}");
+                    (Vec::new(), 1.0)
+                });
+            self.sun = Some((name.to_owned(), frames));
+        }
+        let (_, (frames, fps)) = self.sun.as_ref()?;
+        let now = (f64::from(self.model_time) * fps) as usize;
+        let frame = frames.get(now % frames.len().max(1)).cloned()?;
+        self.turning = true;
+        Some(frame)
     }
 
     /// The frames of an `.ifl` animation, by its path in `Graphics.mob`.

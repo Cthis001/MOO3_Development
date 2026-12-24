@@ -17,6 +17,13 @@
 // - 0x659eb0: Sector admirals: task forces by order 73 kind.
 // - 0x65b7d0: Sector admiral turn: splits the sector's task forces by order 73 kind (explore,
 //   settle).
+// - 0x626900: Order in which a computer empire's ministries and sector admirals act.
+// - 0x659e40: Order in which a computer empire's ministries and sector admirals act.
+// - 0x65c6b0: Order in which a computer empire's ministries and sector admirals act.
+// - 0x6d5620: What a computer empire knows of a system: its border, ships and capital.
+// - 0x6d56b0: What a computer empire knows of a system: its border, ships and capital.
+// - 0x6dadb0: What a computer empire knows of a system: its border, ships and capital.
+// - 0x6db980: What a computer empire knows of a system: its border, ships and capital.
 
 use moo3_core::{EmpireId, Fixed, GameRng};
 
@@ -36,7 +43,21 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     mark_held(state, empire, &mut out);
     planets(state, empire, true, &mut rng, &mut out);
     border_policies(state, empire, &mut rng, &mut out);
+    // The original carries these out at once, so the rest of the turn's
+    // orders know the new designs and the places left in the queues: in
+    // the saves no colony is left with an old ship it has not begun, and
+    // none is ordered (plan 9.36).
+    let mut redesigned = None;
+    let from = out.len();
     redesign(state, empire, &mut out);
+    if out.len() > from {
+        let mut next = state.clone();
+        for c in &out[from..] {
+            let _ = next.apply(crate::Issuer::Empire(empire), c);
+        }
+        redesigned = Some(next);
+    }
+    let state = redesigned.as_ref().unwrap_or(state);
     out.extend(crate::military_ai::oppression(state, empire));
     out.extend(crate::military_ai::war_footing(state, empire));
     // The finance adviser follows (`0x61e6d0`).
@@ -156,22 +177,28 @@ pub fn may_settle(state: &GameState, empire: EmpireId) -> bool {
 
 /// New ship designs (`0x6378a0`, after the border policies): every 16th
 /// turn, order 53 for each mission the kinds of ship part learned since
-/// the last time mark (`0x637da0`), then order 33 to forget them.
+/// the last time mark (`0x637da0`), then order 33 to forget them. Then
+/// every colony's queue is cleared of outdated ships (`0x6a9510`).
+/// The first redesign of a game is made as it is set up.
 fn redesign(state: &GameState, empire: EmpireId, out: &mut Vec<Command>) {
     let designer = state.fleet_rules.as_ref().and_then(|f| f.design.as_ref());
-    if state.turn % 16 != 0 || designer.is_none() {
+    // The turn as the original counts it, from 1.
+    if (state.turn + 1) % 16 != 0 || designer.is_none() {
         return;
     }
     let Some(e) = state.empire(empire) else {
         return;
     };
-    if e.tech.refits.is_empty() {
-        return;
+    if !e.tech.refits.is_empty() {
+        for mission in crate::designer::refit_missions(&e.tech.refits) {
+            out.push(Command::Redesign { mission });
+        }
+        out.push(Command::ForgetRefits);
     }
-    for mission in crate::designer::refit_missions(&e.tech.refits) {
-        out.push(Command::Redesign { mission });
+    let fresh = !e.tech.refits.is_empty();
+    if fresh || e.designs.iter().any(|d| d.obsolete && !d.deleted) {
+        out.push(Command::DropOldBuilds);
     }
-    out.push(Command::ForgetRefits);
 }
 
 /// The military's border policies (`0x6378a0` → `0x6378f0`, after the
@@ -649,7 +676,7 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
             continue;
         };
         for p in &system.planets {
-            if p.owner == Some(empire) && p.outpost.is_none() {
+            if p.owner == Some(empire) {
                 colonies.push((star, ordered.applied(star, p)));
             }
         }
@@ -895,11 +922,8 @@ fn scout(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
         .iter()
         .enumerate()
         .filter(|(_, s)| {
-            s.as_ref().is_some_and(|s| {
-                s.planets
-                    .iter()
-                    .any(|p| p.owner == Some(empire) && p.outpost.is_none())
-            })
+            s.as_ref()
+                .is_some_and(|s| s.planets.iter().any(|p| p.owner == Some(empire)))
         })
         .map(|(i, _)| i)
         .collect();
@@ -925,18 +949,14 @@ fn scout(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
                 // A colony of the Guardian's, or of an empire it has met
                 // and has no treaty with.
                 let guarded = state.galaxy.systems[star].as_ref().is_some_and(|s| {
-                    s.planets
-                        .iter()
-                        .filter(|p| p.outpost.is_none())
-                        .filter_map(|p| p.owner)
-                        .any(|o| {
-                            let met = |o| {
-                                let r = state.diplomacy.relation(empire, o);
-                                r.is_some_and(|r| r.contact != 0)
-                            };
-                            o == crate::guardian::GUARDIAN
-                                || met(o) && !state.diplomacy.in_treaty(empire, o)
-                        })
+                    s.planets.iter().filter_map(|p| p.owner).any(|o| {
+                        let met = |o| {
+                            let r = state.diplomacy.relation(empire, o);
+                            r.is_some_and(|r| r.contact != 0)
+                        };
+                        o == crate::guardian::GUARDIAN
+                            || met(o) && !state.diplomacy.in_treaty(empire, o)
+                    })
                 });
                 if guarded {
                     continue;
@@ -1038,7 +1058,8 @@ fn scout(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
 /// order, draws an unowned planet the empire has scanned, weighted by its
 /// worth to the empire's race, and is routed there to settle it. A planet
 /// drawn this turn, or already some task force's target, is not drawn
-/// again. Then each free colony ship becomes a new task force, sent the
+/// again, nor is one it sent a system colony ship to that nobody has owned since
+/// ([`crate::Empire::settling`]). Then each free colony ship becomes a new task force, sent the
 /// same way.
 fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
     use crate::settling::{self, Map};
@@ -1069,7 +1090,7 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
             .filter_map(|s| e.designs.get(usize::from(s.design)))
             .any(|d| d.colony_pods > 0)
     };
-    let mut taken: Vec<(StarId, u8)> = Vec::new();
+    let mut taken = e.settling.clone();
     let mut idle = Vec::new();
     for tf in &state.fleets.task_forces {
         if tf.owner != empire || !tf.active() {
@@ -1128,11 +1149,26 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
         diplomacy: &state.diplomacy,
         home: e.home,
     };
-    // Every candidate, by star then orbit, with its worth.
+    let views: Vec<_> = state
+        .empires
+        .iter()
+        .map(|e| crate::colonize::EmpireView {
+            race: e.race,
+            designs: &e.designs,
+        })
+        .collect();
+    // Every candidate, by star then orbit, with its worth. A system with
+    // another empire's colony and system ships has none, unless they are
+    // full allies.
+    let present = settling::present(&state.galaxy.systems);
     let mut reports: Vec<Option<Fixed>> = vec![None; state.galaxy.systems.len()];
     let mut candidates = Vec::new();
     for (star, system) in state.galaxy.systems.iter().enumerate() {
         let Some(system) = system else { continue };
+        let at = (StarId(star as u32), empire);
+        if crate::colonize::closed(&state.fleets, system, &views, &state.diplomacy, at) {
+            continue;
+        }
         for p in &system.planets {
             if p.owner.is_some()
                 || p.body.regions.is_empty()
@@ -1141,7 +1177,7 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
                 continue;
             }
             let f = *reports[star]
-                .get_or_insert_with(|| settling::situation(&map.report(empire, star)));
+                .get_or_insert_with(|| settling::situation(&map.report(&present, empire, star)));
             if f == Fixed::ZERO {
                 continue;
             }
@@ -1164,20 +1200,8 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
         }
     }
     // They go first: each, from the last, draws one of the open planets of
-    // its own system (`0x6248f0` for one star), unless another empire's
-    // ships are there.
-    let views: Vec<_> = state
-        .empires
-        .iter()
-        .map(|e| crate::colonize::EmpireView {
-            race: e.race,
-            designs: &e.designs,
-        })
-        .collect();
+    // its own system (`0x6248f0` for one star).
     for (star, ships) in local {
-        if crate::colonize::contested(&state.fleets, &views, &state.diplomacy, empire, star) {
-            continue;
-        }
         for &ship in ships.iter().rev() {
             let here: Vec<_> = candidates
                 .iter()
@@ -1614,10 +1638,15 @@ pub(crate) fn main_planet(system: &crate::system::StarSystem, empire: EmpireId) 
 
 /// A computer player's systems make each planet nobody owns where it
 /// holds a region a migration target, so that more people follow
-/// (`tAISystem` slot 18, `0x65ca10`, before the planets' governors).
+/// (`tAISystem` slot 18, `0x65ca10`, before the planets' governors). Only
+/// a system where it owns a planet has that AI: in the saves a foothold
+/// anywhere else is never marked (plan 9.6).
 fn mark_held(state: &GameState, empire: EmpireId, out: &mut Vec<Command>) {
     for (star, system) in state.galaxy.systems.iter().enumerate() {
-        for p in system.iter().flat_map(|s| &s.planets) {
+        let ours = system
+            .iter()
+            .filter(|s| s.planets.iter().any(|p| p.owner == Some(empire)));
+        for p in ours.flat_map(|s| &s.planets) {
             if crate::migration::holds_region(p, empire) && !crate::migration::targeted(p, empire) {
                 out.push(Command::SetMigrationTarget {
                     star: moo3_core::StarId(star as u32),

@@ -7,6 +7,25 @@
 //! before that order's moment. See "Orders in a battle" in
 //! docs/reverse-engineering/combat-and-columns.md.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x49a520: A task force's order given to its ships: move, retreat, fire, or cleared for a new
+//   one.
+// - 0x542090: A task force's order given to its ships: move, retreat, fire, or cleared for a new
+//   one.
+// - 0x544c90: A task force's order given to its ships: move, retreat, fire, or cleared for a new
+//   one.
+// - 0x545b00: A task force's order given to its ships: move, retreat, fire, or cleared for a new
+//   one.
+// - 0x546150: A task force's order given to its ships: move, retreat, fire, or cleared for a new
+//   one.
+// - 0x546d60: A task force's order given to its ships: move, retreat, fire, or cleared for a new
+//   one.
+// - 0x54a7d0: A task force's order given to its ships: move, retreat, fire, or cleared for a new
+//   one.
+// - 0x54c1f0: A task force's order given to its ships: move, retreat, fire, or cleared for a new
+//   one.
+
 use moo3_core::{EmpireId, ShipId, StableHash, StarId, StateHasher, TaskForceId};
 
 use crate::battle_map::Point;

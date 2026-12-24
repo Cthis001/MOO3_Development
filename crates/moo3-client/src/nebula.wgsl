@@ -46,6 +46,9 @@ fn vs(c: Corner) -> Out {
 fn fs(i: Out) -> @location(0) vec4<f32> {
     // The atlas holds the pictures' own values; the original adds them
     // as they are, and so does the window (not sRGB).
-    let c = textureSample(atlas, pick, i.uv).rgb * i.alpha;
+    // Its 16-bit screen has 32 steps a colour, and every face rounds
+    // down: the picture, its light and what it adds.
+    let picture = floor(textureSample(atlas, pick, i.uv).rgb * 255.0 / 8.0);
+    let c = floor(picture * floor(i.alpha * 31.0) / 31.0) / 31.0;
     return vec4<f32>(c, 0.0);
 }

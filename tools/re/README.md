@@ -23,11 +23,13 @@ Needs `pip install --user pefile capstone`.
 | `colstrings.py` | `python colstrings.py Spreadsheets.mob out/functions.tsv out/col_strings.tsv` | Matches sheet, table and column names to the strings each function references. |
 | `coverage.py` | `python tools/re/coverage.py --functions out/functions_<date>.tsv --vtables out/vtables.json --mob <Spreadsheets.mob> --tsv out/function_coverage.tsv --md docs/parity/function-coverage.md` (run from the repo root) | Coverage map of the game-rule functions against the port: finds rule code by the sheets it reads, its class and the write-ups that cite it, then checks which Rust files cite each address. Writes the Markdown map and a full TSV (keep that in the workspace). |
 | `cut_sheet.py` | `python tools/re/cut_sheet.py out/function_coverage.tsv docs/parity/function-cut-sheet.md` | Groups the coverage map's gaps into the plan's due-out rows 8.1 to 8.12 (QA or Direct) as a checklist to verify, with the port files most likely to hold each. |
+| `link_functions.py` | `python tools/re/link_functions.py --tsv out/function_coverage.tsv --asm all.asm --exe moo3.exe --out out/function_links.tsv` | For each function `coverage.py` could not class: the classed code it is reached from (calls, function pointers, tables), or its neighbours when nothing reaches it, and which game state it touches. `all.asm` is the whole listing, one `address<TAB>instruction` a line. |
 | `colreport.py` | `python colreport.py Spreadsheets.mob out/col_strings.tsv out/tag_usage.tsv` | Per-sheet summary (markdown) of which tables code names. |
 | `decomp_tags.py` | `python decomp_tags.py out/decomp_x.c > out/x_annot.c` | Shows 4-character ASCII immediates in decompiler output as text, so 8-character tag lookups are readable. |
 | `ptrscan.py` | `python ptrscan.py moo3.exe 91f654` | Finds every place a 32-bit pointer value appears in the image. |
 | `lan_capture.py` | `python lan_capture.py capture.pcap [slot,turn]` | Reads a tcpdump capture of the original's LAN game (port 25711): discovery packets, each stream's events, and every command buffer decrypted and parsed into orders. Keep the capture in the workspace. |
 | `moo3-wine-setup.sh` | `bash moo3-wine-setup.sh [folder-with-installer]` | On a Linux PC: installs the GOG original under Wine (its own 32-bit prefix `~/.wine-moo3`), writes the registry key the game reads, a launcher `~/moo3.sh`, and opens port 25711 for LAN play. Safe to run again. |
+| `qa_copy.sh` | `qa_copy.sh start orig`, `click orig x,y`, `shot orig out.png`, ... | On the Linux QA PC: runs extra copies of the original and the port on invisible screens, beside the first copy. See [`qa-copies.md`](qa-copies.md). |
 
 ## Ghidra (headless)
 
@@ -85,5 +87,5 @@ Used for the original's LAN capture (2.12) and the port's two-PC test (4.11).
 * **Captures:** `sudo tcpdump -i any -w ~/moo3-lan.pcap port 25711`; the
   2.12 results are in `~/moo3-lan-results/`.
 * **Not tried yet:** 3 or more players, the port against the original, a
-  capture of the port's own traffic, movies under Wine (needs a Windows
-  FFmpeg in the prefix and `MOO3_FFMPEG`).
+  capture of the port's own traffic, movies under Wine (they need no other
+  program since 9.54).

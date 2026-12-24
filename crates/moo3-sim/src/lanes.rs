@@ -7,6 +7,10 @@
 //! chance that falls as the stars gain lanes. Stars left without lanes get
 //! a second chance with a longer reach.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x6d3ec0: Route search with the empire's own limits.
+
 use moo3_core::{Fixed, GameRng, StableHash, StarId, StateHasher};
 use moo3_data::rules::galaxy::{GalaxyConfiguration, OffroadLanes};
 

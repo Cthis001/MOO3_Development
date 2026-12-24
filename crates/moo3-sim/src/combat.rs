@@ -9,6 +9,14 @@
 //! straight line between. Each time a weapon fires it rolls once a shot,
 //! 0 to 999, against the chance in thousandths.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x53f6e0: Ship hull damage, repair and copying of its values, by state.
+// - 0x53f799: Ship hull damage, repair and copying of its values, by state.
+// - 0x53f7af: Ship hull damage, repair and copying of its values, by state.
+// - 0x53f7f9: Ship hull damage, repair and copying of its values, by state.
+// - 0x53f83a: Ship hull damage, repair and copying of its values, by state.
+
 use moo3_core::{Fixed, GameRng};
 use moo3_data::rules::combat::{ShipWeapon, WeaponStats};
 use moo3_data::ships;

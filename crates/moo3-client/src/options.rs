@@ -31,14 +31,14 @@ pub struct Options {
     pub sitrep_every_turn: bool,
     /// Play the movies.
     pub cinematics: bool,
-    /// Kept for the screens that will use them: diplomacy animations,
-    /// the Master's notes, space combat's control shelf and damage text.
+    /// Diplomacy animations (the ambassadors talk, [`crate::clips`]), the
+    /// Master's notes, space combat's control shelf and damage text.
     pub diplomacy_animations: bool,
     pub masters_notes: bool,
     pub control_shelf_up: bool,
     pub damage_text: bool,
-    /// The six list boxes, each an item of its list in [`LISTS`]: kept
-    /// and shown, not yet acted on.
+    /// The six list boxes, each an item of its list in [`LISTS`]. The
+    /// space combat detail is kept and shown, not yet acted on.
     pub lists: [u8; 6],
     /// The combat scheduler's time in seconds, -1 for none.
     pub scheduler: i32,
@@ -47,6 +47,11 @@ pub struct Options {
     pub alarm_hour: u8,
     pub alarm_minute: u8,
     pub alarm_am_pm: u8,
+    /// How fast the map scrolls at the window's edge (`MapScrollingSpeed`),
+    /// and whether it does not (`galaxyPushScrollingDisabled`). No screen
+    /// sets them, in the original either.
+    pub map_scroll_speed: u32,
+    pub edge_scroll_off: bool,
     /// The race the person last played, numbered as the main menu's
     /// pictures are ([`crate::menu::RACES`]); -1 for none, as in a fresh
     /// `Moo3Prefs.ini` (`lastRacePlayed`, read by `0x41dc40` with -1 for
@@ -55,6 +60,13 @@ pub struct Options {
     /// The address last typed on MULTI-PLAYER SETUP, its four boxes
     /// joined by dots (`lastIPAddress`; `...` when they were empty).
     pub last_ip_address: String,
+    /// The relay that room codes go through (`relayAddress`, plan 9.66; not
+    /// in the original): a name or an address, with a port when it is not
+    /// the usual one. Empty until the player gives one.
+    pub relay: String,
+    /// The player's name in network games (`networkName`; not in the
+    /// original's file). Empty until one is used.
+    pub network_name: String,
 }
 
 /// The alarm's AM, PM and Off buttons (`alarmTimeAmPm`).
@@ -141,8 +153,12 @@ impl Default for Options {
             alarm_minute: 0,
             // A fresh `Moo3Prefs.ini` has `alarmTimeAmPm=2`: no alarm.
             alarm_am_pm: ALARM_OFF,
+            map_scroll_speed: 50,
+            edge_scroll_off: false,
             last_race_played: -1,
             last_ip_address: "...".to_owned(),
+            relay: String::new(),
+            network_name: String::new(),
         }
     }
 }
@@ -174,8 +190,12 @@ const SCHEDULER: &str = "MaxTimeAllowedForTheCombatSchedulerInSeconds";
 const ALARM_HOUR: &str = "alarmTimeHour";
 const ALARM_MINUTE: &str = "alarmTimeMinute";
 const ALARM_AM_PM: &str = "alarmTimeAmPm";
+const SCROLL_SPEED: &str = "MapScrollingSpeed";
+const SCROLL_OFF: &str = "galaxyPushScrollingDisabled";
 const LAST_RACE: &str = "lastRacePlayed";
 const LAST_IP: &str = "lastIPAddress";
+const RELAY: &str = "relayAddress";
+const NETWORK_NAME: &str = "networkName";
 
 impl Options {
     /// Reads settings text; what is missing or does not read keeps its
@@ -194,6 +214,14 @@ impl Options {
             }
             if key.trim() == LAST_IP {
                 o.last_ip_address = value.trim().to_owned();
+                continue;
+            }
+            if key.trim() == NETWORK_NAME {
+                o.network_name = value.trim().to_owned();
+                continue;
+            }
+            if key.trim() == RELAY {
+                o.relay = value.trim().to_owned();
                 continue;
             }
             if key.trim() == LAST_RACE {
@@ -219,6 +247,8 @@ impl Options {
                 NOTES => o.masters_notes = on,
                 SHELF => o.control_shelf_up = on,
                 DAMAGE => o.damage_text = on,
+                SCROLL_SPEED => o.map_scroll_speed = n,
+                SCROLL_OFF => o.edge_scroll_off = on,
                 ALARM_HOUR => o.alarm_hour = u8::try_from(n).unwrap_or(12),
                 ALARM_MINUTE => o.alarm_minute = u8::try_from(n).unwrap_or(0),
                 ALARM_AM_PM => o.alarm_am_pm = u8::try_from(n).unwrap_or(ALARM_OFF).min(ALARM_OFF),
@@ -247,6 +277,8 @@ impl Options {
             (NOTES, b(self.masters_notes)),
             (SHELF, b(self.control_shelf_up)),
             (DAMAGE, b(self.damage_text)),
+            (SCROLL_SPEED, self.map_scroll_speed),
+            (SCROLL_OFF, b(self.edge_scroll_off)),
             (ALARM_HOUR, u32::from(self.alarm_hour)),
             (ALARM_MINUTE, u32::from(self.alarm_minute)),
             (ALARM_AM_PM, u32::from(self.alarm_am_pm)),
@@ -267,6 +299,11 @@ impl Options {
         .chain(std::iter::once(format!(
             "{LAST_IP}={}\n",
             self.last_ip_address
+        )))
+        .chain(std::iter::once(format!("{RELAY}={}\n", self.relay)))
+        .chain(std::iter::once(format!(
+            "{NETWORK_NAME}={}\n",
+            self.network_name
         )))
         .collect()
     }

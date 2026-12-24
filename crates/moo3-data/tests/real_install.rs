@@ -985,9 +985,9 @@ fn every_planet_has_its_small_pictures() {
     for warmth in (0..=400).step_by(10) {
         for air in 0..=100 {
             for variant in 0..6 {
-                let ground = pictures.pick(warmth, air, variant).unwrap();
+                let ground = pictures.pick(warmth, air, variant, None).unwrap();
                 assert!(there(ground), "{ground}");
-                if let Some(c) = pictures.clouds(warmth, air, variant) {
+                if let Some(c) = pictures.clouds(warmth, air, variant, None) {
                     clouds += 1;
                     assert!(there(c), "{c}");
                 }

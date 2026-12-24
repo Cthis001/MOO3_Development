@@ -141,6 +141,11 @@ impl Install {
         self.path(&["GameAssets", "Common", "FSMovies"])
     }
 
+    /// `GameAssets/Common/Cursors`: the mouse cursors, as loose files.
+    pub fn cursors(&self) -> PathBuf {
+        self.path(&["GameAssets", "Common", "Cursors"])
+    }
+
     /// `GameData/Common/MiscText.mob`: name lists and other text.
     pub fn misc_text_mob(&self) -> PathBuf {
         self.path(&["GameData", "Common", "MiscText.mob"])

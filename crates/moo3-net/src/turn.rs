@@ -20,9 +20,14 @@
 //! [`client_listen`] read them, and a turn message that comes early is
 //! kept for the turn.
 //!
-//! Every machine sends `Heartbeat` every two seconds between turns. The
-//! host drops a player it hears nothing from for fifteen seconds
-//! ([`Seat::silence`]), during a turn or between turns.
+//! Every machine sends `Heartbeat` every two seconds, between turns and
+//! while it waits for the others in one. The host drops a player it hears
+//! nothing from for fifteen seconds ([`Seat::silence`]), during a turn or
+//! between turns, and a client gives up a host silent for
+//! [`HOST_SILENCE`].
+//!
+//! The host passes each commit on as it comes, so that everyone can show
+//! who has ended their turn ([`News`]).
 
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):
@@ -142,6 +147,45 @@ pub struct Heard {
     pub text: String,
 }
 
+/// What a machine learns about the other players beside the turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum News {
+    /// `empire`'s player has ended turn `turn`: their commit is in.
+    Ended { turn: u32, empire: u8 },
+    /// `empire`'s player is gone.
+    Left { empire: u8 },
+    /// `empire`'s player is back.
+    Back { empire: u8 },
+}
+
+impl News {
+    /// The news a message from the host holds, if it is news.
+    fn of(m: &Message) -> Option<News> {
+        Some(match *m {
+            Message::Commit { turn, empire, .. } => News::Ended { turn, empire },
+            Message::PlayerLeft { empire } => News::Left { empire },
+            Message::PlayerJoined { empire } => News::Back { empire },
+            _ => return None,
+        })
+    }
+}
+
+/// How long a client hears nothing from the host before it counts as gone.
+/// The host itself waits up to [`DROP_AFTER`] for each player who goes
+/// quiet in the middle of a turn, and says nothing meanwhile.
+pub const HOST_SILENCE: Duration = Duration::from_secs(60);
+
+/// How long a machine waiting for the others looks for messages before it
+/// looks at what its own player says.
+const LOOK: Duration = Duration::from_millis(20);
+
+fn too_quiet() -> TurnError {
+    TurnError::Net(NetError::Io(std::io::Error::new(
+        std::io::ErrorKind::TimedOut,
+        "no word for too long",
+    )))
+}
+
 /// Whether empire `e` is one of `to` for a line from `from`. Allies are
 /// those with a treaty in force, enemies those at war.
 pub fn hears(state: &GameState, from: u8, to: Recipients, e: u8) -> bool {
@@ -236,10 +280,21 @@ pub fn host_listen(
     me: Option<u8>,
     wait: Duration,
 ) -> Result<Vec<Heard>, TurnError> {
+    host_listen_news(seats, state, me, wait, &mut Vec::new())
+}
+
+/// [`host_listen`], adding who has ended their turn to `news`.
+pub fn host_listen_news(
+    seats: &mut Vec<Seat>,
+    state: &GameState,
+    me: Option<u8>,
+    wait: Duration,
+    news: &mut Vec<News>,
+) -> Result<Vec<Heard>, TurnError> {
     let mut heard = Vec::new();
     let mut i = 0;
     while i < seats.len() {
-        match listen_seat(seats, i, state, me, wait, &mut heard) {
+        match listen_seat(seats, i, state, me, wait, &mut heard, news) {
             Ok(()) => i += 1,
             // A player who is gone is dropped; the next turn hands their
             // empire to the AI.
@@ -259,6 +314,7 @@ pub(crate) fn listen_seat(
     me: Option<u8>,
     wait: Duration,
     heard: &mut Vec<Heard>,
+    news: &mut Vec<News>,
 ) -> Result<(), TurnError> {
     while seats[i].held.is_empty() && seats[i].conn.ready(wait)? {
         match seats[i].recv()? {
@@ -267,17 +323,85 @@ pub(crate) fn listen_seat(
                 relay(seats, state, me, (from, to, &text), heard)?;
             }
             Message::Heartbeat { .. } => {}
-            m => seats[i].held.push(m),
+            m => {
+                if let Message::Commit { turn, empire, .. } = m {
+                    if empire == seats[i].empire {
+                        news.push(News::Ended { turn, empire });
+                        for s in seats.iter_mut().filter(|s| s.empire != empire) {
+                            // Who is gone is found when next read.
+                            let _ = s.conn.send(&m);
+                        }
+                    }
+                }
+                seats[i].held.push(m);
+            }
         }
     }
     // A player whose machine has gone quiet (no heartbeat) is gone.
     if seats[i].held.is_empty() && seats[i].silent() {
-        return Err(TurnError::Net(NetError::Io(std::io::Error::new(
-            std::io::ErrorKind::TimedOut,
-            "no word for too long",
-        ))));
+        return Err(too_quiet());
     }
     Ok(())
+}
+
+/// The host waits for every player's commit, passing each on as it comes,
+/// with chat both ways and heartbeats meanwhile. A player who is gone
+/// loses their seat.
+fn gather_commits(
+    seats: &mut Vec<Seat>,
+    state: &GameState,
+    me: Option<u8>,
+    heard: &mut Vec<Heard>,
+    side: &mut dyn BattleSide,
+) -> Result<BTreeMap<u8, Digest>, TurnError> {
+    let mut commits = BTreeMap::new();
+    let mut beat = Instant::now();
+    let mut seq = 0u32;
+    loop {
+        let mut missing = false;
+        let mut i = 0;
+        while i < seats.len() {
+            let mut news = Vec::new();
+            match listen_seat(seats, i, state, me, LOOK, heard, &mut news) {
+                Ok(()) => {}
+                Err(e) if dropped(&e) => {
+                    seats.remove(i);
+                    continue;
+                }
+                Err(e) => return Err(e),
+            }
+            for n in news {
+                side.news(n);
+            }
+            let seat = &mut seats[i];
+            if let std::collections::btree_map::Entry::Vacant(slot) = commits.entry(seat.empire) {
+                if seat.held.is_empty() {
+                    missing = true;
+                } else {
+                    match seat.held.remove(0) {
+                        Message::Commit { turn, hash, .. } if turn == state.turn => {
+                            slot.insert(hash);
+                        }
+                        other => return Err(unexpected(other)),
+                    }
+                }
+            }
+            i += 1;
+        }
+        if !missing {
+            return Ok(commits);
+        }
+        for (to, text) in side.said() {
+            if let Some(me) = me {
+                host_say(seats, state, me, to, &text)?;
+            }
+        }
+        if heartbeat_due(beat) {
+            beat = Instant::now();
+            seq = seq.wrapping_add(1);
+            host_heartbeat(seats, seq);
+        }
+    }
 }
 
 /// The host tells every player it is still there (every
@@ -318,28 +442,80 @@ fn heard_of(to: Recipients, text: String) -> Option<Heard> {
     }
 }
 
-/// The next turn message on a client's connection, setting chat aside.
-fn client_recv(conn: &mut Connection, heard: &mut Vec<Heard>) -> Result<Message, TurnError> {
+/// The next turn message on a client's connection, setting chat aside and
+/// telling `side` the news. While it waits, the host hears from this
+/// machine, and what its player says goes out; a host silent for
+/// [`HOST_SILENCE`] is gone.
+fn client_recv(
+    conn: &mut Connection,
+    heard: &mut Vec<Heard>,
+    side: &mut dyn BattleSide,
+) -> Result<Message, TurnError> {
+    let mut last = Instant::now();
+    let mut beat = Instant::now();
     loop {
+        for (to, text) in side.said() {
+            client_say(conn, to, &text)?;
+        }
+        if heartbeat_due(beat) {
+            beat = Instant::now();
+            client_heartbeat(conn, 0)?;
+        }
+        if !conn.ready(LOOK)? {
+            if last.elapsed() > HOST_SILENCE {
+                return Err(too_quiet());
+            }
+            continue;
+        }
+        last = Instant::now();
         match conn.recv()? {
             Message::Chat { to, text } => heard.extend(heard_of(to, text)),
             Message::Heartbeat { .. } => {}
-            m => return Ok(m),
+            m => {
+                let news = News::of(&m);
+                if let Some(n) = news {
+                    side.news(n);
+                }
+                // A commit is news and a turn message too.
+                if news.is_none() || matches!(m, Message::Commit { .. }) {
+                    return Ok(m);
+                }
+            }
         }
     }
 }
 
 /// Between turns, a client reads the chat waiting for it (waiting at most
-/// `wait` for some). Nothing else comes between turns: the host speaks
-/// first in a turn only after this client's commit.
+/// `wait` for some). Only news of the other players comes beside it: the
+/// host starts a turn only after this client's commit.
 pub fn client_listen(conn: &mut Connection, wait: Duration) -> Result<Vec<Heard>, TurnError> {
+    client_listen_news(conn, wait, &mut Vec::new(), &mut Instant::now())
+}
+
+/// [`client_listen`], adding what it learns of the other players to
+/// `news`. `last` is when the host was last heard, which this keeps; one
+/// silent for [`HOST_SILENCE`] is gone.
+pub fn client_listen_news(
+    conn: &mut Connection,
+    wait: Duration,
+    news: &mut Vec<News>,
+    last: &mut Instant,
+) -> Result<Vec<Heard>, TurnError> {
     let mut heard = Vec::new();
     while conn.ready(wait)? {
+        *last = Instant::now();
         match conn.recv()? {
             Message::Chat { to, text } => heard.extend(heard_of(to, text)),
             Message::Heartbeat { .. } => {}
-            other => return Err(unexpected(other)),
+            // The others' commits come again when the turn is on.
+            m => match News::of(&m) {
+                Some(n) => news.push(n),
+                None => return Err(unexpected(m)),
+            },
         }
+    }
+    if last.elapsed() > HOST_SILENCE {
+        return Err(too_quiet());
     }
     Ok(heard)
 }
@@ -408,24 +584,19 @@ pub fn host_turn_fought(
     let mut revealed: BTreeMap<u8, (CommandBuffer, Digest)> = BTreeMap::new();
     if let (Some(e), Some(b)) = (my_empire, mine) {
         let salt = new_salt();
-        commits.insert(e, commit_hash(&b, &salt));
+        let hash = commit_hash(&b, &salt);
+        commits.insert(e, hash);
         revealed.insert(e, (b, salt));
-    }
-    let mut i = 0;
-    while i < seats.len() {
-        match seat_recv(seats, i, state, my_empire, heard) {
-            Ok(Message::Commit { turn: t, hash, .. }) if t == turn => {
-                commits.insert(seats[i].empire, hash);
-            }
-            Ok(other) => return Err(unexpected(other)),
-            Err(e) if dropped(&e) => {
-                seats.remove(i);
-                continue;
-            }
-            Err(e) => return Err(e),
+        for s in seats.iter_mut() {
+            // Who is gone is found when next read.
+            let _ = s.conn.send(&Message::Commit {
+                turn,
+                empire: e,
+                hash,
+            });
         }
-        i += 1;
     }
+    commits.extend(gather_commits(seats, state, my_empire, heard, side)?);
     let mut i = 0;
     while i < seats.len() {
         let s = &mut seats[i];
@@ -466,19 +637,20 @@ pub fn host_turn_fought(
         }
         i += 1;
     }
-    let mut orders: Vec<(CommandBuffer, Digest)> = Vec::new();
-    for empire in unseated(state, my_empire, seats) {
-        orders.push((
-            crate::session::controller(empire, Controller::Ai, turn),
-            [0; 32],
-        ));
-    }
+    // One buffer for them all: a second from the system would be refused.
+    let mut changes = CommandBuffer::new(moo3_sim::Issuer::System, turn);
+    let gone = unseated(state, my_empire, seats);
     // A player who rejoined plays their empire again from this turn.
-    for empire in reseated(state, seats) {
-        orders.push((
-            crate::session::controller(empire, Controller::Human, turn),
-            [0; 32],
-        ));
+    let back = reseated(state, seats);
+    for (empires, to) in [(gone, Controller::Ai), (back, Controller::Human)] {
+        for empire in empires {
+            let b = crate::session::controller(empire, to, turn);
+            changes.commands.extend(b.commands);
+        }
+    }
+    let mut orders: Vec<(CommandBuffer, Digest)> = Vec::new();
+    if !changes.commands.is_empty() {
+        orders.push((changes, [0; 32]));
     }
     orders.extend(revealed.into_values());
     seats.retain_mut(|s| {
@@ -634,7 +806,7 @@ pub fn client_turn_fought(
     })?;
     let mut commits: BTreeMap<u8, Digest> = BTreeMap::new();
     loop {
-        match client_recv(conn, heard)? {
+        match client_recv(conn, heard, side)? {
             Message::Commit {
                 turn: t,
                 empire: e,
@@ -652,7 +824,7 @@ pub fn client_turn_fought(
         buffer: mine,
         salt,
     })?;
-    let orders = match client_recv(conn, heard)? {
+    let orders = match client_recv(conn, heard, side)? {
         Message::TurnOrders { turn: t, orders } if t == turn => orders,
         other => return Err(unexpected(other)),
     };
@@ -686,7 +858,7 @@ pub fn client_turn_fought(
             hash: report.hash.clone(),
         })
         .map_err(TurnError::from)
-        .and_then(|()| client_recv(conn, heard));
+        .and_then(|()| client_recv(conn, heard, side));
     match checked {
         Ok(Message::TurnOk { turn: t }) if t == report.turn => Ok(Played {
             report,

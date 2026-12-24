@@ -131,11 +131,9 @@ The 34th is CLOSE's own call (`0x4ee8ff`).
   map asks again at each turn's start. When it shows a note, the sitrep
   that the options open each turn waits until the box closes with no
   note left, as manager `+8` does.
-* Screens the port has no screen for (the task force panel, the
-  encyclopedia, the planets list's LOCATION tab, development plans, the
-  bombardment and ground schedulers, bombardment, task force creation)
-  ask nothing yet. The port's one combat scheduler asks as the space
-  combat scheduler (24), and its ground force screen as army creation
+* Every screen asks (plan 9.30). The star system screen asks as
+  it opens and on its SURVEY and FORCES buttons (2, 3), and picking a star
+  on the map no longer does. The port's ground force screen asks as army creation
   (31).
 * The box takes every click while it is up. It is drawn without the
   layout's whole-screen rect behind it, so the screen stays as it was,

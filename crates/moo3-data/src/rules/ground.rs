@@ -7,6 +7,15 @@
 //! weapon's rows and so on. Cells such as `+20` are additions. See
 //! `docs/reverse-engineering/ground-combat.md`. Both files are optional.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x58d370: Names of the ground unit and tactics columns, and their readers.
+// - 0x58d980: Names of the ground unit and tactics columns, and their readers.
+// - 0x58e670: Names of the ground unit and tactics columns, and their readers.
+// - 0x58e6c0: Names of the ground unit and tactics columns, and their readers.
+// - 0x58ed70: Names of the ground unit and tactics columns, and their readers.
+// - 0x58eea0: Names of the ground unit and tactics columns, and their readers.
+
 use super::{Ctx, RuleSet};
 use crate::error::Result;
 
