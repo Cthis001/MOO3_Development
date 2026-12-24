@@ -610,7 +610,7 @@ reaches.
 wormholes count. The military and recreation loops (`0x66d8ea`, `0x66db89`,
 `0x66e866`, `0x66eaa9`) first ask link slot 15 and skip an off-road link;
 a wormhole answers 0 and counts. Until 9.65 the port used star lanes alone
-for all of them. In KLACKON's game that left Achird (15) and system 83, both
+for all of them. In KLACKON's game that left systems 15 and 83, both
 off-road from the capital, 4% short of infrastructure. With it 12,340 of
 12,617 regions agree with the save to 0.01 (11,776 before).
 

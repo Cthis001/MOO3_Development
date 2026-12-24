@@ -32,8 +32,12 @@ write-ups: `ui-layouts.md`, "The AU, Unrest and Build Queue lines", and
   infrastructure, unrest and tax collection are closer everywhere.
 * The capital's push (infrastructure, unrest) goes along off-road links and
   wormholes; military and recreation areas' along lanes and wormholes.
-* `spending::funding`, `planet_spending` and `military_points` clean up at the
-  planet's own modifiers.
+* `spending::funding`, `planet_spending`, `military_points` and the finance
+  adviser clean up at the planet's own modifiers.
+* Military Grants buy points for the military queues (`military_grants.rs`);
+  a queue asks for no more points than it has money; the finance adviser
+  counts the building orders the governors gave the same turn. Treasuries
+  exact in 21 of 76 empire turns (11 on main).
 
 ## Left
 
@@ -43,12 +47,6 @@ write-ups: `ui-layouts.md`, "The AU, Unrest and Build Queue lines", and
   explained; the plan file has the counts.
 * Variaiale, an empire that broke away: the original leaves its technologies'
   `HFofGovt` out of its Heavy Foot. Not traced.
-* Achird II's Mass Synthesizer shows 3 turns, the original 1 (2 before the
-  pollution fix). The split code read so far agrees with the port's; cause
-  not found.
-* The finance adviser (`finance_ai.rs`) still cleans up at the empire's
-  modifiers: the planet's own made the early saves slightly worse. Not
-  explained.
 * Military Maintenance is right for almost all computer empires but not for
   KLACKON; not traced (a person's orders are not in the saves).
 * The food and minerals colours' rule is read but not ported.

@@ -1380,6 +1380,8 @@ pub(crate) struct EmpireEconomy<'a> {
     /// The person's tax orders its AI keeps, which hold the viceroy back
     /// ([`crate::government::KeptTax`]).
     pub kept_taxes: &'a [crate::government::KeptTax],
+    /// This turn's military grants (budget item 1).
+    pub military_grants: i64,
 }
 
 /// The modifiers a planet's economy starts from: the race's and the
@@ -2068,6 +2070,8 @@ pub(crate) struct EmpireIncome {
     /// What its planets' gifts brought this turn ([`crate::gifts`]), for
     /// the treasury.
     pub gifts: i64,
+    /// Military grants no planet could use ([`crate::military_grants`]).
+    pub unspent_grants: i64,
     /// The gifts its planets will send next turn, for the ledger.
     pub planned_gifts: i64,
     /// What repeating military queues order again (`0x665470` posts order
@@ -2342,6 +2346,7 @@ fn spend_budgets(
                 .map(move |(j, p)| (i, j, p))
         })
     });
+    let mut yards: Vec<Vec<GrantYard>> = vec![Vec::new(); empires.len()];
     for (star, index, planet) in planets {
         let Some((slot, empire)) = planet
             .owner
@@ -2409,6 +2414,8 @@ fn spend_budgets(
             let at = (moo3_core::StarId(star as u32), planet.orbit, category);
             income[slot].scrapped.push(at);
         }
+        let industry = planet.economy.industry.trunc();
+        let factor = planet.budget.pollution.factor();
         let bought = crate::spending::spend(
             &mut planet.budget,
             planet.economy.gross_product,
@@ -2461,32 +2468,17 @@ fn spend_budgets(
         // original's order: military, planetary, improvements.
         let mut done = Vec::new();
         let here = moo3_core::StarId(star as u32);
-        for item in crate::shipyard::progress(&mut planet.ship_queue, bought.military_points) {
-            let told = (here, planet.orbit, item.clone(), true);
-            income[slot].finished.push(told);
-            if planet.repeat {
-                income[slot]
-                    .repeats
-                    .extend(crate::shipyard::repeat(&item, star, planet.orbit));
-            }
-            if item.troop {
-                let me = crate::migration::people_of(&info);
-                let who = crate::migration::main_people(&planet.body.regions, Some(me));
-                let people = match who {
-                    Some(p) if p != me => rules.people(p),
-                    Some(_) => Some(info),
-                    None => None,
-                };
-                income[slot]
-                    .recruits
-                    .extend(crate::ground::recruits(&item, people.as_ref()));
-            } else if item.building.is_some() {
-                done.push(item);
-            } else {
-                income[slot]
-                    .built
-                    .push((moo3_core::StarId(star as u32), item));
-            }
+        let items = crate::shipyard::progress(&mut planet.ship_queue, bought.military_points);
+        done.extend(military_done(
+            rules,
+            &info,
+            star,
+            planet,
+            items,
+            &mut income[slot],
+        ));
+        if !planet.ship_queue.is_empty() && industry > 0 {
+            yards[slot].push((star, index, factor, bought));
         }
         let defences = done.len();
         done.extend(crate::shipyard::progress(
@@ -2510,6 +2502,127 @@ fn spend_budgets(
         income[slot].finished.extend(told);
         place_areas(rules, &info, &mods, planet, &done);
     }
+    if !opening {
+        for (slot, yards) in yards.iter().enumerate() {
+            spend_grants(
+                rules,
+                systems,
+                &empires[slot],
+                yards,
+                &government,
+                &mut income[slot],
+                rng,
+            );
+        }
+    }
+}
+
+/// A planet for [`spend_grants`]: its star and place there, the price of
+/// an AU of building with its clean-up, and what it bought itself.
+type GrantYard = (usize, usize, Fixed, crate::spending::Bought);
+
+/// An empire's military grants go to its planets' military queues
+/// (`0x633990`, at the end of empire slot 78, after its planets' slot 45).
+/// The planets come in the map's order, not the empire's list's, which
+/// only the draws and ties see.
+fn spend_grants(
+    rules: &RaceRules,
+    systems: &mut [Option<StarSystem>],
+    empire: &EmpireEconomy<'_>,
+    at: &[GrantYard],
+    government: &AreaLists,
+    income: &mut EmpireIncome,
+    rng: &mut GameRng,
+) {
+    let Some(info) = rules.race_for(empire.id, empire.race) else {
+        return;
+    };
+    let mut planets: Vec<(usize, usize, &mut Planet)> = Vec::new();
+    for (star, s) in systems.iter_mut().enumerate() {
+        for (i, p) in s.iter_mut().flat_map(|s| &mut s.planets).enumerate() {
+            if at.iter().any(|y| (y.0, y.1) == (star, i)) {
+                planets.push((star, i, p));
+            }
+        }
+    }
+    let mut yards: Vec<crate::military_grants::Yard> = planets
+        .iter_mut()
+        .zip(at)
+        .map(|((_, _, p), (_, _, factor, bought))| {
+            let industry = p.economy.industry.trunc();
+            let mut left = bought.build_tiers.map(|sold| industry - sold);
+            left[crate::spending::TIERS - 1] = i64::from(i32::MAX);
+            crate::military_grants::Yard {
+                queue: std::mem::take(&mut p.ship_queue),
+                industry,
+                left,
+                room: bought.room,
+                factor: *factor,
+                done: Vec::new(),
+            }
+        })
+        .collect();
+    let level = info
+        .modifiers(empire.effects)
+        .add(crate::modifiers::Tag::new("OverProd"));
+    income.unspent_grants = crate::military_grants::spend(
+        &rules.dea.overdrive_production,
+        usize::try_from(level.round()).unwrap_or(0),
+        empire.military_grants.max(0),
+        &mut yards,
+        rng,
+    );
+    for ((star, i, planet), yard) in planets.into_iter().zip(yards) {
+        planet.ship_queue = yard.queue;
+        let built = military_done(rules, &info, star, planet, yard.done, income);
+        if !built.is_empty() {
+            let mut mods = planet_modifiers(&info, rules, empire.effects, planet);
+            if let Some(extra) = government.planets.get(star).and_then(|s| s.get(i)) {
+                mods.0.extend_from_slice(extra);
+            }
+            place_areas(rules, &info, &mods, planet, &built);
+        }
+    }
+}
+
+/// What a military queue's finished items become: ships and ground units
+/// for the empire, told and ordered again. Returns the buildings, which
+/// the planet still has to place.
+fn military_done(
+    rules: &RaceRules,
+    info: &RaceInfo<'_>,
+    star: usize,
+    planet: &Planet,
+    items: Vec<crate::shipyard::BuildItem>,
+    income: &mut EmpireIncome,
+) -> Vec<crate::shipyard::BuildItem> {
+    let here = moo3_core::StarId(star as u32);
+    let mut done = Vec::new();
+    for item in items {
+        income
+            .finished
+            .push((here, planet.orbit, item.clone(), true));
+        if planet.repeat {
+            let again = crate::shipyard::repeat(&item, star, planet.orbit);
+            income.repeats.extend(again);
+        }
+        if item.troop {
+            let me = crate::migration::people_of(info);
+            let who = crate::migration::main_people(&planet.body.regions, Some(me));
+            let people = match who {
+                Some(p) if p != me => rules.people(p),
+                Some(_) => Some(*info),
+                None => None,
+            };
+            let recruits = crate::ground::recruits(&item, people.as_ref());
+            income.recruits.extend(recruits);
+        } else if item.building.is_some() {
+            done.push(item);
+        } else {
+            income.built.push((here, item));
+        }
+    }
+    done
 }
 
 /// One turn of every owned planet's economy (see `crate::economy`): the

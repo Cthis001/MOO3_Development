@@ -57,6 +57,7 @@ pub mod local_defence;
 pub mod masters_notes;
 pub mod migration;
 pub mod military_ai;
+pub mod military_grants;
 pub mod modifiers;
 pub mod names;
 pub mod offers;

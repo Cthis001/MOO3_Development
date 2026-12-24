@@ -566,6 +566,40 @@ for each queue.
 
 **Ported** as `spending::build_money`.
 
+**What a queue needs is capped at its money** (plan 9.65, `0x69a72f` to
+`0x69a78d`). Before the first tier each queue's need is made the lesser of
+its points and its AU. The port left this out, so a queue with a big need
+and little money drew points paid for by the others: a planetary queue
+beside a warship got about half its points. With it KLACKON's planetary
+queues agree with the save in 46 of 78 cases (37 before).
+
+## Military grants (plan 9.65)
+
+Budget item 1 buys points for the military queues (`0x633990`), after every
+planet has done its own spending, for a person's empire too. The port took
+the money from the treasury and built nothing with it.
+
+At the end of its spending (slot 45, `0x69be90`) each planet with a military
+queue and industry leaves a record: the pollution it can still absorb, its
+clean-up factor (`0x6a0010`), and the points each price tier has left, its
+industry less what the planet bought (the last tier has no limit). Then,
+tier by tier, at the empire's `OverProd` price level:
+
+1. Items that the tier can finish and the money can pay for, or that have
+   had 5 turns or more, are drawn at random and paid for, until none is left.
+2. The other queues are paid for whole, most industry first, while the tier
+   and the money last.
+3. In the last tier three rounds of an item for each planet go instead.
+
+An AU past the room costs the clean-up factor. The items get points but no
+turn, so an item's least turns still hold. What is left of the grant goes
+back to the treasury (empire slot `0x450`).
+
+**Ported** as `military_grants::spend`. Over the five KLACKON turn pairs the
+military queues' points are within 1% of the saves' in all (5% short before).
+Which planet the dice pick is not matched. Difference: the port takes planets
+in map order, where the original takes its own list's.
+
 ## Pollution (pass 173)
 
 Pollution is people's plus mining's, plus what was left over, plus what

@@ -83,3 +83,24 @@ original's capital pushes along every link; the port used star lanes only.
 
 KLACKON's product no longer leans low. The computers' is still about 1%
 under the save's.
+
+Then the build queues, against the saves:
+
+* Military Grants (item 1) were paid and built nothing. Now they buy points
+  for the military queues (`0x633990`): 2,567,504 points against 2,560,359
+  in the saves; without them 5.1% short.
+* A queue's need is capped at its money (`0x69a72f`). KLACKON's planetary
+  queues agree in 46 of 78 cases (37 before); Achird II's Mass Synthesizer
+  shows the original's 1 turn.
+* The cap alone made three computer budgets worse (treasury 11 to 9 of 76).
+  Cause: the finance adviser did not see the governors' building orders of
+  the same turn. With them, and the clean-up at the planet's own modifiers:
+
+| Compare, of 76 empire turns | Main | Now |
+|---|---|---|
+| Treasury | 11 | 21 |
+| Grants to planets | 34 | 43 |
+| Military grants | 28 | 40 |
+| Research | 33 | 43 |
+| Unrest money | 56 | 57 |
+| Region unrest | 35 | 41 |

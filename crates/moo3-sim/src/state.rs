@@ -1566,6 +1566,7 @@ impl GameState {
                     effects: fx,
                     holdings: &e.holdings,
                     kept_taxes: &e.kept_taxes,
+                    military_grants: e.budget_items[crate::empire::MILITARY_GRANTS],
                 })
                 .collect();
             let rates = self.fleet_rules.as_ref().map(|r| r.maintenance);
@@ -1654,6 +1655,7 @@ impl GameState {
                 // 77 (`+0x32c`), and the ledger shows the next ones
                 // (`+0x330`, empire slot 26).
                 e.treasury = e.treasury.saturating_add(i.gifts);
+                e.treasury = e.treasury.saturating_add(i.unspent_grants);
                 e.ledger.planet_gifts = i.planned_gifts;
                 let mut mods = rules
                     .race_for(e.id, e.race)
@@ -3326,7 +3328,8 @@ impl GameState {
     }
 
     /// The rest of slot 78's payments: military maintenance (item 9),
-    /// additional research and military grants (items 2 and 1), then the
+    /// additional research and military grants (items 2 and 1; what the
+    /// latter build is [`crate::military_grants`]), then the
     /// unrest item
     /// ([`crate::budget::unrest`]), which reaches the planets in the
     /// empire's planet order, then the grants to planets (item 0,

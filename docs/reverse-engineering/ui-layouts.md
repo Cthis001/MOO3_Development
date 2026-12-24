@@ -359,7 +359,8 @@ at 0).
 
 The empire's update after the orders (slot 78) pays item 2 (additional
 research) and item 1 (military grants) out of the treasury with the
-others. Computer empires also spend item 1 (`0x633990`). Item 0 (grants
+others. Item 1 then buys points for the military queues (`0x633990`, a
+person's too; [economy-turn.md](economy-turn.md), "Military grants"). Item 0 (grants
 to planets) is handed out last (`0x65d830`, pass 121, below), by every
 empire with a territorial administration, a person's too.
 
@@ -1924,14 +1925,10 @@ at balance 0 and red otherwise.
   the queue repeats (`+0x18`).
 
 At turn 200 of the KLACKON game the four Achird planets show the
-original's AU (11838, 1582, 10447, 1795) and unrest (0). **Open:** Achird
-II's Mass Synthesizer says 2 turns where the original says 1. It needs 3
-points and the port's split gives it 2 a turn. One thing found on the way,
-not fixed: `spending::funding`, `planet_spending` and `military_points`
-work out a planet's pollution with the empire's modifiers only, where the
-original (slot `0xb8`, as in `0x69fef0`) and the port's own turn use the
-planet's. On that planet the pollution an AU makes is 1.0 against the
-turn's 0.667. That alone does not turn the 2 into 1.
+original's AU (11838, 1582, 10447, 1795) and unrest (0). Achird
+II's Mass Synthesizer says 1 turn, as the original's: a queue asks for no
+more points than it has money for (`economy-turn.md`, "Money for the build
+queues").
 
 ### Last turn's ledger from a save (plan 9.65)
 
