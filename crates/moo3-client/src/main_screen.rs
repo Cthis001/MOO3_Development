@@ -3800,9 +3800,8 @@ pub fn new_design_parts(
     }
 }
 
-/// The tab's boxes (drop-down menus in the original; here a click steps
-/// to the next choice and a right click back), its AUTO-BUILD button,
-/// and the label of its CONFIRM DESIGN button.
+/// The tab's drop-down boxes ([`design_box_list`]), its AUTO-BUILD
+/// button, and the label of its CONFIRM DESIGN button.
 pub const DESIGN_BOXES: [&str; 3] = ["_ddtop", "_ddmid", "_ddbot"];
 pub const AUTO_BUILD: &str = "_cbauto";
 /// The rect the turning ship is drawn in.
@@ -3870,7 +3869,7 @@ pub const SHIP_SORTS: [&str; 5] = [
     "Maintenance Cost",
 ];
 
-/// Which drop-down is open.
+/// The FLEETS tab's drop-downs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FleetMenu {
     Forces,
@@ -3888,8 +3887,6 @@ pub struct FleetPicks {
     /// ([`SHIP_SORTS`]).
     pub sort: u8,
     pub ship_sort: u8,
-    /// The drop-down open, if one is.
-    pub menu: Option<FleetMenu>,
     /// The picked row of the ship list (`FleetList_ShipHL`), the first
     /// as a line is picked (`0x514770`).
     pub ship: usize,
@@ -3905,7 +3902,6 @@ impl Default for FleetPicks {
             line: None,
             sort: 0,
             ship_sort: 0,
-            menu: None,
             ship: 0,
             first: [0, 0],
         }
@@ -4603,6 +4599,54 @@ fn part_name(names: &Names, c: &moo3_data::ships::Component) -> String {
     })
 }
 
+/// The list of the NEW DESIGN box `which` of [`DESIGN_BOXES`] (sizes,
+/// classes or missions), and the line its box shows.
+pub fn design_box_list(
+    state: &GameState,
+    player: Option<EmpireId>,
+    names: &Names,
+    nd: &NewDesign,
+    which: usize,
+) -> Option<(Vec<String>, usize)> {
+    let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
+    let (catalog, missions) = design_catalog(state, e)?;
+    let mut nd = nd.clone();
+    if !nd.started {
+        seed_new_design(state, player, &mut nd);
+    }
+    let parts = |l: &[moo3_data::ships::Component]| l.iter().map(|c| part_name(names, c)).collect();
+    Some(match which {
+        0 => (parts(&catalog.hulls), nd.hull),
+        1 => (parts(&catalog.styles), nd.style),
+        2 => {
+            let lines = missions.iter().map(|m| m.name.clone()).collect();
+            (lines, nd.mission as usize)
+        }
+        _ => return None,
+    })
+}
+
+/// Line `line` of the NEW DESIGN box `which` was picked: the box shows it,
+/// and the design made is dropped, as [`new_design_click`] does.
+pub fn pick_design_box(
+    which: usize,
+    line: usize,
+    state: &GameState,
+    player: Option<EmpireId>,
+    nd: &mut NewDesign,
+) {
+    if !nd.started {
+        seed_new_design(state, player, nd);
+    }
+    match which {
+        0 => nd.hull = line,
+        1 => nd.style = line,
+        _ => nd.mission = line as u32,
+    }
+    nd.draft = None;
+    nd.failed = false;
+}
+
 /// A click on the NEW DESIGN tab: `target` is a box's index in
 /// [`DESIGN_BOXES`], 3 for AUTO-BUILD or 4 for CONFIRM DESIGN. A box
 /// steps its choice and drops the made design; AUTO-BUILD makes one the
@@ -5230,8 +5274,7 @@ pub const DESIGN_TAB_WORDS: [(&str, [u8; 3]); 2] = [
     ("@189,0/@17,3", [255, 255, 255]),
 ];
 /// CURRENT DESIGNS' filter boxes (Ship Size, Mission, Stealth; drop-down
-/// menus in the original, here a click steps on and a right click back),
-/// Hide Obsolete and MARK OBSOLETE, by their places in `Tab10006`.
+/// menus, [`filter_box_list`]), Hide Obsolete and MARK OBSOLETE, by their places in `Tab10006`.
 pub const DESIGN_FILTER_BOXES: [&str; 3] = ["EUINRect@63,16", "EUINRect@63,40", "EUINRect@63,64"];
 pub const HIDE_OBSOLETE: &str = "_chStl";
 pub const MARK_OBSOLETE: &str = "_cbauto";
@@ -5253,8 +5296,8 @@ pub fn area_is(a: &crate::screen::Area, key: &str, origin: [f32; 2]) -> bool {
 
 /// What CURRENT DESIGNS has picked: the line of its list, the line of the
 /// parts box, Hide Obsolete (ticked as it opens, `0x90b088`), and the
-/// Ship Size (a place in the empire's hull list) and Mission filters
-/// (ALL when none).
+/// Ship Size (a place in the empire's hull list), Mission and Stealth
+/// filters (ALL when none).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CurrentPicks {
     pub design: usize,
@@ -5262,6 +5305,7 @@ pub struct CurrentPicks {
     pub hide_obsolete: bool,
     pub size: Option<usize>,
     pub mission: Option<u32>,
+    pub stealth: Option<bool>,
 }
 
 impl Default for CurrentPicks {
@@ -5272,6 +5316,7 @@ impl Default for CurrentPicks {
             hide_obsolete: true,
             size: None,
             mission: None,
+            stealth: None,
         }
     }
 }
@@ -5290,6 +5335,8 @@ pub fn current_designs(state: &GameState, e: &moo3_sim::Empire, picks: CurrentPi
         .enumerate()
         .filter(|(_, d)| !d.deleted && !(picks.hide_obsolete && d.obsolete))
         .filter(|(_, d)| picks.mission.is_none_or(|m| d.mission == m))
+        // The port has no stealth mark on designs yet: none is one.
+        .filter(|_| picks.stealth != Some(true))
         .filter(|(_, d)| match (picks.size, hull) {
             (None, _) => true,
             (Some(_), Some(h)) => d.data.as_deref().is_some_and(|x| x.hull == h),
@@ -5299,42 +5346,45 @@ pub fn current_designs(state: &GameState, e: &moo3_sim::Empire, picks: CurrentPi
         .collect()
 }
 
-/// A click on CURRENT DESIGNS' filter box `target` (0 Ship Size, 1
-/// Mission): the next choice, or the one before with `back`, ALL between
-/// the last and the first. The list goes back to its first line.
-pub fn current_filter_click(
+/// The list of CURRENT DESIGNS' filter box `which` (0 Ship Size, 1
+/// Mission, 2 Stealth) and the line its box shows: ALL comes first
+/// (`0x5182b0`), then the empire's hulls, the missions, or on and off.
+pub fn filter_box_list(
     state: &GameState,
     player: Option<EmpireId>,
-    target: usize,
-    back: bool,
-    picks: &mut CurrentPicks,
-) {
-    let Some(e) = shown_empire(state, player).and_then(|id| state.empire(id)) else {
-        return;
+    names: &Names,
+    picks: CurrentPicks,
+    which: usize,
+) -> Option<(Vec<String>, usize)> {
+    let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
+    let (catalog, missions) = design_catalog(state, e)?;
+    let word = |key: &str, plain: &str| names.strings.get(key).unwrap_or(plain).to_owned();
+    let mut lines = vec![word("CMNALL", "ALL")];
+    let picked = match which {
+        0 => {
+            lines.extend(catalog.hulls.iter().map(|c| part_name(names, c)));
+            picks.size.map(|i| i + 1)
+        }
+        1 => {
+            lines.extend(missions.iter().map(|m| m.name.clone()));
+            picks.mission.map(|m| m as usize + 1)
+        }
+        _ => {
+            lines.extend([word("CMNON", "ON"), word("CMNOFF", "OFF")]);
+            picks.stealth.map(|on| if on { 1 } else { 2 })
+        }
     };
-    let Some((catalog, missions)) = design_catalog(state, e) else {
-        return;
-    };
-    let n = if target == 0 {
-        catalog.hulls.len()
-    } else {
-        missions.len()
-    };
-    // ALL is place n of a ring of n + 1.
-    let now = match target {
-        0 => picks.size.unwrap_or(n),
-        _ => picks.mission.map_or(n, |m| m as usize),
-    };
-    let next = if back {
-        (now + n) % (n + 1)
-    } else {
-        (now + 1) % (n + 1)
-    };
-    let next = (next < n).then_some(next);
-    if target == 0 {
-        picks.size = next;
-    } else {
-        picks.mission = next.map(|m| m as u32);
+    Some((lines, picked.unwrap_or(0)))
+}
+
+/// Line `line` of the filter box `which` was picked. The list goes back to
+/// its first design.
+pub fn pick_filter(which: usize, line: usize, picks: &mut CurrentPicks) {
+    let place = line.checked_sub(1);
+    match which {
+        0 => picks.size = place,
+        1 => picks.mission = place.map(|m| m as u32),
+        _ => picks.stealth = place.map(|i| i == 0),
     }
     picks.design = 0;
     picks.part = 0;
@@ -5373,14 +5423,9 @@ pub fn current_design_view(
     let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
     let shown = current_designs(state, e, picks);
     let mut tab = View::default();
-    let (catalog, missions) = design_catalog(state, e).unzip();
-    let size = picks
-        .size
-        .and_then(|i| catalog.as_ref()?.hulls.get(i).map(|c| part_name(names, c)));
-    let mission = picks
-        .mission
-        .and_then(|m| missions.as_ref()?.get(m as usize).map(|r| r.name.clone()));
-    for (box_at, words) in DESIGN_FILTER_BOXES.iter().zip([size, mission, None]) {
+    for (which, box_at) in DESIGN_FILTER_BOXES.iter().enumerate() {
+        let words = filter_box_list(state, player, names, picks, which)
+            .and_then(|(lines, picked)| lines.get(picked).cloned());
         tab.texts
             .insert((*box_at).into(), words.unwrap_or_else(|| "ALL".into()));
     }
@@ -6548,20 +6593,11 @@ pub fn planets_list(
     (view, t, rows.iter().map(|r| (r.star, r.orbit)).collect())
 }
 
-/// The planets screen's DETAILS box (`plsShowR`, a drop-down menu in the
-/// original; here a click steps on and a right click back), its choices,
-/// and its VIEW BY box, whose one choice is Dominant.
+/// The planets screen's DETAILS box (`plsShowR`, a drop-down menu of
+/// [`PLANET_DETAILS`]) and its VIEW BY box, whose one choice is Dominant.
 pub const PLANET_DETAILS_BOX: &str = "plsShowR";
 pub const PLANET_VIEW_BOX: &str = "plsSorRV";
-/// The DETAILS box's next choice (`back`: the one before).
-pub fn next_planet_details(now: usize, back: bool) -> usize {
-    let n = PLANET_DETAILS.len();
-    if back {
-        (now + n - 1) % n
-    } else {
-        (now + 1) % n
-    }
-}
+pub const PLANET_VIEWS: [&str; 1] = ["Dominant"];
 
 /// The filter boxes under the planets list (each a check box whose label
 /// is its child; a tick goes in the box), and their words. With
@@ -6764,16 +6800,6 @@ pub fn planet_order(
         star: at,
         orbit,
     })
-}
-
-/// A sort box's next choice (`back`: the one before).
-pub fn next_planet_sort(now: usize, back: bool) -> usize {
-    let n = PLANET_SORTS.len();
-    if back {
-        (now % n + n - 1) % n
-    } else {
-        (now + 1) % n
-    }
 }
 
 /// The planets screen's line template (`PlanStat2`, root `PlanStat`,
@@ -7554,7 +7580,6 @@ pub(crate) mod tests {
         assert_eq!(other.middle, "PlStUnin");
         assert_eq!(other.details, "PlanStat_Det_Special");
         assert!(other.details_view.texts["@10,1"].starts_with("Population : "));
-        assert_eq!(next_planet_details(0, true), PLANET_DETAILS.len() - 1);
         // Set Migration marks the picked planet, or unmarks it.
         let star1 = moo3_core::StarId(1);
         let order = planet_order(&state, me, 2, (1, 3), &[]);
@@ -7581,8 +7606,6 @@ pub(crate) mod tests {
         assert_eq!(share(&up), (now + FUNDING_STEP).min(1000));
         let again = funding_order(&state, (1, 2), 2, false, std::slice::from_ref(&up)).unwrap();
         assert_eq!(share(&again), now.max(share(&up)) - FUNDING_STEP);
-        assert_eq!(next_planet_sort(6, false), 0);
-        assert_eq!(next_planet_sort(0, true), 6);
         assert_eq!(production(&state, me), [24, 0, 14]);
     }
 
@@ -8438,6 +8461,18 @@ pub(crate) mod tests {
         let (v, _) = new_design_view(&state, me, &names, &nd).unwrap();
         assert_eq!(v.models[DESIGN_MODEL].1, "shp03");
         nd.hull = 0;
+        // Its boxes' lists hold every choice, and a line picked shows.
+        for which in 0..3 {
+            let (lines, _) = design_box_list(&state, me, &names, &nd, which).unwrap();
+            assert!(lines.len() > 1 && lines.iter().all(|l| !l.is_empty()));
+            let last = lines.len() - 1;
+            pick_design_box(which, last, &state, me, &mut nd);
+            let (v, _) = new_design_view(&state, me, &names, &nd).unwrap();
+            assert_eq!(v.texts[DESIGN_BOXES[which]], lines[last]);
+            let (_, picked) = design_box_list(&state, me, &names, &nd, which).unwrap();
+            assert_eq!(picked, last);
+            pick_design_box(which, 0, &state, me, &mut nd);
+        }
         new_design_click(2, true, &state, me, &mut nd);
         assert!(nd.mission > 0);
         new_design_click(2, false, &state, me, &mut nd);
@@ -10188,16 +10223,29 @@ pub fn policy_panel(
     view
 }
 
+/// The government box's governments, and the place of the one it shows.
+pub fn government_list(
+    state: &GameState,
+    player: Option<EmpireId>,
+    queued: &[Command],
+    pick: Option<u8>,
+) -> Option<(Vec<u8>, usize)> {
+    let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
+    let now = pick.unwrap_or_else(|| queued_government(queued, e.government));
+    let all: Vec<u8> = government_choices(e.government).collect();
+    let picked = all.iter().position(|&g| g == now).unwrap_or(0);
+    Some((all, picked))
+}
+
 /// What a click on a policy panel's rect `rect` does: the arrows step the
-/// slider by one (order 48 or 49), the government box steps to the next
-/// government of the series, Change orders the one shown (order 47), and
+/// slider by one (order 48 or 49), Change orders the government shown
+/// (order 47; its box opens [`government_choices`]' list), and
 /// the colonization panel's On and Off order the policy (order 80; the
 /// original sends it when the screen closes, `0x42d9d0`).
 /// Returns the order and the government now shown.
 pub fn policy_click(
     panel: usize,
     rect: &str,
-    right: bool,
     state: &GameState,
     player: Option<EmpireId>,
     queued: &[Command],
@@ -10227,13 +10275,6 @@ pub fn policy_click(
         Some("Emp_Policies_GovernmentType_Panel") => {
             let now = pick.unwrap_or_else(|| queued_government(queued, e.government));
             match rect {
-                "GTypeDDM" => {
-                    let all: Vec<u8> = government_choices(e.government).collect();
-                    let i = all.iter().position(|&g| g == now).unwrap_or(0);
-                    let n = all.len().max(1);
-                    let next = if right { i + n - 1 } else { i + 1 } % n;
-                    (None, all.get(next).copied())
-                }
                 "ChgGovtR" => (Some(Command::SetGovernment { government: now }), Some(now)),
                 _ => (None, pick),
             }
@@ -10518,13 +10559,13 @@ mod policy_tests {
     fn sliders_step_from_the_queued_setting() {
         let s = state();
         let e = s.empire(shown_empire(&s, None).unwrap()).unwrap().clone();
-        let up = policy_click(1, "HighrRct", false, &s, None, &[], None).0;
+        let up = policy_click(1, "HighrRct", &s, None, &[], None).0;
         let level = (e.oppression + 1).clamp(0, 10) as u8;
         assert_eq!(up, Some(Command::SetOppression { level }));
         let top = [Command::SetOppression { level: 10 }];
-        let up = policy_click(1, "HighrRct", false, &s, None, &top, None).0;
+        let up = policy_click(1, "HighrRct", &s, None, &top, None).0;
         assert_eq!(up, Some(Command::SetOppression { level: 10 }));
-        let down = policy_click(4, "LowerRct", false, &s, None, &top, None).0;
+        let down = policy_click(4, "LowerRct", &s, None, &top, None).0;
         assert!(matches!(down, Some(Command::SetSlaveOppression { .. })));
         let v = policy_panel(1, &s, None, &top, None, None);
         assert_eq!(v.shift["Thumb"], [on_bar(10), 0.0]);
@@ -10574,19 +10615,13 @@ mod policy_tests {
         // Off at the start: the second button is lit.
         let v = policy_panel(0, &s, None, &[], None, None);
         assert_eq!(v.radio[COLONIZATION_GROUP], 1);
-        let on = policy_click(0, "RBtnR001", false, &s, None, &[], None).0;
+        let on = policy_click(0, "RBtnR001", &s, None, &[], None).0;
         assert_eq!(on, Some(Command::SetAutoColonize { on: true }));
-        let off = policy_click(0, "RBtnR002", false, &s, None, &[], None).0;
+        let off = policy_click(0, "RBtnR002", &s, None, &[], None).0;
         assert_eq!(off, Some(Command::SetAutoColonize { on: false }));
-        assert_eq!(
-            policy_click(0, "Header", false, &s, None, &[], None).0,
-            None
-        );
+        assert_eq!(policy_click(0, "Header", &s, None, &[], None).0, None);
         // The other panels take no such click.
-        assert_eq!(
-            policy_click(2, "RBtnR001", false, &s, None, &[], None).0,
-            None
-        );
+        assert_eq!(policy_click(2, "RBtnR001", &s, None, &[], None).0, None);
         // The queued order shows at once, then the empire's own setting.
         let queued = [on.unwrap()];
         let v = policy_panel(0, &s, None, &queued, None, None);
@@ -10609,18 +10644,21 @@ mod policy_tests {
     }
 
     #[test]
-    fn the_government_box_steps_through_the_series() {
+    fn the_government_box_lists_the_series() {
         let s = state();
         let e = s.empire(shown_empire(&s, None).unwrap()).unwrap().clone();
-        let choices: Vec<u8> = government_choices(e.government).collect();
-        let (none, pick) = policy_click(3, "GTypeDDM", false, &s, None, &[], None);
-        assert_eq!(none, None);
-        let pick = pick.unwrap();
-        assert!(choices.contains(&pick));
-        if choices.len() > 1 {
-            assert_ne!(pick, e.government);
-        }
-        let (order, _) = policy_click(3, "ChgGovtR", false, &s, None, &[], Some(pick));
+        let (all, picked) = government_list(&s, None, &[], None).unwrap();
+        assert!(all.iter().copied().eq(government_choices(e.government)));
+        assert_eq!(all[picked], e.government);
+        let pick = *all.last().unwrap();
+        let (_, picked) = government_list(&s, None, &[], Some(pick)).unwrap();
+        assert_eq!(picked, all.len() - 1);
+        // The box itself orders nothing.
+        assert_eq!(
+            policy_click(3, "GTypeDDM", &s, None, &[], None),
+            (None, None)
+        );
+        let (order, _) = policy_click(3, "ChgGovtR", &s, None, &[], Some(pick));
         assert_eq!(order, Some(Command::SetGovernment { government: pick }));
         let v = policy_panel(3, &s, None, &[], Some(pick), None);
         assert_eq!(
