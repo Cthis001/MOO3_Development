@@ -1812,6 +1812,31 @@ The larger ECONOMICS panel (`0x576ac0`, `0x577470`):
   (slots 181 `0x699570`, 190, 365 `0x6a12a0`) and the base the industry; for
   research it is the research points and the test tubes (slot 182, 367
   `0x6a1490`).
+- **The funding sliders** hold whole AU, not shares: one object at `0x958fb4`
+  with seven values (+8) and their total (+0x18), set up in `0x572b30` from
+  the budget to split (slot 245, `0x69f8f0`) and each share's AU (slot
+  `0x3f4`, `0x69b3b0`, cut). The seventh is what is left over.
+  - *Setting one* (`0x58c5f0`): the rest makes up for it; once that has run
+    out the others give an AU each in turn.
+  - *Words* (`0x577470`): AU of the total, `%.0f%%`, so share 45 of 114281 AU
+    (5142, 4.4995%) reads 4%.
+  - *Figures*: `0x577470` ends in `0x576ac0(0, 0, 0)`, which works Production,
+    Pollution, Expenses and Ending Bank out from the sliders; `0x5782c0` does
+    Production and Research Points. AU become shares first, rounded up (slot
+    `0x3f0`, `0x69b2c0`).
+  - *Drag* (`0x7061a0`): the bar is 75 wide, the thumb 18; its middle is the
+    value, moved by the pointer's whole pixels, cut to AU (`0x577ae0`). The
+    figures follow when it is let go.
+  - *A press beside the thumb* (`0x705ed0`, `0x707850`) moves it 5 pixels
+    towards the pointer, unless that leaves the bar; held, again after 0.5 s
+    and then every 0.1 s.
+  - *Arrows* (`0x577bf0`): `max(1, total * 0.01 + 0.05)` cut to AU, or 1 AU
+    while the panel shows AU; held, again after 1 s, then every 0.1 s.
+  - *Orders*: `0x578ba0`, as the screen closes or changes planet, sends order
+    4 for the tax and order 6 for categories 1 to 6, saying which the person
+    did not move. `0x572060` applies an order to the planet at once
+    (`0x6faf70`). The port gives the orders as the button is let go and shows
+    the planet as they leave it (`main_screen::ordered_planet`).
 - **Signs**: `ico_nomorespending` when the money has nowhere to go: an empty
   queue, terraforming that needs less than its money, research without test
   tubes, or a budget under 1 AU. `ico_Fund_exclam` when more than 1 AU is
