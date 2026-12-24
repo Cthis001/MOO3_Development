@@ -365,7 +365,7 @@ Lines seen in the original, with their rows, all raised by the port:
 population falling `LostPlanetPopDown` (LOSTPL01 to 03), a planet's
 defence lost `SBDefendLost` (SBATTL01 to 03), a planet bombarded
 `TheyBombarded` (SCTHBMB1), technologies stolen `StealTechT` (StlTch01 to
-03).
+03) and, for the thief, `StealTechS` (STEAL01 to 03).
 
 Four shipped lines hold a second `\*KEY` (`SPY66`, `SPY70`, `SCIBDRC2`,
 `Event069`). The original shows `SPY71`'s text alone, so the string reader

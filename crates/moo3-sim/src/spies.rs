@@ -530,6 +530,13 @@ fn signed_roll(rng: &mut GameRng, n: i64) -> i64 {
     }
 }
 
+/// Whether a check's roll is under its sum. The original compares without
+/// sign (`0x68a3fd`, `0x68a594`), so a sum below 0 always passes; see
+/// `docs/original-bugs.md`.
+fn under(roll: i64, sum: i64) -> bool {
+    sum < 0 || roll < sum
+}
+
 /// What a spy was doing when its dice turned against it (the last
 /// argument of office slots 38 to 45: 0 to 3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -651,7 +658,7 @@ impl Dice<'_> {
             v -= self.pressure(t).round();
         }
         v += self.advantage[s.slot()];
-        self.rng.range_i64(1, 151) < v
+        under(self.rng.range_i64(1, 151), v)
     }
 
     /// `0x68a420`: the saving roll (`SpySavingRolls`).
@@ -671,7 +678,7 @@ impl Dice<'_> {
             v -= self.pressure(t).round();
         }
         v += self.advantage[s.slot()];
-        self.rng.range_i64(1, r.saving_die + 1) < v
+        under(self.rng.range_i64(1, r.saving_die + 1), v)
     }
 
     /// Tell the owner, and the target where it hears, what became of `s`
@@ -1192,22 +1199,33 @@ impl Dice<'_> {
         let dagger = self.dagger(s);
         // StealTech reads the thief instead of its dagger (`0x6cea80`).
         let thief = (m.id == "SPYMIS26").then_some(s.owner);
-        if !strike(
+        let Some(struck) = strike(
             m,
             (target, dagger, thief),
             self.planets,
             &mut *self.host,
             self.rng,
-        ) {
+        ) else {
             return;
-        }
-        // The thief would hear of a theft with the technology, which only
-        // the victim's side ever sets; every other mission names its
-        // target.
-        if m.source != "StealTechS" && !m.source.is_empty() {
-            let mut r = Report::new(s.owner, m.source.as_str());
-            r.value1 = Some(Value::Empire(target));
-            self.host.report(r);
+        };
+        // The thief hears of a theft with the technology and the victim,
+        // and nothing when none was taken (`0x9c6060`/`0x9c6064`, set by
+        // `0x680e00` and cleared after each mission); every other mission
+        // names its target.
+        if !m.source.is_empty() {
+            let target = Value::Empire(target);
+            let r = Report::new(s.owner, m.source.as_str());
+            let r = match struck.stolen {
+                _ if m.source != "StealTechS" => Some(r.value1(target)),
+                Some(app) => self
+                    .host
+                    .tech_id(app)
+                    .map(|id| r.value1(Value::Tech(id)).value2(target)),
+                None => None,
+            };
+            if let Some(r) = r {
+                self.host.report(r);
+            }
         }
         if m.turns > 1 {
             self.lasting.push(Lasting {
@@ -1298,7 +1316,7 @@ impl Dice<'_> {
     /// Slots 56 and 61 (`0x68a5b0`, `0x68d020`): whom the target blames.
     /// The scandal roll (with the owner's press) gives a certainty; a
     /// lottery over its row picks rightly accused, a known enemy or none
-    /// (weights as they are, the 0.2 threshold). A known enemy is drawn the
+    /// (weights as they are, no threshold: `0x68d0c7`). A known enemy is drawn the
     /// same way from the empires the target has no record with (2 balls
     /// each: the original counts minus the two relation bands, -1 each
     /// without a record). Rightly accused falls through to the "none"
@@ -1336,11 +1354,7 @@ impl Dice<'_> {
             .filter(|e| e.id != target && !self.host.met(target, e.id))
             .map(|e| (e.id, 2))
             .collect();
-        crate::ground::plain_pick(
-            &strangers,
-            Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO),
-            self.rng,
-        )
+        crate::ground::plain_pick(&strangers, Fixed::ZERO, self.rng)
     }
 
     /// Slot 62 (`0x68cbc0`): `CasusBel -=` and `DiploPts -=` (sums of the
@@ -1396,7 +1410,7 @@ impl Dice<'_> {
 
 /// `0x6cfc70`: a mission of the spy's circle, by lottery: each row's
 /// balls, black and blue operations times how open the target is to
-/// them, rounded down. A row of class `NA` draws nothing.
+/// them, rounded down, however few (see [`lottery`]). A row of class `NA` draws nothing.
 fn draw(rules: &SpyRules, circle: u8, black: u8, blue: u8, rng: &mut GameRng) -> Option<usize> {
     let open = |i: u8| {
         rules
@@ -1432,12 +1446,19 @@ fn with_dagger(m: &MissionRow, dagger: i64, rng: &mut GameRng) -> String {
     }
 }
 
+/// What a mission's effect did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Struck {
+    /// The technology a theft took.
+    stolen: Option<usize>,
+}
+
 /// A mission's effect on `target` for one turn (`0x6cc5e0` and
 /// `0x6cdf00`): the effect of its class takes the target (a planet of it
 /// for planet modifiers, a roll), reads the row's text with the dagger
 /// (or the thief's number for StealTech), takes a turn with the
 /// first-turn flag (which posts the row's target report) and applies its
-/// modifiers. `false` for a class the original cannot make.
+/// modifiers. `None` for a class the original cannot make.
 ///
 /// The modifiers go on the target's lists, which the ageing step empties
 /// (empire slot 49) before anything reads them, so they never count; see
@@ -1448,10 +1469,11 @@ fn strike(
     planets: &[Vec<(StarId, u8)>],
     host: &mut dyn Host,
     rng: &mut GameRng,
-) -> bool {
+) -> Option<Struck> {
     if !crate::events::known_class(&m.class) {
-        return false;
+        return None;
     }
+    let done = Some(Struck::default());
     let mut at = None;
     if m.class == "EvPltMod" {
         let own = planets
@@ -1477,10 +1499,11 @@ fn strike(
     // a byte; 0 when it is not a number).
     if m.class == "EvTechXf" {
         let thief = crate::events::strict(&text).map_or(0, |n| u32::from(n as u8));
-        if let Some(app) = host.steal(target, EmpireId(thief), rng) {
+        let stolen = host.steal(target, EmpireId(thief), rng);
+        if let Some(app) = stolen {
             tech_report(host, app);
         }
-        return true;
+        return Some(Struck { stolen });
     }
     // `tSendReserveShipsToDelayBox` and `tSendReserveGruntsToDelayBox`
     // (slot 4, `0x680740`, `0x680b00`): the text is the count; the target
@@ -1498,7 +1521,7 @@ fn strike(
             r.value1 = Some(Value::Number(sent));
             host.report(r);
         }
-        return true;
+        return done;
     }
     // The text is the area kind; the target report has the planet and
     // the building.
@@ -1512,12 +1535,9 @@ fn strike(
                 host.report(r);
             }
         }
-        return true;
+        return done;
     }
-    let Some(effect) = crate::events::effect_of(&m.class, &text, rng) else {
-        return false;
-    };
-    match effect {
+    match crate::events::effect_of(&m.class, &text, rng)? {
         Effect::Planet { .. } => {
             if let (Some((star, orbit)), false) = (at, m.target.is_empty()) {
                 let mut r = Report::new(target, m.target.as_str());
@@ -1542,7 +1562,7 @@ fn strike(
         }
         _ => {}
     }
-    true
+    done
 }
 
 /// The start of the spy step (`0x6cecf0`): each lasting mission, in
@@ -1560,7 +1580,8 @@ pub fn lasting_turn(world: &World<'_>, spies: &mut Spies, host: &mut dyn Host, r
             *slot = None;
             continue;
         };
-        if !strike(m, (l.target, l.dagger, None), world.planets, host, rng) || l.turns == 0 {
+        let struck = strike(m, (l.target, l.dagger, None), world.planets, host, rng);
+        if struck.is_none() || l.turns == 0 {
             *slot = None;
         }
     }
@@ -1659,10 +1680,11 @@ pub fn enqueue(rules: &SpyRules, mods: &Modifiers, office: &mut Office, circle: 
 
 /// `0x6cd290`'s lottery (and `0x6cd180`, `0x6cd450`): the generic
 /// weighted list, entries merged by key (`0x4201c0` mode 0), each with
-/// its weight as it is (they all clear the "squared" flag), with the
-/// `"0.2"` threshold.
+/// its weight as it is (they all clear the "squared" flag). They set the
+/// `"0.2"` threshold and then clear it (`0x6cfce1` to `0x6cfcf0` in the
+/// mission's draw), so an entry with few balls still takes part.
 fn lottery(rng: &mut GameRng, balls: &[(usize, i64)]) -> Option<usize> {
-    crate::ground::plain_pick(balls, Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO), rng)
+    crate::ground::plain_pick(balls, Fixed::ZERO, rng)
 }
 
 /// Adds `w` balls for `key`, merging with an entry already there
@@ -2563,6 +2585,7 @@ mod tests {
     struct Log {
         sabotaged: Vec<(EmpireId, usize)>,
         stolen: Vec<(EmpireId, EmpireId)>,
+        nothing_to_steal: bool,
         reports: Vec<Report>,
         /// Pairs with a relation record.
         met: Vec<(u32, u32)>,
@@ -2583,7 +2606,7 @@ mod tests {
         }
         fn steal(&mut self, victim: EmpireId, thief: EmpireId, _: &mut GameRng) -> Option<usize> {
             self.stolen.push((victim, thief));
-            Some(4)
+            (!self.nothing_to_steal).then_some(4)
         }
         fn tech_id(&self, app: usize) -> Option<String> {
             Some(format!("Tech{app}"))
@@ -2780,7 +2803,7 @@ mod tests {
     }
 
     #[test]
-    fn a_thief_steals_but_only_the_victim_hears() {
+    fn a_thief_steals_and_both_sides_hear() {
         let mut r = rules();
         fix(&mut r, row::MISSION, 6);
         r.activity = [Fixed::ONE; 4];
@@ -2802,10 +2825,50 @@ mod tests {
         let mut log = Log::default();
         phase(&world, &mut spies, 5, &mut log, &mut GameRng::new(3));
         assert_eq!(log.stolen, [(EmpireId(0), EmpireId(1))]);
-        assert_eq!(log.reports.len(), 1);
-        let r = &log.reports[0];
-        assert_eq!((r.empire, r.kind.as_str()), (EmpireId(0), "StealTechT"));
-        assert_eq!(r.value1, Some(Value::Tech("Tech4".to_string())));
+        // Each side hears of the technology and the victim, the victim first.
+        let tech = Some(Value::Tech("Tech4".to_string()));
+        let victim = Some(Value::Empire(EmpireId(0)));
+        for (r, (to, kind)) in log
+            .reports
+            .iter()
+            .zip([(0, "StealTechT"), (1, "StealTechS")])
+        {
+            assert_eq!((r.empire, r.kind.as_str()), (EmpireId(to), kind));
+            assert_eq!((&r.value1, &r.value2), (&tech, &victim));
+        }
+        assert_eq!(log.reports.len(), 2);
+        // With nothing to take, nobody hears of it.
+        let mut log = Log {
+            nothing_to_steal: true,
+            ..Log::default()
+        };
+        phase(&world, &mut spies, 5, &mut log, &mut GameRng::new(3));
+        assert_eq!(log.stolen.len(), 1);
+        assert!(log.reports.is_empty(), "{:?}", log.reports);
+    }
+
+    #[test]
+    fn a_check_with_a_sum_below_zero_passes() {
+        assert!(under(1, 2) && under(100, -1));
+        assert!(!under(2, 2) && !under(1, 0));
+    }
+
+    #[test]
+    fn a_mission_with_few_balls_is_still_drawn() {
+        let mut r = rules();
+        r.activity = [Fixed::ONE; 4];
+        r.missions = vec![
+            mission("Often", 6, 0, "EvResSab", 1, "1"),
+            mission("Rare", 6, 0, "EvResSab", 1, "1"),
+        ];
+        // A tenth of the average weight.
+        r.missions[0].balls = 95;
+        r.missions[1].balls = 5;
+        let mut rng = GameRng::new(4);
+        let rare = (0..2000)
+            .filter(|_| draw(&r, 6, 0, 0, &mut rng) == Some(1))
+            .count();
+        assert!((60..140).contains(&rare), "{rare}");
     }
 
     #[test]
@@ -2841,11 +2904,11 @@ mod tests {
         m.target = "CutT".into();
         let mut log = Log::default();
         let mut rng = GameRng::new(1);
-        assert!(strike(&m, (EmpireId(1), 4, None), &[], &mut log, &mut rng));
+        assert!(strike(&m, (EmpireId(1), 4, None), &[], &mut log, &mut rng).is_some());
         m.class = "EvGrRDly".into();
-        assert!(strike(&m, (EmpireId(2), 4, None), &[], &mut log, &mut rng));
+        assert!(strike(&m, (EmpireId(2), 4, None), &[], &mut log, &mut rng).is_some());
         m.class = "EvShADes".into();
-        assert!(strike(&m, (EmpireId(3), 4, None), &[], &mut log, &mut rng));
+        assert!(strike(&m, (EmpireId(3), 4, None), &[], &mut log, &mut rng).is_some());
         assert_eq!(
             log.waits,
             [
@@ -2862,18 +2925,18 @@ mod tests {
         assert_eq!(log.reports[0].value1, Some(Value::Number(2)));
         // Nothing sent, nothing reported.
         m.modifiers = "0".into();
-        assert!(strike(&m, (EmpireId(1), 4, None), &[], &mut log, &mut rng));
+        assert!(strike(&m, (EmpireId(1), 4, None), &[], &mut log, &mut rng).is_some());
         assert_eq!(log.reports.len(), 3);
         // A building: the text is the area kind; none found, no report.
         let mut m = mission("Raze", 1, 0, "EvBldDes", 1, "6");
         m.target = "RazeT".into();
-        assert!(strike(&m, (EmpireId(4), 4, None), &[], &mut log, &mut rng));
+        assert!(strike(&m, (EmpireId(4), 4, None), &[], &mut log, &mut rng).is_some());
         assert_eq!(log.waits.last(), Some(&(EmpireId(4), false, 106)));
         let r = log.reports.last().unwrap();
         assert_eq!(r.kind, "RazeT");
         assert_eq!(r.value2, Some(Value::Tech("Barracks".into())));
         m.modifiers = "5".into();
-        assert!(strike(&m, (EmpireId(4), 4, None), &[], &mut log, &mut rng));
+        assert!(strike(&m, (EmpireId(4), 4, None), &[], &mut log, &mut rng).is_some());
         assert_eq!(log.reports.len(), 4);
     }
 

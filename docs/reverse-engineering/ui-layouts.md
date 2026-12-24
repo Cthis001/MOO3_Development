@@ -4433,6 +4433,27 @@ free (`0x516410`), and the figures turn red when the parts do not fit.
   ships of the empire's task forces (slot `0x3dc`). Antaran expeditions are in
   another list (`+0x274`) and do not count.
 
+## FLEETS: row spacing and the order of equal names (2026-12-24)
+
+- **Spacing.** The list's hook (`SDYNHOOK` on `sdfFLScr`) puts 3 between rows
+  34 high (`0x704c10`), so they stand 37 apart and 10 show. It scrolls by whole
+  lines, the last position being the lines less 10; an arrow or a wheel notch
+  moves one, the track 10. The ship list has no gap and shows 13.
+- **The sort** (`0x51d390`, called from `0x515360`) is a second copy of the ship
+  builder's `0x5a4650` and works step by step the same: it does not keep the
+  order of equals, and `0x513a10` has no second key. Its counter is its own
+  (`0x958ed4`), -4 when the program starts.
+- **When.** Once each time `0x515440` runs: as the tab opens, at a click on a
+  Show box, and when Sort By changes to another line.
+- **What goes in:** Reserves, Delay Box, the systems in the order the empire
+  came to have them, then the task forces by their places. By size a system
+  counts as its ships less 100,000,000, so systems go last.
+- On the KLACKON turn-200 save the first sort puts Drakka's `10  I.F. Det`
+  before Achird's; of the nine counter values only 2 puts Achird's first. The
+  port has the same sort and counter (`main_screen::sort_fleets`). It lists
+  task forces by id, not by place, so names alike can still differ once a new
+  one has taken an empty place.
+
 ## FLEETS: short names, rows and scrap marks (QA round 15)
 
 - **Names.** The task force list takes its sizes from `FLSVS` (Detach, Squad,

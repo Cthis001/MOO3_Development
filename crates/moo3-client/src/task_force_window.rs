@@ -1224,7 +1224,7 @@ fn sort_pool(game: Game<'_>, pool: &mut [ShipId]) {
 
 /// The original's own sort (`0x5a4650`), which does not keep the order of
 /// equals: ships of one speed come out mixed, and the list shows them so.
-fn quick_sort<T>(mut v: &mut [T], less: &dyn Fn(&T, &T) -> bool, turn: &mut isize) {
+pub(crate) fn quick_sort<T>(mut v: &mut [T], less: &dyn Fn(&T, &T) -> bool, turn: &mut isize) {
     let step = |turn: &mut isize| {
         let now = *turn;
         *turn = if now >= 4 { -4 } else { now + 1 };

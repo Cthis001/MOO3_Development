@@ -19,5 +19,10 @@ Steps:
 5. All tests on Windows and Linux, two copies of a game compared every turn,
    then merge.
 
+6. After the merge, QA's two rows on the turn-200 save: "15 Short Pack" showing
+   where the original's list ends, and the two "10 I.F. Det" the other way
+   round. The rows stand 37 apart, not 34, so 10 show, not 11; the list gets
+   the original's sort, with its own counter, and the systems' order.
+
 Names and the list are game state, so both rules use only that state and give
 the same on every machine.
