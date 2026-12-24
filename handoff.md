@@ -1,48 +1,37 @@
-# Handoff: Regional Zoning and the room on unowned planets, 2026-12-24
+# Handoff: unrest and production of turn 202, 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before is
-`git show 1d001b0:handoff.md` (scroll bar thumbs, game menu); what it and the
-ones it names list as left, next or for the next QA still stands.
+[`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
+`git log -- handoff.md`; what they list as left still stands.
 
 ## What this thread did
 
-Plan: [`docs/plans/9.32-empire-zoning.md`](docs/plans/9.32-empire-zoning.md).
-Rules: `ui-layouts.md`, "Empire policies"; `planet-governor.md`, "Zones";
-`population.md`, "In the planets list".
+Plan and figures: [`docs/plans/9.8-unrest-turn-202.md`](docs/plans/9.8-unrest-turn-202.md).
 
-* Regional Zoning is a policy of each empire (`Empire::zoning`), set by a click
-  (`Command::SetZoning`, tag 125) and read from original saves. The planet
-  governors follow it by the original's rules, so a loaded game whose person has
-  Specialized or Balanced plays differently from before.
-* The Planets list gives planets nobody owns the room they have for the viewer's
-  people, not 0 (`GameState::planet_room`).
-* Network protocol 19, save version 17. Games where every empire is Natural hash
-  as before.
-* Development Plans LOAD and SAVE and the research forecast came with PR 508.
+* QA's turn 202 (the original's Achird planets restless and making less, the
+  port's not) is chance: a forced labourer in Achird I's government area died
+  in the original's game and lived in the port's. Played from the original's
+  own turn 201, the port gives the same drop to the last figure.
+* The planet screen's UNREST count and UNEMPLOYMENT RATE were read wrongly.
+* Shields and bases finished in a turn guard against piracy the same turn.
+* One turn from each save of turns 200 to 205: 2087 of 2260 planets have the
+  save's unrest (2052 before), KLACKON 202 of 209.
 
-## Checked with the original's data
+## For the next QA
 
-* The KLACKON turn-200 save opens on Specialized; clicks on the buttons and
-  their labels change it.
-* Four unowned planets of a turn-1 game (Unuk I to IV: 48, 24, 29, 36) show the
-  figures of the original's own picture of that save.
-* `driver.sh compare` on autosaves 196 to 200: no count got worse, a few got
-  better, but the player's balance is up to 8% further off in total. Not traced.
-* Not tried: a turn played after changing the zoning, and saving and loading a
-  development plan in the window.
+* Turns played on from one save drift apart with the dice, in the labourers
+  first. Compare by opening the original's autosave of a turn in the port and
+  playing one turn.
+* The original's saves of turns 200 to 205 are `unrest_t200_t205.zip` in the
+  project's files. The ground is `autosave_compare`'s `planet_unrest`.
+* The two figures on DEMOGRAPHIC INFO were not looked at in the window.
 
 ## Left
 
-* 9 of the 25 install-gated `original` tests fail on the turn 196 to 198
-  autosaves now in the install, on main as here. Cause unknown.
-* A planet special shows as "-" without a name (Yhe II, seed 2, turn 1), seen
-  before PR 520, which may have mended it.
-
-* Forced labour's Allowed and Disallowed (empire setting 3, `+0x1fc`) is not in
-  the sim; the radio only shows Allowed.
-* The Planets list's VIEW BY has only Dominant; the original's room follows the
-  species picked there.
-* Colony ship and AI lookups (`PlanetLists::new`) still add the asking empire's
-  `MaxPop` on planets nobody owns; the original does so for the Guardian only.
+* About 170 of the computers' planet turns still miss the save's unrest, and
+  660 their infrastructure by a thousandth or more. Not traced.
+* Bleoberis II finishes two buildings a turn before the original (turn 200).
+* In one run of the port from turn 200, KLACKON's research rose by about 75%
+  on turn 202 on every planet (the original's did not by turn 205). Most
+  likely a random event; not looked into.
