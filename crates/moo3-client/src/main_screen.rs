@@ -6799,7 +6799,8 @@ pub const PLANET_FILTER_NAMES: [&str; 8] = [
 /// is a system where the empire holds a planet; an enemy is an empire at
 /// war with it with a task force at the star. "Similar Environment" keeps
 /// planets of climate class 0 to 3 (`0x4ce2c0`) for the species VIEW BY
-/// names, or the empire's own.
+/// names, or the empire's own. Revolt and Unrest are one test, as in the
+/// original (`0x4ce5e2`): a worst region's state of 1 to 4, anyone's planet.
 fn planet_passes(state: &GameState, me: EmpireId, r: &PlanetRow, filters: u8, view: usize) -> bool {
     let on = |k: u8| filters & (1 << k) != 0;
     let enemy_here = || {
@@ -6827,10 +6828,18 @@ fn planet_passes(state: &GameState, me: EmpireId, r: &PlanetRow, filters: u8, vi
             .and_then(|(species, p)| class_for(state, p, species))
             .is_some_and(|class| class <= 3)
     };
-    (!on(0) || r.unrest_state >= 4 && r.owner == Some(me))
-        && (!on(1) || (1..=3).contains(&r.unrest_state) && r.owner == Some(me))
-        && (!on(2) || r.owner.is_none())
-        && (!on(3) || r.owner == Some(me))
+    // The planet as it is now, whatever the viewer's scan shows.
+    let now = planet_at(state, r.star, r.orbit);
+    let holder = now.and_then(|p| p.owner);
+    // Only a colony's turn sets the planet's state (`0x699630`).
+    let unrest = || {
+        now.filter(|p| p.owner.is_some())
+            .and_then(|p| p.body.regions.iter().map(|r| r.unrest_state).max())
+            .is_some_and(|worst| (1..=4).contains(&worst))
+    };
+    (!(on(0) || on(1)) || unrest())
+        && (!on(2) || holder.is_none())
+        && (!on(3) || holder == Some(me))
         && (!on(4) || !enemy_here())
         && (!on(5) || mine_in_system())
         && (!on(6) || similar())
@@ -6898,6 +6907,66 @@ pub fn known_planet_rows(state: &GameState, empire: EmpireId) -> Vec<PlanetRow> 
 
 /// The planets screen's order buttons (`PlsOrder`), by their words.
 pub const PLANET_ORDERS: [&str; 3] = ["Send Colony Ship", "Send Outpost Ship", "Set Migration"];
+/// Where each sits in `PlsOrder`: their rects share a name.
+pub const PLANET_ORDER_RECTS: [&str; 3] = [
+    "PlsOrder/EUINRect@1,0",
+    "PlsOrder/EUINRect@168,0",
+    "PlsOrder/EUINRect@336,0",
+];
+
+/// Whether button `button` of [`PLANET_ORDERS`] is active for a planet, or
+/// grey (`0x4cd6c0`, `0x4cbe50`). It goes by the planet as it is now, not as
+/// the viewer last saw it, and never by whether a ship is waiting:
+/// - Send Colony Ship: no empire holds it (the Guardian, slot 32, is none);
+/// - Send Outpost Ship: the same, and no outpost of the viewer's is there;
+/// - Set Migration: [`GameState::may_target`] (`0x693a30`).
+pub fn planet_order_active(
+    state: &GameState,
+    viewer: EmpireId,
+    button: usize,
+    (star, orbit): (usize, u8),
+) -> bool {
+    let Some(p) = planet_at(state, star, orbit) else {
+        return false;
+    };
+    let free = p
+        .owner
+        .map_or(true, |o| o.0 >= moo3_sim::guardian::GUARDIAN.0);
+    match button {
+        0 => free,
+        1 => free && p.outpost_of() != Some(viewer),
+        2 => {
+            u32::try_from(star).is_ok_and(|s| state.may_target(moo3_core::StarId(s), orbit, viewer))
+        }
+        _ => false,
+    }
+}
+
+/// The kinds of base on a planet, Missile, Beam and Fighter (planet slot
+/// 373, `0x6a3790`): in its own buildings and those of its regions and their
+/// areas, but for a region its owner does not hold or one in revolt.
+fn planet_bases(state: &GameState, p: &moo3_sim::system::Planet) -> [bool; 3] {
+    let Some(rules) = state.races.as_deref() else {
+        return [false; 3];
+    };
+    let regions = p
+        .body
+        .regions
+        .iter()
+        .filter(|r| r.held_by(p.owner) && r.unrest_state < moo3_sim::government::REVOLT);
+    let buildings: Vec<_> = regions
+        .flat_map(|r| r.buildings.iter().chain(r.area_buildings.iter().flatten()))
+        .chain(&p.buildings)
+        .collect();
+    ["MisBase", "FireBase", "FightBas"].map(|tag| {
+        let tag = moo3_sim::modifiers::Tag::new(tag);
+        buildings.iter().any(|&&b| {
+            moo3_sim::planet_buildings::values(&rules.research, b)
+                .iter()
+                .any(|v| v.tag == tag)
+        })
+    })
+}
 
 /// The order a planets screen button gives for the picked planet:
 /// - Send Colony Ship and Send Outpost Ship send the first idle colony
@@ -7436,9 +7505,18 @@ pub fn planet_line(
             Vec::new()
         }
         3 => {
-            // Planet classes are not ported: the first class word.
+            // Both classes, always (`0x4cb8f0`).
             let classes = names.strings.list("PLCLS").unwrap_or_default();
-            vec![item(classes.first().cloned().unwrap_or_default())]
+            let class = |k: usize, key: &str, or: &str| {
+                let c = p.standing.classes[k];
+                let none = if c == 0 { "No Class" } else { "" };
+                let name = classes.get(usize::from(c)).map_or(none, |s| s.as_str());
+                word(key, or).replace("%value%", name)
+            };
+            vec![
+                class(0, "PLSDCLA1", "Classification 1: %value%"),
+                class(1, "PLSDCLA2", "Classification 2: %value%"),
+            ]
         }
         _ => {
             let units: usize = p
@@ -7447,7 +7525,39 @@ pub fn planet_line(
                 .filter(|f| f.empire == me)
                 .map(|f| f.units.len())
                 .sum();
-            vec![item(format!("Ground Units: {units}"))]
+            // The planet's own orbitals (planet slot 157, `0x6ac5e0`).
+            let at = u32::try_from(star).ok().map(moo3_core::StarId);
+            let orbitals = state.fleets.ships.iter().filter(|s| {
+                !s.gone
+                    && s.task_force.is_none()
+                    && Some(s.owner) == p.owner
+                    && at.is_some_and(|at| s.guards(at, orbit))
+                    && state
+                        .design(s.owner, s.design)
+                        .is_some_and(|d| d.kind == moo3_sim::fleet::HullKind::Orbital)
+            });
+            let kinds = [
+                ("PLSDMMIS", "Missile"),
+                ("PLSDMBEA", "Beam"),
+                ("PLSDMFIG", "Fighter"),
+            ];
+            let bases: Vec<String> = kinds
+                .iter()
+                .zip(planet_bases(state, p))
+                .filter(|(_, on)| *on)
+                .map(|((key, or), _)| word(key, or))
+                .collect();
+            let count = |key, or, n: usize| word(key, or).replace("%value%", &n.to_string());
+            // The three lines always show (`0x4cb5b0`).
+            vec![
+                if bases.is_empty() {
+                    word("PLSDMNOB", "No Planetary Bases")
+                } else {
+                    bases.join(", ")
+                },
+                count("PLSDMORB", "Orbitals: %value%", orbitals.count()),
+                count("PLSDMGRU", "Ground Units: %value%", units),
+            ]
         }
     };
     let spots: &[&str] = match choice {
@@ -7653,6 +7763,222 @@ pub(crate) mod tests {
         }
     }
 
+    /// Alpha: a1 the viewer's, a2 another empire's, a3 nobody's, a4 the
+    /// Guardian's, each with regions of unrest states 0 and `worst`.
+    fn four_holders(worst: u8) -> (GameState, EmpireId) {
+        let mut state = GameState::new(7, &moo3_sim::GalaxyConfig::default());
+        let me = EmpireId(1);
+        let holders = [
+            Some(me),
+            Some(EmpireId(2)),
+            None,
+            Some(moo3_sim::guardian::GUARDIAN),
+        ];
+        let planets = (1..).zip(holders).map(|(orbit, owner)| {
+            let mut p = planet(orbit, owner);
+            p.body.regions[1].unrest_state = worst;
+            p
+        });
+        let star = moo3_sim::system::StarInfo {
+            luminosity_class: "V".into(),
+            spectral: "G2".into(),
+            temperature: 5800,
+            luminosity: moo3_core::Fixed::ONE,
+            mass: moo3_core::Fixed::ONE,
+            radius: moo3_core::Fixed::ONE,
+            first_orbit: 1,
+            age: 1000,
+        };
+        state.galaxy.systems = vec![Some(moo3_sim::system::StarSystem {
+            blockaded: Vec::new(),
+            star,
+            planets: planets.collect(),
+        })];
+        state.fog.explored = vec![1 << me.0];
+        (state, me)
+    }
+
+    /// The orbits the list keeps with `filters` ticked.
+    fn kept(state: &GameState, me: EmpireId, filters: u8) -> Vec<u8> {
+        let picks = PlanetPicks {
+            sort: [0, 0],
+            view: 0,
+            filters,
+        };
+        let spots = planets_list(state, me, &Names::default(), picks).2;
+        spots.into_iter().map(|(_, orbit)| orbit).collect()
+    }
+
+    /// Revolt and Unrest are one filter in the original (`0x4ce5e2`): an
+    /// unrest state of 1 to 4, whoever holds the planet.
+    #[test]
+    fn revolt_and_unrest_keep_the_same_planets() {
+        for worst in 0..=5 {
+            let (state, me) = four_holders(worst);
+            // Nobody's planet has no colony, so no state of its own.
+            let want: &[u8] = if (1..=4).contains(&worst) {
+                &[1, 2, 4]
+            } else {
+                &[]
+            };
+            for filters in [1, 2, 3] {
+                assert_eq!(kept(&state, me, filters), want, "{worst} {filters}");
+            }
+        }
+        // A planet seen earlier but not now goes by its state now.
+        let (mut state, me) = four_holders(2);
+        let planets = &mut state.galaxy.systems[0].as_mut().unwrap().planets;
+        planets[1].scans = vec![moo3_sim::fog::Scan::None; 3];
+        let rows = known_planet_rows(&state, me);
+        assert_eq!(rows[1].owner, None, "its holder is not known");
+        assert_eq!(kept(&state, me, 1), [1, 2, 4]);
+    }
+
+    /// Uncontrolled and Owned Planets read the holder as it is now
+    /// (`0x4ce599`, `0x4ce5b3`), not as the viewer last saw it.
+    #[test]
+    fn the_holder_filters_go_by_the_holder_now() {
+        let (mut state, me) = four_holders(0);
+        let planets = &mut state.galaxy.systems[0].as_mut().unwrap().planets;
+        planets[1].scans = vec![moo3_sim::fog::Scan::None; 3];
+        assert_eq!(known_planet_rows(&state, me)[1].owner, None);
+        assert_eq!(kept(&state, me, 1 << 2), [3]);
+        assert_eq!(kept(&state, me, 1 << 3), [1]);
+    }
+
+    /// The order buttons go by who holds the planet (`0x4cbe50`), not by
+    /// any ship waiting.
+    #[test]
+    fn the_order_buttons_go_by_the_planet() {
+        let (mut state, me) = four_holders(0);
+        let on = |state: &GameState, orbit| {
+            [0, 1, 2].map(|k| planet_order_active(state, me, k, (0, orbit)))
+        };
+        assert_eq!(on(&state, 2), [false; 3], "another empire's");
+        assert_eq!(on(&state, 3), [true, true, false], "nobody's");
+        assert_eq!(on(&state, 4), [true, true, false], "the Guardian's");
+        assert_eq!(on(&state, 9), [false; 3], "no such planet");
+        assert!(!planet_order_active(&state, me, 3, (0, 3)));
+        assert_eq!(on(&state, 1)[..2], [false; 2], "the viewer's own");
+        // A holder the viewer does not know of still counts.
+        let planets = &mut state.galaxy.systems[0].as_mut().unwrap().planets;
+        planets[1].scans = vec![moo3_sim::fog::Scan::None; 3];
+        // The viewer's region on a free planet allows a migration, and its
+        // outpost there rules out another.
+        planets[2].body.regions[0].holder = Some(me);
+        assert_eq!(on(&state, 2), [false; 3]);
+        assert_eq!(on(&state, 3), [true; 3]);
+        let planets = &mut state.galaxy.systems[0].as_mut().unwrap().planets;
+        planets[2].outpost = Some(0);
+        assert_eq!(on(&state, 3), [true, false, true]);
+        let planets = &mut state.galaxy.systems[0].as_mut().unwrap().planets;
+        planets[2].body.regions[0].holder = Some(EmpireId(2));
+        assert_eq!(on(&state, 3), [true, true, false]);
+    }
+
+    /// What QA read off the original's Planets screen on the turn-200
+    /// KLACKON save, and the buttons its rules give there.
+    #[test]
+    fn details_and_buttons_match_the_original_on_the_turn_200_save() {
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let path = install.root().join("SaveGameFiles/KLACKON  Turn 0200.gam");
+        let Ok(data) = std::fs::read(path) else {
+            eprintln!("skipped: no turn-200 KLACKON save in the install");
+            return;
+        };
+        let g = install.rules().unwrap().game_rules().unwrap();
+        let designs = install.ship_designs().unwrap();
+        let config = moo3_sim::GalaxyConfig {
+            races: Some(moo3_sim::RaceRules::new(&g, 2)),
+            fleet: Some(std::sync::Arc::new(moo3_sim::FleetRules::new(&g, &designs))),
+            ..Default::default()
+        };
+        let state = GameState::from_original(&data, "turn 200", &config).unwrap();
+        let me = state
+            .empires
+            .iter()
+            .find(|e| e.name == "KLACKON")
+            .unwrap()
+            .id;
+        let names = Names {
+            strings: install.strings("English").unwrap(),
+            ..Names::default()
+        };
+        let find = |name: &str| {
+            let systems = state.galaxy.systems.iter().enumerate();
+            systems
+                .filter_map(|(star, s)| Some((star, s.as_ref()?)))
+                .find_map(|(star, s)| {
+                    let mut planets = s.planets.iter().enumerate();
+                    let named = |(i, _): &(usize, _)| planet_name(&state, star, *i) == name;
+                    planets.find(named).map(|(_, p)| (star, p.orbit))
+                })
+                .expect(name)
+        };
+        let details = |name: &str, choice| {
+            let line = planet_line(&state, me, &names, find(name), [choice, 0]).unwrap();
+            let texts = &line.details_view.texts;
+            ["@7,22", "@7,36", "@7,50"].map(|k| texts.get(k).cloned().unwrap_or_default())
+        };
+        let all = "Missile, Beam, Fighter";
+        let mut seen = Vec::new();
+        let mut want = Vec::new();
+        for (name, second, bases, orbitals, units) in [
+            ("Achird I", "Mineral Rich", all, 2, 16),
+            ("Achird II", "Low Biodiversity", all, 2, 5),
+            ("Achird III", "Mineral Rich", "Beam, Fighter", 0, 6),
+            ("Achird IV", "Yellow Ring", all, 0, 0),
+        ] {
+            seen.push((name, details(name, 3), details(name, 4)));
+            want.push((
+                name,
+                [
+                    "Classification 1: Secondary".to_owned(),
+                    format!("Classification 2: {second}"),
+                    String::new(),
+                ],
+                [
+                    bases.to_owned(),
+                    format!("Orbitals: {orbitals}"),
+                    format!("Ground Units: {units}"),
+                ],
+            ));
+        }
+        assert_eq!(seen, want);
+        let buttons = |name| [0, 1, 2].map(|k| planet_order_active(&state, me, k, find(name)));
+        assert_eq!(buttons("Achird I"), [false; 3]);
+        assert_eq!(buttons("Tegmine III"), [false, false, true]);
+        assert_eq!(buttons("Alahain-B II"), [true, true, false]);
+        assert_eq!(buttons("Chi Caneri III"), [false; 3]);
+        let ceti = buttons("Alpha Ceti III");
+        eprintln!(
+            "Alpha Ceti III: {ceti:?}, Tarsin II: {:?}",
+            buttons("Tarsin II")
+        );
+        assert!(ceti[0]);
+        // The Kinokovi planets QA saw under Revolt and under Unrest.
+        for filters in [1, 2] {
+            let picks = PlanetPicks {
+                sort: [0, 0],
+                view: 0,
+                filters,
+            };
+            let spots = planets_list(&state, me, &names, picks).2;
+            eprintln!("{} planets", spots.len());
+            for name in [
+                "Chi Caneri III",
+                "Klystron II",
+                "Klystron III",
+                "Klystron IV",
+            ] {
+                assert!(spots.contains(&find(name)), "{name}");
+            }
+        }
+    }
+
     #[test]
     fn lists_the_empires_planets() {
         let mut state = GameState::new(7, &moo3_sim::GalaxyConfig::default());
@@ -7733,7 +8059,15 @@ pub(crate) mod tests {
         let own = planet_line(&state, me, &names, (1, 2), [4, 0]).unwrap();
         assert_eq!(own.middle, "PlStInha");
         assert_eq!(own.details, "PlanStat_Det_Military");
-        assert_eq!(own.details_view.texts["@7,22"], "- Ground Units: 0");
+        let texts = &own.details_view.texts;
+        assert_eq!(texts["@7,22"], "No Planetary Bases");
+        assert_eq!(texts["@7,36"], "Orbitals: 0");
+        assert_eq!(texts["@7,50"], "Ground Units: 0");
+        // Both classes always show, an empty one too.
+        let own = planet_line(&state, me, &names, (1, 2), [3, 0]).unwrap();
+        let texts = &own.details_view.texts;
+        assert_eq!(texts["@7,22"], "Classification 1: No Class");
+        assert_eq!(texts["@7,36"], "Classification 2: No Class");
         // The AU line is the planet's tax income (planet slot 33), not the
         // ledger's AU, and cyan only while it sends a gift; its unrest is
         // the highest of its regions, at least 0; its queues show their
