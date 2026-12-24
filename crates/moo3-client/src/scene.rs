@@ -123,11 +123,12 @@ const LANE_BETWEEN: [u8; 3] = [15, 15, 15];
 impl Lane {
     /// The colours of the line and of its two sides, `seconds` into the
     /// shimmer; `None` below the High graphic detail, where it is still.
-    /// The line has 20 32nds of the lane's colour and the sides 10 (the
-    /// depth shade, `0x568840`, in the plane). The shimmer (0.125 turns a
+    /// The line has the depth shade (`0x568840`, range 200) of its two
+    /// ends' mean `depth` in 32nds of the lane's colour, 20 in the plane,
+    /// and the sides half of that. The shimmer (0.125 turns a
     /// second, `0x90f2c8`) multiplies a channel by 0.75, or by up to 1.25
     /// near the top of its wave, and leaves a full one as it is.
-    pub fn colors(&self, seconds: Option<f32>) -> [[f32; 4]; 2] {
+    pub fn colors(&self, seconds: Option<f32>, depth: f32) -> [[f32; 4]; 2] {
         let light = match (self.shimmer, seconds) {
             (Some(at), Some(s)) => {
                 let wave = ((at + s * 0.125).fract() * std::f32::consts::TAU).cos();
@@ -139,7 +140,8 @@ impl Lane {
             }
             _ => 1.0,
         };
-        [20u32, 10].map(|shade| {
+        let near = (depth_shade(depth, 200.0) * 31.0).round() as u32;
+        [near, near / 2].map(|shade| {
             let c = self.color.map(|c| {
                 let v = (u32::from(c) * shade / 32) as f32;
                 (v * light).round().min(31.0) / 31.0
@@ -760,13 +762,13 @@ mod tests {
             shimmer: None,
         };
         let bits = |c: [[f32; 4]; 2]| c.map(|c| [c[0], c[2]].map(|v| (v * 31.0).round() as u8));
-        assert_eq!(bits(lane.colors(Some(2.0))), [[19, 19], [9, 9]]);
+        assert_eq!(bits(lane.colors(Some(2.0), 0.0)), [[19, 19], [9, 9]]);
         // A blue one shimmers on High only: 7 and 19, by 0.75 to 1.25.
         lane.color = LANE;
         lane.shimmer = Some(0.0);
-        assert_eq!(bits(lane.colors(None)), [[7, 19], [3, 9]]);
-        assert_eq!(bits(lane.colors(Some(2.0)))[0], [5, 14]);
-        assert_eq!(bits(lane.colors(Some(0.0)))[0], [9, 24]);
+        assert_eq!(bits(lane.colors(None, 0.0)), [[7, 19], [3, 9]]);
+        assert_eq!(bits(lane.colors(Some(2.0), 0.0))[0], [5, 14]);
+        assert_eq!(bits(lane.colors(Some(0.0), 0.0))[0], [9, 24]);
     }
 
     #[test]

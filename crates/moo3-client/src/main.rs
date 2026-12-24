@@ -1,11 +1,11 @@
 //! The game's window.
 //!
-//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--battle space|invade|undefended [--battle-star N]] (with --load or --galaxy) [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE [--size WxH] [--borders] [--battle-time SECONDS]]`
+//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--battle space|invade|undefended [--battle-star N]] (with --load or --galaxy) [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE [--size WxH] [--borders] [--turn TURN,TILT] [--battle-time SECONDS]]`
 //!
 //! Shows the galaxy map of a new game: stars, star lanes, the empires'
 //! systems (a ring in their colour) and task forces. Drag to pan, scroll
-//! to zoom, Home to see the whole galaxy, Shift+Enter (or the TURN
-//! button) to end the turn.
+//! to zoom, `[` and `]` to turn the map, `;` and `'` to tilt it, Enter to
+//! set it straight, Shift+Enter (or the TURN button) to end the turn.
 //! `--galaxy` takes one of the original's galaxy shapes and its rules,
 //! from `--install` or `MOO3_INSTALL_DIR`. With `--play` you hold the
 //! first empire (no screens to give orders yet); otherwise every empire
@@ -24,7 +24,8 @@
 //! system screen. `--click`
 //! clicks at a window point before `--screenshot` (`,double` clicks twice), and `--hover X,Y`
 //! rests the pointer there for it (lighting the button under it);
-//! `--screenshot` draws the whole galaxy to a BMP file and exits
+//! `--turn TURN,TILT` turns and tilts the map for it, in degrees;
+//! `--screenshot` draws the galaxy map to a BMP file and exits
 //! without opening a window. With neither `--install` nor
 //! `MOO3_INSTALL_DIR`, the original is looked for where GOG recorded it,
 //! beside the program, and in GOG's default folder. GAME MENU's Save Game and Load Game keep
@@ -69,7 +70,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 const USAGE: &str =
-    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE [--size WxH] [--borders] [--battle-time SECONDS]] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE [--slot N]] [--menu] [--battle space|invade|undefended [--battle-star N]] (--battle with --load SAVE or --galaxy KEY)";
+    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE [--size WxH] [--borders] [--turn TURN,TILT] [--battle-time SECONDS]] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE [--slot N]] [--menu] [--battle space|invade|undefended [--battle-star N]] (--battle with --load SAVE or --galaxy KEY)";
 
 struct Args {
     seed: u64,
@@ -90,6 +91,8 @@ struct Args {
     hover: Option<[f32; 2]>,
     /// Show the empires' borders in the screenshot (the map's `b` key).
     borders: bool,
+    /// How far the map is turned and tilted in it, in degrees.
+    turn: [f32; 2],
     /// How big the picture `--screenshot` takes is.
     size: [f32; 2],
     /// Host a network game on this port (or `address:port`), for this
@@ -139,6 +142,7 @@ fn parse_args() -> Result<Args, String> {
         clicks: Vec::new(),
         drags: Vec::new(),
         hover: None,
+        turn: [0.0; 2],
         borders: false,
         size: [1280.0, 800.0],
         host: None,
@@ -269,6 +273,14 @@ fn parse_args() -> Result<Args, String> {
                 match at[..] {
                     [x, y] => args.hover = Some([x, y]),
                     _ => return Err(format!("--hover takes X,Y, not {v}")),
+                }
+            }
+            "--turn" => {
+                let v = value("--turn")?;
+                let by: Vec<f32> = v.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+                match by[..] {
+                    [turn, tilt] => args.turn = [turn, tilt],
+                    _ => return Err(format!("--turn takes TURN,TILT, not {v}")),
                 }
             }
             "-h" | "--help" => {
@@ -9213,7 +9225,7 @@ impl Hud {
         // The lanes and wormholes the player knows, as the galaxy map
         // draws them (the same `tUIMapDisplay`), cut at the box.
         for lane in &map.lanes {
-            let [line, sides] = lane.colors(None);
+            let [line, sides] = lane.colors(None, 0.0);
             for (width, color) in [(3.0, sides), (1.0, line)] {
                 let c = [color[0], color[1], color[2]].map(|v| v * 255.0);
                 let [from, to] = [lane.from, lane.to].map(|p| to_box([p[0], p[1]]));
@@ -10631,13 +10643,8 @@ impl Hud {
                 at,
                 size,
             };
-            // Twice, which makes its soft parts more solid.
-            out.push(ship.clone());
-            out.push(ship);
-            if spot.more {
-                continue;
-            }
-            if let Some(arrow) = moo3_client::screen::Painter::picture(painter, "pic_harrowblue") {
+            let arrow = moo3_client::screen::Painter::picture(painter, "pic_harrowblue");
+            if let Some(arrow) = arrow.filter(|_| !spot.more) {
                 let c = moo3_client::scene::empire_color(state, spot.owner);
                 let c = [c[0], c[1], c[2]].map(|v| (v * 255.0).round() as u8);
                 let arrow = moo3_client::system_screen::tinted(arrow, c);
@@ -10647,6 +10654,9 @@ impl Hud {
                     image: arrow,
                 });
             }
+            // Twice, which makes its soft parts more solid.
+            out.push(ship.clone());
+            out.push(ship);
         }
         out
     }
@@ -10940,6 +10950,9 @@ struct App {
     /// on with it at the edge.
     pointer_in: bool,
     edge_step: Option<std::time::Instant>,
+    /// The map's keys held down, and when they last moved it.
+    held: Vec<(winit::keyboard::PhysicalKey, moo3_client::hotkeys::MapMove)>,
+    held_step: Option<std::time::Instant>,
     /// When the 3D models on the screen last turned a step.
     model_step: Option<std::time::Instant>,
     /// When the nebulae started turning, and whether the map shows them
@@ -10999,7 +11012,7 @@ impl App {
             None => "watching".to_owned(),
         };
         format!(
-            "Master of Orion 3 (rewrite) | turn {} | {who} | Enter: end turn, Home: whole galaxy",
+            "Master of Orion 3 (rewrite) | turn {} | {who} | Shift+Enter: end turn",
             main_screen::shown_turn(&self.session.state)
         )
     }
@@ -11218,6 +11231,54 @@ impl App {
             .flatten()
     }
 
+    /// Scrolls the map `by` parsecs towards the screen's `way`, as far as
+    /// the last star.
+    fn scroll(&mut self, way: [i8; 2], by: f32) {
+        let [x, y] = way.map(|w| -f32::from(w) * by * self.camera.zoom);
+        self.camera.pan(x, y);
+        if let Some(bounds) = self.scene.bounds {
+            self.camera.keep_in(bounds);
+        }
+    }
+
+    /// Moves the map on for the keys held down (`0x567c00`).
+    fn hold_keys(&mut self, event_loop: &ActiveEventLoop) {
+        use moo3_client::hotkeys::{zoom_step, MapMove, TURN_RATE};
+        const STEP: std::time::Duration = std::time::Duration::from_millis(16);
+        let waits = self.hud.keys_wait() || self.hud.notes.showing().is_some();
+        if self.held.is_empty() || !self.on_map() || waits || self.hud.hot_list {
+            self.held_step = None;
+            return;
+        }
+        let now = std::time::Instant::now();
+        let last = *self.held_step.get_or_insert(now);
+        let passed = now.duration_since(last);
+        if passed >= STEP {
+            self.held_step = Some(now);
+            let seconds = passed.as_secs_f32().min(0.1);
+            let (scale, _) = main_screen::fit(self.camera.viewport);
+            let before = self.camera;
+            for (_, way) in self.held.clone() {
+                let turn = |back| if back { -1.0 } else { 1.0 } * TURN_RATE * seconds;
+                match way {
+                    MapMove::Zoom { out } => self.camera.zoom_by(zoom_step(out, seconds)),
+                    MapMove::Turn { back } => self.camera.turn_by(turn(back), 0.0),
+                    MapMove::Tilt { back } => self.camera.turn_by(0.0, turn(back)),
+                    MapMove::Scroll(way) => {
+                        let speed = self.hud.settings.map_scroll_speed;
+                        let zoom = self.camera.zoom / scale;
+                        let by = moo3_client::cursors::scroll_speed(speed, zoom) * seconds;
+                        self.scroll(way, by);
+                    }
+                }
+            }
+            if self.camera != before {
+                self.moved_map();
+            }
+        }
+        wake_by(event_loop, self.held_step.unwrap_or(now) + STEP);
+    }
+
     /// Scrolls the map while the pointer is at the window's edge.
     fn scroll_at_edge(&mut self, event_loop: &ActiveEventLoop) {
         const STEP: std::time::Duration = std::time::Duration::from_millis(16);
@@ -11235,13 +11296,7 @@ impl App {
             let by = moo3_client::cursors::scroll_speed(speed, self.camera.zoom / scale)
                 * passed.as_secs_f32().min(0.1);
             let before = self.camera.center;
-            for (i, w) in way.into_iter().enumerate() {
-                self.camera.center[i] += by * f32::from(w);
-                // As far as the last star (`0x5678e0`).
-                if let Some((lo, hi)) = self.scene.bounds {
-                    self.camera.center[i] = self.camera.center[i].clamp(lo[i], hi[i]);
-                }
-            }
+            self.scroll(way, by);
             if self.camera.center != before {
                 self.moved_map();
             }
@@ -13090,31 +13145,17 @@ impl App {
                 self.hud.encyclopedia = None;
                 self.hud.system_view = None;
             }
-            HotKey::Zoom { out } => {
-                let [w, h] = self.camera.viewport;
-                let by = if out { 1.0 / 1.15 } else { 1.15 };
-                self.camera.zoom_at([w / 2.0, h / 2.0], by);
-            }
+            HotKey::Hold(_) => {}
+            HotKey::Level => self.camera.level(),
             HotKey::Borders => self.hud.borders = !self.hud.borders,
-            HotKey::Scroll([x, y]) => {
-                let by = 24.0 * main_screen::fit(self.camera.viewport).0;
-                self.camera.pan(-by * f32::from(x), -by * f32::from(y));
-            }
         }
         if let Some((star, at)) = look.and_then(|s| Some((s, star_point(state, s)?))) {
             self.hud.open = None;
             self.hud.system_view = None;
             self.hud.selected = Some(star);
-            self.camera.center = [at[0], at[1]];
+            self.camera.look_at([at[0], at[1]]);
         }
         self.refresh();
-    }
-
-    /// The whole galaxy (the Home key).
-    fn fit(&mut self) {
-        if let Some((lo, hi)) = self.scene.bounds {
-            self.camera.fit(lo, hi);
-        }
     }
 
     /// The view a game opens on ([`open_view`]).
@@ -13204,6 +13245,7 @@ impl ApplicationHandler for App {
         self.poll_turn(event_loop);
         self.tick_help(event_loop);
         self.scroll_at_edge(event_loop);
+        self.hold_keys(event_loop);
         self.show_pointer(event_loop);
     }
 
@@ -13256,6 +13298,12 @@ impl ApplicationHandler for App {
         match event {
             WindowEvent::CursorMoved { .. } => self.pointer_in = true,
             WindowEvent::CursorLeft { .. } => self.pointer_in = false,
+            WindowEvent::KeyboardInput { ref event, .. }
+                if event.state == ElementState::Released =>
+            {
+                self.held.retain(|(key, _)| *key != event.physical_key);
+            }
+            WindowEvent::Focused(false) => self.held.clear(),
             _ => {}
         }
         if self.movie.is_none() && self.battle_input(&event) {
@@ -13289,6 +13337,9 @@ impl ApplicationHandler for App {
                 if self.dragging {
                     self.camera
                         .pan(now[0] - self.cursor[0], now[1] - self.cursor[1]);
+                    if let Some(bounds) = self.scene.bounds {
+                        self.camera.keep_in(bounds);
+                    }
                     self.moved_map();
                 } else if self.front_held && self.hud.front.is_some() {
                     if self.hud.front_drag(now) {
@@ -13655,8 +13706,11 @@ impl ApplicationHandler for App {
                         return;
                     }
                 }
-                self.camera.zoom_at(self.cursor, 1.15_f32.powf(steps));
-                self.moved_map();
+                if steps != 0.0 {
+                    self.camera
+                        .zoom_by(moo3_client::hotkeys::wheel_step(steps < 0.0));
+                    self.moved_map();
+                }
             }
             WindowEvent::KeyboardInput { event, .. }
                 if self.hud.options.is_some() && event.state == ElementState::Pressed =>
@@ -13852,19 +13906,14 @@ impl ApplicationHandler for App {
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 if let Some(key) = hot_key(&event, self.hud.keys.shift_key()) {
                     use moo3_client::hotkeys::HotKey;
-                    // Held down, only the map's keys go on.
-                    if !event.repeat || matches!(key, HotKey::Zoom { .. } | HotKey::Scroll(_)) {
-                        self.hot_key(key);
+                    match key {
+                        _ if event.repeat => {}
+                        HotKey::Hold(way) => self.held.push((event.physical_key, way)),
+                        key => self.hot_key(key),
                     }
                     return;
                 }
                 match event.logical_key {
-                    Key::Named(NamedKey::Home) => {
-                        self.fit();
-                        // The stars and names are laid out for the view,
-                        // so they must follow it with the lanes.
-                        self.moved_map();
-                    }
                     // Nebulae on and off, as the original's map.
                     Key::Character(ref c) if c.eq_ignore_ascii_case("n") && self.hud.main => {
                         self.show_nebulae = !self.show_nebulae;
@@ -13943,6 +13992,10 @@ fn hot_key(event: &winit::event::KeyEvent, shift: bool) -> Option<moo3_client::h
         Key::Named(NamedKey::ArrowRight) => Named::Right,
         Key::Named(NamedKey::ArrowUp) => Named::Up,
         Key::Named(NamedKey::ArrowDown) => Named::Down,
+        Key::Named(NamedKey::Home) => Named::Home,
+        Key::Named(NamedKey::End) => Named::End,
+        Key::Named(NamedKey::PageUp) => Named::PageUp,
+        Key::Named(NamedKey::Insert) => Named::Insert,
         Key::Named(NamedKey::F1) => Named::Function(1),
         Key::Named(NamedKey::F2) => Named::Function(2),
         Key::Named(NamedKey::F3) => Named::Function(3),
@@ -14390,6 +14443,7 @@ fn main() -> ExitCode {
             }
         }
         hud.lead = session.can_replay() && net.is_none();
+        camera.turn_by(args.turn[0] / 360.0, args.turn[1] / 360.0);
         scene.routes = hud.routes(&session.state, player, session.queued(), &camera);
         if let Some(at) = args.hover {
             // Laying out first places the screens for the pointer.
@@ -14512,6 +14566,8 @@ fn main() -> ExitCode {
         pointers: Pointers::default(),
         pointer_in: false,
         edge_step: None,
+        held: Vec::new(),
+        held_step: None,
         cursor: [0.0; 2],
         front_held: false,
         hovered: None,

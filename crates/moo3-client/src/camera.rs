@@ -12,6 +12,10 @@ pub struct Camera {
     pub zoom: f32,
     /// The window's size in pixels.
     pub viewport: [f32; 2],
+    /// How far the map is turned about the line of sight and tilted, in
+    /// radians; 0 and 0 as a game opens.
+    pub turn: f32,
+    pub tilt: f32,
 }
 
 /// The farthest and closest the map zooms, in pixels of the original's
@@ -35,13 +39,25 @@ impl Camera {
             center: [0.0, 0.0],
             zoom: 1.0,
             viewport,
+            turn: 0.0,
+            tilt: 0.0,
         }
     }
 
     /// A galaxy point as the turned map has it, from the middle of the
-    /// view: across the screen, down it, and towards the viewer.
+    /// view: across the screen, down it, and towards the viewer. The map
+    /// is turned about the line of sight, then tilted about the screen's
+    /// own level line (`0x6eb780`); nothing shrinks with distance.
     pub fn turned(&self, p: [f32; 3]) -> [f32; 3] {
-        [p[0] - self.center[0], p[1] - self.center[1], p[2]]
+        let (rs, rc) = self.turn.sin_cos();
+        let (ts, tc) = self.tilt.sin_cos();
+        let (x, y) = (p[0] - self.center[0], p[1] - self.center[1]);
+        let down = x * rs + y * rc;
+        [
+            x * rc - y * rs,
+            down * tc - p[2] * ts,
+            down * ts + p[2] * tc,
+        ]
     }
 
     /// The point of the plane drawn where the galaxy point `p` is, on a
@@ -64,18 +80,35 @@ impl Camera {
         self.project(p).0
     }
 
-    /// The galaxy point under a pixel.
-    pub fn to_world(&self, px: [f32; 2]) -> [f32; 2] {
-        [
-            (px[0] - self.viewport[0] / 2.0) / self.zoom + self.center[0],
-            (px[1] - self.viewport[1] / 2.0) / self.zoom + self.center[1],
-        ]
+    /// Moves the map by a drag of `dx, dy` pixels, along the screen's
+    /// axes however it is turned (`0x5676f0`, `0x5677c0`): a map seen from
+    /// behind goes the other way up, and a tilted one lags the pointer.
+    pub fn pan(&mut self, dx: f32, dy: f32) {
+        let (s, c) = self.turn.sin_cos();
+        let dy = if self.tilt.cos() < 0.0 { -dy } else { dy };
+        self.center[0] -= (dx * c + dy * s) / self.zoom;
+        self.center[1] -= (dy * c - dx * s) / self.zoom;
     }
 
-    /// Moves the map by a drag of `dx, dy` pixels.
-    pub fn pan(&mut self, dx: f32, dy: f32) {
-        self.center[0] -= dx / self.zoom;
-        self.center[1] -= dy / self.zoom;
+    /// Keeps the middle of the view among the stars, whose box is `lo` to
+    /// `hi` (`0x5678e0`).
+    pub fn keep_in(&mut self, (lo, hi): ([f32; 2], [f32; 2])) {
+        for i in 0..2 {
+            self.center[i] = self.center[i].clamp(lo[i], hi[i]);
+        }
+    }
+
+    /// Turns and tilts the map by these parts of a circle, without end.
+    pub fn turn_by(&mut self, turn: f32, tilt: f32) {
+        use std::f32::consts::TAU;
+        self.turn = (self.turn + turn * TAU).rem_euclid(TAU);
+        self.tilt = (self.tilt + tilt * TAU).rem_euclid(TAU);
+    }
+
+    /// The map seen straight from above again, as it opens (`0x5678c0`).
+    pub fn level(&mut self) {
+        self.turn = 0.0;
+        self.tilt = 0.0;
     }
 
     /// How big the window shows the original's 800 by 600 screen.
@@ -99,18 +132,21 @@ impl Camera {
         self.zoom = self.limited(self.zoom / before * self.scale());
     }
 
-    /// Zooms by `factor`, keeping the galaxy point under `px` where it is.
-    pub fn zoom_at(&mut self, px: [f32; 2], factor: f32) {
-        let before = self.to_world(px);
+    /// Zooms by `factor` about the middle of the view (`0x567c00`).
+    pub fn zoom_by(&mut self, factor: f32) {
         self.zoom = self.limited(self.zoom * factor);
-        let after = self.to_world(px);
-        self.center[0] += before[0] - after[0];
-        self.center[1] += before[1] - after[1];
+    }
+
+    /// Goes to `at` as close as the map gets, turned as it is.
+    pub fn look_at(&mut self, at: [f32; 2]) {
+        self.center = at;
+        self.zoom = self.limited(OPENING_ZOOM * self.scale());
     }
 
     /// Centres and zooms so that the box from `min` to `max` fills the
     /// window, with a margin.
     pub fn fit(&mut self, min: [f32; 2], max: [f32; 2]) {
+        self.level();
         self.center = [(min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0];
         let w = (max[0] - min[0]).max(1.0);
         let h = (max[1] - min[1]).max(1.0);
@@ -122,8 +158,8 @@ impl Camera {
     /// [`OPENING_ZOOM`] pixels a parsec of the original's screen, however
     /// big the window shows it.
     pub fn open_on(&mut self, home: [f32; 2]) {
-        self.center = home;
-        self.zoom = self.limited(OPENING_ZOOM * self.scale());
+        self.level();
+        self.look_at(home);
     }
 }
 
@@ -136,15 +172,37 @@ mod tests {
     }
 
     #[test]
-    fn screen_and_world_round_trip() {
+    fn a_larger_y_is_lower_on_the_screen() {
         let mut c = Camera::new([800.0, 600.0]);
         c.center = [10.0, -5.0];
         c.zoom = 4.0;
-        assert!(close(c.to_screen([10.0, -5.0, 0.0]), [400.0, 300.0]));
-        // A larger y is lower on the screen, as in the original.
+        assert!(close(c.to_screen([10.0, -5.0, 9.0]), [400.0, 300.0]));
         assert!(c.to_screen([10.0, 0.0, 0.0])[1] > 300.0);
-        let p = [37.5, 12.25, 3.0];
-        assert!(close(c.to_world(c.to_screen(p)), [p[0], p[1]]));
+    }
+
+    #[test]
+    fn the_map_turns_and_tilts_as_the_originals() {
+        let mut c = Camera::new([800.0, 600.0]);
+        // A quarter turn clockwise: what was right of the middle is below.
+        c.turn_by(0.25, 0.0);
+        assert!(close(c.to_screen([10.0, 0.0, 0.0]), [400.0, 310.0]));
+        // A drag still follows the pointer.
+        let before = c.to_screen([3.0, 4.0, 0.0]);
+        c.pan(20.0, -10.0);
+        let after = c.to_screen([3.0, 4.0, 0.0]);
+        assert!(close(after, [before[0] + 20.0, before[1] - 10.0]));
+        c.center = [0.0; 2];
+        c.level();
+        // Tilted, a star above the plane goes up the screen and one at the
+        // foot of it comes nearer.
+        c.turn_by(0.0, 0.05);
+        assert!(c.to_screen([0.0, 0.0, 10.0])[1] < 300.0);
+        assert!(c.project([0.0, 10.0, 0.0]).1 > 0.0);
+        // Once round is back where it was.
+        for _ in 0..19 {
+            c.turn_by(0.0, 0.05);
+        }
+        assert!(close(c.to_screen([7.0, 8.0, 0.0]), [407.0, 308.0]));
     }
 
     #[test]
@@ -162,20 +220,19 @@ mod tests {
     }
 
     #[test]
-    fn zoom_keeps_the_point_under_the_cursor() {
+    fn zoom_keeps_the_middle_and_its_limits() {
         let mut c = Camera::new([800.0, 600.0]);
-        let cursor = [600.0, 100.0];
-        let under = c.to_world(cursor);
-        c.zoom_at(cursor, 2.4);
-        assert!(close(c.to_world(cursor), under));
+        c.center = [12.0, 34.0];
+        c.zoom_by(2.4);
+        assert_eq!(c.center, [12.0, 34.0]);
         assert!(!c.near());
-        c.zoom_at(cursor, 1e9);
+        c.zoom_by(1e9);
         assert_eq!(c.zoom, MAX_ZOOM);
         assert!(c.near());
         // A window twice as big shows the same stars, and no closer.
         c.resize([1600.0, 1200.0]);
         assert_eq!(c.zoom, MAX_ZOOM * 2.0);
-        c.zoom_at(cursor, 1e-9);
+        c.zoom_by(1e-9);
         assert_eq!(c.zoom, MIN_ZOOM * 2.0);
     }
 

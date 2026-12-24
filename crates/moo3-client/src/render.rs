@@ -546,7 +546,8 @@ impl Painter {
         let seconds = (self.detail > 1).then_some(self.time);
         let mut out = Vec::with_capacity(self.lanes.len() * 2);
         for l in &self.lanes {
-            let [line, sides] = l.colors(seconds);
+            let depth = (camera.project(l.from).1 + camera.project(l.to).1) / 2.0;
+            let [line, sides] = l.colors(seconds, depth / scale);
             for (width, color) in [(3.0, sides), (1.0, line)] {
                 let line = Shape::Line {
                     from: l.from,
