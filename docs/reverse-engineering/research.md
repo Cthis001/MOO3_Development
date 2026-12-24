@@ -145,6 +145,18 @@ runs the AI):
    (`0x464dd0`); then new fields and projects open (`0x55b6a0`,
    `0x55ba30`).
 
+**When (plan 9.65).** The points are last turn's: slot 77 (`0x673a20`) sets
+them in the ageing, the diplomacy step adds to them, and this step spends
+them before anything else in the empire's update (`0x4ac530`, just before
+slot 78), after the modifier lists are filled again. The ageing comes
+later, so a technology finished here already counts in the same turn's
+production. The port ran the step after production, on that turn's own
+points, until 2026-12-24; now `GameState::spend_research` does it here.
+One turn on from the saves the fields' points add up to exactly the
+original's on 42 of 44 empire turns (turns 196 to 200 of the KLACKON game)
+and 115 of 142 (turns 66 to 79 of the long game, one pair of which is not a
+turn apart); the rest are the dice of overruns and their bonus.
+
 ## Each empire's tech tree (`0x55a720`, at game start)
 
 Run once for all empires from `0x55a610`, with a generator seeded from the

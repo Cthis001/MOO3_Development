@@ -695,10 +695,8 @@ saves, 121 of 121 have the save's size, 104 without the
 sets (`trade_sizes` in `autosave_compare.rs`). The original spends `+0x110` in the
 next turn's step after the orders (`0x4ac530` calls `0x55cf00`), after
 slot 77 set it in the ageing and the diplomacy step added to it, so these
-points (and the senate's trade's, slot 307) reach the fields. The port
-spends a turn's points in its own ageing, so it keeps what the diplomacy
-adds (`Empire::research_carry`) and adds it to the next turn's points
-(plan 9.9; before, the next turn's points overwrote them).
+points (and the senate's trade's, slot 307) reach the fields. The port does
+the same (`GameState::spend_research`, plan 9.65).
 `MinTradeAmt` and `ImprovementReq` are read by the AI, not ported.
 
 ### What intelligence and open borders do (plan 9.44)

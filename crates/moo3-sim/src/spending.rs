@@ -791,7 +791,7 @@ pub fn research_estimate(state: &crate::state::GameState, empire: moo3_core::Emp
         &tiers,
         e.budget_items[crate::empire::ADDITIONAL_RESEARCH],
     );
-    points + extra + add("AddReseE").trunc() + e.research_carry
+    points + extra + add("AddReseE").trunc() + e.research_brought
 }
 
 /// The research points a planet's own money buys as things stand (planet

@@ -469,19 +469,20 @@ fn diplomacy_research_points_reach_the_next_turns_research() {
     for _ in 0..3 {
         s.advance_turn();
     }
-    assert!(s.empires.iter().all(|e| e.research_carry == 0));
+    assert!(s.empires.iter().all(|e| e.research_brought == 0));
     // What last turn's diplomacy added (the senate's trade, research
-    // agreements) joins this turn's points and is spent with them,
-    // where the next turn's points used to overwrite it.
+    // agreements) is part of last turn's points, which the step after the
+    // orders spends. The turn's own points start afresh.
     let mut with = s.clone();
-    with.empires[1].research_carry = 1000;
+    with.empires[1].research += 1000;
+    with.empires[1].research_brought = 1000;
     s.advance_turn();
     with.advance_turn();
-    assert_eq!(with.empires[1].research, s.empires[1].research + 1000);
-    assert_eq!(with.empires[1].research_carry, 0);
+    assert_eq!(with.empires[1].research, s.empires[1].research);
+    assert_eq!(with.empires[1].research_brought, 0);
     let spent =
         |s: &GameState| -> i64 { s.empires[1].tech.fields.iter().map(|f| f.allocation).sum() };
-    assert!(spent(&with) >= spent(&s));
+    assert!(spent(&with) > spent(&s));
 }
 
 #[test]

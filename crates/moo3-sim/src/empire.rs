@@ -327,14 +327,13 @@ pub struct Empire {
     pub ledger: Ledger,
     /// Research points this turn (empire `+0x110`): what its planets
     /// bought, and after the diplomacy step what the senate's trade and
-    /// research agreements added.
+    /// research agreements added. The next turn's step after the orders
+    /// (`0x55cf00`) spends them.
     pub research: i64,
-    /// What the diplomacy step added to [`Empire::research`] (slot 307):
-    /// the original spends `+0x110` in the next turn's step after the
-    /// orders (`0x55cf00`), so these points reach the fields; the port
-    /// spends a turn's points in its own turn, so it adds them to the
-    /// next turn's.
-    pub research_carry: i64,
+    /// What the diplomacy step added to [`Empire::research`] this turn
+    /// (`+0x13c`, slot 307), which the estimate of the next turn's points
+    /// counts again.
+    pub research_brought: i64,
     /// Progress in the fields of study.
     pub tech: crate::research::Research,
     /// Ship designs, by the index ships use.
@@ -555,7 +554,7 @@ impl Empire {
             holdings: Vec::new(),
             ledger: Default::default(),
             research: 0,
-            research_carry: 0,
+            research_brought: 0,
             tech: Default::default(),
             designs: Vec::new(),
             entourage: Default::default(),
@@ -747,7 +746,7 @@ impl StableHash for Empire {
             h.bytes(orbits);
         }
         h.i64(self.research);
-        h.i64(self.research_carry);
+        h.i64(self.research_brought);
         h.value(&self.tech);
         h.value(&self.designs);
         for place in &self.entourage {

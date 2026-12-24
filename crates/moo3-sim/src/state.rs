@@ -1815,7 +1815,7 @@ impl GameState {
                 },
                 (&mut rng, &mut shared),
             );
-            let mut research_rng = shared;
+            self.keep_dice(shared);
             let mut built = Vec::new();
             let mut repeats = Vec::new();
             for (e, i) in self.empires.iter_mut().zip(income) {
@@ -1898,52 +1898,12 @@ impl GameState {
                 // Plus the `AddReseE` adds on the empire's lists, truncated
                 // (found ruins), at least 0.
                 let ruins = mods.add(crate::modifiers::Tag::new("AddReseE")).trunc();
-                // Plus what last turn's diplomacy added (the senate's
-                // trade and research agreements, slot 307), which the
-                // original spends with them.
-                e.research = (i.research + extra + ruins)
-                    .max(0)
-                    .saturating_add(std::mem::take(&mut e.research_carry));
-                // The turn's points flow into the fields along the split
-                // made when orders were applied (`0x55cf00`): the AI's
-                // research ministry splits last turn's points with its new
-                // sliders (order 93, see `ai.rs`).
-                let tag = |t: &str| mods.add(crate::modifiers::Tag::new(t));
-                let scores = crate::projects::Scores {
-                    seed: self.seed,
-                    empire: e.id.0,
-                    slave_oppression: e.slave_oppression,
-                    over: tag("TechOver"),
-                    disc: tag("TechDisc"),
-                    pos: tag("TechPosO"),
-                };
-                // Each field that completes a level is told
-                // (`TechTheoreticalComplete`), with the level.
-                let mut levels = Vec::new();
-                let mut told = Vec::new();
-                e.tech.turn(
-                    &rules.research,
-                    e.research,
-                    &scores,
-                    &mut research_rng,
-                    &mut levels,
-                    &mut told,
-                );
-                for (f, level) in levels {
-                    if let Some(rule) = rules.research.fields.get(f) {
-                        self.reports.push(
-                            crate::reports::Report::new(e.id, crate::reports::kind::TECH_LEVEL)
-                                .value1(crate::reports::Value::Field(rule.id.clone()))
-                                .value2(crate::reports::Value::Number(i64::from(level))),
-                        );
-                    }
-                }
-                // Then what its projects tell (`0x55e910`).
-                for (app, t) in told {
-                    self.reports.extend(t.report(&rules.research, e.id, app));
-                }
+                // The diplomacy step adds the senate's trade and research
+                // agreements (slot 307); the next turn's step after the
+                // orders spends it all ([`Self::spend_research`]).
+                e.research = (i.research + extra + ruins).max(0);
+                e.research_brought = 0;
             }
-            self.keep_dice(research_rng);
             // The planet turn ends with the colonies' classes (`0x6a65b0`),
             // before ships land and settle new ones.
             for (star, i, classes) in self.planet_classes(rules) {
@@ -3398,7 +3358,7 @@ impl GameState {
                 e.treasury = e.treasury.saturating_add(d.au);
                 e.ledger.senate_trade = d.au;
                 e.research = e.research.saturating_add(d.research);
-                e.research_carry = e.research_carry.saturating_add(d.research);
+                e.research_brought = e.research_brought.saturating_add(d.research);
             }
         }
         // Seats may have changed.
@@ -3426,12 +3386,12 @@ impl GameState {
         }
         // Trade agreements' income waits for the next turn's start (empire
         // `+0x334`); their research points add to this turn's (`+0x110`),
-        // which are spent in the next ([`Empire::research_carry`]).
+        // which are spent in the next ([`Self::spend_research`]).
         for g in gains {
             if let Some(e) = self.empire_mut(g.empire) {
                 e.trade_income = e.trade_income.saturating_add(g.income);
                 e.research = e.research.saturating_add(g.research);
-                e.research_carry = e.research_carry.saturating_add(g.research);
+                e.research_brought = e.research_brought.saturating_add(g.research);
                 e.tribute_received = e.tribute_received.saturating_add(g.tribute_received);
                 e.tribute_paid = e.tribute_paid.saturating_add(g.tribute_paid);
             }
@@ -4211,10 +4171,13 @@ impl GameState {
             let info = rules.race_for(e.id, e.race);
             let species = info.as_ref().map_or(0, |i| i.race.species);
             let owner = crate::labour::Owner {
-                race: info
-                    .as_ref()
-                    .map_or(0, |i| u8::try_from(i.race.race).unwrap_or(0)),
-                species: u8::try_from(species).unwrap_or(0),
+                people: info.as_ref().map_or(
+                    crate::system::People {
+                        species: 0,
+                        race: 0,
+                    },
+                    crate::migration::people_of,
+                ),
                 allowed: crate::labour::allowed(&rules.government, species, e.government),
                 slave_oppression: e.slave_oppression,
             };
@@ -4494,6 +4457,7 @@ impl GameState {
             }
             self.keep_dice(rng);
         }
+        self.spend_research();
         // Each empire's update first scraps the reserve ships its player
         // marked (`0x6777c0`).
         let marks = std::mem::take(&mut self.scrap_marks);
@@ -4530,6 +4494,69 @@ impl GameState {
             &self.galaxy,
             &self.diplomacy,
         );
+    }
+
+    /// The step after the orders (`0x4ac530`) starts each empire's update
+    /// with its research (`0x55cf00`): last turn's points go into the
+    /// fields and its projects run a turn. So a technology finished now
+    /// counts in this turn's production.
+    fn spend_research(&mut self) {
+        let Some(rules) = self.races.clone() else {
+            return;
+        };
+        // Every empire's modifier lists are filled again first (`0x4ac140`,
+        // slot 47), with what the orders changed.
+        for e in &mut self.empires {
+            e.leader_effects = crate::leaders::modifiers(&rules.leaders, &e.entourage);
+            e.government_effects = government_effects(&rules, e);
+        }
+        let mut research_rng = self.take_dice();
+        for e in self.empires.iter_mut().filter(|e| e.alive) {
+            let mut mods = rules
+                .race_for(e.id, e.race)
+                .map(|i| tech_modifiers(i.race))
+                .unwrap_or_default();
+            mods.0.extend(e.effects());
+            // The turn's points flow into the fields along the split
+            // made when orders were applied (`0x55cf00`): the AI's
+            // research ministry splits last turn's points with its new
+            // sliders (order 93, see `ai.rs`).
+            let tag = |t: &str| mods.add(crate::modifiers::Tag::new(t));
+            let scores = crate::projects::Scores {
+                seed: self.seed,
+                empire: e.id.0,
+                slave_oppression: e.slave_oppression,
+                over: tag("TechOver"),
+                disc: tag("TechDisc"),
+                pos: tag("TechPosO"),
+            };
+            // Each field that completes a level is told
+            // (`TechTheoreticalComplete`), with the level.
+            let mut levels = Vec::new();
+            let mut told = Vec::new();
+            e.tech.turn(
+                &rules.research,
+                e.research,
+                &scores,
+                &mut research_rng,
+                &mut levels,
+                &mut told,
+            );
+            for (f, level) in levels {
+                if let Some(rule) = rules.research.fields.get(f) {
+                    self.reports.push(
+                        crate::reports::Report::new(e.id, crate::reports::kind::TECH_LEVEL)
+                            .value1(crate::reports::Value::Field(rule.id.clone()))
+                            .value2(crate::reports::Value::Number(i64::from(level))),
+                    );
+                }
+            }
+            // Then what its projects tell (`0x55e910`).
+            for (app, t) in told {
+                self.reports.extend(t.report(&rules.research, e.id, app));
+            }
+        }
+        self.keep_dice(research_rng);
     }
 
     /// Check and apply one command.

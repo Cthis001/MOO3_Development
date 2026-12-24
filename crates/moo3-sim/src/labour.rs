@@ -113,9 +113,8 @@ pub fn allowed(gov: &moo3_data::rules::GovernmentTables, species: i64, governmen
 /// What the empire's step reads about its owner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Owner {
-    /// The race within its species (empire `+0x81`).
-    pub race: u8,
-    pub species: u8,
+    /// Its own people (empire `+0x80`, `+0x81`).
+    pub people: crate::system::People,
     /// Setting 3 is 0: see [`allowed`].
     pub allowed: bool,
     /// Empire `+0x204`.
@@ -170,8 +169,9 @@ pub fn expire(
 /// of random kinds. Then each FLU generator among its regions' specials
 /// (`SpFLUGen`, found or not) gives `Domestic Special` labourers
 /// (truncated) of its race and kind, after a roll below that number that
-/// is not used, unless its race number is the owner's: only the number
-/// within the species is compared (see `docs/original-bugs.md`).
+/// is not used. The original leaves out a generator of the owner's race
+/// number, but an empire's number is its slot plus 4 (`0x6cb3a0`) and a
+/// generator's a row of the race table, so that never happens.
 fn recruit(
     rules: &LabourRules,
     owner: &Owner,
@@ -188,12 +188,20 @@ fn recruit(
             .sum();
         if people > 4 && rng.range_i64(0, 100) < people {
             let n = rng.range_i64(0, rules.domestic_aliens.round());
+            // The planet's first people (planet slot `0x2a8`).
+            let who = planet
+                .body
+                .regions
+                .iter()
+                .find(|r| r.population > Fixed::ZERO)
+                .and_then(|r| r.people)
+                .unwrap_or(owner.people);
             for _ in 0..n {
                 let kind = u8::try_from(rng.range_i64(0, KINDS as i64)).unwrap_or(0);
                 out.push(Labourer {
                     kind,
-                    race: owner.race,
-                    species: owner.species,
+                    race: who.race,
+                    species: who.species,
                 });
             }
         }
@@ -212,14 +220,12 @@ fn recruit(
                 }
                 let n = rules.domestic_special.trunc();
                 let _ = rng.range_i64(0, n);
-                if race as u8 != owner.race {
-                    for _ in 0..n.max(0) {
-                        out.push(Labourer {
-                            kind: value as u8,
-                            race: race as u8,
-                            species: species as u8,
-                        });
-                    }
+                for _ in 0..n.max(0) {
+                    out.push(Labourer {
+                        kind: value as u8,
+                        race: race as u8,
+                        species: species as u8,
+                    });
                 }
             }
         }
@@ -537,7 +543,7 @@ mod tests {
     }
 
     #[test]
-    fn flu_generators_give_labourers_of_other_races() {
+    fn flu_generators_give_labourers_of_their_race() {
         use crate::specials::{construct, Class, Extra};
         let flu = |race: i64| {
             let mut s = construct(Class::FluGenerator, &[], &mut GameRng::new(1));
@@ -549,24 +555,28 @@ mod tests {
             s
         };
         let mut r = region([None, None, None], 0);
-        // The owner's race number, whatever the species, gives none.
         r.specials = vec![flu(1), flu(0)];
         let mut p = planet(vec![r]);
         let owner = Owner {
-            race: 1,
-            species: 2,
+            people: crate::system::People {
+                species: 2,
+                race: 1,
+            },
             allowed: true,
             slave_oppression: 0,
         };
         let list = vec![(&mut p, Facts::default())];
         let new = recruit(&rules(), &owner, &list, &mut GameRng::new(5));
-        assert_eq!(new.len(), 9);
-        assert!(new.iter().all(|l| *l
-            == Labourer {
+        assert_eq!(new.len(), 18);
+        for (i, l) in new.iter().enumerate() {
+            let race = if i < 9 { 1 } else { 0 };
+            let want = Labourer {
                 kind: 4,
-                race: 0,
-                species: 9
-            }));
+                race,
+                species: 9,
+            };
+            assert_eq!(*l, want);
+        }
     }
 
     #[test]
@@ -650,8 +660,10 @@ mod tests {
         ]);
         let mut b = planet(vec![region([None, None, None], 0)]);
         let owner = Owner {
-            race: 1,
-            species: 2,
+            people: crate::system::People {
+                species: 2,
+                race: 1,
+            },
             allowed: true,
             slave_oppression: 0,
         };
