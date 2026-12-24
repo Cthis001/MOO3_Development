@@ -5,8 +5,8 @@ replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
 lost-assault and new-spy SitRep lines) is `git show d31be87:handoff.md`.
 
-Main's own threads since PR 488 are merged into this branch (up to PR 506). What
-they left still stands: `git show 345925b:handoff.md` (Planets list figures and
+Main's own threads since PR 488 are merged into this branch (up to PR 507). What
+they left still stands: `git show 01429de:handoff.md` (the second QA copy), `git show 345925b:handoff.md` (Planets list figures and
 gifts, row 9.65), `git show e79e711:handoff.md` (military grants and colony ships),
 `git show 0cf7f1a:handoff.md` (the senate over turns), `git show 1beb248:handoff.md`
 (SitRep links; dismissing a leader is done here), `git show 3d571bc:handoff.md` (Finance ledger), `git show 65d445e:handoff.md`, `git show 201aa30:handoff.md`,
@@ -21,7 +21,7 @@ order 106 and its `DismissLeader` order 123.
 ## What this thread did
 
 Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
-(from 9.52 on) has no PR yet: cthis wants it in the next major one.
+(from 9.52 on) goes in with this file, in one PR.
 
 * Compared the original with the port from row 9.2 on. Plan:
   [`docs/plans/9-discovery.md`](docs/plans/9-discovery.md); evidence:
@@ -120,6 +120,9 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
 * 9.16: the planet turns and burns under attack (`siege_globe.rs`), numbers fall and
   sounds play (`Mixer::play_scene`); nobody has listened to them. The ground battle
   window's lists are the original's. 9.23 had nothing left to build.
+* 9.15: lost ships tumble, explode and break up (`wrecks.rs`), missiles, the Guardian
+  and the New Orions have their own models, battle sounds fall off with distance and
+  are limited (`battle_view::Crowd`). Nobody has listened to them.
 * 9.25: SCRAP ITEM only marks a build item that has points in it, until the turn ends,
   and UNSCRAP ITEM takes the mark off (`Command::ScrapBuild`, tag 124).
 * 9.7: single buildings can be pulled down and queued improvements taken back from
@@ -130,15 +133,16 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
   (`moo3_sim::military_grants`), which buy build points for the planets'
   military queues. PR 505 ported them too; the merge kept one, with what each had
   right (the allowance is all a planet absorbs, bug 128; planets in the order gained).
-* 9.41: the 50 same-data functions are read; only battle debris (9.15) is missing.
+* 9.41: the 50 same-data functions are read; nothing is missing now 9.15 is in.
 * 9.40: the 541 small functions of the QA areas are read; no gap.
 * 9.42: the 2,267 unclassified functions are linked to the code that uses them
   ([`docs/parity/function-links.tsv`](docs/parity/function-links.tsv)); no gap.
 
 ## What is next
 
-What is left of 9.4 (its plan row lists it), then the open Direct rows of
-section 9. The Verify rows are done. 4.12 needs another two-PC LAN run.
+9.14 (starbases and doom stars in battle), what is left of 9.22 (turning and
+tilting the map) and of 9.4 (its plan row lists it), then the other open rows of
+section 9. Start from main on a fresh branch. The Verify rows are done. 4.12 needs another two-PC LAN run.
 
 ## How to measure again
 
