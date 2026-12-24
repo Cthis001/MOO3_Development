@@ -45,3 +45,17 @@ Fertility sorts) and `0x4ce2c0` (the Similar Environment filter).
 
 The most population's use of VIEW BY: PR 514 is changing that figure
 (`GameState::planet_room`), and it needs `moo3-sim`.
+
+## Outcome (2026-12-24)
+
+Steps A to F done. The client's tests pass with the install (381 in the
+library, 21 in the program), clippy and fmt are clean. On the turn-200
+KLACKON save all four lists open with their foot on the box's top edge and
+start with the lines QA read off the original. Sorting by Size and by
+Fertility and viewing by Etherean were also tried in the client and change
+the list. Not compared with the original on screen: the order of each sort,
+and the lines past the tenth.
+
+Seen and left: the colours of the fertility and minerals words (`0x4c9e20`,
+`0x4c9dd0`), industry and research cut off rather than rounded, and the
+1 pixel a list with a scroll bar sits off.

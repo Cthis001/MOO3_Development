@@ -10026,9 +10026,9 @@ pub(crate) mod tests {
         );
     }
 
-    /// A game on the install's rules with four planets the viewer (empire
-    /// 1) knows: its own at orbits 1 and 2, empire 2's at 3, and one nobody
-    /// holds at 4, all of `Alpha`; and its own at orbit 1 of `Beta`.
+    /// A game on the install's rules with five planets empire 1 knows: its
+    /// own at orbits 1 and 2 of `Alpha`, empire 2's at 3 and nobody's at 4,
+    /// and its own at orbit 1 of `Beta`.
     fn five_planets() -> Option<GameState> {
         use moo3_core::Fixed;
         let real = crate::orders::tests::real_game()?;
