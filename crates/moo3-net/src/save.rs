@@ -52,6 +52,8 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// queues (128) and the one that forbids forced labour (129).
 /// Later builds also count the goodwill of a given planet in the state's
 /// hash, so older saves stop at their first turn as version 14's do.
+/// A gift takes its `CRLarges` off the receiver since, so an older save in
+/// which one was sent stops at that turn.
 pub(crate) const VERSION: u16 = 19;
 
 /// A game as its start and its orders.

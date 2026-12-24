@@ -1947,7 +1947,8 @@ fn read_messages(
         }
         // A gift (`0x5bce20`) warms the receiver by 2000 times its worth to
         // it over its gross product, plus its `CRLarges`; twice as much
-        // comes off the giver's own `CRLarges`.
+        // comes off that same `CRLarges`, so a large gift costs the
+        // receiver's casus belli in this turn's `side_turn`.
         if m.kind == GIFT && me.gross_product > 0 {
             let worth = crate::exchange::received(&m).saturating_mul(2000);
             let points = Fixed::from_int(worth).div_int(me.gross_product).round()
@@ -1960,7 +1961,7 @@ fn read_messages(
                 };
                 relation_modifier(r, me, sender, &change("DiploPts", points));
                 let large = change("CRLarges", -2 * points);
-                side_modifier(&mut r.sides[1 - i], &sender.mods, &large);
+                side_modifier(&mut r.sides[i], &me.mods, &large);
             }
         }
         r.sides[i].read.push(m);
@@ -3223,13 +3224,14 @@ mod tests {
         let mut gift = Message::new(GIFT, a.id, b.id, 3, true);
         gift.items[0] = vec![item(7, [90, 10])];
         d.send(gift).unwrap();
-        let before = d.relations[0].sides[0].reactions[5];
+        let before = [0, 1].map(|i| d.relations[0].sides[i].reactions[5]);
         read(&mut d);
         // 10 to the receiver: 2000 x 10 / 1000 = 20 points, less the 10
         // that reading it took off every reaction; twice that comes off
-        // how much gifts please the giver.
+        // how much gifts please the receiver, who read it.
         assert_eq!(d.relations[0].relation, 10);
-        assert_eq!(d.relations[0].sides[0].reactions[5], before - 20);
+        assert_eq!(d.relations[0].sides[1].reactions[5], before[1] - 10 - 20);
+        assert_eq!(d.relations[0].sides[0].reactions[5], before[0]);
         assert!(d.reply(b.id, a.id, 0, status::REFUSED, 3).is_err());
         let moved = settle_replies(&mut d, &r, &parties, &mut GameRng::new(0));
         assert_eq!(moved.len(), 1);
@@ -3260,6 +3262,36 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Voross IV given to the Devin on KLACKON's turn 200, as the
+    /// original's save of turn 201 holds it: the taker's `CRLarges` at
+    /// -664 and its casus belli at -200, the giver's untouched.
+    #[test]
+    fn a_large_gift_costs_the_takers_casus_belli_at_once() {
+        let r = rules();
+        let (a, mut b) = (party(0, 0, 0), party(1, 0, 0));
+        // 2000 x 10 / 58 = 345, less the 10 for reading it: 335 points.
+        b.gross_product = 58;
+        let mut d = Diplomacy::default();
+        establish(&mut d, &r, &a, &b, 1);
+        d.relations[0].sides[0].casus_belli = 20;
+        d.relations[0].sides[1].casus_belli = 49;
+        let mut gift = Message::new(GIFT, a.id, b.id, 3, true);
+        gift.items[0] = vec![crate::exchange::Item {
+            goods: crate::exchange::Goods::Tech(7),
+            worth: [90, 10],
+        }];
+        d.send(gift).unwrap();
+        let rel = &mut d.relations[0];
+        side_turn(&mut rel.sides[0], &a, 0, 1);
+        let mut rng = GameRng::new(2);
+        read_messages(rel, 1, &r, &b, &a, &mut rng, &mut Vec::new());
+        side_turn(&mut rel.sides[1], &b, 0, 1);
+        assert_eq!(rel.sides[1].reactions[5], -670);
+        assert_eq!(rel.sides[1].casus_belli, -200);
+        assert_eq!(rel.sides[0].reactions[5], 0);
+        assert_eq!(rel.sides[0].casus_belli, 20);
     }
 
     #[test]
