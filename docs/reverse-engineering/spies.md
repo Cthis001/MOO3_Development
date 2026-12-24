@@ -36,7 +36,10 @@ The block at `*(0x9d8d94 + 0x70)` holds them, loaded by position.
   `SpyRingMods`, `CompCivSpyMod` (two rows, Offensive and Defensive, of
   25 columns, at `+0x108`: the leaders' spy skills, read by `0x6d2390`
   and `0x6d23c0`; `SpyRules::leader_mods`) and the press mods.
-* `SpyNames.txt` (`0x6d1ac0`): `OperativeNames`; `+0x120` is the count.
+* `SpyNames.txt` (`0x6d1ac0`): `OperativeNames`; `+0x120` is the count, 1,087. The sheet has
+  1,086 names: its `RowHeadingsStart` line carries a comment, and the reader (`0x6f5670`,
+  `0x6f5980`) takes the rest of that line for row 0, which has no name ("No Name"). Achilles
+  is row 1.
 
 The die rows, in order: insertion, papers, fingered, evasion, captured,
 squeezed, imprisoned, escape, mission (`Blunt Instrument`), extraction,
@@ -54,7 +57,8 @@ secret police search, scandal attribution.
 | `+0x1c` | luck, never below 0 when changed by the dice (`0x6cd080`); read with `SpLuck` (`0x6ccba0`) |
 | `+0x20` | loyalty; read with `SpLoyal`, at most 100 (`0x6ccb00`) |
 | `+0x24`, `+0x28` | skill count, up to three skills |
-| `+0x4c` | name row |
+| `+0x34` | name text |
+| `+0x4c` | name row, from 0, where row 0 is "No Name" |
 | `+0x50` | how fingered it is; read with `SpyFingr` (`0x6ccdc0`) |
 | `+0x54` | training cost, before `SpyCost` |
 | `+0x58` | status: 0 bench, 2 inserted this turn, 3 in the field, 4 in prison |
@@ -96,7 +100,11 @@ with the 0.2 threshold, which all three pass). Then the skills (`0x6cd290`): a d
 of 0, 1 or 2 from the same 10, 70, 20, then that many skills
 from balls per skill (`ByMission`, plus the circle's `ByCircle` row,
 merged by skill), each drawn skill taken out. Last a name not used by
-another spy of the office (a roll, then the next free name).
+another spy of the office (`0x6d1e90`: a roll `[0, 1087)`, then the next free row, back to 0
+after the last). The text of the sheet's own column is copied to the spy (`+0x34`) and saved
+with it, and every screen and SitRep link shows that copy (`0x445b50`). The strings file has
+other words for 18 rows ("Collins" for "Corinthian"), which the original never shows. Checked
+on the spies of 78 saves.
 
 Orders (office slot 1, `0x689c40`): `0x2a` recruits a circle, paying its
 cost first (a full line keeps the money); `0x2b` cancels a recruit,
