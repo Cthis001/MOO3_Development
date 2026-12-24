@@ -717,7 +717,9 @@ pub fn production_points(state: &crate::state::GameState, empire: moo3_core::Emp
 /// buys on top, its `AddReseE` adds and what diplomacy brought. It comes
 /// out high, as the original's: each planet's purchase clears the counts
 /// of what the tiers sold (`0x6a1490`), so the additional research only
-/// has the last planet's taken off.
+/// has the last planet's taken off. Its planets come in the order it
+/// gained them ([`crate::empire::Empire::holdings`]), which decides which
+/// one is last.
 pub fn research_estimate(state: &crate::state::GameState, empire: moo3_core::EmpireId) -> i64 {
     let (Some(rules), Some(e)) = (state.races.as_deref(), state.empire(empire)) else {
         return 0;
@@ -727,11 +729,16 @@ pub fn research_estimate(state: &crate::state::GameState, empire: moo3_core::Emp
     let level = usize::try_from(add("OverRsch").round()).unwrap_or(0);
     let prices = &rules.dea.overdrive_research;
     let (mut points, mut capacity, mut tiers) = (0, 0, [0; TIERS]);
-    let systems = state.galaxy.systems.iter().flatten();
-    for p in systems.flat_map(|s| &s.planets) {
-        if p.owner != Some(empire) {
-            continue;
-        }
+    let systems = &state.galaxy.systems;
+    let mut held = e.holdings.clone();
+    crate::sharing::hold(&mut held, empire, systems);
+    let planets = held.iter().flat_map(|(star, orbits)| {
+        let system = systems.get(*star as usize).and_then(Option::as_ref);
+        orbits
+            .iter()
+            .filter_map(move |o| system?.planets.iter().find(|p| p.orbit == *o))
+    });
+    for p in planets {
         let (b, l) = (&p.budget, &p.economy);
         let tubes = l.research.trunc();
         let money = split(to_split(b, l.gross_product), &b.shares, tubes);

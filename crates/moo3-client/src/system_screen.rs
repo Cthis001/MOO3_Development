@@ -623,9 +623,13 @@ pub fn survey_content(
         c.view.colours.insert("PlntGrvR#2".into(), colour);
     }
     let t = &mut c.view.texts;
-    let fertility = rules
-        .zip(class)
-        .and_then(|(r, cl)| fertility_word(r, p, cl, names));
+    // On the player's own planets the empty regions go by the people most
+    // of it are, elsewhere by the player's (`0x48ea50`).
+    let asked = dominant(state, p)
+        .filter(|_| mine)
+        .map(|((species, _), _)| species)
+        .or(info.as_ref().map(|i| i.race.species));
+    let fertility = asked.and_then(|s| fertility_word(state, p, s, names));
     t.insert(
         "AvgFertR#2".into(),
         fertility.unwrap_or_else(|| unknown(names)),
@@ -695,32 +699,85 @@ pub fn gravity_colour(rules: &moo3_sim::RaceRules, gravity: u8, race: u8) -> [u8
     }
 }
 
-/// A planet's average fertility for a race of climate class `class`
-/// (slot 26 of its body, `0x6aed90`): its regions' levels in order, the
-/// lower half of them (the middle one too) averaged and rounded.
-pub fn average_fertility(
-    rules: &moo3_sim::RaceRules,
-    p: &moo3_sim::system::Planet,
-    class: u8,
-) -> usize {
+/// A planet's climate class for `species`, 0 (Paradise) to 7.
+pub fn class_for(state: &GameState, p: &moo3_sim::system::Planet, species: i64) -> Option<u8> {
+    let rules = state.races.as_deref()?;
+    let ideal = rules.habitability.iter().find(|h| h.species == species)?;
+    Some(moo3_sim::population::climate_class(
+        &rules.population,
+        &p.body,
+        ideal,
+    ))
+}
+
+/// The species living in each region (region `+0x18`): its own people, or
+/// its holder's where the port names none; nobody in an empty one.
+fn region_species(state: &GameState, p: &moo3_sim::system::Planet) -> Vec<Option<i64>> {
+    let holders = p
+        .owner
+        .and_then(|o| state.empire(o))
+        .and_then(|e| state.races.as_deref()?.race_for(e.id, e.race))
+        .map(|i| i.race.species);
     let regions = p.body.regions.iter();
-    let mut levels: Vec<usize> = regions
-        .map(|g| moo3_sim::economy::fertility_level(&rules.population, g.ecosystem, class))
-        .collect();
+    regions
+        .map(|r| match r.people {
+            _ if r.population <= moo3_core::Fixed::ZERO => None,
+            Some(who) => Some(i64::from(who.species)),
+            None => holders,
+        })
+        .collect()
+}
+
+/// The average the original gives of its regions' levels: the lower half
+/// of them (the middle one too), rounded, a half up.
+fn lower_half(mut levels: Vec<usize>) -> usize {
     levels.sort_unstable();
     levels.truncate(levels.len().div_ceil(2));
-    let sum: usize = levels.iter().sum();
-    (sum as f64 / levels.len().max(1) as f64).round() as usize
+    let n = levels.len().max(1);
+    (2 * levels.iter().sum::<usize>() + n) / (2 * n)
+}
+
+/// A planet's average fertility for `species` (slot 26 of its body,
+/// `0x6aed90`). A region someone lives in goes by its own people, so
+/// `species` counts for the empty ones only (`0x6bc3c0`).
+pub fn average_fertility(
+    state: &GameState,
+    p: &moo3_sim::system::Planet,
+    species: i64,
+) -> Option<usize> {
+    let rules = state.races.as_deref()?;
+    let asked = class_for(state, p, species)?;
+    let levels = p.body.regions.iter().zip(region_species(state, p));
+    let levels = levels.map(|(g, living)| {
+        let class = living.and_then(|s| class_for(state, p, s));
+        let class = class.unwrap_or(asked);
+        moo3_sim::economy::fertility_level(&rules.population, g.ecosystem, class)
+    });
+    Some(lower_half(levels.collect()))
+}
+
+/// A planet's average mineral rating (slot 28 of its body, `0x6aef00`):
+/// its rating as each region's people find it on that region's terrain.
+pub fn average_minerals(state: &GameState, p: &moo3_sim::system::Planet) -> usize {
+    let raw = p.body.minerals;
+    let Some(rules) = state.races.as_deref() else {
+        return usize::from(raw);
+    };
+    let levels = p.body.regions.iter().zip(region_species(state, p));
+    let levels = levels.map(|(g, living)| {
+        moo3_sim::economy::mineral_rating(&rules.dea, raw, living.unwrap_or(-1), g.terrain)
+    });
+    lower_half(levels.collect())
 }
 
 /// The `PLFRT` word for a planet's [`average_fertility`].
 pub fn fertility_word(
-    rules: &moo3_sim::RaceRules,
+    state: &GameState,
     p: &moo3_sim::system::Planet,
-    class: u8,
+    species: i64,
     names: &Names,
 ) -> Option<String> {
-    list_word(names, "PLFRT", average_fertility(rules, p, class))
+    list_word(names, "PLFRT", average_fertility(state, p, species)?)
 }
 
 /// Shipyard capacity: the largest hull (`TAHULL%02d` of the capacity
@@ -738,7 +795,7 @@ pub fn shipyard_word(state: &GameState, p: &moo3_sim::system::Planet, names: &Na
 /// regions' first): one that has lost its name (a found splinter colony) or
 /// is being removed is not among them, but a ruin run dry is (`0x693ee0`
 /// is not called for it).
-fn named_specials(
+pub fn named_specials(
     p: &moo3_sim::system::Planet,
 ) -> impl Iterator<Item = &moo3_sim::specials::Special> {
     use moo3_sim::specials::{name_tag, Class};
@@ -1334,6 +1391,16 @@ mod tests {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
         }
         s
+    }
+
+    /// Half the regions rounded up, the poorest ones, a half rounded up.
+    #[test]
+    fn ratings_average_the_poorer_half_of_the_regions() {
+        // Alsafi II's minerals, 2 on five regions: 3, 2, 1, 3, 1.
+        assert_eq!(lower_half(vec![3, 2, 1, 3, 1]), 1);
+        assert_eq!(lower_half(vec![4, 1, 2, 9]), 2);
+        assert_eq!(lower_half(vec![6]), 6);
+        assert_eq!(lower_half(Vec::new()), 0);
     }
 
     #[test]
