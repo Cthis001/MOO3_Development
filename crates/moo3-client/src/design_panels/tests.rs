@@ -38,7 +38,7 @@ impl Desk<'_> {
         let at = (design, [0.0, 0.0]);
         click(
             q,
-            false,
+            right,
             self.all,
             at,
             self.state,
