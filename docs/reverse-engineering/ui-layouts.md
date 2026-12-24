@@ -1427,7 +1427,8 @@ Set beside the original's with KLACKON's turn-200 save, Achird I
   whose type's `Class` is under 10, rounded down (`0x59e1a0`), each with the
   ability of the sector's leader (5 for KLACKON; ground-combat.md, "The
   battlefield"); hits are those left, without him (`0x59e280`). Its picture
-  is the squad of the viewer's species group (`0x90fbe8`). More... works for a unit only, Disband Selected for either.
+  is the squad of the viewer's species group (`0x90fbe8`). More... works for a
+  unit only, Disband Selected for either; there is no Move button.
 
 On the Planets list (`0x4cd6c0`, `0x4cbfa0`) the three orders are greyed with
 nothing picked. Send Colony Ship is greyed on an owned planet; Send Outpost
