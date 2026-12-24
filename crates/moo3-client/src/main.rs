@@ -6767,7 +6767,7 @@ impl Hud {
                 let parts = moo3_client::screen::areas(panel, at, &view);
                 let hit = parts.iter().rev().find(|a| {
                     (["HighrRct", "LowerRct", "GTypeDDM", "ChgGovtR"].contains(&a.name.as_str())
-                        || main_screen::COLONIZATION_BUTTONS.contains(&a.name.as_str()))
+                        || main_screen::ZONING_BUTTONS.contains(&a.name.as_str()))
                         && a.contains(q)
                 });
                 if let (Some(a), Some(i)) = (hit, Some(self.policy.unwrap_or(0))) {

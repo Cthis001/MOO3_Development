@@ -82,7 +82,16 @@ The `MaxPop` add sum and multipliers for the planet's figure come from
 the region's chain without its people's own race row (region slot 41
 with its flag set: the region's list, the planet's and its colony's
 lists, and up through the system), plus the asking empire's lists when
-the planet has no owner.
+the planet's owner byte is `0x20`, the Guardian's. (An earlier version of
+this page said when it has no owner, which is `0xff`.)
+
+**In the planets list** (`0x4cbc60`, `PLSRPOPU`) the most a planet holds is
+slot `0x2ac` for the species VIEW BY names; at its first entry, Dominant,
+for the planet's main people, and where nobody lives for the viewer's own.
+Each region holds at least 1. In the port: `migration::room`, through
+`GameState::planet_room`; the list's VIEW BY has only Dominant so far.
+Other askers (`PlanetLists::new`) still add the asking empire's `MaxPop`
+on planets nobody owns.
 
 **The ecosystem is a modifier, and only on owned planets.** Region slot
 85 (`0x6c0040`) puts `MaxPop × EcosystemMods[density]` on the region's

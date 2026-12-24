@@ -329,8 +329,22 @@ one (orders 48 and 49), the government box lists the series'
 governments, and Change sends order 47 for the one picked. The
 colonization panel's On and Off queue `SetAutoColonize` at the click
 (`main_screen::policy_click`), and the panel shows the queued setting
-or the empire's (`policy_panel`). Zoning and the forced labour radio are
-not in the sim and only show their choices.
+or the empire's (`policy_panel`).
+
+* **Regional zoning** (`0x42b370`, clicks `0x42b2a0`): the screen's copy
+  `0x8f4484` is 0 Specialized (`RBtnR001`), 1 Natural (`RBtnR002`) or 2
+  Balanced (`RBtnR003`), with the descriptions `EMPL3DE1` to `EMPL3DE3`.
+  Opening the screen reads empire setting 4 (slot `0x290`, field
+  `+0x208`); leaving it sends order 22 with setting 4 (slot `0x294`),
+  changed or not. Every empire starts at 1 (`0x6715b0`) and no computer
+  empire was found to change it. Only the planet governor uses it
+  ([`planet-governor.md`](planet-governor.md), "Zones"). A save has it
+  after the slave oppression (`Empire::field_1fc[3]`). In the port:
+  `Empire::zoning`, `Command::SetZoning` (tag 125), queued at the click.
+* **Forced labour's Allowed and Disallowed** is empire setting 3, field
+  `+0x1fc` (0 allowed, 1 not; copy `0x8f448c`, clicks `0x42b830`). It is
+  not in the sim: the radio only shows Allowed. Going to 1 also calls
+  `0x67d320` and keeps its result at `+0x638`, not traced.
 
 ## Finance ledger
 
@@ -3761,8 +3775,8 @@ layout) follows the worst region's state as the top bar's does.
   one line, reading "/p" as a space.
 - A rect's `SMSTTILE`/`TRISTILE` goes under its other hooks: the forced
   labour radio group lists its buttons before its tile.
-- Regional zoning and forced labour's Allowed/Disallowed are not in the sim;
-  their panels show the original's start (Natural, Allowed).
+- Forced labour's Allowed/Disallowed is not in the sim; its panel shows the
+  original's start (Allowed).
 
 ### Screenshot audit F part 2 (Personnel, Foreign Matrix)
 
