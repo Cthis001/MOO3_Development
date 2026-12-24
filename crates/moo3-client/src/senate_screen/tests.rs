@@ -1,5 +1,6 @@
 use super::*;
 use crate::image::Image;
+use crate::screen::TextStyle;
 
 const ME: EmpireId = EmpireId(1);
 const THEM: EmpireId = EmpireId(2);
@@ -76,25 +77,61 @@ impl Desk<'_> {
         let layout = &self.layouts[&SENATE_TAB.to_ascii_lowercase()];
         self.tab.view(&self.game(), layout, &self.senate(), ME)
     }
-    fn draw(&self) {
-        let how = ("pic_senate01".to_owned(), false);
+    fn draw(&self) -> Vec<Placed> {
+        let chamber = "pic_senate01".to_owned();
         self.tab
-            .pieces(&self.game(), self.layouts, [0.0; 2], how, &mut Plain);
+            .pieces(&self.game(), self.layouts, [0.0; 2], chamber, &mut Plain)
     }
     fn area(&self, name: &str) -> Area {
         let layout = &self.layouts[&SENATE_TAB.to_ascii_lowercase()];
         let areas = screen::areas(layout, [0.0; 2], &self.view());
         named(&areas, name).expect(name).clone()
     }
-    /// Clicks `by` inside `name`, once drawn, and queues what it orders.
+    /// Clicks `by` inside `name`, once drawn, queues what it orders, and
+    /// waits until whatever slides is there.
     fn press(&mut self, name: &str, by: [f32; 2]) {
+        self.tap(name, by);
+        self.tab.settle();
+    }
+    /// The same click, and no wait.
+    fn tap(&mut self, name: &str, by: [f32; 2]) {
         self.draw();
         let at = self.area(name).at;
+        self.tap_at([at[0] + by[0], at[1] + by[1]]);
+    }
+    fn tap_at(&mut self, q: [f32; 2]) {
         let mut tab = self.tab.clone();
-        let q = [at[0] + by[0], at[1] + by[1]];
         let done = tab.click(&self.game(), self.layouts, [0.0; 2], q);
         self.tab = tab;
         self.queued.extend(done.expect("a click on the tab"));
+    }
+    fn open(&mut self, what: Press) {
+        self.tab.press(what);
+        self.tab.settle();
+    }
+    /// A place on PROPOSE NEW BILL, once it is up.
+    fn on_panel(&self, name: &str) -> Area {
+        let (layout, at) = self.tab.propose_at(self.layouts, [0.0; 2]).unwrap();
+        let view = self.tab.propose.view(&self.game());
+        named(&screen::areas(layout, at, &view), name)
+            .expect(name)
+            .clone()
+    }
+    /// A click on it.
+    fn propose(&mut self, name: &str, by: [f32; 2]) {
+        self.draw();
+        let at = self.on_panel(name).at;
+        self.tap_at([at[0] + by[0], at[1] + by[1]]);
+        self.tab.settle();
+    }
+    /// The words its boxes show: the empire's and the details.
+    fn says(&self) -> [String; 2] {
+        let v = self.tab.propose.view(&self.game());
+        [propose::EMPIRE, propose::WORDS].map(|r| v.texts[r].clone())
+    }
+    fn listed(&self) -> Vec<String> {
+        let rows = propose::rows(&self.game()).into_iter();
+        rows.map(|(_, words)| words).collect()
     }
     fn live(&self) -> bool {
         self.view().buttons.get(CAST) != Some(&3)
@@ -254,7 +291,7 @@ fn a_bill_shows_its_stage() {
         ]
     );
     assert_eq!(rows[2].colour, colour_15(CLOSING));
-    d.tab.pick(Some(0));
+    d.open(Press::Bill(0));
     assert_eq!(
         d.view().texts[STATUS],
         "This bill has been proposed and is awaiting members of the senate to \
@@ -262,7 +299,7 @@ fn a_bill_shows_its_stage() {
     );
     assert!(d.live());
     // Nobody seconds their own bill.
-    d.tab.pick(Some(1));
+    d.open(Press::Bill(1));
     assert!(!d.live());
 }
 
@@ -294,7 +331,7 @@ fn rows_are_as_tall_as_their_names_and_scroll() {
     }
     let mut d = Desk::new(&g);
     d.draw();
-    let heights = HEIGHTS.with(|h| h.borrow()[1].clone());
+    let heights = bar::kept(BILLS);
     assert_eq!(heights.len(), 20);
     assert!(heights[0] > 24.0, "three lines need more than a row's 24");
     // The second row starts where the first one's name ends.
@@ -302,12 +339,21 @@ fn rows_are_as_tall_as_their_names_and_scroll() {
     assert_eq!(d.tab.bill, Some(0));
     d.press(BILLS, [40.0, heights[0] + 1.0]);
     assert_eq!(d.tab.bill, Some(1));
-    // The bar's lower arrow moves a row on, and clicks follow.
+    // The bar's lower arrow moves the list on by pixels, and clicks
+    // follow; at its end the last row ends where the box does.
     let down = d.area(BILLS).size;
     d.press(BILLS, [down[0] - 5.0, down[1] - 5.0]);
-    assert_eq!(d.tab.first[1], 1);
-    d.press(BILLS, [40.0, 1.0]);
+    let above = |d: &Desk| d.tab.bar(BILLS).above(bar::fit(&d.area(BILLS), &heights));
+    let way = above(&d);
+    assert!(way > 0.0 && way < heights[0] * 3.0, "{way}");
+    d.press(BILLS, [40.0, heights[0] - way + 1.0]);
     assert_eq!(d.tab.bill, Some(1));
+    for _ in 0..60 {
+        d.press(BILLS, [down[0] - 5.0, down[1] - 5.0]);
+    }
+    assert_eq!(above(&d), heights.iter().sum::<f32>() - down[1]);
+    d.press(BILLS, [40.0, down[1] - 1.0]);
+    assert_eq!(d.tab.bill, Some(19));
 }
 
 #[test]
@@ -356,8 +402,9 @@ fn a_click_on_a_law_opens_its_panel() {
     assert_eq!(says("AppByDat"), "900 to 120 votes");
     assert_eq!(says("YurVtDat"), "Yea");
     assert_eq!(says("OthVoteR"), format!("{them}: Nay"));
-    // The game has no strings for the laws' descriptions.
-    assert_eq!(says("LawDescR"), "#LQ05LAW#");
+    // The game has no strings for the laws' descriptions, so that line
+    // stays empty (`0x72b6c0`).
+    assert_eq!(says("LawDescR"), "");
     // A bill's panel takes its place, and CLOSE shuts it.
     d.press(BILLS, [40.0, 5.0]);
     assert_eq!((d.tab.law, d.tab.bill), (None, Some(0)));
@@ -408,15 +455,197 @@ fn a_laws_details_scroll_when_they_do_not_fit() {
         assert!(tab.wheel(&d.game(), d.layouts, [0.0; 2], q, by));
         d.tab = tab;
     };
-    LAW_TALL.with(|t| t.set(0.0));
     d.draw();
-    let tall = LAW_TALL.with(std::cell::Cell::get);
-    let last = furthest(&law_steps(), d.area(LAW_BOX).size[1]);
-    assert!(tall > 120.0, "{tall}");
+    let fit = bar::fit(&d.area(LAW_BOX), &bar::kept(LAW_BOX));
+    assert!(fit.tall > 120.0, "{fit:?}");
     wheel(&mut d, 50);
-    assert_eq!(d.tab.down, last);
+    let last = d.tab.bar(LAW_BOX).above(fit);
+    assert_eq!(last, (fit.tall - fit.room).max(0.0));
     wheel(&mut d, -50);
-    assert_eq!(d.tab.down, 0);
+    assert_eq!(d.tab.bar(LAW_BOX).above(fit), 0.0);
+}
+
+/// Words of more than one line leave one line's height free under them
+/// (`0x72bb00`), which is the gap above "Proposed By".
+#[test]
+fn long_words_leave_a_line_free() {
+    let Some(g) = game() else { return };
+    let layout = &g.1[&SENATE_TAB.to_ascii_lowercase()];
+    let tall = |words: &str| screen::asked_height(layout, "LwSumPnl", words, &mut Plain);
+    let line = tall("One line");
+    assert!(line > 0.0);
+    assert_eq!(tall(""), 0.0);
+    assert_eq!(tall("One line/pand another"), 3.0 * line);
+}
+
+/// The boxes whose bars go when all fits (`SCRLTHMB`'s `0x40`), and those
+/// that only grey their arrows.
+#[test]
+fn a_bar_with_nothing_to_scroll_goes_or_greys() {
+    let Some(g) = game() else { return };
+    let goes = |layout: &str, name: &str| {
+        let layout = &g.1[&layout.to_ascii_lowercase()];
+        screen::bar_goes(layout, &screen::bar_name(layout, name).expect(name))
+    };
+    for name in [LAW_BOX, TEXTS[0].0, TEXTS[1].0] {
+        assert!(goes(SENATE_TAB, name), "{name}");
+    }
+    for name in [LAWS, BILLS, VOTES] {
+        assert!(!goes(SENATE_TAB, name), "{name}");
+    }
+    assert!(goes(propose::PANEL, propose::DETAILS));
+    assert!(!goes(propose::PANEL, propose::BILLS));
+}
+
+#[test]
+fn the_panels_slide_and_the_next_waits_for_the_last() {
+    let Some(mut g) = game() else { return };
+    g.0.senate.laws = vec![a_law(None, 12), a_law(None, 3)];
+    g.0.senate.bills = vec![isolation(1, Some(THEM))];
+    let mut d = Desk::new(&g);
+    let start = Instant::now();
+    let after = |ms| start + std::time::Duration::from_millis(ms);
+    let left = |d: &Desk| d.area(LAW_PANEL).at[0] - d.area(PANELS).at[0];
+    d.tap(LAWS, [40.0, 5.0]);
+    let wide = d.area(LAW_PANEL).size[0];
+    assert_eq!((d.tab.law, left(&d)), (Some(0), -wide));
+    // A fifteenth of a second in all, whatever the UI ANIMATION SPEED.
+    d.tab.step(start, 1.0);
+    d.tab.step(after(33), 1.0);
+    let half = left(&d) / -wide;
+    assert!(d.tab.moving() && (half - 0.5).abs() < 0.02, "{half}");
+    d.tab.step(after(67), 1.0);
+    assert!(!d.tab.moving() && left(&d) == 0.0);
+    // Another law fills the panel where it is.
+    d.tap(LAWS, [40.0, bar::kept(LAWS)[0] + 5.0]);
+    assert!(!d.tab.moving() && d.tab.law == Some(1));
+    // A bill: the law's panel goes first, then the bill's comes.
+    d.tap(BILLS, [40.0, 5.0]);
+    assert_eq!((d.tab.law, d.tab.bill), (Some(1), None));
+    d.tab.step(after(100), 1.0);
+    d.tab.step(after(200), 1.0);
+    assert_eq!((d.tab.law, d.tab.bill), (None, Some(0)));
+    assert!(d.tab.moving());
+    d.tab.settle();
+    // PROPOSE NEW BILL after it, at the option's speed.
+    d.tap(PROPOSE_OPEN, [20.0, 5.0]);
+    assert!(!d.tab.proposing && d.tab.bill == Some(0));
+    d.tab.step(after(300), 2.0);
+    d.tab.step(after(400), 2.0);
+    assert!(d.tab.proposing && d.tab.bill.is_none());
+    d.tab.step(after(500), 2.0);
+    d.tab.step(after(750), 2.0);
+    assert!((d.tab.way - 0.5).abs() < 0.01, "{}", d.tab.way);
+    // On its way it takes no click.
+    let shut = d.on_panel(propose::SHUT).at;
+    d.tap_at([shut[0] + 20.0, shut[1] + 5.0]);
+    assert!(d.tab.proposing && !d.tab.shut);
+    d.tab.settle();
+    d.tap_at([shut[0] + 20.0, shut[1] + 5.0]);
+    assert!(d.tab.shut);
+    d.tab.settle();
+    assert!(!d.tab.panel_open());
+}
+
+/// The ground's foot stays where the heading's is while its top goes up.
+#[test]
+fn propose_new_bill_grows_from_the_tabs_foot() {
+    let Some(g) = game() else { return };
+    let (tab, ground) = template(&g.1, SENATE_TAB, GROUND).unwrap();
+    let panel = &g.1[&propose::PANEL.to_ascii_lowercase()];
+    let at = |way| unrolled_at(tab, ground, panel, way).unwrap();
+    let (low, high) = (at(0.0), at(1.0));
+    assert_eq!((low.1, high.1), ([336.0, 20.0], [336.0, 334.0]));
+    for way in [0.0, 0.3, 1.0] {
+        let (corner, size, _) = at(way);
+        assert_eq!(corner[1] + size[1], low.0[1] + 20.0);
+    }
+    assert_eq!(high.2, [65.0, -41.0]);
+}
+
+#[test]
+fn the_bills_one_may_propose_are_the_sheets() {
+    let Some(mut g) = game() else { return };
+    let first = [
+        "Senate Membership (Full)",
+        "Praise",
+        "Condemnation",
+        "Economic Sanctions",
+        "Economic Embargo",
+        "Diplomatic Isolation",
+        "Expulsion from the Senate",
+        "Declare Limited War",
+        "Declare Total War",
+    ];
+    for e in &g.0.empires {
+        g.0.senate.seats[e.id.0 as usize] = seat::MEMBER;
+    }
+    let everyone = Desk::new(&g).listed();
+    assert_eq!(everyone, first[1..], "all are members");
+    g.0.senate.seats[2] = seat::OUT;
+    assert_eq!(Desk::new(&g).listed(), first);
+    // A bill that ends a punishment, only while someone bears it.
+    g.0.senate.punished[2] = 1 << punish::EMBARGO;
+    let mut d = Desk::new(&g);
+    assert_eq!(d.listed().len(), 10);
+    let ends = propose::targets(d.state, ME, kind::CEASE_EMBARGO);
+    assert_eq!(ends, [THEM]);
+    d.press(PROPOSE_OPEN, [20.0, 5.0]);
+    assert!(d.tab.proposing);
+    assert_eq!(d.tab.propose.picked(&d.game()), Some(kind::MEMBERSHIP));
+}
+
+#[test]
+fn a_bill_is_proposed_once_a_turn() {
+    let Some(mut g) = game() else { return };
+    for e in &g.0.empires {
+        g.0.senate.seats[e.id.0 as usize] = seat::MEMBER;
+    }
+    let names: Vec<String> = g.0.empires.iter().map(|e| e.name.clone()).collect();
+    let mut d = Desk::new(&g);
+    d.press(PROPOSE_OPEN, [20.0, 5.0]);
+    let [empire, details] = d.says();
+    assert!(
+        empire.ends_with(&format!(" Empire - {}", names[0])),
+        "{empire}"
+    );
+    // The whole sentence, not the sheet's own words.
+    assert!(details.len() > 30 && details.contains(' '), "{details}");
+    // The second row, then the second line of the empires' list.
+    d.propose(propose::BILLS, [40.0, 25.0]);
+    assert_eq!(d.tab.propose.picked(&d.game()), Some(kind::CONDEMNATION));
+    assert_ne!(d.says()[1], details);
+    d.propose(propose::EMPIRE, [20.0, 5.0]);
+    let (panel, at) = d.tab.propose_at(d.layouts, [0.0; 2]).unwrap();
+    let list = d.tab.propose.list(&d.game(), panel, at).expect("its list");
+    let area = d.on_panel(propose::EMPIRE);
+    let lines = (0..800).map(|y| [area.at[0] + 20.0, y as f32]);
+    let q = lines.into_iter().find(|q| list.line_at(*q) == Some(1));
+    d.tap_at(q.expect("a second line"));
+    let all = propose::targets(d.state, ME, kind::CONDEMNATION);
+    assert!(!all.contains(&ME));
+    let them = &names[all[1].0 as usize];
+    assert!(d.says()[0].ends_with(them), "{}", d.says()[0]);
+    // It goes, the panel shuts, and shows it when opened again.
+    d.propose(propose::SEND, [20.0, 5.0]);
+    let order = Command::SenatePropose {
+        kind: kind::CONDEMNATION,
+        target: all[1],
+    };
+    assert_eq!(d.queued, std::slice::from_ref(&order));
+    assert!(!d.tab.panel_open());
+    d.press(PROPOSE_OPEN, [20.0, 5.0]);
+    assert_eq!(d.tab.propose.picked(&d.game()), Some(kind::CONDEMNATION));
+    assert!(d.says()[0].ends_with(them));
+    let v = d.tab.propose.view(&d.game());
+    assert_eq!(
+        (v.buttons[propose::SEND], v.buttons[propose::EMPIRE]),
+        (3, 3)
+    );
+    d.propose(propose::SEND, [20.0, 5.0]);
+    d.propose(propose::EMPIRE, [20.0, 5.0]);
+    assert_eq!(d.queued, [order]);
+    assert!(d.tab.propose.list(&d.game(), panel, at).is_none());
 }
 
 /// The ballot's words and pictures go in rects told apart by their places,

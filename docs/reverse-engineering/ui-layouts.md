@@ -189,8 +189,15 @@ scaled to the rect's height) sits at its right end. The port drew none
 until plan 7.14, so every drop-down was bare words.
 
 A click opens its list (`0x6fedc0`, placed by `0x6feb60`): under the box,
-or above it where it would cross 600 and fits there. The list is made of
-the box's own picture and its words' own type:
+or above it. The box has a flag for that (`+0xbc`, cleared at `0x6fe153`
+when it is made). Without it the list goes above only when it would reach
+the screen's foot (box bottom + list >= 600, touching counts) and is lower
+than the room above (list < box top). With it the list goes above when it is
+lower than that room, or when it would reach the foot. Four stores in the
+exe set the flag (`0x4cd1e0`, `0x4cd230`, `0x4cd280`, `0x4cd2d0`), for the
+planets screen's four boxes; no layout field does, so no other box opens
+above by choice. A list with a scroll bar is ten lines and 2 pixels high.
+The list is made of the box's own picture and its words' own type:
 
 * Row 5 (70,138,182 with a dark edge) is a line, row 4 (126,173,204) the
   line under the pointer (`0x6fdb30`), row 6 the scroll bar's cyan thumb.
@@ -202,8 +209,18 @@ the box's own picture and its words' own type:
   height and a scroll bar of that width runs down the right, under the
   arrow, with no arrows of its own: a track of row 5, and a thumb whose
   height is the share that shows, half a line at least.
-* A click on a line picks it. A press anywhere else closes the list. The
-  box has no handler for the right button.
+* A click on a line picks it. A left or right press off both the list and
+  its box closes it (`tDropDownMenuHook` slot 12, `0x6fde90`, calling
+  `0x6fe740`), and also reaches what is under the pointer: a press is never
+  used up. A left click on the box closes it too (`0x6feb60`, `+0x78`).
+* The right button does nothing on a line, on the box, or on a closed box:
+  both use the button code that reads the left button alone (`0x7336d0`).
+  Letting it go over a box with a help text opens the help (`0x7085a0`).
+* No list code handles Escape. In the game it goes to `0x452620` and
+  `0x452160`, which press the close button of the first thing up: the alarm
+  box, the save, options and exit boxes, the open screen (`0x9d9254`), the
+  system view, the planet window's BACK (`PltBackB`), a planet sub-panel. So
+  the screen closes and its list with it. All read in the code, not watched.
 * The pointer within 9 pixels (`0x934d58`) of a long list's top or bottom
   edge scrolls it. The port does not do this.
 
@@ -212,8 +229,11 @@ last in `Hud::screens` and `Hud::front_pictures`), drawn and scrolled by
 `dropdown::Dropdown`; START NEW GAME, PERSONNEL, the planet, task force and
 formation windows, the foreign matrix and the diplomacy exchange keep their
 own state and use the same `Dropdown`. It scrolls by whole lines, by the
-thumb, the track and the wheel. Escape closes it, but on the planet window,
-the foreign matrix and the diplomacy exchange, where it closes the screen.
+thumb, the track and the wheel. The buttons and Escape do as above
+(`dropdown::holds`, `Hud::escape`), but a press that closes a list does not
+reach what is under it, Escape on START NEW GAME, the lobby and the end's
+HISTORY closes the list first (the original's there is not traced), and
+Escape on the planet window goes to the map, not BACK.
 
 Field 6 of a text hook is its colour in 15-bit RGB (`0x7fff` white, 0
 black, `screen::colour_15`). About 1,760 texts are white, 3,020 have 0
@@ -313,8 +333,22 @@ one (orders 48 and 49), the government box lists the series'
 governments, and Change sends order 47 for the one picked. The
 colonization panel's On and Off queue `SetAutoColonize` at the click
 (`main_screen::policy_click`), and the panel shows the queued setting
-or the empire's (`policy_panel`). Zoning and the forced labour radio are
-not in the sim and only show their choices.
+or the empire's (`policy_panel`).
+
+* **Regional zoning** (`0x42b370`, clicks `0x42b2a0`): the screen's copy
+  `0x8f4484` is 0 Specialized (`RBtnR001`), 1 Natural (`RBtnR002`) or 2
+  Balanced (`RBtnR003`), with the descriptions `EMPL3DE1` to `EMPL3DE3`.
+  Opening the screen reads empire setting 4 (slot `0x290`, field
+  `+0x208`); leaving it sends order 22 with setting 4 (slot `0x294`),
+  changed or not. Every empire starts at 1 (`0x6715b0`) and no computer
+  empire was found to change it. Only the planet governor uses it
+  ([`planet-governor.md`](planet-governor.md), "Zones"). A save has it
+  after the slave oppression (`Empire::field_1fc[3]`). In the port:
+  `Empire::zoning`, `Command::SetZoning` (tag 125), queued at the click.
+* **Forced labour's Allowed and Disallowed** is empire setting 3, field
+  `+0x1fc` (0 allowed, 1 not; copy `0x8f448c`, clicks `0x42b830`). It is
+  not in the sim: the radio only shows Allowed. Going to 1 also calls
+  `0x67d320` and keeps its result at `+0x638`, not traced.
 
 ## Finance ledger
 
@@ -608,15 +642,132 @@ menus (`plsSorRP` PRIMARY, `plsSorRS` SECONDARY, `plsSorRV` VIEW BY,
 `plsShowR` DETAILS, all `None` in the layout), eight filter check boxes
 (`SMVALBTN`: Revolt, Unrest, Uncontrolled, Owned Planets, No Enemy
 Presence, Within Borders, Similar Environment, Blockaded) and three
-orders (Send Colony Ship, Send Outpost Ship, Set Migration). The sort
-menus' entries and handlers are not traced.
+orders (Send Colony Ship, Send Outpost Ship, Set Migration).
 
-The port's PRIMARY and SECONDARY boxes list its own sorts (none,
-planet name A to Z, then population, food, minerals, industry and unrest,
-largest first). A click on a planet's line opens its information
-screen; a right click closes the screen with its star picked on the map,
-so the star's panel shows it. VIEW BY, DETAILS, the filters and the
-orders are not wired.
+A click on a planet's line opens its information screen; a right click
+closes the screen with its star picked on the map, so the star's panel
+shows it.
+
+### The four boxes (plan `plans/planets-dropdowns.md`)
+
+`0x4cc6b0` fills them, all four with the flag that opens their lists above
+(see `DDMENUTX`). Their choices are kept in the interface state (`+0x98` of
+`0x9d8d94`): `+0xc` PRIMARY, `+0x10` SECONDARY, `+0x14` VIEW BY (a species,
+-1 for Dominant), `+0x18` DETAILS.
+
+**PRIMARY and SECONDARY** (`0x4cd420`, the table at `0x904580`: a number and
+a string's key) both list 17 sorts. `0x4cd8e0` compares by PRIMARY, then by
+SECONDARY when it is another sort and not None, then by the system's name,
+the system and the orbit. `0x4cd940` compares two planets:
+
+| Line | String | Compares | First |
+|---|---|---|---|
+| None | `PLSONONE` | nothing | |
+| Star Name | `PLSONAMA` | the system's name only, so SECONDARY orders a system's planets | A |
+| Terraform Zone | `PLSOTERA` | climate class for VIEW BY's species, the viewer's own under Dominant | 0, Paradise |
+| Size | `PLSOSIZD` | regions | largest |
+| Gravity | `PLSOGRAV` | gravity, 0 to 4 | heaviest |
+| Fertility | `PLSOBIOD` | average fertility for the species the line is shown for | best |
+| Minerals | `PLSOMIND` | mineral rating | richest |
+| Unrest | `PLSOUNRE` | slot 179, rounded | highest |
+| Food Production | `PLSOFOOP` | colony `+0x20`, rounded | most |
+| Mineral Production | `PLSOMINP` | colony `+0x28`, rounded | most |
+| Industry | `PLSOINDU` | slot 181, cut to a whole number | most |
+| Test Tubes | `PLSOTETU` | slot 182 (research), cut | most |
+| Income | `PLSOINCO` | slot 33, the AU line's figure | most |
+| Population | `PLSOPOPU` | all its people, whoever holds it | most |
+| Shipyard Capacity | `PLSOSHCA` | slot 205, the largest hull | largest |
+| Race | `PLSORACE` | the dominant people's species, then race, by number; no people is 255, 255 | lowest |
+| Empire | `PLSOEMPI` | the holder's number; nobody is 255 | lowest |
+
+Unrest to Income and Shipyard Capacity count a planet not the viewer's as
+-1, so those come after all of the viewer's. An unknown planet never gets
+to the sort: the list holds only planets with a scan view (`0x4cc2b0`), and
+every view shows the figures above.
+
+**VIEW BY** (`0x4cd4f0`) lists Dominant (`PLSSVDOM`) and species 0 to 18
+(`SPECS`, Humanoid to Gnolam). `0x4c7ed0` gives the species a line is shown
+for: the picked one; under Dominant the one most of the planet's people are,
+or the viewer's own where nobody lives. It sets
+
+* the habitability arrow (`0x4c8f70`);
+* on planets not the viewer's, the fertility word and the gravity's colour
+  (`0x4c9e70`);
+* the species of the empty regions in the most population (`0x4cbc60`, slot
+  171; a region with people keeps its own people's limit, `0x6bc420`);
+* the Fertility sort.
+
+The Terraform Zone sort and the Similar Environment filter (`0x4ce2c0`:
+climate class 0 to 3) take the picked species too, but `0x4ce910` puts the
+viewer's own in for Dominant before they run (original-bugs row 142).
+
+**DETAILS** (`0x4cd5d0`) lists Build Queue, Special, Economic,
+Classification and Military (`PLSSDEBQ`, `SP`, `EC`, `CL`, `MI`).
+
+The port does all this (`planet_sort_key`, `shown_species` and
+`judged_species` in `main_screen.rs`), but for the most population, which
+does not follow VIEW BY yet. The fertility and minerals words' own colours
+(`0x4c9e20`, `0x4c9dd0`, under a flag at `0x958a58`) are not ported.
+
+### Filters, details and order buttons (plan `plans/planets-filters-details.md`)
+
+Traced in the exe and watched in the original on the turn-200 KLACKON save,
+unless a line says it is only traced.
+
+**The filters** (`0x4ce2c0`, a mask of flags from `0x4c8050`). A planet with
+no scan view is not listed at all (`0x4cc2b0`); the tests below read the
+planet itself, not that view.
+
+* Revolt (`0x1000`) and Unrest (`0x2000`) are one test: `0x4ce5e2` checks
+  both flags at once, and with either set keeps a worst unrest state (planet
+  slot `0x2c4`, `+0x14c`) of 1 to 4, whoever holds the planet. The tests for
+  one flag alone, below it, are never reached (original-bugs row 145). State
+  4 passing and state 5 (Subjugated) failing are only traced.
+* `+0x14c` is set by the turn (`0x699630`) for planets with a colony, so
+  nobody's planet stays at 0.
+* Uncontrolled (`0x800`, `0x4ce599`) and Owned Planets (`0x80`, `0x4ce5b3`)
+  read the planet's holder, `+0x14`, as it is now.
+
+**Classification** (`0x4cb8f0`) always writes two lines, `PLSDCLA1` and
+`PLSDCLA2`, "Classification 1: %value%" and 2, with the colony's classes
+(`+0x10`, `+0x14`) from `PLCLS`; an empty one reads "No Class".
+
+**Military** (`0x4cb5b0`) always writes three lines:
+
+* the kinds of base there, `PLSDMMIS`, `PLSDMBEA`, `PLSDMFIG` (Missile, Beam,
+  Fighter) with ", " between them, or `PLSDMNOB`, "No Planetary Bases". Planet
+  slot 373 (`0x6a3790`) looks for ` MisBase`, `FireBase` and `FightBas` in the
+  buildings not destroyed (`+0x1c`) of the planet, its regions and their
+  areas. It passes over a region the planet's owner does not hold and one in
+  state 4 or 5 (only traced);
+* `PLSDMORB`, "Orbitals: %value%": the planet's orbitals (`0x6ac5e0`, the list
+  at `+0x194`) that are not dead (`+9`);
+* `PLSDMGRU`, "Ground Units: %value%": the viewer's units (`0x6a1770`).
+
+These lines have no "- " in front, unlike the Build Queue's.
+
+**The order buttons** (`0x4cd6c0`; the answer is `0x4cbe50`: 0 active, 1
+active and pressed, 2 grey). All are grey with no planet picked. No ship is
+looked for.
+
+| Button | Active |
+|---|---|
+| Send Colony Ship | the holder's number is 32 or more: 255 is nobody; the Guardian is 32, so its planet counts as free (only traced) |
+| Send Outpost Ship | the same, and the outpost there (slot `0x254`) is not the viewer's |
+| Set Migration | planet slot 144 (`0x693a30`): the viewer's planet whose regions are under 0.75 full on average, or nobody's planet where the viewer holds a region |
+
+The average is over the regions, not all the people over all the room: on
+that save Tarsin I (8 of 11) is grey and Tarsin II (22 of 30) is not.
+
+A press is kept as a pick (`0x4cc020`) and the picks go out together
+(`0x4cc0f0`): the colony list's orders 66 and 68, the outpost list's 69 and
+71, and 36 for migration. The military sends the ships
+([`ai.md`](ai.md), "Three lists").
+
+The port: `planet_passes`, `planet_line`, `planet_bases` and
+`planet_order_active` in `main_screen.rs`. Its two ship buttons still send
+the first idle ship at once and do nothing without one. A button is drawn
+pressed when its order stands (`planet_order_shows`).
 
 ## SitRep (QA v4)
 
@@ -1143,12 +1294,20 @@ The port draws it in `senate_screen.rs`, as traced below (QA row 8.5).
 a load (`0x450220`), and an election runs in which the player sits as a
 member (seat exactly 1) and has cast no ballot, the game sets the foreign
 office's remembered tab to the senate and presses its button (`0x4516b0`).
-The SitRep does not open that turn, whatever its setting: only its button
-blinks (the port has no blink).
+The SitRep does not open that turn, whatever its setting. If it would have
+(it has reports its filters let through and the option `checkSitrepEveryTurn` is on), its button blinks: it
+changes between its normal and its lit frame once a second, the normal one
+first (`0x734c60`), until it is pressed (`0x44dd80`) or the next turn comes.
+
+**A load is no different from a turn.** The same `0x450220` runs, so a loaded
+game shows its SitRep first over the map, after the Master's notes, by the
+same rule. The port rebuilds the SitRep of its own saves from their last turn
+(`SaveGame::replay_to_last`); an original save holds its own (`SITREPSV`).
 
 **The lists** (`0x43b610`). A law's row is `LawTempR` (`0x43b370`), a
 bill's `FO_SenateBill`'s `BillTmpR` (`0x437a30`): 151x24, 12 point, the
-name 26 in from the left. A name that wraps makes its row taller; the icon
+name 26 in from the left. A name that wraps makes its row taller (see "Text
+heights" below); the icon
 (20x20) sits halfway down. There is no header row. After the laws come the
 punishments in force (`0x5c1430`: each empire, each of the seven bits), by
 the title of the proposal that began each; they take no click. The picked
@@ -1173,7 +1332,7 @@ player's vote; `Icon_SenateClosing` at stage 4. A law has
 
 **The bill panel** (`0x438f20`, from the row's click `0x43a4c0`). The
 layout has it at x 355 of `LawPnlsR`; the tab parks it at that rect's
-right edge. A click slides it in over 15 frames to the parent's width less
+right edge. A click slides it in to the parent's width less
 its own, 371 - 333 = 38, over the chamber. It is under the BILLS box, which
 hides its right strut. CLOSE slides it out again and drops the pick.
 
@@ -1218,11 +1377,53 @@ row opens nothing. Its rows stack in `LawDtLst` and scroll in `LawDtRct`:
 | `AppByDat` | `FOABYDAT` "%yays% to %nays% votes" |
 | `YurVtDat` | `FOVTENON`, `FOVTEABS`, `FOVTENAY` or `FOVTEYAY` |
 | `OthVoteR` | a line for each other empire that voted (`FOOTHVTF`, `FOOTHABS`) |
-| `LawDescR` | the row's `Law Description` string. The game has none of the 25 (`LQ01LAW` on), so it shows the key between two `#` (`0x72bba0`; `original-bugs.md`, 122) |
+| `LawDescR` | the row's `Law Description` string. The game has none of the 25 (`LQ01LAW` on), and a text set to a key with no string stays as it was (`0x72b6c0`), so the line is empty (`original-bugs.md`, 127). The key between two `#` (`0x72bba0`) is only for a text's own key as its screen is made |
 
 "Ignore this law?" (`IgnrLawR`: Yes, No) sends order `0x28` at once
-(`0x4380c0`), and the row turns red with its own icon. The port scrolls the
-details by steps of a row's height (20).
+(`0x4380c0`), and the row turns red with its own icon.
+
+**Text heights** (`0x72d240`, `0x72bb00`). A line is as high as its font's
+points, and a text of more than one line asks for one line more. That line is
+the gap between a law's summary and "Proposed By", the blank end under the
+last voter, and the space between wrapped names in the lists
+(`screen::asked_height`).
+
+**Scroll bars** (`0x706c10`, `0x706950`). An arrow and a notch of the wheel
+move the thumb 5 pixels; the list goes the same part of its way, to its last
+pixel. A bar whose `SCRLTHMB` flags have `0x40` (`LawDtRct`, `BlTxtRct`,
+`BlClsRct`, `BlDtlRct`) goes when everything fits; the others (`LawsLstR`,
+`BllsLstR`, `BlVteRct`, `BlLstRct`) grey their arrows. A press on the
+track moves the list by its box's height, and a held thumb goes with the
+pointer ("Dragging a thumb", under "Game menu").
+
+**The slides.** A law's and a bill's panel move at a rate of 15.0 a second
+(`0x70af40`), which is the whole way in 1/15 of a second, whatever UI
+ANIMATION SPEED says. PROPOSE NEW BILL grows up from the tab's foot
+(`0x728c60`, `0x729190`) at the rate UI ANIMATION SPEED sets, or 7.0 when it
+sets none. With a panel open, a press on another row of the same list fills it
+where it is; a press for another panel shuts the open one first and counts when
+it is gone (`0x43a4c0`, `0x437eb0`, `0x43a6a0`). PROPOSE NEW BILL takes no
+press on its way.
+
+**PROPOSE NEW BILL** (`FO_ProposeNewBill_P2`, `senate_screen/propose.rs`). Its
+ground is not in its own layout: it is the tile of the tab's `NwBilRct`
+(`b5iii_wb_1pb`), which holds the heading button and grows with it from 20 to
+334 high; the panel's own parts come when it is up.
+
+* The list (`0x43a8f0`) is the `OrionProposals` rows in the sheet's order by
+  their `Proposal Name` string. Senate Membership (Full) is on it only while a
+  living empire has no seat, and a bill that ends a punishment only while an
+  empire bears it: nine rows as a rule. It opens on the first, or on the bill
+  proposed this turn. Black words, a `c4white_semi` bar on the pick, 20 a row.
+* A pick (`0x43a1e0`) sets the details to the row's `Summary` string and
+  REGARDING EMPIRE, a drop-down, to its first empire. The lines are
+  `FODSELCT`, "%race% Empire - %empireName%". Who is on it goes by the bill:
+  the empires without a seat for membership, those that bear the punishment
+  for a bill that ends it, those with a seat for expulsion and reduction, else
+  every living empire; never the player's own.
+* PROPOSE THIS BILL (`0x43a710`) sends the bill and shuts the panel. One a
+  turn (`0x9581d0`, cleared at `0x43bf00`): until the next, the button and the
+  drop-down are greyed.
 
 **The ballot** (`FO_Orion_Senate_Election`, laid over the chamber in
 `OSenateR` while an election runs, `0x43ae20`). Each candidate has a
@@ -1243,10 +1444,9 @@ A ruler's small portrait (`0x6caf50`) is
 pictures the game has: 3 as a rule, 2 for races 0/0 and 4/0, 1 for the
 others with one picture. The port shows the same one all turn.
 
-Left out: the slides; the SitRep's link that opens a bill here
-(`0x456e00`); the tooltips. The row's height adds the font's drop, as the port's other
-stacked rows do, and has not been measured on the original's screen. The
-blue CAST YOUR VOTE tab is drawn inside its rect, not measured either.
+Left out: the tooltips. How the parts of PROPOSE NEW BILL go as it shuts (the
+port moves them down with its top edge) was not traced. The blue CAST YOUR
+VOTE tab is drawn inside its rect, not measured on the original's screen.
 
 ## Game menu
 
@@ -1265,6 +1465,44 @@ too, and a second Escape cancels. The other items do nothing yet. The
 panel's text is 16 point in a 211x59 rect and wraps to three lines in the
 port's wider font. Wrapped text too tall for its rect is now drawn
 smaller, down to 70% of its size, before any of it is cut.
+
+**Where the lines are.** In `PlayingGame.dat`, `GmeMenuR` is at 2, 1 and
+`GMenuDsp` at 0, 17 in it, so the list starts at 2, 18. Each line is 116 by 18,
+in this file order, and no two overlap:
+
+| Rect | Rows (800x600) | Value of its `CALBKI32` |
+|---|---|---|
+| `NewGameR` | 18 to 35 | 0 |
+| `RacePikR` | 36 to 53 | 5 |
+| `GenOptsR` | 54 to 71 | 4 |
+| `LodGameR` | 72 to 89 | 1 |
+| `SavGameR` | 90 to 107 | 2 |
+| `QutGameR` | 108 to 125 | 3 |
+| `ClsMenuR` (closes the list) | 126 to 134 | none |
+
+**How the original picks one.** The menu's handler `0x44e630` is given the
+button's value and switches on it. A rect is under the pointer (`0x6effa0`)
+from its left and top edge up to, not including, its right and bottom edge,
+its corners cut to whole pixels and clipped to what it is inside. The first
+rect found takes the pointer (`0x9eb984`), so only one can have it; the order
+they are asked in is not traced. A button acts as the mouse is let go over it
+(`0x7336d0`), not as it is pressed; the port acts on the press.
+
+**Dragging a thumb** (`0x7061a0`). The thumb goes to where it was when it was
+taken plus how far the pointer has moved since, kept inside its track, so the
+grabbed point stays under the pointer. Being off the bar's side does not
+matter; it lets go with the button. A press on the track moves the list by
+its box's height (`0x706b60`, `0x7067d0`, `0x704350`) and repeats while held.
+
+In the port (`thumb.rs`) a press that lands on a thumb is remembered, and
+handled again at the same point each time the pointer moves; the bar
+(`screen::bar_step`, the Senate's `Bar::press`) then answers with where the
+thumb is now. It does not repeat a held press on the track.
+
+**"Save Game... hits Quit Game"** (reported 2026-12-24) was a false alarm.
+Clicks on the top, middle and last row of all six lines, at 800x600 and at
+1280x800, each opened their own line; the report had clicked row 110, which is
+Quit Game's.
 
 ## Combat results
 
@@ -1440,19 +1678,19 @@ Set beside the original's with KLACKON's turn-200 save, Achird I
 - **Tax Income** (`0x69d930`): the planet's gross product and trade at its
   rate, by its own `mTaxColl` and `gTaxColl`; where the planet collects for
   its system, also the system's (`0x6da4c0`). Right after a load each
-  government area is counted twice (`original-bugs.md`, row 142).
+  government area is counted twice (`original-bugs.md`, row 146).
   The areas push with the colony factor the turn worked with (colony
   `+0x1f8`, saved), not one for the people there now.
 - **EXPENSES**: production is the building points' price and the research
   money; maintenance the upkeep and the clean-up it starts with
-  (`0x69a0f0`, `0x6a0c80`); pollution `0x6a0570` (row 143).
+  (`0x69a0f0`, `0x6a0c80`); pollution `0x6a0570` (row 147).
 - **Unemployment and Employment** (`0x57d7f5`): the idle and employed shares,
-  `x 100 + 0.5`, then `%.0f` (row 144). The **unrest count** (`0x699ae0`)
+  `x 100 + 0.5`, then `%.0f` (row 148). The **unrest count** (`0x699ae0`)
   adds up the peopled regions' unrest, never under 0; the **factors**
   (`0x6997f0`, region slot 5 `0x6be540`) are the first four causes, without
   the unrest states themselves.
 - **The shield** (`0x57c750`): `PlnShd01`'s ` StpPow`, 1 when it has none,
-  and the planet's `PlanShld` (row 145).
+  and the planet's `PlanShld` (row 149).
 - **A ground force** goes by the type (`+0x1d`), size (`+0x1e`) and level
   (`+0x1f`) it was formed with, whatever its units are now. The first force
   is picked as the panel opens. Its figures are the means over the units
@@ -2380,9 +2618,7 @@ The holder column's species and race words, the list's own order, the
 money line and Shipyard Capacity are ported since; see "Planets list's
 order and words (QA round 15)".
 
-Not ported yet: the
-planet classes (Classification shows the first `PLCLS` word), the
-food and minerals colours' exact rule (the port: green above need, yellow
+Not ported yet: the food and minerals colours' exact rule (the port: green above need, yellow
 at it, red below). The original's (planet slots `0x400` to `0x414`), read
 but not ported: with v = the resource's balance + its need + what industry
 wants, v below what the planet makes is green, above it yellow, else white
@@ -2445,8 +2681,8 @@ same terms.
   (`research::map_key`: Biological Sciences, Economics & Business, Energy,
   Mathematics & Computers, Physical Sciences, Social Arts & Science). Each
   line has the name (`SchlNmeT` in `SchlNmeR@0,0`), the funding slider
-  (`FndLvThm`, the `pic_percentarrow` thumb travelling 60 of the 74-wide
-  track, with `AdjustDn` / `AdjustUp` arrows calling `0x458440`), the lock
+  (`FndLvThm`, the `pic_percentarrow` thumb, its middle on the
+  share of the 74-wide track, with `AdjustDn` / `AdjustUp` arrows calling `0x458440`), the lock
   (`FndLockB`, `but_lock`, calling `0x458560`; ticked when the school's
   byte `+8` bit 0 is set), the per cent (`FndPercT`) and a level
   (`SchlLevT` in the second `SchlNmeR`, at 261,0). The level loop walks the
@@ -2518,7 +2754,9 @@ puts the last four letters first but reads them forwards, and looked for
 all six lists as its screen shows them (`main_screen::upcoming`).
 
 The port draws the school lines from `SchlFndR` (`Hud::school_lines`):
-the name picks the school, the arrows move its slider a step (order 57).
+the name picks the school, the arrows move its slider a point and the others
+make room; the orders (57) go out as the screen closes (research.md, "The
+RESEARCH tab's sliders").
 The lock shows the empire's lock; no order sets one (see research.md), so
 clicking it does nothing yet.
 
@@ -3648,8 +3886,8 @@ layout) follows the worst region's state as the top bar's does.
   one line, reading "/p" as a space.
 - A rect's `SMSTTILE`/`TRISTILE` goes under its other hooks: the forced
   labour radio group lists its buttons before its tile.
-- Regional zoning and forced labour's Allowed/Disallowed are not in the sim;
-  their panels show the original's start (Natural, Allowed).
+- Forced labour's Allowed/Disallowed is not in the sim; its panel shows the
+  original's start (Allowed).
 
 ### Screenshot audit F part 2 (Personnel, Foreign Matrix)
 
@@ -3672,7 +3910,8 @@ layout) follows the worst region's state as the top bar's does.
   another picture than the group's.
 - The planets screen's order buttons are of kind 9 (the only ones) with `but_radio02_2pb`: a button the size of
   its rect, smart-stretched, greyed (frames 2 and 3, grey words) until a
-  planet is picked.
+  planet is picked, then each by the planet ("Filters, details and order
+  buttons" in "Planets screen").
 - The LOCATION tab's map shows the whole galaxy in cthis's screenshot of the
   original, so the port fits the galaxy to the box (no closer than 0.65 of
   the main map's opening scale) and shrinks the star pictures with it.
@@ -3985,8 +4224,8 @@ does what the pictures show.
 ## Planets list's order and words (QA round 15)
 
 - The list's own order, which also settles ties in every sort, is the
-  system's name A to Z, then the orbit (`0x4cd940`). Of the sorts only this
-  one was traced again.
+  system's name A to Z, then the orbit (`0x4cd940`). The sorts are under
+  "The four boxes" in "Planets screen".
 - A row someone holds names the species and race most of the planet's people
   are, with that people's share (`0x4c9530`, `0x4c96b0`).
 - Money reads "10410 AU" beside its icon; Shipyard Capacity names the largest

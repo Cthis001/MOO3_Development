@@ -507,7 +507,7 @@ impl PlanetScreen {
         }
     }
 
-    pub(super) fn structures_button(&mut self, g: &Game, name: &str, _right: bool) -> Option<Done> {
+    pub(super) fn structures_button(&mut self, g: &Game, name: &str, right: bool) -> Option<Done> {
         let here = || ms::own_planet(g.state, g.player, g.star, g.orbit, g.queued);
         let line = self.line.and_then(|l| {
             Some(match l {
@@ -524,7 +524,9 @@ impl PlanetScreen {
         });
         Some(match name {
             ms::AREA_BOX => {
-                self.menu = Some(Menu::Offer);
+                if !right {
+                    self.menu = Some(Menu::Offer);
+                }
                 Done::Stay
             }
             ms::ADD_TO_REGION => {

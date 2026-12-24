@@ -60,12 +60,14 @@ part of 3.1 and 3.2.
 
 ### Random number streams
 
-The game state holds one master seed. Each subsystem draws from its own
-stream derived from `(master seed, turn, subsystem id, object id)`, for
-example combat in system 17 on turn 40 gets its own generator. Adding a
-draw in one place then cannot shift the numbers used anywhere else. The
-original approached the same goal with its 3,072-byte per-turn random table
-indexed by combat id.
+The game state holds one master seed. As in the original, most steps of a
+turn draw one after another on one stream derived from `(master seed,
+turn)`, so an order that adds a roll shifts the later ones (plan 9.91);
+every machine has the same orders and so the same rolls. Computer players,
+battles, growth and migration draw from streams of their own derived from
+`(master seed, turn, subsystem id, object id)`, for example combat in system
+17 on turn 40. The original starts those from its 3,072-byte per-turn random
+table.
 
 The state hash (below) includes the master seed and the turn, so a stream
 mismatch shows up as a desync, not as silent drift.

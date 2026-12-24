@@ -22,10 +22,16 @@ pub struct ProposalRules {
     /// `Title`: the string its name is written from, with `%empire%` for
     /// the empire it is about (`0x5c3b50`), e.g. `OSPDITTL`.
     pub title: String,
+    /// `Proposal Name` (`+0x10`): the string PROPOSE NEW BILL lists it by
+    /// (`0x43a8f0`), e.g. `OSPCMPNM`, "Praise".
+    pub proposal_name: String,
     /// `Closing` and `Proposal`: the strings the senate's screen describes
     /// it with (`0x5c43e0`, `0x5c4510`), e.g. `OSPDICLS` and `OSPDIPRP`.
     pub closing: String,
     pub proposal: String,
+    /// `Summary` (`+0x28`): the string PROPOSE NEW BILL describes it with
+    /// (`0x43a1e0`), e.g. `OSPCMSUM`.
+    pub summary: String,
     /// `Start Sitrep` (`+0x30`): the report kind posted when it passes
     /// (`0x5c4240`), e.g. `OSPFMSRP`. None of them has a `ReportType`
     /// row.
@@ -132,8 +138,10 @@ pub fn load(set: &RuleSet) -> Result<SenateRules> {
                 id: text(t, 0, row).to_owned(),
                 name: t.rows[row].key.clone(),
                 title: text(t, 1, row).to_owned(),
+                proposal_name: text(t, 2, row).trim().to_owned(),
                 closing: text(t, 3, row).trim().to_owned(),
                 proposal: text(t, 4, row).trim().to_owned(),
+                summary: text(t, 5, row).trim().to_owned(),
                 start_sitrep: text(t, 6, row).to_owned(),
                 propose: modifiers(text(t, 7, row)),
                 second: modifiers(text(t, 8, row)),
@@ -209,6 +217,7 @@ mod tests {
         assert_eq!(p.name, "Censure");
         assert_eq!(p.start_sitrep, "R");
         assert_eq!((&*p.closing, &*p.proposal), ("C", "P"));
+        assert_eq!((&*p.proposal_name, &*p.summary), ("N", "S"));
         assert_eq!(p.propose.len(), 2);
         assert_eq!(p.vote_against.len(), 1);
         let law = &s.laws[0];

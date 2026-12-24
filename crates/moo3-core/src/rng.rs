@@ -5,10 +5,10 @@
 //! replayable, which the original game never allowed. This is SplitMix64,
 //! small, fast and identical on every platform.
 //!
-//! The sim does not keep one long-lived generator. Each use derives its own
-//! stream from the game seed plus a few keys (turn, subsystem, object) with
-//! [`GameRng::stream`], so adding a draw in one place cannot change the
-//! numbers drawn anywhere else.
+//! The sim does not keep one long-lived generator. Streams are derived from
+//! the game seed plus a few keys (turn, subsystem, object) with
+//! [`GameRng::stream`]. Most steps of a turn share one, as in the original;
+//! battles, computer players and a few others have their own.
 
 use crate::fixed::Fixed;
 use std::cell::Cell;
@@ -60,6 +60,14 @@ impl GameRng {
             state = mix(state ^ mix(k.wrapping_add(GAMMA)));
         }
         Self { state }
+    }
+
+    /// A generator that starts from where this one is, unrelated to what
+    /// this one draws next. Draws nothing.
+    pub fn branch(&self) -> Self {
+        Self {
+            state: mix(self.state ^ mix(GAMMA)),
+        }
     }
 
     pub fn next_u64(&mut self) -> u64 {

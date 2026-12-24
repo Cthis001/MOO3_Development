@@ -3,6 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before:
+`git show 940d67d:handoff.md` (the Planets tab's filters and details, 7.14, which names the ones
+between it and 04dbc9c),
 `git show 04dbc9c:handoff.md` (upcoming possibilities, 7.14),
 `git show df74a181:handoff.md` (Ship Design's item panels, 8.7),
 `git show e7e80f9:handoff.md` (the planet's build list, 9.24),
@@ -13,7 +15,7 @@ replaces it; it is not a log. Status lives in
 `git show 66ad965:handoff.md` (saved troops, row 8.1, with PRs 509 to 515) and
 `git show 7375793:handoff.md` (section 9 discovery, PR 508, with its list of older ones).
 What they list as left, next or for the next QA still stands, but for the star system
-screen's ending bank, which is done here.
+screen's ending bank and the Planets tab's pressed order buttons, which are done here.
 
 ## What this thread did
 
@@ -41,7 +43,7 @@ Changes that reach further than that screen:
 * Look over screens with middle or bottom text (drop-downs, Development Plans, the foreign
   matrix, the intelligence dossiers) beside the original's.
 * Load the save afresh before comparing: Tax Income is lower until the first turn is played, in
-  the original too ([`original-bugs.md`](docs/original-bugs.md), row 142).
+  the original too ([`original-bugs.md`](docs/original-bugs.md), row 146).
 * Not checked: text of several lines at the bottom of a box, shrunk text, and whether working
   out Tax Income at every redraw slows the planet and star system screens late in a game.
 

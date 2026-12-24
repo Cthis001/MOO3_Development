@@ -258,24 +258,15 @@ pub fn school_order(state: &GameState) -> Vec<usize> {
     let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
         return Vec::new();
     };
-    let mut order: Vec<usize> = (0..rules.schools.len()).collect();
-    order.sort_by_key(|&k| map_order(&rules.schools[k].id));
-    order
+    rules.school_order()
 }
 
-/// What sorts ids as the original's maps do (`0x45bf70`, `0x45bff0`): their
-/// first eight letters sit right-aligned in eight bytes and compare from the
-/// last one back.
-pub(crate) fn map_order(id: &str) -> Vec<u8> {
-    let mut padded = format!("{id:>8}").into_bytes();
-    padded.truncate(8);
-    padded.reverse();
-    padded
-}
+pub(crate) use moo3_sim::research::map_order;
 
 /// The RESEARCH tab's school lines as the original fills them
 /// (`0x458de7`), in [`school_order`]: the school's name, its funding
-/// slider and per cent, its lock, and a level. The level is the level of
+/// slider and per cent (`shares`, by school: [`school_shares`]), its lock,
+/// and a level. The level is the level of
 /// the school's last field, as the original's loop leaves it (each
 /// matching field overwrites the one before); it skips a field the empire
 /// does not hold, so Energy shows no Antaran level.
@@ -283,7 +274,7 @@ pub fn school_lines(
     state: &GameState,
     e: &moo3_sim::Empire,
     names: &Names,
-    queued: &[Command],
+    shares: &[u8],
 ) -> Vec<View> {
     let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
         return Vec::new();
@@ -293,7 +284,7 @@ pub fn school_lines(
         let (Some(rule), Some(s)) = (rules.schools.get(k), e.tech.schools.get(k)) else {
             continue;
         };
-        let to = school_slider(queued, &rule.id, s.slider);
+        let to = shares.get(k).copied().unwrap_or(s.slider);
         let level = rules
             .fields
             .iter()
@@ -340,30 +331,77 @@ pub fn tech_school_name(names: &Names, id: &str) -> String {
         .unwrap_or_else(|| Names::get(&names.schools, id))
 }
 
-/// The orders a school line's arrows give, line by line in
-/// [`school_order`]: up a step, down a step.
-pub fn school_orders(
+/// The schools' shares of the research, by school, after this turn's queued
+/// orders: what the RESEARCH tab opens on.
+pub fn school_shares(state: &GameState, e: &moo3_sim::Empire, queued: &[Command]) -> Vec<u8> {
+    let shares = |t: &moo3_sim::research::Research| t.schools.iter().map(|s| s.slider).collect();
+    let is_slider = |c: &Command| matches!(c, Command::SetSchoolSlider { .. });
+    let (Some(rules), true) = (
+        state.races.as_ref().map(|r| &r.research),
+        queued.iter().any(is_slider),
+    ) else {
+        return shares(&e.tech);
+    };
+    let mut tech = e.tech.clone();
+    for c in queued {
+        if let Command::SetSchoolSlider {
+            school,
+            slider,
+            raw,
+        } = c
+        {
+            if let Some(k) = rules.schools.iter().position(|s| s.id == *school) {
+                tech.set_school_slider(rules, k, *slider, *raw);
+            }
+        }
+    }
+    shares(&tech)
+}
+
+/// A press on an arrow of the RESEARCH tab's line `row` (`0x458440`): the
+/// school's share goes up or down a point, the others making room.
+pub fn move_school(
     state: &GameState,
     e: &moo3_sim::Empire,
-    queued: &[Command],
-) -> Vec<(Command, Command)> {
+    shares: &mut [u8],
+    row: usize,
+    up: bool,
+) {
+    let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
+        return;
+    };
+    let Some(&k) = rules.school_order().get(row) else {
+        return;
+    };
+    // The arrows are off while the empire has no research points.
+    if shares.len() != rules.schools.len() || e.research == 0 {
+        return;
+    }
+    let to = if up {
+        shares[k].saturating_add(1).min(100)
+    } else {
+        shares[k].saturating_sub(1)
+    };
+    e.tech.move_share(rules, shares, k, to);
+}
+
+/// The orders the RESEARCH tab gives as it closes (`0x45bae0`): every
+/// school's share, line by line. Each makes the others give or take again,
+/// so what the game keeps can differ from what the tab showed, as in the
+/// original (docs/original-bugs.md).
+pub fn school_orders(state: &GameState, shares: &[u8]) -> Vec<Command> {
     let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
         return Vec::new();
     };
-    school_order(state)
+    rules
+        .school_order()
         .into_iter()
-        .filter_map(|k| Some((rules.schools.get(k)?, e.tech.schools.get(k)?)))
-        .map(|(rule, s)| {
-            let to = school_slider(queued, &rule.id, s.slider);
-            let set = |slider: u8| Command::SetSchoolSlider {
-                school: rule.id.clone(),
-                slider,
+        .filter_map(|k| {
+            Some(Command::SetSchoolSlider {
+                school: rules.schools.get(k)?.id.clone(),
+                slider: *shares.get(k)?,
                 raw: false,
-            };
-            (
-                set(to.saturating_add(SLIDER_STEP).min(100)),
-                set(to.saturating_sub(SLIDER_STEP)),
-            )
+            })
         })
         .collect()
 }
@@ -2301,23 +2339,6 @@ impl Table {
     }
 }
 
-/// How far one click moves a research slider.
-pub const SLIDER_STEP: u8 = 5;
-
-/// A school's slider as it will be after this turn's queued orders.
-fn school_slider(queued: &[Command], school: &str, now: u8) -> u8 {
-    queued
-        .iter()
-        .rev()
-        .find_map(|c| match c {
-            Command::SetSchoolSlider {
-                school: s, slider, ..
-            } if s == school => Some(*slider),
-            _ => None,
-        })
-        .unwrap_or(now)
-}
-
 impl Table {
     pub fn new(rect: &'static str, columns: &[u16], headings: &[&str]) -> Table {
         Table {
@@ -2538,7 +2559,7 @@ pub fn screen_content(
             victory_overview(state, e.id, them, names, queued, &mut c.view);
         }
         PLANETS_SCREEN => {
-            let (view, table, _) = planets_list(state, id, [0, 0], 0);
+            let (view, table, _) = planets_list(state, id, names, PlanetPicks::default());
             c.view = view;
             c.tables.push(table);
         }
@@ -2564,26 +2585,11 @@ pub fn screen_content(
                     .into_iter()
                     .filter_map(|k| Some((rules.schools.get(k)?, e.tech.schools.get(k)?)));
                 for (rule, s) in lines {
-                    let to = school_slider(queued, &rule.id, s.slider);
-                    let funding = if to == s.slider {
-                        format!("{}%", s.slider)
-                    } else {
-                        format!("{}% > {to}%", s.slider)
-                    };
                     schools.rows.push(vec![
                         Names::get(&names.schools, &rule.id),
-                        funding,
+                        format!("{}%", s.slider),
                         s.allocation.to_string(),
                     ]);
-                    let set = |slider: u8| Command::SetSchoolSlider {
-                        school: rule.id.clone(),
-                        slider,
-                        raw: false,
-                    };
-                    schools.clicks.push((
-                        set(to.saturating_add(SLIDER_STEP).min(100)),
-                        set(to.saturating_sub(SLIDER_STEP)),
-                    ));
                 }
             }
             c.tables.push(schools);
@@ -3140,110 +3146,12 @@ pub fn senate_tab_open(state: &GameState, me: EmpireId) -> bool {
     state.senate.sits(me)
 }
 
-/// The PROPOSE NEW BILL panel (opened by its heading button over the
-/// tab's foot) and its rects.
-pub const PROPOSE_PANEL: &str = "FO_ProposeNewBill_P2";
-pub const PROPOSE_OPEN: &str = "ToNwBll2";
-pub const PROPOSE_SHUT: &str = "ToNwBll1";
-pub const PROPOSE_LIST: &str = "BlLstRct";
-pub const PROPOSE_EMPIRE: &str = "RegEmprR";
-pub const PROPOSE_SEND: &str = "ProSBRct";
 /// The presidential ballot, laid over the bill box while an election
 /// runs, and its radio group (two candidates, then ABSTAIN).
 pub const ELECTION_PANEL: &str = "FO_Orion_Senate_Election";
 pub const ELECTION_AT: &str = "OSenateR";
 pub const ELECTION_VOTE: &str = "EUINRect@0,193";
 const ELECTION_ABSTAIN: usize = 2;
-
-/// The empires a bill can be about: every living empire but the
-/// proposer.
-pub fn propose_targets(state: &GameState, me: EmpireId) -> Vec<EmpireId> {
-    state
-        .empires
-        .iter()
-        .filter(|e| e.alive && e.id != me)
-        .map(|e| e.id)
-        .collect()
-}
-
-/// The PROPOSE NEW BILL panel: the fifteen proposals, the empire the
-/// picked one is about (`target`, else the first), its name and, when
-/// it went in this turn, so. Only a member may propose.
-pub fn propose_content(
-    state: &GameState,
-    player: Option<EmpireId>,
-    pick: Option<u8>,
-    target: Option<EmpireId>,
-    queued: &[Command],
-    strings: &moo3_data::Strings,
-) -> Option<ScreenContent> {
-    let me = shown_empire(state, player)?;
-    let mut c = ScreenContent::default();
-    // The list's row template.
-    c.view.hide.push("AvlBillR".into());
-    let mut list = Table::new(PROPOSE_LIST, &[0], &[]);
-    for k in 0..moo3_sim::senate::kind::COUNT {
-        let name = bill_title(state, strings, moo3_sim::senate::BillId::Proposal(k), None);
-        let mark = if pick == Some(k) { "> " } else { "" };
-        list.rows.push(vec![format!("{mark}{name}")]);
-    }
-    c.tables.push(list);
-    let target = target.or_else(|| propose_targets(state, me).first().copied());
-    let t = &mut c.view.texts;
-    t.insert(
-        PROPOSE_EMPIRE.into(),
-        target
-            .and_then(|e| state.empire(e))
-            .map(|e| e.name.clone())
-            .unwrap_or_default(),
-    );
-    let detail = match (pick, target) {
-        (Some(k), Some(e)) => {
-            let title = bill_title(
-                state,
-                strings,
-                moo3_sim::senate::BillId::Proposal(k),
-                Some(e),
-            );
-            let sent = queued.iter().any(|c| {
-                matches!(c, Command::SenatePropose { kind, target } if *kind == k && *target == e)
-            });
-            if sent {
-                format!("{title}/pProposed this turn.")
-            } else {
-                title
-            }
-        }
-        _ => String::new(),
-    };
-    t.insert("BlDtlLst".into(), detail);
-    if !state.senate.can_vote(me) {
-        c.view.hide.push(PROPOSE_SEND.into());
-        t.insert(
-            "BlDtlLst".into(),
-            "Only members of the Orion Senate may propose bills.".into(),
-        );
-    }
-    Some(c)
-}
-
-/// PROPOSE THIS BILL.
-pub fn propose_order(
-    state: &GameState,
-    player: Option<EmpireId>,
-    pick: Option<u8>,
-    target: Option<EmpireId>,
-) -> Option<Command> {
-    let me = shown_empire(state, player)?;
-    if !state.senate.can_vote(me) {
-        return None;
-    }
-    let target = target.or_else(|| propose_targets(state, me).first().copied())?;
-    Some(Command::SenatePropose {
-        kind: pick?,
-        target,
-    })
-}
 
 /// Whether an election waits for `player`'s vote, so that the foreign
 /// office opens at it by itself (`0x450220`): the player sits as a member
@@ -6664,49 +6572,195 @@ fn finance(state: &GameState, e: &moo3_sim::empire::Empire, names: &Names, c: &m
 
 /// The planets `empire` owns, by star and orbit.
 pub const PLANETS_SCREEN: &str = "Planets_Screen";
-/// The planets screen's PRIMARY and SECONDARY sort boxes (drop-down menus
-/// in the original), its list, and the port's names for the orders it can
-/// sort in (the original's own menu entries are not traced).
+/// The planets screen's PRIMARY and SECONDARY sort boxes (drop-down
+/// menus) and its list.
 pub const PLANET_SORT_BOXES: [&str; 2] = ["plsSorRP", "plsSorRS"];
 pub const PLANET_LIST: &str = "plsDSRct";
-pub const PLANET_SORTS: [&str; 7] = [
-    "None",
-    "Planet",
-    "Population",
-    "Food",
-    "Minerals",
-    "Industry",
-    "Unrest",
+/// What both boxes list (the table at `0x904580`): each line's string
+/// (`wsPlanetsScreen`), and its words without one.
+pub const PLANET_SORTS: [(&str, &str); 17] = [
+    ("PLSONONE", "None"),
+    ("PLSONAMA", "Star Name"),
+    ("PLSOTERA", "Terraform Zone"),
+    ("PLSOSIZD", "Size"),
+    ("PLSOGRAV", "Gravity"),
+    ("PLSOBIOD", "Fertility"),
+    ("PLSOMIND", "Minerals"),
+    ("PLSOUNRE", "Unrest"),
+    ("PLSOFOOP", "Food Production"),
+    ("PLSOMINP", "Mineral Production"),
+    ("PLSOINDU", "Industry"),
+    ("PLSOTETU", "Test Tubes"),
+    ("PLSOINCO", "Income"),
+    ("PLSOPOPU", "Population"),
+    ("PLSOSHCA", "Shipyard Capacity"),
+    ("PLSORACE", "Race"),
+    ("PLSOEMPI", "Empire"),
 ];
 
-/// Two planets compared by sort `by` (an index into [`PLANET_SORTS`]):
-/// names A to Z, figures and unrest largest first.
-fn compare_planets(a: &PlanetRow, b: &PlanetRow, by: usize) -> std::cmp::Ordering {
-    match by {
-        1 => a.name.cmp(&b.name),
-        2 => b.people.cmp(&a.people),
-        3 => b.food.cmp(&a.food),
-        4 => b.minerals.cmp(&a.minerals),
-        5 => b.industry.cmp(&a.industry),
-        6 => b.unrest_state.cmp(&a.unrest_state),
-        _ => std::cmp::Ordering::Equal,
-    }
+fn string_lines(names: &Names, lines: &[(&str, &str)]) -> Vec<String> {
+    let word = |(key, or): &(&str, &str)| names.strings.get(key).unwrap_or(or).to_owned();
+    lines.iter().map(word).collect()
 }
 
-/// The planets screen: its list sorted by `sort` (primary, then
-/// secondary), the boxes naming the sorts, and each line's star.
+/// The PRIMARY and SECONDARY boxes' lines.
+pub fn planet_sort_words(names: &Names) -> Vec<String> {
+    string_lines(names, &PLANET_SORTS)
+}
+
+/// The species VIEW BY lists after Dominant (`0x4cd4f0`): all but the
+/// Elder Civilization and what follows it.
+const VIEWED_SPECIES: i64 = 19;
+
+/// The VIEW BY box's lines: Dominant, then each species.
+pub fn planet_view_words(names: &Names) -> Vec<String> {
+    let mut lines = string_lines(names, &[("PLSSVDOM", "Dominant")]);
+    lines.extend((0..VIEWED_SPECIES).map(|s| species_name(names, s)));
+    lines
+}
+
+/// The DETAILS box's lines, in the original's order (`0x4cd570`). A planet
+/// not the viewer's always shows Special.
+pub fn planet_detail_words(names: &Names) -> Vec<String> {
+    let lines = [
+        ("PLSSDEBQ", "Build Queue"),
+        ("PLSSDESP", "Special"),
+        ("PLSSDEEC", "Economic"),
+        ("PLSSDECL", "Classification"),
+        ("PLSSDEMI", "Military"),
+    ];
+    string_lines(names, &lines)
+}
+
+/// What the planets screen's boxes have picked for its list: lines of
+/// [`PLANET_SORTS`] (primary, then secondary) and of
+/// [`planet_view_words`], and a bit for each ticked filter.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PlanetPicks {
+    pub sort: [usize; 2],
+    pub view: usize,
+    pub filters: u8,
+}
+
+/// The species VIEW BY's line `view` names; none for Dominant.
+fn viewed_species(view: usize) -> Option<i64> {
+    i64::try_from(view).ok()?.checked_sub(1).filter(|s| *s >= 0)
+}
+
+/// The species of `empire`'s own race.
+fn own_species(state: &GameState, empire: EmpireId) -> Option<i64> {
+    let e = state.empire(empire)?;
+    let info = state.races.as_deref()?.race_for(e.id, e.race)?;
+    Some(info.race.species)
+}
+
+/// The species a planet is shown for (`0x4c7ed0`): the one VIEW BY names;
+/// under Dominant the one most of its people are, or the viewer's own
+/// where nobody lives.
+fn shown_species(
+    state: &GameState,
+    me: EmpireId,
+    p: &moo3_sim::system::Planet,
+    view: usize,
+) -> Option<i64> {
+    viewed_species(view)
+        .or_else(|| crate::system_screen::dominant(state, p).map(|((species, _), _)| species))
+        .or_else(|| own_species(state, me))
+}
+
+/// The species the Terraform Zone sort and the Similar Environment filter
+/// go by: Dominant is the viewer's own there, whoever lives on the planet
+/// (`0x4ce910` puts it in before either runs).
+fn judged_species(state: &GameState, me: EmpireId, view: usize) -> Option<i64> {
+    viewed_species(view).or_else(|| own_species(state, me))
+}
+
+/// A planet's climate class for `species`, 0 (Paradise) to 7.
+fn class_for(state: &GameState, p: &moo3_sim::system::Planet, species: i64) -> Option<u8> {
+    let rules = state.races.as_deref()?;
+    let ideal = rules.habitability.iter().find(|h| h.species == species)?;
+    let class = moo3_sim::population::climate_class(&rules.population, &p.body, ideal);
+    Some(class)
+}
+
+/// What a planet is sorted on by line `by` of [`PLANET_SORTS`], lowest
+/// first (`0x4cd940`). Star names run A to Z, and terraform zones,
+/// races and empires up from the lowest number; every other figure runs
+/// down from the largest. A planet not the viewer's own counts as -1 for
+/// what only a colony has, so it comes after all that are; one with no
+/// people comes last by race, and one nobody holds last by empire.
+fn planet_sort_key(
+    state: &GameState,
+    me: EmpireId,
+    (star, orbit): (usize, u8),
+    by: usize,
+    view: usize,
+) -> (String, i64) {
+    let Some(p) = planet_at(state, star, orbit) else {
+        return Default::default();
+    };
+    let colony = |v: i64| if p.owner == Some(me) { -v } else { 1 };
+    let (b, e) = (&p.body, &p.economy);
+    let figure = match by {
+        1 => {
+            let name = state.galaxy.names.get(star).cloned();
+            return (name.unwrap_or_default(), 0);
+        }
+        2 => judged_species(state, me, view)
+            .and_then(|s| class_for(state, p, s))
+            .map_or(0, i64::from),
+        3 => -i64::from(b.size),
+        4 => -i64::from(b.gravity),
+        5 => {
+            let class = shown_species(state, me, p, view).and_then(|s| class_for(state, p, s));
+            state.races.as_deref().zip(class).map_or(0, |(rules, c)| {
+                -(crate::system_screen::average_fertility(rules, p, c) as i64)
+            })
+        }
+        6 => -i64::from(b.minerals),
+        7 => colony(moo3_sim::government::planet_unrest(&b.regions).round()),
+        8 => colony(e.bio.round()),
+        9 => colony(e.minerals.round()),
+        10 => colony(e.industry.trunc()),
+        11 => colony(e.research.trunc()),
+        12 => colony(p.budget.income),
+        13 => {
+            let people = b.regions.iter().map(|r| r.population);
+            -people.fold(moo3_core::Fixed::ZERO, |a, n| a + n).raw()
+        }
+        14 => colony(state.races.as_deref().map_or(0, |rules| {
+            moo3_sim::planet_buildings::max_hull(&rules.research, p)
+        })),
+        15 => {
+            let most = crate::system_screen::dominant(state, p);
+            let ((species, race), _) = most.unwrap_or(((255, 255), 0.0));
+            species * 256 + race
+        }
+        16 => p.owner.map_or(255, |o| i64::from(o.0)),
+        _ => 0,
+    };
+    (String::new(), figure)
+}
+
+/// The planets screen: its list as `picks` filters and sorts it, the
+/// boxes naming the sorts and the view, and each line's star.
 pub fn planets_list(
     state: &GameState,
     empire: EmpireId,
-    sort: [usize; 2],
-    filters: u8,
+    names: &Names,
+    picks: PlanetPicks,
 ) -> (View, Table, Vec<(usize, u8)>) {
+    let PlanetPicks {
+        sort,
+        view: by,
+        filters,
+    } = picks;
     let mut rows = known_planet_rows(state, empire);
-    rows.retain(|r| planet_passes(state, empire, r, filters));
+    rows.retain(|r| planet_passes(state, empire, r, filters, by));
     // A stable sort, so ties keep the list's own order: the system's name,
     // then the orbit.
-    rows.sort_by(|a, b| {
-        compare_planets(a, b, sort[0]).then_with(|| compare_planets(a, b, sort[1]))
+    rows.sort_by_cached_key(|r| {
+        sort.map(|s| planet_sort_key(state, empire, (r.star, r.orbit), s, by))
     });
     let mut t = Table::new(
         PLANET_LIST,
@@ -6718,18 +6772,20 @@ pub fn planets_list(
     for (k, rect) in PLANET_FILTERS.iter().enumerate() {
         view.checks.insert((*rect).into(), filters & (1 << k) != 0);
     }
+    let sorts = planet_sort_words(names);
     for (k, s) in PLANET_SORT_BOXES.iter().zip(sort) {
-        let name = PLANET_SORTS.get(s).copied().unwrap_or_default();
-        view.texts.insert((*k).into(), name.into());
+        let name = sorts.get(s).cloned().unwrap_or_default();
+        view.texts.insert((*k).into(), name);
     }
+    let viewed = planet_view_words(names).get(by).cloned();
+    view.texts
+        .insert(PLANET_VIEW_BOX.into(), viewed.unwrap_or_default());
     (view, t, rows.iter().map(|r| (r.star, r.orbit)).collect())
 }
 
-/// The planets screen's DETAILS box (`plsShowR`, a drop-down menu of
-/// [`PLANET_DETAILS`]) and its VIEW BY box, whose one choice is Dominant.
+/// The planets screen's DETAILS and VIEW BY boxes (drop-down menus).
 pub const PLANET_DETAILS_BOX: &str = "plsShowR";
 pub const PLANET_VIEW_BOX: &str = "plsSorRV";
-pub const PLANET_VIEWS: [&str; 1] = ["Dominant"];
 
 /// The filter boxes under the planets list (each a check box whose label
 /// is its child; a tick goes in the box), and their words. With
@@ -6759,9 +6815,10 @@ pub const PLANET_FILTER_NAMES: [&str; 8] = [
 /// Whether a planet's line passes the ticked filters. "Within Borders"
 /// is a system where the empire holds a planet; an enemy is an empire at
 /// war with it with a task force at the star. "Similar Environment" keeps
-/// planets of climate class Paradise to Habitable for the empire's race
-/// (an approximation: the original's rule is not traced yet).
-fn planet_passes(state: &GameState, me: EmpireId, r: &PlanetRow, filters: u8) -> bool {
+/// planets of climate class 0 to 3 (`0x4ce2c0`) for the species VIEW BY
+/// names, or the empire's own. Revolt and Unrest are one test, as in the
+/// original (`0x4ce5e2`): a worst region's state of 1 to 4, anyone's planet.
+fn planet_passes(state: &GameState, me: EmpireId, r: &PlanetRow, filters: u8, view: usize) -> bool {
     let on = |k: u8| filters & (1 << k) != 0;
     let enemy_here = || {
         state.fleets.task_forces.iter().any(|tf| {
@@ -6783,20 +6840,23 @@ fn planet_passes(state: &GameState, me: EmpireId, r: &PlanetRow, filters: u8) ->
             .is_some_and(|s| s.planets.iter().any(|p| p.owner == Some(me)))
     };
     let similar = || {
-        let Some(rules) = state.races.as_deref() else {
-            return false;
-        };
-        let (Some(e), Some(p)) = (state.empire(me), planet_at(state, r.star, r.orbit)) else {
-            return false;
-        };
-        rules.race_for(e.id, e.race).is_some_and(|info| {
-            moo3_sim::population::climate_class(&rules.population, &p.body, info.habitability) <= 2
-        })
+        judged_species(state, me, view)
+            .zip(planet_at(state, r.star, r.orbit))
+            .and_then(|(species, p)| class_for(state, p, species))
+            .is_some_and(|class| class <= 3)
     };
-    (!on(0) || r.unrest_state >= 4 && r.owner == Some(me))
-        && (!on(1) || (1..=3).contains(&r.unrest_state) && r.owner == Some(me))
-        && (!on(2) || r.owner.is_none())
-        && (!on(3) || r.owner == Some(me))
+    // The planet as it is now, whatever the viewer's scan shows.
+    let now = planet_at(state, r.star, r.orbit);
+    let holder = now.and_then(|p| p.owner);
+    // Only a colony's turn sets the planet's state (`0x699630`).
+    let unrest = || {
+        now.filter(|p| p.owner.is_some())
+            .and_then(|p| p.body.regions.iter().map(|r| r.unrest_state).max())
+            .is_some_and(|worst| (1..=4).contains(&worst))
+    };
+    (!(on(0) || on(1)) || unrest())
+        && (!on(2) || holder.is_none())
+        && (!on(3) || holder == Some(me))
         && (!on(4) || !enemy_here())
         && (!on(5) || mine_in_system())
         && (!on(6) || similar())
@@ -6864,23 +6924,71 @@ pub fn known_planet_rows(state: &GameState, empire: EmpireId) -> Vec<PlanetRow> 
 
 /// The planets screen's order buttons (`PlsOrder`), by their words.
 pub const PLANET_ORDERS: [&str; 3] = ["Send Colony Ship", "Send Outpost Ship", "Set Migration"];
-
-/// Each order button's rect, which share a name.
+/// Where each sits in `PlsOrder`: their rects share a name.
 pub const PLANET_ORDER_RECTS: [&str; 3] = [
-    "PlsOrder@239,65/EUINRect@1,0",
-    "PlsOrder@239,65/EUINRect@168,0",
-    "PlsOrder@239,65/EUINRect@336,0",
+    "PlsOrder/EUINRect@1,0",
+    "PlsOrder/EUINRect@168,0",
+    "PlsOrder/EUINRect@336,0",
 ];
 
+/// Whether button `button` of [`PLANET_ORDERS`] is active for a planet, or
+/// grey (`0x4cd6c0`, `0x4cbe50`). It goes by the planet as it is now, not as
+/// the viewer last saw it, and never by whether a ship is waiting:
+/// - Send Colony Ship: no empire holds it (the Guardian, slot 32, is none);
+/// - Send Outpost Ship: the same, and no outpost of the viewer's is there;
+/// - Set Migration: [`GameState::may_target`] (`0x693a30`).
+pub fn planet_order_active(
+    state: &GameState,
+    viewer: EmpireId,
+    button: usize,
+    (star, orbit): (usize, u8),
+) -> bool {
+    let Some(p) = planet_at(state, star, orbit) else {
+        return false;
+    };
+    let free = p
+        .owner
+        .is_none_or(|o| o.0 >= moo3_sim::guardian::GUARDIAN.0);
+    match button {
+        0 => free,
+        1 => free && p.outpost_of() != Some(viewer),
+        2 => {
+            u32::try_from(star).is_ok_and(|s| state.may_target(moo3_core::StarId(s), orbit, viewer))
+        }
+        _ => false,
+    }
+}
+
+/// The kinds of base on a planet, Missile, Beam and Fighter (planet slot
+/// 373, `0x6a3790`): in its own buildings and those of its regions and their
+/// areas, but for a region its owner does not hold or one in revolt.
+fn planet_bases(state: &GameState, p: &moo3_sim::system::Planet) -> [bool; 3] {
+    let Some(rules) = state.races.as_deref() else {
+        return [false; 3];
+    };
+    let regions = p
+        .body
+        .regions
+        .iter()
+        .filter(|r| r.held_by(p.owner) && r.unrest_state < moo3_sim::government::REVOLT);
+    let buildings: Vec<_> = regions
+        .flat_map(|r| r.buildings.iter().chain(r.area_buildings.iter().flatten()))
+        .chain(&p.buildings)
+        .collect();
+    ["MisBase", "FireBase", "FightBas"].map(|tag| {
+        let tag = moo3_sim::modifiers::Tag::new(tag);
+        buildings.iter().any(|&&b| {
+            moo3_sim::planet_buildings::values(&rules.research, b)
+                .iter()
+                .any(|v| v.tag == tag)
+        })
+    })
+}
+
 /// How an order button shows for the picked planet (`0x4cbe50`): greyed
-/// (`None`), or whether it is down. The original asks by the planet's real
-/// owner, known to the viewer or not.
-/// - Send Colony Ship is greyed on a planet anyone owns, and down once a
-///   colony ship is to go there;
-/// - Send Outpost Ship is greyed there too, and where the viewer has its
-///   outpost;
-/// - Set Migration is greyed where the viewer may not make the planet a
-///   target (`0x693a30`), and down where it is one.
+/// (`None`, see [`planet_order_active`]), or whether it is down: a ship
+/// button once such a ship is to go there, Set Migration where the planet
+/// is a target.
 pub fn planet_order_shows(
     state: &GameState,
     viewer: EmpireId,
@@ -6889,14 +6997,9 @@ pub fn planet_order_shows(
     queued: &[Command],
 ) -> Option<bool> {
     let p = planet_at(state, star, orbit)?;
+    planet_order_active(state, viewer, button, (star, orbit)).then_some(())?;
     if button == 2 {
-        let at = moo3_core::StarId(u32::try_from(star).ok()?);
-        return state
-            .may_target(at, orbit, viewer)
-            .then(|| migration_target(p, star, viewer, queued));
-    }
-    if p.owner.is_some() || button == 1 && p.outpost_of() == Some(viewer) {
-        return None;
+        return Some(migration_target(p, star, viewer, queued));
     }
     let sent = settlers_sent(state, star, orbit, viewer, queued);
     Some(sent[button.min(1)])
@@ -7048,16 +7151,6 @@ pub fn planet_status(p: &moo3_sim::system::Planet, me: EmpireId) -> u8 {
     }
 }
 
-/// The DETAILS menu's choices, in the original's order (`0x4cbc60`'s
-/// switch, strings `PLSSDE…`). A planet not the viewer's always shows
-/// Special.
-pub const PLANET_DETAILS: [&str; 5] = [
-    "Build Queue",
-    "Special",
-    "Economic",
-    "Classification",
-    "Military",
-];
 /// The planets screen's tabs (`SMRTAPTR` targets): INFORMATION, and
 /// LOCATION with its map, laid out in `PlanHold` of the screen's
 /// LOCATION layout. The map's black box, and the scale of the galaxy map
@@ -7148,13 +7241,16 @@ fn queue_turns(queue: &[moo3_sim::shipyard::BuildItem], money: i64, points: i64)
 }
 
 /// The line for the planet at `orbit` of `star`, as `me` sees it, with
-/// details choice `details` (an index into [`PLANET_DETAILS`]).
+/// DETAILS choice `details` and VIEW BY choice `view` (lines of
+/// [`planet_detail_words`] and [`planet_view_words`]). The species it is
+/// shown for sets the habitability arrow, the fertility and the colour of
+/// the gravity.
 pub fn planet_line(
     state: &GameState,
     me: EmpireId,
     names: &Names,
     (star, orbit): (usize, u8),
-    details: usize,
+    [details, view]: [usize; 2],
 ) -> Option<PlanetLine> {
     let system = state.galaxy.systems.get(star)?.as_ref()?;
     let (index, p) = system
@@ -7167,14 +7263,10 @@ pub fn planet_line(
     let b = &p.body;
     let rules = state.races.as_deref();
     let empire = state.empire(me);
-    let info = rules
-        .zip(empire)
-        .and_then(|(r, e)| r.race_for(e.id, e.race));
-    let class = rules
-        .zip(info)
-        .map(|(r, i)| moo3_sim::population::climate_class(&r.population, b, i.habitability));
+    let shown = shown_species(state, me, p, view);
+    let class = shown.and_then(|s| class_for(state, p, s));
     let people: f64 = b.regions.iter().map(|r| r.population.to_f64()).sum();
-    let most = state.planet_limit(p).to_f64();
+    let most = state.planet_room(p, me).to_f64();
     let mut line = PlanetLine {
         star,
         orbit,
@@ -7311,15 +7403,17 @@ pub fn planet_line(
             .zip(class)
             .map(|(r, c)| crate::system_screen::average_fertility(r, p, c));
         let fertility_words = names.strings.list("PLFRT").unwrap_or_default();
-        let gravity_colour = rules.zip(info).map(|(r, i)| {
-            let f = moo3_sim::economy::gravity_factor(&r.dea, b.gravity, i.gravity).to_f64();
-            if f >= 0.9 {
+        let gravity_colour = rules.zip(shown).and_then(|(r, s)| {
+            let likes = &r.population.preferred_gravity;
+            let likes = *likes.get(usize::try_from(s).ok()?)?;
+            let f = moo3_sim::economy::gravity_factor(&r.dea, b.gravity, likes).to_f64();
+            Some(if f >= 0.9 {
                 GREEN
             } else if f >= 0.7 {
                 YELLOW
             } else {
                 RED
-            }
+            })
         });
         let rows = [
             (
@@ -7451,9 +7545,18 @@ pub fn planet_line(
             Vec::new()
         }
         3 => {
-            // Planet classes are not ported: the first class word.
+            // Both classes, always (`0x4cb8f0`).
             let classes = names.strings.list("PLCLS").unwrap_or_default();
-            vec![item(classes.first().cloned().unwrap_or_default())]
+            let class = |k: usize, key: &str, or: &str| {
+                let c = p.standing.classes[k];
+                let none = if c == 0 { "No Class" } else { "" };
+                let name = classes.get(usize::from(c)).map_or(none, |s| s.as_str());
+                word(key, or).replace("%value%", name)
+            };
+            vec![
+                class(0, "PLSDCLA1", "Classification 1: %value%"),
+                class(1, "PLSDCLA2", "Classification 2: %value%"),
+            ]
         }
         _ => {
             let units: usize = p
@@ -7462,7 +7565,39 @@ pub fn planet_line(
                 .filter(|f| f.empire == me)
                 .map(|f| f.units.len())
                 .sum();
-            vec![item(format!("Ground Units: {units}"))]
+            // The planet's own orbitals (planet slot 157, `0x6ac5e0`).
+            let at = u32::try_from(star).ok().map(moo3_core::StarId);
+            let orbitals = state.fleets.ships.iter().filter(|s| {
+                !s.gone
+                    && s.task_force.is_none()
+                    && Some(s.owner) == p.owner
+                    && at.is_some_and(|at| s.guards(at, orbit))
+                    && state
+                        .design(s.owner, s.design)
+                        .is_some_and(|d| d.kind == moo3_sim::fleet::HullKind::Orbital)
+            });
+            let kinds = [
+                ("PLSDMMIS", "Missile"),
+                ("PLSDMBEA", "Beam"),
+                ("PLSDMFIG", "Fighter"),
+            ];
+            let bases: Vec<String> = kinds
+                .iter()
+                .zip(planet_bases(state, p))
+                .filter(|(_, on)| *on)
+                .map(|((key, or), _)| word(key, or))
+                .collect();
+            let count = |key, or, n: usize| word(key, or).replace("%value%", &n.to_string());
+            // The three lines always show (`0x4cb5b0`).
+            vec![
+                if bases.is_empty() {
+                    word("PLSDMNOB", "No Planetary Bases")
+                } else {
+                    bases.join(", ")
+                },
+                count("PLSDMORB", "Orbitals: %value%", orbitals.count()),
+                count("PLSDMGRU", "Ground Units: %value%", units),
+            ]
         }
     };
     let spots: &[&str] = match choice {
@@ -7668,6 +7803,249 @@ pub(crate) mod tests {
         }
     }
 
+    /// Alpha: a1 the viewer's, a2 another empire's, a3 nobody's, a4 the
+    /// Guardian's, each with regions of unrest states 0 and `worst`.
+    fn four_holders(worst: u8) -> (GameState, EmpireId) {
+        let mut state = GameState::new(7, &moo3_sim::GalaxyConfig::default());
+        let me = EmpireId(1);
+        let holders = [
+            Some(me),
+            Some(EmpireId(2)),
+            None,
+            Some(moo3_sim::guardian::GUARDIAN),
+        ];
+        let planets = (1..).zip(holders).map(|(orbit, owner)| {
+            let mut p = planet(orbit, owner);
+            p.body.regions[1].unrest_state = worst;
+            p
+        });
+        let star = moo3_sim::system::StarInfo {
+            luminosity_class: "V".into(),
+            spectral: "G2".into(),
+            temperature: 5800,
+            luminosity: moo3_core::Fixed::ONE,
+            mass: moo3_core::Fixed::ONE,
+            radius: moo3_core::Fixed::ONE,
+            first_orbit: 1,
+            age: 1000,
+        };
+        state.galaxy.systems = vec![Some(moo3_sim::system::StarSystem {
+            blockaded: Vec::new(),
+            star,
+            planets: planets.collect(),
+        })];
+        state.fog.explored = vec![1 << me.0];
+        (state, me)
+    }
+
+    /// The orbits the list keeps with `filters` ticked.
+    fn kept(state: &GameState, me: EmpireId, filters: u8) -> Vec<u8> {
+        let picks = PlanetPicks {
+            sort: [0, 0],
+            view: 0,
+            filters,
+        };
+        let spots = planets_list(state, me, &Names::default(), picks).2;
+        spots.into_iter().map(|(_, orbit)| orbit).collect()
+    }
+
+    /// Revolt and Unrest are one filter in the original (`0x4ce5e2`): an
+    /// unrest state of 1 to 4, whoever holds the planet.
+    #[test]
+    fn revolt_and_unrest_keep_the_same_planets() {
+        for worst in 0..=5 {
+            let (state, me) = four_holders(worst);
+            // Nobody's planet has no colony, so no state of its own.
+            let want: &[u8] = if (1..=4).contains(&worst) {
+                &[1, 2, 4]
+            } else {
+                &[]
+            };
+            for filters in [1, 2, 3] {
+                assert_eq!(kept(&state, me, filters), want, "{worst} {filters}");
+            }
+        }
+        // A planet seen earlier but not now goes by its state now.
+        let (mut state, me) = four_holders(2);
+        let planets = &mut state.galaxy.systems[0].as_mut().unwrap().planets;
+        planets[1].scans = vec![moo3_sim::fog::Scan::None; 3];
+        let rows = known_planet_rows(&state, me);
+        assert_eq!(rows[1].owner, None, "its holder is not known");
+        assert_eq!(kept(&state, me, 1), [1, 2, 4]);
+    }
+
+    /// Uncontrolled and Owned Planets read the holder as it is now
+    /// (`0x4ce599`, `0x4ce5b3`), not as the viewer last saw it.
+    #[test]
+    fn the_holder_filters_go_by_the_holder_now() {
+        let (mut state, me) = four_holders(0);
+        let planets = &mut state.galaxy.systems[0].as_mut().unwrap().planets;
+        planets[1].scans = vec![moo3_sim::fog::Scan::None; 3];
+        assert_eq!(known_planet_rows(&state, me)[1].owner, None);
+        assert_eq!(kept(&state, me, 1 << 2), [3]);
+        assert_eq!(kept(&state, me, 1 << 3), [1]);
+    }
+
+    /// The order buttons go by who holds the planet (`0x4cbe50`), not by
+    /// any ship waiting.
+    #[test]
+    fn the_order_buttons_go_by_the_planet() {
+        let (mut state, me) = four_holders(0);
+        let on = |state: &GameState, orbit| {
+            [0, 1, 2].map(|k| planet_order_active(state, me, k, (0, orbit)))
+        };
+        assert_eq!(on(&state, 2), [false; 3], "another empire's");
+        assert_eq!(on(&state, 3), [true, true, false], "nobody's");
+        assert_eq!(on(&state, 4), [true, true, false], "the Guardian's");
+        assert_eq!(on(&state, 9), [false; 3], "no such planet");
+        assert!(!planet_order_active(&state, me, 3, (0, 3)));
+        assert_eq!(on(&state, 1)[..2], [false; 2], "the viewer's own");
+        // A holder the viewer does not know of still counts.
+        let planets = &mut state.galaxy.systems[0].as_mut().unwrap().planets;
+        planets[1].scans = vec![moo3_sim::fog::Scan::None; 3];
+        // The viewer's region on a free planet allows a migration, and its
+        // outpost there rules out another.
+        planets[2].body.regions[0].holder = Some(me);
+        assert_eq!(on(&state, 2), [false; 3]);
+        assert_eq!(on(&state, 3), [true; 3]);
+        let planets = &mut state.galaxy.systems[0].as_mut().unwrap().planets;
+        planets[2].outpost = Some(0);
+        assert_eq!(on(&state, 3), [true, false, true]);
+        let planets = &mut state.galaxy.systems[0].as_mut().unwrap().planets;
+        planets[2].body.regions[0].holder = Some(EmpireId(2));
+        assert_eq!(on(&state, 3), [true, true, false]);
+    }
+
+    /// What QA read off the original's Planets screen on the turn-200
+    /// KLACKON save, and the buttons its rules give there.
+    #[test]
+    fn details_and_buttons_match_the_original_on_the_turn_200_save() {
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let path = install.root().join("SaveGameFiles/KLACKON  Turn 0200.gam");
+        let Ok(data) = std::fs::read(path) else {
+            eprintln!("skipped: no turn-200 KLACKON save in the install");
+            return;
+        };
+        let g = install.rules().unwrap().game_rules().unwrap();
+        let designs = install.ship_designs().unwrap();
+        let config = moo3_sim::GalaxyConfig {
+            races: Some(moo3_sim::RaceRules::new(&g, 2)),
+            fleet: Some(std::sync::Arc::new(moo3_sim::FleetRules::new(&g, &designs))),
+            ..Default::default()
+        };
+        let state = GameState::from_original(&data, "turn 200", &config).unwrap();
+        let me = state
+            .empires
+            .iter()
+            .find(|e| e.name == "KLACKON")
+            .unwrap()
+            .id;
+        let names = Names {
+            strings: install.strings("English").unwrap(),
+            ..Names::default()
+        };
+        let find = |name: &str| {
+            let systems = state.galaxy.systems.iter().enumerate();
+            systems
+                .filter_map(|(star, s)| Some((star, s.as_ref()?)))
+                .find_map(|(star, s)| {
+                    let mut planets = s.planets.iter().enumerate();
+                    let named = |(i, _): &(usize, _)| planet_name(&state, star, *i) == name;
+                    planets.find(named).map(|(_, p)| (star, p.orbit))
+                })
+                .expect(name)
+        };
+        let details = |name: &str, choice| {
+            let line = planet_line(&state, me, &names, find(name), [choice, 0]).unwrap();
+            let texts = &line.details_view.texts;
+            ["@7,22", "@7,36", "@7,50"].map(|k| texts.get(k).cloned().unwrap_or_default())
+        };
+        let all = "Missile, Beam, Fighter";
+        let mut seen = Vec::new();
+        let mut want = Vec::new();
+        for (name, second, bases, orbitals, units) in [
+            ("Achird I", "Mineral Rich", all, 2, 16),
+            ("Achird II", "Low Biodiversity", all, 2, 5),
+            ("Achird III", "Mineral Rich", "Beam, Fighter", 0, 6),
+            ("Achird IV", "Yellow Ring", all, 0, 0),
+        ] {
+            seen.push((name, details(name, 3), details(name, 4)));
+            want.push((
+                name,
+                [
+                    "Classification 1: Secondary".to_owned(),
+                    format!("Classification 2: {second}"),
+                    String::new(),
+                ],
+                [
+                    bases.to_owned(),
+                    format!("Orbitals: {orbitals}"),
+                    format!("Ground Units: {units}"),
+                ],
+            ));
+        }
+        assert_eq!(seen, want);
+        assert_eq!(
+            details("Tegmine III", 3)[..2],
+            ["Classification 1: Frontier", "Classification 2: Large"]
+        );
+        assert_eq!(
+            details("Tegmine III", 4),
+            ["Beam, Fighter", "Orbitals: 0", "Ground Units: 0"]
+        );
+        // The buttons. Set Migration goes by the average of the regions'
+        // fill, not by all the people over all the room: Tarsin I (8/11) is
+        // grey, Tarsin II (22/30) is not.
+        let grey = [false; 3];
+        let migration = [false, false, true];
+        let ships = [true, true, false];
+        let want = [
+            ("Achird I", grey),
+            ("Chi Caneri III", grey),
+            ("Tarsin I", grey),
+            ("Tegmine IV", grey),
+            ("Voross III", grey),
+            ("Voross IV", grey),
+            ("Tegmine III", migration),
+            ("Tania II", migration),
+            ("Tarsin II", migration),
+            ("Tarsin III", migration),
+            ("Tarsin IV", migration),
+            ("Alahain-B II", ships),
+            ("Alpha Ceti III", ships),
+        ];
+        let seen = want.map(|(name, _)| {
+            let at = find(name);
+            (
+                name,
+                [0, 1, 2].map(|k| planet_order_active(&state, me, k, at)),
+            )
+        });
+        assert_eq!(seen, want);
+        // Revolt, Unrest and both list the same seven planets.
+        for filters in [1, 2, 3] {
+            let picks = PlanetPicks {
+                sort: [0, 0],
+                view: 0,
+                filters,
+            };
+            let spots = planets_list(&state, me, &names, picks).2;
+            let want = [
+                "Chi Caneri III",
+                "Klystron II",
+                "Klystron III",
+                "Klystron IV",
+                "Tarsin I",
+                "Tarsin II",
+                "Tarsin III",
+            ];
+            assert_eq!(spots, want.map(find), "{filters}");
+        }
+    }
+
     #[test]
     fn lists_the_empires_planets() {
         let mut state = GameState::new(7, &moo3_sim::GalaxyConfig::default());
@@ -7690,6 +8068,14 @@ pub(crate) mod tests {
                 planets: vec![planet(2, Some(me)), planet(3, None), planet(5, Some(me))],
             }),
         ];
+        let listing = |state: &GameState, sort, filters| {
+            let picks = PlanetPicks {
+                sort,
+                view: 0,
+                filters,
+            };
+            planets_list(state, me, &Names::default(), picks)
+        };
         let rows = planet_rows(&state, me);
         assert_eq!(rows.len(), 2);
         assert_eq!(
@@ -7704,42 +8090,51 @@ pub(crate) mod tests {
         two.galaxy.names = vec!["Beta".into(), "Zeta".into(), "Alpha".into()];
         let again = two.galaxy.systems[1].clone();
         two.galaxy.systems.push(again);
-        let (_, _, spots) = planets_list(&two, me, [0, 0], 1 << 3);
+        let (_, _, spots) = listing(&two, [0, 0], 1 << 3);
         assert_eq!(spots, [(2, 2), (2, 5), (1, 2), (1, 5)]);
         // By unrest the worst comes first, by name A to Z; each line
         // keeps its star.
-        let (view, t, stars) = planets_list(&state, me, [6, 1], 1 << 3);
+        let (view, t, stars) = listing(&state, [7, 1], 1 << 3);
         assert_eq!(view.texts["plsSorRP"], "Unrest");
-        assert_eq!(view.texts["plsSorRS"], "Planet");
+        assert_eq!(view.texts["plsSorRS"], "Star Name");
+        assert_eq!(view.texts["plsSorRV"], "Dominant");
         assert_eq!(t.rows[0][6], "Revolt");
         assert_eq!(stars.iter().map(|s| s.0).collect::<Vec<_>>(), [1, 1]);
-        let (_, t, _) = planets_list(&state, me, [1, 0], 1 << 3);
+        let (_, t, _) = listing(&state, [1, 0], 1 << 3);
         assert_eq!(t.rows[0][0], "Beta I");
         // With the system explored, the list has its uncontrolled planet
         // too, and the filters pick lines out.
         state.fog.explored = vec![0, 1 << 1];
-        let (view, t, _) = planets_list(&state, me, [0, 0], 0);
+        let (view, t, _) = listing(&state, [0, 0], 0);
         assert_eq!(t.rows.len(), 3);
         assert!(!view.checks[PLANET_FILTERS[2]]);
-        let (view, t, _) = planets_list(&state, me, [0, 0], 1 << 2);
+        let (view, t, _) = listing(&state, [0, 0], 1 << 2);
         assert_eq!(t.rows.len(), 1);
         assert_eq!(t.rows[0][1], "Uncontrolled");
         assert!(view.checks[PLANET_FILTERS[2]]);
-        let (_, t, _) = planets_list(&state, me, [0, 0], 1);
+        let (_, t, _) = listing(&state, [0, 0], 1);
         assert_eq!(
             t.rows.len(),
             2,
             "the revolting planets, not the uncontrolled one"
         );
-        let (_, t, _) = planets_list(&state, me, [0, 0], 1 << 5);
+        let (_, t, _) = listing(&state, [0, 0], 1 << 5);
         assert_eq!(t.rows.len(), 3, "all in a system the empire holds");
         // A line shows the chosen details for the empire's own planets and
         // the specials for the rest, under the population heading.
         let names = Names::default();
-        let own = planet_line(&state, me, &names, (1, 2), 4).unwrap();
+        let own = planet_line(&state, me, &names, (1, 2), [4, 0]).unwrap();
         assert_eq!(own.middle, "PlStInha");
         assert_eq!(own.details, "PlanStat_Det_Military");
-        assert_eq!(own.details_view.texts["@7,22"], "- Ground Units: 0");
+        let texts = &own.details_view.texts;
+        assert_eq!(texts["@7,22"], "No Planetary Bases");
+        assert_eq!(texts["@7,36"], "Orbitals: 0");
+        assert_eq!(texts["@7,50"], "Ground Units: 0");
+        // Both classes always show, an empty one too.
+        let own = planet_line(&state, me, &names, (1, 2), [3, 0]).unwrap();
+        let texts = &own.details_view.texts;
+        assert_eq!(texts["@7,22"], "Classification 1: No Class");
+        assert_eq!(texts["@7,36"], "Classification 2: No Class");
         // The AU line is the planet's tax income (planet slot 33), not the
         // ledger's AU, and cyan only while it sends a gift; its unrest is
         // the highest of its regions, at least 0; its queues show their
@@ -7767,7 +8162,7 @@ pub(crate) mod tests {
             region: None,
         };
         p.planet_queue = vec![building];
-        let line = planet_line(&rich, me, &names, (1, 2), 0).unwrap();
+        let line = planet_line(&rich, me, &names, (1, 2), [0, 0]).unwrap();
         assert_eq!(line.middle_view.texts["plstRItm/@44,51"], "11838 AU");
         assert!(!line.middle_view.colours.contains_key("plstRItm/@44,51"));
         assert_eq!(line.middle_view.texts["plstRUnr/@0,53"], "Unrest: 0");
@@ -7777,10 +8172,10 @@ pub(crate) mod tests {
         let p = &mut rich.galaxy.systems[1].as_mut().unwrap().planets[index];
         p.budget.gift = 292;
         p.body.regions[0].unrest = moo3_core::Fixed::from_int(7);
-        let line = planet_line(&rich, me, &names, (1, 2), 0).unwrap();
+        let line = planet_line(&rich, me, &names, (1, 2), [0, 0]).unwrap();
         assert_eq!(line.middle_view.colours["plstRItm/@44,51"], CYAN);
         assert_eq!(line.middle_view.texts["plstRUnr/@0,53"], "Unrest: 7");
-        let other = planet_line(&state, me, &names, (1, 3), 4).unwrap();
+        let other = planet_line(&state, me, &names, (1, 3), [4, 0]).unwrap();
         assert_eq!(other.middle, "PlStUnin");
         assert_eq!(other.details, "PlanStat_Det_Special");
         assert!(other.details_view.texts["@10,1"].starts_with("Population : "));
@@ -7922,7 +8317,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn rows_under_the_mouse_and_queued_sliders() {
+    fn rows_under_the_mouse() {
         let mut t = Table::new("R", &[0], &["A"]);
         t.rows = vec![vec!["x".into()], vec!["y".into()]];
         crate::screen::take_pressed();
@@ -7936,14 +8331,81 @@ pub(crate) mod tests {
         );
         assert_eq!(t.row_at(100.0, 100.0 + TOP + 2.0 * LINE + 1.0), Some(1));
         assert_eq!(t.row_at(100.0, 100.0 + TOP + 3.0 * LINE + 1.0), None);
-        let set = |school: &str, slider| Command::SetSchoolSlider {
-            school: school.into(),
-            slider,
-            raw: false,
+    }
+
+    /// A game whose player's schools are the original's six, evenly shared,
+    /// with research points to share.
+    fn six_schools() -> GameState {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../moo3-data/tests/fixtures/spreadsheets");
+        let rules = moo3_data::rules::RuleSet::from_dir(&dir).unwrap();
+        let g = rules.game_rules().unwrap();
+        let config = moo3_sim::GalaxyConfig {
+            star_count: 40,
+            systems: Some(std::sync::Arc::new(g.stars.clone())),
+            races: Some(moo3_sim::RaceRules::new(&g, 1)),
+            ..Default::default()
         };
-        let q = [set("EN", 30), set("BS", 10), set("EN", 35)];
-        assert_eq!(school_slider(&q, "EN", 17), 35);
-        assert_eq!(school_slider(&q, "MC", 17), 17);
+        let setup = moo3_sim::EmpireSetup {
+            name: "E".into(),
+            controller: moo3_sim::Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        };
+        let mut state = GameState::with_empires(5, &config, &[setup]);
+        let races = std::sync::Arc::make_mut(state.races.as_mut().unwrap());
+        races.research.schools = ["BS", "EB", "EN", "MC", "PS", "SS"]
+            .map(|id| moo3_sim::research::SchoolRule { id: id.into() })
+            .to_vec();
+        let e = &mut state.empires[1];
+        e.research = 600;
+        e.tech.schools = [17, 17, 17, 17, 16, 16]
+            .map(|slider| moo3_sim::research::School {
+                slider,
+                locked: false,
+                allocation: 100,
+            })
+            .to_vec();
+        state
+    }
+
+    #[test]
+    fn research_shares_stay_at_100() {
+        let state = six_schools();
+        let e = &state.empires[1];
+        // In the list's order: Economics, Mathematics, Energy, Biology,
+        // Physical, Social.
+        let listed = |s: &[u8]| -> Vec<u8> { school_order(&state).iter().map(|&k| s[k]).collect() };
+        let mut shares = school_shares(&state, e, &[]);
+        assert_eq!(listed(&shares), [17, 17, 17, 17, 16, 16]);
+        for _ in 0..5 {
+            move_school(&state, e, &mut shares, 5, true);
+            assert_eq!(shares.iter().map(|&s| u32::from(s)).sum::<u32>(), 100);
+        }
+        assert_eq!(listed(&shares), [12, 17, 17, 17, 16, 21]);
+        // Closing the screen orders all six, and each moves the others
+        // again, as in the original: this is what it opens on next.
+        let orders = school_orders(&state, &shares);
+        assert_eq!(orders.len(), 6);
+        let kept = school_shares(&state, e, &orders);
+        assert_eq!(kept.iter().map(|&s| u32::from(s)).sum::<u32>(), 100);
+        assert_eq!(listed(&kept), [15, 16, 16, 16, 16, 21]);
+        // Held at either end, nothing passes 0 or 100.
+        for up in [true, false] {
+            for _ in 0..150 {
+                move_school(&state, e, &mut shares, 0, up);
+                assert_eq!(shares.iter().map(|&s| u32::from(s)).sum::<u32>(), 100);
+            }
+            assert_eq!(listed(&shares)[0], if up { 100 } else { 0 });
+        }
+        // Without research points the arrows do nothing.
+        let mut poor = e.clone();
+        poor.research = 0;
+        let before = shares.clone();
+        move_school(&state, &poor, &mut shares, 0, true);
+        assert_eq!(shares, before);
     }
 
     #[test]
@@ -9919,6 +10381,309 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_planets_boxes_list_the_originals_lines() {
+        // Without the game's strings: the plain words.
+        let plain = Names::default();
+        let sorts = planet_sort_words(&plain);
+        assert_eq!((sorts.len(), &*sorts[0]), (17, "None"));
+        assert_eq!(planet_view_words(&plain).len(), 20);
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        // An English install has the same words as the fallbacks.
+        let names = Names {
+            strings: install.strings("English").unwrap(),
+            ..Names::default()
+        };
+        assert_eq!(planet_sort_words(&names), sorts);
+        assert_eq!(planet_detail_words(&names), planet_detail_words(&plain));
+        assert_eq!(
+            planet_view_words(&names),
+            [
+                "Dominant",
+                "Humanoid",
+                "Etherean",
+                "Geodic",
+                "Cybernetik",
+                "Ichthytosian",
+                "Harvesters",
+                "Insectoid",
+                "Saurian",
+                "Metashifters",
+                "NonCorporeal",
+                "Protoplasmic",
+                "Plant",
+                "Fungal",
+                "Avian",
+                "Gargantua",
+                "Bulrathi",
+                "Mrrshan",
+                "Elerians",
+                "Gnolam",
+            ]
+        );
+    }
+
+    /// A game on the install's rules with five planets empire 1 knows: its
+    /// own at orbits 1 and 2 of `Alpha`, empire 2's at 3 and nobody's at 4,
+    /// and its own at orbit 1 of `Beta`.
+    fn five_planets() -> Option<GameState> {
+        use moo3_core::Fixed;
+        let real = crate::orders::tests::real_game()?;
+        let me = EmpireId(1);
+        let mut state = real.clone();
+        let mut alpha = real.galaxy.systems.iter().flatten().next()?.clone();
+        let mut beta = alpha.clone();
+        let of = |orbit, owner| {
+            let mut p = planet(orbit, owner);
+            for r in &mut p.body.regions {
+                r.population = Fixed::ZERO;
+                r.people = None;
+                r.unrest = Fixed::ZERO;
+            }
+            p
+        };
+        alpha.planets = vec![
+            of(1, Some(me)),
+            of(2, Some(me)),
+            of(3, Some(EmpireId(2))),
+            of(4, None),
+        ];
+        beta.planets = vec![of(1, Some(me))];
+        state.galaxy.systems = vec![Some(beta), Some(alpha)];
+        state.galaxy.names = vec!["Beta".into(), "Alpha".into()];
+        state.fog.explored = vec![1 << 1, 1 << 1];
+        Some(state)
+    }
+
+    /// Each sort of `0x4cd940` on five planets, from their figures at
+    /// (star, orbit): Alpha is star 1, Beta star 0.
+    #[test]
+    fn every_planet_sort_goes_as_the_originals() {
+        use moo3_core::Fixed;
+        use moo3_sim::system::{People, Planet};
+        let Some(base) = five_planets() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = EmpireId(1);
+        let order = |state: &GameState, sort: [usize; 2]| {
+            let picks = PlanetPicks {
+                sort,
+                ..PlanetPicks::default()
+            };
+            planets_list(state, me, &Names::default(), picks).2
+        };
+        let (a1, a2, a3, a4, b1) = ((1, 1), (1, 2), (1, 3), (1, 4), (0, 1));
+        // With no sort, and with all even: the star's name, then the orbit.
+        for by in [0, 1] {
+            assert_eq!(order(&base, [by, 0]), [a1, a2, a3, a4, b1]);
+        }
+        // `set` gives each planet its figure of 5, 9, 7, 8 and 9.
+        let with = |set: &dyn Fn(&mut Planet, u8)| {
+            let mut s = base.clone();
+            for ((star, orbit), n) in [(a1, 5), (a2, 9), (a3, 7), (a4, 8), (b1, 9)] {
+                let system = s.galaxy.systems[star].as_mut().unwrap();
+                let p = system.planets.iter_mut().find(|p| p.orbit == orbit);
+                set(p.unwrap(), n);
+            }
+            s
+        };
+        // What every planet has: the largest first, whoever holds it.
+        let all = [a2, b1, a4, a3, a1];
+        let people = |p: &mut Planet, n: u8| {
+            p.body.regions[0].population = Fixed::from_int(n.into());
+            p.body.regions[0].people = Some(People {
+                species: n,
+                race: 0,
+            });
+        };
+        assert_eq!(order(&with(&|p, n| p.body.size = n), [3, 0]), all);
+        assert_eq!(order(&with(&|p, n| p.body.gravity = n), [4, 0]), all);
+        assert_eq!(order(&with(&|p, n| p.body.minerals = n), [6, 0]), all);
+        assert_eq!(order(&with(&people), [13, 0]), all);
+        // What only a colony has: others' planets after all the viewer's,
+        // even one with 0, however much they have.
+        let own = [a2, b1, a1, a3, a4];
+        let fixed = |n: u8| Fixed::from_int(i64::from(n) - 5);
+        let unrest = |p: &mut Planet, n: u8| p.body.regions[0].unrest = fixed(n);
+        assert_eq!(order(&with(&unrest), [7, 0]), own);
+        assert_eq!(order(&with(&|p, n| p.economy.bio = fixed(n)), [8, 0]), own);
+        assert_eq!(
+            order(&with(&|p, n| p.economy.minerals = fixed(n)), [9, 0]),
+            own
+        );
+        assert_eq!(
+            order(&with(&|p, n| p.economy.industry = fixed(n)), [10, 0]),
+            own
+        );
+        assert_eq!(
+            order(&with(&|p, n| p.economy.research = fixed(n)), [11, 0]),
+            own
+        );
+        assert_eq!(
+            order(&with(&|p, n| p.budget.income = n.into()), [12, 0]),
+            own
+        );
+        // Yards by the hulls their modules add: Alpha 2's and Beta 1's.
+        let rules = base.races.clone().unwrap();
+        let mut yards = rules.research.applications.iter();
+        let yard = yards.find(|a| a.hull_bld > 0).unwrap();
+        let tag = moo3_sim::modifiers::Tag::new(&yard.id);
+        let docks = |p: &mut Planet, n: u8| {
+            if n == 9 {
+                p.buildings.push(tag);
+            }
+        };
+        assert_eq!(order(&with(&docks), [14, 0]), [a2, b1, a1, a3, a4]);
+        // Races by number from the lowest, a planet with no people last.
+        let settled = |p: &mut Planet, n: u8| {
+            if n != 5 {
+                people(p, n);
+            }
+        };
+        assert_eq!(order(&with(&settled), [15, 0]), [a3, a4, a2, b1, a1]);
+        // Empires by number, a planet nobody holds last.
+        assert_eq!(order(&base, [16, 0]), [a1, a2, b1, a3, a4]);
+        // The secondary sort settles ties, before the names do: by empire,
+        // then size.
+        let sized = with(&|p, n| p.body.size = n);
+        assert_eq!(order(&sized, [16, 3]), [a2, b1, a1, a3, a4]);
+        assert_eq!(order(&sized, [1, 3]), [a2, a4, a3, a1, b1]);
+    }
+
+    /// VIEW BY: which species each reader goes by, on the install's rules.
+    #[test]
+    fn view_by_shows_the_planets_for_a_species() {
+        use moo3_core::Fixed;
+        use moo3_sim::system::People;
+        let Some(mut state) = five_planets() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = EmpireId(1);
+        let names = Names::default();
+        let rules = state.races.clone().unwrap();
+        // Every species VIEW BY lists has its ideal climate and gravity.
+        for s in 0..VIEWED_SPECIES {
+            assert!(rules.habitability.iter().any(|h| h.species == s), "{s}");
+            assert!(rules.population.preferred_gravity.get(s as usize).is_some());
+        }
+        // Climates that suit species 0 and one unlike it best: found on the
+        // rules' own scale.
+        let probe = planet_at(&state, 1, 4).unwrap().clone();
+        let mut climates = Vec::new();
+        for t in (10..=100).step_by(5) {
+            for a in (10..=120).step_by(5) {
+                let mut p = probe.clone();
+                p.body.temperature_index = t;
+                p.body.atmosphere = a;
+                climates.push(p.body);
+            }
+        }
+        let class = |body: &moo3_sim::system::Body, s: i64| {
+            let mut p = probe.clone();
+            p.body = body.clone();
+            class_for(&state, &p, s).unwrap()
+        };
+        let mine = own_species(&state, me).unwrap();
+        let (good, bad, other) = (0..VIEWED_SPECIES)
+            .filter(|s| *s != mine)
+            .find_map(|s| {
+                let good = climates
+                    .iter()
+                    .find(|b| class(b, mine) <= 1 && class(b, s) >= 5)?;
+                let bad = climates
+                    .iter()
+                    .find(|b| class(b, mine) >= 5 && class(b, s) <= 1)?;
+                Some((good.clone(), bad.clone(), s))
+            })
+            .unwrap();
+        let view = other as usize + 1;
+        // a3 suits the viewer's species, a4 the other one, which lives there.
+        let planets = &mut state.galaxy.systems[1].as_mut().unwrap().planets;
+        for p in planets.iter_mut() {
+            p.body = if p.orbit == 4 {
+                bad.clone()
+            } else {
+                good.clone()
+            };
+        }
+        let regions = &mut planets[3].body.regions;
+        regions[0].population = Fixed::from_int(3);
+        regions[0].people = Some(People {
+            species: other as u8,
+            race: 0,
+        });
+        // The arrow: under Dominant, for whoever lives there, or the viewer's
+        // own species on an empty planet.
+        let arrow = |orbit, view| {
+            let line = planet_line(&state, me, &names, (1, orbit), [0, view]).unwrap();
+            line.view.shift["plsHBInd"][1] + 28.0
+        };
+        let at = |orbit, s| {
+            let p = planet_at(&state, 1, orbit).unwrap();
+            habitability_arrow(class_for(&state, p, s).unwrap())
+        };
+        assert_eq!((arrow(3, 0), arrow(4, 0)), (at(3, mine), at(4, other)));
+        assert_eq!(
+            (arrow(3, view), arrow(4, view)),
+            (at(3, other), at(4, other))
+        );
+        assert_eq!(arrow(4, mine as usize + 1), at(4, mine));
+        assert_ne!(arrow(4, mine as usize + 1), arrow(4, 0));
+        // The gravity's colour goes by the species' own.
+        let likes = &rules.population.preferred_gravity;
+        let heavy = (0..VIEWED_SPECIES).find(|s| likes[*s as usize] != likes[mine as usize]);
+        let heavy = heavy.unwrap() as usize;
+        planets_gravity(&mut state, likes[heavy]);
+        let colour = |view| {
+            let line = planet_line(&state, me, &names, (1, 3), [0, view]).unwrap();
+            line.middle_view.colours["plstRInG/@119,3"]
+        };
+        assert_eq!(colour(heavy + 1), GREEN);
+        assert_ne!(colour(mine as usize + 1), GREEN);
+        assert_eq!(colour(0), colour(mine as usize + 1), "nobody lives there");
+        // The Terraform Zone sort and Similar Environment go by the viewer's
+        // own species under Dominant, though the other lives on a4.
+        let list = |by, filters, view| {
+            let picks = PlanetPicks {
+                sort: [by, 0],
+                view,
+                filters,
+            };
+            let spots = planets_list(&state, me, &names, picks).2;
+            let alpha = spots.into_iter().filter(|(star, _)| *star == 1);
+            alpha.map(|(_, orbit)| orbit).collect::<Vec<_>>()
+        };
+        assert_eq!(list(2, 0, 0), [1, 2, 3, 4]);
+        assert_eq!(list(2, 0, view), [4, 1, 2, 3]);
+        let similar = 1 << 6;
+        assert_eq!(list(0, similar, 0), [1, 2, 3]);
+        assert_eq!(list(0, similar, view), [4]);
+        // The Fertility sort goes by the species the line is shown for.
+        for view in [0, view, mine as usize + 1] {
+            let level = |orbit: &u8| {
+                let p = planet_at(&state, 1, *orbit).unwrap();
+                let s = shown_species(&state, me, p, view).unwrap();
+                let c = class_for(&state, p, s).unwrap();
+                crate::system_screen::average_fertility(&rules, p, c)
+            };
+            let levels: Vec<_> = list(5, 0, view).iter().map(level).collect();
+            assert!(levels.windows(2).all(|w| w[0] >= w[1]), "{levels:?}");
+        }
+    }
+
+    fn planets_gravity(state: &mut GameState, gravity: u8) {
+        for system in state.galaxy.systems.iter_mut().flatten() {
+            for p in &mut system.planets {
+                p.body.gravity = gravity;
+            }
+        }
+    }
+
+    #[test]
     fn a_queue_line_names_its_first_item_and_its_turns() {
         let mut item = moo3_sim::shipyard::BuildItem {
             scrap: false,
@@ -9979,7 +10744,7 @@ pub(crate) mod tests {
             .into_iter()
             .find(|r| r.own)
             .unwrap();
-        let line = planet_line(&state, me, &names, (own.star, own.orbit), 0).unwrap();
+        let line = planet_line(&state, me, &names, (own.star, own.orbit), [0, 0]).unwrap();
         let p = planet_at(&state, own.star, own.orbit).unwrap();
         let au = &line.middle_view.texts["plstRItm/@44,51"];
         assert_eq!(*au, format!("{} AU", p.budget.income));
@@ -10163,7 +10928,7 @@ pub(crate) mod tests {
         // The information pane keeps the layout's heading.
         assert!(!c.view.texts.contains_key("UpInfLst/Header@0,0"));
         // The school lines: name, per cent, level and lock for each.
-        let lines = school_lines(&state, e, &names, &[]);
+        let lines = school_lines(&state, e, &names, &school_shares(&state, e, &[]));
         assert_eq!(lines.len(), e.tech.schools.len());
         let energy = rules.fields.iter().position(|f| f.id == "Energ").unwrap();
         let level = format!("L{}", e.tech.fields[energy].level);
@@ -10174,7 +10939,10 @@ pub(crate) mod tests {
             assert!(v.texts["SchlNmeR@261,0"][1..].parse::<u8>().is_ok());
             assert_eq!(v.checks["FndLockR"], s.locked);
         }
-        assert_eq!(school_orders(&state, e, &[]).len(), lines.len());
+        assert_eq!(
+            school_orders(&state, &school_shares(&state, e, &[])).len(),
+            lines.len()
+        );
         // Every school's upcoming list is short, and empty boxes go.
         for school in 0..6 {
             let up = upcoming(&state, e, school);
@@ -10189,7 +10957,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn members_propose_bills_and_vote_for_president() {
+    fn members_vote_for_president() {
         use moo3_sim::senate::seat;
         use moo3_sim::{Controller, EmpireSetup, GalaxyConfig};
         let setups: Vec<_> = (0..3)
@@ -10204,33 +10972,8 @@ pub(crate) mod tests {
             .collect();
         let mut state = GameState::with_empires(4, &GalaxyConfig::default(), &setups);
         let (me, them) = (state.empires[1].id, state.empires[2].id);
-        // Outside the senate there is nothing to propose.
-        state.senate.seats[1] = seat::OUT;
-        assert!(propose_order(&state, Some(me), Some(2), Some(them)).is_none());
-        let c = propose_content(&state, Some(me), None, None, &[], &Default::default()).unwrap();
-        assert_eq!(c.tables[0].rows.len(), 15);
-        assert!(c.view.hide.iter().any(|h| h == PROPOSE_SEND));
         state.senate.seats[1] = seat::MEMBER;
         state.senate.seats[2] = seat::MEMBER;
-        let order = propose_order(&state, Some(me), Some(2), Some(them)).unwrap();
-        assert_eq!(
-            order,
-            Command::SenatePropose {
-                kind: 2,
-                target: them
-            }
-        );
-        let c = propose_content(
-            &state,
-            Some(me),
-            Some(2),
-            Some(them),
-            &[order],
-            &Default::default(),
-        )
-        .unwrap();
-        assert!(c.view.texts["BlDtlLst"].ends_with("Proposed this turn."));
-        assert!(c.tables[0].rows[2][0].starts_with("> "));
         // No election, no ballot.
         let strings = moo3_data::Strings::default();
         assert!(election_content(&state, Some(me), &[], &strings).is_none());
@@ -10493,10 +11236,19 @@ fn queued_colonization(queued: &[Command], now: bool) -> bool {
 pub const COLONIZATION_GROUP: &str = "Choices";
 pub const COLONIZATION_BUTTONS: [&str; 2] = ["RBtnR001", "RBtnR002"];
 
-/// The regional zoning choice shown (Specialized, Natural, Balanced) and
-/// each one's description (`wsEmpireScreen`), which the details box shows
-/// for the chosen one.
-pub const ZONING_START: usize = 1;
+/// The regional zoning policy the player last queued, or the empire's.
+fn queued_zoning(queued: &[Command], now: u8) -> usize {
+    let policy = queued.iter().rev().find_map(|c| match c {
+        Command::SetZoning { policy } => Some(*policy),
+        _ => None,
+    });
+    usize::from(policy.unwrap_or(now))
+}
+
+/// The regional zoning panel's buttons (Specialized, Natural, Balanced:
+/// the policy's 0 to 2) and each one's description (`wsEmpireScreen`),
+/// which the details box shows for the chosen one.
+pub const ZONING_BUTTONS: [&str; 3] = ["RBtnR001", "RBtnR002", "RBtnR003"];
 pub const ZONING_TEXTS: [&str; 3] = ["EMPL3DE1", "EMPL3DE2", "EMPL3DE3"];
 
 /// The government the player last queued, or the empire's.
@@ -10578,7 +11330,11 @@ pub fn policy_details(
 ) -> Option<String> {
     let &(rect, _, key) = POLICIES.get(panel)?;
     match rect {
-        "RZoningR" => ZONING_TEXTS.get(ZONING_START).map(|k| (*k).to_owned()),
+        "RZoningR" => {
+            let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
+            let zoning = queued_zoning(queued, e.zoning);
+            ZONING_TEXTS.get(zoning).map(|k| (*k).to_owned())
+        }
         "GovTypeR" => {
             let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
             let g = pick.unwrap_or_else(|| queued_government(queued, e.government));
@@ -10592,7 +11348,6 @@ pub fn policy_details(
 /// sliders at the empire's (or the queued) setting with their low and high
 /// marks, the government picked, and the colonization policy's On or Off
 /// (`0x42ad60` lights the first button when the game's `+0x48` is set).
-/// Zoning is not in the sim; its panel shows only its choices.
 pub fn policy_panel(
     panel: usize,
     state: &GameState,
@@ -10634,9 +11389,8 @@ pub fn policy_panel(
             level_words(&mut view, strings, "EUINRect@447,91", "EMPL5", [low, high]);
         }
         Some("Emp_Policies_RegionalZoning_Panel") => {
-            // The empire-wide zoning choice is not in the sim: the panel
-            // shows the original's start, Natural (cthis's screenshot).
-            view.radio.insert(COLONIZATION_GROUP.into(), ZONING_START);
+            let zoning = queued_zoning(queued, e.zoning);
+            view.radio.insert(COLONIZATION_GROUP.into(), zoning);
         }
         Some("Emp_Policies_GovernmentType_Panel") => {
             let g = pick.unwrap_or_else(|| queued_government(queued, e.government));
@@ -10668,8 +11422,9 @@ pub fn government_list(
 /// What a click on a policy panel's rect `rect` does: the arrows step the
 /// slider by one (order 48 or 49), Change orders the government shown
 /// (order 47; its box opens [`government_choices`]' list), and
-/// the colonization panel's On and Off order the policy (order 80; the
-/// original sends it when the screen closes, `0x42d9d0`).
+/// the colonization panel's On and Off order the policy (order 80), as do
+/// the zoning panel's three buttons (the original sends both when the
+/// screen closes, `0x42d9d0`).
 /// Returns the order and the government now shown.
 pub fn policy_click(
     panel: usize,
@@ -10691,6 +11446,11 @@ pub fn policy_click(
         Some("Emp_Policies_Colonization_Panel") => {
             let on = COLONIZATION_BUTTONS.iter().position(|b| *b == rect);
             (on.map(|i| Command::SetAutoColonize { on: i == 0 }), pick)
+        }
+        Some("Emp_Policies_RegionalZoning_Panel") => {
+            let policy = ZONING_BUTTONS.iter().position(|b| *b == rect);
+            let order = policy.map(|p| Command::SetZoning { policy: p as u8 });
+            (order, pick)
         }
         Some("Emp_Policies_Oppressometer_Panel") if step != 0 => {
             let level = (queued_level(queued, false, e.oppression) + step).clamp(0, 10) as u8;
@@ -11048,8 +11808,8 @@ mod policy_tests {
         let off = policy_click(0, "RBtnR002", &s, None, &[], None).0;
         assert_eq!(off, Some(Command::SetAutoColonize { on: false }));
         assert_eq!(policy_click(0, "Header", &s, None, &[], None).0, None);
-        // The other panels take no such click.
-        assert_eq!(policy_click(2, "RBtnR001", &s, None, &[], None).0, None);
+        // A click beside the panel's buttons orders nothing.
+        assert_eq!(policy_click(1, "RBtnR001", &s, None, &[], None).0, None);
         // The queued order shows at once, then the empire's own setting.
         let queued = [on.unwrap()];
         let v = policy_panel(0, &s, None, &queued, None, None);
@@ -11069,6 +11829,29 @@ mod policy_tests {
             policy_panel(0, &s, None, &queued, None, None).radio[COLONIZATION_GROUP],
             1
         );
+    }
+
+    #[test]
+    fn the_zoning_panel_orders_the_policy() {
+        let mut s = state();
+        let shown = |s: &GameState, queued: &[Command]| {
+            (
+                policy_panel(2, s, None, queued, None, None).radio[COLONIZATION_GROUP],
+                policy_details(2, s, None, queued, None).unwrap(),
+            )
+        };
+        assert_eq!(shown(&s, &[]), (1, "EMPL3DE2".to_owned()));
+        for (i, button) in ZONING_BUTTONS.iter().enumerate() {
+            let order = policy_click(2, button, &s, None, &[], None).0;
+            assert_eq!(order, Some(Command::SetZoning { policy: i as u8 }));
+            // The queued order shows at once.
+            let text = format!("EMPL3DE{}", i + 1);
+            assert_eq!(shown(&s, &[order.unwrap()]), (i, text));
+        }
+        assert_eq!(policy_click(2, "Header", &s, None, &[], None).0, None);
+        let id = shown_empire(&s, None).unwrap();
+        s.empires.iter_mut().find(|e| e.id == id).unwrap().zoning = 0;
+        assert_eq!(shown(&s, &[]), (0, "EMPL3DE1".to_owned()));
     }
 
     #[test]

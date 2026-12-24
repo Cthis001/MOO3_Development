@@ -42,10 +42,12 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// stop at their first turn the same way. Version 16 added the orders that
 /// keep a governor's posts and pull down or mark buildings (104 to 106), the
 /// one that names a star (122) and the one that dismisses a leader (123).
-/// Later builds of version 16 round what government areas give in the
-/// original's order and price a loaded original save's clean-up before its
-/// first turn, so older saves can stop at a turn the same way.
-pub(crate) const VERSION: u16 = 16;
+/// Version 17 added the order that sets the regional zoning (125). That build
+/// also reads the policy from an original save, so an older save of a game
+/// begun from one that is not Natural stops at its first turn. It rounds what
+/// government areas give in the original's order and prices a loaded original
+/// save's clean-up before its first turn too, so older saves can stop at a turn.
+pub(crate) const VERSION: u16 = 17;
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,6 +73,13 @@ pub struct SaveGame {
 pub struct SavedTurn {
     pub orders: Vec<CommandBuffer>,
     pub hash: u64,
+}
+
+/// The last turn of a save: the state before it, and its report.
+#[derive(Debug, Clone)]
+pub struct LastTurn {
+    pub before: GameState,
+    pub report: moo3_sim::TurnReport,
 }
 
 /// Why a save did not load.
@@ -133,8 +142,19 @@ impl SaveGame {
         &self,
         build: impl FnOnce(&StartGame) -> GameState,
     ) -> Result<GameState, LoadError> {
+        self.replay_to_last(build).map(|(state, _)| state)
+    }
+
+    /// [`Self::replay`], and the last turn played: the state before it and
+    /// what it did, for the reports a loaded game opens with.
+    pub fn replay_to_last(
+        &self,
+        build: impl FnOnce(&StartGame) -> GameState,
+    ) -> Result<(GameState, Option<LastTurn>), LoadError> {
         let mut state = build(&self.start);
-        for t in &self.turns {
+        let mut last = None;
+        for (i, t) in self.turns.iter().enumerate() {
+            let before = (i + 1 == self.turns.len()).then(|| state.clone());
             let report = state.advance(&t.orders);
             if report.hash.full != t.hash {
                 return Err(LoadError::Diverged {
@@ -143,8 +163,9 @@ impl SaveGame {
                     got: report.hash.full,
                 });
             }
+            last = before.map(|before| LastTurn { before, report });
         }
-        Ok(state)
+        Ok((state, last))
     }
 
     pub fn encode(&self) -> Vec<u8> {
@@ -300,6 +321,13 @@ mod tests {
         assert_eq!(loaded.state_hash(), state.state_hash());
         assert_eq!((loaded.empires[1].flag, loaded.empires[1].colour), (7, 31));
         assert_eq!(loaded.turn, 4);
+        // Its last turn comes with it, but a save of none has none.
+        let (_, last) = back.replay_to_last(build).unwrap();
+        let last = last.unwrap();
+        assert_eq!(last.before.turn, 3);
+        assert_eq!(last.report.hash.full, save.turns[3].hash);
+        let new = SaveGame::new([1; 32], [2; 32], start());
+        assert!(new.replay_to_last(build).unwrap().1.is_none());
         // A save from other rules stops at the first turn that differs.
         let mut other = save.clone();
         other.turns[2].hash ^= 1;
