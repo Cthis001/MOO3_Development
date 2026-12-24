@@ -1226,6 +1226,12 @@ fn place(
             } else {
                 format!("#{texts}")
             };
+            // One of several words in a rect: `name#n`.
+            if texts > 1 {
+                if let Some(&c) = view.colours.get(&format!("{name}{suffix}")) {
+                    style.colour = Some(c);
+                }
+            }
             if view.red.contains(&format!("{name}{suffix}")) {
                 style.colour = Some(BROKEN_RULE);
             }

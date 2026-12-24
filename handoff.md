@@ -2,20 +2,20 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before is
-`git show 201aa30:handoff.md` (the ORION SENATE tab, part 1): its "For the
-next QA" still stands, and so do the older ones it names.
+[`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
+`git show 65d445e:handoff.md` (the Victory screen) and
+`git show 201aa30:handoff.md` (the ORION SENATE tab, part 1): their "Left" and
+"For the next QA" still stand, and so do the older ones they name.
 
 ## What this thread did
 
-Branch `claude/project-thread-wqsds0` (begun from the plan's commit on
-`claude/project-thread-5rri3x`). Plan:
+Branch `claude/project-thread-5rri3x`. Plan:
 [`docs/plans/8.5-senate-over-turns.md`](docs/plans/8.5-senate-over-turns.md);
 write-ups: `docs/reverse-engineering/senate.md` ("The AI's proposals",
 "Measured over turns") and `ui-layouts.md`, "Foreign office: Orion Senate".
 
 * **Bills.** A computer empire whose candidate bills all weigh 0 proposes the
-  first of them, as the original does (bug 121). That is how isolations come
+  first of them, as the original does (bug 123). That is how isolations come
   up; the port never proposed one before.
 * **Election.** The tab opens by itself, after a turn and on a load, while the
   player still has a vote to give; the SitRep stays shut that turn. The ballot
@@ -54,4 +54,4 @@ write-ups: `docs/reverse-engineering/senate.md` ("The AI's proposals",
 On a game at turn 21: the tab opening by itself, the portraits' and flags'
 places, and the greyed ballot after a vote. On a game with a law in force: the
 law panel's place and row heights, and its last line ("#LQ05LAW#" and the
-like, bug 122).
+like, bug 124).

@@ -29,7 +29,7 @@ use moo3_data::rules::fleet::MilitaryBuild;
 
 use crate::command::Command;
 use crate::diplomacy::{Diplomacy, Stance};
-use crate::fleet::{duty, Design, HullKind, Ship, TaskForce};
+use crate::fleet::{duty, Design, FleetRules, Fleets, HullKind, Ship, TaskForce};
 use crate::state::GameState;
 
 /// A weight that keeps an entry out of the draw.
@@ -2024,26 +2024,59 @@ pub fn expedition(state: &GameState, me: EmpireId, earlier: &[Command]) -> Optio
     if want - out <= 0 {
         return None;
     }
-    let ready: Vec<&Ship> = fleets
-        .ships
-        .iter()
-        .filter(|s| {
-            s.owner == me
-                && !s.gone
-                && s.task_force.is_none()
-                && s.regroup == 0
-                && designs
-                    .get(usize::from(s.design))
-                    .is_some_and(|d| d.kind == HullKind::Star && d.mission < WARSHIP_MISSIONS)
-        })
-        .collect();
-    if ready.is_empty() {
+    let ready = ready_warships(&fleets, me, designs).count() as i64;
+    if ready == 0 {
         return None;
     }
-    let size = expedition_size(&rules.task_forces, want, ready.len() as i64)?;
+    let size = expedition_size(&rules.task_forces, want, ready)?;
+    build_expedition(rules, &fleets, designs, me, size)
+}
+
+/// The Victory screen's DEPLOY EXPEDITION: a person's expedition of the
+/// `size` picked (a row of `ShipNumbers`) or the largest below it its
+/// ships can form. The original's button calls the computer empires' own
+/// builder (`0x62d0a0`); see [`expedition`].
+pub fn expedition_of_size(
+    state: &GameState,
+    me: EmpireId,
+    size: u8,
+    earlier: &[Command],
+) -> Option<Command> {
+    let rules = state.fleet_rules.as_deref()?;
+    let designs = state.empire(me)?.designs.as_slice();
+    let fleets = fleets_after(state, me, rules, designs, earlier);
+    build_expedition(rules, &fleets, designs, me, size)
+}
+
+/// An empire's free starships of ship missions below 7, out of the delay
+/// box.
+fn ready_warships<'a>(
+    fleets: &'a Fleets,
+    me: EmpireId,
+    designs: &'a [Design],
+) -> impl Iterator<Item = &'a Ship> {
+    fleets.ships.iter().filter(move |s| {
+        s.owner == me
+            && !s.gone
+            && s.task_force.is_none()
+            && s.regroup == 0
+            && designs
+                .get(usize::from(s.design))
+                .is_some_and(|d| d.kind == HullKind::Star && d.mission < WARSHIP_MISSIONS)
+    })
+}
+
+/// `0x62d0a0`: one task force for an expedition, `size` or below.
+fn build_expedition(
+    rules: &FleetRules,
+    fleets: &Fleets,
+    designs: &[Design],
+    me: EmpireId,
+    size: u8,
+) -> Option<Command> {
     let mut by_mission = [0i64; WARSHIP_MISSIONS as usize];
     let mut at: BTreeMap<StarId, i64> = BTreeMap::new();
-    for s in &ready {
+    for s in ready_warships(fleets, me, designs) {
         if let Some(d) = designs.get(usize::from(s.design)) {
             by_mission[d.mission as usize] += 1;
         }
@@ -2062,7 +2095,7 @@ pub fn expedition(state: &GameState, me: EmpireId, earlier: &[Command]) -> Optio
         .iter()
         .max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0)))
         .map(|(s, _)| *s)?;
-    let pool = crate::fleet::free_ships(&fleets, me, designs);
+    let pool = crate::fleet::free_ships(fleets, me, designs);
     for n in (0..=size).rev() {
         for &(m, _) in &missions {
             let mut left = pool.clone();
@@ -2131,6 +2164,11 @@ pub fn fleets_after(
                 mission,
                 size,
                 ..
+            }
+            | Command::FormExpedition {
+                star,
+                mission,
+                size,
             } => {
                 crate::fleet::form_task_force(
                     tf,
