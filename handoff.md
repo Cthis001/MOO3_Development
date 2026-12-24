@@ -1,39 +1,40 @@
-# Handoff: dragged scroll bar thumbs, and the game menu's clicks (row 7.14), 2026-12-24
+# Handoff: the Exchange Items lists (row 8.4), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
-`git show 18385fa:handoff.md` (chance after a reload),
-`git show d360771:handoff.md` (Escape and the right button on drop-down lists)
-and `git show 8fd795e:handoff.md` (the Senate, first screen after a load); what
-they and the ones they name left still stands, but for the Senate's thumbs.
+`git show 1d001b0:handoff.md` (dragged scroll bar thumbs),
+`git show 18385fa:handoff.md` (chance after a reload) and
+`git show d360771:handoff.md` (Escape and the right button on drop-down
+lists); what they and the ones they name left still stands.
 
 ## What this thread did
 
-Plan: [`docs/plans/game-menu-and-thumbs.md`](docs/plans/game-menu-and-thumbs.md).
-What the original does: `docs/reverse-engineering/ui-layouts.md`, "Game menu".
+Plan: [`docs/plans/exchange-items-lists.md`](docs/plans/exchange-items-lists.md).
+What the original does: `docs/reverse-engineering/diplomacy.md`, "The order of
+the lists" and "The AI's side".
 
-* "Save Game... hits Quit Game" was a false alarm: every line of GAME MENU does
-  what it says over its whole height. No menu code changed.
-* A scroll bar's thumb follows the pointer (`thumb.rs`): any bar that works out
-  its presses in `screen::bar_step` or the Senate's `Bar::press`. A new list
-  gets it by using `bar_step`.
-* `--drag X,Y,X,Y` with `--screenshot` drags a thumb too.
+* SELECT ITEMS TO TRADE lists planets as the empire came to have them
+  (`GameState::planet_order`) and technologies by id from the last letter back
+  (`research::saved_order`), and shows the other empire's planets whether seen
+  or not, all but its capital.
+* Computer empires draw items from the same lists, so a die can land on
+  another item than before.
+* How an offer is worded no longer changes a computer empire's answer: the
+  original finds no column in `EmphasisModifiers` and `MissedByModifier`.
 
-Tried with the install on a turn 200 save (`--drag`, 800x600 and 1280x800):
-eight bars on the Senate, Fleets, Ship Design and Technology screens follow the
-pointer, reach their last row, and do not mind the pointer off their side.
+## What QA should check
+
+The turn 200 KLACKON save, Exchange Items with the New Orions: both sides from
+top to bottom, not only the first names, and the two Pronouncements lists,
+whose order was traced but not held against the original's screen.
 
 ## Not done
 
-* The Planets tab's list ignores its bar: arrows, track and thumb do nothing,
-  only the wheel scrolls it. It did so before this work. Its click code
-  (`Hud::click`, by `planet_scroll`) needs a branch that calls
-  `screen::bar_step`; the thumb then drags by itself.
-
-* The original's menu acts as the button is let go; the port as it is pressed.
-* A press held on a bar's track repeats in the original, not in the port.
-* The flags' bar on CHOOSE RACE keeps its older drag (the thumb's middle jumps
-  to the pointer); lists with no thumb to press (the combat scheduler's) have
-  no drag.
-* Nobody has dragged a thumb beside the original with a real mouse.
+* The sim's `research::map_key` still sorts schools, fields and technologies
+  in an order the saves do not bear out (row 7.11): it reads each half of the
+  id forwards. Research's spare points and what computer empires build go by
+  it. `saved_order` is the right one; changing over moves technologies'
+  numbers, so orders and golden hashes need care.
+* `sharing::hold` puts a system lost and won back at the end; the original
+  keeps its old place, as `planet_order` does.

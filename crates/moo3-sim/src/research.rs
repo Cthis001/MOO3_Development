@@ -149,6 +149,20 @@ fn own_gear(a: &moo3_data::rules::tech::TechApplication) -> crate::ground::Gear 
     }
 }
 
+/// What sorts ids as the original's maps do (`0x45bf70`, `0x45bff0`), and
+/// so its saves: their first eight letters sit right-aligned in eight bytes
+/// and compare as one number, the last letter counting most. [`map_key`]
+/// reads each half forwards, which the saves do not bear out (plan 7.11);
+/// the rules still go by it.
+pub fn saved_order(id: &str) -> [u8; 8] {
+    let mut key = [b' '; 8];
+    let b = &id.as_bytes()[..id.len().min(8)];
+    for (k, &c) in key.iter_mut().zip(b.iter().rev()) {
+        *k = c;
+    }
+    key
+}
+
 /// The original's map order for an id.
 pub(crate) fn map_key(id: &str) -> [u8; 8] {
     let b = id.as_bytes();
@@ -854,6 +868,16 @@ mod tests {
         assert!(map_key("Ecnmy") < map_key("Antar"));
         assert!(map_key("BS") < map_key("EB"));
         assert!(map_key("thCm") > map_key("Const"));
+    }
+
+    #[test]
+    fn saved_order_compares_from_the_last_letter_back() {
+        // As the original lists them (`0x55bfe0`), and its saves.
+        let ids = ["Beam10", "AFBeam10", "APBeam10", "CnBeam10", "AFMass10"];
+        assert!(ids.is_sorted_by_key(|id| saved_order(id)));
+        assert!(saved_order("AFMass10") < saved_order("Beam10M1"));
+        // Eight letters count.
+        assert_eq!(saved_order("CloneCplx"), saved_order("CloneCpl"));
     }
 
     #[test]

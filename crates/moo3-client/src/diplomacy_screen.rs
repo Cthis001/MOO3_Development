@@ -535,20 +535,6 @@ impl Game<'_> {
         }
     }
 
-    /// Whether the player may know `goods` are there to ask for: a planet
-    /// only once its surface has been seen.
-    fn seen(&self, me: EmpireId, goods: Goods) -> bool {
-        let Goods::Planet { star, orbit } = goods else {
-            return true;
-        };
-        let system = self.state.galaxy.systems.get(star.0 as usize);
-        system.and_then(Option::as_ref).is_some_and(|s| {
-            s.planets.iter().any(|p| {
-                p.orbit == orbit && moo3_sim::fog::scan(p, me) >= moo3_sim::fog::Scan::Surface
-            })
-        })
-    }
-
     /// How many ships are in an empire's task forces (`0x4319d0`), those
     /// away on an Antaran expedition left out: the original keeps them in
     /// a list of their own (empire `+0x274`).
@@ -809,7 +795,8 @@ impl Exchange {
     }
 
     /// The goods a side of the trade pane lists, by category: what is
-    /// there to give or ask for, less what is chosen.
+    /// there to give or ask for, less what is chosen. Their planets are all
+    /// listed, seen or not, as the original does (`0x430850`).
     fn stock(&self, game: &Game, side: usize) -> Vec<(usize, Vec<Goods>)> {
         let open = self.sides(game).is_some_and(|s| s[side]);
         let Some((me, them)) = self.pair(game).filter(|_| open) else {
@@ -826,7 +813,7 @@ impl Exchange {
         let mut all: Vec<Goods> = moo3_sim::exchange::all_goods(game.state, giver, taker, sender)
             .into_iter()
             .map(|(i, _)| i.goods)
-            .filter(|&g| (side == 0 || game.seen(me, g)) && !chosen[side].contains(&g))
+            .filter(|g| !chosen[side].contains(g))
             .collect();
         // Stable: those never taken off keep their order.
         let back = &self.draft.returned[side];
@@ -1965,6 +1952,7 @@ impl Exchange {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use moo3_core::StarId;
     use moo3_sim::diplomacy::Party;
 
     const ME: EmpireId = EmpireId(1);
@@ -1974,7 +1962,7 @@ mod tests {
     /// away on an Antaran expedition, nor the reserve.
     #[test]
     fn military_strength_leaves_out_expeditions() {
-        use moo3_core::{ShipId, StarId, TaskForceId};
+        use moo3_core::{ShipId, TaskForceId};
         let mut s = GameState::new(1, &Default::default());
         s.fleets = Default::default();
         for i in 0..2 {
@@ -2333,6 +2321,52 @@ mod tests {
         assert!(desk.greyed(ADD[0]) && desk.greyed(SEND));
         let queued = desk.queued;
         play(&mut state, queued);
+    }
+
+    /// What they have is listed whether the player has seen it or not, in
+    /// the order the empire keeps its planets.
+    #[test]
+    fn planets_never_seen_are_listed() {
+        let Some((mut state, layouts)) = game() else {
+            return;
+        };
+        let theirs = |s: &GameState| -> Vec<(StarId, u8)> {
+            s.planet_order(THEM)
+                .into_iter()
+                .flat_map(|(star, orbits)| orbits.into_iter().map(move |o| (star, o)))
+                .collect()
+        };
+        let held = theirs(&state).len();
+        for p in state.galaxy.systems.iter_mut().flatten().rev() {
+            for p in p.planets.iter_mut().filter(|p| p.owner.is_none()).take(1) {
+                p.owner = Some(THEM);
+            }
+        }
+        let e = state.empires.iter().find(|e| e.id == THEM).unwrap();
+        let seat = (e.home.unwrap(), e.capital.unwrap());
+        let mut want = theirs(&state);
+        assert!(want.len() > held);
+        want.retain(|p| *p != seat);
+        let unseen = |&(star, orbit): &(StarId, u8)| {
+            let system = state.galaxy.systems[star.0 as usize].as_ref().unwrap();
+            let p = system.planets.iter().find(|p| p.orbit == orbit).unwrap();
+            moo3_sim::fog::scan(p, ME) < moo3_sim::fog::Scan::Surface
+        };
+        assert!(want.iter().any(unseen));
+        let mut desk = Desk::new(&state, &layouts);
+        desk.pick(false);
+        desk.button(NEW_EXCHANGE);
+        desk.offer(d::DEMAND, false);
+        let stock = desk.x.stock(&desk.game(), 1);
+        let shown: Vec<_> = stock[0]
+            .1
+            .iter()
+            .map(|g| match *g {
+                Goods::Planet { star, orbit } => (star, orbit),
+                g => panic!("{g:?}"),
+            })
+            .collect();
+        assert_eq!(shown, want);
     }
 
     #[test]

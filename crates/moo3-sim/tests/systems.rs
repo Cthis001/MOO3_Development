@@ -8467,6 +8467,88 @@ fn a_planet_is_given_away() {
     assert!(!s.hand_over(star, orbit, from, to));
 }
 
+/// The items of an exchange come in the original's order: planets as the
+/// empire came to have them (`0x6763b0`), one gained since at the end of its
+/// system, and technologies by id, the last letter counting most
+/// (`0x55bfe0`).
+#[test]
+fn goods_are_listed_as_the_empire_keeps_them() {
+    use moo3_core::StarId;
+    use moo3_sim::exchange::{planets, technologies, Goods};
+    let mut s = two_races();
+    let (home, seat) = home_planet(&s, 1);
+    let (to, from) = (s.empires[0].id, s.empires[1].id);
+    // Two systems nobody lives in, with at least two planets each.
+    let free: Vec<usize> = (0..s.galaxy.systems.len())
+        .filter(|&i| {
+            let system = s.galaxy.systems[i].as_ref();
+            system.is_some_and(|y| {
+                y.planets.len() >= 2 && y.planets.iter().all(|p| p.owner.is_none())
+            })
+        })
+        .take(2)
+        .collect();
+    let [near, far] = free[..] else {
+        panic!("the made-up galaxy has two such systems");
+    };
+    let mut orbits = |star: usize| {
+        let system = s.galaxy.systems[star].as_mut().unwrap();
+        for p in system.planets.iter_mut().take(2) {
+            p.owner = Some(from);
+        }
+        [system.planets[0].orbit, system.planets[1].orbit]
+    };
+    let (n, f) = (orbits(near), orbits(far));
+    // The later star was settled first, and its second planet first; the
+    // near system's first planet is not on the list yet.
+    let e = &mut s.empires[1];
+    e.systems = vec![home, StarId(far as u32), StarId(near as u32)];
+    e.holdings = vec![
+        (home.0, vec![seat]),
+        (far as u32, vec![f[1], f[0]]),
+        (near as u32, vec![n[1]]),
+    ];
+    let list = |s: &moo3_sim::GameState| -> Vec<(u32, u8)> {
+        let all = planets(s, from, to, from);
+        all.iter()
+            .map(|(i, _)| match i.goods {
+                Goods::Planet { star, orbit } => (star.0, orbit),
+                g => panic!("{g:?}"),
+            })
+            .collect()
+    };
+    let (near, far) = (near as u32, far as u32);
+    assert_eq!(
+        list(&s),
+        [(far, f[1]), (far, f[0]), (near, n[1]), (near, n[0])]
+    );
+    // A system lost and won back keeps its place.
+    s.empires[1].holdings.retain(|h| h.0 != far);
+    assert_eq!(
+        list(&s),
+        [(far, f[0]), (far, f[1]), (near, n[1]), (near, n[0])]
+    );
+
+    // The rules' first technology gets the later id.
+    let mut rules = s.races.clone().unwrap();
+    let apps = &mut std::sync::Arc::make_mut(&mut rules).research.applications;
+    apps[0].id = "AaTst0M1".into();
+    apps[1].id = "ZzTst010".into();
+    s.races = Some(rules);
+    for a in &mut s.empires[1].tech.apps {
+        a.project = Some(moo3_sim::projects::Project {
+            state: moo3_sim::projects::state::COMPLETE,
+            ..Default::default()
+        });
+    }
+    for a in &mut s.empires[0].tech.apps {
+        a.project = None;
+    }
+    let all = technologies(&s, from, to, from, None);
+    let goods: Vec<Goods> = all.iter().map(|(i, _)| i.goods).collect();
+    assert_eq!(goods, [Goods::Tech(1), Goods::Tech(0)]);
+}
+
 #[test]
 fn a_treaty_is_had_for_a_planet() {
     use moo3_sim::diplomacy::{status, NON_AGGRESSION_PACT};

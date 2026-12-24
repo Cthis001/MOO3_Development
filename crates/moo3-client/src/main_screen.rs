@@ -266,11 +266,8 @@ pub fn school_order(state: &GameState) -> Vec<usize> {
 /// What sorts ids as the original's maps do (`0x45bf70`, `0x45bff0`): their
 /// first eight letters sit right-aligned in eight bytes and compare from the
 /// last one back.
-pub(crate) fn map_order(id: &str) -> Vec<u8> {
-    let mut padded = format!("{id:>8}").into_bytes();
-    padded.truncate(8);
-    padded.reverse();
-    padded
+pub(crate) fn map_order(id: &str) -> [u8; 8] {
+    moo3_sim::research::saved_order(id)
 }
 
 /// The RESEARCH tab's school lines as the original fills them
