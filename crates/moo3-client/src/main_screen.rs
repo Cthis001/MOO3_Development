@@ -6481,6 +6481,7 @@ pub struct PlanetLine {
     pub middle_view: View,
     pub details: &'static str,
     pub details_view: View,
+pub const PLANET_PICTURE_SIZE: f32 = 50.0;
     /// The climate the planet's picture is drawn from (temperature index
     /// and atmosphere, as terraformed) and its picture number, or none
     /// for a destroyed planet.

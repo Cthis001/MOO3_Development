@@ -7576,7 +7576,11 @@ impl Hud {
             let at = [list.at[0], y];
             let shift = |d: [f32; 2]| [at[0] + d[0], at[1] + d[1]];
             if let Some(g) = self.planet_globe(&line, painter) {
-                out.push(Placed::at(g, shift(main_screen::PLANET_PICTURE_AT)));
+                out.push(Placed {
+                    image: g,
+                    at: shift(main_screen::PLANET_PICTURE_AT),
+                    size: [main_screen::PLANET_PICTURE_SIZE; 2],
+                });
             }
             out.extend(moo3_client::screen::lay_out_node_at(
                 row, row_root, at, &line.view, painter,
@@ -8050,8 +8054,10 @@ impl Hud {
         Some(spots)
     }
 
-    /// A planet's picture for its line: its climate's map on a lit ball,
-    /// 50 by 50, kept once drawn.
+    /// A planet's picture for its line: its climate's small map and clouds
+    /// round a ball (`0x48e3b0`), kept once drawn. The original turns each
+    /// by the planet's own number, and at random where that is 0 or past
+    /// the map's edge; here it goes round again.
     fn planet_globe(
         &self,
         line: &main_screen::PlanetLine,
@@ -8062,13 +8068,13 @@ impl Hud {
             return Some(g.clone());
         }
         let ([warmth, air], variant) = line.climate?;
-        let name = self.planet_pictures.as_ref()?.pick(warmth, air, variant)?;
-        let map = painter.assets.picture_named(name);
-        let mut c = moo3_client::battle_canvas::Canvas::new([50, 50]);
-        c.globe([25.0, 25.0], 24.0, map.as_ref(), 0.0);
-        see_past(&mut c.image);
-        self.planet_globes.borrow_mut().insert(key, c.image.clone());
-        Some(c.image)
+        let pictures = self.planet_pictures.as_ref()?;
+        let mut small = |name: &str| painter.assets.picture_named(&format!("{name}_s"));
+        let map = small(pictures.pick(warmth, air, variant)?)?;
+        let clouds = pictures.clouds(warmth, air, variant).and_then(&mut small);
+        let ball = moo3_client::planet_ball::draw(&map, clouds.as_ref(), variant as u32);
+        self.planet_globes.borrow_mut().insert(key, ball.clone());
+        Some(ball)
     }
 
     /// What the planet screen shows under its boxes (`0x493c50`): the

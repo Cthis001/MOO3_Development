@@ -43,6 +43,7 @@ pub mod orbital;
 pub mod orders;
 pub mod personnel;
 pub mod planet_screen;
+pub mod planet_ball;
 pub mod question;
 pub mod race_picks;
 pub mod saves;
