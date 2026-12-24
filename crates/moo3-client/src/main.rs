@@ -6394,7 +6394,7 @@ impl Hud {
                 let mut nd = self.new_design.clone();
                 let (all, names) = (&self.all, &self.names);
                 let at = (screen, origin);
-                if design_panels::click(q, all, at, state, player, names, &mut nd) {
+                if design_panels::click(q, right, all, at, state, player, names, &mut nd) {
                     self.new_design = nd;
                     return (true, None);
                 }

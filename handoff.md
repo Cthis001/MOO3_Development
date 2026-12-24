@@ -27,4 +27,6 @@ notes. Traced in the exe, not watched in the running game.
   the window was opened from; the port goes to the map.
 * Escape with a list open on START NEW GAME, the lobby and the end's HISTORY still
   closes the list first; the original's is not traced there.
+* The original's Escape closes Ship Design's item panel before the screen
+  (`0x9d9368`); the port closes the screen.
 * QA should try both buttons and Escape on a list beside the original.

@@ -86,8 +86,8 @@ impl Hud {
         (up && !asked && !panels && !notes).then_some(list)
     }
 
-    /// Closes the open list, those that PERSONNEL, the planet window and the
-    /// foreign office keep themselves too; whether one was open.
+    /// Closes the open list, those that PERSONNEL, the planet window, the
+    /// foreign office and Ship Design's item panels keep themselves too; whether one was open.
     pub(crate) fn close_list(&mut self) -> bool {
         let up = self.list_up().is_some();
         self.list_open = None;
@@ -96,6 +96,10 @@ impl Hud {
             self.planet.close_list(),
             self.fo_exchange.close_list(),
             self.fo_matrix.close_list(),
+            self.new_design
+                .panel
+                .as_mut()
+                .is_some_and(|p| p.close_list()),
         ];
         up || own.contains(&true)
     }
