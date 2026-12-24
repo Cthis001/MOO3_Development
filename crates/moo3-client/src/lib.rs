@@ -12,7 +12,6 @@
 pub mod ambassador;
 pub mod amounts;
 pub mod assets;
-pub mod base_model;
 pub mod battle_canvas;
 pub mod battle_panel;
 pub mod battle_view;
@@ -68,6 +67,7 @@ pub mod setup;
 pub mod siege_globe;
 pub mod sitrep;
 pub mod slide;
+pub mod station;
 pub mod system_screen;
 pub mod task_force_window;
 pub mod thumb;

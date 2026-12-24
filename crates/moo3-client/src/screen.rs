@@ -237,9 +237,9 @@ pub trait Painter {
     ) -> Option<Image> {
         None
     }
-    /// An orbital base (a `.QSM` file), its dark side lit as said, in a
-    /// rect of `size` layout pixels.
-    fn base(&mut self, _file: &str, _least: f32, _size: [f32; 2]) -> Option<Image> {
+    /// An orbital station (a `.QSM` file), in a rect of `size` layout
+    /// pixels.
+    fn station(&mut self, _file: &str, _size: [f32; 2]) -> Option<Image> {
         None
     }
     /// The words for a string-table key.
@@ -247,6 +247,9 @@ pub trait Painter {
         None
     }
 }
+
+/// The end of an orbital station's model file.
+const STATION: &str = ".QSM";
 
 /// What to change when laying a layout out: rects to leave out (with
 /// everything inside them; `name#n` for the n-th of several alike, or
@@ -300,9 +303,6 @@ pub struct View {
     /// the `.vsx` file and the object. The layouts name stand-ins, so a
     /// rect without one here shows nothing.
     pub models: std::collections::BTreeMap<String, (String, String)>,
-    /// The orbital base a `QSMDISPL` rect shows, by its parent's name: the
-    /// `.QSM` file and the light its dark side gets.
-    pub bases: std::collections::BTreeMap<String, (String, f32)>,
     /// How the game sets a `VOXLDISP` rect, by its name, to show its model:
     /// its spin, its angles and its scale. The rest is the layout's.
     pub poses: std::collections::BTreeMap<String, ([f32; 3], [f32; 3], f32)>,
@@ -1421,14 +1421,16 @@ fn place(
             }
             let above = parent.split('@').next().unwrap_or(parent);
             let shown = view.models.get(&name).or_else(|| view.models.get(above));
+            let shown = shown.filter(|(f, _)| !f.ends_with(STATION));
             let image = shown.and_then(|(f, o)| paint.model(f, o, &display, size));
             if let Some(image) = image {
                 out.push(Placed { image, at, size });
             }
         } else if class == "QSMDISPL" {
             let above = parent.split('@').next().unwrap_or(parent);
-            let shown = view.bases.get(above);
-            if let Some(image) = shown.and_then(|(f, least)| paint.base(f, *least, size)) {
+            let shown = view.models.get(&name).or_else(|| view.models.get(above));
+            let shown = shown.filter(|(f, _)| f.ends_with(STATION));
+            if let Some(image) = shown.and_then(|(f, _)| paint.station(f, size)) {
                 out.push(Placed { image, at, size });
             }
         } else if TEXT_HOOKS.contains(&class) {

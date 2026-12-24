@@ -697,6 +697,11 @@ pub struct TaskForce {
     /// The planet a New Orions strike force was sent at, by its orbit
     /// (order 73 `+0x24`); `None` for any other.
     pub strike_orbit: Option<u8>,
+    /// How often it has tried to settle its planet while a ministry sends
+    /// it (`+0x6c`, `0x49aef0`; not in a save): after the first failure it
+    /// tries another planet of the star, after the second it is disbanded
+    /// (`0x65b200`).
+    pub landings: u8,
 }
 
 /// A computer empire's task force duty (order 73, `tFlotilla` `+0x20`
@@ -800,6 +805,10 @@ impl StableHash for TaskForce {
         }
         if self.scrapping {
             h.u8(0x58);
+        }
+        if self.landings > 0 {
+            h.u8(0x4e);
+            h.u8(self.landings);
         }
     }
 }
@@ -1784,6 +1793,7 @@ pub(crate) fn push_task_force(
         blocked: false,
         fresh: true,
         strike_orbit: None,
+        landings: 0,
         troops: Vec::new(),
     });
     fleets.make_places(owner);
@@ -1874,6 +1884,7 @@ mod tests {
             blocked: false,
             fresh,
             strike_orbit: None,
+            landings: 0,
             troops: Vec::new(),
         };
         let mut fleets = Fleets {
@@ -2242,6 +2253,7 @@ mod tests {
             blocked: false,
             fresh: true,
             strike_orbit: None,
+            landings: 0,
             troops: Vec::new(),
         }
     }
@@ -2341,6 +2353,7 @@ mod tests {
                 blocked: false,
                 fresh: true,
                 strike_orbit: None,
+                landings: 0,
                 troops: vec![
                     GroundForce {
                         empire: EmpireId(0),

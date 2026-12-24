@@ -260,9 +260,12 @@ planet's specials) are dropped. They are not part of the state hash.
   `CitizenFearT` (`0x689ed0`) with its capital.
 * **Sabotage** (9.10): `0x55fd80` posts `TechOverrunRaceUnknown`, which has
   no `ReportType` row, so nothing shows.
-* Not yet: `TaskForceFormed`, from an AI command (`0x61d170`, type `0x2f`)
-  not matched to the port's orders, and never seen in the saves;
-  `ColonyTFDisbanded` (`0x65b200`), after a colony task force failed twice.
+  A task force formed by hand tells `TaskForceFormed` with its star: order
+  47 carries a flag (`+0x30`) that every ministry sets and only CREATE TASK
+  FORCE leaves 0 (`0x5a27d0`, its callers; `0x61d170`), so saves of
+  auto-played games have none. A colony task force the person's own
+  ministry gives up on tells `ColonyTFDisbanded` with the star (`0x65b200`;
+  see [ai.md](ai.md), "Scouting").
 
 The home systems' finds are not reported (2026-12-24). The report list
 is shut as a game is made (`0x587990` at the start of `0x4c62d0`, open again
@@ -389,5 +392,5 @@ times, so they always read the same.
 ## Still to report
 
 The senate's members, leaders, the delay box's disbands, and the rest of
-the 291. A battle where no ship has a weapon still tells nothing in the
-port; the original lets its time run out and says `SBDraw`.
+the 291. (A battle where no ship has a weapon lasts until its time runs out
+and says `SBDraw`, as in the original, since 2026-12-24.)

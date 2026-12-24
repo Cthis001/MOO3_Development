@@ -680,7 +680,7 @@ pub fn mineral_rating(dea: &DeaTables, minerals: u8, species: i64, terrain: u8) 
 
 /// `0x6695e0`: a fertility level's farm efficiency, with the race's
 /// terrain bonus from fertility 3 up (half at 3, double from 8).
-fn farm_base(cx: &Context<'_>, f: usize, terrain: u8) -> Fixed {
+pub(crate) fn farm_base(cx: &Context<'_>, f: usize, terrain: u8) -> Fixed {
     let e0 = cx
         .dea
         .fertility_efficiency

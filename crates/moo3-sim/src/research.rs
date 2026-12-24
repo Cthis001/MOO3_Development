@@ -60,7 +60,7 @@ impl FieldRule {
 }
 
 /// Schools and fields in the order the original keeps them: its maps are
-/// keyed by the id right-aligned in 8 bytes and compare the last four bytes
+/// keyed by the id right-aligned in 8 bytes and compare its last letter
 /// first (`0x45bf70`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ResearchRules {
@@ -149,27 +149,17 @@ fn own_gear(a: &moo3_data::rules::tech::TechApplication) -> crate::ground::Gear 
     }
 }
 
-/// The original's map order for an id.
-pub(crate) fn map_key(id: &str) -> [u8; 8] {
+/// What sorts ids as the original's maps do (`0x45bf70`, `0x45bff0`): their
+/// first eight letters sit right-aligned in eight bytes, which compare as
+/// one little-endian number, so from the last letter back.
+pub fn map_key(id: &str) -> [u8; 8] {
     let b = id.as_bytes();
     let b = &b[..b.len().min(8)];
-    let mut padded = [b' '; 8];
-    padded[8 - b.len()..].copy_from_slice(b);
-    let mut key = [0u8; 8];
-    key[..4].copy_from_slice(&padded[4..]);
-    key[4..].copy_from_slice(&padded[..4]);
+    let mut key = [b' '; 8];
+    for (to, from) in key.iter_mut().zip(b.iter().rev()) {
+        *to = *from;
+    }
     key
-}
-
-/// What sorts ids as the original's maps do (`0x45bf70`, `0x45bff0`): their
-/// first eight letters sit right-aligned in eight bytes and compare from the
-/// last one back. Its saves bear this out; `map_key` reads each half
-/// forwards, and the rules still go by it (plan 7.11).
-pub fn map_order(id: &str) -> Vec<u8> {
-    let mut padded = format!("{id:>8}").into_bytes();
-    padded.truncate(8);
-    padded.reverse();
-    padded
 }
 
 impl ResearchRules {
@@ -177,7 +167,7 @@ impl ResearchRules {
     /// order its screen lists them in, and its sliders give and take in.
     pub fn school_order(&self) -> Vec<usize> {
         let mut order: Vec<usize> = (0..self.schools.len()).collect();
-        order.sort_by_key(|&k| map_order(&self.schools[k].id));
+        order.sort_by_key(|&k| map_key(&self.schools[k].id));
         order
     }
 
@@ -878,21 +868,18 @@ mod tests {
     }
 
     #[test]
-    fn map_key_compares_the_last_four_bytes_first() {
-        // "   Antar" keys on "ntar", "   Ecnmy" on "cnmy".
-        assert!(map_key("Ecnmy") < map_key("Antar"));
-        assert!(map_key("BS") < map_key("EB"));
-        assert!(map_key("thCm") > map_key("Const"));
-    }
-
-    #[test]
-    fn map_order_compares_from_the_last_letter_back() {
+    fn map_key_compares_from_the_last_letter_back() {
+        // The saves keep the schools and the fields in this order.
+        let ids = ["EB", "MC", "EN", "BS", "PS", "SS"];
+        assert!(ids.is_sorted_by_key(|id| map_key(id)));
+        let ids = ["SocSc", "BioSc", "Energ", "MthCm", "Const", "Ecnmy"];
+        assert!(ids.is_sorted_by_key(|id| map_key(id)));
         // As the original lists them (`0x55bfe0`), and its saves.
         let ids = ["Beam10", "AFBeam10", "APBeam10", "CnBeam10", "AFMass10"];
-        assert!(ids.is_sorted_by_key(|id| map_order(id)));
-        assert!(map_order("AFMass10") < map_order("Beam10M1"));
+        assert!(ids.is_sorted_by_key(|id| map_key(id)));
+        assert!(map_key("AFMass10") < map_key("Beam10M1"));
         // Eight letters count.
-        assert_eq!(map_order("CloneCplx"), map_order("CloneCpl"));
+        assert_eq!(map_key("CloneCplx"), map_key("CloneCpl"));
     }
 
     #[test]

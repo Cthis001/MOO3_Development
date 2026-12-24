@@ -160,6 +160,8 @@ enum Act {
     Structure(structures::Line),
     /// An offer of the open build list, and how many.
     Build(economics::Choice, u8),
+    /// A number in an available item's branch.
+    Number(economics::Choice, u8),
     /// The arrow of an offer's branch of numbers.
     Branch(economics::Choice),
     /// An entry of the open build queue.
@@ -466,6 +468,8 @@ pub enum Done {
     Order(Command),
     /// The second order in place of the first, given a moment ago.
     Instead(Command, Command),
+    /// Takes that order back.
+    Not(Command),
     /// Back... to the planets list.
     Back,
     /// Another planet.
@@ -520,12 +524,14 @@ impl Opener {
     }
 }
 
-/// A left press on an entry of the build queue.
+/// What the left button is held down on.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Clicked {
-    entry: u8,
-    /// The order it gave: the picked entry's move to this place.
-    moved: Option<Command>,
+struct Held {
+    on: Act,
+    /// The order the press gave, which the drag's own replaces.
+    gave: Option<Command>,
+    /// The order the drag gives as it stands.
+    drags: Option<Command>,
 }
 
 /// How the screen is set.
@@ -554,8 +560,9 @@ pub struct PlanetScreen {
     build: Option<(economics::Choice, u8)>,
     /// The picked entry of the open queue.
     entry: Option<u8>,
-    /// The entry the last press was on, for a double click.
-    clicked: Option<Clicked>,
+    /// The entry or offer the last press was on, for a double click.
+    clicked: Option<Act>,
+    held: Option<Held>,
     /// The offers whose branch of numbers is open.
     opened: Vec<economics::Choice>,
     /// PLANETARY INFRASTRUCTURE's picked offer and line.
@@ -563,6 +570,18 @@ pub struct PlanetScreen {
     line: Option<structures::Line>,
     /// The first row shown of each scrolling box.
     scroll: BTreeMap<&'static str, usize>,
+}
+
+impl Held {
+    /// `queued` without the order the press gave.
+    fn others(&self, queued: &[Command]) -> Vec<Command> {
+        let mut out = queued.to_vec();
+        let gave = self.gave.as_ref();
+        if let Some(i) = gave.and_then(|c| out.iter().rposition(|o| o == c)) {
+            out.remove(i);
+        }
+        out
+    }
 }
 
 impl PlanetScreen {
@@ -679,6 +698,23 @@ impl PlanetScreen {
     /// Draws the screen but for the planet, its star and its neighbours,
     /// which go under it ([`row_spots`]).
     pub fn pieces(&self, g: &Game, paint: &mut dyn Painter) -> Vec<Placed> {
+        // A bar being dragged shows where it would be let go.
+        if let Some(held) = self
+            .held
+            .as_ref()
+            .filter(|h| matches!(h.on, Act::Share(..)))
+        {
+            if held.drags.is_some() {
+                let mut queued = held.others(g.queued);
+                queued.extend(held.drags.clone());
+                let still = PlanetScreen {
+                    held: None,
+                    ..self.clone()
+                };
+                let queued = &queued;
+                return still.pieces(&Game { queued, ..*g }, paint);
+            }
+        }
         let mut out = Vec::new();
         let layers = self.layers(g);
         for l in &layers {
@@ -732,6 +768,7 @@ impl PlanetScreen {
     /// when it is on nothing of the screen's.
     pub fn press(&mut self, g: &Game, q: [f32; 2], right: bool, double: bool) -> Option<Done> {
         let last = self.clicked.take().filter(|_| double && !right);
+        self.held = None;
         let layers = self.layers(g);
         if self.menu.is_some() {
             // Any click closes an open list; one on an item takes it.
@@ -766,7 +803,24 @@ impl PlanetScreen {
                 .find(|(_, at, size)| inside(q, *at, *size));
             if let Some(&(act, ..)) = spot {
                 screen::set_pressed(screen::LIST_PICK);
-                return Some(self.act(g, act, right, last));
+                let done = self.act(g, act, right, last);
+                let drags = match act {
+                    Act::Entry(k) => last.is_none() && self.entry == Some(k),
+                    Act::Share(..) => true,
+                    _ => false,
+                };
+                if drags && !right {
+                    let gave = match &done {
+                        Done::Order(order) => Some(order.clone()),
+                        _ => None,
+                    };
+                    self.held = Some(Held {
+                        on: act,
+                        gave,
+                        drags: None,
+                    });
+                }
+                return Some(done);
             }
             let areas = l.areas();
             if let Some(a) = screen::hit(&areas, q) {
@@ -789,6 +843,78 @@ impl PlanetScreen {
             }
         }
         None
+    }
+
+    /// The pointer at `q` with the left button held: whether something of
+    /// the screen's is dragged. A spending bar follows it; the share under
+    /// the pointer is the one nearest across, however far up or down.
+    pub fn drag(&mut self, g: &Game, q: [f32; 2]) -> bool {
+        let Some(mut held) = self.held.take() else {
+            return false;
+        };
+        if let Act::Share(category, _) = held.on {
+            let layers = self.layers(g);
+            let spots = layers.iter().flat_map(|l| &l.spots);
+            let shares = spots.filter_map(|(act, at, _)| match *act {
+                Act::Share(k, share) if k == category => Some((share, (at[0] - q[0]).abs())),
+                _ => None,
+            });
+            if let Some((share, _)) = shares.min_by(|a, b| a.1.total_cmp(&b.1)) {
+                let queued = held.others(g.queued);
+                let game = Game {
+                    queued: &queued,
+                    ..*g
+                };
+                held.drags = match self.share(&game, category, share) {
+                    Done::Order(order) => Some(order),
+                    _ => None,
+                };
+            }
+            // A drag back to where the bar was gives no order at all.
+            if held.drags.is_none() && held.gave.is_none() {
+                self.held = Some(held);
+                return true;
+            }
+        }
+        self.held = Some(held);
+        true
+    }
+
+    /// The left button let go at `q`: what was dragged there does. `None`
+    /// when nothing was held.
+    pub fn drop(&mut self, g: &Game, q: [f32; 2]) -> Option<Done> {
+        self.held.as_ref()?;
+        self.drag(g, q);
+        let held = self.held.take()?;
+        let Act::Entry(from) = held.on else {
+            return Some(match (held.gave, held.drags) {
+                (old, new) if old == new => Done::Stay,
+                (Some(old), Some(new)) => Done::Instead(old, new),
+                (None, Some(new)) => Done::Order(new),
+                (Some(old), None) => Done::Not(old),
+                (None, None) => Done::Stay,
+            });
+        };
+        // An entry goes to the place of the one it is dropped on.
+        let layers = self.layers(g);
+        let to = layers.iter().flat_map(|l| &l.spots).find_map(|s| match *s {
+            (Act::Entry(k), at, size) if inside(q, at, size) => Some(k),
+            _ => None,
+        });
+        Some(match (to, self.queue) {
+            (Some(to), Some(queue)) if to != from => {
+                self.entry = None;
+                self.clicked = None;
+                Done::Order(Command::MoveBuild {
+                    star: g.star_id(),
+                    orbit: g.orbit,
+                    queue,
+                    from,
+                    to,
+                })
+            }
+            _ => Done::Stay,
+        })
     }
 
     /// The wheel over a scrolling box, `by` rows down.
@@ -831,7 +957,7 @@ impl PlanetScreen {
         Done::Stay
     }
 
-    fn act(&mut self, g: &Game, act: Act, right: bool, last: Option<Clicked>) -> Done {
+    fn act(&mut self, g: &Game, act: Act, right: bool, last: Option<Act>) -> Done {
         match act {
             Act::Planet(orbit) => {
                 self.moved();
@@ -847,7 +973,19 @@ impl PlanetScreen {
                 self.line = Some(line);
                 self.scroll.remove(TEXT_LIST);
             }
-            Act::Build(c, count) => self.pick_build(c, count),
+            Act::Build(c, count) | Act::Number(c, count) => {
+                self.pick_build(c, count);
+                // The second press of a double click builds it, or opens or
+                // folds the branch on the line that has one (`0x5756d0`).
+                if last == Some(act) {
+                    match (act, c) {
+                        (Act::Build(..), economics::Choice::Item(_)) => self.branch_of(c),
+                        _ => return self.build_or_scrap(g),
+                    }
+                } else if !right {
+                    self.clicked = Some(act);
+                }
+            }
             Act::Branch(c) => self.branch_of(c),
             Act::Share(category, share) => return self.share(g, category, share),
             Act::Entry(k) => return self.entry(g, k, right, last),

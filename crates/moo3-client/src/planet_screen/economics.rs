@@ -59,7 +59,7 @@ const TOTALS: i64 = ms::SUMS_FROM;
 const PARTS: i64 = ms::PARTS_FROM;
 const GREEN: [u8; 4] = [0, 255, 0, 255];
 /// The name of an entry to be scrapped (`0x574de0`).
-const SCRAPPED: [u8; 3] = [255, 0, 0];
+pub(super) const SCRAPPED: [u8; 3] = [255, 0, 0];
 
 /// The green bar of what is built of an item, 30 by 4.
 pub(super) fn bar(i: &BuildItem, at: [f32; 2]) -> Extra<'static> {
@@ -356,7 +356,7 @@ fn icon(g: &Game, c: Choice) -> String {
     match c {
         Choice::Item(ms::BuildPick::Design(d)) => match design(g, d) {
             Some(d) if d.kind == moo3_sim::fleet::HullKind::Orbital => {
-                format!("{}OrbitalIcon", military::FAMILIES[family])
+                military::orbital_icon(family)
             }
             Some(d) => military::ship_icon(family, d),
             None => String::new(),
@@ -466,7 +466,7 @@ fn offers(g: &Game, p: &Planet, which: u8) -> Vec<Choice> {
         taken.contains(&tag).then_some(Choice::Building(tag))
     };
     let mut apps: Vec<_> = rules.research.applications.iter().collect();
-    apps.sort_by_cached_key(|a| ms::map_order(&a.id));
+    apps.sort_by_cached_key(|a| ms::map_key(&a.id));
     let known = apps
         .into_iter()
         .filter_map(|a| unit(&a.id).or_else(|| building(a)));
@@ -666,7 +666,7 @@ impl PlanetScreen {
             line(10.0, 1, Act::Build(c, 1), picked(1) && !open);
             if open {
                 for n in COUNTS {
-                    line(22.0, n, Act::Build(c, n), picked(n));
+                    line(22.0, n, Act::Number(c, n), picked(n));
                 }
             }
             if several {
@@ -725,58 +725,19 @@ impl PlanetScreen {
         }
     }
 
-    /// A press on a queue's entry: it is picked, or the picked one goes to
-    /// its place (the original drags it there, `0x575b40`). A right one
-    /// only ever picks. The second press of a double click (`last` is
-    /// what the first did) does what SCRAP ITEM does (`0x5756d0` presses
-    /// the button), and a move the first made is taken back.
-    pub(super) fn entry(&mut self, g: &Game, k: u8, right: bool, last: Option<Clicked>) -> Done {
+    /// A press on a queue's entry: it is picked. A right one does what
+    /// SCRAP ITEM does to it (`0x575a80`), and so does the second press of
+    /// a double click (`last` is what the first was on; `0x5756d0` presses
+    /// the button).
+    pub(super) fn entry(&mut self, g: &Game, k: u8, right: bool, last: Option<Act>) -> Done {
         self.build = None;
         self.scroll.remove(TEXT_LIST);
-        if let Some(last) = last.filter(|l| l.entry == k) {
-            self.entry = Some(k);
-            let Some(moved) = last.moved else {
-                return self.build_or_scrap(g);
-            };
-            // The queue as it was before the move.
-            let Some(at) = g.queued.iter().rposition(|c| *c == moved) else {
-                return Done::Stay;
-            };
-            let queued = [&g.queued[..at], &g.queued[at + 1..]].concat();
-            let done = self.build_or_scrap(&Game {
-                queued: &queued,
-                ..*g
-            });
-            return match done {
-                Done::Order(order) => Done::Instead(moved, order),
-                done => done,
-            };
+        self.entry = Some(k);
+        if right || last == Some(Act::Entry(k)) {
+            return self.build_or_scrap(g);
         }
-        let done = self.pick_or_move(g, k, right);
-        let moved = match &done {
-            Done::Order(order) => Some(order.clone()),
-            _ => None,
-        };
-        self.clicked = Some(Clicked { entry: k, moved });
-        done
-    }
-
-    fn pick_or_move(&mut self, g: &Game, k: u8, right: bool) -> Done {
-        let held = self.entry.take().filter(|_| !right);
-        let (Some(from), Some(queue)) = (held, self.queue) else {
-            self.entry = Some(k);
-            return Done::Stay;
-        };
-        if from == k {
-            return Done::Stay;
-        }
-        Done::Order(Command::MoveBuild {
-            star: g.star_id(),
-            orbit: g.orbit,
-            queue,
-            from,
-            to: k,
-        })
+        self.clicked = Some(Act::Entry(k));
+        Done::Stay
     }
 
     pub(super) fn share(&self, g: &Game, category: u8, share: u16) -> Done {
@@ -829,7 +790,7 @@ impl PlanetScreen {
 
     /// BUILD ITEM, or SCRAP ITEM or UNSCRAP ITEM with an entry of the
     /// queue picked (`0x5750e0`).
-    fn build_or_scrap(&mut self, g: &Game) -> Done {
+    pub(super) fn build_or_scrap(&mut self, g: &Game) -> Done {
         let (Some(queue), Some(mut p)) = (self.queue, ordered(g)) else {
             return Done::Stay;
         };

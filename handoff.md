@@ -3,7 +3,7 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
-`git show 16d8caf:handoff.md` (Planets Economic details and the Space tab) and
+`git show 5a80d55:handoff.md` (section 9's incomplete rows) and
 the ones it names; their "Not done", "Next" and "Left" still stand.
 
 ## What this thread did

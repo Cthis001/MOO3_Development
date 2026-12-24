@@ -121,6 +121,8 @@ const FLIGHT: f32 = 40.0;
 /// blocked of a missile (`0x5392d0`); a shot's armor hit is its row's.
 const SHIELD_HIT: (&str, i64, f64) = ("ShieldHitC", 15, 20.0);
 const HULL_HIT: (&str, i64, f64) = ("ExploB", 15, 20.0);
+/// A missile's trail at its newest: 20 of 31 grey.
+const TRAIL: [f32; 3] = [20.0 * 255.0 / 31.0; 3];
 const MISSILE_ARMOR_HIT: (&str, i64, f64) = ("ExploC", 15, 20.0);
 /// The size of a hit's picture for each step of its target's class
 /// (`0x90c768`): fighters are class 1 and ships 5 to 11 (`0x915d48`,
@@ -301,6 +303,8 @@ pub struct View {
     /// How large a hit on each actor is drawn.
     hits: Vec<f32>,
     lost: Vec<Lost>,
+    /// The options' space combat detail, 0 to 2 (`0x97a06c`).
+    effects: u8,
     /// The file of the missiles each actor sends.
     missiles: Vec<String>,
     /// What is heard now.
@@ -624,6 +628,7 @@ impl View {
             colors,
             hits,
             lost: Vec::new(),
+            effects: 2,
             missiles,
             crowd: Crowd::default(),
             places,
@@ -665,7 +670,7 @@ impl View {
             let by = (who as u64) << 32 | u64::from((since * 100.0) as u32);
             Some(Lost {
                 who,
-                wreck: Wreck::new(class, since, by),
+                wreck: Wreck::new(class, since, by, self.effects),
                 at,
                 heading,
                 speed: moved / (since - before).max(0.01),
@@ -685,6 +690,32 @@ impl View {
         self.clock = minutes.map(|m| m * 60);
         self.start_camera();
         self
+    }
+
+    /// The battle with the options' space combat detail, 0 to 2.
+    pub fn detailed(mut self, state: &GameState, effects: u8) -> View {
+        self.effects = effects.min(2);
+        self.lost = self.losses(state);
+        self
+    }
+
+    /// The trail of a missile launched at `t` (`tSCD_ShipTrail`,
+    /// `0x529b30`): the seconds ago it was at each of its points, the
+    /// newest first, and how bright the line to it is. It keeps a point
+    /// every so often, each for a while.
+    fn trail(&self, t: f32) -> Vec<(f32, f32)> {
+        let (life, every) = match self.effects {
+            0 => (0.5, 0.1),
+            1 => (0.75, 0.07),
+            _ => (1.0, 0.05),
+        };
+        let age = self.time - t;
+        let last = (age / every).floor() as i32;
+        let points = (0..=last).rev().map(|k| age - k as f32 * every);
+        points
+            .take_while(|&ago| ago < life)
+            .map(|ago| (ago, 1.0 - ago / life))
+            .collect()
     }
 
     /// The camera as a battle starts it (`0x4d84a0`): over the middle of
@@ -1638,7 +1669,12 @@ impl View {
                             lens.spot(between(a, b, k.clamp(0.0, 1.0)))
                         };
                         let head = along(age);
-                        canvas.line(along(age - 0.4), head, [150.0, 90.0, 30.0], 2.0 * scale);
+                        let mut newer = head;
+                        for (ago, light) in self.trail(t) {
+                            let older = along(age - ago);
+                            canvas.line(newer, older, TRAIL.map(|v| v * light), scale);
+                            newer = older;
+                        }
                         let way = lens.seen([b[0] - a[0], b[1] - a[1]]);
                         let turn = way[0].atan2(way[1]);
                         let file = self.missiles[from].clone();
@@ -1881,6 +1917,21 @@ mod tests {
             Some("EnergyBolt")
         );
         assert_eq!(frame("", 3, 15.0, 0.0, true), None);
+    }
+
+    #[test]
+    fn a_missiles_trail_fades_behind_it() {
+        let mut v = battle();
+        v.time = 3.02;
+        // A point each twentieth of a second, for a second.
+        let t = v.trail(1.0);
+        assert_eq!(t.len(), 20);
+        assert!((t[0].0 - 0.02).abs() < 0.001 && (t[0].1 - 0.98).abs() < 0.001);
+        assert!(t.windows(2).all(|w| w[1].0 > w[0].0 && w[1].1 < w[0].1));
+        // Just launched, it has only where it started.
+        assert_eq!(v.trail(3.0).len(), 1);
+        v.effects = 0;
+        assert_eq!(v.trail(1.0).len(), 5);
     }
 
     #[test]

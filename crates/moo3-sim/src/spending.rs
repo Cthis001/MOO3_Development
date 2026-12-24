@@ -75,6 +75,9 @@ pub struct Budget {
     /// The gift it worked out at the end of its empire's last turn
     /// (colony `+0xb0`, [`gift`]).
     pub gift: i64,
+    /// The build points an AU of building money bought in each of the last
+    /// five turns, the oldest first (planet `+0x180`).
+    pub yields: Vec<Fixed>,
 }
 
 impl Default for Budget {
@@ -91,11 +94,39 @@ impl Default for Budget {
             pollution: crate::pollution::Pollution::default(),
             gift_on: true,
             gift: 0,
+            yields: Vec::new(),
         }
     }
 }
 
+/// How many turns' build yields a planet keeps ([`Budget::yields`]).
+const YIELDS: usize = 5;
+
 impl Budget {
+    /// Keeps what this turn's building money bought (`0x69b440`): `points`
+    /// per AU of `money`, or 1 when none was spent. Only the last five
+    /// turns' stay.
+    pub fn note_yield(&mut self, money: i64, points: i64) {
+        let got = Fixed::from_int(points)
+            .checked_div(Fixed::from_int(money))
+            .unwrap_or(Fixed::ONE);
+        self.yields.push(got);
+        let extra = self.yields.len().saturating_sub(YIELDS);
+        self.yields.drain(..extra);
+    }
+
+    /// The planet's usual build yield (`0x643050`): the kept ones less the
+    /// largest and the smallest, over 3 however many there are, so a new
+    /// colony's is low. The largest counts as at least 0 and the smallest
+    /// as at most 100.
+    pub fn usual_yield(&self) -> Fixed {
+        let sum = self.yields.iter().fold(Fixed::ZERO, |a, &y| a + y);
+        let most = self.yields.iter().fold(Fixed::ZERO, |a, &y| a.max(y));
+        let least = self.yields.iter();
+        let least = least.fold(Fixed::from_int(100), |a, &y| a.min(y));
+        (sum - most - least).div_int(3)
+    }
+
     /// The planet's fixed costs (slot 187, `0x69a0f0`): its upkeep, and
     /// cleaning up the pollution it has before it builds.
     pub fn fixed_costs(&self) -> i64 {
@@ -140,6 +171,12 @@ impl StableHash for Budget {
             h.u8(b'G');
             h.bool(self.gift_on);
             h.i64(self.gift);
+        }
+        if !self.yields.is_empty() {
+            h.u8(b'Y');
+            for y in &self.yields {
+                h.value(y);
+            }
         }
     }
 }
@@ -754,7 +791,7 @@ pub fn research_estimate(state: &crate::state::GameState, empire: moo3_core::Emp
         &tiers,
         e.budget_items[crate::empire::ADDITIONAL_RESEARCH],
     );
-    points + extra + add("AddReseE").trunc() + e.research_carry
+    points + extra + add("AddReseE").trunc() + e.research_brought
 }
 
 /// The research points a planet's own money buys as things stand (planet
@@ -884,6 +921,7 @@ pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
         parts[RESEARCH],
     );
     let (points, build_tiers) = buy_in_tiers(c.build_prices, c.build_level, c.industry, building);
+    b.note_yield(building, points);
     let [military_points, planetary_points, improvement_points] =
         share_points(Fixed::from_int(points), money, NO_LIMIT);
     b.research_points = research;
@@ -1003,6 +1041,19 @@ pub fn share_points(points: Fixed, money: [i64; 3], caps: [i64; 3]) -> [i64; 3] 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_planet_keeps_five_turns_of_build_yields() {
+        let mut b = Budget::default();
+        // With none kept the smallest is still 100.
+        assert_eq!(b.usual_yield(), Fixed::from_int(-100).div_int(3));
+        for (money, points) in [(10, 5), (0, 0), (100, 100), (10, 0), (4, 2), (4, 3)] {
+            b.note_yield(money, points);
+        }
+        // The first is gone; without 1 and 0 it is (1 + 1/2 + 3/4) / 3.
+        assert_eq!(b.yields.len(), 5);
+        assert_eq!(b.usual_yield(), Fixed::from_ratio(3, 4).unwrap());
+    }
 
     #[test]
     fn debt_pays_interest_and_savings_earn_none() {

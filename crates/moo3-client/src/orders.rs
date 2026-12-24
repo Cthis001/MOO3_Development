@@ -38,20 +38,48 @@ pub fn send(state: &GameState, player: EmpireId, from: StarId, to: StarId) -> Ve
         .collect()
 }
 
-/// Orders that send the player's task forces `picked` to `to` along the
-/// lanes (`moo3_sim::travel::path`), as the original's map does once task
-/// forces are picked in the ship panel and a star clicked. Each route is
-/// cleared and the path added; with `append` (Shift) the path goes on from
-/// the end of the route already planned this turn instead. Task forces not
+/// How a click on a star sends the picked task forces there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    /// Along the lanes, dropping the route they had.
+    Lanes,
+    /// Along the lanes from the end of the route they have (Shift; the
+    /// port's own).
+    On,
+    /// Straight there, off the lanes (Ctrl, `0x44d445`).
+    Straight,
+}
+
+/// How many turns the task forces `picked` need for where `orders` sends
+/// them: the fewest and the most (`0x44d290`). `None` when none of them
+/// goes anywhere.
+pub fn arrival(
+    state: &GameState,
+    picked: &[TaskForceId],
+    orders: &[Command],
+) -> Option<(u32, u32)> {
+    let turns = picked
+        .iter()
+        .filter_map(|id| heading(state, *id, orders).and_then(|(_, turns)| turns));
+    turns.fold(None, |all: Option<(u32, u32)>, n| {
+        let (low, high) = all.unwrap_or((n, n));
+        Some((low.min(n), high.max(n)))
+    })
+}
+
+/// Orders that send the player's task forces `picked` to `to` the `way`
+/// given (`moo3_sim::travel::path`), as the original's map does once task
+/// forces are picked in the ship panel and a star clicked. Task forces not
 /// the player's, gone, or already there with nothing planned get nothing.
 pub fn send_picked(
     state: &GameState,
     player: EmpireId,
     picked: &[TaskForceId],
     to: StarId,
-    append: bool,
+    way: Way,
     queued: &[Command],
 ) -> Vec<Command> {
+    let append = way == Way::On;
     let routes = planned_routes(state, queued);
     let mut out = Vec::new();
     for &id in picked {
@@ -74,7 +102,10 @@ pub fn send_picked(
         } else {
             here
         };
-        let path = moo3_sim::travel::path(state, player, from, to);
+        let path = match way {
+            Way::Straight if from != to => vec![to],
+            _ => moo3_sim::travel::path(state, player, from, to),
+        };
         if path.is_empty() && (append || (planned.is_empty() && t.travel.is_none())) {
             continue;
         }
@@ -195,6 +226,7 @@ pub(crate) mod tests {
             blocked: false,
             fresh: false,
             strike_orbit: None,
+            landings: 0,
         }
     }
 
@@ -280,7 +312,7 @@ pub(crate) mod tests {
             .expect("another star");
         let path = moo3_sim::travel::path(&state, me, home, far);
         assert_eq!(path.last(), Some(&far));
-        let orders = send_picked(&state, me, &[*first], far, false, &[]);
+        let orders = send_picked(&state, me, &[*first], far, Way::Lanes, &[]);
         assert_eq!(orders.len(), path.len() + 1, "{orders:?}");
         assert!(matches!(orders[0], Command::AddWaypoint { star: None, .. }));
         // Only the picked one moves; heading and turns follow the orders.
@@ -293,7 +325,13 @@ pub(crate) mod tests {
             assert_eq!(heading(&state, *id, &orders), None);
         }
         // Shift goes on from the end of what is planned.
-        let back = send_picked(&state, me, &[*first], home, true, &orders);
+        // The turns that takes, and straight there it is one leg.
+        let turns = arrival(&state, &[*first], &orders).unwrap();
+        assert!(turns.0 == turns.1 && turns.0 > 0, "{turns:?}");
+        assert_eq!(arrival(&state, &[*first], &[]), None);
+        let straight = send_picked(&state, me, &[*first], far, Way::Straight, &[]);
+        assert_eq!(planned_routes(&state, &straight), [(*first, vec![far])]);
+        let back = send_picked(&state, me, &[*first], home, Way::On, &orders);
         assert!(!back
             .iter()
             .any(|c| matches!(c, Command::AddWaypoint { star: None, .. })));
@@ -304,11 +342,11 @@ pub(crate) mod tests {
         assert_eq!(routes[0].1.last(), Some(&home));
         // Nothing for a star it is at with nothing planned, nor for another
         // empire's task force.
-        assert!(send_picked(&state, me, &[*first], home, false, &[]).is_empty());
+        assert!(send_picked(&state, me, &[*first], home, Way::Lanes, &[]).is_empty());
         // Computers start with none, so one of its own changes hands.
         let mut taken = state.clone();
         taken.fleets.task_forces[first.0 as usize].owner = EmpireId(2);
-        assert!(send_picked(&taken, me, &[*first], far, false, &[]).is_empty());
+        assert!(send_picked(&taken, me, &[*first], far, Way::Lanes, &[]).is_empty());
         // The sim takes them.
         let mut session = crate::Session::new(state, Some(me));
         for c in all {

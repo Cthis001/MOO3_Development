@@ -60,6 +60,24 @@ pub const DISBAND: &str = "DsbndTFR";
 pub const SEND_COLONY: &str = "CColonyR";
 pub const SEND_OUTPOST: &str = "COutpstR";
 pub const SET_MIGRATION: &str = "SetMigrR";
+/// What the buttons that need a planet ask for when none is picked
+/// (`0x58a7f0`), and its text.
+pub const PROMPT: &str = "SystemForces_SelectionPrompt_Text";
+pub const PROMPT_TEXT: &str = "TFrcMsgR";
+/// The buttons that need a planet, with what they ask for.
+const NEED_PLANET: [(&str, &str, &str); 3] = [
+    (SEND_COLONY, "SYSSLCT0", "SELECT A PLANET TO COLONIZE"),
+    (
+        SEND_OUTPOST,
+        "SYSSLCT1",
+        "SELECT A PLANET TO CREATE AN OUTPOST ON",
+    ),
+    (
+        SET_MIGRATION,
+        "SYSSLCT3",
+        "SELECT A PLANET FOR MIGRATION ON/OFF",
+    ),
+];
 /// The list's box and the picked force's details.
 pub const FORCE_LIST: &str = "TFrcsRct";
 pub const FORCE_INFO: &str = "TFrcInfR";
@@ -124,9 +142,51 @@ pub struct SystemView {
     pub first: usize,
     /// The star's new name, while its RENAME box is open.
     pub rename: Option<TextField>,
+    /// The FORCES button that waits for a planet to be picked
+    /// (`0x9e361c`).
+    pub asks: Option<&'static str>,
 }
 
 impl SystemView {
+    /// A press on MY FORCES' `button`: the order it gives. One that needs
+    /// a planet waits for one when none is picked.
+    pub fn press_force_button(
+        &mut self,
+        state: &GameState,
+        viewer: Option<EmpireId>,
+        names: &Names,
+        queued: &[Command],
+        button: &str,
+    ) -> Option<Command> {
+        let needs = NEED_PLANET.iter().find(|n| n.0 == button);
+        self.asks = needs
+            .filter(|_| self.planet.is_none() && viewer.is_some())
+            .map(|n| n.0);
+        button_order(state, viewer, names, self, queued, button)
+    }
+
+    /// Picks the planet a button waits for, which it then does. `None`
+    /// when no button waits.
+    pub fn answer(
+        &mut self,
+        state: &GameState,
+        viewer: Option<EmpireId>,
+        names: &Names,
+        queued: &[Command],
+        orbit: u8,
+    ) -> Option<Option<Command>> {
+        let button = self.asks.take()?;
+        self.planet = Some(orbit);
+        Some(button_order(state, viewer, names, self, queued, button))
+    }
+
+    /// The words over the map while a button waits for a planet.
+    pub fn prompt(&self, names: &Names) -> Option<String> {
+        let button = self.asks.filter(|_| self.forces)?;
+        let (_, key, plain) = NEED_PLANET.iter().find(|n| n.0 == button)?;
+        Some(word(names, key, plain))
+    }
+
     /// The screen as a double click opens it: on SURVEY (`0x58bcd0`), with
     /// the viewer's first planet in the system picked
     /// (`tSysViewSurveyMode_v12`, `0x491f80`: the empire's presence's
@@ -149,6 +209,7 @@ impl SystemView {
             picked: None,
             first: 0,
             rename: None,
+            asks: None,
         }
     }
 }
@@ -659,7 +720,11 @@ pub fn dominant(state: &GameState, p: &moo3_sim::system::Planet) -> Option<((i64
         }
         // A region's own people, or its holder's race.
         let key = match r.people {
-            Some(people) => (i64::from(people.species), i64::from(people.race)),
+            Some(people) => rules
+                .people(people)
+                .map_or((i64::from(people.species), i64::from(people.race)), |i| {
+                    (i.race.species, i.race.race)
+                }),
             None => {
                 let e = p.owner.and_then(|o| state.empire(o))?;
                 let race = rules.race_for(e.id, e.race)?.race;
@@ -963,16 +1028,18 @@ pub fn force_pictures(state: &GameState, force: Force) -> Option<(String, &'stat
 }
 
 /// The mark over a force in the list (`0x58a160`): the player's task
-/// force that is to break up, or one sent to settle a planet.
+/// force that is to break up, one sent to settle a planet, or a
+/// system ship to be scrapped.
 pub fn force_mark(state: &GameState, force: Force, queued: &[Command]) -> Option<&'static str> {
-    let Force::TaskForce(id) = force else {
-        return None;
+    let id = match force {
+        Force::TaskForce(id) => id,
+        Force::Ship(id) => {
+            let marks = crate::main_screen::scrap_marks(queued);
+            return marks.contains(&id).then_some("pic_tfdisbanded");
+        }
     };
     let t = state.fleets.task_forces.iter().find(|t| t.id == id)?;
-    let ordered = queued
-        .iter()
-        .any(|c| matches!(c, Command::DisbandTaskForce { task_force } if *task_force == id));
-    if t.disbanding || ordered {
+    if crate::main_screen::fleet_marks(state, id, queued).0 {
         return Some("pic_tfdisbanded");
     }
     let settling = t.colonize.is_some()
@@ -1155,7 +1222,8 @@ fn settle_button(
 }
 
 /// The buttons' state: DISBAND SELECTED TASK FORCE needs one of the
-/// viewer's task forces picked and not yet to break up; SEND COLONY and
+/// viewer's task forces or system ships picked, and pressed again takes the
+/// order back (`0x58a8ae`); SEND COLONY and
 /// SEND OUTPOST a picked planet that is not the viewer's, and SEND OUTPOST
 /// one with no outpost on it either (`0x589100`). Each says CANCEL ... when
 /// the planet is on the viewer's list of such targets (`0x625240`,
@@ -1170,13 +1238,13 @@ pub fn force_buttons(
     queued: &[Command],
 ) -> ForceButtons {
     let disband = match (view.picked, viewer) {
-        (Some(f @ Force::TaskForce(id)), Some(v)) => {
-            state
-                .fleets
-                .task_forces
-                .iter()
-                .any(|t| t.id == id && t.owner == v)
-                && force_mark(state, f, queued) != Some("pic_tfdisbanded")
+        (Some(Force::TaskForce(id)), Some(v)) => {
+            let mut all = state.fleets.task_forces.iter();
+            all.any(|t| t.id == id && t.owner == v)
+        }
+        (Some(Force::Ship(id)), Some(v)) => {
+            let mut all = state.fleets.ships.iter();
+            all.any(|s| s.id == id && s.owner == v)
         }
         _ => false,
     };
@@ -1186,6 +1254,10 @@ pub fn force_buttons(
         (word(names, "SYSSDOUT", "SEND OUTPOST"), false),
         (word(names, "SYSMIGRT", "SET MIGRATION"), false),
     );
+    if view.planet.is_none() && viewer.is_some() {
+        // They ask for the planet.
+        (colony.1, outpost.1, migration.1) = (true, true, true);
+    }
     if let (Some((_, p)), Some(v)) = (planet, viewer) {
         let mine = p.owner == Some(v);
         let at = (view.star, p.orbit);
@@ -1230,8 +1302,13 @@ pub fn button_order(
     let b = force_buttons(state, viewer, names, view, queued);
     match button {
         DISBAND if b.disband => match view.picked? {
-            Force::TaskForce(task_force) => Some(Command::DisbandTaskForce { task_force }),
-            Force::Ship(_) => None,
+            Force::TaskForce(id) => {
+                Some(crate::main_screen::fleet_button_order(state, id, 0, queued))
+            }
+            Force::Ship(id) => Some(Command::ScrapShips {
+                ships: vec![id],
+                on: !crate::main_screen::scrap_marks(queued).contains(&id),
+            }),
         },
         SEND_COLONY | SEND_OUTPOST => {
             let k = usize::from(button == SEND_OUTPOST);
@@ -1805,10 +1882,25 @@ mod tests {
             );
             assert_eq!(
                 button_order(&s, Some(me), &names, &v, &queued, DISBAND),
-                None
+                Some(Command::KeepTaskForce { task_force: id }),
+                "the second press takes it back"
             );
             let details = force_details(&s, Some(me), &names, Force::TaskForce(id)).unwrap();
             assert!(details.starts_with("Name: "));
+        }
+        // A system ship is marked to be scrapped, and unmarked.
+        if let Some(f @ Force::Ship(id)) = mine.iter().find(|f| matches!(f, Force::Ship(_))) {
+            v.picked = Some(*f);
+            let order = |q: &[Command]| button_order(&s, Some(me), &names, &v, q, DISBAND);
+            let scraps = |on| {
+                let ships = vec![*id];
+                Some(Command::ScrapShips { ships, on })
+            };
+            assert_eq!(order(&[]), scraps(true));
+            let queued = [scraps(true).unwrap()];
+            assert_eq!(force_mark(&s, *f, &queued), Some("pic_tfdisbanded"));
+            assert_eq!(order(&queued), scraps(false));
+            v.picked = None;
         }
         for f in &mine {
             assert!(force_pictures(&s, *f).is_some());
@@ -1820,6 +1912,30 @@ mod tests {
             button_order(&s, Some(me), &names, &v, &[], SEND_COLONY),
             None
         );
+        // With none picked SEND COLONY asks for one, and the next picked
+        // gets the order; the player's own gets none.
+        let mut asking = SystemView {
+            planet: None,
+            ..v.clone()
+        };
+        assert!(force_buttons(&s, Some(me), &names, &asking, &[]).colony.1);
+        let press =
+            |v: &mut SystemView| v.press_force_button(&s, Some(me), &names, &[], SEND_COLONY);
+        assert_eq!(press(&mut asking), None);
+        let words = asking.prompt(&names).unwrap();
+        assert!(words.contains("COLONIZE"), "{words}");
+        let own = v.planet.unwrap();
+        let answer = asking.answer(&s, Some(me), &names, &[], own);
+        assert_eq!((answer, asking.planet), (Some(None), Some(own)));
+        assert_eq!(asking.prompt(&names), None);
+        let system = s.galaxy.systems[star].as_ref().unwrap();
+        let free = system.planets.iter().find(|p| p.owner.is_none());
+        if let Some(free) = free.map(|p| p.orbit) {
+            asking.planet = None;
+            press(&mut asking);
+            let order = asking.answer(&s, Some(me), &names, &[], free).unwrap();
+            assert!(order.is_some(), "a planet nobody owns");
+        }
         let (panel, list) = forces_content(&s, Some(me), &names, &v, &[]);
         assert_eq!(
             panel.view.texts["TFSystmR"],

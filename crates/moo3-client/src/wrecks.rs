@@ -89,8 +89,9 @@ pub struct Wreck {
 
 impl Wreck {
     /// The end of a ship of `class`, lost at `since`. `by` makes each
-    /// one's dice its own.
-    pub fn new(class: u8, since: f32, by: u64) -> Wreck {
+    /// one's dice its own; `detail` is the options' space combat detail, 0
+    /// to 2.
+    pub fn new(class: u8, since: f32, by: u64, detail: u8) -> Wreck {
         let mut rng = GameRng::new(by ^ 0x5395_7000);
         let mut roll = |n: u64| rng.below(n) as f32;
         let life = match class {
@@ -102,10 +103,10 @@ impl Wreck {
             8..10 => roll(100) < 20.0,
             _ => roll(100) < 50.0,
         };
+        let wave = wave && detail > 0;
         let count = match class {
             0..SHIP => 0,
-            // With the effects at their middle setting.
-            GUARDIAN.. => 201,
+            GUARDIAN.. => (u32::from(detail.min(2)) + 1) * 100 + 1,
             _ => roll(5) as u32 + u32::from(class) + 2,
         };
         let size = match class {
@@ -181,7 +182,7 @@ mod tests {
     #[test]
     fn a_ship_tumbles_bursts_and_breaks_up() {
         for by in 0..200 {
-            let w = Wreck::new(7, 3.0, by);
+            let w = Wreck::new(7, 3.0, by, 1);
             assert!((1.0..1.75).contains(&w.life));
             assert!((9..=13).contains(&w.pieces.len()));
             assert_eq!(w.bursts().count(), 5);
@@ -205,13 +206,13 @@ mod tests {
     #[test]
     fn only_large_ships_send_out_waves() {
         let waves = |class: u8| {
-            let all = (0..1_000).map(|by| Wreck::new(class, 0.0, by));
+            let all = (0..1_000).map(|by| Wreck::new(class, 0.0, by, 1));
             all.filter(|w| w.wave(w.life * 0.8).is_some()).count()
         };
         assert_eq!(waves(7), 0);
         assert!((150..250).contains(&waves(9)));
         assert!((430..570).contains(&waves(11)));
-        let mut wide = (0..50).map(|by| Wreck::new(10, 0.0, by));
+        let mut wide = (0..50).map(|by| Wreck::new(10, 0.0, by, 1));
         let w = wide.find(|w| w.wave).unwrap_or_else(|| unreachable!());
         let (far, light) = w.wave(w.life * 0.875).unwrap_or_default();
         assert!((far - 2_500.0).abs() < 1.0 && (light - 0.25).abs() < 0.001);
@@ -219,7 +220,7 @@ mod tests {
 
     #[test]
     fn a_fighter_is_gone_at_once() {
-        let w = Wreck::new(1, 0.0, 1);
+        let w = Wreck::new(1, 0.0, 1, 1);
         assert_eq!((w.life, w.pieces.len()), (0.15, 0));
         assert_eq!(w.bursts().count(), 4);
     }

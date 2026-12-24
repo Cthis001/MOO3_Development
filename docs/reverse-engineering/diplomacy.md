@@ -368,7 +368,8 @@ receiver's casus belli, the stance and the "means war" count, where a
 failed check applies its `FailMods`. Slot 11 (`0x5b78d0`) is the reply:
 two rolls of 1 to 4 less 2 give a number 0 to 6; how far it is from the
 message's emphasis picks a `MissedByModifier` row that scales the
-emphasis's `EmphasisModifiers` value; a roll of 1 to 100 plus that plus
+emphasis's `EmphasisModifiers` value (both are 0, below);
+a roll of 1 to 100 plus that plus
 slot 5 is compared with `MaxRefuse` (refuse, 0), `MaxNoAns` (no answer,
 1), `MaxStall` (stall, 2) and `MaxCounter` (counter, 3), and above that
 the offer is accepted (4).
@@ -694,10 +695,8 @@ saves, 121 of 121 have the save's size, 104 without the
 sets (`trade_sizes` in `autosave_compare.rs`). The original spends `+0x110` in the
 next turn's step after the orders (`0x4ac530` calls `0x55cf00`), after
 slot 77 set it in the ageing and the diplomacy step added to it, so these
-points (and the senate's trade's, slot 307) reach the fields. The port
-spends a turn's points in its own ageing, so it keeps what the diplomacy
-adds (`Empire::research_carry`) and adds it to the next turn's points
-(plan 9.9; before, the next turn's points overwrote them).
+points (and the senate's trade's, slot 307) reach the fields. The port does
+the same (`GameState::spend_research`, plan 9.65).
 `MinTradeAmt` and `ImprovementReq` are read by the AI, not ported.
 
 ### What intelligence and open borders do (plan 9.44)

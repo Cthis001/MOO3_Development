@@ -109,6 +109,15 @@ pub struct Fog {
     pub lanes: Vec<[u32; 2]>,
     /// The same for off-road links (`Galaxy::offroad` order).
     pub offroad: Vec<[u32; 2]>,
+    /// By lane, then by wormhole: the empires whose lane leads only to
+    /// their own systems and dead ends (`+0x10`), and those for whom it
+    /// does so without meeting another empire (`+0x14`). Kept by
+    /// [`crate::frontier::update`]; empty until it first runs.
+    pub enclosed: Vec<u32>,
+    pub clear: Vec<u32>,
+    /// The stars explored since [`crate::frontier::update`] last ran;
+    /// empty between steps, so not hashed.
+    pub news: Vec<(EmpireId, StarId)>,
     /// What specials found since the game last paid them out give, and to
     /// whom ([`crate::specials::reward`]); empty between steps, so not
     /// hashed.
@@ -128,6 +137,15 @@ impl StableHash for Fog {
                 h.u32(*b);
             }
         }
+        // Games without a mark hash as before.
+        for (code, list) in [(0x10, &self.enclosed), (0x14, &self.clear)] {
+            if list.iter().any(|&v| v != 0) {
+                h.u8(code);
+                for v in list {
+                    h.u32(*v);
+                }
+            }
+        }
     }
 }
 
@@ -142,10 +160,12 @@ impl Fog {
             return;
         };
         let lanes = self.lanes.iter_mut().chain(&mut self.offroad).flatten();
-        for v in self.explored.iter_mut().chain(lanes) {
+        let marks = self.enclosed.iter_mut().chain(&mut self.clear);
+        for v in self.explored.iter_mut().chain(lanes).chain(marks) {
             *v &= !b;
         }
         self.found.retain(|f| f.0 != empire);
+        self.news.retain(|n| n.0 != empire);
     }
 
     /// Nothing explored yet.
@@ -154,6 +174,9 @@ impl Fog {
             explored: vec![0; galaxy.stars.len()],
             lanes: vec![[0; 2]; galaxy.lanes.len()],
             offroad: vec![[0; 2]; galaxy.offroad.len()],
+            enclosed: Vec::new(),
+            clear: Vec::new(),
+            news: Vec::new(),
             found: Vec::new(),
         }
     }
@@ -191,6 +214,7 @@ impl Fog {
             return false;
         }
         *v |= b;
+        self.news.push((empire, star));
         if let Some(Some(system)) = galaxy.systems.get_mut(star.0 as usize) {
             for p in &mut system.planets {
                 for e in raise(p, empire, Scan::Surface, star) {

@@ -190,10 +190,6 @@ impl CombatShip {
     pub fn present(&self) -> bool {
         self.alive() && !self.retreated
     }
-
-    fn armed(&self) -> bool {
-        !self.mounts.is_empty() || !self.bays.is_empty() || self.racks.iter().any(|r| r.ammo > 0)
-    }
 }
 
 /// A missile on its way.
@@ -1051,6 +1047,7 @@ pub fn resolve_on(
     let mut gone = vec![false; ships.len()];
     let mut watch = Watch::new(&ships, rules);
     let mut ended_at = 0;
+    let mut quiet_from = 0;
     let mut volleys = 0;
     let mut flying: Vec<Missile> = Vec::new();
     let mut tasks = lead.tasks.iter().copied().peekable();
@@ -1079,13 +1076,15 @@ pub fn resolve_on(
         // The next instant something happens: a mount or rack on a living
         // ship comes ready, or a missile arrives.
         let ready = roll.living.iter().map(|&i| due_at[i]);
-        let Some(fire_at) = ready
-            .filter(|&at| at < i64::MAX)
+        // With nothing left to fire the battle goes on until its time runs
+        // out, though not for the whole hour of one with no timer.
+        let fire_at = ready
             .chain(flying.iter().map(|m| m.arrive_at))
             .min()
-        else {
-            break;
-        };
+            .unwrap_or(i64::MAX);
+        if fire_at < i64::MAX {
+            quiet_from = fire_at;
+        }
         // A side's decision, or its getting away, may come first.
         let t = watch
             .check_at
@@ -1098,7 +1097,7 @@ pub fn resolve_on(
             .chain(held.into_iter().flatten())
             .chain(end_at)
             .fold(fire_at, i64::min);
-        if t > time_limit {
+        if t > time_limit || t > quiet_from + QUIET_END {
             break;
         }
         if let Some(film) = film.as_deref_mut() {
@@ -2052,6 +2051,10 @@ pub fn led_time_limit(timer: Option<u32>) -> i64 {
     timer.map_or(360_000, |m| i64::from(m) * 6_000)
 }
 
+/// How long a battle goes on after the last thing in it that could fire
+/// (five minutes; the port's own).
+const QUIET_END: i64 = 30_000;
+
 /// The most task forces a side brings to a battle (`0x9055d0`). Its system
 /// ships count as one.
 pub const MOST_TASK_FORCES: usize = 10;
@@ -2196,8 +2199,9 @@ pub fn shield_shown(
 /// Space combat: each conflict, in order, fought out with
 /// [`resolve_with_retreats`] between the two empires' ships at the star
 /// and their planets there ([`crate::planet_combat`], after the ships).
-/// A conflict needs ships on at least one side, ships or a planet on the
-/// other, and a weapon on either. Destroyed ships are gone and leave
+/// A conflict needs ships on at least one side and ships or a planet on the
+/// other. With no weapon on either it lasts until its time runs out or a
+/// side gets away. Destroyed ships are gone and leave
 /// their task forces; a planet keeps nothing of the battle. A task force
 /// that got away is turned back ([`turn_back`]).
 ///
@@ -2313,9 +2317,6 @@ pub fn fight_scheduled_battles(
                 &system.planets[p].buildings,
             ));
             fighting.push((side, owner, p));
-        }
-        if !ships.iter().any(CombatShip::armed) {
-            continue;
         }
         let mut rng = state.rng(crate::state::streams::COMBAT, n as u64);
         // The retreat rolls have a generator of their own, as in the
@@ -3150,6 +3151,7 @@ mod tests {
             blocked: false,
             fresh: true,
             strike_orbit: None,
+            landings: 0,
             troops: Vec::new(),
         });
         let c = |star: u32, a: u32, b: u32| Conflict {
@@ -3354,6 +3356,14 @@ mod tests {
         hulls: [i64; 2],
         mission: Option<u8>,
     ) -> (Vec<BattleRecord>, Vec<crate::battle_missions::Scheduled>) {
+        let mut s = met(person, policy, hulls, mission);
+        let found = find_battles(&s);
+        assert_eq!(found.len(), 1);
+        fight_scheduled_battles(&mut s, &found)
+    }
+
+    /// The game [`meeting_with`] plays, before the battle.
+    fn met(person: bool, policy: u8, hulls: [i64; 2], mission: Option<u8>) -> crate::GameState {
         use crate::diplomacy::{Relation, Stance};
         use crate::fleet::{CombatProfile, Design, HullKind, Ship};
         let e = EmpireId;
@@ -3444,9 +3454,25 @@ mod tests {
                     mission,
                 });
         }
+        s
+    }
+
+    /// With no weapon on either side the time runs out: nobody wins or
+    /// loses anything, and the missions did not call it off.
+    #[test]
+    fn a_battle_without_weapons_is_a_draw() {
+        let mut s = met(false, crate::diplomacy::DEFENSIVE_FRONT, [100, 100], None);
+        for e in &mut s.empires {
+            for d in &mut e.designs {
+                d.combat.mounts.clear();
+            }
+        }
         let found = find_battles(&s);
-        assert_eq!(found.len(), 1);
-        fight_scheduled_battles(&mut s, &found)
+        let r = fight_battles(&mut s, &found);
+        assert_eq!(r.len(), 1);
+        assert_eq!((r[0].winner, r[0].called_off), (None, false));
+        assert_eq!((r[0].ships, r[0].lost), ([1, 1], [0, 0]));
+        assert_eq!(s.fleets.ships.iter().filter(|x| !x.gone).count(), 2);
     }
 
     /// The scheduler's strength is a ship count, with the assaulted planet
@@ -3625,6 +3651,7 @@ mod tests {
                 blocked: false,
                 fresh: true,
                 strike_orbit: None,
+                landings: 0,
                 troops: Vec::new(),
             });
         }
@@ -4026,7 +4053,9 @@ mod tests {
             struck: crate::film::struck::HULL,
         };
         let landed: Vec<_> = film.events.iter().filter(landed).copied().collect();
-        assert_eq!(landed, [(r.ended_at, burst)]);
+        assert_eq!(landed.len(), 1);
+        assert_eq!(landed[0].1, burst);
+        assert!(landed[0].0 < r.ended_at);
     }
 
     #[test]
@@ -4036,7 +4065,9 @@ mod tests {
             far(),
             &mut GameRng::new(1),
         );
-        assert_eq!((r.winner, r.ended_at, r.volleys), (None, 200, 1));
+        // Its last missile lands at 200; then the time runs out.
+        assert_eq!((r.winner, r.volleys), (None, 1));
+        assert!(r.ended_at > 200);
         assert_eq!(r.ships[1].defenses.hull, f(15));
     }
 

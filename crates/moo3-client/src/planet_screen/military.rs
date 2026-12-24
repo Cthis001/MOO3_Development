@@ -71,6 +71,17 @@ const COMBAT: [(&str, usize); 6] = [
 ];
 pub(crate) const FAMILIES: [&str; 8] = ["Hum", "Eth", "Geo", "Cyb", "Ich", "Har", "Ins", "Sau"];
 
+/// The small picture of a race family's orbital stations (`0x4d65d0`).
+/// The fish races' is spelt its own way.
+pub(super) fn orbital_icon(family: usize) -> String {
+    let family = match FAMILIES.get(family) {
+        Some(&"Ich") => "Ith",
+        Some(family) => family,
+        None => "Ori",
+    };
+    format!("{family}OrbitalIcon")
+}
+
 /// The species group of an empire's race; the first for one with none.
 pub(super) fn family(g: &Game, owner: EmpireId) -> usize {
     family_of(g.state, owner)
@@ -397,8 +408,8 @@ impl PlanetScreen {
                 .flatten()
                 .copied()
                 .collect();
-            // How much of it is left (`0x49ad30`): the port does not keep
-            // what it was formed with.
+            // How much of it is left (`0x49ad30`): compared with 1 ship
+            // whatever it was formed with (original bug 165).
             let state = if ships.is_empty() { 6 } else { 0 };
             let words = [t.name.clone(), g.list_or("TFRCH", state, ""), mission];
             let icon = icon.unwrap_or(&ss::SYSTEM_SHIP_ICON);
@@ -407,7 +418,7 @@ impl PlanetScreen {
         if Some(owner) == g.me() {
             let ships = self.orbitals(g);
             if !ships.is_empty() {
-                let icon = format!("{}OrbitalIcon", FAMILIES[family(g, owner)]);
+                let icon = orbital_icon(family(g, owner));
                 let words = [
                     g.word("TFSYSORB", "Orbital stations"),
                     ships.len().to_string(),
@@ -463,6 +474,7 @@ impl PlanetScreen {
         if self.folded.contains(&pick) {
             return;
         }
+        let scrapped = ms::scrap_marks(g.queued);
         for &id in ships {
             let Some(d) = design_of(g, id) else {
                 continue;
@@ -470,13 +482,17 @@ impl PlanetScreen {
             let mut r = Row::new(ship, 16.0, 27.0);
             r.text("ShipTmpR", d.name.clone());
             let icon = if d.kind == HullKind::Orbital {
-                format!("{}OrbitalIcon", FAMILIES[family(g, owner)])
+                orbital_icon(family(g, owner))
             } else {
                 ship_icon(family(g, owner), d)
             };
             r.picture("ShipIcnR", icon);
             r.lit("ShipTmpR", self.picked_ship(g) == Some(ForcePick::Ship(id)));
             r.act = Some(Act::Force(ForcePick::Ship(id)));
+            if scrapped.contains(&id) {
+                let colours = &mut r.view.colours;
+                colours.insert("ShipTmpR".into(), super::economics::SCRAPPED);
+            }
             rows.push(r);
         }
     }
@@ -538,8 +554,11 @@ impl PlanetScreen {
                         l.text(&format!("{rect}/EUINRect@43,0"), w);
                     }
                     if style == 0 {
-                        let icon = format!("{}OrbitalIcon", FAMILIES[family(g, s.owner)]);
-                        l.view.pictures.insert("ShipVoxR".into(), icon);
+                        let hull = hull_place(d);
+                        let file = moo3_data::qsm::orbital_file(species(g, s.owner), hull);
+                        let model = (file, String::new());
+                        l.view.models.insert("OrbtQSMR".into(), model);
+                        l.hide(&["ShipVoxR"]);
                     } else {
                         let file = moo3_data::model::ships_file(species(g, s.owner), true);
                         let object = moo3_data::model::ship_object(hull_place(d));
@@ -547,9 +566,18 @@ impl PlanetScreen {
                     }
                 }
             }
+            // The stations' large picture, and a system ship.
+            Some(ForcePick::Orbitals) => {
+                let own = g.me().map_or(0, |me| family(g, me));
+                let icon = format!("{}_LG", orbital_icon(own));
+                l.view.pictures.insert("ShipVoxR".into(), icon);
+            }
+            Some(ForcePick::System(owner)) => {
+                let icon = format!("{}SysShip", FAMILIES[family(g, owner)]);
+                l.view.pictures.insert("ShipVoxR".into(), icon);
+            }
             _ => l.hide(&["ShipVoxR"]),
         }
-        l.hide(&["OrbtQSMR"]);
         for rect in ["TaskFrcR", "TFrcShpR"] {
             if rect == shown {
                 l.view.shift.insert(rect.into(), [0.0, -158.0]);
@@ -559,15 +587,26 @@ impl PlanetScreen {
         }
     }
 
-    /// Disband Selected: greyed with nothing of the viewer's to disband
-    /// picked, or once it is to be.
+    /// Disband Selected, greyed with nothing of the viewer's picked. Once
+    /// the pick is marked it takes the mark off again, and says so
+    /// (`0x57ac62`, `0x57b1f9`).
     fn disband_button(&self, g: &Game, l: &mut Layer) {
-        if self.disband(g).is_none() {
-            l.view.buttons.insert(DISBAND.into(), 3);
+        match self.disband(g) {
+            Some(((key, or), _)) => l.text(DISBAND, g.word(key, or)),
+            None => drop(l.view.buttons.insert(DISBAND.into(), 3)),
         }
     }
 
-    fn disband(&self, g: &Game) -> Option<Command> {
+    /// What the button says and does for what is picked: a force is
+    /// disbanded, a system ship or an orbital station scrapped
+    /// (`0x57b430`).
+    fn disband(&self, g: &Game) -> Option<((&'static str, &'static str), Command)> {
+        const DISBANDS: [(&str, &str); 2] = [
+            ("PLNTDSBD", "Disband Selected"),
+            ("PLTCNDSB", "Cancel Disband"),
+        ];
+        const SCRAPS: [(&str, &str); 2] =
+            [("PLTSCRAP", "Scrap Selected"), ("PLTUNSCR", "Cancel Scrap")];
         let me = g.me()?;
         let p = g.planet()?;
         let force = if self.in_space(p) {
@@ -575,24 +614,39 @@ impl PlanetScreen {
         } else {
             self.picked_force(p)
         };
-        let order = match force? {
+        match force? {
             ForcePick::Ground(i) => {
-                let f = g.planet()?.troops.get(i)?;
-                (f.empire == me && !f.breaking).then_some(Command::BreakUpForce {
-                    star: g.star_id(),
-                    orbit: g.orbit,
-                    force: u16::try_from(i).ok()?,
-                })?
+                let f = p.troops.get(i).filter(|f| f.empire == me)?;
+                let (star, orbit) = (g.star_id(), g.orbit);
+                let force = u16::try_from(i).ok()?;
+                let breaks = Command::BreakUpForce { star, orbit, force };
+                let keeps = Command::KeepForce { star, orbit, force };
+                let last = g.queued.iter().rfind(|c| [&breaks, &keeps].contains(c));
+                let marked = last.map_or(f.breaking, |c| *c == breaks);
+                Some((
+                    DISBANDS[usize::from(marked)],
+                    if marked { keeps } else { breaks },
+                ))
             }
             ForcePick::Task(id) => {
                 let all = &g.state.fleets.task_forces;
-                let t = all.iter().find(|t| t.id == id)?;
-                (t.owner == me && !t.disbanding)
-                    .then_some(Command::DisbandTaskForce { task_force: id })?
+                all.iter().find(|t| t.id == id && t.owner == me)?;
+                let (marked, _) = ms::fleet_marks(g.state, id, g.queued);
+                let order = ms::fleet_button_order(g.state, id, 0, g.queued);
+                Some((DISBANDS[usize::from(marked)], order))
             }
-            _ => return None,
-        };
-        (!g.queued.contains(&order)).then_some(order)
+            ForcePick::Ship(id) => {
+                let s = g.state.fleets.ships.iter().find(|s| s.id == id)?;
+                if s.owner != me || s.task_force.is_some() {
+                    return None;
+                }
+                let marked = ms::scrap_marks(g.queued).contains(&id);
+                let (ships, on) = (vec![id], !marked);
+                let order = Command::ScrapShips { ships, on };
+                Some((SCRAPS[usize::from(marked)], order))
+            }
+            _ => None,
+        }
     }
 
     pub(super) fn military_button(&mut self, g: &Game, name: &str) -> Option<Done> {
@@ -608,7 +662,7 @@ impl PlanetScreen {
                 self.more = (self.more + 1) % FIGURES.len() as u8;
                 Done::Stay
             }
-            DISBAND => self.disband(g).into(),
+            DISBAND => self.disband(g).map(|(_, order)| order).into(),
             crate::formation_window::OPEN => Done::Form,
             _ => return None,
         })

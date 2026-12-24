@@ -73,15 +73,38 @@ impl<'a> Desk<'a> {
         let mut screen = self.screen.clone();
         let done = screen.press(&self.game(), q, false, double).unwrap();
         self.screen = screen;
-        match &done {
+        self.give(&done);
+        done
+    }
+
+    /// The orders as the click leaves them.
+    fn give(&mut self, done: &Done) {
+        match done {
             Done::Order(c) => self.orders.push(c.clone()),
             Done::Instead(old, new) => {
                 let at = self.orders.iter().rposition(|c| c == old).unwrap();
                 self.orders.remove(at);
                 self.orders.push(new.clone());
             }
+            Done::Not(old) => {
+                let at = self.orders.iter().rposition(|c| c == old).unwrap();
+                self.orders.remove(at);
+            }
             _ => {}
         }
+    }
+
+    /// Presses what `from` picks and lets go over what `to` picks.
+    fn drag(&mut self, from: impl Fn(Act) -> bool, to: impl Fn(Act) -> bool) -> Done {
+        let layers = self.screen.layers(&self.game());
+        let mut spots = layers.iter().rev().flat_map(|l| &l.spots);
+        let &(_, at, size) = spots.find(|(act, ..)| to(*act)).unwrap();
+        self.row(from);
+        let q = [at[0] + size[0] / 2.0, at[1] + size[1] / 2.0];
+        let mut screen = self.screen.clone();
+        let done = screen.drop(&self.game(), q).unwrap();
+        self.screen = screen;
+        self.give(&done);
         done
     }
 
@@ -295,7 +318,10 @@ fn the_build_list_orders_moves_and_scraps() {
     assert_eq!(d.view(2).checks[ms::REPEAT_LOCK], !on);
     // An offer's arrow opens its numbers; five of it is one entry.
     d.row(|a| matches!(a, Act::Branch(_)));
-    let five = d.acts().into_iter().find(|a| matches!(a, Act::Build(_, 5)));
+    let five = d
+        .acts()
+        .into_iter()
+        .find(|a| matches!(a, Act::Number(_, 5)));
     d.row(|a| Some(a) == five);
     assert!(matches!(
         d.press(ms::BUILD_ITEM),
@@ -305,9 +331,8 @@ fn the_build_list_orders_moves_and_scraps() {
     d.row(|a| matches!(a, Act::Build(_, 1)));
     d.press(ms::BUILD_ITEM);
     // The second goes to the front, then out of the queue.
-    d.row(|a| a == Act::Entry(1));
     assert!(matches!(
-        d.row(|a| a == Act::Entry(0)),
+        d.drag(|a| a == Act::Entry(1), |a| a == Act::Entry(0)),
         Done::Order(Command::MoveBuild { from: 1, to: 0, .. })
     ));
     assert!(d.view(2).texts["BldItem1"].ends_with(" x 5"));
@@ -383,18 +408,16 @@ fn a_double_click_takes_an_entry_out() {
     assert_eq!(d.screen.entry, None);
     play(&state, d.orders.clone());
 
-    // With another entry picked the first click moves that one here; the
-    // second takes the move back, so only the entry clicked on goes.
+    // Another entry being picked makes no difference.
     let mut d = Desk::new(&state, at, &layouts);
     d.screen.show_queue(0);
     d.row(|a| a == Act::Entry(0));
     let [first, second] = d.double(2);
+    assert_eq!(first, Done::Stay);
     assert!(matches!(
-        first,
-        Done::Order(Command::MoveBuild { from: 0, to: 2, .. })
+        second,
+        Done::Order(Command::RemoveBuild { at: 2, .. })
     ));
-    assert!(matches!(second, Done::Instead(..)));
-    assert_eq!(d.orders.len(), 1);
     assert_eq!(d.entries(), [a, b, String::new()]);
     play(&state, d.orders);
 
@@ -407,6 +430,44 @@ fn a_double_click_takes_an_entry_out() {
     let &(_, spot, size) = spots.find(|(act, ..)| *act == Act::Entry(0)).unwrap();
     assert_eq!(d.press_twice(spot, size, true), Done::Stay);
     assert_eq!(d.screen.entry, Some(0));
+
+    // A right click takes the entry out at once.
+    let q = [spot[0] + size[0] / 2.0, spot[1] + size[1] / 2.0];
+    let mut screen = d.screen.clone();
+    assert!(matches!(
+        screen.press(&d.game(), q, true, false),
+        Some(Done::Order(Command::RemoveBuild { at: 0, .. }))
+    ));
+}
+
+#[test]
+fn a_double_click_builds_an_available_item() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    queue_of_ships(&mut state, at, &[]);
+    let mut d = Desk::new(&state, at, &layouts);
+    d.screen.show_queue(0);
+    let twice = |d: &mut Desk, of: &dyn Fn(Act) -> bool| {
+        let layers = d.screen.layers(&d.game());
+        let mut spots = layers.iter().rev().flat_map(|l| &l.spots);
+        let &(_, at, size) = spots.find(|(act, ..)| of(*act)).unwrap();
+        [false, true].map(|second| d.press_twice(at, size, second))
+    };
+    // A ship's own line opens its numbers, and folds them again.
+    let own = |a: Act| matches!(a, Act::Build(economics::Choice::Item(_), _));
+    assert_eq!(twice(&mut d, &own), [Done::Stay, Done::Stay]);
+    assert_eq!(d.screen.opened.len(), 1);
+    // A number of them is built.
+    let [first, second] = twice(&mut d, &|a| matches!(a, Act::Number(_, 5)));
+    assert_eq!(first, Done::Stay, "one click only picks");
+    assert!(matches!(
+        second,
+        Done::Order(Command::BuildShips { count: 5, .. } | Command::RecruitTroops { count: 5, .. })
+    ));
+    twice(&mut d, &own);
+    assert!(d.screen.opened.is_empty());
+    play(&state, d.orders);
 }
 
 #[test]
@@ -492,7 +553,7 @@ fn ground_units_have_the_originals_names_and_words() {
     let mut order = [
         "AutoAssm", "ComCntr", "Infantry", "Magazine", "Mobile", "SpcMarin",
     ];
-    order.sort_by_key(|id| ms::map_order(id));
+    order.sort_by_key(|id| ms::map_key(id));
     let seen = [
         "Mobile", "Magazine", "AutoAssm", "SpcMarin", "ComCntr", "Infantry",
     ];
@@ -534,6 +595,23 @@ fn the_economics_panel_sets_funding_and_the_gift() {
     let research = moo3_sim::spending::RESEARCH as u8;
     d.row(|a| a == Act::Share(research, 1000));
     assert_eq!(d.view(1).texts["RschFndR"], "100%");
+    // Dragged on, the bar gives one order, the last; back where it was,
+    // none.
+    let given = d.orders.len();
+    let shares = d.acts().into_iter().filter_map(|a| match a {
+        Act::Share(k, share) if k == research && (100..900).contains(&share) => Some(share),
+        _ => None,
+    });
+    let shares: Vec<u16> = shares.collect();
+    let (first, last) = (shares[0], shares[shares.len() - 1]);
+    let on = |share| move |a| a == Act::Share(research, share);
+    let done = d.drag(on(first), on(last));
+    let to = |c: &Command| matches!(c, Command::SetSpendingShare { share, .. } if *share == last);
+    assert!(matches!(&done, Done::Instead(_, c) if to(c)), "{done:?}");
+    assert_eq!(d.orders.len(), given + 1);
+    assert!(matches!(d.drag(on(first), on(last)), Done::Not(_)));
+    assert_eq!(d.orders.len(), given + 1);
+    d.orders.truncate(given);
     d.row(|a| a == Act::Funding(2, false));
     assert_eq!(d.view(1).texts["RschFndR"], "95%");
     d.press("RBtnR002");
@@ -614,7 +692,26 @@ fn a_ground_force_is_listed_and_broken_up() {
         d.press(ms::DISBAND_SELECTED),
         Done::Order(Command::BreakUpForce { .. })
     ));
-    play(&state, d.orders);
+    let word = |d: &Desk| {
+        let layers = d.screen.layers(&d.game());
+        let mut texts = layers.iter().rev().map(|l| &l.view.texts);
+        texts.find_map(|t| t.get(ms::DISBAND_SELECTED).cloned())
+    };
+    assert_eq!(word(&d).as_deref(), Some("Cancel Disband"));
+    let broken = play(&state, d.orders.clone());
+    // Pressed again it stays as it was.
+    assert!(matches!(
+        d.press(ms::DISBAND_SELECTED),
+        Done::Order(Command::KeepForce { .. })
+    ));
+    assert_eq!(word(&d).as_deref(), Some("Disband Selected"));
+    let kept = play(&state, d.orders);
+    let forces = |s: &GameState| {
+        let home = s.galaxy.systems[at.0].as_ref().unwrap();
+        let p = home.planets.iter().find(|p| p.orbit == at.1).unwrap();
+        p.troops.iter().filter(|f| f.empire == ME).count()
+    };
+    assert_eq!((forces(&broken), forces(&kept)), (0, 1));
 }
 
 #[test]
@@ -823,6 +920,7 @@ fn blank_force() -> moo3_sim::fleet::TaskForce {
         blocked: false,
         fresh: false,
         strike_orbit: None,
+        landings: Default::default(),
     }
 }
 

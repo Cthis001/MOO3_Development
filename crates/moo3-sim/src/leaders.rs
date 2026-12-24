@@ -283,6 +283,11 @@ pub struct Context {
     pub oppression: usize,
 }
 
+/// The table a ruler's job (kind `0x2c`, class 0) reads. In the shipped
+/// rules `AbilityModGovAdmin`, `…HallsofPower` and `…Diplomatic` hold the
+/// same numbers.
+pub const RULER_JOB: JobKind = JobKind::Admin;
+
 const SOCIAL_STATE: usize = 0;
 
 fn at<const N: usize>(row: &TraitRow<N>, i: usize) -> i64 {
