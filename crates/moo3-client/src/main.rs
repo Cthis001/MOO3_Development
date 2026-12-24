@@ -4093,6 +4093,7 @@ impl Hud {
 
     /// What the player hears after a turn, from the state before it.
     fn turn_done(&mut self, before: &GameState, session: &Session, report: &TurnReport) {
+        moo3_client::thumb::release();
         self.sitrep_scroll = 0;
         self.sitrep = match session.player {
             Some(me) => {
@@ -6117,6 +6118,28 @@ impl Hud {
             return true;
         }
         false
+    }
+
+    /// The pointer at `q`, in the layout's pixels, with a scroll bar's thumb
+    /// held: its press is handled again, for the bar to put the thumb where
+    /// it is now. A bar gives no order and makes no sound.
+    fn drag_thumb(
+        &mut self,
+        q: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) {
+        let Some(from) = moo3_client::thumb::held() else {
+            return;
+        };
+        let (scale, at) = self.fit;
+        let down = q[1] - (from[1] - at[1]) / scale;
+        self.double = false;
+        moo3_client::thumb::again(down, || {
+            self.click(from, false, state, player, queued);
+        });
+        moo3_client::screen::take_pressed();
     }
 
     /// Handles a click at window point `p`: opens or closes a screen, or
@@ -12910,6 +12933,14 @@ impl App {
         }
     }
 
+    /// The pointer at `q`, in the layout's pixels, with a scroll bar's thumb
+    /// held: the thumb follows it.
+    fn drag_thumb(&mut self, q: [f32; 2]) {
+        let (state, queued) = (&self.session.state, self.session.queued());
+        self.hud.drag_thumb(q, state, self.session.player, queued);
+        self.refresh();
+    }
+
     /// The pointer at `p` on the galaxy map: the ship picture under it
     /// grows, and with task forces picked in the fleet panel the way to the
     /// star under it shows.
@@ -13298,7 +13329,12 @@ impl ApplicationHandler for App {
             {
                 self.held.retain(|(key, _)| *key != event.physical_key);
             }
-            WindowEvent::Focused(false) => self.held.clear(),
+            // A key can close the screen a held thumb is on.
+            WindowEvent::KeyboardInput { .. } => moo3_client::thumb::release(),
+            WindowEvent::Focused(false) => {
+                self.held.clear();
+                moo3_client::thumb::release();
+            }
             _ => {}
         }
         if self.movie.is_none() && self.battle_input(&event) {
@@ -13340,6 +13376,8 @@ impl ApplicationHandler for App {
                         self.camera.keep_in(bounds);
                     }
                     self.moved_map();
+                } else if self.front_held && moo3_client::thumb::held().is_some() {
+                    self.drag_thumb(q);
                 } else if self.front_held && self.hud.saves.is_some() {
                     if self.hud.saves_drag(now) {
                         self.refresh();
@@ -13393,6 +13431,7 @@ impl ApplicationHandler for App {
             } => {
                 let pressed = state == ElementState::Pressed;
                 if !pressed {
+                    moo3_client::thumb::release();
                     moo3_client::dropdown::release();
                 }
                 if !pressed && button == MouseButton::Right && self.hud.help.ask() {
@@ -13412,13 +13451,15 @@ impl ApplicationHandler for App {
                     self.last_press = (left && !self.hud.double).then_some((self.cursor, now));
                 }
                 let (used, order) = if pressed {
-                    self.hud.click(
-                        self.cursor,
-                        button == MouseButton::Right,
-                        &self.session.state,
-                        self.session.player,
-                        self.session.queued(),
-                    )
+                    let right = button == MouseButton::Right;
+                    let (hud, session, p) = (&mut self.hud, &self.session, self.cursor);
+                    let mut click =
+                        || hud.click(p, right, &session.state, session.player, session.queued());
+                    if right {
+                        click()
+                    } else {
+                        moo3_client::thumb::press(p, click)
+                    }
                 } else {
                     let left = button == MouseButton::Left;
                     let (state, queued) = (&self.session.state, self.session.queued());
@@ -14355,7 +14396,12 @@ fn main() -> ExitCode {
             // Laying out first places the screens for the click.
             hud.pictures(&session.state, player, session.queued(), &camera);
             hud.double = double;
-            let (used, order) = hud.click(at, right, &session.state, player, session.queued());
+            let mut click = || hud.click(at, right, &session.state, player, session.queued());
+            let (used, order) = if right {
+                click()
+            } else {
+                moo3_client::thumb::press(at, click)
+            };
             for order in hud.withdrawn.drain(..) {
                 eprintln!("taken back: {order:?}");
                 session.withdraw(&order);
@@ -14365,8 +14411,16 @@ fn main() -> ExitCode {
                 session.queue(order);
             }
             if let Some((_, to)) = args.drags.iter().find(|d| d.0 == i + 1) {
-                hud.ship_drop(*to, &session.state, player, session.queued());
+                if moo3_client::thumb::held().is_some() {
+                    // Laid out again, as the window is after a press.
+                    hud.pictures(&session.state, player, session.queued(), &camera);
+                    let q = [0, 1].map(|i| (to[i] - hud.fit.1[i]) / hud.fit.0);
+                    hud.drag_thumb(q, &session.state, player, session.queued());
+                } else {
+                    hud.ship_drop(*to, &session.state, player, session.queued());
+                }
             }
+            moo3_client::thumb::release();
             let missions = std::mem::take(&mut hud.mission_out);
             if !missions.is_empty() {
                 if let Some((before, report)) = session.replay_turn(missions) {
