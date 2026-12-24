@@ -978,6 +978,15 @@ impl PlanetLists {
         }
     }
 
+    /// The lists of a planet nobody had settled when they were built: it
+    /// has no colony record (`+0x15c`) until the ownership check makes one
+    /// (`0x6923c0`), and without it planet slot 46 (`0x6a1f20`) leaves the
+    /// planet's own list out. The regions' lists still count.
+    pub(crate) fn bare(mut self) -> Self {
+        self.chain.0.truncate(self.asker);
+        self
+    }
+
     /// The row of modifiers `info`'s people bring (`0x6cab60`).
     fn row(&self, info: &RaceInfo<'_>) -> Modifiers {
         let race = info.race.modifiers.iter().filter_map(Entry::from_data);
@@ -1090,7 +1099,8 @@ struct Asker<'a> {
 /// before growth, after the turn's lists were built
 /// ([`PlanetLists::new`]). There a region's limit counts the technologies
 /// of the empire that holds the region (`+0x8`), its growth rate does not
-/// ([`PlanetLists::terms`]).
+/// ([`PlanetLists::terms`]). One where nobody lived either (`bare`) does
+/// not read its own list ([`PlanetLists::bare`]).
 ///
 /// Returns each region's change, planet by planet in the systems' order,
 /// for [`apply_growth`].
@@ -1099,6 +1109,7 @@ pub(crate) fn grow(
     systems: &[Option<StarSystem>],
     empires: &[(u8, &[Entry])],
     fresh: &[(moo3_core::StarId, u8)],
+    bare: &[(moo3_core::StarId, u8)],
 ) -> Vec<Vec<Fixed>> {
     let tables = &rules.population;
     let mut out = Vec::new();
@@ -1119,6 +1130,7 @@ pub(crate) fn grow(
         // The planet as its owner reads it or, when nobody owns it, as the
         // empire that holds each region does.
         let fresh = fresh.contains(&(star, planet.orbit));
+        let bare = bare.contains(&(star, planet.orbit));
         let mut askers: Vec<(Option<EmpireId>, Asker<'_>)> = Vec::new();
         let mut deltas = Vec::new();
         for (i, region) in planet.body.regions.iter().enumerate() {
@@ -1130,10 +1142,14 @@ pub(crate) fn grow(
                         .and_then(|o| Some((o, empires.get(o.0 as usize)?)))
                         .and_then(|(o, &(c, fx))| rules.race_for(o, c).map(|i| (i, fx)));
                     let read = who.as_ref().map(|(i, fx)| (i, *fx));
+                    let mut lists = PlanetLists::new(rules, planet, read, fresh);
+                    if bare {
+                        lists = lists.bare();
+                    }
                     askers.push((
                         holder,
                         Asker {
-                            lists: PlanetLists::new(rules, planet, read, fresh),
+                            lists,
                             own: who.map(|(i, _)| i),
                             terms: Vec::new(),
                         },

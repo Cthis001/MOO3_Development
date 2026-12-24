@@ -250,6 +250,14 @@ lists once a turn was not found. The port counts a special's entries
 twice wherever a planet has no owner (`specials::copies`;
 [`original-bugs.md`](../original-bugs.md), row 35).
 
+A planet where nobody lived before a colony landed is the exception: planet
+slot 46 (`0x6a1f20`) reads the planet's own list (`+0x50`) and its colony's
+only with a colony record (`+0x15c`), which the ownership check makes
+(`0x6923c0`) once people live there. So on the turn of the landing its
+planet-wide specials do not count at all; its regions' own still count
+twice (`PlanetLists::bare`). One landing in the saves, under `spPoll`, shows
+it.
+
 ### Checked against the saves
 
 Five autosaves of one game, a turn apart, give four turns of growth for

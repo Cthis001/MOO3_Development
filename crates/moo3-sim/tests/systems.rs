@@ -2540,6 +2540,112 @@ fn a_special_counts_twice_for_natives() {
     );
 }
 
+/// A colony ship puts down the people aboard, not its owner's own
+/// (`0x4627c0` reads the ship's `+0xa` and `+0xb`).
+#[test]
+fn a_ship_settles_the_people_aboard() {
+    use moo3_core::Fixed;
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let (mut s, me, home, orbit, tf) = settlers_at_home();
+    let ship = s.fleets.task_forces[tf.0 as usize].rings.core[0];
+    s.fleets.ships[ship.0 as usize].people = Some(NATIVES);
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+    b.push(Command::Colonize {
+        task_force: tf,
+        star: home,
+        orbit,
+    });
+    s.advance(&[b]);
+    let p = planet_at(&mut s, home, orbit);
+    assert_eq!(p.owner, Some(me));
+    let mut settled = p.body.regions.iter();
+    let settled = settled.find(|r| r.population > Fixed::ZERO).unwrap();
+    assert_eq!(settled.others(), Some(NATIVES));
+}
+
+/// Where nobody lived, a planet-wide special does not count on the turn a
+/// colony lands: the planet has no colony record yet (`0x6a1f20`).
+#[test]
+fn a_planets_own_specials_miss_the_landing() {
+    use moo3_core::Fixed;
+    use moo3_sim::modifiers::Tag;
+    use moo3_sim::specials::{outreach, Class, Effect, Extra, Special};
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let (mut plain, me, home, orbit, tf) = settlers_at_home();
+    let p = planet_at(&mut plain, home, orbit);
+    p.specials.clear();
+    p.body.regions.iter_mut().for_each(|r| r.specials.clear());
+    let mut slow = plain.clone();
+    planet_at(&mut slow, home, orbit).specials.push(Special {
+        class: Class::Generic,
+        name: Tag::new("spSlow"),
+        description: Tag::new("spSlowD"),
+        guard: 0,
+        durable: 50,
+        outreach: outreach::PLANET,
+        effect: vec![Effect {
+            tag: Tag::new("mPopGrow"),
+            op: b'*',
+            value: Fixed::from_ratio(1, 2).unwrap(),
+        }],
+        discover: Vec::new(),
+        flags: [0; 2],
+        extra: Extra::None,
+    });
+    let people = |s: &mut moo3_sim::GameState| {
+        let regions = planet_at(s, home, orbit).body.regions.iter();
+        regions.fold(Fixed::ZERO, |a, r| a + r.population)
+    };
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+    b.push(Command::Colonize {
+        task_force: tf,
+        star: home,
+        orbit,
+    });
+    plain.advance(&[b.clone()]);
+    slow.advance(&[b]);
+    let landed = people(&mut plain);
+    assert!(landed > Fixed::from_int(2), "{landed}");
+    assert_eq!(people(&mut slow), landed);
+    // The next turn it does.
+    plain.advance(&[]);
+    slow.advance(&[]);
+    assert!(people(&mut slow) < people(&mut plain));
+}
+
+/// On a planet nobody owns the technologies of the empire that holds a
+/// region count for its limit (`0x6bc420`), not for how fast its people
+/// grow.
+#[test]
+fn a_holders_technologies_raise_the_limit_only() {
+    use moo3_core::Fixed;
+    use moo3_sim::modifiers::{Combine, Entry, Tag};
+    let (mut s, me, home, orbit, _) = settlers_at_home();
+    let own = moo3_sim::migration::people_of(&s.races.as_ref().unwrap().race(0).unwrap());
+    let half = Fixed::from_ratio(1, 2).unwrap();
+    let r = &mut planet_at(&mut s, home, orbit).body.regions[0];
+    (r.population, r.people, r.holder) = (half, Some(own), Some(me));
+    let grown = |entry: Option<Entry>| {
+        let mut s = s.clone();
+        s.empires[me.0 as usize].tech.effects.0.extend(entry);
+        s.advance(&[]);
+        let p = planet_at(&mut s, home, orbit);
+        assert_eq!(p.owner, None);
+        p.body.regions[0].population
+    };
+    let entry = |tag, op, value| {
+        Some(Entry {
+            tag: Tag::new(tag),
+            op,
+            value: Fixed::from_int(value),
+        })
+    };
+    let plain = grown(None);
+    assert!(plain > half);
+    assert_eq!(grown(entry("mPopGrow", Combine::Mul, 2)), plain);
+    assert!(grown(entry("MaxPop", Combine::Add, 5)) > plain);
+}
+
 /// A game with two empires and one of the first empire's task forces
 /// moved to the second's home star carrying `units`; returns the state,
 /// the task force, a second (empty) one of the first empire there, the
