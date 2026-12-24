@@ -110,7 +110,15 @@ impl Hud {
         let list = self.list_up()?;
         let (lines, picked) = self.list_lines(list.of, state, player, queued)?;
         let items = lines.into_iter().map(Item::from).collect();
-        Some(Dropdown::open(list.at, list.size, items, picked))
+        let above = matches!(
+            list.of,
+            ListBox::PlanetSort(_) | ListBox::PlanetView | ListBox::PlanetDetails
+        );
+        Some(if above {
+            Dropdown::open_above(list.at, list.size, items, picked)
+        } else {
+            Dropdown::open(list.at, list.size, items, picked)
+        })
     }
 
     /// What the list of `of` holds, and the line its box shows.
@@ -168,9 +176,18 @@ impl Hud {
                 let picks = self.current_picks;
                 main_screen::filter_box_list(state, player, &self.names, picks, which)?
             }
-            ListBox::PlanetSort(i) => (words(&main_screen::PLANET_SORTS), self.planet_sort[i]),
-            ListBox::PlanetView => (words(&main_screen::PLANET_VIEWS), 0),
-            ListBox::PlanetDetails => (words(&main_screen::PLANET_DETAILS), self.planet_details),
+            ListBox::PlanetSort(i) => (
+                main_screen::planet_sort_words(&self.names),
+                self.planet_sort[i],
+            ),
+            ListBox::PlanetView => (
+                main_screen::planet_view_words(&self.names),
+                self.planet_view,
+            ),
+            ListBox::PlanetDetails => (
+                main_screen::planet_detail_words(&self.names),
+                self.planet_details,
+            ),
             ListBox::Government => {
                 let pick = self.government_pick;
                 let (all, picked) = main_screen::government_list(state, player, queued, pick)?;
@@ -263,7 +280,7 @@ impl Hud {
                 main_screen::pick_filter(which, line, &mut self.current_picks);
             }
             ListBox::PlanetSort(i) => self.planet_sort[i] = line,
-            ListBox::PlanetView => {}
+            ListBox::PlanetView => self.planet_view = line,
             ListBox::PlanetDetails => self.planet_details = line,
             ListBox::Government => {
                 let pick = self.government_pick;
