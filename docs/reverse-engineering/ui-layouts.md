@@ -708,8 +708,7 @@ viewer's own in for Dominant before they run (original-bugs row 142).
 Classification and Military (`PLSSDEBQ`, `SP`, `EC`, `CL`, `MI`).
 
 The port does all this (`planet_sort_key`, `shown_species` and
-`judged_species` in `main_screen.rs`), but for the most population, which
-does not follow VIEW BY yet. The fertility and minerals words are white: their
+`judged_species` in `main_screen.rs`, `GameState::planet_room`). The fertility and minerals words are white: their
 own colours (`0x4c9e20`, `0x4c9dd0`) wait on a hidden flag (`0x958a58`), off
 unless the player types a certain name, and are not ported.
 
@@ -3863,9 +3862,23 @@ does not draw them. Nothing in `moo3.exe` opens
 `SystemOperational_SelectPlanet_Message_BS`,
 `SystemOperational_TaskForce_List` or the `SystemSurvey_BuildQueue_Panel`,
 and `SystemOperational_SelectPlanet_Message` and
-`SystemOperational_TFList_Template` are named but never used. Still to
-read: `SystemOperational_PlanetInformation_Panel` (`0x495027`) and FORCES'
-prompt `SystemForces_SelectionPrompt_Text` (`0x58aef3`, `SYSSLCT0` to `3`).
+`SystemOperational_TFList_Template` are named but never used.
+`SystemOperational_PlanetInformation_Panel` (`0x494f20`: the planet's name
+and a target ring) is opened by a click on a planet of a second system view
+(`0x4951d0`, vtable `0x8ff870`). The star display and the galaxy map each
+make one (`+0xbc`, `+0xe4`) beside the survey view, and neither ever puts it
+on the screen, so the panel is never seen.
+
+**The FORCES buttons with no planet picked (`0x58a7f0`).** SEND COLONY,
+SEND OUTPOST and SET MIGRATION stay enabled (`0x589100` leaves them alone
+without a picked planet), and a press puts
+`SystemForces_SelectionPrompt_Text` (`TFrcMsgR` at 176,60, 407 by 19) over
+the map: `SYSSLCT0` "SELECT A PLANET TO COLONIZE", `SYSSLCT1` "...TO CREATE
+AN OUTPOST ON", `SYSSLCT3` "...FOR MIGRATION ON/OFF" (`SYSSLCT2`, to assault,
+has no button in the layouts). The button waits in `0x9e361c`; the next
+planet clicked (`0x48fa96`) takes the prompt off and presses it again. A
+click on the star (`0x490ed0`) and a change of mode (`0x588f20`) drop it. In the port:
+`SystemView::press_force_button`, `answer` and `prompt`.
 
 ## Not done
 
@@ -4547,7 +4560,7 @@ cursor file at the system's size, so the edge arrows, 64 pixels in their files, 
 | The pointer at the screen's edge on the galaxy map (`0x4516b0`) | 10 to 17 | (no change) |
 | Over a text box (`0x72f940`), both ways of the option | | text beam |
 | A movie plays (`0x4c3cb0`) | hidden | hidden |
-| Picking a planet to attack in the system view (`0x48fb00`, on while `0x9eb9d5`) | 3 enemy, 7 invalid | cross, no |
+| Picking a planet to attack in the system view (`0x48fb00`, on while `0x9eb9d5`, which only the combat scheduler sets, `0x47f0d0`) | 3 enemy, 7 invalid | cross, no |
 | Space combat (`0x4d6d50`, `0x4d9070`, `0x533380`) | 1 to 3, 5 to 17 | arrow, cross, size, up |
 
 **The edges scroll the map.** `MainUI_Screen` has eight rects 2 pixels wide round the
@@ -4564,8 +4577,8 @@ opening view was measured at 6.0. At that zoom the map moves 78 parsecs, or 470
 pixels, a second. The arrow keys use the same two functions.
 
 **The port** (`cursors.rs`, `App::show_pointer`, `App::scroll_at_edge`) does all of
-the table but its last two rows, whose cursors come with the screens they belong to
-(9.26 and 8.1). The zone is the window's own edge. Cursors grow with the window in
+the table but its last two rows, whose cursors come with the battles they belong to
+(8.1). The zone is the window's own edge. Cursors grow with the window in
 whole steps. Both settings are read from `Settings.ini` under the original's names.
 
 ## Personnel: leaders and spies (9.31)

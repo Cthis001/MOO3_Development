@@ -9375,11 +9375,13 @@ fn an_unowned_planet_shows_its_room_for_the_viewer() {
     let (me, other) = (s.empires[1].id, s.empires[2].id);
     let planets = || s.galaxy.systems.iter().flatten().flat_map(|y| &y.planets);
     let free: Vec<_> = planets().filter(|p| p.owner.is_none()).collect();
-    assert!(free.iter().any(|p| s.planet_room(p, me) > Fixed::ZERO));
+    assert!(free
+        .iter()
+        .any(|p| s.planet_room(p, me, None) > Fixed::ZERO));
     assert!(free.iter().all(|p| s.planet_limit(p) == Fixed::ZERO));
     let home = planets().find(|p| p.owner == Some(me)).unwrap();
     assert!(s.planet_limit(home) > Fixed::ZERO);
-    assert_eq!(s.planet_room(home, other), s.planet_limit(home));
+    assert_eq!(s.planet_room(home, other, None), s.planet_limit(home));
 }
 
 /// The first player's home, a planet of its own in a system one lane away

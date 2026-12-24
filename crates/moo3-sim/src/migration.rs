@@ -1005,6 +1005,18 @@ pub(crate) fn crowding(
     owner: (&RaceInfo<'_>, &[Entry]),
     fresh: bool,
 ) -> Crowding {
+    crowding_for(rules, planet, owner, fresh, None)
+}
+
+/// [`crowding`] with the empty regions' limit that of the `asked` people
+/// (planet slot 171's species), or of the planet's main people.
+pub(crate) fn crowding_for(
+    rules: &RaceRules,
+    planet: &Planet,
+    owner: (&RaceInfo<'_>, &[Entry]),
+    fresh: bool,
+    asked: Option<People>,
+) -> Crowding {
     let lists = PlanetLists::new(rules, planet, Some(owner), fresh);
     let own = people_of(owner.0);
     let mut known: Vec<(People, Vec<Fixed>)> = Vec::new();
@@ -1025,7 +1037,7 @@ pub(crate) fn crowding(
     };
     let mut fill = Fixed::ZERO;
     let mut limit = Fixed::ZERO;
-    let main = main_people(&planet.body.regions, Some(own));
+    let main = asked.or_else(|| main_people(&planet.body.regions, Some(own)));
     for (i, region) in planet.body.regions.iter().enumerate() {
         let here = living(region, Some(own));
         let Some(who) = here.or(main) else {
@@ -1051,13 +1063,20 @@ pub(crate) fn crowding(
 /// The most people the planets list says a planet nobody owns could hold,
 /// for an empire of race `viewer` (`0x4cbc60`, planet slot `0x2ac`): its
 /// regions with people hold what those people's limit is, the rest what
-/// the planet's main people could live in, or the viewer's own where
-/// nobody lives. The planet's own figure leaves out the `MaxPop` values
+/// the `asked` people could live in, or without them the planet's main
+/// people, or the viewer's own where nobody lives. The planet's own figure leaves out the `MaxPop` values
 /// the viewer's empire has (`0x698f60` adds them for the Guardian's
 /// planets only); its moons' shares count them.
-pub(crate) fn room(rules: &RaceRules, planet: &Planet, viewer: (&RaceInfo<'_>, &[Entry])) -> Fixed {
+pub(crate) fn room(
+    rules: &RaceRules,
+    planet: &Planet,
+    viewer: (&RaceInfo<'_>, &[Entry]),
+    asked: Option<People>,
+) -> Fixed {
     let own = people_of(viewer.0);
-    let main = main_people(&planet.body.regions, None).unwrap_or(own);
+    let main = asked
+        .or_else(|| main_people(&planet.body.regions, None))
+        .unwrap_or(own);
     let max_pop = [Tag::new("MaxPop"), Tag::new("MnMaxPop")];
     let effects = viewer.1.iter().filter(|e| !max_pop.contains(&e.tag));
     let without: Vec<Entry> = effects.copied().collect();

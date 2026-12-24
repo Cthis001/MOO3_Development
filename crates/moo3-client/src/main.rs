@@ -10310,6 +10310,12 @@ impl Hud {
             let shown = entries.into_iter();
             out.extend(shown.filter_map(|p| moo3_client::image::clipped(p, list.at, list.end())));
         }
+        if let (Some(words), Some(panel)) = (v.prompt(&self.names), self.layout_named(sys::PROMPT))
+        {
+            let mut view = View::default();
+            view.texts.insert(sys::PROMPT_TEXT.into(), words);
+            out.extend(lay_out(panel, sys::AREA_AT, &view, painter));
+        }
         if let Some(content) = sys::planet_forces_content(state, player, v) {
             if let Some(panel) = self.layout_named(sys::FORCES_PLANET) {
                 out.extend(content_pictures(panel, sys::AREA_AT, &content, painter));
@@ -10351,7 +10357,7 @@ impl Hud {
         let mut order = None;
         let mut done = false;
         if on(&bar, sys::SURVEY_TAB) {
-            v.forces = false;
+            (v.forces, v.asks) = (false, None);
             done = true;
         } else if on(&bar, sys::FORCES_TAB) {
             v.forces = true;
@@ -10454,7 +10460,7 @@ impl Hud {
                     sys::SET_MIGRATION,
                 ] {
                     if on(&parts, button) {
-                        order = sys::button_order(state, player, &self.names, &v, queued, button);
+                        order = v.press_force_button(state, player, &self.names, queued, button);
                         done = true;
                         break;
                     }
@@ -10482,7 +10488,13 @@ impl Hud {
                 // second press of a double click gives none: it would send
                 // colonists or troops down unasked.)
                 let again = v.planet == Some(orbit);
-                if let Some(me) = player.filter(|_| right || (again && !self.double)) {
+                // A button that waits for a planet has it.
+                let answer = (!right)
+                    .then(|| v.answer(state, player, &self.names, queued, orbit))
+                    .flatten();
+                if let Some(given) = answer {
+                    order = given;
+                } else if let Some(me) = player.filter(|_| right || (again && !self.double)) {
                     let at = (v.star, orbit);
                     order = self.planet_orders(at, right, state, me, queued);
                 }
@@ -10492,7 +10504,7 @@ impl Hud {
                 v.planet = Some(orbit);
                 v.rename = None;
             } else if sys::on_star(q) {
-                v.planet = None;
+                (v.planet, v.asks) = (None, None);
             }
             done = true;
         }

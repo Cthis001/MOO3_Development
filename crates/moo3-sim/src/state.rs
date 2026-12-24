@@ -2237,23 +2237,34 @@ impl GameState {
     pub fn planet_limit(&self, planet: &crate::system::Planet) -> Fixed {
         planet
             .owner
-            .map_or(Fixed::ZERO, |o| self.planet_room(planet, o))
+            .map_or(Fixed::ZERO, |o| self.planet_room(planet, o, None))
     }
 
     /// The most people a planet holds as the planets list gives it to
     /// `viewer`: an owned one its [`GameState::planet_limit`], one nobody
-    /// owns what it could hold ([`crate::migration::room`]).
-    pub fn planet_room(&self, planet: &crate::system::Planet, viewer: EmpireId) -> Fixed {
+    /// owns what it could hold ([`crate::migration::room`]). A region with
+    /// people holds what it can of them. An empty one goes by `species`,
+    /// the one the list shows the planet for, or without one by the
+    /// planet's main people.
+    pub fn planet_room(
+        &self,
+        planet: &crate::system::Planet,
+        viewer: EmpireId,
+        species: Option<u8>,
+    ) -> Fixed {
         let asker = self.empire(planet.owner.unwrap_or(viewer));
         let (Some(rules), Some(e)) = (self.races.as_deref(), asker) else {
             return Fixed::ZERO;
         };
         let effects = e.effects();
+        // The limit reads the species' race 0 row.
+        let asked = species.map(|species| crate::system::People { species, race: 0 });
         rules.race_for(e.id, e.race).map_or(Fixed::ZERO, |info| {
+            let reader = (&info, &effects[..]);
             if planet.owner.is_some() {
-                crate::migration::crowding(rules, planet, (&info, &effects), false).limit
+                crate::migration::crowding_for(rules, planet, reader, false, asked).limit
             } else {
-                crate::migration::room(rules, planet, (&info, &effects))
+                crate::migration::room(rules, planet, reader, asked)
             }
         })
     }

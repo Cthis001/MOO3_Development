@@ -7415,7 +7415,8 @@ pub fn planet_line(
     let shown = shown_species(state, me, p, view);
     let class = shown.and_then(|s| crate::system_screen::class_for(state, p, s));
     let people: f64 = b.regions.iter().map(|r| r.population.to_f64()).sum();
-    let most = state.planet_room(p, me).to_f64();
+    let asked = shown.and_then(|s| u8::try_from(s).ok());
+    let most = state.planet_room(p, me, asked).to_f64();
     let mut line = PlanetLine {
         star,
         orbit,
@@ -11024,6 +11025,19 @@ pub(crate) mod tests {
         );
         assert_eq!(arrow(4, mine as usize + 1), at(4, mine));
         assert_ne!(arrow(4, mine as usize + 1), arrow(4, 0));
+        // The most people: each species its own on an empty planet; on a4
+        // the region with people keeps theirs, whoever is asked for.
+        let room = |orbit, view: usize| {
+            let p = planet_at(&state, 1, orbit).unwrap();
+            let asked = shown_species(&state, me, p, view).map(|s| s as u8);
+            state.planet_room(p, me, asked)
+        };
+        let own_view = mine as usize + 1;
+        assert_eq!(room(3, 0), room(3, own_view));
+        assert!(room(3, own_view) > room(3, view));
+        assert_eq!(room(4, 0), room(4, view));
+        assert!(room(4, 0) > room(4, own_view));
+        assert!(room(4, own_view) > Fixed::ZERO);
         // The gravity's colour goes by the species' own.
         let likes = &rules.population.preferred_gravity;
         let heavy = (0..VIEWED_SPECIES).find(|s| likes[*s as usize] != likes[mine as usize]);

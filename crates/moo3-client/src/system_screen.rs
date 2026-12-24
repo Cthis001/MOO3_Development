@@ -60,6 +60,24 @@ pub const DISBAND: &str = "DsbndTFR";
 pub const SEND_COLONY: &str = "CColonyR";
 pub const SEND_OUTPOST: &str = "COutpstR";
 pub const SET_MIGRATION: &str = "SetMigrR";
+/// What the buttons that need a planet ask for when none is picked
+/// (`0x58a7f0`), and its text.
+pub const PROMPT: &str = "SystemForces_SelectionPrompt_Text";
+pub const PROMPT_TEXT: &str = "TFrcMsgR";
+/// The buttons that need a planet, with what they ask for.
+const NEED_PLANET: [(&str, &str, &str); 3] = [
+    (SEND_COLONY, "SYSSLCT0", "SELECT A PLANET TO COLONIZE"),
+    (
+        SEND_OUTPOST,
+        "SYSSLCT1",
+        "SELECT A PLANET TO CREATE AN OUTPOST ON",
+    ),
+    (
+        SET_MIGRATION,
+        "SYSSLCT3",
+        "SELECT A PLANET FOR MIGRATION ON/OFF",
+    ),
+];
 /// The list's box and the picked force's details.
 pub const FORCE_LIST: &str = "TFrcsRct";
 pub const FORCE_INFO: &str = "TFrcInfR";
@@ -124,9 +142,51 @@ pub struct SystemView {
     pub first: usize,
     /// The star's new name, while its RENAME box is open.
     pub rename: Option<TextField>,
+    /// The FORCES button that waits for a planet to be picked
+    /// (`0x9e361c`).
+    pub asks: Option<&'static str>,
 }
 
 impl SystemView {
+    /// A press on MY FORCES' `button`: the order it gives. One that needs
+    /// a planet waits for one when none is picked.
+    pub fn press_force_button(
+        &mut self,
+        state: &GameState,
+        viewer: Option<EmpireId>,
+        names: &Names,
+        queued: &[Command],
+        button: &str,
+    ) -> Option<Command> {
+        let needs = NEED_PLANET.iter().find(|n| n.0 == button);
+        self.asks = needs
+            .filter(|_| self.planet.is_none() && viewer.is_some())
+            .map(|n| n.0);
+        button_order(state, viewer, names, self, queued, button)
+    }
+
+    /// Picks the planet a button waits for, which it then does. `None`
+    /// when no button waits.
+    pub fn answer(
+        &mut self,
+        state: &GameState,
+        viewer: Option<EmpireId>,
+        names: &Names,
+        queued: &[Command],
+        orbit: u8,
+    ) -> Option<Option<Command>> {
+        let button = self.asks.take()?;
+        self.planet = Some(orbit);
+        Some(button_order(state, viewer, names, self, queued, button))
+    }
+
+    /// The words over the map while a button waits for a planet.
+    pub fn prompt(&self, names: &Names) -> Option<String> {
+        let button = self.asks.filter(|_| self.forces)?;
+        let (_, key, plain) = NEED_PLANET.iter().find(|n| n.0 == button)?;
+        Some(word(names, key, plain))
+    }
+
     /// The screen as a double click opens it: on SURVEY (`0x58bcd0`), with
     /// the viewer's first planet in the system picked
     /// (`tSysViewSurveyMode_v12`, `0x491f80`: the empire's presence's
@@ -149,6 +209,7 @@ impl SystemView {
             picked: None,
             first: 0,
             rename: None,
+            asks: None,
         }
     }
 }
@@ -1193,6 +1254,10 @@ pub fn force_buttons(
         (word(names, "SYSSDOUT", "SEND OUTPOST"), false),
         (word(names, "SYSMIGRT", "SET MIGRATION"), false),
     );
+    if view.planet.is_none() && viewer.is_some() {
+        // They ask for the planet.
+        (colony.1, outpost.1, migration.1) = (true, true, true);
+    }
     if let (Some((_, p)), Some(v)) = (planet, viewer) {
         let mine = p.owner == Some(v);
         let at = (view.star, p.orbit);
@@ -1847,6 +1912,30 @@ mod tests {
             button_order(&s, Some(me), &names, &v, &[], SEND_COLONY),
             None
         );
+        // With none picked SEND COLONY asks for one, and the next picked
+        // gets the order; the player's own gets none.
+        let mut asking = SystemView {
+            planet: None,
+            ..v.clone()
+        };
+        assert!(force_buttons(&s, Some(me), &names, &asking, &[]).colony.1);
+        let press =
+            |v: &mut SystemView| v.press_force_button(&s, Some(me), &names, &[], SEND_COLONY);
+        assert_eq!(press(&mut asking), None);
+        let words = asking.prompt(&names).unwrap();
+        assert!(words.contains("COLONIZE"), "{words}");
+        let own = v.planet.unwrap();
+        let answer = asking.answer(&s, Some(me), &names, &[], own);
+        assert_eq!((answer, asking.planet), (Some(None), Some(own)));
+        assert_eq!(asking.prompt(&names), None);
+        let system = s.galaxy.systems[star].as_ref().unwrap();
+        let free = system.planets.iter().find(|p| p.owner.is_none());
+        if let Some(free) = free.map(|p| p.orbit) {
+            asking.planet = None;
+            press(&mut asking);
+            let order = asking.answer(&s, Some(me), &names, &[], free).unwrap();
+            assert!(order.is_some(), "a planet nobody owns");
+        }
         let (panel, list) = forces_content(&s, Some(me), &names, &v, &[]);
         assert_eq!(
             panel.view.texts["TFSystmR"],

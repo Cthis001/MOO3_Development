@@ -89,7 +89,7 @@ this page said when it has no owner, which is `0xff`.)
 slot `0x2ac` for the species VIEW BY names; at its first entry, Dominant,
 for the planet's main people, and where nobody lives for the viewer's own.
 Each region holds at least 1. In the port: `migration::room`, through
-`GameState::planet_room`; the list's VIEW BY has only Dominant so far.
+`GameState::planet_room`, which takes VIEW BY's species.
 Other askers (`PlanetLists::new`) still add the asking empire's `MaxPop`
 on planets nobody owns.
 
