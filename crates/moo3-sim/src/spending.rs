@@ -418,6 +418,10 @@ pub struct Bought {
     pub research: i64,
     /// The research points each price tier sold (colony `+0x1b0`).
     pub research_tiers: [i64; TIERS],
+    /// The money spent on the three build queues, and the build points
+    /// each price tier sold for it (slot 365).
+    pub building: i64,
+    pub build_tiers: [i64; TIERS],
     /// Build points for the military queue.
     pub military_points: i64,
     /// Build points for the planetary queue.
@@ -805,7 +809,7 @@ pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
         c.research,
         parts[RESEARCH],
     );
-    let points = buy_research(c.build_prices, c.build_level, c.industry, building);
+    let (points, build_tiers) = buy_in_tiers(c.build_prices, c.build_level, c.industry, building);
     let [military_points, planetary_points, improvement_points] =
         share_points(Fixed::from_int(points), money, NO_LIMIT);
     b.research_points = research;
@@ -821,6 +825,8 @@ pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
     Bought {
         research,
         research_tiers,
+        building,
+        build_tiers,
         military_points,
         planetary_points,
         improvement_points,

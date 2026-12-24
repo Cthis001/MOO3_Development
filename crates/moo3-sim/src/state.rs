@@ -1495,11 +1495,7 @@ impl GameState {
                 // ledger, and the interest on it when in debt (slot 302,
                 // the first thing slot 77 does).
                 e.ledger.start_treasury = e.treasury;
-                e.ledger.debt_interest = if e.treasury < 0 {
-                    (Fixed::from_int(e.treasury) * crate::spending::empire_debt_rate(e)).round()
-                } else {
-                    0
-                };
+                e.ledger.debt_interest = debt_interest(e, e.treasury);
             }
             // Systems gained or lost since the last turn.
             for i in 0..self.empires.len() {
@@ -1573,6 +1569,13 @@ impl GameState {
                     effects: fx,
                     holdings: &e.holdings,
                     kept_taxes: &e.kept_taxes,
+                    // Paid with the orders (`pay_budget_items`), which do
+                    // not come while a game is made.
+                    military_grants: if e.alive && !self.opening {
+                        e.budget_items[crate::empire::MILITARY_GRANTS].max(0)
+                    } else {
+                        0
+                    },
                 })
                 .collect();
             let rates = self.fleet_rules.as_ref().map(|r| r.maintenance);
@@ -1651,6 +1654,13 @@ impl GameState {
                             .value1(Value::Planet { star, orbit })
                             .value2(Value::Number(i64::from(count))),
                     );
+                }
+                // The military grants nothing was left to build with go
+                // back at once, so the turn starts with them.
+                if i.grants_left > 0 {
+                    e.treasury = e.treasury.saturating_add(i.grants_left);
+                    e.ledger.start_treasury = e.ledger.start_treasury.saturating_add(i.grants_left);
+                    e.ledger.debt_interest = debt_interest(e, e.ledger.start_treasury);
                 }
                 e.treasury = e.treasury.saturating_add(i.taxes);
                 e.ledger.taxes = i.taxes;
@@ -3340,8 +3350,9 @@ impl GameState {
     }
 
     /// The rest of slot 78's payments: military maintenance (item 9),
-    /// additional research and military grants (items 2 and 1), then the
-    /// unrest item
+    /// additional research and military grants (items 2 and 1; the grants
+    /// are spent once the planets have spent their own money,
+    /// [`crate::military_grants`]), then the unrest item
     /// ([`crate::budget::unrest`]), which reaches the planets in the
     /// empire's planet order, then the grants to planets (item 0,
     /// `0x65d830`), which every empire pays, a person's too (pass 121).
@@ -6766,6 +6777,15 @@ fn tax_rate(rate: u16) -> Result<Fixed, Rejection> {
 /// Highest oppression and slave oppression (`AgentOppress` has rows 0 to
 /// 10).
 const MAX_OPPRESSION: u8 = 10;
+
+/// The interest on a treasury in debt (empire slot 302), 0 or less.
+fn debt_interest(e: &Empire, treasury: i64) -> i64 {
+    if treasury < 0 {
+        (Fixed::from_int(treasury) * crate::spending::empire_debt_rate(e)).round()
+    } else {
+        0
+    }
+}
 
 /// The stream a leader hired in turn `key` draws its name from
 /// ([`crate::leaders::christen`]).

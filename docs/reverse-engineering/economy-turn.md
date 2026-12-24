@@ -587,6 +587,64 @@ turn 9 against 3,758 in the save (5,544 before), and the average gap in a
 planet's shares went from 138 to 65 thousandths. The shares match exactly
 on 11 of 47 planet turns, as before.
 
+## Military grants (`0x633990`)
+
+The empire's budget item 1. The last thing the update after the orders
+(empire slot 78, `0x6777c0`) does, once all its planets have spent their
+own money (slot 45), is to spend it on their military queues. It needs the
+empire's AI object and its military ministry, which a person's empire has
+too, and does nothing at 0. The money left at the end goes back into the
+treasury, before slot 77 notes what the treasury starts with.
+
+**Who is helped.** Slot 45 puts a planet on the list when its own points
+left something in its military queue and its industry is at least 1. The
+entry holds:
+
+* the points each price tier can still sell: the industry less what the
+  planet bought in that tier; the last tier has no limit. A planet that
+  spent nothing on building has its industry in all eight.
+* the pollution the planet still absorbs after its own building (how far
+  `level(spend)` under "Pollution" above would go below 0), read as AU
+  ([`original-bugs.md`](../original-bugs.md), 128), and `f` from there.
+
+**What points cost.** `money = ceil(points x OverDriveProd[tier][level])`,
+where `level` is the empire's `OverProd` adds, rounded (empire slot 213).
+What the planet absorbs is used up first; past it, money counts `f` times.
+
+**The order.** Each planet starts in the first tier it can still buy in.
+Within a tier the biggest industry comes first. For tiers 0 to 6:
+
+1. Planets whose first item both the tier and the money can finish, or
+   whose first item has had points for five turns, are drawn evenly until
+   none is left, and each buys what its first item needs. This repeats
+   while it finds any (at most 10,000 times).
+2. Then each planet in turn buys what the tier can still sell it, for its
+   whole queue, and moves to the end of the next tier.
+
+In the last tier each planet buys one item at a time in turn, for three
+tries a planet. When the money does not reach, what there is buys
+`round(money / price)` points and that is the end.
+
+The points go in through `0x665470` with its last argument 0, which does
+not count as a turn of building. An item on its first turn is therefore
+held one point short, and is paid for in full
+([`original-bugs.md`](../original-bugs.md), 129).
+
+**Ported** as `military_grants::spend`, called at the end of
+`homeworld::spend_budgets`. Until then the port took the money and bought
+nothing.
+
+**Against the autosaves** (70 turn pairs of one game, turns 30 to 100): the
+points put into the front item of each military queue, port over original,
+for items the port and the original both have.
+
+| Turns | Computer, before | after | Person, before | after |
+|---|---|---|---|---|
+| 30 to 39 | 0.915 | 1.011 | 0.910 | 1.022 |
+| 40 to 59 | 0.898 | 0.997 | 0.861 | 1.004 |
+| 60 to 79 | 0.865 | 0.992 | 0.877 | 1.036 |
+| 80 to 100 | 0.883 | 1.012 | 0.788 | 1.036 |
+
 ## Planet upkeep (pass 171)
 
 Planet slot 321 (`0x6a9780`) works out what the planet pays to keep up
