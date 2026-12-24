@@ -3,6 +3,7 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
+`git show 940d67d:handoff.md` (Planets tab filters and order buttons),
 `git show 9925c4f:handoff.md` (research shares),
 `git show d37e99c:handoff.md` (Regional Zoning),
 `git show 1d001b0:handoff.md` (dragged scroll bar thumbs),
