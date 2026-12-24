@@ -11,20 +11,20 @@ use moo3_sim::{GameState, StarKind};
 pub enum Shape {
     /// A filled disc at a galaxy point.
     Disc {
-        at: [f32; 2],
+        at: [f32; 3],
         radius: f32,
         color: [f32; 4],
     },
     /// A ring (a disc's outline).
     Ring {
-        at: [f32; 2],
+        at: [f32; 3],
         radius: f32,
         color: [f32; 4],
     },
     /// A straight line between two galaxy points.
     Line {
-        from: [f32; 2],
-        to: [f32; 2],
+        from: [f32; 3],
+        to: [f32; 3],
         width: f32,
         color: [f32; 4],
     },
@@ -45,14 +45,64 @@ pub struct Scene {
     /// The dust, drawn over the lanes ([`crate::dust`]); empty when the
     /// nebulae are hidden, as in the original.
     pub dust: Vec<crate::dust::Mote>,
+    /// The routes of the task forces picked in the fleet panel, over
+    /// everything else.
+    pub routes: Vec<Route>,
+}
+
+/// A picked task force's way, as the map draws it (the end of `0x5688c0`):
+/// from its ship picture to each star it will go to in turn.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Route {
+    pub points: Vec<[f32; 3]>,
+    /// How far the ship picture's middle is from the first point, in the
+    /// window's pixels.
+    pub off: [f32; 2],
+}
+
+impl Route {
+    /// The way of task force `id` in `routes` ([`crate::orders::planned_routes`]),
+    /// its picture `off` from where it is; `None` when it goes nowhere.
+    pub fn of(
+        state: &GameState,
+        id: moo3_core::TaskForceId,
+        routes: &[(moo3_core::TaskForceId, Vec<moo3_core::StarId>)],
+        off: [f32; 2],
+    ) -> Option<Route> {
+        let tf = state.fleets.task_forces.get(id.0 as usize)?;
+        let mut points = vec![on_lane(state, tf).or_else(|| point(state, tf.star))?];
+        // It ends the lane it is on first.
+        points.extend(tf.travel.as_ref().and_then(|leg| point(state, leg.to)));
+        let planned = routes.iter().find(|(r, _)| *r == id);
+        let stars = planned.map_or(&[][..], |(_, stars)| stars);
+        points.extend(stars.iter().filter_map(|&s| point(state, s)));
+        (points.len() > 1).then_some(Route { points, off })
+    }
+}
+
+/// The colours of a route's line and of the one on either side of it.
+pub const ROUTE: [[f32; 4]; 2] = [[1.0; 4], CONTESTED];
+
+/// The dashes of a route's line `long` pixels long, `seconds` on: 8 drawn
+/// and 4 left out, moving along it 10 pixels a second (`0x7783c0`).
+pub fn dashes(long: f32, seconds: f32) -> Vec<[f32; 2]> {
+    const DASH: f32 = 8.0;
+    const STEP: f32 = 12.0;
+    let first = (seconds * 10.0).rem_euclid(STEP) - STEP;
+    (0..)
+        .map(|i| first + i as f32 * STEP)
+        .take_while(|&at| at < long)
+        .map(|at| [at.max(0.0), (at + DASH).min(long)])
+        .filter(|[a, b]| b > a)
+        .collect()
 }
 
 /// A link between two stars as the original's map draws it (`0x5688c0`):
 /// a line a pixel wide with one half as bright on either side of it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Lane {
-    pub from: [f32; 2],
-    pub to: [f32; 2],
+    pub from: [f32; 3],
+    pub to: [f32; 3],
     /// Its colour, five bits a channel.
     pub color: [u8; 3],
     /// Its place in the shimmer, 0 to 1 of a turn; `None` for a colour
@@ -73,11 +123,12 @@ const LANE_BETWEEN: [u8; 3] = [15, 15, 15];
 impl Lane {
     /// The colours of the line and of its two sides, `seconds` into the
     /// shimmer; `None` below the High graphic detail, where it is still.
-    /// The line has 20 32nds of the lane's colour and the sides 10 (the
-    /// depth shade, `0x568840`, in the plane). The shimmer (0.125 turns a
+    /// The line has the depth shade (`0x568840`, range 200) of its two
+    /// ends' mean `depth` in 32nds of the lane's colour, 20 in the plane,
+    /// and the sides half of that. The shimmer (0.125 turns a
     /// second, `0x90f2c8`) multiplies a channel by 0.75, or by up to 1.25
     /// near the top of its wave, and leaves a full one as it is.
-    pub fn colors(&self, seconds: Option<f32>) -> [[f32; 4]; 2] {
+    pub fn colors(&self, seconds: Option<f32>, depth: f32) -> [[f32; 4]; 2] {
         let light = match (self.shimmer, seconds) {
             (Some(at), Some(s)) => {
                 let wave = ((at + s * 0.125).fract() * std::f32::consts::TAU).cos();
@@ -89,7 +140,8 @@ impl Lane {
             }
             _ => 1.0,
         };
-        [20u32, 10].map(|shade| {
+        let near = (depth_shade(depth, 200.0) * 31.0).round() as u32;
+        [near, near / 2].map(|shade| {
             let c = self.color.map(|c| {
                 let v = (u32::from(c) * shade / 32) as f32;
                 (v * light).round().min(31.0) / 31.0
@@ -261,12 +313,14 @@ pub fn colour_of(colour: Option<u8>, e: EmpireId) -> [f32; 4] {
     pick.copied().unwrap_or(COLORS[e.0 as usize % COLORS.len()])
 }
 
-fn point(state: &GameState, star: moo3_core::StarId) -> Option<[f32; 2]> {
-    state
-        .galaxy
-        .stars
-        .get(star.0 as usize)
-        .map(|s| [s.position.x.to_f64() as f32, s.position.y.to_f64() as f32])
+fn point(state: &GameState, star: moo3_core::StarId) -> Option<[f32; 3]> {
+    state.galaxy.stars.get(star.0 as usize).map(|s| {
+        [
+            s.position.x.to_f64() as f32,
+            s.position.y.to_f64() as f32,
+            s.height.to_f64() as f32,
+        ]
+    })
 }
 
 impl Scene {
@@ -287,7 +341,7 @@ impl Scene {
                 continue;
             };
             bounds = Some(match bounds {
-                None => (at, at),
+                None => ([at[0], at[1]], [at[0], at[1]]),
                 Some((lo, hi)) => (
                     [lo[0].min(at[0]), lo[1].min(at[1])],
                     [hi[0].max(at[0]), hi[1].max(at[1])],
@@ -317,25 +371,14 @@ impl Scene {
             }
         }
         for tf in seen_task_forces(state, viewer) {
-            let Some(at) = point(state, tf.star) else {
+            let Some(at) = on_lane(state, tf).or_else(|| point(state, tf.star)) else {
                 continue;
-            };
-            // On a lane, part of the way to the next star.
-            let at = match &tf.travel {
-                Some(leg) => match point(state, leg.to) {
-                    Some(to) if leg.total > moo3_core::Fixed::ZERO => {
-                        let t = (leg.progress.to_f64() / leg.total.to_f64()).clamp(0.0, 1.0) as f32;
-                        [at[0] + (to[0] - at[0]) * t, at[1] + (to[1] - at[1]) * t]
-                    }
-                    _ => at,
-                },
-                None => [at[0], at[1]],
             };
             // With the install's pictures the window draws each task force
             // as its species' ship instead (plan 7.14, C4).
             if STAR_PICTURES.get().is_none() {
                 shapes.push(Shape::Disc {
-                    at: [at[0], at[1]],
+                    at,
                     radius: 2.5,
                     color: empire_color(state, tf.owner),
                 });
@@ -347,6 +390,7 @@ impl Scene {
             nebulae: crate::nebula::all(state),
             lanes: lanes(state, viewer, false),
             dust: crate::dust::all(state),
+            routes: Vec::new(),
         }
     }
 }
@@ -358,44 +402,22 @@ impl Scene {
     pub fn show_borders(&mut self, state: &GameState, viewer: Option<EmpireId>) {
         self.lanes = lanes(state, viewer, true);
     }
-
-    /// Draws each route (a task force and the stars it will go to, in
-    /// order) as lines in its owner's colour: only `viewer`'s own task
-    /// forces, as other empires' orders are not the viewer's to see (QA
-    /// v14 saw every empire's routes as coloured lanes).
-    pub fn add_routes(
-        &mut self,
-        state: &GameState,
-        routes: &[(moo3_core::TaskForceId, Vec<moo3_core::StarId>)],
-        viewer: Option<EmpireId>,
-    ) {
-        for (id, stars) in routes {
-            let Some(tf) = state.fleets.task_forces.get(id.0 as usize) else {
-                continue;
-            };
-            if viewer.is_some_and(|v| v != tf.owner) {
-                continue;
-            }
-            let color = empire_color(state, tf.owner);
-            let mut from = point(state, tf.star);
-            for s in stars {
-                let to = point(state, *s);
-                if let (Some(a), Some(b)) = (from, to) {
-                    self.shapes.push(Shape::Line {
-                        from: a,
-                        to: b,
-                        width: 2.5,
-                        color,
-                    });
-                }
-                from = to;
-            }
-        }
-    }
 }
 
-/// Where a star is on the map, in parsecs.
-pub fn star_point(state: &GameState, star: moo3_core::StarId) -> Option<[f32; 2]> {
+/// Where a task force on a lane is, part of the way to its next star.
+pub fn on_lane(state: &GameState, tf: &moo3_sim::fleet::TaskForce) -> Option<[f32; 3]> {
+    let leg = tf.travel.as_ref()?;
+    if leg.total <= moo3_core::Fixed::ZERO {
+        return None;
+    }
+    let (from, to) = (point(state, tf.star)?, point(state, leg.to)?);
+    let t = (leg.progress.to_f64() / leg.total.to_f64()).clamp(0.0, 1.0) as f32;
+    Some([0, 1, 2].map(|i| from[i] + (to[i] - from[i]) * t))
+}
+
+/// Where a star is on the map, in parsecs: across, down the screen, and
+/// up out of the plane.
+pub fn star_point(state: &GameState, star: moo3_core::StarId) -> Option<[f32; 3]> {
     point(state, star)
 }
 
@@ -423,7 +445,10 @@ pub fn star_at(
 /// The task forces the map shows `viewer`: its own, and those its scan
 /// reached as the turn ended (`0x5667b0` asks for the empire's bit in the
 /// task force's `+0x1c`, `0x49e4f0`; see [`moo3_sim::sight`]). All of them
-/// with no viewer.
+/// with no viewer. One away on an Antaran expedition is no task force any
+/// more (order 86 moves its ships to the empire's list at `+0x274`, and the
+/// turn's clean-up, `0x6c3060`, deletes it from its sector's list, which is
+/// what the map goes through), so it has no place on the map.
 pub fn seen_task_forces(
     state: &GameState,
     viewer: Option<EmpireId>,
@@ -435,7 +460,7 @@ pub fn seen_task_forces(
             .is_none_or(|(v, s)| t.owner == *v || s.sees(t, sight::cloaked(state, t)))
     };
     let forces = state.fleets.task_forces.iter();
-    forces.filter(|t| !t.disbanded && sees(t)).collect()
+    forces.filter(|t| t.active() && sees(t)).collect()
 }
 
 /// The contested-system grey, `(15, 15, 15)` of 31 (`0x769330`).
@@ -734,19 +759,19 @@ mod tests {
         // As on a capture of the original's first turn: a white lane's
         // line at 19 of 31 and its sides at 9, whatever the moment.
         let mut lane = Lane {
-            from: [0.0; 2],
-            to: [1.0; 2],
+            from: [0.0; 3],
+            to: [1.0; 3],
             color: LANE_HALF,
             shimmer: None,
         };
         let bits = |c: [[f32; 4]; 2]| c.map(|c| [c[0], c[2]].map(|v| (v * 31.0).round() as u8));
-        assert_eq!(bits(lane.colors(Some(2.0))), [[19, 19], [9, 9]]);
+        assert_eq!(bits(lane.colors(Some(2.0), 0.0)), [[19, 19], [9, 9]]);
         // A blue one shimmers on High only: 7 and 19, by 0.75 to 1.25.
         lane.color = LANE;
         lane.shimmer = Some(0.0);
-        assert_eq!(bits(lane.colors(None)), [[7, 19], [3, 9]]);
-        assert_eq!(bits(lane.colors(Some(2.0)))[0], [5, 14]);
-        assert_eq!(bits(lane.colors(Some(0.0)))[0], [9, 24]);
+        assert_eq!(bits(lane.colors(None, 0.0)), [[7, 19], [3, 9]]);
+        assert_eq!(bits(lane.colors(Some(2.0), 0.0))[0], [5, 14]);
+        assert_eq!(bits(lane.colors(Some(0.0), 0.0))[0], [9, 24]);
     }
 
     #[test]
@@ -918,6 +943,14 @@ mod tests {
         let label = star_label(&three, star, None);
         assert_eq!(label, Some(empire_color(&three, them)));
         assert_eq!(star_words(&three, star, None, "Sol"), "Sol");
+    }
+
+    #[test]
+    fn a_route_is_dashed_and_moves_along() {
+        assert_eq!(dashes(20.0, 0.0), [[0.0, 8.0], [12.0, 20.0]]);
+        // Half a second on, five pixels along: the dash before comes in.
+        assert_eq!(dashes(20.0, 0.5), [[0.0, 1.0], [5.0, 13.0], [17.0, 20.0]]);
+        assert!(dashes(0.0, 3.0).is_empty());
     }
 
     #[test]

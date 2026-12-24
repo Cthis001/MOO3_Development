@@ -11,6 +11,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::choose_race::Card;
+use crate::dropdown::{self, Dropdown, Item};
 use crate::screen::{Area, View};
 
 pub const LAYOUT: &str = "NewGame";
@@ -284,6 +285,9 @@ pub struct Screen {
     pub auto_run: Option<crate::setup::TextField>,
     /// The race blurb's first line shown: its box scrolls (plan 7.14, B4).
     pub blurb: usize,
+    /// The open list, by its place in [`LISTS`], and its box's corner and
+    /// size.
+    pub open: Option<(usize, [f32; 2], [f32; 2])>,
 }
 
 impl Screen {
@@ -308,7 +312,16 @@ impl Screen {
             items,
             auto_run: Some(field),
             blurb: 0,
+            open: None,
         }
+    }
+
+    /// The open drop-down's list.
+    pub fn list(&self) -> Option<Dropdown> {
+        let (i, at, size) = self.open?;
+        let items = self.items[i].iter().cloned().map(Item::from).collect();
+        let picked = usize::from(self.choices.lists[i]);
+        Some(Dropdown::open(at, size, items, picked))
     }
 
     /// The screen for a network game, where the original hides the
@@ -320,10 +333,11 @@ impl Screen {
     }
 
     /// A key: typing goes into the auto-run box; Enter starts and
-    /// Escape (`None`) goes back.
+    /// Escape (`None`) closes the open list, or goes back.
     pub fn key(&mut self, key: Option<&crate::setup::Key>) -> Option<Done> {
         use crate::setup::Key;
         match key {
+            None if self.open.take().is_some() => None,
             None => Some(Done::Back),
             Some(Key::Enter) => Some(Done::Start),
             Some(k) => {
@@ -336,9 +350,18 @@ impl Screen {
         }
     }
 
-    /// A click at `p` among the screen's `parts`; `back` for the right
-    /// button, which steps a list back.
-    pub fn click(&mut self, parts: &[Area], p: [f32; 2], back: bool) -> Option<Done> {
+    /// A click at `p` among the screen's `parts`; `right` for the right
+    /// button, which the drop-downs do not take. An open list takes any
+    /// click: a line picks, and anywhere else only closes it.
+    pub fn click(&mut self, parts: &[Area], p: [f32; 2], right: bool) -> Option<Done> {
+        let list = self.list();
+        if let Some(((i, _, _), list)) = self.open.take().zip(list) {
+            crate::screen::set_pressed(dropdown::CLOSE);
+            if let Some(line) = list.line_at(p).and_then(|l| u8::try_from(l).ok()) {
+                self.choices.lists[i] = line;
+            }
+            return None;
+        }
         // The blurb's scroll bar: its arrows and track, down the right of
         // the blurb's box (at 139,35 in the race box, 279 by 128; the bar
         // 15 wide at its x 264, from its y 2 to 131).
@@ -350,7 +373,8 @@ impl Screen {
                 return None;
             }
         }
-        let name = crate::screen::hit(parts, p).map(|a| a.name.clone())?;
+        let on = crate::screen::hit(parts, p)?;
+        let name = on.name.clone();
         match name.as_str() {
             START => return Some(Done::Start),
             BACK => return Some(Done::Back),
@@ -366,9 +390,9 @@ impl Screen {
             _ => {}
         }
         if let Some(i) = LISTS.iter().position(|(l, _)| *l == name) {
-            let n = self.items[i].len().max(1) as u8;
-            let v = &mut self.choices.lists[i];
-            *v = if back { (*v + n - 1) % n } else { (*v + 1) % n };
+            if !right {
+                self.open = Some((i, on.at, on.size));
+            }
         }
         if let Some(&(_, flag)) = CHECKS.iter().find(|(c, _)| *c == name) {
             self.choices.flags[flag] = !self.choices.flags[flag];
@@ -526,15 +550,31 @@ mod tests {
     fn lists_counters_and_boxes_change_the_settings() {
         let mut screen = Screen::new(Choices::default(), card(), "Testers", &words);
         let at = |n: &str| area(n, [0.0, 0.0], [10.0, 10.0]);
-        // Difficulty steps forward, and back round to the end.
+        // Every box opens its own list and changes nothing by itself.
+        for (i, (rect, key)) in LISTS.iter().enumerate() {
+            let before = screen.choices.clone();
+            screen.click(&[at(rect)], [1.0, 1.0], false);
+            let list = screen.list().unwrap();
+            let lines: Vec<String> = list.items.iter().map(|i| i.words.clone()).collect();
+            assert_eq!(Some(lines), words(key));
+            assert_eq!(list.picked, usize::from(before.lists[i]));
+            assert_eq!(list.at, [0.0, 10.0]);
+            // A click off the list closes it, and does nothing else.
+            assert_eq!(screen.click(&[at(START)], [1.0, 1.0], false), None);
+            assert!(screen.list().is_none());
+            assert_eq!(screen.choices, before);
+        }
+        // Difficulty's fourth line; a right click opens no list.
+        screen.click(&[at("ngoRDDDi")], [1.0, 1.0], true);
+        assert!(screen.list().is_none());
         screen.click(&[at("ngoRDDDi")], [1.0, 1.0], false);
-        assert_eq!(screen.choices.lists[1], 1);
-        screen.click(&[at("ngoRDDDi")], [1.0, 1.0], true);
-        screen.click(&[at("ngoRDDDi")], [1.0, 1.0], true);
+        screen.click(&[], [1.0, 45.0], false);
         assert_eq!(screen.choices.lists[1], 3);
-        // The galaxy list wraps after its two items.
+        assert!(screen.list().is_none());
+        // Escape closes the list before it leaves the screen.
         screen.click(&[at("ngoRDDGa")], [1.0, 1.0], false);
-        screen.click(&[at("ngoRDDGa")], [1.0, 1.0], false);
+        assert_eq!(screen.key(None), None);
+        assert!(screen.list().is_none());
         assert_eq!(screen.choices.lists[2], 0);
         // The senate box clears the senate win.
         screen.click(&[at("ngoRChVO")], [1.0, 1.0], false);

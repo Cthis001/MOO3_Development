@@ -17,8 +17,8 @@
 //! panel over their own layouts, as the original's do (`0x44a480` and
 //! `0x44a620` open both): [`Panel::plans`].
 
-use crate::main_screen::{ScreenContent, Table};
-use crate::screen::View;
+use crate::image::{clipped, Placed};
+use crate::screen::{Painter, View};
 use crate::setup::{Key, TextField};
 use moo3_net::SaveGame;
 use std::path::{Path, PathBuf};
@@ -35,6 +35,20 @@ pub const LOAD_PLANS_PANEL: &str = "Empire_LoadDevPlan_Panel";
 pub const PLANS_EXTENSION: &str = "dat";
 /// The panels' parts.
 pub const LIST: &str = "GListRct";
+/// The list's scroll bar thumb.
+const LIST_THUMB: &str = "GListShk";
+/// A row's layout (`LoadSave_SaveGameEntry`, the plans' `Empire_SavePlanEntry`):
+/// 572 by 30, so five whole rows show and most of a sixth. The scroll bar
+/// is right of the rows.
+const ENTRY: &str = "LoadSave_SaveGameEntry";
+const PLAN_ENTRY: &str = "Empire_SavePlanEntry";
+const ENTRY_ROOT: &str = "GListTmp";
+const ENTRY_PARTS: [&str; 3] = ["NameRect", "TurnRect", "RaceRect"];
+const ROW: f32 = 30.0;
+const ROW_WIDTH: f32 = 572.0;
+const SHOWN: usize = 5;
+/// What lights the picked row.
+const PICKED: &str = "c4white_semi";
 pub const NAME_BOX: &str = "SavNameR";
 pub const NAME_TEXT: &str = "SavNameR/@3,4";
 pub const HEADER: &str = "Header";
@@ -206,12 +220,19 @@ pub fn path_of(dir: &Path, name: &str) -> PathBuf {
 pub struct Saved {
     pub name: String,
     pub path: PathBuf,
-    /// Turns played.
+    /// Turns played, with those before the original's save it began from.
     pub turns: u32,
     /// The player's race (its place in the race list), if a person plays.
     pub race: Option<u8>,
     /// One of the original game's saves, which the panel never deletes.
     pub original: bool,
+}
+
+/// The turns played when one of the original's saves (its bytes `data`)
+/// was made: the original counts from 1.
+fn original_turns(file: &str, data: &[u8]) -> Option<u32> {
+    let save = moo3_data::gam::Save::parse(file, data).ok()?;
+    Some(u32::from(save.turn(file).ok()?.max(1)) - 1)
 }
 
 /// The player's empire slot in a game's start, if a person plays.
@@ -237,12 +258,19 @@ pub fn list(dir: &Path) -> Vec<Saved> {
             let race = player_slot(&save)
                 .and_then(|slot| save.start.empires.get(usize::from(slot).checked_sub(1)?))
                 .map(|e| e.race);
+            // A game that began from one of the original's saves goes on
+            // from its turn.
+            let before = save
+                .original
+                .as_deref()
+                .and_then(|data| original_turns(&name, data))
+                .unwrap_or(0);
             Some((
                 when,
                 Saved {
                     name,
                     path,
-                    turns: save.turns.len() as u32,
+                    turns: before + save.turns.len() as u32,
                     race,
                     original: false,
                 },
@@ -367,6 +395,8 @@ pub struct Panel {
     pub dir: PathBuf,
     pub saves: Vec<Saved>,
     pub picked: Option<usize>,
+    /// The first save the list shows.
+    pub first: usize,
     /// The name to save as.
     pub name: TextField,
     pub ask: Option<Ask>,
@@ -385,6 +415,7 @@ impl Panel {
             dir,
             saves: Vec::new(),
             picked: None,
+            first: 0,
             name: TextField::with(suggested, NAME_MAX),
             ask: None,
             problem: None,
@@ -405,6 +436,7 @@ impl Panel {
             saves: list_plans(&dir),
             dir,
             picked: None,
+            first: 0,
             name: TextField::with("", NAME_MAX),
             ask: None,
             problem: None,
@@ -462,7 +494,52 @@ impl Panel {
         if let Some(d) = &self.originals {
             self.saves.extend(list_originals(d));
         }
+        self.pick_named();
+    }
+
+    /// Picks the save the name is of, if any, and scrolls to it.
+    fn pick_named(&mut self) {
         self.picked = self.saves.iter().position(|s| s.name == self.name.text);
+        if let Some(i) = self.picked {
+            self.first = self.first.clamp((i + 1).saturating_sub(SHOWN), i);
+        }
+        self.first = self.first.min(self.last_first());
+    }
+
+    /// The last first row that still fills the list.
+    fn last_first(&self) -> usize {
+        self.saves.len().saturating_sub(SHOWN)
+    }
+
+    /// Scrolls the list `by` rows.
+    pub fn scroll(&mut self, by: isize) {
+        let last = self.last_first();
+        self.first = self.first.min(last).saturating_add_signed(by).min(last);
+    }
+
+    /// A click `at` in the list box, `size` big: its bar scrolls it, and a
+    /// row is picked.
+    pub fn list_click(&mut self, at: [f32; 2], size: [f32; 2]) {
+        if at[0] >= ROW_WIDTH {
+            let total = self.saves.len();
+            let by = crate::screen::bar_step(at[1], size[1], self.first, total, SHOWN);
+            return self.scroll(by);
+        }
+        let row = self.first + (at[1].max(0.0) / ROW) as usize;
+        if row < self.saves.len() {
+            crate::screen::set_pressed(crate::screen::LIST_PICK);
+            self.pick(row);
+        }
+    }
+
+    /// The pointer dragged `at` in the list box, `size` big: the thumb
+    /// under it follows it. Whether it was on the bar.
+    pub fn list_drag(&mut self, at: [f32; 2], size: [f32; 2]) -> bool {
+        let on = at[0] >= ROW_WIDTH;
+        if on {
+            self.first = crate::screen::bar_at(at[1], size[1], self.saves.len(), SHOWN);
+        }
+        on
     }
 
     fn target(&self) -> PathBuf {
@@ -546,16 +623,15 @@ impl Panel {
             Some(Key::Enter) => self.confirm(),
             Some(k) if self.mode == Mode::Save && self.ask.is_none() => {
                 self.name.key(k);
-                self.picked = self.saves.iter().position(|s| s.name == self.name.text);
+                self.pick_named();
                 None
             }
             Some(_) => None,
         }
     }
 
-    /// What the panel shows. `race` names a race by its place in the
-    /// race list.
-    pub fn content(&self, race: &dyn Fn(u8) -> String) -> ScreenContent {
+    /// What the panel shows, but for the list's rows ([`Self::rows_drawn`]).
+    pub fn content(&self) -> View {
         let mut view = View::default();
         if let Some(p) = &self.problem {
             view.texts.insert(HEADER.into(), p.clone());
@@ -564,40 +640,77 @@ impl Panel {
             view.texts
                 .insert(NAME_TEXT.into(), self.name.shown(self.ask.is_none()));
         }
-        let rows = self
-            .saves
+        let total = self.saves.len();
+        if total > SHOWN {
+            let part = [self.first, SHOWN].map(|n| n as f32 / total as f32);
+            view.thumbs.insert(LIST_THUMB.into(), part);
+        } else {
+            view.still.push(LIST_THUMB.into());
+        }
+        view
+    }
+
+    /// The words of the rows that show, the cut one at the foot too: name,
+    /// turn and race (`race` names one by its place in the race list), and
+    /// whether the row is picked.
+    pub fn rows(&self, race: &dyn Fn(u8) -> String) -> Vec<([String; 3], bool)> {
+        self.saves
             .iter()
             .enumerate()
+            .skip(self.first)
+            .take(SHOWN + 1)
             .map(|(i, s)| {
-                let mark = if Some(i) == self.picked { "> " } else { "" };
-                let name = format!("{mark}{}", s.name);
-                if self.plans {
-                    return vec![name];
-                }
-                vec![
-                    name,
-                    // Counted from 1, as the original's list does.
-                    (s.turns + 1).to_string(),
-                    s.race.map(race).unwrap_or_default(),
-                ]
-            })
-            .collect();
-        ScreenContent {
-            view,
-            tables: vec![Table {
-                gap: 0,
-                rect: LIST,
-                // NAME, TURN and RACE start at 13, 376 and 463 of 587.
-                columns: if self.plans {
-                    vec![8]
+                let words = if self.plans {
+                    [s.name.clone(), String::new(), String::new()]
                 } else {
-                    vec![8, 627, 776]
-                },
-                headings: Vec::new(),
-                rows,
-                clicks: Vec::new(),
-            }],
+                    [
+                        s.name.clone(),
+                        // Counted from 1, as the original's list does.
+                        (s.turns + 1).to_string(),
+                        s.race.map(race).unwrap_or_default(),
+                    ]
+                };
+                (words, Some(i) == self.picked)
+            })
+            .collect()
+    }
+
+    /// A row's layout name.
+    pub fn entry(&self) -> &'static str {
+        if self.plans {
+            PLAN_ENTRY
+        } else {
+            ENTRY
         }
+    }
+
+    /// The rows that show, each laid out as `entry`, in the list box at
+    /// `at`, `size` big.
+    pub fn rows_drawn(
+        &self,
+        entry: &moo3_data::layout::Layout,
+        (at, size): ([f32; 2], [f32; 2]),
+        race: &dyn Fn(u8) -> String,
+        paint: &mut dyn Painter,
+    ) -> Vec<Placed> {
+        let areas = crate::screen::areas(entry, [0.0, 0.0], &View::default());
+        let root = areas.iter().find(|a| a.name == ENTRY_ROOT);
+        let root = root.map_or([0.0, 0.0], |a| a.at);
+        let end = [at[0] + ROW_WIDTH, at[1] + size[1]];
+        let mut out = Vec::new();
+        for (n, (words, picked)) in self.rows(race).into_iter().enumerate() {
+            let mut view = View::default();
+            for (part, words) in ENTRY_PARTS.into_iter().zip(words) {
+                view.texts.insert(part.into(), words);
+                view.dark.push(part.into());
+            }
+            let lit = if picked { PICKED } else { "" };
+            view.pictures.insert(ENTRY_ROOT.into(), lit.into());
+            let origin = [at[0] - root[0], at[1] + n as f32 * ROW - root[1]];
+            let row = crate::screen::lay_out(entry, origin, &view, paint);
+            out.extend(row.into_iter().filter_map(|p| clipped(p, at, end)));
+        }
+        out
     }
 }
 
@@ -667,6 +780,50 @@ mod tests {
         assert!(p.saves.is_empty());
     }
 
+    /// Twelve saves in a list that shows five whole rows: its arrows, track,
+    /// thumb and wheel reach the last one, and a click picks what is there.
+    #[test]
+    fn a_long_list_scrolls_to_its_last_save() {
+        let mut p = Panel::open(Mode::Load, scratch("long"), "");
+        p.saves = (0..12)
+            .map(|i| Saved {
+                name: format!("s{i:02}"),
+                path: format!("s{i:02}.moo3save").into(),
+                turns: i,
+                race: None,
+                original: false,
+            })
+            .collect();
+        let size = [587.0, 176.0];
+        let shown = |p: &Panel| p.rows(&|_| String::new())[0].0[0].clone();
+        assert_eq!(p.content().thumbs[LIST_THUMB], [0.0, 5.0 / 12.0]);
+        // The down arrow a row, the track a page, never past the end.
+        p.list_click([580.0, 170.0], size);
+        assert_eq!(shown(&p), "s01");
+        p.list_click([580.0, 155.0], size);
+        assert_eq!(shown(&p), "s06");
+        p.scroll(9);
+        assert_eq!(shown(&p), "s07");
+        assert_eq!(p.picked, None, "the bar picks nothing");
+        p.list_click([20.0, 4.0 * ROW + 5.0], size);
+        assert_eq!(p.click(CONFIRM), Some(Act::Load("s11.moo3save".into())));
+        // The thumb dragged to the top; the rows drag nothing.
+        assert!(p.list_drag([580.0, 16.0], size));
+        assert_eq!(shown(&p), "s00");
+        assert!(!p.list_drag([20.0, 100.0], size));
+        // A typed name scrolls to its save.
+        p.mode = Mode::Save;
+        p.name = TextField::with("s1", NAME_MAX);
+        p.key(Some(&Key::Text("0".into())));
+        assert_eq!((p.picked, p.first), (Some(10), 6));
+        // A list that fits has nothing to scroll.
+        p.saves.truncate(5);
+        p.pick_named();
+        p.scroll(1);
+        assert_eq!(p.first, 0);
+        assert_eq!(p.content().still, [LIST_THUMB]);
+    }
+
     #[test]
     fn names_become_file_names() {
         let d = Path::new("saves");
@@ -699,6 +856,40 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// A game that began from one of the original's saves goes on from its
+    /// turn: one of turn 200 (as the original counts), three turns later.
+    #[test]
+    fn a_game_from_an_originals_save_lists_its_own_turn() {
+        fn section(tag: &str, body: &[u8]) -> Vec<u8> {
+            // Tags are stored back to front.
+            let mut b: Vec<u8> = tag.bytes().rev().collect();
+            b.extend((body.len() as u32).to_be_bytes());
+            b.extend(body);
+            b
+        }
+        let mut game = vec![0xc1, 0, 0];
+        game.extend(200u16.to_be_bytes());
+        game.resize(game.len() + 6 * 4 + 8 + 3, 0);
+        let mut original = section("HEADR3SV", &[]);
+        original.extend(section("GAMMGRSV", &game));
+        let d = scratch("from-original");
+        for (name, turns) in [("at once", 0), ("later", 3)] {
+            let mut s = save(turns);
+            s.original = Some(original.clone());
+            write(&path_for(&d, name), &s).unwrap();
+        }
+        let p = Panel::open(Mode::Save, d.clone(), "");
+        let rows = p.rows(&|_| String::new());
+        let turn = |name: &str| {
+            rows.iter()
+                .find(|r| r.0[0] == name)
+                .map(|r| r.0[1].as_str())
+        };
+        assert_eq!(turn("at once"), Some("200"));
+        assert_eq!(turn("later"), Some("203"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn development_plans_have_their_own_panels_and_files() {
         let dir = scratch("plans");
@@ -719,7 +910,7 @@ mod tests {
         let mut p = Panel::open_plans(Mode::Load, dir.clone());
         assert_eq!(p.layout(), LOAD_PLANS_PANEL);
         assert_eq!(p.click(CONFIRM), None, "nothing picked");
-        assert_eq!(p.content(&|_| String::new()).tables[0].rows, [["Mines"]]);
+        assert_eq!(p.rows(&|_| String::new())[0].0, ["Mines", "", ""]);
         p.pick(0);
         assert_eq!(p.click(CONFIRM), Some(Act::Load(path.clone())));
         assert_eq!(p.click(DELETE_PLANS), None);
@@ -858,8 +1049,8 @@ mod tests {
         assert_eq!(p.question(), Some(DELETE_PANEL));
         assert_eq!(p.click(CONFIRM), Some(Act::Delete(path_for(&d, "only"))));
         // Two turns played: the list shows the turn it is on, 3.
-        let c = p.content(&|r| format!("race {r}"));
-        assert_eq!(c.tables[0].rows, vec![vec!["> only", "3", "race 5"]]);
+        let rows = p.rows(&|r| format!("race {r}"));
+        assert_eq!(rows, [(["only", "3", "race 5"].map(String::from), true)]);
         let empty = Panel::open(Mode::Load, scratch("none"), "");
         assert_eq!(empty.picked, None);
         let _ = std::fs::remove_dir_all(&d);

@@ -153,7 +153,7 @@ pub(crate) mod tests {
     use super::*;
     use moo3_sim::{Controller, EmpireSetup, GalaxyConfig};
 
-    fn game() -> GameState {
+    pub(crate) fn game() -> GameState {
         let setups: Vec<_> = (0..3)
             .map(|i| EmpireSetup {
                 name: format!("E{i}"),
@@ -169,6 +169,33 @@ pub(crate) mod tests {
             })
             .collect();
         GameState::with_empires(5, &GalaxyConfig::default(), &setups)
+    }
+
+    /// A task force with no ships, at `star`.
+    pub(crate) fn force(owner: EmpireId, star: StarId) -> moo3_sim::fleet::TaskForce {
+        moo3_sim::fleet::TaskForce {
+            id: TaskForceId(0),
+            owner,
+            name: String::new(),
+            mission: 0,
+            size: 0,
+            stealth: 0,
+            star,
+            rings: Default::default(),
+            travel: None,
+            route: Vec::new(),
+            colonize: None,
+            disbanded: false,
+            disbanding: false,
+            scrapping: false,
+            troops: Vec::new(),
+            expedition: false,
+            duty: None,
+            last_star: None,
+            blocked: false,
+            fresh: false,
+            strike_orbit: None,
+        }
     }
 
     /// A game with the install's starting fleets, when there is one.

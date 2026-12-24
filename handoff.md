@@ -2,13 +2,13 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (section 9
-discovery, with its open rows, probes, leads and older handoffs) still stands:
-`git show 7375793:handoff.md`.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before is
+`git show f0f155c:handoff.md` (the galaxy map's drawing, 9.27). What it and the ones it
+names list as left, next or for the next QA still stands.
 
 ## What this thread did
 
-Branch `claude/project-thread-bll814`, on main `7375793`. Plan and outcome:
+Plan and outcome:
 [`docs/plans/new-game-seeds-autosave.md`](docs/plans/new-game-seeds-autosave.md).
 
 * Every new game has its own galaxy: menu, QUICK GAME, New Game, hosted
