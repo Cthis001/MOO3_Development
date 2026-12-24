@@ -3844,7 +3844,7 @@ fn empires_hire_entourage_leaders() {
     assert_eq!(rules.leaders.entourage.len(), 3);
     assert_eq!(rules.leaders.hire_per_mille, [500, 250, 125, 63]);
     let mut seen = 0;
-    s.advance_turn();
+    let first = s.advance_turn();
     // Every empire gets a ruler and a plain leader in its first turn, and
     // keeps them.
     let rulers: Vec<_> = s.empires[1..]
@@ -3856,9 +3856,35 @@ fn empires_hire_entourage_leaders() {
         assert!(usize::from(r.kind) < 9 && usize::from(r.style) < 7);
         assert_eq!(e.deputy.unwrap().luck, 50);
     }
+    // Each who joins is told of once, by name, to the empire they join
+    // (`0x673340`), and each whose luck runs out too (`0x68e800`).
+    let named = |r: &moo3_sim::TurnReport, e: moo3_core::EmpireId, kind: &str| -> Vec<String> {
+        let of = r.reports.iter().filter(|x| x.empire == e && x.kind == kind);
+        of.map(|x| match &x.value1 {
+            Some(moo3_sim::reports::Value::Leader(name)) => name.clone(),
+            v => panic!("{kind}: {v:?}"),
+        })
+        .collect()
+    };
+    let mut there: Vec<Vec<String>> = Vec::new();
+    for e in &s.empires {
+        there.push(named(&first, e.id, "EntourageLeader"));
+    }
     for _ in 0..40 {
-        s.advance_turn();
-        for e in &s.empires {
+        let report = s.advance_turn();
+        for (e, had) in s.empires.iter().zip(&mut there) {
+            let left = named(&report, e.id, "LeaderDied");
+            had.retain(|n| !left.contains(n));
+            had.extend(named(&report, e.id, "EntourageLeader"));
+            let mut now: Vec<String> = e
+                .entourage
+                .iter()
+                .flatten()
+                .map(|x| x.name.trim().to_owned())
+                .collect();
+            now.sort();
+            had.sort();
+            assert_eq!(*had, now, "told of everyone who came and went");
             let ids: Vec<_> = e.entourage.iter().flatten().map(|x| x.leader).collect();
             let mut d = ids.clone();
             d.sort_unstable();
@@ -3882,6 +3908,27 @@ fn empires_hire_entourage_leaders() {
     for bits in &s.hired.0 {
         assert_eq!(bits & !0b111, 0);
     }
+}
+
+/// A planet whose people have all but gone is lost at the turn's end, and
+/// its owner is told.
+#[test]
+fn a_dying_planets_owner_is_told_it_is_lost() {
+    use moo3_sim::reports::{kind, Value};
+    let mut s = two_races();
+    let (star, orbit) = home_planet(&s, 1);
+    let id = s.empires[1].id;
+    let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+    let mut planets = system.planets.iter_mut();
+    let p = planets.find(|p| p.orbit == orbit).unwrap();
+    for r in &mut p.body.regions {
+        r.population = moo3_core::Fixed::ZERO;
+    }
+    let report = s.advance_turn();
+    let lost = Some(Value::Planet { star, orbit });
+    let mut told = report.reports.iter();
+    let told = told.find(|r| r.kind == kind::LOST_PLANET_POP_DOWN && r.value1 == lost);
+    assert_eq!(told.map(|r| r.empire), Some(id));
 }
 
 /// Shipped warships fight a battle to a result, the same each time.

@@ -605,7 +605,7 @@ entry holds:
   spent nothing on building has its industry in all eight.
 * the pollution the planet still absorbs after its own building (how far
   `level(spend)` under "Pollution" above would go below 0), read as AU
-  ([`original-bugs.md`](../original-bugs.md), 123), and `f` from there.
+  ([`original-bugs.md`](../original-bugs.md), 128), and `f` from there.
 
 **What points cost.** `money = ceil(points x OverDriveProd[tier][level])`,
 where `level` is the empire's `OverProd` adds, rounded (empire slot 213).
@@ -628,7 +628,7 @@ tries a planet. When the money does not reach, what there is buys
 The points go in through `0x665470` with its last argument 0, which does
 not count as a turn of building. An item on its first turn is therefore
 held one point short, and is paid for in full
-([`original-bugs.md`](../original-bugs.md), 124).
+([`original-bugs.md`](../original-bugs.md), 129).
 
 **Ported** as `military_grants::spend`, called at the end of
 `homeworld::spend_budgets`. Until then the port took the money and bought

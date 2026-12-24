@@ -19,6 +19,12 @@ pub struct EntourageLeader {
     /// Its description's string id (column 1, such as `LEADDE52`), which
     /// a saved leader keeps (`+0x38`).
     pub description: String,
+    /// Its portrait's file name but for the size at its end (column 2,
+    /// `EvonLeader04_`, then `LRG` or `SML`).
+    pub picture: String,
+    /// Its three icons, likewise (columns 4, 6 and 8, then `lg` or `sm`),
+    /// each with its words' string id (columns 5, 7 and 9).
+    pub icons: [(String, String); 3],
     /// What the leader does while in the entourage (column 3).
     pub modifiers: Vec<Modifier>,
     /// Columns 10 and 11; `-1` when empty (the original stores `0xff`).
@@ -165,6 +171,8 @@ pub fn load(set: &RuleSet) -> Result<LeaderRules> {
             out.entourage.push(EntourageLeader {
                 name: row.key.clone(),
                 description: text(1).to_owned(),
+                picture: text(2).to_owned(),
+                icons: [4, 6, 8].map(|c| (text(c).to_owned(), text(c + 1).to_owned())),
                 modifiers,
                 species: int(10).unwrap_or(-1),
                 race: int(11).unwrap_or(-1),

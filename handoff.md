@@ -3,9 +3,9 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs
-before are `git show 65d445e:handoff.md` (the Victory screen),
-`git show 201aa30:handoff.md` (the ORION SENATE tab) and
-`git show 8a1ec29:handoff.md` (QA round 15 screens): their "Left" and "For
+before are `git show 33fa0da:handoff.md` (SitRep events, links and the High
+Council), `git show 65d445e:handoff.md` (the Victory screen) and
+`git show 201aa30:handoff.md` (the ORION SENATE tab): their "Left" and "For
 the next QA" still stand, as do the older ones they name.
 
 ## What this thread did
@@ -23,7 +23,7 @@ of a save where the port had none by turn 51. Plan:
 * Build points against the autosaves went from 0.79 to 0.92 of the
   original's to 0.99 to 1.04. `driver.sh compare` moved by a few matches
   only (gross 120 to 123, taxes in 137 to 138 of 654; none fell overall).
-* Bugs 123 and 124 recorded. No golden hash moved: those games have no
+* Bugs 128 and 129 recorded. No golden hash moved: those games have no
   rules loaded. Games with the install's rules do play out differently.
 
 ## Left
@@ -35,7 +35,7 @@ of a save where the port had none by turn 51. Plan:
   and 6 points into the person's Colony Ship and the port 5 and 5.
 * The original's turn 27 is one game. The port now does that in 20 of 300.
 * `tests/original.rs`: the same nine tests fail with the install as it is,
-  on main too (the handoff before says why).
+  on main too (`git show 65d445e:handoff.md` says why).
 
 ## For the next QA
 
