@@ -468,7 +468,7 @@ fn looks(
                 if p.body.destroyed {
                     return Some("PIANSSFire3");
                 }
-                let [warmth, air] = match p.body.terraformed {
+                let climate = match p.body.terraformed {
                     Some(t) => t.map(|v| v.round()),
                     None => [
                         i64::from(p.body.temperature_index),
@@ -476,7 +476,7 @@ fn looks(
                     ],
                 };
                 let kept = p.body.look.as_ref().map(|l| l.pictures[0].as_str());
-                planets?.pick(warmth, air, usize::from(p.variant), kept)
+                planets?.pick(climate, usize::from(p.variant), kept)
             });
             Look::Planet {
                 picture: picture.map(str::to_owned),

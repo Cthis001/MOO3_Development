@@ -8031,6 +8031,34 @@ pub(crate) mod tests {
         );
     }
 
+    /// QA saw these red, pink and teal in the original. The first two were
+    /// terraformed out of the kind their pictures are of (row 7.14).
+    #[test]
+    fn planets_keep_their_pictures_on_the_turn_200_save() {
+        let Some((state, me, names)) = turn_200() else {
+            return;
+        };
+        let install = moo3_data::Install::from_env().unwrap().unwrap();
+        let rules = install.rules().unwrap();
+        let pictures = moo3_data::rules::PlanetPictures::load(&rules).unwrap();
+        let rows = planets_list(&state, me, &names, PlanetPicks::default()).2;
+        for (name, surface, clouds) in [
+            ("Chi Caneri III", "PISNSSRed1", "PIANSSBarr3"),
+            ("Klystron III", "PISNSSGas8", "PIANSSMixed2"),
+            ("Klystron IV", "PISNSSGree4", "PIANSSWat4"),
+        ] {
+            let (climate, number, look) = rows
+                .iter()
+                .filter_map(|&at| planet_line(&state, me, &names, at, [0, 0]))
+                .find(|l| l.view.texts["plstRPNa"] == name)
+                .and_then(|l| l.climate)
+                .expect(name);
+            let kept = |i: usize| look.as_ref().map(|l| l.pictures[i].as_str());
+            assert_eq!(pictures.pick(climate, number, kept(0)), Some(surface));
+            assert_eq!(pictures.clouds(climate, number, kept(1)), Some(clouds));
+        }
+    }
+
     /// The KLACKON turn-200 save in the install, its person and the names;
     /// none without them.
     fn turn_200() -> Option<(GameState, EmpireId, Names)> {
