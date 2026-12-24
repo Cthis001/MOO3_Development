@@ -35,7 +35,8 @@ use moo3_sim::{Command, GameState};
 
 use crate::ambassador::{self, Dice, People};
 use crate::clips::Viewed;
-use crate::image::{Image, Placed};
+use crate::dropdown::{self, Dropdown};
+use crate::image::Placed;
 use crate::main_screen::{
     planet_name, race_code, relation_colour, relation_level, shown_empire, Names, RACE_CODES,
 };
@@ -1410,7 +1411,9 @@ impl Exchange {
             }
         }
         if x.draft.menu {
-            out.extend(x.menu_pieces(game, panel, &areas, paint));
+            if let Some(list) = x.menu_list(game, &areas) {
+                out.extend(list.pictures(paint));
+            }
         }
         out
     }
@@ -1420,59 +1423,18 @@ impl Exchange {
         self.draft.menu
     }
 
-    /// Where the open emphasis list's rows go: under its box, over
-    /// whatever is there.
-    fn menu_rows(areas: &[Area]) -> Vec<([f32; 2], [f32; 2])> {
-        let Some(b) = named(areas, EMPHASIS) else {
-            return Vec::new();
-        };
-        let [w, h] = b.size;
-        (1..=NEW_EMPHASIS.len())
-            .map(|i| ([b.at[0], b.at[1] + h * i as f32], [w, h]))
-            .collect()
-    }
-
-    fn menu_pieces(
-        &self,
-        game: &Game,
-        panel: &Layout,
-        areas: &[Area],
-        paint: &mut dyn Painter,
-    ) -> Vec<Placed> {
-        let mut out = Vec::new();
+    /// The open emphasis list, under its box.
+    fn menu_list(&self, game: &Game, areas: &[Area]) -> Option<Dropdown> {
+        let b = named(areas, EMPHASIS)?;
         let (list, english) = if self.panel == Panel::Incoming {
             ("RPEMP", &REPLY_EMPHASIS)
         } else {
             ("PREMP", &NEW_EMPHASIS)
         };
-        let Some(style) = style_of(panel, EMPHASIS, 0) else {
-            return out;
-        };
-        // A row is the sixth of the seven frames of the box's picture: a
-        // fill with a black edge.
-        let fill = paint.picture("pulldn_menu").and_then(|p| {
-            let h = p.height / 7;
-            let dot = p.crop(5, 5 * h + h / 2, 1, 1);
-            dot.rgba.get(..4)?.try_into().ok()
-        });
-        let k = paint.scale();
-        for (i, (at, size)) in Self::menu_rows(areas).into_iter().enumerate() {
-            out.push(plain([0, 0, 0, 255], at, size));
-            out.push(plain(
-                fill.unwrap_or([70, 138, 182, 255]),
-                [at[0] + 1.0, at[1] + 1.0],
-                [size[0] - 2.0, size[1] - 2.0],
-            ));
-            if let Some(image) = paint.text(&game.listed(list, i, english), &style) {
-                let s = [image.width as f32 / k, image.height as f32 / k];
-                out.push(Placed {
-                    image,
-                    at: [at[0] + style.inset, at[1] + (size[1] - s[1]) / 2.0],
-                    size: s,
-                });
-            }
-        }
-        out
+        let line = |i| dropdown::Item::from(game.listed(list, i, english));
+        let items = (0..NEW_EMPHASIS.len()).map(line).collect();
+        let picked = usize::from(self.draft.emphasis);
+        Some(Dropdown::open(b.at, b.size, items, picked))
     }
 
     /// Takes a click at `q` (in the layout's pixels), `None` when it is
@@ -1496,10 +1458,9 @@ impl Exchange {
         // The open drop-down takes the click: a row picks, anything else
         // closes it.
         if std::mem::take(&mut self.draft.menu) {
-            let inside =
-                |(a, s): &([f32; 2], [f32; 2])| (0..2).all(|i| q[i] >= a[i] && q[i] < a[i] + s[i]);
-            if let Some(i) = Self::menu_rows(&areas).iter().position(inside) {
-                screen::set_pressed(screen::LIST_PICK);
+            screen::set_pressed(dropdown::CLOSE);
+            let list = self.menu_list(game, &areas);
+            if let Some(i) = list.and_then(|l| l.line_at(q)) {
                 self.draft.emphasis = u8::try_from(i).unwrap_or(MIDDLE);
             }
             return Some(click);
@@ -1674,13 +1635,6 @@ fn fold<T: Ord>(folded: &mut BTreeSet<T>, what: T) {
     if !folded.remove(&what) {
         folded.insert(what);
     }
-}
-
-/// A rect of one colour.
-fn plain(rgba: [u8; 4], at: [f32; 2], size: [f32; 2]) -> Placed {
-    let mut image = Image::new(1, 1);
-    image.rgba = rgba.to_vec();
-    Placed { image, at, size }
 }
 
 /// How the `n`-th text of a rect is drawn.
@@ -2221,7 +2175,7 @@ mod tests {
         assert_eq!(shown(&heights, 0, 35.0).len(), 4);
         assert_eq!(furthest(&heights, 35.0), 4);
         assert_eq!(shown(&heights, 4, 35.0), [(4, 0.0), (5, 10.0), (6, 20.0)]);
-        let words = Placed::at(Image::new(4, 10), [0.0, 30.0]);
+        let words = Placed::at(crate::image::Image::new(4, 10), [0.0, 30.0]);
         assert_eq!(cut(words.clone(), 35.0).unwrap().size, [4.0, 5.0]);
         assert_eq!(cut(words, 30.0), None);
         assert_eq!(furthest(&heights, 100.0), 0);
@@ -2259,8 +2213,10 @@ mod tests {
         desk.offer(d::THREAT, false);
         assert!(!desk.greyed(SEND));
         desk.button(EMPHASIS);
-        let at = Exchange::menu_rows(&desk.areas())[6].0;
-        desk.press([at[0] + 3.0, at[1] + 3.0], false);
+        let list = desk.x.menu_list(&desk.game(), &desk.areas()).unwrap();
+        assert_eq!(list.items.len(), 7);
+        let at = [list.at[0] + 3.0, list.at[1] + list.size[1] * 6.0 + 3.0];
+        desk.press(at, false);
         desk.button(SEND);
         let sent = Command::SendMessage {
             to: THEM,
