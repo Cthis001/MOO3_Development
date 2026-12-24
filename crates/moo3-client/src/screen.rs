@@ -309,7 +309,8 @@ pub struct View {
     /// no thumb and their arrows are greyed.
     pub still: Vec<String>,
     /// Scrolling texts, by the name their box's `SCRRHOOK` gives them,
-    /// whose bar shows only while there is more than fits.
+    /// whose bar shows only while there is more than fits, besides those
+    /// whose layout says so (`0x40` in the thumb's flags).
     pub bare: Vec<String>,
     /// Scrolling texts, by the same names, whose bar loses its thumb and
     /// has its arrows greyed while there is no more than fits.
@@ -320,6 +321,10 @@ pub struct View {
     pub unlit: Vec<String>,
     /// Rects, by name, whose words are cut at their right edge.
     pub clip: Vec<String>,
+    /// Rects, by name, whose words may run past them up to the right edge
+    /// of the rect around them: the original cuts no words (`0x778a80`),
+    /// and the next column covers what runs into it.
+    pub column: Vec<String>,
     /// Rects, by name, whose words the original draws at another size than
     /// the layout's points give here.
     pub points: std::collections::BTreeMap<String, f32>,
@@ -334,8 +339,8 @@ pub struct View {
     /// The panel open from a tab (`SMRTAPTR`'s target): its tab is drawn
     /// pressed.
     pub open: Option<String>,
-    /// Rects (by name) drawn after their sibling rects, over them: the
-    /// original draws Start New Game's Chosen Race box over the options
+    /// Rects (by name) drawn after their sibling rects, over them, in this
+    /// order: the original draws Start New Game's Chosen Race box over the options
     /// panel listed after it (plan 7.14, B4).
     pub raise: Vec<String>,
     /// How full the bars (`UISLDRBR`) of these rects are, and their
@@ -1491,11 +1496,17 @@ fn place(
                         p.fade(alpha);
                     }
                 }
-                // Words the view clips stop at the rect's right edge (the
-                // FLEETS rows' cells, cthis's screenshot of the original).
-                if view.clip.contains(&name) {
+                // Words the view clips stop at the rect's right edge, or at
+                // their column's (the FLEETS rows' cells).
+                let edge = if view.clip.contains(&name) {
+                    Some(at[0] + size[0])
+                } else if view.column.contains(&name) {
+                    Some(at[0] - pos[0] + TRACK.with(std::cell::Cell::get)[0])
+                } else {
+                    None
+                };
+                if let Some(right) = edge {
                     let k = paint.scale();
-                    let right = at[0] + size[0];
                     for p in &mut out[start..] {
                         let over = p.at[0] + p.size[0] - right;
                         if over > 0.0 && p.size[0] > 0.0 {
@@ -1525,8 +1536,10 @@ fn place(
     for child in children.iter().filter(|c| !raised(c)) {
         place(layout, (child, &full), at, view, paint, out);
     }
-    for child in children.iter().filter(|c| raised(c)) {
-        place(layout, (child, &full), at, view, paint, out);
+    for name in &view.raise {
+        for child in children.iter().filter(|c| c.name.text() == *name) {
+            place(layout, (child, &full), at, view, paint, out);
+        }
     }
     TRACK.with(|t| t.set(track));
     TAB_WORDS.with(|t| t.set(words));
@@ -1687,6 +1700,20 @@ fn find_inside<'a>(layout: &'a Layout, rect: &Node, name: &str) -> Option<(&'a N
     })
 }
 
+/// Whether the scroll bar whose thumb is called `thumb` goes, arrows and
+/// all, while everything fits: `0x40` in the thumb's flags (`0x706c10`).
+fn bar_goes(layout: &Layout, thumb: &str) -> bool {
+    layout.nodes.iter().any(|n| {
+        n.class.text() == "SCRLTHMB"
+            && n.values
+                .iter()
+                .any(|v| matches!(v, Value::Tag(t) if t.text() == thumb))
+            && n.values
+                .iter()
+                .any(|v| matches!(v, Value::U8(flags) if flags & 0x40 != 0))
+    })
+}
+
 /// A box with a scrolling list (`SCRRHOOK`) the view scrolls: draws the
 /// list's lines or rows that fit, from the first the view asks for, and
 /// gives back the view for the box's insides, the list left out and its
@@ -1753,8 +1780,9 @@ fn scroll_box(
         if scrolled.last == 0 && view.greyed.contains(&name) {
             v.still.push(thumb.clone());
         }
-        v.thumbs.entry(thumb).or_insert(t);
-        if scrolled.last == 0 && view.bare.contains(&name) {
+        v.thumbs.entry(thumb.clone()).or_insert(t);
+        let goes = view.bare.contains(&name) || bar_goes(layout, &thumb);
+        if scrolled.last == 0 && goes {
             // The bar's parts are the box's children but the list.
             let parts = layout
                 .children(rect)
@@ -2790,6 +2818,56 @@ mod tests {
         assert_eq!(thumb(&placed), ([90.0, 24.0], [10.0, 16.0]));
         assert_eq!(scrolled("List").map(|s| s.first), Some(3));
         assert_eq!(scroll_step("List", 3, -1), 2);
+    }
+
+    /// A bar whose thumb the layout marks (`0x40` in its flags, the
+    /// technology MATRIX's description) shows only when there is more than
+    /// fits; one without the mark (the matrix's rows) always does.
+    #[test]
+    fn a_marked_scroll_bar_goes_when_all_its_words_fit() {
+        let bar = |flags: u8, words: &str| {
+            let mut l = scroll_box_layout("");
+            let thumb = l.nodes.iter_mut().find(|n| n.class == tag("SCRLTHMB"));
+            thumb.unwrap().values.insert(3, Value::U8(flags));
+            let mut view = View::default();
+            view.texts.insert("List".into(), words.into());
+            view.scroll.insert("List".into(), 0);
+            let placed = lay_out(&l, [0.0, 0.0], &view, &mut Fake);
+            placed.iter().filter(|p| p.at[0] == 90.0).count()
+        };
+        let long = ["wwwwwww"; 10].join(" ");
+        assert_eq!((bar(2, "short"), bar(66, "short")), (1, 0));
+        assert_eq!((bar(2, &long), bar(66, &long)), (1, 1));
+    }
+
+    /// Raised rects go over the others in the order given: the technology
+    /// screen puts its panel, then the open tab, over the shut one.
+    #[test]
+    fn raised_rects_are_drawn_in_the_order_given() {
+        let mut nodes = vec![rect(1, [2, 0, 0, 0, 0], [0.0; 2], [100.0; 2])];
+        for (i, name) in ["Open", "Panel", "Shut"].into_iter().enumerate() {
+            let (id, at) = (2 + i as u32, 10.0 * (i + 1) as f32);
+            let (last, next) = ([0, 2, 3][i], [3, 4, 0][i]);
+            let mut r = rect(id, [0, 1, last, next, 20 + id], [at, 0.0], [5.0, 5.0]);
+            r.name = tag(name);
+            nodes.push(r);
+            nodes.push(hook(20 + id, id, 0, "BINFODSP", Value::Str("frame".into())));
+        }
+        let l = Layout {
+            name: "Tabs".into(),
+            flags: 0,
+            nodes,
+        };
+        let order = |raise: &[&str]| -> Vec<f32> {
+            let view = View {
+                raise: raise.iter().map(|r| (*r).to_owned()).collect(),
+                ..View::default()
+            };
+            let placed = lay_out(&l, [0.0, 0.0], &view, &mut Fake);
+            placed.iter().map(|p| p.at[0]).collect()
+        };
+        assert_eq!(order(&[]), [10.0, 20.0, 30.0]);
+        assert_eq!(order(&["Panel", "Open"]), [30.0, 20.0, 10.0]);
     }
 
     #[test]

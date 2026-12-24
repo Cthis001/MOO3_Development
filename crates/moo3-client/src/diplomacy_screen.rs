@@ -548,12 +548,11 @@ impl Game<'_> {
         })
     }
 
-    /// How many ships are in an empire's task forces.
+    /// How many ships are in an empire's task forces (`0x4319d0`), those
+    /// away on an Antaran expedition left out: the original keeps them in
+    /// a list of their own (empire `+0x274`).
     fn strength(&self, id: EmpireId) -> usize {
-        let ships = self.state.fleets.ships.iter();
-        ships
-            .filter(|s| s.owner == id && !s.gone && s.task_force.is_some())
-            .count()
+        ships_in_service(self.state, id)
     }
 
     fn worlds(&self, id: EmpireId) -> usize {
@@ -561,6 +560,18 @@ impl Game<'_> {
         let planets = systems.flat_map(|s| &s.planets);
         planets.filter(|p| p.owner == Some(id)).count()
     }
+}
+
+fn ships_in_service(state: &GameState, id: EmpireId) -> usize {
+    let forces = &state.fleets.task_forces;
+    let home = |t: &moo3_core::TaskForceId| {
+        let t = forces.get(t.0 as usize);
+        t.is_some_and(|t| !t.expedition)
+    };
+    let ships = state.fleets.ships.iter();
+    ships
+        .filter(|s| s.owner == id && !s.gone && s.task_force.as_ref().is_some_and(home))
+        .count()
 }
 
 /// The rows of a list that show in `room` from the `first`-th, the last
@@ -1998,6 +2009,36 @@ mod tests {
 
     const ME: EmpireId = EmpireId(1);
     const THEM: EmpireId = EmpireId(2);
+
+    /// MILITARY STRENGTH counts the ships in task forces, but not those
+    /// away on an Antaran expedition, nor the reserve.
+    #[test]
+    fn military_strength_leaves_out_expeditions() {
+        use moo3_core::{ShipId, StarId, TaskForceId};
+        let mut s = GameState::new(1, &Default::default());
+        s.fleets = Default::default();
+        for i in 0..2 {
+            let mut t = crate::orders::tests::force(THEM, StarId(0));
+            t.id = TaskForceId(i);
+            t.expedition = i == 1;
+            s.fleets.task_forces.push(t);
+        }
+        for task_force in [Some(0), Some(0), Some(1), None] {
+            s.fleets.ships.push(moo3_sim::fleet::Ship {
+                id: ShipId(s.fleets.ships.len() as u32),
+                owner: THEM,
+                design: 0,
+                star: StarId(0),
+                task_force: task_force.map(TaskForceId),
+                gone: false,
+                regroup: 0,
+                settle: None,
+                orbit: None,
+            });
+        }
+        assert_eq!(ships_in_service(&s, THEM), 2);
+        assert_eq!(ships_in_service(&s, ME), 0);
+    }
 
     /// A game with the install's rules, empires 1 and 2 in contact, and
     /// the install's layouts.

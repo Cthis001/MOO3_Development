@@ -2,8 +2,9 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (section 9
-discovery, PR 508, with its list of older handoffs) is `git show 7375793:handoff.md`.
+[`docs/project-plan.md`](docs/project-plan.md). The handoffs before:
+`git show b883b68:handoff.md` (SitRep technologies, with PRs 509 to 511) and
+`git show 7375793:handoff.md` (section 9 discovery, PR 508, with its list of older ones).
 
 ## What this thread did
 

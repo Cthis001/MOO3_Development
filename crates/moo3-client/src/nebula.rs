@@ -202,7 +202,7 @@ const FACES: [(usize, f32, usize, usize); 6] = [
 /// size squared times 6 (`0.5 x 4 x 3`), at most 0.95 (`0x90f350`). The
 /// original also shrinks and dims a puff by its depth (`0x568840`, range
 /// 500, between 0.7 and 1), which is 1 at every height a star has.
-pub fn triangles(puffs: &[Puff], seconds: f32) -> Vec<Corner> {
+pub fn triangles(puffs: &[Puff], seconds: f32, camera: &crate::Camera) -> Vec<Corner> {
     let spread = SIZE * 1.75;
     let full = SIZE * SIZE * 6.0;
     let axes = [[1.0f32, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
@@ -210,9 +210,8 @@ pub fn triangles(puffs: &[Puff], seconds: f32) -> Vec<Corner> {
     for p in puffs {
         let m = turning(angles_at(p, seconds));
         let place = |v: [f32; 3]| -> [f32; 2] {
-            let x = m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2] + p.centre[0];
-            let y = m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2] + p.centre[1];
-            [x, y]
+            let on = |r: usize| m[r][0] * v[0] + m[r][1] * v[1] + m[r][2] * v[2] + p.centre[r];
+            camera.flat([on(0), on(1), on(2)])
         };
         for (&picture, (axis, sign, across, down)) in p.faces.iter().zip(FACES) {
             let n = axes[axis].map(|c| c * SIZE * sign);
@@ -319,7 +318,7 @@ mod tests {
         // With no turn the cube sits square (the tables give the first
         // turn a quarter turn at 0, which only swaps two axes): two faces
         // face the viewer and four are edge on.
-        let t = triangles(&[flat], 0.0);
+        let t = triangles(&[flat], 0.0, &crate::Camera::new([800.0, 600.0]));
         assert_eq!(t.len(), 36);
         let lights: Vec<f32> = t.chunks(6).map(|f| f[0].alpha).collect();
         let lit = lights.iter().filter(|&&a| a > 0.1).count();
@@ -330,7 +329,7 @@ mod tests {
         // Spinning moves the corners but keeps every light in range.
         let mut spun = flat;
         spun.spin = [100.0, 50.0, 25.0];
-        let moved = triangles(&[spun], 3.0);
+        let moved = triangles(&[spun], 3.0, &crate::Camera::new([800.0, 600.0]));
         assert_ne!(moved[0].at, t[0].at);
         assert!(moved.iter().all(|c| (0.0..=0.95).contains(&c.alpha)));
     }
