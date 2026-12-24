@@ -17,6 +17,9 @@ from QA copy B's round 5 (tested on main 345925b, before PR 508).
   original's turn 200 save and saved again was listed as turn 1. `saves::list` now
   starts from the original save's own turn (`gam::Save::turn`). RESUME GAME's list in
   Multi-player Setup uses the same count.
+* The save lists scroll (bar, thumb, wheel), so saves past the ninth load. Their rows are
+  the original's (`LoadSave_SaveGameEntry`, 30 high, five whole ones; the picked row is
+  lit, not marked `>`). The development plans' lists share this.
 * Race Picks from GAME MENU (view only, CLOSE) and the chosen race's name on its card
   were already in PR 508; nothing was changed for them.
 * Checked with the real install on the KLACKON turn 200 save: all three are right.
