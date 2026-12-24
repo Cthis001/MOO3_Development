@@ -34,6 +34,7 @@ pub mod error;
 pub mod gam;
 pub mod install;
 pub mod layout;
+pub mod mesh;
 pub mod mob;
 pub mod model;
 pub mod modifier;

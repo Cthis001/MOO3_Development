@@ -126,7 +126,45 @@ turns it 10 degrees a second. Two slips are kept, rows 70 and 71 in
 
 Layouts with the hook: the shipyards (new design and design pictures),
 reserves, the planet's space forces panel and the task force screen. The
-port shows the new design tab's so far (`View::models`).
+port shows the new design tab's so far (`View::models`, and `View::bases` for
+the orbital bases below).
+
+## The orbital bases (`.QSM`, `tQSMDisplay`)
+
+An orbital base is not a voxel model but a mesh of textured triangles, in
+`Graphics.mob` under `Graphics/Space Combat/QSMs/`, its pictures in `Orbital
+Textures/` beside it (26 models). For a design of the class Orbital the
+shipyards empty the `VOXLDISP` rect (`0x517670`) and show the mesh in the
+`QSMDISPL` rect inside it (`SDQSMDis`, `0x517720`, `0x5118f0`).
+
+**Which** (`0x523630`): by the owner's family and the hull's `UseGraph`
+(`TechTables.txt`, 1 to 7, the number the ships' `shp0N` go by). 1 and 2 are
+`Shp<Race>Doom`, 3 to 5 `Shp<Race>Sta1`, 6 and 7 `Shp<Race>Sta2`; the New
+Orions have `ShpOriSta2` up to 3, then `ShpOriSta1`. A Battle Cruiser hull is
+3, so its base is `Sta1`.
+
+**The file** (big-endian):
+
+| What | Size |
+|---|---|
+| vertices, `u16` count | 32 each: place, direction (3 `f32` each), texture place (2 `f32`) |
+| strips, `u16` count | 8 each, not needed to draw |
+| faces, `u16` count | 19 each: direction (3 `f32`), 3 corners (`u16`), texture (`u8`, from 1; 0 none) |
+| textures, `u8` count | each a name ending in NUL, then an `f32` |
+
+Some files list more textures than their faces use and end in rubbish, and a
+few have directions that are not numbers, which get the least light. Texture
+places run past 1 and repeat.
+
+**Drawing** (`0x4f6670`, `0x4f8440`): the mesh turns about its own `z` by 0.5
+radians a second, is tipped by 10.8 radians about `x`, and is drawn at 0.009
+pixels a unit from the rect's middle. The light comes from the picture's right
+(+x): 0.99 of it, and no less than 0.55 (0.7 for family 4; 0.8 for 1, 5 and
+7), smooth between corners. What the drawing flag `0x44` of `0x778d10` does is
+not known; that the larger depth is the nearer is taken from the voxel models
+and looks right. The port is `moo3-data/src/mesh.rs` and
+`moo3-client/src/base_model.rs`, in SHIP DESIGN only; the battles do not draw
+them yet (plan 9.14).
 
 ## In the space battle
 

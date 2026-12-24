@@ -312,18 +312,6 @@ impl Canvas {
     /// A planet: a ball with its map wrapped round it, lit from the side
     /// and `turned` by a part of a circle.
     pub fn globe(&mut self, at: [f32; 2], radius: f32, map: Option<&Image>, turned: f32) {
-        self.ball(at, radius, map, turned, 0.0);
-    }
-
-    /// [`Canvas::globe`], nowhere darker than `least` of its full light.
-    pub fn ball(
-        &mut self,
-        at: [f32; 2],
-        radius: f32,
-        map: Option<&Image>,
-        turned: f32,
-        least: f32,
-    ) {
         let r = radius.max(2.0);
         if !self.shows(at, r) {
             return;
@@ -356,7 +344,7 @@ impl Canvas {
                     }
                     None => [120.0, 120.0, 130.0],
                 };
-                let light = light([dx, dy], dz).max(least);
+                let light = light([dx, dy], dz);
                 let edge = ((1.0 - flat.sqrt()) * r).min(1.0);
                 self.mix(x, y, color.map(|c| (c * light).min(255.0)), edge);
             }

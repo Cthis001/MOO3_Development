@@ -12,6 +12,7 @@
 pub mod ambassador;
 pub mod amounts;
 pub mod assets;
+pub mod base_model;
 pub mod battle_canvas;
 pub mod battle_panel;
 pub mod battle_view;
@@ -50,6 +51,7 @@ pub mod options;
 pub mod orbital;
 pub mod orders;
 pub mod personnel;
+pub mod planet_ball;
 pub mod planet_screen;
 pub mod question;
 pub mod race_picks;
