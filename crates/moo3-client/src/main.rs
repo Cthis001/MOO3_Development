@@ -11190,7 +11190,7 @@ impl App {
             view.advance(passed.as_secs_f32().min(0.25));
             if let Some(a) = &self.audio {
                 for s in view.sounds(was, view.time, a.effects(), self.session.player) {
-                    a.play_combat(&s);
+                    a.play_combat(&s, &mut view.crowd, view.time);
                 }
             }
             if view.finished() {
