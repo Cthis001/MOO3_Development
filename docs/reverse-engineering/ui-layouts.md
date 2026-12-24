@@ -1492,7 +1492,7 @@ The star system screen marks a planet with a battle `Battle`.
 | `AtkPlngR` | the attacker and its main race, battle intensity, the three weapons, collateral damage, battle plan, READY | yes; a click steps the plan on and a right click back (the original drops a list) |
 | `PreBttlR` | the gravity, terrain and battlefield each side's race rates best (`0x5958d0`, `0x595960`, `0x5959f0`), and the turns the planet has been contested | yes; the turns are in the header, as the list does not scroll |
 | `GroundCombat_Phase2Overview_Panel` | each side's units by type (`0x43fab0`) | yes; the enemy's show `?` until the two have met |
-| `GroundCombat_Phase2Details_Panel` | ORDER OF BATTLE, a tree: each side, its forces, their units (`0x440ef0`) | yes (pass 200); it does not fold, and a force goes by its size and number, as the port gives forces no names |
+| `GroundCombat_Phase2Details_Panel` | ORDER OF BATTLE, a tree: each side, its forces, their units (`0x440ef0`) | yes (pass 200). A click on a heading folds away what is under it (`0x440e70`); all start open, and no mark shows which are folded. A force without a name goes by its size and number |
 | `UnitInfo` | the picked unit's figures (`0x4407b0`): its type, race, level, equipment, what its race rates best, and its stats before the battlefield (`0x59e690`), with its hits less its wounds (`0x59f280`) | yes (pass 200) |
 
 DETAILS and OVERVIEW (`Go2DtlsR`, `Go2OvrvR`) change tabs. The lists in
@@ -1573,6 +1573,10 @@ screen.
 task force (plan `plans/8.7-task-force-assembly.md`, 2026-12-23,
 `task_force_window.rs`). The screen's code is `0x4dd6f0` to `0x4e02a0`, and
 it works on a task force builder (`0x5a10d0` to `0x5a4270`).
+
+The same file has a second screen, `deplySrc` (TASK FORCE DEPLOYMENT: a galaxy
+map, sectors and mobilization points). The program holds its names (`0x907524` to
+`0x907567`) but nothing refers to them, so it never opens.
 
 `0x44d9b0` opens it from DEPLOY TASK FORCE, from GO TO TASK FORCE CREATION
 (`GoTFCreR` on the system screen), and after the ground force screen for an
@@ -1709,8 +1713,8 @@ refreshed by `0x43e400`, its buttons `0x43ec70`)** opens for Control Combat.
 24,131). `StrcIntR` counts "now / at opening"; `GFrcsSld`, `DevelSld` and
 `PopulSld` are bars of plain green (`UISLDRBR`, 15-bit colour 992) under
 `pic_measuremeter03_outline`; `BtRepLst` is the report, kept at its end. The
-bombardment animation, the mercator map's bursts and the sounds are plan
-row 9.16.
+planet's explosions and the sounds are in
+[`ground-combat.md`](ground-combat.md), "The planet under fire".
 
 ## Multi-player setup
 

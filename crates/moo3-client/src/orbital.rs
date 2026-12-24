@@ -15,8 +15,10 @@ use moo3_sim::bombardment::{quota, Act, Attack, Figures, PRESSES};
 use moo3_sim::{Command, GameState};
 
 use crate::main_screen::{Names, ScreenContent};
+use crate::mixer::Cue;
 use crate::scheduler::{self as sch, Name};
 use crate::screen::{self, Area};
+use crate::siege_globe::{self, Fire};
 
 /// A planet's row, and where its picture goes in it.
 pub const ENTRY: &str = "bmbEntry";
@@ -64,7 +66,7 @@ pub struct Row {
 }
 
 /// The phase, while the player is in it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Orbital {
     pub rows: Vec<Row>,
     /// The page is up, or ORBITAL ATTACK over it.
@@ -75,8 +77,67 @@ pub struct Orbital {
     pub first: usize,
     /// How many lines ORBITAL ATTACK's report is scrolled back from its end.
     pub back: usize,
+    /// How far ORBITAL ATTACK's numbers have come.
+    pub count: Count,
     /// The `CEDEALL` question is up.
     pub asking: bool,
+}
+
+/// ORBITAL ATTACK's numbers on their way down (`0x43e400`): after an attack
+/// they fall a third of what is gone each second, and only then is the
+/// attack in the report.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Count {
+    /// Ground forces, buildings and people shown.
+    pub shown: [f64; 3],
+    /// How many of the steps are in the report.
+    pub told: usize,
+    /// Seconds since the last fall.
+    since: f32,
+}
+
+impl Count {
+    /// Before anything was done at `a`.
+    pub fn new(a: &Attack) -> Count {
+        Count {
+            shown: numbers(a.before),
+            ..Count::default()
+        }
+    }
+
+    /// `seconds` go by; whether anything changed.
+    pub fn advance(&mut self, a: &Attack, seconds: f32) -> bool {
+        let mut changed = false;
+        while let Some(step) = a.steps.get(self.told) {
+            if !matches!(step.act, Act::Destroy | Act::Bombard | Act::Unload) {
+                self.told += 1;
+                changed = true;
+                continue;
+            }
+            self.since += seconds;
+            if self.since < 1.0 {
+                return changed;
+            }
+            self.since = 0.0;
+            let goal = numbers(step.after);
+            let of = numbers(a.before);
+            for ((n, goal), of) in self.shown.iter_mut().zip(goal).zip(of) {
+                let next = *n - (of - goal) / 3.0;
+                // The third step gets there, whatever the rounding.
+                *n = if next < goal + 1e-6 { goal } else { next };
+            }
+            if self.shown == goal {
+                self.told += 1;
+            }
+            return true;
+        }
+        changed
+    }
+}
+
+fn numbers(f: Figures) -> [f64; 3] {
+    let people = f.population.to_f64();
+    [f.defenders as f64, f.buildings as f64, people]
 }
 
 /// What a click on the page does.
@@ -152,6 +213,7 @@ impl Orbital {
         }
         self.open = Some(i);
         self.back = 0;
+        self.count = Count::new(&row.attack);
         Some(order(&row.attack, Act::Control))
     }
 
@@ -370,18 +432,14 @@ fn left(before: f64, now: f64) -> f64 {
 }
 
 /// How much is left of the ground forces, development and people.
-pub fn shares(a: &Attack, now: Figures) -> [f64; 3] {
-    let b = a.before;
-    [
-        left(b.defenders as f64, now.defenders as f64),
-        left(b.buildings as f64, now.buildings as f64),
-        left(b.population.to_f64(), now.population.to_f64()),
-    ]
+pub fn shares(a: &Attack, now: [f64; 3]) -> [f64; 3] {
+    let was = numbers(a.before);
+    std::array::from_fn(|i| left(was[i], now[i]))
 }
 
 /// The report's entries so far: after each attack what is gone since the
 /// screen opened, and the landings.
-pub fn report(a: &Attack, strings: &Strings) -> Vec<String> {
+fn report(a: &Attack, told: usize, strings: &Strings) -> Vec<String> {
     const LOSSES: [(&str, &str, &str); 3] = [
         (
             "BTRGRFRC",
@@ -407,10 +465,10 @@ pub fn report(a: &Attack, strings: &Strings) -> Vec<String> {
         a.before.buildings > 0,
         a.before.population > Fixed::ZERO,
     ];
-    for s in &a.steps {
+    for s in a.steps.iter().take(told) {
         match s.act {
             Act::Destroy | Act::Bombard | Act::Unload => {
-                let left = shares(a, s.after);
+                let left = shares(a, numbers(s.after));
                 for (i, (key, field, plain)) in LOSSES.into_iter().enumerate() {
                     let gone = (1.0 - left[i]) * 100.0;
                     if before[i] && gone > 0.0 {
@@ -462,23 +520,25 @@ pub fn report_bar(areas: &[Area], p: [f32; 2]) -> Option<isize> {
 }
 
 /// What ORBITAL ATTACK shows, its report scrolled `back` lines from the end.
-pub fn screen_content(state: &GameState, a: &Attack, back: usize, names: &Names) -> ScreenContent {
+pub fn screen_content(
+    state: &GameState,
+    a: &Attack,
+    count: &Count,
+    back: usize,
+    names: &Names,
+) -> ScreenContent {
     let strings = &names.strings;
     let mut c = ScreenContent::default();
     let v = &mut c.view;
-    let (b, now) = (a.before, a.now());
     let t = &mut v.texts;
-    let of = |now: i64, was: i64| format!("{now} / {was}");
-    t.insert("GFrcCntR#2".into(), of(now.defenders, b.defenders));
+    let [forces, buildings, people] = count.shown;
+    let was = numbers(a.before);
+    t.insert("GFrcCntR#2".into(), format!("{forces:.0} / {:.0}", was[0]));
     t.insert(
         "DevlCntR#2".into(),
-        of(now.buildings as i64, b.buildings as i64),
+        format!("{buildings:.0} / {:.0}", was[1]),
     );
-    let people = [now.population, b.population].map(Fixed::to_f64);
-    t.insert(
-        "PoplCntR#2".into(),
-        format!("{:.2} / {:.2}", people[0], people[1]),
-    );
+    t.insert("PoplCntR#2".into(), format!("{people:.2} / {:.2}", was[2]));
     let (at, name) = planet(state, a).unwrap_or_default();
     t.insert("PlntNmeR#2".into(), name);
     t.insert("CtrldByR#2".into(), sch::empire_name(state, a.owner));
@@ -502,11 +562,11 @@ pub fn screen_content(state: &GameState, a: &Attack, back: usize, names: &Names)
             crate::system_screen::specials(p, names),
         );
     }
-    let left = shares(a, now);
+    let left = shares(a, count.shown);
     for (rect, share) in ["GrdFrceR", "DevelopR", "PopulatR"].into_iter().zip(left) {
         t.insert(rect.into(), format!("{:.0}%", share * 100.0));
     }
-    t.insert(REPORT.into(), report(a, strings).concat());
+    t.insert(REPORT.into(), report(a, count.told, strings).concat());
     // It shows its end, where the last attack is.
     let last = screen::scrolled(REPORT).map_or(0, |s| s.last);
     let first = if back == 0 {
@@ -544,6 +604,29 @@ pub fn press(a: &Attack, areas: &[Area], p: [f32; 2]) -> Option<Press> {
     lit(a, act).then(|| Press::Order(order(a, act)))
 }
 
+/// What `act` looks and sounds like at `a`, before it is carried out
+/// (`0x43ec20` and the buttons' own).
+pub fn effect(a: &Attack, act: Act) -> (Option<Fire>, Option<Cue>) {
+    let once = |name| Some(Cue::Play(vec![(name, 1.0, false)]));
+    let drop = |level: usize| {
+        let strength = moo3_sim::ground::bombard_strength(a.power, level as u8);
+        Some(siege_globe::bombs(strength, level))
+    };
+    match act {
+        Act::Bombard => (drop(1), once("Bombardment_SM")),
+        Act::Unload => {
+            let left = PRESSES.saturating_sub(a.count(Act::Bombard));
+            (drop(left), once("Bombardment-LG"))
+        }
+        Act::Land | Act::LandAll => (None, once("dropTroops")),
+        Act::Destroy => {
+            let sounds = vec![("destroyPlanet", 0.75, false), ("sbe_PhaseBeam", 1.0, true)];
+            (Some(Fire::Destroy), Some(Cue::Play(sounds)))
+        }
+        Act::Control | Act::Auto => (None, None),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -571,6 +654,7 @@ mod tests {
             side: vec![EmpireId(1)],
             owner: EmpireId(2),
             destroyer: false,
+            power: Fixed::ZERO,
             before: figures(5, 200, 8),
             steps: Vec::new(),
         }
@@ -648,7 +732,19 @@ mod tests {
             step(Act::Land, figures(1, 100, 6)),
             step(Act::Land, figures(0, 100, 6)),
         ];
-        let told = report(&a, &Strings::default());
+        // A third each second, and the report after that.
+        let mut c = Count::new(&a);
+        let mut seen = Vec::new();
+        while c.told < 2 {
+            assert!(!c.advance(&a, 0.5));
+            assert!(c.advance(&a, 0.5));
+            seen.push(c.shown[0].round());
+        }
+        assert_eq!(seen[..3], [183.0, 167.0, 150.0]);
+        assert_eq!(seen[3..], [117.0, 100.0, 100.0][..seen.len() - 3]);
+        assert!(c.advance(&a, 0.0) && c.told == 5);
+        assert!(!c.advance(&a, 9.0));
+        let told = report(&a, c.told, &Strings::default());
         assert_eq!(
             told,
             [

@@ -1071,6 +1071,12 @@ struct Hud {
     mission_out: Vec<Command>,
     /// The bombardment phase, which follows once the scheduler is done.
     orbital: moo3_client::orbital::Orbital,
+    /// The planet turning on ORBITAL ATTACK or in the ground battle's
+    /// window, what is to be heard of it, and whether an attack there has
+    /// stopped the music.
+    siege: Option<(Siege, moo3_client::siege_globe::Globe)>,
+    siege_cues: Vec<moo3_client::mixer::Cue>,
+    siege_quiet: bool,
     /// The ground combat phase, which comes last.
     invasion: moo3_client::invasion::Invasion,
     mission_names: [String; 5],
@@ -2249,6 +2255,9 @@ impl Hud {
             phase: Default::default(),
             watch_only: false,
             mission_out: Vec::new(),
+            siege: None,
+            siege_cues: Vec::new(),
+            siege_quiet: false,
             orbital: Default::default(),
             invasion: Default::default(),
             schedule_words: moo3_client::scheduler::WORDS.map(|(tag, plain)| {
@@ -3103,6 +3112,14 @@ impl Hud {
             }
             match orbital::press(a, &areas, q) {
                 Some(Press::Order(order)) => {
+                    if let Command::OrbitalAttack { act, .. } = order {
+                        let (fire, cue) = orbital::effect(a, act);
+                        if let (Some((_, globe)), Some(fire)) = (&mut self.siege, fire) {
+                            globe.hit(fire);
+                        }
+                        self.siege_cues.extend(cue);
+                        self.siege_quiet = true;
+                    }
                     self.orbital.back = 0;
                     self.mission_out.push(order);
                 }
@@ -3175,6 +3192,70 @@ impl Hud {
         out
     }
 
+    /// The planet whose siege is on the screen.
+    fn besieged(&self) -> Option<Siege> {
+        if let Some(w) = &self.ground {
+            return Some((moo3_core::StarId(w.star as u32), w.orbit, true));
+        }
+        let a = self.orbital.target().filter(|_| self.orbital.up)?;
+        Some((a.star, a.orbit, false))
+    }
+
+    /// Have the globe of the planet besieged on the screen ready, or put
+    /// the last one away with its sounds.
+    fn ready_siege(&mut self, state: &GameState) {
+        let at = self.besieged();
+        if self.siege.as_ref().map(|s| s.0) == at {
+            return;
+        }
+        if self.siege.take().is_some() {
+            self.siege_quiet = false;
+            self.siege_cues.push(moo3_client::mixer::Cue::Fade(1.0));
+        }
+        let Some((star, orbit, _)) = at else {
+            return;
+        };
+        let system = state.galaxy.systems.get(star.0 as usize);
+        let planets = system.and_then(Option::as_ref).map(|s| &s.planets);
+        let Some(p) = planets.and_then(|all| all.iter().find(|p| p.orbit == orbit)) else {
+            return;
+        };
+        let [t, a] = moo3_sim::population::climate(&p.body);
+        let climate = [t.round(), a.round()];
+        // No clouds here.
+        let skin = self.skin(climate, usize::from(p.variant), p.body.look.as_deref());
+        let Some(assets) = &mut self.assets else {
+            return;
+        };
+        let map = skin.and_then(|s| assets.picture_named(&s.0));
+        self.siege = at.zip(map).map(|(at, map)| {
+            let globe = moo3_client::siege_globe::Globe::new(map, |n| assets.picture_named(n));
+            (at, globe)
+        });
+    }
+
+    /// `seconds` go by at the planet besieged; whether anything moved.
+    fn advance_siege(&mut self, seconds: f32) -> bool {
+        let turned = self
+            .siege
+            .as_mut()
+            .is_some_and(|(_, globe)| globe.advance(seconds));
+        let o = &mut self.orbital;
+        let a = o.open.and_then(|i| o.rows.get(i)).map(|r| &r.attack);
+        turned | a.is_some_and(|a| o.count.advance(a, seconds))
+    }
+
+    /// The globe of [`Hud::ready_siege`] in `area`.
+    fn siege_globe(&self, area: &moo3_client::screen::Area, scale: f32) -> Option<Placed> {
+        let (_, globe) = self.siege.as_ref()?;
+        let px = (area.size[0] * scale).round().max(3.0) as u32;
+        Some(Placed {
+            image: globe.picture(px),
+            at: area.at,
+            size: area.size,
+        })
+    }
+
     /// ORBITAL ATTACK: its words, its planet and its three bars.
     fn attack_pictures(
         &self,
@@ -3185,7 +3266,13 @@ impl Hud {
     ) -> Vec<Placed> {
         use moo3_client::orbital;
         use moo3_client::screen::Painter;
-        let mut content = orbital::screen_content(state, a, self.orbital.back, &self.names);
+        let mut content = orbital::screen_content(
+            state,
+            a,
+            &self.orbital.count,
+            self.orbital.back,
+            &self.names,
+        );
         let mut out = content_pictures(layout, [0.0, 0.0], &content, painter);
         // Only laid out is it known whether the report has more than fits.
         if let Some(bar) = orbital::still_bar(layout) {
@@ -3194,7 +3281,10 @@ impl Hud {
         }
         let areas = moo3_client::screen::areas(layout, [0.0, 0.0], &View::default());
         let find = |name: &str| areas.iter().find(|a| a.name == name);
-        for (bar, share) in orbital::BARS.into_iter().zip(orbital::shares(a, a.now())) {
+        for (bar, share) in orbital::BARS
+            .into_iter()
+            .zip(orbital::shares(a, self.orbital.count.shown))
+        {
             if let Some(area) = find(bar).filter(|_| share > 0.0) {
                 let mut image = Image::new(1, 1);
                 image.rgba = orbital::BAR_COLOUR.to_vec();
@@ -3211,9 +3301,7 @@ impl Hud {
             }
         }
         let area = find(orbital::GLOBE);
-        out.extend(area.and_then(|area| {
-            self.attacked_globe(state, (a.star, a.orbit), area.at, area.size, painter)
-        }));
+        out.extend(area.and_then(|area| self.siege_globe(area, painter.scale)));
         out
     }
 
@@ -7401,7 +7489,9 @@ impl Hud {
 
     /// A click on the ground battle window: READY gives its orders.
     fn ground_click(&mut self, q: [f32; 2], right: bool, state: &GameState) {
-        use moo3_client::ground_window::{group_at, FIGURES, LAYOUT, OVERVIEW_AT, UNIT_LIST};
+        use moo3_client::ground_window::{
+            group_at, FIGURES, LAYOUT, OVERVIEW_AT, OVERVIEW_LIST, UNIT_LIST,
+        };
         let (Some(window), Some(l)) = (
             self.ground.as_mut(),
             self.all.get(&LAYOUT.to_ascii_lowercase()),
@@ -7416,7 +7506,9 @@ impl Hud {
             .map(|l| moo3_client::screen::areas(l, OVERVIEW_AT, &View::default()))
             .unwrap_or_default();
         let mut lists = parts.iter().chain(&panel);
-        let list = lists.find(|a| (a.name == FIGURES || a.name == UNIT_LIST) && a.contains(q));
+        let list = lists.find(|a| {
+            [FIGURES, UNIT_LIST, OVERVIEW_LIST].contains(&a.name.as_str()) && a.contains(q)
+        });
         if let Some(a) = list {
             let p = [q[0] - a.at[0], q[1] - a.at[1]];
             window.list_click(&a.name, p, a.size);
@@ -7431,6 +7523,12 @@ impl Hud {
         }
         let at = (group_at(&parts, q), hit.name.as_str());
         if let Some(orders) = window.click(at, right, state) {
+            if let Some((_, globe)) = &mut self.siege {
+                globe.hit(moo3_client::siege_globe::BATTLE);
+            }
+            let now = std::time::UNIX_EPOCH.elapsed().unwrap_or_default();
+            self.siege_cues
+                .push(window.noise(now.subsec_millis() as usize));
             self.mission_out.extend(orders);
         }
     }
@@ -7839,6 +7937,8 @@ impl Hud {
         out.extend(content_pictures(l, [0.0, 0.0], &content, painter));
         // Each side's share of the planet, in its colour under the map.
         let parts = moo3_client::screen::areas(l, [0.0, 0.0], &View::default());
+        let globe = parts.iter().find(|a| a.name == moo3_client::orbital::GLOBE);
+        out.extend(globe.and_then(|area| self.siege_globe(area, painter.scale)));
         if let Some(map) = parts.iter().find(|a| a.name == gw::MAP) {
             let share = window.attacker_share(state) * map.size[0];
             let [attacker, defender] = window.sides();
@@ -7873,6 +7973,15 @@ impl Hud {
         }
         if let Some(panel) = self.all.get(&window.panel().to_ascii_lowercase()) {
             out.extend(content_pictures(panel, gw::OVERVIEW_AT, &tab, painter));
+            let areas = moo3_client::screen::areas(panel, gw::OVERVIEW_AT, &View::default());
+            let list = areas.iter().find(|a| a.name == gw::OVERVIEW_LIST);
+            for (name, [x, y], words) in window.overview() {
+                let layout = self.all.get(&name.to_ascii_lowercase());
+                if let (Some(list), Some(l)) = (list, layout) {
+                    let at = [list.at[0] + x, list.at[1] + y];
+                    out.extend(content_pictures(l, at, &words, painter));
+                }
+            }
         }
         out
     }
@@ -10628,6 +10737,8 @@ struct App {
     battle_step: Option<std::time::Instant>,
     /// When the ground battle report last moved on.
     report_step: Option<std::time::Instant>,
+    /// When the planet attacked on the screen last moved on.
+    siege_step: Option<std::time::Instant>,
     battle_drag: Option<MouseButton>,
     /// Where the mouse went down in the battle, to tell a click from a
     /// drag.
@@ -11036,6 +11147,31 @@ impl App {
         event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(sooner));
     }
 
+    /// While a planet is attacked on the screen, turn it, burn it and
+    /// count its people down.
+    fn play_siege(&mut self, event_loop: &ActiveEventLoop) {
+        const STEP: std::time::Duration = std::time::Duration::from_millis(40);
+        self.hud.ready_siege(&self.session.state);
+        let cues = std::mem::take(&mut self.hud.siege_cues);
+        if let Some(a) = &self.audio {
+            cues.into_iter().for_each(|c| a.scene(c));
+        }
+        if self.hud.besieged().is_none() {
+            self.siege_step = None;
+            return;
+        }
+        let now = std::time::Instant::now();
+        let last = *self.siege_step.get_or_insert(now);
+        let passed = now.duration_since(last);
+        if passed >= STEP {
+            self.siege_step = Some(now);
+            if self.hud.advance_siege(passed.as_secs_f32().min(0.25)) {
+                self.refresh();
+            }
+        }
+        wake_by(event_loop, self.siege_step.unwrap_or(now) + STEP);
+    }
+
     /// Move the battle being watched on and draw it, twenty-five times a
     /// second.
     fn play_battle(&mut self, event_loop: &ActiveEventLoop) {
@@ -11079,6 +11215,7 @@ impl App {
         let last = *self.report_step.get_or_insert(now);
         self.report_step = Some(now);
         let passed = now.duration_since(last).as_secs_f32();
+        let was_over = report.over();
         let started = report.advance(passed, |t| audio.and_then(|a| a.voice_length(t)));
         if let Some(a) = audio {
             for t in &started {
@@ -11086,6 +11223,11 @@ impl App {
             }
         }
         let playing = !report.over();
+        if !playing && !was_over {
+            // The battle's noise ends with it (`0x43ff70`).
+            let quiet = moo3_client::mixer::Cue::Fade(0.5);
+            self.hud.siege_cues.push(quiet);
+        }
         if !started.is_empty() {
             self.refresh();
         }
@@ -12252,8 +12394,9 @@ impl App {
             .map_or((moo3_sim::empire::ELDER_SPECIES, 0), |i| {
                 (i.race.species, i.race.race)
             });
-        // READY on a ground battle stops the music (`0x441ed1`).
-        if self.hud.ground.as_ref().is_some_and(|w| w.sent()) {
+        // READY on a ground battle stops the music (`0x441ed1`),
+        // and so does an attack on ORBITAL ATTACK.
+        if self.hud.siege_quiet || self.hud.ground.as_ref().is_some_and(|w| w.sent()) {
             a.no_music();
             return;
         }
@@ -12805,6 +12948,7 @@ impl ApplicationHandler for App {
         self.slide_frames(event_loop);
         self.play_battle(event_loop);
         self.play_ground_report(event_loop);
+        self.play_siege(event_loop);
         self.game_music();
         // Auto-run ends the computer's turns one after another, a frame
         // between them so the map keeps up.
@@ -13829,6 +13973,7 @@ fn main() -> ExitCode {
                 hud.battle_pick(me, at, args.size);
                 continue;
             }
+            hud.ready_siege(&session.state);
             // Laying out first places the screens for the click.
             hud.pictures(&session.state, player, session.queued(), &camera);
             hud.double = double;
@@ -14013,6 +14158,11 @@ fn main() -> ExitCode {
         if let Some(view) = &mut hud.battle {
             view.time = args.battle_time;
         }
+        hud.ready_siege(&session.state);
+        // A little at a time, as the window does.
+        for _ in 0..(args.battle_time * 25.0) as u32 {
+            hud.advance_siege(0.04);
+        }
         // An ambassador is caught at the first picture of their first clip.
         let viewed = hud.viewed(&session.state, player, session.queued());
         let talks = viewed.filter(|_| !args.no_movies);
@@ -14074,6 +14224,7 @@ fn main() -> ExitCode {
         show_nebulae: true,
         battle_step: None,
         report_step: None,
+        siege_step: None,
         battle_drag: None,
         battle_press: None,
         net,
@@ -14388,6 +14539,9 @@ const LEAST_LIGHT: f32 = 0.625;
 
 /// The names of the pictures of a planet's surface and clouds.
 type Skin = (String, Option<String>);
+
+/// The planet a siege's globe is of, and whether its ground battle's.
+type Siege = (moo3_core::StarId, u8, bool);
 
 /// A planet filling a picture `px` across, its climate's `map` round it.
 fn ball(px: u32, map: Option<&Image>) -> Image {

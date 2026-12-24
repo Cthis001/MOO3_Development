@@ -3,7 +3,7 @@
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
-use moo3_client::mixer::{Mixer, Sound};
+use moo3_client::mixer::{Cue, Mixer, Sound};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -178,6 +178,25 @@ impl Audio {
         let voices = names.iter().filter_map(named).map(|(_, s)| s.clone());
         if let Ok(mut m) = self.mixer.lock() {
             m.talk(voices.collect());
+        }
+    }
+
+    /// The sounds of a planet under fire, most of them from the voices'
+    /// archive.
+    pub fn scene(&self, cue: Cue) {
+        let Ok(mut m) = self.mixer.lock() else {
+            return;
+        };
+        match cue {
+            Cue::Fade(seconds) => m.fade_scene(seconds),
+            Cue::Play(names) => {
+                let find = |(name, volume, looped): (&str, f32, bool)| {
+                    let voice = self.voices.get(&name.to_ascii_uppercase());
+                    let sound = voice.or_else(|| self.sounds.get(name))?;
+                    Some((sound.clone(), volume, looped))
+                };
+                m.play_scene(names.into_iter().filter_map(find).collect());
+            }
         }
     }
 

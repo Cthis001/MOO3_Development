@@ -321,13 +321,18 @@ impl Canvas {
                     }
                     None => [120.0, 120.0, 130.0],
                 };
-                let light = (dz * 0.64 - dx * 0.62 - dy * 0.45).max(0.0) + 0.08;
-                let light = light.max(least);
+                let light = light([dx, dy], dz).max(least);
                 let edge = ((1.0 - flat.sqrt()) * r).min(1.0);
                 self.mix(x, y, color.map(|c| (c * light).min(255.0)), edge);
             }
         }
     }
+}
+
+/// How lit a ball is where it is `deep` towards the eye, `at` across and
+/// down from its middle.
+pub(crate) fn light(at: [f32; 2], deep: f32) -> f32 {
+    (deep * 0.64 - at[0] * 0.62 - at[1] * 0.45).max(0.0) + 0.08
 }
 
 #[cfg(test)]

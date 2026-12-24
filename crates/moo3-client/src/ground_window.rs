@@ -17,6 +17,7 @@
 // - 0x59ac70: Plays the ground battle's sounds one after another.
 
 use crate::main_screen::{planet_name, ScreenContent, Table};
+use crate::mixer::Cue;
 use moo3_core::{EmpireId, StarId};
 use moo3_data::rules::ground::{Intensity, PLANS, RACE_COLUMNS};
 use moo3_sim::ground::{self, unit};
@@ -49,6 +50,13 @@ const TO_OVERVIEW: &str = "Go2OvrvR";
 /// The DETAILS tab's list of units, and how many rows it shows.
 pub const UNIT_LIST: &str = "DtailRct";
 const ROWS: usize = 6;
+/// The OVERVIEW tab's list, and its heading and each line of it, with where
+/// their layouts have them and how high they are.
+pub const OVERVIEW_LIST: &str = "OvrvwRct";
+const OVERVIEW_HEADER: (&str, [f32; 2], f32) =
+    ("GroundCombat_Phase2Overview_Header", [48.0, 37.0], 28.0);
+const OVERVIEW_LINE: (&str, [f32; 2], f32) =
+    ("GroundCombat_Phase2Overview_Template", [100.0, 100.0], 17.0);
 /// The picked unit's figures, how far they scroll, and by how much a
 /// click scrolls them.
 pub const FIGURES: &str = "UInfoRct";
@@ -136,7 +144,12 @@ pub struct Window {
     details: bool,
     /// The first row its list shows.
     first: usize,
-    /// The picked unit's row.
+    /// The rows whose own are folded away, by their place in the whole
+    /// tree.
+    folded: std::collections::BTreeSet<usize>,
+    /// The first row the OVERVIEW tab's list shows.
+    first_kind: usize,
+    /// The picked unit, by its place in the whole tree.
     picked: Option<usize>,
     /// How far the picked unit's figures are scrolled.
     scrolled: f32,
@@ -266,6 +279,8 @@ impl Window {
             plan: u8::try_from(plan).unwrap_or(0),
             details: false,
             first: 0,
+            folded: Default::default(),
+            first_kind: 0,
             picked: None,
             scrolled: 0.0,
             report: None,
@@ -280,12 +295,28 @@ impl Window {
         self.battle = battle.clone();
         self.details = false;
         self.picked = None;
+        self.folded.clear();
         self.report = Some(report);
     }
 
     /// Whether READY has been pressed.
     pub fn sent(&self) -> bool {
         self.sent
+    }
+
+    /// The battle's noise, over and over until its report is done
+    /// (`0x441970`): of the special weapons allowed one, with one of the
+    /// two plain sounds at half its volume, or a plain one alone. `roll`
+    /// picks them.
+    pub fn noise(&self, roll: usize) -> Cue {
+        let plain = ["CombatAll", "CombatLaser"][roll % 2];
+        let special = ["CombatNuclear", "CombatChemical", "CombatBio"];
+        let special = special.into_iter().zip(self.special);
+        let allowed: Vec<_> = special.filter(|s| s.1).map(|s| s.0).collect();
+        Cue::Play(match allowed.len() {
+            0 => vec![(plain, 1.0, true)],
+            n => vec![(allowed[roll / 2 % n], 1.0, true), (plain, 0.5, true)],
+        })
     }
 
     /// The attacker and the defender.
@@ -439,9 +470,17 @@ impl Window {
             return;
         }
         if !self.details {
+            if bar {
+                let last = unit::COUNT.saturating_sub(ROWS - 1);
+                self.first_kind = if down {
+                    (self.first_kind + ROWS / 2).min(last)
+                } else {
+                    self.first_kind.saturating_sub(ROWS / 2)
+                };
+            }
             return;
         }
-        let rows = self.rows(&moo3_data::Strings::default());
+        let rows = self.shown(self.rows(&moo3_data::Strings::default()));
         if bar {
             let last = rows.len().saturating_sub(ROWS);
             self.first = if down {
@@ -455,11 +494,34 @@ impl Window {
         if row < 0.0 || row as usize >= ROWS {
             return;
         }
-        let row = self.first + row as usize;
-        if rows.get(row).is_some_and(|r| r.unit.is_some()) {
-            self.picked = Some(row);
+        let Some((i, row)) = rows.get(self.first + row as usize) else {
+            return;
+        };
+        if row.unit.is_some() {
+            self.picked = Some(*i);
             crate::screen::set_pressed(crate::screen::LIST_PICK);
+        } else if !self.folded.remove(i) {
+            // A heading folds what is under it away, or out again
+            // (`0x440e70`).
+            self.folded.insert(*i);
+            let left = self.shown(self.rows(&moo3_data::Strings::default())).len();
+            self.first = self.first.min(left.saturating_sub(ROWS));
         }
+    }
+
+    /// The rows of the whole tree that no fold hides, each with its place in
+    /// it.
+    fn shown(&self, rows: Vec<Row>) -> Vec<(usize, Row)> {
+        let mut under: Option<usize> = None;
+        let mut out = Vec::new();
+        for (i, r) in rows.into_iter().enumerate() {
+            if under.is_some_and(|depth| r.depth > depth) {
+                continue;
+            }
+            under = self.folded.contains(&i).then_some(r.depth);
+            out.push((i, r));
+        }
+        out
     }
 
     /// The order of battle: each side's forces and their units
@@ -477,11 +539,13 @@ impl Window {
             (word("GRCTHEIR", "THEIRS:"), self.enemy()),
         ] {
             let forces = self.forces(side);
-            out.push(row(0, &title));
+            out.push(row(1, &title));
             for (n, force) in forces.iter().enumerate() {
                 let kind = ["Division", "Corps", "Army"].get(usize::from(force.kind));
                 let kind = kind.copied().unwrap_or("Force");
-                out.push(row(1, &format!("{kind} {}", n + 1)));
+                let named = Some(&force.name).filter(|n| !n.is_empty()).cloned();
+                let name = named.unwrap_or_else(|| format!("{kind} {}", n + 1));
+                out.push(row(2, &name));
                 let mut numbers = [0usize; unit::COUNT];
                 for u in &force.units {
                     let name = UNITS.get(u.rows.kind).copied().unwrap_or_default();
@@ -490,7 +554,7 @@ impl Window {
                         *n
                     });
                     out.push(Row {
-                        depth: 2,
+                        depth: 3,
                         words: format!("{name} {number}"),
                         unit: Some((force.empire, *u)),
                     });
@@ -501,11 +565,11 @@ impl Window {
     }
 
     /// The DETAILS tab's list.
-    fn details(&self, rows: &[Row]) -> Table {
+    fn details(&self, rows: &[(usize, Row)]) -> Table {
         let mut list = Table::new(UNIT_LIST, &[0, 60, 120], &[]);
-        for (i, r) in rows.iter().enumerate().skip(self.first).take(ROWS) {
-            let mut cells = vec![String::new(); r.depth];
-            if self.picked == Some(i) {
+        for (i, r) in rows.iter().skip(self.first).take(ROWS) {
+            let mut cells = vec![String::new(); r.depth.saturating_sub(1)];
+            if self.picked == Some(*i) {
                 if let Some(mark) = cells.last_mut() {
                     ">".clone_into(mark);
                 }
@@ -679,39 +743,45 @@ impl Window {
         if self.details {
             // The list draws its own heading, which scrolls with it.
             panel.view.hide.push("DtailLst".into());
-            panel.tables.push(self.details(&rows));
-        } else {
-            panel.tables.push(self.unit_list(strings));
+            panel.tables.push(self.details(&self.shown(rows)));
         }
         [c, panel]
     }
 
-    /// How many of each type of unit the two sides have.
-    fn unit_list(&self, strings: &moo3_data::Strings) -> Table {
-        let word = |key: &str, plain: &str| {
-            let w = strings.get(key).unwrap_or(plain);
-            w.trim_end_matches([' ', ':']).to_owned()
-        };
-        let (ours, theirs) = (word("GRCOURS_", "OURS"), word("GRCTHEIR", "THEIRS"));
-        let mut list = Table::new("OvrvwRct", &[0, 320, 640], &["", &ours, &theirs]);
-        let count = |units: Vec<ground::Trooper>| {
-            let mut n = [0usize; unit::COUNT];
-            for u in units {
-                if let Some(n) = n.get_mut(u.rows.kind) {
-                    *n += 1;
-                }
-            }
-            n
-        };
-        let ours = count(units(&self.forces(self.viewer())));
-        let theirs = count(units(&self.forces(self.enemy())));
-        for (kind, (a, b)) in UNITS.iter().zip(ours.into_iter().zip(theirs)) {
-            if a + b > 0 {
-                list.rows
-                    .push(vec![(*kind).to_owned(), a.to_string(), b.to_string()]);
-            }
+    /// What the OVERVIEW tab's list shows (`0x441480`): its heading and a
+    /// line for every type of unit, how many each side came with and what
+    /// they are worth together. Each is a layout, where to draw it from the
+    /// list's corner, and its words.
+    pub fn overview(&self) -> Vec<(&'static str, [f32; 2], ScreenContent)> {
+        if self.details {
+            return Vec::new();
         }
-        list
+        let mut out = Vec::new();
+        let mut y = 0.0;
+        let mut add = |(layout, at, high): (&'static str, [f32; 2], f32), c| {
+            // Only whole lines are drawn.
+            if y + high <= 129.0 {
+                out.push((layout, [-at[0], y - at[1]], c));
+            }
+            y += high;
+        };
+        if self.first_kind == 0 {
+            add(OVERVIEW_HEADER, ScreenContent::default());
+        }
+        let ours = usize::from(!self.attacking);
+        let armies = [ours, 1 - ours].map(|i| self.battle.before[i].kinds);
+        for (kind, name) in UNITS.iter().enumerate().skip(self.first_kind) {
+            let mut c = ScreenContent::default();
+            let [ours, theirs] = armies.map(|a| format!("{}/{}", a[kind].0, a[kind].1));
+            let words = [
+                ("UnitTypR", (*name).to_owned()),
+                ("OurUnitR", ours),
+                ("ThrUnitR", theirs),
+            ];
+            c.view.texts.extend(words.map(|(r, w)| (r.to_owned(), w)));
+            add(OVERVIEW_LINE, c);
+        }
+        out
     }
 }
 
@@ -907,6 +977,8 @@ mod tests {
         record.orbit = orbit;
         record.forces = vec![force(them, 1), force(me, 2)];
         record.holders = vec![them, them, me, them];
+        record.before[0].kinds[unit::INFANTRY] = (2, 18);
+        record.before[1].kinds[unit::INFANTRY] = (1, 9);
         // Each side opens on the plan it drew.
         let mut w = Window::open(&record, me);
         assert!(w.attacking);
@@ -920,7 +992,18 @@ mod tests {
         assert_eq!(c.view.radio["ClltDmgR"], 2);
         assert!(!c.view.checks["WpnAuthR/RBtnR001"]);
         assert!(!c.view.texts["GravPrfR@0,32#2"].is_empty());
-        assert_eq!(o.tables[0].rows, [["Infantry", "2", "1"]]);
+        assert!(o.tables.is_empty());
+        let over = w.overview();
+        assert_eq!((over.len(), over[0].1), (6, [-48.0, -37.0]));
+        assert_eq!(over[1].1, [-100.0, 28.0 - 100.0]);
+        assert_eq!(over[1].2.view.texts["OurUnitR"], "2/18");
+        assert_eq!(over[1].2.view.texts["ThrUnitR"], "1/9");
+        // It scrolls to the last type.
+        for _ in 0..5 {
+            w.list_click(OVERVIEW_LIST, [255.0, 120.0], [263.0, 129.0]);
+        }
+        let last = w.overview().pop().unwrap();
+        assert_eq!(last.2.view.texts["UnitTypR"], UNITS[unit::COUNT - 1]);
         let mut press = |group, rect| w.click((group, rect), false, &state);
         assert_eq!(press("WpnAuthR", "RBtnR002"), None);
         assert_eq!(press("ClltDmgR", "RBtnR001"), None);
@@ -969,13 +1052,20 @@ mod tests {
         let at = |d: &mut Window, list, p| d.list_click(list, p, size);
         // A force cannot be picked; a unit can.
         at(&mut d, UNIT_LIST, [50.0, 45.0]);
-        assert_eq!(d.picked, None);
+        assert_eq!((d.picked, d.folded.len()), (None, 1));
+        at(&mut d, UNIT_LIST, [50.0, 45.0]);
         at(&mut d, UNIT_LIST, [50.0, 63.0]);
         assert_eq!(d.picked, Some(3));
         let [c, _] = d.content(&state, &[], &strings);
         assert!(!c.view.texts["TrpTypeR@6,3#2"].is_empty());
         assert!(!c.view.texts["NumHitPR@6,223#2"].is_empty());
         assert!(c.view.hide.contains(&"BatFPrfR@6,280".to_owned()));
+        // A heading folds away what is under it, and the pick stays.
+        at(&mut d, UNIT_LIST, [50.0, 27.0]);
+        let [c, o] = d.content(&state, &[], &strings);
+        assert_eq!(words(&o.tables[0])[1..3], ["OURS:", "THEIRS:"]);
+        assert!(!c.view.texts["TrpTypeR@6,3#2"].is_empty());
+        at(&mut d, UNIT_LIST, [50.0, 27.0]);
         // Both lists scroll to their ends.
         for _ in 0..5 {
             at(&mut d, UNIT_LIST, [255.0, 120.0]);

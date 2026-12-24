@@ -176,7 +176,11 @@ mod tests {
     use moo3_core::StarId;
 
     fn battle(star: u32, empires: [u32; 2], result: i64) -> GroundRecord {
-        let army = |units, strength| Army { units, strength };
+        let army = |units, strength| Army {
+            units,
+            strength,
+            ..Army::default()
+        };
         GroundRecord {
             star: StarId(star),
             orbit: 1,

@@ -59,6 +59,7 @@ pub mod screen;
 pub mod senate_screen;
 pub mod session;
 pub mod setup;
+pub mod siege_globe;
 pub mod sitrep;
 pub mod slide;
 pub mod system_screen;

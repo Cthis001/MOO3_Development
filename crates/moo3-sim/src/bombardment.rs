@@ -122,6 +122,8 @@ pub struct Attack {
     pub owner: EmpireId,
     /// One of the person's task forces can destroy the planet.
     pub destroyer: bool,
+    /// What the side's ships bombard with together.
+    pub power: Fixed,
     pub before: Figures,
     pub steps: Vec<Step>,
 }
@@ -265,13 +267,16 @@ impl Place<'_> {
     /// Bombard with the whole side's ships at `level` (`0x43e2e0`,
     /// `0x637720`). `told` is the call's report flag.
     fn bombard(&self, state: &mut GameState, level: u8, told: bool, rng: &mut GameRng) {
-        let tfs = self.all(state).into_iter();
-        let power = tfs
-            .map(|t| ground::bombard_power(state, &state.fleets.task_forces[t.0 as usize]))
-            .fold(Fixed::ZERO, |a, p| a + p);
-        let strength = ground::bombard_strength(power, level);
+        let strength = ground::bombard_strength(self.power(state), level);
         let at = (self.star, self.orbit);
         ground::hit_planet(state, self.by, at, strength, false, told, rng);
+    }
+
+    /// What the whole side's ships bombard with together.
+    fn power(&self, state: &GameState) -> Fixed {
+        let tfs = self.all(state).into_iter();
+        tfs.map(|t| ground::bombard_power(state, &state.fleets.task_forces[t.0 as usize]))
+            .fold(Fixed::ZERO, |a, p| a + p)
     }
 
     fn can_destroy(&self, state: &GameState) -> bool {
@@ -513,6 +518,7 @@ pub fn phase(
             .is_some_and(|e| e.controller == Controller::Human);
         let before = place.figures(state);
         let destroyer = place.can_destroy(state);
+        let power = place.power(state);
         // One stream for the planet, so that what is done at one changes
         // nothing at another, nor an order what was done before it.
         let key = (1 << 40) | (u64::from(star.0) << 8) | u64::from(orbit);
@@ -531,6 +537,7 @@ pub fn phase(
             side,
             owner,
             destroyer,
+            power,
             before,
             steps,
         });

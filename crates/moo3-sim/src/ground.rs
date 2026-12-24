@@ -1331,6 +1331,9 @@ pub struct GroundRecord {
 pub struct Army {
     pub units: usize,
     pub strength: i64,
+    /// The same of each type of unit (`0x5954a0`, `0x595580`), as it came
+    /// to the battle; of what is left after it they are not kept.
+    pub kinds: [(usize, i64); unit::COUNT],
 }
 
 /// The battlefield a battle's sides are first weighed on, before the
@@ -1359,9 +1362,17 @@ fn weighed(rules: &moo3_data::rules::GroundRules, force: &Force, gravity: usize)
             has_ability(rules, &t.rows, gear, stat::NEG_NBC_ENV),
         )
     };
+    let mut kinds = [(0, 0); unit::COUNT];
+    for t in &force.units {
+        // One of no known type counts as the last.
+        let kind = t.rows.kind.min(unit::COUNT - 1);
+        kinds[kind].0 += 1;
+        kinds[kind].1 += strength(t);
+    }
     Army {
         units: force.units.len(),
-        strength: force.units.iter().map(strength).sum(),
+        strength: kinds.iter().map(|k| k.1).sum(),
+        kinds,
     }
 }
 
@@ -2417,6 +2428,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
             after: [0, 1].map(|i| Army {
                 units: outcome.survivors[i].iter().filter(|u| !u.dead).count(),
                 strength: strength(&outcome.survivors[i]),
+                ..Army::default()
             }),
             ordered: [attacker, owner].map(|e| {
                 let at = (e, siege.star, siege.orbit);

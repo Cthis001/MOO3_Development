@@ -116,6 +116,9 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
   (`Setup::rows`); every screen asks for its Master's note.
 * 9.61: the GROUND COMBAT PHASE page follows the bombardment phase (`invasion.rs`). A
   battle's plan and weapons are asked for there; the window before the turn is gone.
+* 9.16: the planet turns and burns under attack (`siege_globe.rs`), numbers fall and
+  sounds play (`Mixer::play_scene`); nobody has listened to them. The ground battle
+  window's lists are the original's. 9.23 had nothing left to build.
 * 9.25: SCRAP ITEM only marks a build item that has points in it, until the turn ends,
   and UNSCRAP ITEM takes the mark off (`Command::ScrapBuild`, tag 124).
 * 9.7: single buildings can be pulled down and queued improvements taken back from

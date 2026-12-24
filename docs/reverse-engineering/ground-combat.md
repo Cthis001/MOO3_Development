@@ -1018,6 +1018,55 @@ regions' holders before the battle, both sides' numbers before and after, and wh
 side gave orders. The orders were asked for before the turn until now; the original
 has no such window, so that is gone.
 
+## The planet under fire (plan 9.16)
+
+ORBITAL ATTACK (`0x442050`) and GROUND COMBAT: PHASE 2 (`0x442d60`) both have
+the planet in `PlntDspR`, 181 pixels across (node `0x4f4960`, drawn by
+`0x4f53b0`, ticked by `0x4f4eb0`). Its surface turns by a pixel of the map every tenth of a second,
+without clouds, and is never darker than 10 of 32. Over it lies a layer as big as
+the map, which turns with it and takes no shade; a pixel of it is as solid as
+the stronger of its red and blue.
+
+**Explosions (`0x4f3420`, 12 ticks a second).** An attack sets how many a second
+and for how long:
+
+| Attack | A second | Seconds |
+|---|---|---|
+| BOMBARD, UNLOAD (`0x43e2e0`) | sqrt(strength) x 0.5 + 1; one more above level 2 | 2; 3 above level 2 |
+| DESTROY PLANET (`0x4f4e80`) | 50 | 4 |
+| READY in PHASE 2 (`0x441dfc`) | 3 | 20 |
+
+The pictures go by the number a second: up to 3 `SmallBombA`; 4 to 7 a fifth
+`LargeBombA`; 8 and 9 two fifths, of which 30% `Nuke`; from 10 on half, of
+which half `Nuke`. Each lands on the side that shows, in two tries, and moves a frame a
+tick (`0x4f2eb0`): its pixels that are not black replace the layer's. Nothing
+wipes the layer, so a faint scorch of the last frames stays. A planet being
+destroyed reddens for three seconds, then turns into `PIANSSFire3` as the red
+fades in the last. The mercator map beside it shows nothing of this.
+
+**The numbers (`0x43e400`)** fall once a second by a third of what the attack
+takes, bars and percentages with them, and the losses reach the report only
+when all three have arrived. The rest of the screen does not wait.
+
+**Sounds** (`EnglishSound.mob`, `EnglishSound/GroundCombat/`). A press on ORBITAL
+ATTACK stops the music and fades the last sound over a second.
+
+| Order | Sound |
+|---|---|
+| BOMBARD | `Bombardment_SM` |
+| UNLOAD | `Bombardment-LG` |
+| LAND TROOPS, LAND ALL TROOPS | `dropTroops` |
+| DESTROY PLANET | `destroyPlanet` at three quarters, `sbe_PhaseBeam` over and over under it |
+| READY, no special weapon | `CombatAll` or `CombatLaser`, over and over |
+| READY, special weapons | one of `CombatNuclear`, `CombatChemical`, `CombatBio` that is allowed, and one of the two plain ones at half volume |
+
+A battle's sounds fade over half a second when its report is done (`0x43ff70`); DONE on
+ORBITAL ATTACK fades them over a second (`0x43fa20`).
+
+**In the port:** `siege_globe.rs` (the planet), `orbital::Count` (the numbers),
+`Mixer::play_scene` (the sounds). The turn is played again before the explosions
+start, so on a slow turn they come a little after the press.
+
 ## Destroying a planet (pass 187)
 
 **Who can** (`0x49f3d0`, for each ship of the task force still there,
