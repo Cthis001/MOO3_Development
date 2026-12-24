@@ -1049,8 +1049,9 @@ still to come: with `n` regions and `s` = 13 - n,
   planet of the empire's (slot 330, `0x6a7dd0`; wormholes and off-road
   links do not count): 1.5 for the same system, 1.25 for the next, then
   1 - 0.1 for each lane past the second, 0.1 at least. The nearest system is
-  the first where star slot 29 finds a system object of the empire's, so its
-  people on a planet nobody owns are enough (the Devin at Hapi, turn 200).
+  the first where star slot 29 finds a system object of the empire's. One it
+  lost stays in its list and counts too (the Devin at Hapi on turn 200, where
+  every planet is another empire's);
 
 The message's slot 26 then gives the owner 3 times the planet's value more
 when that is above 200, and doubles the lot when most people there are the
@@ -1098,9 +1099,9 @@ In the port: `Side::planet_given`, `Side::technology_given`, `exchange::warm`.
 
 **In the port**: `exchange::Goods`, `exchange::planets`,
 `planet_value::worth_to` and `GameState::hand_over`. The worth to the
-receiver is worked out when the message is sent; a given planet's is worked out again when
-the gift is read, as `0x5bce20` does (`exchange::revalue_gifts`). The
-computer empires' own draws (which the shipped rules never reach) leave
+receiver is worked out when the message is sent; a given planet's is worked
+out again when the gift is read, as `0x5bce20` does
+(`exchange::revalue_gifts`). The computer empires' own draws (which the shipped rules never reach) leave
 planets out. On the diplomacy screen all of the other empire's planets but
 its capital are listed, seen or not ("The order of the lists").
 

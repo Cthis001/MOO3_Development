@@ -234,7 +234,7 @@ pub fn worth_to(state: &GameState, star: usize, planet: &Planet, empire: EmpireI
     let l = &planet.economy;
     let makes =
         Fixed::from_int(3 * l.gross_product) + (l.research + l.industry) * Fixed::from_int(10);
-    sum + makes * nearness(lanes_to(&state.galaxy, star, empire))
+    sum + makes * nearness(lanes_to(&state.galaxy, star, empire, &e.systems))
 }
 
 /// What the regions are worth to `e` (region slot 88, `0x6bd690`). A
@@ -309,11 +309,17 @@ fn region_worth(
 }
 
 /// How many star lanes it is from a star to the nearest with a system of
-/// the empire's (`0x6a7dd0`, star slot 29), 255 when there is no way: a
-/// planet of its own, or its people on one nobody owns
-/// ([`crate::trade_stars::systems_of`]).
-fn lanes_to(galaxy: &crate::galaxy::Galaxy, star: usize, empire: EmpireId) -> i64 {
-    let own = crate::trade_stars::systems_of(galaxy, empire);
+/// the empire's (`0x6a7dd0`, star slot 29), 255 when there is no way. One
+/// it has lost counts too: its system object stays in the empire's list
+/// (`lost`, [`crate::Empire::systems`]).
+fn lanes_to(
+    galaxy: &crate::galaxy::Galaxy,
+    star: usize,
+    empire: EmpireId,
+    lost: &[moo3_core::StarId],
+) -> i64 {
+    let mut own = crate::trade_stars::systems_of(galaxy, empire);
+    own.extend(lost);
     let mut steps: Vec<Option<i64>> = vec![None; galaxy.systems.len()];
     let mut queue = std::collections::VecDeque::from([star]);
     if let Some(s) = steps.get_mut(star) {
@@ -556,10 +562,10 @@ mod tests {
         assert_eq!(people_score(f(150), f(100)), 70);
     }
 
-    /// Hapi on KLACKON's turn 200: the Devin own nothing there, but their
-    /// people live on a planet nobody owns, and that is near enough.
+    /// Hapi on KLACKON's turn 200: the Devin have lost all they had there,
+    /// and the original still counts it as theirs.
     #[test]
-    fn people_on_an_unowned_planet_count_as_near() {
+    fn a_lost_system_counts_as_near() {
         let mut g = GameState::new(7, &Default::default()).galaxy;
         let (a, b) = (EmpireId(0), EmpireId(1));
         for (sys, owner) in g.systems.iter_mut().zip([Some(a), None, Some(b)]) {
@@ -573,12 +579,9 @@ mod tests {
             level: 0,
         };
         g.lanes = vec![lane(0, 1), lane(1, 2)];
-        assert_eq!(lanes_to(&g, 0, a), 0);
-        assert_eq!(lanes_to(&g, 0, b), 2);
-        if let Some(s) = g.systems[1].as_mut() {
-            s.planets[0].body.regions[0].holder = Some(b);
-        }
-        assert_eq!(lanes_to(&g, 0, b), 1);
+        assert_eq!(lanes_to(&g, 0, a, &[]), 0);
+        assert_eq!(lanes_to(&g, 0, b, &[]), 2);
+        assert_eq!(lanes_to(&g, 0, b, &[moo3_core::StarId(1)]), 1);
     }
 
     #[test]
