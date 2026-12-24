@@ -1,29 +1,45 @@
-# Handoff: a second QA copy of the original (Linux QA PC), 2026-12-24
+# Handoff: the star system screen beside the original at Achird (9.26), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before is
-`git show 345925b:handoff.md` (Planets list figures and gifts, 9.65); its "Left" and
-"For the next QA" still stand, as do the older ones it names.
+[`docs/project-plan.md`](docs/project-plan.md).
+
+The handoff before is `git show 66ad965:handoff.md` (saved troops aboard their
+task forces, 8.1), before it `git show b883b68:handoff.md` (8.8) and
+`git show a83be52:handoff.md` (the save lists). What they and the ones they name
+list as left, next or for the next QA still stands.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/qa-second-copy.md`](docs/plans/qa-second-copy.md).
-Tools and documents only; no game code changed.
+Checked the star system screen against the 21 rows of
+[`docs/plans/9.26-star-system-screen.md`](docs/plans/9.26-star-system-screen.md)
+on cthis's turn-200 save at Achird. Most were done by PR #508 already. Fixed:
 
-* Copy B of the original and of the port is ready on the Linux QA PC, on its own
-  invisible screens. Commands: [`tools/re/qa-copies.md`](tools/re/qa-copies.md).
-* Copy A (`~/.wine-moo3`, the desktop) is as it was.
+* The green mark and the Specials line leave out a special that has lost its
+  name (Achird V's splinter colony), and name a region's special before the
+  planet's own (`system_screen::named_specials`).
+* The FORCES list shows every system ship, two to a row, and scrolls by its
+  bar and the wheel (`system_screen::ForceRows`). A planet's orbitals are no
+  longer in it.
+* The mission's badge has its own size (32 by 32); an entry has a backing only
+  when it is picked.
+* Buttons that cannot be pressed show the original's greyed picture.
+* The bar of the empire's figures is off the screen in the original too, on
+  both tabs (`0x4516b0`); the port already did that.
 
-## For the next QA
-
-* Two QA threads can work at once: one on copy A with `hc.sh`, one on copy B with
-  `qa_copy.sh`. Give each its own rows and its own folder for pictures.
-* Seen on the way, NEWGAME T2 to turn 3 (main5 build): the original's SitRep has the
-  leader offer (Othusi of Meditation) and "Sir, we've been contacted by other
-  Empires. You can respond through the Diplomacy Screen."; the port has no leader line
-  (known) and says "You have pending Diplomacy messages." instead.
+What was traced is in
+[`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md), "Star system
+screen", and [`planet-specials.md`](docs/reverse-engineering/planet-specials.md).
 
 ## Left
 
-* Judge the port's blending and speed on the desktop only: copy B draws on the processor.
+* The `SystemOperational_*` battle-time panels (with 8.1), and the rest of row
+  9.26's "Left".
+* The original goes on naming a ruin after it is gone, since the planet keeps
+  its name in `+0x138`. The port does not read those two slots (row 136 of
+  [`original-bugs.md`](docs/original-bugs.md)).
+* A planet's name still gets `(Battle)`, `(Invade)`, `(Bomb)` or `(Destroy)`.
+  The original adds no word; no other sign of those orders was found in its view.
+* The list's thumb cannot be dragged, only pressed beside.
+* With row 9.24's thread: Average Fertility, and the ending bank (109.2k here,
+  108.4k in the original).

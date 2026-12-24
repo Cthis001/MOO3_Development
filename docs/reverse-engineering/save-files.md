@@ -55,14 +55,45 @@ a section in order needs every class it holds.
 
 ## The header (`0x4b1860`)
 
-After the version byte: two integers (1 and 1), a string (empty), six
+After the version byte: two integers (the turn, then 1), a string (empty), six
 settings copied to globals on load by `0x4b19b0` (`600, -1, 20`, two
-bytes `1, 0`, `-1` in the samples; the second byte is the game's
-difficulty, `0x9c7100`, 0 in every sample; the rest are not traced), the ship style (`Classic_01`) and the
+bytes `1, 0`, `-1` in the samples), the ship style (`Classic_01`) and the
 language (`English`), then a byte count of players and for each
 (`0x602ce0`): a version byte, a byte (1), the race's tag (`RACE0000` for
 Humans, `RACE1001` for the Eoladi), the race's name and the empire's
 name. The New Orions are not listed.
+
+The six settings, all traced now (plan 9.34):
+
+| Header | Global | What it is | In the port |
+|---|---|---|---|
+| `+0x20` | `0x97a030` | seconds for each space combat, -1 no limit | loaded |
+| `+0x24` | `0x97a034` | the combat scheduler's time limit, -1 for none; the Options screen's own setting (`0x455b10`), which the save carries along | the player's own Options setting stays |
+| `+0x28` | `0x9c7124` | minutes for each turn | not used, see below |
+| `+0x2c` | `0x9c7128` | no turn limit | not used, see below |
+| `+0x2d` | `0x9c7100` | difficulty | loaded |
+| `+0x30` | `0x97a038` | combats allowed per turn, -1 no limit | loaded |
+
+The original turns the turn limit off itself after loading a game that is not
+a network game (`0x4bdbd1`), so the two turn settings never count in a
+loaded single-player game, and the port plays an original save only that way.
+
+LOAD GAME lists `SaveGameFiles` and `AutoSaveHistory` (`0x4b0ba0`), not
+`LanGame`: a LAN game's saves can be opened only for another network game. The port
+opens one alone with `--load SAVE --slot N`, `N` being the person's
+empire (1 for the first, which is the default); the other people's empires get
+no orders.
+
+**Left out on purpose** (plan 9.34):
+
+* a relation side's war losses this turn (`+0x74` to `+0x8c`): saves hold them (up
+  to 4 sides in the long game's), but step 4 of the next turn clears them
+  (`0x4ac0a0`, `0x5bebf0`) before anything reads them again;
+* the relations' modifier logs (`+0x68`, `+0x160`): only added to
+  (`0x5b4b50`, `0x5b1fa0`); no reader was found.
+
+The New Orions' punishment mark (their military's `+0x27c`, the last byte
+of `tAIMilitary`) loads into `Empire::smackdown`. It is 0 in all the samples.
 
 ## The game state (`0x602950`)
 
@@ -240,7 +271,9 @@ other races in slots 24 to 31 and a guardian in slot 32. Its parts:
     (`0x614ad0`) and the operations (`0x614f60`);
   * the Antaran expeditions it has out (`0x5cf790`): the task force with
     its ships, phase, finds, whether it has brought an artifact, countdown,
-    the star it left and the empire's slot;
+    the star it left and the empire's slot. They are on no sector's list,
+    so a ground force's reference to the task force it is aboard (an index
+    in the sector's list) never counts them;
   * two population lists;
   * the ground units waiting in its pool (`0x606020`): a name, then
     type, level and experience (`+0x24` to `+0x28`), turns to wait

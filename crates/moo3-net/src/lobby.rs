@@ -307,7 +307,8 @@ impl Lobby {
         for s in &self.state.slots {
             let (name, controller) = match &s.seat {
                 Seat::Open | Seat::Closed => continue,
-                Seat::Ai => (format!("AI {}", empires.len() + 1), Controller::Ai),
+                // The game names it as it starts.
+                Seat::Ai => (String::new(), Controller::Ai),
                 Seat::Person { client, name } => {
                     // Empire 0 is the New Orions, so the players start at 1.
                     people.push((*client, empires.len() as u8 + 1, address(*client)));
@@ -708,10 +709,10 @@ mod tests {
             empires,
             [
                 ("Host", 1),
-                ("AI 2", 20),
+                ("", 20),
                 ("Ann's Empire", 12),
-                ("AI 4", 21),
-                ("AI 5", 22)
+                ("", 21),
+                ("", 22)
             ]
         );
         // Ann's picks go into her empire; the others take their race's.

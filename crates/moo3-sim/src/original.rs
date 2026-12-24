@@ -17,6 +17,7 @@ use moo3_data::gam::Header;
 
 use crate::antarans::Expedition;
 use crate::combat::WeaponRow;
+use crate::demolition::{Condemned, NOWHERE};
 use crate::economy::{AreaKind, Areas, Ledger};
 use crate::empire::{Controller, Empire, BUDGET_ITEMS, COLOURS, FLAGS};
 use crate::fleet::{Design, Fleets, Rings, Ship, TaskForce};
@@ -33,6 +34,21 @@ pub fn tag(v: u64) -> Tag {
     let mut b = v.to_be_bytes();
     b.reverse();
     Tag(b)
+}
+
+/// The kinds of ship part an empire learned since its AI last redesigned
+/// its ships (military `+0x274`, class tags), as the groups the port keeps.
+pub fn refits(p: &Player) -> Vec<u8> {
+    let ai = p.empire.unit.ai.as_ref();
+    let military = ai.and_then(|a| a.military.as_ref());
+    let mut out: Vec<u8> = Vec::new();
+    for t in military.into_iter().flat_map(|m| &m.tags) {
+        let class = tag(*t);
+        let class = std::str::from_utf8(&class.0).map(str::trim);
+        let group = class.ok().and_then(crate::designer::refit_group);
+        out.extend(group.filter(|g| !out.contains(g)));
+    }
+    out
 }
 
 /// An empire's waiting ground units (`+0x2b4`), each in the slot the save
@@ -74,19 +90,20 @@ fn trooper(u: &moo3_data::gam::players::Roster) -> Trooper {
 /// aboard the task force whose index in the same sector is the low byte
 /// of `+0x40`), and whether it fought (`+0x44`) or breaks up (`+0x45`).
 ///
-/// A task force's id is its place in [`fleets`]' order, which walks the
-/// same players and sectors.
+/// An empire's own task forces are found by their place in [`fleets`]'
+/// order, which walks the same sectors ([`in_sectors`]).
 pub fn ground_forces(
     players: &[Player],
     of_slot: &dyn Fn(u8) -> Option<EmpireId>,
     systems: &mut [Option<StarSystem>],
     fleets: &mut Fleets,
 ) {
-    let mut first = 0usize;
     for p in players {
         let Some(id) = of_slot(p.slot) else {
             continue;
         };
+        let own = in_sectors(fleets, id);
+        let mut first = 0usize;
         for (_, sector) in &p.empire.sectors {
             let flotillas: Vec<i32> = sector.ships.items.iter().map(|(i, _)| *i).collect();
             for (_, f) in &sector.task_forces.items {
@@ -111,7 +128,8 @@ pub fn ground_forces(
                 } else {
                     let index = (f.field_d & 0xffff) as i32;
                     let at = flotillas.iter().position(|&i| i == index);
-                    if let Some(t) = at.and_then(|at| fleets.task_forces.get_mut(first + at)) {
+                    let tf = at.and_then(|at| own.get(first + at));
+                    if let Some(t) = tf.and_then(|&tf| fleets.task_forces.get_mut(tf)) {
                         t.troops.push(force);
                     }
                 }
@@ -119,6 +137,16 @@ pub fn ground_forces(
             first += flotillas.len();
         }
     }
+}
+
+/// The places in [`Fleets::task_forces`] of the task forces [`fleets`]
+/// read from `id`'s sectors, in the save's order. The Antaran expeditions
+/// it adds after each empire's are on no sector's list, so no saved index
+/// counts them.
+fn in_sectors(fleets: &Fleets, id: EmpireId) -> Vec<usize> {
+    let of = |t: &&TaskForce| t.owner == id && !t.expedition;
+    let own = fleets.task_forces.iter().filter(of);
+    own.map(|t| t.id.0 as usize).collect()
 }
 
 fn fixed(raw: i64) -> Fixed {
@@ -169,11 +197,13 @@ fn region(r: &gam::Region) -> Region {
             working[i] = labourers(&a.population);
         }
     }
+    let eco = |i: usize| (r.field_2c[i] as i32).clamp(-2, 2) as i8;
     Region {
         holder: None,
         terrain: r.field_28,
-        // A 4-byte number, -2 to 2.
-        ecosystem: (r.field_2c[0] as i32).clamp(-2, 2) as i8,
+        // 4-byte numbers, -2 to 2: its own, then as its buildings
+        // raise it.
+        ecosystem: eco(1),
         population: Fixed::ZERO,
         people: None,
         areas,
@@ -183,10 +213,32 @@ fn region(r: &gam::Region) -> Region {
         area_buildings,
         labourers: working,
         // Region `+0x40`.
+        eco_raised: eco(1) - eco(0),
         infrastructure: fixed(r.field_38[1]),
         specials: r.specials.iter().filter_map(special).collect(),
         marked,
     }
+}
+
+/// The buildings marked to be pulled down (`+0x1e`), wherever they stand.
+fn condemned(p: &gam::Planet, c: &gam::Colony) -> Vec<Condemned> {
+    let mut out = Vec::new();
+    let mut add = |region: u8, slot: u8, units: &[gam::Unit]| {
+        for u in units.iter().filter(|u| u.field_1c[2] != 0) {
+            let id = tag(u.tag);
+            out.push(Condemned { region, slot, id });
+        }
+    };
+    add(NOWHERE, NOWHERE, &c.units);
+    for (i, r) in (0u8..).zip(&p.regions) {
+        add(i, NOWHERE, &r.units);
+        for (slot, a) in (0u8..).zip(&r.activities) {
+            if let Some(a) = a {
+                add(i, slot, &a.units);
+            }
+        }
+    }
+    out
 }
 
 /// A special (`0x6c8b70`): its class, `tSpecialImp`'s fields (the
@@ -286,6 +338,10 @@ fn body(b: &gam::Body, regions: Vec<Region>) -> Body {
         // `+0x78`, -1 once the planet is destroyed.
         destroyed: b.field_18[0] == 0xff,
         regions,
+        look: Some(std::sync::Arc::new(crate::system::Look {
+            pictures: b.pictures.clone(),
+            turned: b.field_3c,
+        })),
     }
 }
 
@@ -307,6 +363,7 @@ fn moon(m: &gam::Moon) -> Body {
             buildings: Vec::new(),
             area_buildings: Default::default(),
             labourers: Default::default(),
+            eco_raised: 0,
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
             marked: Default::default(),
@@ -328,7 +385,7 @@ fn planet(p: &gam::Planet) -> Planet {
         economy: Ledger::default(),
         tax_rate: Fixed::ZERO,
         budget: Default::default(),
-        outpost: None,
+        outpost: (p.field_1a8 != 0xff).then_some(p.field_1a8),
         improvement_queue: Vec::new(),
         ship_queue: Vec::new(),
         planet_queue: Vec::new(),
@@ -349,6 +406,8 @@ fn planet(p: &gam::Planet) -> Planet {
         specials: p.specials.iter().filter_map(special).collect(),
         // Set once the empires are known ([`empires`]).
         migration_targets: 0,
+        condemned: Vec::new(),
+        leader: None,
         name: String::new(),
         moves: Default::default(),
         unrest_causes: Vec::new(),
@@ -1139,6 +1198,15 @@ pub fn empires(
         // The punishment counter (`+0x294`): without it the New Orions
         // of a loaded game wait five turns before they can punish.
         m.smackdowns = i64::from(e.smackdowns);
+        // Planets its AI has already sent a colony ship to. Those of a
+        // task force on its way are dropped in [`fleets`].
+        let ai = p.empire.unit.ai.as_ref();
+        let asked = ai.and_then(|a| a.military.as_ref());
+        let asked = asked.into_iter().flat_map(|m| &m.targets.items);
+        m.settling = asked
+            .filter(|(_, t)| t.field_18 == 2)
+            .map(|(_, t)| (StarId(u32::from(t.field_04[0])), t.field_04[1]))
+            .collect();
         m.treasury = i64::from(e.treasury);
         m.heavy_foot = fixed(e.unit.field_24);
         m.troop_pool = troop_pool(&e.rosters.items);
@@ -1195,6 +1263,8 @@ pub fn empires(
         m.shared_stars = stars(0);
         m.near_stars = stars(4);
         m.research = i64::from(e.field_108[2]);
+        // What diplomacy brought, spent with the next turn's points.
+        m.research_carry = i64::from(e.field_13c[0] as i32);
         m.war_footing = u8::try_from(e.field_13c[4]).unwrap_or(0);
         m.spending_policy = u8::try_from(e.field_13c[5]).unwrap_or(crate::empire::BALANCED);
         m.oppression = i64::from(e.field_1fc[1]);
@@ -1202,6 +1272,16 @@ pub fn empires(
         m.slave_oppression = i64::from(e.field_1fc[2]);
         out.empires.push(m);
         out.slots.push(p.slot);
+    }
+    // Whom the New Orions mean to punish (their military's `+0x27c`).
+    let marked = players
+        .iter()
+        .find(|p| p.slot == 0)
+        .and_then(|p| p.empire.unit.ai.as_ref()?.military.as_ref())
+        .filter(|m| m.smackdown != 0)
+        .and_then(|m| out.of_slot(m.smackdown));
+    if let Some(orions) = out.empires.first_mut() {
+        orions.smackdown = marked;
     }
     // The planets each empire's systems hold.
     for (p, id) in players
@@ -1233,6 +1313,10 @@ pub fn empires(
                         // their way (`+0x40`, 0 between turns).
                         planet.budget.granted = i64::from(unit.field_30[3] as i32);
                         planet.budget.granting = i64::from(unit.field_30[4] as i32);
+                        // The leader in its job.
+                        if let Some(small::Leader::Fb(l)) = &unit.leader {
+                            planet.leader = Some((id, l.field_04));
+                        }
                     }
                 }
             }
@@ -1298,17 +1382,26 @@ pub fn empires(
                     region.population = fixed(gr.field_10);
                     region.people =
                         people_in(people.species, people.race).filter(|&p| Some(p) != own);
-                } else if planet.owner.is_none() && gr.field_10 > 0 {
+                } else if gr.field_10 > 0 {
                     // Settled or left behind on a planet nobody owns, in
-                    // a region that is an empire's.
+                    // a region that is an empire's; or taken by an invader.
                     region.people = people_in(people.species, people.race);
                     if region.people.is_some() {
                         region.population = fixed(gr.field_10);
                         region.holder = out.of_slot(gr.field_08);
                     }
+                } else if planet.owner.is_some() {
+                    // An empty one an invader took.
+                    let holder = out.of_slot(gr.field_08);
+                    region.holder = holder.filter(|&h| Some(h) != planet.owner);
                 }
             }
             if planet.owner.is_none() {
+                // A planet left behind keeps its last ledger, and its
+                // people eat by it (plan 9.6).
+                if let Some(c) = &gp.colony {
+                    last_ledger(planet, c);
+                }
                 continue;
             }
             if let Some(c) = &gp.colony {
@@ -1390,25 +1483,14 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
     planet.budget.pollution.mess = i64::from(c.field_c4[0] as i32);
     planet.budget.pollution.unpaid = i64::from(c.field_c4[1] as i32);
     planet.buildings = c.units.iter().map(|u| tag(u.tag)).collect();
+    planet.condemned = condemned(p, c);
     planet.moves = crate::system::PeopleMoves {
         growth: fixed(c.field_1d8[0]),
         arrived: fixed(c.field_1d8[1]),
         left: fixed(c.field_1d8[2]),
     };
     planet.labourers = labourers(&c.population);
-    // Last turn's ledger (colony `+0x08` on, the planet's `+0x00` on):
-    // seven figures, eight words the port keeps elsewhere, industry
-    // (`+0x60`), the AU value (`+0x68`) and fourteen more figures.
-    let f = &c.figures;
-    let values: Vec<Fixed> = f
-        .field_08
-        .iter()
-        .chain(std::iter::once(&f.field_60))
-        .chain(&f.field_70)
-        .map(|&v| fixed(v))
-        .collect();
-    planet.economy.set_fixed(&values);
-    planet.economy.au = i64::from(f.field_68 as i32);
+    last_ledger(planet, c);
     // What the last turn's staffing (planet slot 31) left; the idle share
     // is kept in each region (`+0x48`) and read by [`empires`].
     planet.economy.employed = fixed(p.field_170);
@@ -1430,6 +1512,7 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
                     troop: false,
                     governor: n[4] != 0,
                     region: None,
+                    scrap: false,
                 };
                 match e.tag >> 32 {
                     // A ship batch's count is the high half of its
@@ -1482,6 +1565,22 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
     planet.budget.gift = i64::from(c.field_b0 as i32);
 }
 
+/// Last turn's ledger (colony `+0x08` on, the planet's `+0x00` on):
+/// seven figures, eight words the port keeps elsewhere, industry
+/// (`+0x60`), the AU value (`+0x68`) and fourteen more figures.
+fn last_ledger(planet: &mut Planet, c: &gam::Colony) {
+    let f = &c.figures;
+    let values: Vec<Fixed> = f
+        .field_08
+        .iter()
+        .chain(std::iter::once(&f.field_60))
+        .chain(&f.field_70)
+        .map(|&v| fixed(v))
+        .collect();
+    planet.economy.set_fixed(&values);
+    planet.economy.au = i64::from(f.field_68 as i32);
+}
+
 /// Every empire's designs, ships and task forces.
 ///
 /// Each design is read as a `.shp` file is ([`moo3_data::ShipDesign`])
@@ -1490,8 +1589,7 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
 /// not yet placed. They are held in four places:
 ///
 /// * a system's ships (system ships), at the system's star;
-/// * a planet's orbitals, in the galaxy section (the port keeps only
-///   their star);
+/// * a planet's orbitals, in the galaxy section;
 /// * the empire's free star ships (empire `+0x2a0`), waiting for a task
 ///   force: the save does not say where, so they are put at the capital;
 /// * task forces (`tFlotilla`, `0x5fd730`, in each sector), whose job
@@ -1552,6 +1650,7 @@ pub fn fleets(
                 // The turns it still waits in the reserve (`+8`).
                 regroup: slot.field_08[0],
                 settle: None,
+                orbit: None,
             });
             Some(ship)
         };
@@ -1563,9 +1662,14 @@ pub fn fleets(
             }
         }
         for (star, s) in galaxy.stars.iter().enumerate() {
-            for (_, slot) in s.planets.iter().flat_map(|p| &p.used_slots) {
-                if slot.field_04 == p.slot {
-                    add(&mut fleets, slot, StarId(star as u32), None);
+            for planet in &s.planets {
+                for (_, slot) in &planet.used_slots {
+                    if slot.field_04 != p.slot {
+                        continue;
+                    }
+                    if let Some(id) = add(&mut fleets, slot, StarId(star as u32), None) {
+                        fleets.ships[id.0 as usize].orbit = Some(planet.body.field_0c[1]);
+                    }
                 }
             }
         }
@@ -1606,6 +1710,7 @@ pub fn fleets(
                     escorts,
                     pickets,
                 };
+                empire.settling.retain(|&p| Some(p) != t.colonize);
                 fleets.task_forces.push(t);
             }
         }
@@ -1710,6 +1815,7 @@ pub fn guardian(players: &[Player], g: &gam::Galaxy, galaxy: &mut Galaxy, fleets
             gone: false,
             regroup: 0,
             settle: None,
+            orbit: None,
         });
     };
     for (_, star, system) in p.empire.sectors.iter().flat_map(|(_, s)| &s.systems) {
@@ -1839,7 +1945,7 @@ pub fn names(saved: &str, id: &str) -> bool {
 ///
 /// What the known technologies give is worked out again in the save's
 /// project order. The list of ship part kinds learned since the AI last
-/// redesigned starts empty.
+/// redesigned is the military AI's ([`refits`]).
 pub fn research(
     tech: &moo3_data::gam::technology::Technology,
     slot: u8,
@@ -1909,6 +2015,7 @@ pub fn research(
             overrun_roll: n[8],
             turns: p.field_3c,
             discovered: p.field_40 != 0,
+            late: false,
         };
         if let Some(app) = r.apps.get_mut(i) {
             app.project = Some(project);
@@ -1954,6 +2061,48 @@ pub fn new_orions_star(players: &[moo3_data::gam::players::Player]) -> Option<St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_indexes_do_not_count_expeditions() {
+        let force = |id: u32, owner: u32, expedition| TaskForce {
+            id: TaskForceId(id),
+            owner: EmpireId(owner),
+            name: String::new(),
+            mission: 0,
+            size: 0,
+            stealth: 0,
+            star: StarId(0),
+            rings: Rings::default(),
+            travel: None,
+            route: Vec::new(),
+            colonize: None,
+            disbanded: false,
+            disbanding: false,
+            scrapping: false,
+            troops: Vec::new(),
+            expedition,
+            duty: None,
+            last_star: None,
+            blocked: false,
+            fresh: false,
+            strike_orbit: None,
+        };
+        // Each empire's own, then the expeditions it has out.
+        let fleets = Fleets {
+            task_forces: vec![
+                force(0, 1, false),
+                force(1, 1, true),
+                force(2, 2, false),
+                force(3, 2, false),
+                force(4, 2, true),
+                force(5, 3, false),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(in_sectors(&fleets, EmpireId(1)), [0]);
+        assert_eq!(in_sectors(&fleets, EmpireId(2)), [2, 3]);
+        assert_eq!(in_sectors(&fleets, EmpireId(3)), [5]);
+    }
 
     #[test]
     fn a_tag_reads_first_letter_first() {

@@ -7,6 +7,8 @@
 // docs/parity/function-verdicts.tsv):
 // - 0x66a030: Area slot 24: remove one building and return its scrap value (Cost x ScrapVal).
 // - 0x6aa060: Unpaid upkeep, category 3: areas by kind, u from BaseCost.
+// - 0x6db610: Old and marked ships in a system's reserve are counted and scrapped.
+// - 0x6dc310: Old and marked ships in a system's reserve are counted and scrapped.
 
 use moo3_core::{Fixed, GameRng};
 
@@ -377,6 +379,7 @@ mod tests {
         let hull = |ship, orbital| Hull {
             ship,
             orbital,
+            orbit: None,
             upkeep: Fixed::from_int(20),
         };
         let hulls = [hull(4, false), hull(7, true), hull(9, true)];

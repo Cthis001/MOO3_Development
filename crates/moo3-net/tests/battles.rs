@@ -103,6 +103,7 @@ fn game() -> GameState {
             gone: false,
             regroup: 0,
             settle: None,
+            orbit: None,
         });
     }
     assert!(s.diplomacy.hostile(ids[1], ids[2]));

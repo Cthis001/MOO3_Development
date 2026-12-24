@@ -283,7 +283,7 @@ mod tests {
         let v = bar(&state);
         assert_eq!(v.texts["EmpBudgR"], "1.9M");
         assert_eq!(v.texts["EmpCEstR"], "(+9.6k)");
-        assert_eq!(v.texts["RschPrdR"], "12.3k");
+        assert_eq!(v.texts["RschPrdR"], "12.3k ( 0)");
         assert_eq!(v.colours["EmpBudgR"], [0, 251, 0]);
         state.empires[0].treasury = -999_999;
         state.empires[0].ledger.taxes = 0;

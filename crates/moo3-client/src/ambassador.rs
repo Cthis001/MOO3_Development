@@ -96,7 +96,7 @@ impl Dice {
     }
 
     /// A roll of 0 to `n - 1`, 0 for no `n`.
-    fn below(&mut self, n: usize) -> usize {
+    pub fn below(&mut self, n: usize) -> usize {
         self.roll() % n.max(1)
     }
 }

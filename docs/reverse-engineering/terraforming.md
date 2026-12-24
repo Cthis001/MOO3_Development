@@ -136,6 +136,8 @@ the spending as category 4's cap and runs the turn's step after the
 research purchase, taking what was spent off the balance. Population
 limits shift the class by the `TFormRin` level.
 
-Left out: the race with the most people (the port uses the owner's race),
-the fixed amounts for category 4. Computer planets set category 4's share in their spending split
+The ideal climate is that of the most numerous people on the planet (slot `0x2a8`,
+`homeworld::terraform_of`, plan 9.7), the level and `TFormPar` the owner's.
+
+Left out: the fixed amounts for category 4. Computer planets set category 4's share in their spending split
 (pass 101, [`planet-governor.md`](planet-governor.md)).

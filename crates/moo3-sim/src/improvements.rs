@@ -33,6 +33,7 @@ pub fn area_order(base_cost: &[i64], kind: AreaKind, add: Fixed, mul: Fixed) -> 
         troop: false,
         governor: false,
         region: None,
+        scrap: false,
     }
 }
 
@@ -49,6 +50,9 @@ pub struct RegionFacts {
     pub minerals: Fixed,
     /// The region's unrest score (`+0x20`, slot 4).
     pub unrest: Fixed,
+    /// An invader holds it, so nothing new goes here
+    /// ([`crate::system::Region::held_by`]).
+    pub taken: bool,
     pub areas: Areas,
     /// The region's modifiers (slot 42, `0x6c01c0`).
     pub mods: Modifiers,
@@ -276,7 +280,7 @@ pub fn pick_place(
         } else {
             0
         };
-        if !room_planned(&r.areas, kind, planned) {
+        if r.taken || !room_planned(&r.areas, kind, planned) {
             continue;
         }
         if kind == AreaKind::Spaceport && spaceports.is_some_and(|p| r.population < p) {
@@ -331,6 +335,7 @@ mod tests {
 
     fn facts() -> RegionFacts {
         RegionFacts {
+            taken: false,
             population: Fixed::ZERO,
             max_population: Fixed::from_int(4),
             food: Fixed::ZERO,

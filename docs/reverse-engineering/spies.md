@@ -396,8 +396,8 @@ the last row of the press table.
 3. **Political fallout** (slot 63): a faction roll (dropped), then an
    unrest roll plus the unrest mod; for Significant, Big and Major that
    becomes `EvEmpMod` `MdUnrest-=` on the target with the report
-   `CitizenFearT` (slot 59). An empire effect posts no report, and its
-   modifier goes on the list the ageing step empties.
+   `CitizenFearT` (slot 59, with the target's capital: 13 in 70 turns of
+   the saves). Its modifier goes on the list the ageing step empties.
 4. **Attribution** (slot 56): the `SpyDieRolls` scandal row, with the
    spy's modifier (slot 4) and the owner's press mod when there is a
    target. Outcomes 0 to 4 are certainties 0 to 4, 6 is 5 (blame shifted),

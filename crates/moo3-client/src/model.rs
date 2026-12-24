@@ -166,13 +166,26 @@ pub fn draw(
     let [tilt, roll, turn] = [0, 1, 2].map(|i| about(i, -angles[i]));
     let light = apply(&times(&times(&turn, &tilt), &roll), display.light);
     let size = [0, 1].map(|i| (size[i] * zoom).round().max(1.0) as u32);
-    paint(file, object, &m, light, scale * zoom, size)
+    paint(file, object, &m, (light, 1.0), scale * zoom, size)
 }
 
 /// An object standing on the ground of a scene seen from `above` degrees
 /// over it, turned by `turn` degrees, at `scale` pixels a voxel, in the
 /// middle of a picture just large enough for any turn.
 pub fn stand(file: &ModelFile, name: &str, turn: f32, above: f32, scale: f32) -> Option<Image> {
+    tumbling(file, name, [above, 0.0, turn], scale, 1.0)
+}
+
+/// [`stand`] for an object turned about all three axes: `angles` are the
+/// view's height with the object's own tilt, its roll and its turn. It is
+/// lit `bright` times as much.
+pub fn tumbling(
+    file: &ModelFile,
+    name: &str,
+    [above, roll, turn]: [f32; 3],
+    scale: f32,
+    bright: f32,
+) -> Option<Image> {
     let object = file.object(name)?;
     let s = file.sequence(object, 0).ok()?;
     let frame = file.frame(s.first_frame).ok()?;
@@ -184,20 +197,21 @@ pub fn stand(file: &ModelFile, name: &str, turn: f32, above: f32, scale: f32) ->
         })
         .sum();
     let side = (reach.sqrt() * scale * 2.0).ceil() as u32 + 3;
-    let m = times(&about(0, -above), &about(2, turn));
+    let m = times(&times(&about(0, -above), &about(1, roll)), &about(2, turn));
     // From over the viewer's left shoulder.
     let toward = [-0.45, -0.7, 0.55];
     let light = [0, 1, 2].map(|c| (0..3).map(|r| m[r][c] * toward[r]).sum());
-    paint(file, object, &m, light, scale, [side; 2])
+    paint(file, object, &m, (light, bright), scale, [side; 2])
 }
 
-/// Draws an object turned by `m`, lit from `light` (in its own axes), at
-/// `scale` pixels a voxel, into a picture of `size` pixels.
+/// Draws an object turned by `m`, lit from `light` (in its own axes) so
+/// many times as brightly, at `scale` pixels a voxel, into a picture of
+/// `size` pixels.
 fn paint(
     file: &ModelFile,
     object: u32,
     m: &Matrix,
-    light: [f32; 3],
+    (light, bright): ([f32; 3], f32),
     scale: f32,
     size: [u32; 2],
 ) -> Option<Image> {
@@ -220,7 +234,7 @@ fn paint(
         .map(|i| {
             let n = direction(i);
             let facing: f32 = n.iter().zip(light).map(|(a, b)| a * b).sum();
-            ((facing.max(0.0) * DIRECT + AMBIENT) * LIGHT_STEPS).min(MOST_LIGHT)
+            ((facing.max(0.0) * DIRECT + AMBIENT) * bright * LIGHT_STEPS).min(MOST_LIGHT)
         })
         .collect();
 

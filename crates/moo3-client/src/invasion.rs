@@ -1,0 +1,256 @@
+//! The GROUND COMBAT PHASE (plan row 9.61): the combat scheduler's last
+//! page (`0x486a30`, rows `grdEntry` of `CombatSchedulerScreen.dat`,
+//! filled by `0x487020`) lists the turn's ground battles the player is in.
+//! AI Control leaves one to the computer; Control Combat opens GROUND
+//! COMBAT: PHASE 2 ([`crate::ground_window`]) for the side's plan and
+//! weapons. A finished row shows what is left of both sides.
+//!
+//! The turn was played with the computer leading both sides, so a row on
+//! AI Control is finished as it stands; what READY orders on the other
+//! screen plays the turn again.
+
+use moo3_core::EmpireId;
+use moo3_data::Strings;
+use moo3_sim::ground::{Army, GroundRecord, CONQUERED, REPULSED};
+use moo3_sim::GameState;
+
+use crate::main_screen::ScreenContent;
+use crate::orbital::{self, Click};
+use crate::scheduler as sch;
+
+/// A battle's row.
+pub const ENTRY: &str = "grdEntry";
+
+/// One battle on the page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    pub battle: GroundRecord,
+    /// Control Combat is picked.
+    pub control: bool,
+    /// Committed and fought.
+    pub done: bool,
+}
+
+/// The phase, while the player is in it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Invasion {
+    pub rows: Vec<Row>,
+    /// The page is up, or the battle's own window over it.
+    pub up: bool,
+    /// The row whose battle the player leads in its window.
+    pub open: Option<usize>,
+    /// The first row the list shows.
+    pub first: usize,
+    /// The `CEDEALL` question is up.
+    pub asking: bool,
+}
+
+impl Invasion {
+    /// The turn's battles with `me` in them, keeping how far the player is
+    /// with those of `before`.
+    pub fn new(battles: &[GroundRecord], me: EmpireId, before: &Invasion) -> Invasion {
+        let place = |r: &Row| (r.battle.star, r.battle.orbit);
+        let row = |b: &GroundRecord| {
+            let was = before.rows.iter().find(|r| place(r) == (b.star, b.orbit));
+            Row {
+                battle: b.clone(),
+                control: was.is_some_and(|r| r.control),
+                done: was.is_some_and(|r| r.done),
+            }
+        };
+        let mine = battles.iter().filter(|b| b.empires.contains(&me));
+        let rows: Vec<Row> = mine.map(row).collect();
+        let open = before.open.and_then(|i| before.rows.get(i)).map(place);
+        Invasion {
+            open: rows.iter().position(|r| Some(place(r)) == open),
+            up: before.up && !rows.is_empty(),
+            rows,
+            ..before.clone()
+        }
+    }
+
+    pub fn all_done(&self) -> bool {
+        self.rows.iter().all(|r| r.done)
+    }
+
+    /// What is under a point of the page.
+    pub fn click(&self, p: [f32; 2]) -> Option<Click> {
+        orbital::page_click(p, self.first, |i| self.rows.get(i).map(|r| r.done))
+    }
+
+    /// The list `by` rows on.
+    pub fn scroll(&mut self, by: i64) {
+        self.first = orbital::scrolled_to(self.first, by, self.rows.len());
+    }
+
+    /// Row `i`'s COMMIT (`0x488010`): AI Control is done at once, for the
+    /// turn was played with it. Control Combat gives the battle whose
+    /// window opens.
+    pub fn commit(&mut self, i: usize) -> Option<&GroundRecord> {
+        let row = self.rows.get_mut(i)?;
+        if !row.control {
+            row.done = true;
+            return None;
+        }
+        self.open = Some(i);
+        Some(&row.battle)
+    }
+
+    /// The battle whose window is open, as the turn now turns out.
+    pub fn target(&self) -> Option<&GroundRecord> {
+        Some(&self.rows.get(self.open?)?.battle)
+    }
+
+    /// DONE on the battle's window: back to the page, the row finished.
+    pub fn close(&mut self) {
+        if let Some(r) = self.open.take().and_then(|i| self.rows.get_mut(i)) {
+            r.done = true;
+        }
+    }
+}
+
+/// What a finished row says and its badge, by the result from the player's
+/// side.
+fn outcome(result: i64) -> ([&'static str; 2], &'static str) {
+    match result {
+        CONQUERED => (["SCHVICTR", "VICTORY"], "pic_victorycircle"),
+        REPULSED => (["SCHDFEAT", "DEFEAT"], "pic_defeatcircle"),
+        1.. => (["SCHGRD0", "GAINED GROUND"], "pic_drawcircle"),
+        0 => (["SCHGRD1", "STALEMATE"], "pic_drawcircle"),
+        _ => (["SCHGRD2", "LOST GROUND"], "pic_drawcircle"),
+    }
+}
+
+/// A battle's row (`0x487020`) for `me`: the player's side on the left,
+/// whether they attack or defend. Until it is committed each side's units
+/// and strength are those it came with; then what is left of them.
+pub fn row_content(state: &GameState, row: &Row, me: EmpireId, strings: &Strings) -> ScreenContent {
+    let mut c = ScreenContent::default();
+    let b = &row.battle;
+    let v = &mut c.view;
+    let t = &mut v.texts;
+    let name = orbital::planet_at(state, b.star, b.orbit).map_or(String::new(), |p| p.1);
+    t.insert("SysNameR/@0,5".into(), name);
+    t.insert("SysNameR".into(), String::new());
+    let mine = usize::from(b.empires[0] != me);
+    let numbers = |side: usize| {
+        let of = |f: fn(&Army) -> String| {
+            let was = f(&b.before[side]);
+            if row.done {
+                format!("{} / {was}", f(&b.after[side]))
+            } else {
+                was
+            }
+        };
+        [of(|a| a.units.to_string()), of(|a| a.strength.to_string())]
+    };
+    for (who, side) in [("Ally", mine), ("Enem", 1 - mine)] {
+        t.insert(
+            format!("{who}NmeR#2"),
+            sch::empire_name(state, b.empires[side]),
+        );
+        let [units, strength] = numbers(side);
+        t.insert(format!("{who}NumR#2"), units);
+        t.insert(format!("{who}StrR#2"), strength);
+    }
+    v.radio.insert("ParModeR".into(), usize::from(row.control));
+    if row.done {
+        let result = if mine == 0 { b.result } else { -b.result };
+        let ([key, plain], badge) = outcome(result);
+        let word = strings.get(key).unwrap_or(plain).trim().to_owned();
+        t.insert("BitmapsR/@2,27".into(), word);
+        v.pictures.insert("BitmapsR".into(), badge.into());
+        v.hide.extend(["CommitR", "IconRect"].map(String::from));
+    } else {
+        let icon = ["ico_BSCede", "ico_BSFight"][usize::from(row.control)];
+        v.pictures.insert("IconRect".into(), icon.into());
+        v.hide.push("BitmapsR".into());
+    }
+    c
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use moo3_core::StarId;
+
+    fn battle(star: u32, empires: [u32; 2], result: i64) -> GroundRecord {
+        let army = |units, strength| Army {
+            units,
+            strength,
+            ..Army::default()
+        };
+        GroundRecord {
+            star: StarId(star),
+            orbit: 1,
+            empires: empires.map(EmpireId),
+            plans: [2, 25],
+            result,
+            tallies: Default::default(),
+            strength: [40, 30],
+            forces: Vec::new(),
+            holders: Vec::new(),
+            turns: 0,
+            before: [army(12, 100), army(9, 80)],
+            after: [army(5, 40), army(3, 30)],
+            ordered: [false; 2],
+            person: true,
+            rating: [3, 3],
+            battleground: [1, 1],
+            species: [0, 1],
+            value: 0,
+            rng: moo3_core::rng::GameRng::new(5),
+        }
+    }
+
+    #[test]
+    fn a_battle_is_left_to_the_computer_or_led() {
+        let me = EmpireId(1);
+        let all = [
+            battle(1, [1, 2], 1),
+            battle(2, [3, 2], 1),
+            battle(3, [3, 1], CONQUERED),
+        ];
+        let mut i = Invasion::new(&all, me, &Invasion::default());
+        // The one between others is not on the page.
+        assert_eq!(i.rows.len(), 2);
+        i.up = true;
+        assert_eq!(i.commit(0), None);
+        assert!(i.rows[0].done && !i.all_done());
+        i.rows[1].control = true;
+        assert_eq!(i.commit(1).unwrap().star, StarId(3));
+        // Played again, the player is where they were.
+        let mut i = Invasion::new(&all, me, &i);
+        assert_eq!(i.target().unwrap().star, StarId(3));
+        i.close();
+        assert!(i.all_done() && i.up);
+    }
+
+    #[test]
+    fn a_row_shows_the_players_side_first() {
+        let state = GameState::new(5, &Default::default());
+        let me = EmpireId(1);
+        let show = |b: GroundRecord, done| {
+            let row = Row {
+                battle: b,
+                control: false,
+                done,
+            };
+            row_content(&state, &row, me, &Strings::default()).view
+        };
+        let v = show(battle(1, [1, 2], 1), false);
+        assert_eq!(v.texts["AllyNumR#2"], "12");
+        assert_eq!(v.texts["EnemStrR#2"], "80");
+        assert!(v.hide.contains(&"BitmapsR".to_owned()));
+        let v = show(battle(1, [1, 2], 1), true);
+        assert_eq!(v.texts["AllyNumR#2"], "5 / 12");
+        assert_eq!(v.texts["BitmapsR/@2,27"], "GAINED GROUND");
+        // Defending, the result turns round.
+        let v = show(battle(1, [2, 1], CONQUERED), true);
+        assert_eq!(v.texts["AllyStrR#2"], "30 / 80");
+        assert_eq!(v.texts["BitmapsR/@2,27"], "DEFEAT");
+        let v = show(battle(1, [2, 1], REPULSED), true);
+        assert_eq!(v.pictures["BitmapsR"], "pic_victorycircle");
+    }
+}

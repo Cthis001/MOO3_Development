@@ -7,6 +7,10 @@
 //! at, by the empire's war footing (`0x643af0`). `Base Priority` is not read
 //! by the port.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x419030: Reads the diplomacy modifier scale.
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use moo3_core::Fixed;

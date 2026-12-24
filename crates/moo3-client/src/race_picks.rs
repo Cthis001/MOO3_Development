@@ -2,6 +2,19 @@
 //! RACE's CUSTOMIZE: the race's picks, each with its options and what
 //! they cost, the points left, and the empire's name.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x4bad60: The race picks screen: lists the picks, adds up their points and keeps to the rules
+//   between them.
+// - 0x4bb280: The race picks screen: lists the picks, adds up their points and keeps to the rules
+//   between them.
+// - 0x4bb6d0: The race picks screen: lists the picks, adds up their points and keeps to the rules
+//   between them.
+// - 0x4bbbc0: The race picks screen: lists the picks, adds up their points and keeps to the rules
+//   between them.
+// - 0x4bcc60: The race picks screen: lists the picks, adds up their points and keeps to the rules
+//   between them.
+
 use moo3_data::rules::race::{RaceKey, RacePicks};
 
 use crate::choose_race::Card;
@@ -54,6 +67,7 @@ pub const CONFIRM: &str = "CnfrmRct";
 const RADIO_BUTTON: &str = "RBtnR";
 const CHECK_BOX: &str = "CboxR";
 const RADIO_GROUP: &str = "POptsRgp";
+const CHECK_GROUP: &str = "POptsChx";
 /// The most options a panel shows.
 const PANEL_OPTIONS: usize = 5;
 
@@ -66,6 +80,8 @@ pub struct Book {
     /// "Yes" and "No" for the special attributes in the current picks
     /// (`CMNYES2`, `CMNNO2`).
     pub yes_no: [String; 2],
+    /// CONFIRM's words over a game in play (`CMNCLOSE`).
+    pub close: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,6 +113,7 @@ impl Book {
                 })
                 .collect(),
             yes_no: [word("CMNYES2"), word("CMNNO2")],
+            close: word("CMNCLOSE"),
         }
     }
 
@@ -191,6 +208,9 @@ pub struct Screen {
     /// The first option description shown.
     pub detail: usize,
     pub name: TextField,
+    /// Opened from GAME MENU over a game (`0x95788c`): it only shows the
+    /// picks, and its one button closes it.
+    pub shows_only: bool,
 }
 
 impl Screen {
@@ -208,7 +228,16 @@ impl Screen {
             scroll: [0, 0],
             detail: 0,
             name: TextField::with(name, NAME_CHARS),
+            shows_only: false,
         }
+    }
+
+    /// Shows the picks of a game in play, the race's own unless `picks`
+    /// changed them, with nothing to change (`0x426da0` with no button).
+    pub fn show_only(&mut self, picks: Option<Vec<u32>>) {
+        let own = self.book.defaults(self.race());
+        self.picks = picks.filter(|p| p.len() == own.len()).unwrap_or(own);
+        self.shows_only = true;
     }
 
     fn race(&self) -> RaceKey {
@@ -222,7 +251,7 @@ impl Screen {
 
     /// Whether CONFIRM takes the picks: no points overspent and a name.
     pub fn can_confirm(&self) -> bool {
-        self.left() >= 0 && !self.name.text.trim().is_empty()
+        self.shows_only || self.left() >= 0 && !self.name.text.trim().is_empty()
     }
 
     /// The current picks' rows: a pick and its option, or each special
@@ -396,7 +425,7 @@ impl Screen {
         };
         if let Some(o) = option {
             // An option the race cannot take does nothing (`X`).
-            if costs.get(o).copied().flatten().is_some() {
+            if !self.shows_only && costs.get(o).copied().flatten().is_some() {
                 if let Some(p) = self.picks.get_mut(self.selected) {
                     if checkbox {
                         *p ^= 1 << o;
@@ -408,8 +437,8 @@ impl Screen {
             return None;
         }
         match name {
-            BACK => Some(Done::Back),
-            RESET => {
+            BACK if !self.shows_only => Some(Done::Back),
+            RESET if !self.shows_only => {
                 self.picks = self.book.defaults(race);
                 None
             }
@@ -424,6 +453,7 @@ impl Screen {
         match key {
             None => Some(Done::Back),
             Some(Key::Enter) => self.can_confirm().then_some(Done::Confirm),
+            Some(_) if self.shows_only => None,
             Some(k) => {
                 self.name.key(k);
                 None
@@ -457,6 +487,17 @@ impl Screen {
                 .map_or_else(String::new, |c| c.to_string());
             view.texts.insert(rect.clone(), name.clone());
             view.texts.insert(format!("{rect}#2"), cost);
+            // `0x4262f0`: greyed when the race cannot take it, and all of
+            // them over a game in play.
+            if self.shows_only || costs.get(o).copied().flatten().is_none() {
+                let group = if pick.checkbox {
+                    CHECK_GROUP
+                } else {
+                    RADIO_GROUP
+                };
+                view.buttons.insert(format!("{group}/{rect}"), 3);
+                view.colours.insert(rect.clone(), [156, 154, 156]);
+            }
             if pick.checkbox {
                 view.checks
                     .insert(rect, self.book.taken(&self.picks, self.selected, o));
@@ -504,6 +545,10 @@ impl Screen {
         if !self.can_confirm() {
             view.buttons.insert(CONFIRM.into(), 3);
         }
+        if self.shows_only {
+            view.hide.extend([BACK.into(), RESET.into()]);
+            view.texts.insert(CONFIRM.into(), self.book.close.clone());
+        }
         // The options' descriptions scroll in their box.
         view.scroll.insert(DETAIL_LIST.into(), self.detail);
         // The rows are drawn by `rows`, one by one.
@@ -530,7 +575,8 @@ impl Screen {
         view.texts
             .insert(format!("{PICTURE_NAME}#2"), self.card.pronounce.clone());
         view.texts.insert(TOTAL.into(), self.left().to_string());
-        view.texts.insert(NAME_BOX.into(), self.name.shown(true));
+        view.texts
+            .insert(NAME_BOX.into(), self.name.shown(!self.shows_only));
         view
     }
 }
@@ -566,6 +612,7 @@ mod tests {
                 },
             ],
             yes_no: ["Yes".into(), "No".into()],
+            close: "Close".into(),
         }
     }
 
@@ -677,5 +724,29 @@ mod tests {
         assert_eq!(view.texts[PICK_NAME], "Mining");
         assert_eq!(view.texts["OptDtlR1//OptDescR@12,17"], "Digs");
         assert!(view.hide.contains(&"OptDtlR3".to_owned()));
+    }
+
+    /// Over a game in play the picks only show: nothing changes them, and
+    /// CLOSE is the one button.
+    #[test]
+    fn a_game_in_play_only_shows_its_picks() {
+        let mut s = Screen::new(card(), book(), Some(vec![2, 1]), "Mine");
+        s.show_only(None);
+        assert_eq!(s.picks, book().defaults((3, 1)));
+        // More points than the race has, as a changed game's may be here.
+        s.show_only(Some(vec![0, 1]));
+        assert_eq!(s.click("RBtnR003"), None);
+        assert_eq!(s.click(RESET), None);
+        assert_eq!(s.click(BACK), None);
+        assert_eq!(s.key(Some(&Key::Text("x".into()))), None);
+        assert_eq!(
+            (s.picks.as_slice(), s.name.text.as_str()),
+            (&[0, 1][..], "Mine")
+        );
+        let view = s.content();
+        assert_eq!(view.texts[CONFIRM], "Close");
+        assert!(view.hide.contains(&BACK.to_owned()) && view.hide.contains(&RESET.to_owned()));
+        assert_eq!(s.panel().1.buttons["POptsRgp/RBtnR001"], 3);
+        assert_eq!(s.click(CONFIRM), Some(Done::Confirm));
     }
 }

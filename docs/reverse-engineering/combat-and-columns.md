@@ -966,13 +966,10 @@ These are the port's own, not traced:
 * 150 units of spacing for each ship in a wedge, and the test screen's
   shapes;
 * planets' sizes: `250 + 50 * size` units across half of one;
-* a lost ship's explosion (`ExploE0030` to `0059`, for 2 seconds: the
-  original's ship tumbles for 1 to 1.75 seconds among small `ExploB`
-  explosions, with a shock wave `RWave01` for the big ones and debris,
-  `0x539570`, `0x52cbc0`), missiles as lights, and the way
-  fighters fly: straight to their first target, then round whatever they
-  fire at (shots are drawn from the weapons' own rows, see
+* the way fighters fly: straight to their first target, then round
+  whatever they fire at (shots are drawn from the weapons' own rows, see
   "Weapons' pictures" below, and a shot with none as a 0.3-second line);
+* every missile is drawn as `mis01`, with a short trail behind it;
 * the planet's own number picks its row of `TerrainFiles`;
 * every enemy's health bar shows, as the port's battles have no detection;
 * a planet's outline is a quarter wider than the port's own planet, and its
@@ -1043,6 +1040,48 @@ its own. Before this the port drew bolts and hits by layout pixels, whatever
 the zoom: bolts five times too large (QA's pale green sparkles were the
 `Photon` bolts of the first volley, on the ships that fired them), beams a
 quarter as wide, and only the row's picture for any hit.
+
+### How a ship goes (plan 9.15)
+
+`0x539570` starts it when the last shot lands, `0x52cbc0` draws it.
+
+**The hull** lasts 1 + rand(75)/100 seconds; a fighter or missile 0.15.
+It keeps on the way it was going at its task force's speed, and turns at a
+quarter circle a second about all three axes, in less light (0.35 direct and
+0.35 everywhere, against a ship's 0.45 and 0.55).
+
+**Explosions.** From 0.7 of that time one `ExploB` (15 pictures, 20 a
+second, `0x539450`) is added each frame, four in all, each staying where it
+began. A ship ends with one more. Their size is a hit's: the class times
+0.625, at least 1, and 7 for the Guardian.
+
+**The shock wave** (`RWave01`) is only for large hulls, with the effects
+option above its lowest: class 8 and 9 one time in five, 10 and 11 one in
+two. From 0.75 of the time to the end it grows flat on the ground to
+500 units times the class each way, fading from half light. The picture is
+a quarter of the ring; its lower right corner is the middle.
+
+**The pieces** (`0x5ad010`, drawn by `0x5abac0`): rand(5) + the class + 2 of
+them, `debris0` to `debris3` drawn from the family's own file
+(`HumanDebris25.vsx` and so on; the Guardian and the New Orions share
+`OrionDebris25.vsx`). Each flies off any way at 850 to 1850 units a second,
+spins at 0.05 to 2.05 turns a second about two of its axes, and lasts 3 to
+6 seconds, its light going over the last fifth. Its size is a table's by the
+class (0.042 for class 5 to 0.333 for class 11) times 4, times 8 for families 1, 2, 3
+and 7, and times 15 for the Guardian, which breaks into 101, 201 or 301
+pieces by the effects option.
+
+**Warp out** (`warp01` to `warp20`, `0x5ab4c0`) is drawn from a list that no
+code found fills, so the original does not show it, and the port has none.
+`ExploA`, `ExploD`, `ExploE` and `ExploF` are named nowhere in the program.
+
+**In the port** `moo3_client::wrecks` works each one out from the ship and
+the moment it was lost, so a battle looks the same each time it is watched.
+The effects option is taken at its middle setting. The Guardian and the New
+Orions now have their own models (`guard`, `shp0`, `shp1`, `fit1`, `mis1`).
+The original's own ship size (`+0x34`) is taken as the 0.3 it is made with
+(`0x52ed4d`); whether anything changes it later is not traced. Ship trails
+(`tSCD_ShipTrail`, `0x529b30`) are not drawn.
 
 ## Orders in a battle (pass 204)
 
@@ -1439,10 +1478,21 @@ The port's film keeps each shot's `Visual` and its result bits
 (`View::sounds`) plays them as time passes. A bolt lands when it has flown
 the distance at its row's `A_Speed`; a beam lands at once. A missile that
 lands sounds for each part it hit. A lost ship sounds `StackExplode`
-whatever destroyed it. The sounds are not placed in the battle: every
-one plays at the same volume, in both ears. The shield sound is picked from
+whatever destroyed it. The shield sound is picked from
 the shot's time and the shooter, not drawn. A jump in the battle's time
 sounds only its last half second.
+
+**How loud, and how many** (`0x538530`, `0x5389b0`, plan 9.15). A sound's
+volume is 1 less its distance on the screen from the middle, over 500 pixels
+at most, times the camera's `zoom` or 0.6 if that is more (it always is), and
+never under 0.3; then the options' volume. It fades to nothing over a second,
+a beam's over its `A_Duration`. A sound is of a kind: its weapon, a shield
+hit or a ship's end, armor, or the hull. One is left out when 15 are playing,
+when more than two of its kind are, or within 0.15 seconds of the last of its
+kind. The port does the same (`View::volume`, `battle_view::Crowd`), but
+gives a ship's end a kind of its own (see `original-bugs.md`, "Fixed rather
+than kept"). `ShipExplode.aif` is in `Sound.mob` but named nowhere, so it
+never plays.
 
 ## Retreats (pass 162)
 

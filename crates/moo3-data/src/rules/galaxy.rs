@@ -8,6 +8,10 @@
 //! `None` here. Field meanings come from the designers' notes at the top of
 //! the file.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x40a490: Reads the custom galaxy settings.
+
 use super::{opt, Ctx, RuleSet};
 use crate::error::Result;
 

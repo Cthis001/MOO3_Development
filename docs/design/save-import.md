@@ -227,8 +227,10 @@ prints what the port makes of a save beside the save's own fields
 (`--all` every empire, `--turn` one turn on, `--stars` every star,
 `--header` the header, game numbers and the senate's raw items).
 
-Still to read: the relations' war losses this turn and their modifier
-logs. (Spies load since #361.)
+Nothing is known to be missing (plan 9.34): the relations' war losses and
+modifier logs, and the header's turn limit, make no difference after a load
+([`save-files.md`](../reverse-engineering/save-files.md), the header). A LAN
+save opens on the first person's empire, or another with `--slot N`.
 
 Each stage is its own PR or several. Each is proved on the samples
 before the next starts. Stage 5 is checked by loading a sample, then

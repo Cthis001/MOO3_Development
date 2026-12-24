@@ -184,12 +184,12 @@ to 30 parsecs takes 3 or 4 turns.
 2. On a lane (`tWarpLanePosition` slot 2, `0x402620`): it goes its speed
    further. Short of the end, its place is interpolated along the lane.
 3. Reaching the star (`0x4020a0`), it stops there if another empire has a
-   task force or a planet in the system (unless `0x5be1d0`, a diplomatic
-   test not yet traced, says that empire does not count). Otherwise what
-   is left of its move carries it on along the route the same turn.
+   task force or a system ship there (system slots 83 and 87), unless a
+   treaty is in force between the two (`0x5be1d0`). Planets do not stop it.
+   Otherwise what is left of its move carries it on along the route the same
+   turn.
 
-The port treats every other empire as stopping a task force, and moves
-task forces in id order.
+The port does the same (plan 9.36), and moves task forces in id order.
 
 ## Colonizing
 
@@ -255,11 +255,25 @@ turn. Otherwise every ship in the three rings, in order:
   otherwise picks a region (`0x6ad900`) and adds
   `StartingPopulation[climate class][ColonyShip] x pods` there
   (`MilitaryAI.txt`, read by `0x686be0`; the class is the race's
-  `0x6ca800` class for the planet). The ship is used up.
+  `0x6ca800` class for the planet). The ship is used up. The people are
+  put down for the empire, but the planet stays without an owner until
+  the ownership check (`0x69c8b0`) finds a whole unit of them there, the
+  same turn on a good planet; on a poor one (0.35 to 0.8 a pod) it takes
+  a second pod or growth, and further pods land beside the first. Before
+  row 9.72 the port gave the planet at once, so such colonies were founded
+  and lost again within a few turns.
 - with outpost pods (`0x462bc0`): fails if the planet is owned or has
   its outpost already (planet `+0x1a8`); otherwise marks that region as
   the outpost and settles it with `StartingPopulation[class][OutpostShip]`
-  (`0x6ad690`), whatever the pod count. The ship is used up.
+  (`0x6ad690`), whatever the pod count. The ship is used up. The planet
+  stays unowned: the empire only holds the region, just as after a colony
+  pod, and the ownership check gives it the planet once a whole unit of its
+  people lives there. The mark (`+0x1a8`) is never cleared, so a planet
+  takes one outpost ever, even after that one's people are gone. Planet
+  slot `0x254` (`0x6ad7d0`) gives the holder of the marked region, and
+  slot `0x25c` (`0x6ad800`) every empire with people on an unowned planet
+  (the port's `Planet::outpost_of` and `Planet::settlers`, row 9.49). It
+  is saved with the planet.
 - with neither, it is noted.
 
 A region is picked (`0x6ad900`) among those not owned by another empire
@@ -275,11 +289,12 @@ A population under 0.0008 is cleared (`0x6be030`).
 Afterwards, if only ships without pods were there to note and no pod ship
 failed, the commonest ship mission in the core ring (transports aside)
 picks a garrison kind (`LRSS_Garrison` for 0 and 2, `SRSS` 1, `IF` 3,
-`Carrier` 4, `Recon` 6), and the task force guards the system (kind 2).
+`Carrier` 4, `Recon` 6). That becomes the task force's name (`+0x08`) and
+its mission (`+0x60`, 0 to 4 in the order `LRSS`, `SRSS`, `IF`, `Carrier`,
+`Recon`), and it guards the system (order 73 kind 2, `0x49bf50`).
 Otherwise its mission ends (`0x49a340`): the ships go back to the empire
-and the task force is marked finished (`+0x75`). The port records the
-garrison case by clearing the order and keeping the task force; guarding
-is not ported yet.
+and the task force is marked finished (`+0x75`). The port does the same
+(plan 9.36).
 
 ## Shipyards
 
@@ -460,6 +475,6 @@ it.
   that lands or later; the port sets the owner at once, so a second
   colony ship in the same task force fails.
 - The run-time flag at `0x97a10c` (0 in a new game).
-- What `0x5be1d0` tests, and what the order 64 flag at `tFlotilla`
+- What the order 64 flag at `tFlotilla`
   `+0x2c` blocks.
 - Colonizing, combat on arrival, and the shipyards that build new ships.

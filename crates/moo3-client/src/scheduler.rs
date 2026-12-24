@@ -798,6 +798,7 @@ mod tests {
             winner: Some(EmpireId(1)),
             called_off: false,
             allies: [vec![ally], Vec::new()],
+            casualties: Vec::new(),
             film: None,
         };
         let (c, names) = result_content(&state, &row, Some(&b), &words);

@@ -376,6 +376,61 @@ impl Layout {
         out
     }
 
+    /// Puts a copy of the rect `from`, with its hooks but not its
+    /// children, into the rect `into` as its last child, named `name`, at
+    /// `at` there and of `size`: for a part the game's layouts do not have.
+    /// The copy's id, or `None` when either rect is missing.
+    pub fn copy_rect(
+        &mut self,
+        from: u32,
+        into: u32,
+        name: Tag,
+        at: [f32; 2],
+        size: [f32; 2],
+    ) -> Option<u32> {
+        let rect = self.node(from).filter(|n| n.kind == Kind::Rect)?.clone();
+        let hooks: Vec<Node> = self.hooks(&rect).into_iter().cloned().collect();
+        let last = self.children(self.node(into)?).last().map(|n| n.id);
+        let id = self.nodes.iter().map(|n| n.id).max()?.checked_add(1)?;
+        let count = u32::try_from(hooks.len()).ok()?;
+        id.checked_add(count)?;
+        let set = |n: &mut Node, k: usize, v: u32| {
+            if let Some(slot) = n.values.get_mut(k) {
+                *slot = Value::U32(v);
+            }
+        };
+        let mut copies = Vec::new();
+        for (k, mut h) in (0..count).zip(hooks) {
+            let own = id + 1 + k;
+            h.id = own;
+            set(&mut h, 0, id);
+            set(&mut h, 1, if k == 0 { 0 } else { own - 1 });
+            set(&mut h, 2, if k + 1 == count { 0 } else { own + 1 });
+            copies.push(h);
+        }
+        let mut copy = rect;
+        copy.id = id;
+        copy.name = name;
+        let first_hook = if count == 0 { 0 } else { id + 1 };
+        let links = [0, into, last.unwrap_or(0), 0, first_hook];
+        for (k, v) in links.into_iter().enumerate() {
+            set(&mut copy, k, v);
+        }
+        for k in 0..2 {
+            set(&mut copy, POSITION + k, at[k].to_bits());
+            set(&mut copy, RECT_SIZE + k, size[k].to_bits());
+        }
+        let (tied, link) = match last {
+            Some(l) => (l, 3),
+            None => (into, 0),
+        };
+        let n = self.nodes.iter_mut().find(|n| n.id == tied)?;
+        set(n, link, id);
+        self.nodes.push(copy);
+        self.nodes.extend(copies);
+        Some(id)
+    }
+
     /// A rect's hooks, in order.
     pub fn hooks(&self, rect: &Node) -> Vec<&Node> {
         let mut out = Vec::new();

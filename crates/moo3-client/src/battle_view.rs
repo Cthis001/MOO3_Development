@@ -21,6 +21,7 @@ use moo3_sim::GameState;
 use crate::assets::Assets;
 use crate::battle_canvas::Canvas;
 use crate::image::Image;
+use crate::wrecks::{self, Wreck};
 
 /// The camera's limits (`0x52f470`) and where a battle starts it
 /// (`0x52f270`, and `0x4d84a0` for the height): layout pixels a unit of
@@ -52,7 +53,16 @@ const SHIP_SCALE: [[f32; 7]; 8] = [
 /// is then drawn four times that (`0x5a9ca0`).
 const SHIPS: f32 = 0.7;
 const FIGHTERS: f32 = 0.125;
+const MISSILES: f32 = 0.25;
 const MODELS: f32 = 4.0;
+/// The Guardian and the New Orions have sizes of their own: 0.3 for a ship
+/// (`0x52ed4d`), 1.5 or 2 times that for a larger one of theirs, and 15
+/// times for the Guardian (`0x5a9ca0`).
+const THEIRS: f32 = 0.3;
+const GUARDIAN: f32 = 15.0;
+/// The families, by the race table's numbers, that have them.
+const ORION_FAMILY: i64 = 19;
+const GUARDIAN_FAMILY: i64 = 32;
 
 /// The outline round a task force or planet (`0x537040`): a five-pointed
 /// shape a quarter larger than this at its front and back points
@@ -77,12 +87,12 @@ pub const NUMBER_POINTS: f32 = 10.0;
 /// and how long that takes.
 const RESULT_POINTS: f32 = 72.0;
 
-/// Seconds a shot with no row of its own shows, a lost ship's explosion
-/// lasts and a ship that gets away takes to fade. The port's own.
+/// Seconds a shot with no row of its own shows, the battle goes on after
+/// its end and a ship that gets away takes to fade. The port's own.
 const BEAM: f32 = 0.3;
 /// The most of a jump in time that is heard, in seconds.
 const SOUNDS_BACK: f32 = 0.5;
-const BLAST: f32 = 2.0;
+const AFTER: f32 = 4.0;
 const FADE: f32 = 1.0;
 
 /// A bolt is drawn as if the camera were no farther than this
@@ -116,6 +126,79 @@ const MISSILE_ARMOR_HIT: (&str, i64, f64) = ("ExploC", 15, 20.0);
 /// (`0x90c768`): fighters are class 1 and ships 5 to 11 (`0x915d48`,
 /// `0x46c410`), and an explosion is never drawn below its own size.
 const HIT_STEP: f32 = 0.625;
+
+/// On the Guardian a shield hit and an explosion are drawn this many times
+/// their size (`0x52bad0`, `0x52c0a0`).
+const GUARDIAN_HIT: f32 = 15.0;
+const GUARDIAN_BLAST: f32 = 7.0;
+/// The shock wave of a large ship's end: a quarter of a ring.
+const WAVE: &str = "RWave01";
+/// A dying ship is drawn in this much of a ship's light (0.35 both ways
+/// against 0.45 and 0.55).
+const DYING_LIGHT: f32 = 0.7;
+
+/// How loud a battle's sound is (`0x538530`): in the middle of the
+/// picture, at least, and how many layout pixels away from there it falls
+/// to nothing.
+const LOUD: f32 = 0.6;
+const LEAST_LOUD: f32 = 0.3;
+const HEARD: f32 = 500.0;
+/// How many battle sounds play at once at most, in all and of one kind,
+/// and the seconds between two of a kind.
+const SOUNDS: usize = 15;
+const OF_A_KIND: usize = 3;
+const APART: f32 = 0.15;
+
+/// What a battle's sound is of. Sounds of a kind keep out of each other's
+/// way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Kind {
+    /// A shot, by its weapon's look.
+    Shot(u16),
+    Shield,
+    Armor,
+    Hull,
+    Explosion,
+    /// The battle's end, which always plays.
+    End,
+}
+
+/// A sound due in the battle.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Noise {
+    /// Its file's stem.
+    pub name: String,
+    pub kind: Kind,
+    pub volume: f32,
+    /// Seconds it takes to die away; none for one that plays out.
+    pub fade: Option<f32>,
+}
+
+/// The battle's sounds still playing: when each began, by kind.
+#[derive(Debug, Default)]
+pub struct Crowd(BTreeMap<Kind, Vec<(f32, f32)>>);
+
+impl Crowd {
+    /// Whether a sound of `kind`, `length` seconds long, is let in at
+    /// `now`.
+    pub fn admits(&mut self, kind: Kind, length: f32, now: f32) -> bool {
+        if kind == Kind::End {
+            return true;
+        }
+        for v in self.0.values_mut() {
+            // One that began later is from before a jump back.
+            v.retain(|&(at, long)| at <= now && now - at <= long);
+        }
+        let all: usize = self.0.values().map(Vec::len).sum();
+        let mine = self.0.entry(kind).or_default();
+        let close = mine.last().is_some_and(|l| now - l.0 < APART);
+        let room = all < SOUNDS && mine.len() < OF_A_KIND && !close;
+        if room {
+            mine.push((now, length));
+        }
+        room
+    }
+}
 
 /// The picture of an effect `age` seconds in: its base name when it has
 /// one picture, else `base_NN` counting from 01 at `fps` a second. A shot
@@ -168,6 +251,27 @@ enum Look {
     },
 }
 
+/// A ship lost in the battle, where it was and the way it was going.
+struct Lost {
+    who: usize,
+    wreck: Wreck,
+    at: [f32; 2],
+    heading: f32,
+    /// Units a second.
+    speed: f32,
+    /// The file of its pieces and their size.
+    debris: (&'static str, f32),
+}
+
+impl Lost {
+    /// Where the ship is, or was as it broke up.
+    fn place(&self, age: f32) -> [f32; 2] {
+        let far = self.speed * age.min(self.wreck.life);
+        let (s, c) = self.heading.sin_cos();
+        [self.at[0] - s * far, self.at[1] + c * far]
+    }
+}
+
 /// A model's picture: its file and object, and steps of its turn, of the
 /// camera's height and of its size.
 type Pose = (String, String, i32, i32, i32);
@@ -196,6 +300,11 @@ pub struct View {
     colors: Vec<[f32; 3]>,
     /// How large a hit on each actor is drawn.
     hits: Vec<f32>,
+    lost: Vec<Lost>,
+    /// The file of the missiles each actor sends.
+    missiles: Vec<String>,
+    /// What is heard now.
+    pub crowd: Crowd,
     /// Where each ship stands in its task force: ahead and to its left.
     places: Vec<[f32; 2]>,
     /// When each actor is gone, and whether it got away.
@@ -273,6 +382,42 @@ fn owner(film: &Film, i: usize) -> EmpireId {
     }
 }
 
+/// The race family an empire's ships are drawn from.
+fn family(state: &GameState, owner: EmpireId) -> i64 {
+    if owner == moo3_sim::guardian::GUARDIAN {
+        return GUARDIAN_FAMILY;
+    }
+    let race = state.empire(owner).map_or(0, |e| e.race);
+    let races = state.races.as_ref();
+    races
+        .and_then(|r| r.race_for(owner, race))
+        .map_or(0, |i| i.race.species)
+}
+
+/// A ship's class (`0x915d48`, `0x46c410`): 5 to 11 by its hull.
+fn class(state: &GameState, kind: ActorKind) -> u8 {
+    match kind {
+        ActorKind::Ship { owner, .. } if family(state, owner) == GUARDIAN_FAMILY => {
+            wrecks::GUARDIAN
+        }
+        ActorKind::Ship { owner, design, .. } => {
+            let size = state.design(owner, design).map_or(1, |d| d.hull_size);
+            wrecks::SHIP + ((size - 1).max(0) / 2).min(6) as u8
+        }
+        ActorKind::Fighter { .. } => 1,
+        ActorKind::Planet { .. } => 11,
+    }
+}
+
+/// How large a family's pieces are drawn (`0x5abac0`).
+fn debris_scale(family: i64) -> f32 {
+    match family {
+        1 | 2 | 3 | 7 => 8.0,
+        GUARDIAN_FAMILY => 15.0,
+        _ => 4.0,
+    }
+}
+
 /// What each actor looks like.
 fn looks(
     state: &GameState,
@@ -282,33 +427,41 @@ fn looks(
 ) -> Vec<Look> {
     let system = state.galaxy.systems.get(b.star.0 as usize);
     let system = system.and_then(|s| s.as_ref());
-    let family = |owner: EmpireId| -> i64 {
-        let race = state.empire(owner).map_or(0, |e| e.race);
-        let races = state.races.as_ref();
-        races
-            .and_then(|r| r.race_for(owner, race))
-            .map_or(0, |i| i.race.species)
-    };
     let look = |(i, kind): (usize, ActorKind)| match kind {
-        ActorKind::Ship { owner, design, .. } => {
-            let family = family(owner);
-            let size = state.design(owner, design).map_or(1, |d| d.hull_size);
-            let hull = usize::try_from(size - 1).unwrap_or(0);
-            let scales = usize::try_from(family)
-                .ok()
-                .and_then(|f| SHIP_SCALE.get(f))
-                .unwrap_or(&SHIP_SCALE[0]);
+        ActorKind::Ship { owner, .. } => {
+            let family = family(state, owner);
+            let size = usize::from(class(state, kind).saturating_sub(wrecks::SHIP));
+            let (object, scale) = match (family, size) {
+                (GUARDIAN_FAMILY, _) => ("guard".into(), THEIRS * GUARDIAN),
+                (ORION_FAMILY, 0 | 1) => ("shp0".into(), THEIRS * MODELS),
+                (ORION_FAMILY, _) => ("shp1".into(), THEIRS * 1.5 * MODELS),
+                _ => {
+                    let scales = usize::try_from(family)
+                        .ok()
+                        .and_then(|f| SHIP_SCALE.get(f))
+                        .unwrap_or(&SHIP_SCALE[0]);
+                    let object = moo3_data::model::ship_object(size * 2);
+                    (object, scales[size.min(6)] * SHIPS * MODELS)
+                }
+            };
             Look::Model {
-                file: moo3_data::model::ships_file(family, false),
-                object: moo3_data::model::ship_object(hull),
-                scale: scales[(hull / 2).min(6)] * SHIPS * MODELS,
+                file: moo3_data::model::battle_files(family).0,
+                object,
+                scale,
             }
         }
-        ActorKind::Fighter { .. } => Look::Model {
-            file: moo3_data::model::ships_file(family(owner(film, i)), false),
-            object: "fit01".into(),
-            scale: FIGHTERS * MODELS,
-        },
+        ActorKind::Fighter { .. } => {
+            let family = family(state, owner(film, i));
+            let (object, scale) = match family {
+                ORION_FAMILY => ("fit1", 0.1 * 2.0),
+                _ => ("fit01", FIGHTERS * MODELS),
+            };
+            Look::Model {
+                file: moo3_data::model::battle_files(family).0,
+                object: object.into(),
+                scale,
+            }
+        }
         ActorKind::Planet { index, .. } => {
             let p = system.and_then(|s| s.planets.get(index));
             let picture = p.and_then(|p| {
@@ -322,7 +475,8 @@ fn looks(
                         i64::from(p.body.atmosphere),
                     ],
                 };
-                planets?.pick(warmth, air, usize::from(p.variant))
+                let kept = p.body.look.as_ref().map(|l| l.pictures[0].as_str());
+                planets?.pick(warmth, air, usize::from(p.variant), kept)
             });
             Look::Planet {
                 picture: picture.map(str::to_owned),
@@ -339,15 +493,19 @@ fn looks(
 /// ([`HIT_STEP`]). A planet's class is not traced: the port draws its hits
 /// as the largest ship's.
 fn hit_size(state: &GameState, kind: ActorKind) -> f32 {
-    let class = match kind {
-        ActorKind::Ship { owner, design, .. } => {
-            let size = state.design(owner, design).map_or(1, |d| d.hull_size);
-            5 + ((size - 1).max(0) / 2).min(6)
-        }
-        ActorKind::Fighter { .. } => 1,
-        ActorKind::Planet { .. } => 11,
-    };
-    class as f32 * HIT_STEP
+    match class(state, kind) {
+        wrecks::GUARDIAN => GUARDIAN_HIT,
+        class => f32::from(class) * HIT_STEP,
+    }
+}
+
+/// How large an explosion is where a hit is drawn so large.
+fn blast_size(hit: f32) -> f32 {
+    if hit == GUARDIAN_HIT {
+        GUARDIAN_BLAST
+    } else {
+        hit.max(1.0)
+    }
 }
 
 /// The angle that turns a picture's top to point along `way` on the
@@ -418,6 +576,9 @@ impl View {
             .collect();
         let hits = film.actors.iter().map(|a| hit_size(state, a.kind));
         let hits = hits.collect();
+        let missiles = (0..count)
+            .map(|i| moo3_data::model::battle_files(family(state, owner(&film, i))).0)
+            .collect();
         let mut places = vec![[0.0; 2]; count];
         let mut forces: BTreeMap<usize, [Vec<usize>; 3]> = BTreeMap::new();
         for (i, a) in film.actors.iter().enumerate() {
@@ -462,6 +623,9 @@ impl View {
             looks,
             colors,
             hits,
+            lost: Vec::new(),
+            missiles,
+            crowd: Crowd::default(),
             places,
             ends,
             strikes,
@@ -478,8 +642,40 @@ impl View {
             models: BTreeMap::new(),
             pictures: BTreeMap::new(),
         };
+        view.lost = view.losses(state);
         view.start_camera();
         Some(view)
+    }
+
+    /// The ships and fighters that are lost, and how each goes.
+    fn losses(&self, state: &GameState) -> Vec<Lost> {
+        const JUST_BEFORE: f32 = FRAME as f32 / 100.0;
+        let ends = self.ends.iter().enumerate();
+        let lost = ends.filter_map(|(i, e)| e.filter(|e| !e.1).map(|e| (i, e.0)));
+        lost.filter_map(|(who, since)| {
+            let kind = self.film.actors.get(who)?.kind;
+            if matches!(kind, ActorKind::Planet { .. }) {
+                return None;
+            }
+            let (at, heading) = self.place_at(who, since);
+            let before = (since - JUST_BEFORE).max(0.0);
+            let moved = apart(self.place_at(who, before).0, at);
+            let class = class(state, kind);
+            let family = family(state, owner(&self.film, who));
+            let by = (who as u64) << 32 | u64::from((since * 100.0) as u32);
+            Some(Lost {
+                who,
+                wreck: Wreck::new(class, since, by),
+                at,
+                heading,
+                speed: moved / (since - before).max(0.01),
+                debris: (
+                    moo3_data::model::battle_files(family).1,
+                    debris_scale(family),
+                ),
+            })
+        })
+        .collect()
     }
 
     /// The battle as `me` sees it, with the game's combat timer in
@@ -788,24 +984,42 @@ impl View {
         self.film.length as f32 / 100.0
     }
 
+    /// How loud a sound is that is made at a place in the battle: less the
+    /// farther from the middle of the picture (`0x538530`, for the
+    /// original's 800 by 600). The camera's nearness would add to it but
+    /// never comes near enough.
+    fn volume(&self, at: [f32; 2]) -> f32 {
+        let lens = self.lens([0.0; 2], 1.0);
+        let [x, y] = lens.spot(at);
+        let off = (x.hypot(y) / HEARD).min(1.0);
+        ((1.0 - off) * LOUD).max(LEAST_LOUD)
+    }
+
     /// The sounds due after `from` and up to `to` seconds into the
     /// battle, as the original's shot effects play them (`0x52a190`,
     /// `0x52aea0`): each shot's own sound as it fires; as it hits, its hit
     /// sound if armor blocked, else a shield's (one of seven) if a shield
     /// took some, and `HullHit` if the hull was hit; `StackExplode` for
     /// each ship lost; and at the end `win`, `loss` or `draw` for `me`
-    /// (`0x4d8af0`). By file stem; a jump of more than half a second
-    /// sounds only its last half second.
+    /// (`0x4d8af0`). A jump of more than half a second sounds only its last
+    /// half second.
     pub fn sounds(
         &self,
         from: f32,
         to: f32,
         effects: &[WeaponEffect],
         me: Option<EmpireId>,
-    ) -> Vec<String> {
+    ) -> Vec<Noise> {
         let from = from.max(to - SOUNDS_BACK);
         let due = |t: f32| t > from && t <= to;
         let mut out = Vec::new();
+        // Each dies away in a second, a beam's as long as it shows.
+        let noise = |name: &str, kind: Kind, who: usize, fade: f32| Noise {
+            name: name.to_owned(),
+            kind,
+            volume: self.volume(self.place(who).0),
+            fade: Some(fade),
+        };
         for &(t, what) in &self.film.events {
             let t = t as f32 / 100.0;
             if t > to {
@@ -823,36 +1037,41 @@ impl View {
                     }
                     let effect = effects.iter().find(|e| e.id == i64::from(visual));
                     if let (true, Some(e)) = (due(t), effect) {
-                        out.push(e.attack_sound.clone());
+                        let fade = if e.beam { e.duration as f32 } else { 1.0 };
+                        out.push(noise(&e.attack_sound, Kind::Shot(visual), by, fade));
                     }
                     let lands = t + effect.map_or(BEAM, |e| self.reaches(e, by, at, t));
                     if !due(lands) {
                         continue;
                     }
                     if struck & struck::ARMOR != 0 {
-                        out.extend(effect.map(|e| e.hit_sound.clone()));
+                        out.extend(effect.map(|e| noise(&e.hit_sound, Kind::Armor, at, 1.0)));
                     } else if struck & struck::SHIELD != 0 {
-                        out.push(shield_sound(t, by));
+                        out.push(noise(&shield_sound(t, by), Kind::Shield, at, 1.0));
                     }
                     if struck & struck::HULL != 0 {
-                        out.push("HullHit".into());
+                        out.push(noise("HullHit", Kind::Hull, at, 1.0));
                     }
                 }
                 // A missile sounds for each part it hit (`0x52c5d0`).
                 Happening::Burst {
-                    from: by, struck, ..
+                    from: by,
+                    to: at,
+                    struck,
                 } if due(t) => {
                     if struck & struck::HULL != 0 {
-                        out.push("HullHit".into());
+                        out.push(noise("HullHit", Kind::Hull, at, 1.0));
                     }
                     if struck & struck::ARMOR != 0 {
-                        out.push("ArmorHit".into());
+                        out.push(noise("ArmorHit", Kind::Armor, at, 1.0));
                     }
                     if struck & struck::SHIELD != 0 {
-                        out.push(shield_sound(t, by));
+                        out.push(noise(&shield_sound(t, by), Kind::Shield, at, 1.0));
                     }
                 }
-                Happening::Lost { .. } if due(t) => out.push("StackExplode".into()),
+                Happening::Lost { who } if due(t) => {
+                    out.push(noise("StackExplode", Kind::Explosion, who, 1.0));
+                }
                 _ => {}
             }
         }
@@ -862,14 +1081,19 @@ impl View {
                 Some(true) => "win",
                 Some(false) => "loss",
             };
-            out.push(end.into());
+            out.push(Noise {
+                name: end.into(),
+                kind: Kind::End,
+                volume: 1.0,
+                fade: None,
+            });
         }
         out
     }
 
     /// The last explosions are over.
     pub fn finished(&self) -> bool {
-        self.time >= self.length() + BLAST
+        self.time >= self.length() + AFTER
     }
 
     /// The empires on each side with ships or planets in the battle.
@@ -899,7 +1123,7 @@ impl View {
     /// Let `seconds` go by.
     pub fn advance(&mut self, seconds: f32) {
         if !self.paused {
-            self.time = (self.time + seconds).min(self.length() + BLAST);
+            self.time = (self.time + seconds).min(self.length() + AFTER);
         }
     }
 
@@ -1073,6 +1297,7 @@ impl View {
         for (_, i) in order {
             self.actor(assets, &mut canvas, &lens, scale, i);
         }
+        self.wrecks(assets, &mut canvas, &lens);
         self.fire(assets, effects, &mut canvas, &lens, scale);
         self.bars(&mut canvas, &lens, scale);
         canvas.image
@@ -1281,7 +1506,73 @@ impl View {
                 continue;
             }
             if let Some(p) = show(pictures).and_then(|n| self.picture(assets, &n)) {
-                canvas.picture(p, then, size.max(1.0) * lens.zoom, BRIGHT, true);
+                canvas.picture(p, then, blast_size(size) * lens.zoom, BRIGHT, true);
+            }
+        }
+    }
+
+    /// The ships that were just lost: tumbling, their explosions and shock
+    /// waves, and then their pieces.
+    fn wrecks(&self, assets: &mut Assets, canvas: &mut Canvas, lens: &Lens) {
+        const NEAR: f32 = 200.0;
+        let above = lens.above.to_degrees();
+        for lost in &self.lost {
+            let age = self.time - lost.wreck.since;
+            if age < 0.0 || age > lost.wreck.life + 6.0 {
+                continue;
+            }
+            let now = lens.spot(lost.place(age));
+            if let (
+                Some(t),
+                Look::Model {
+                    file,
+                    object,
+                    scale,
+                },
+            ) = (lost.wreck.tumbled(age), &self.looks[lost.who])
+            {
+                let room = scale * lens.zoom;
+                let way = lens.seen([-lost.heading.sin(), lost.heading.cos()]);
+                let turn = (way[0].atan2(way[1]) - t).to_degrees();
+                let angles = [above + t.to_degrees(), 0.0, turn];
+                let large = canvas.shows(now, NEAR * room);
+                let model = assets.model_file(file).filter(|_| large);
+                let image = model
+                    .and_then(|f| crate::model::tumbling(f, object, angles, room, DYING_LIGHT));
+                if let Some(p) = image {
+                    canvas.picture(&p, now, 1.0, 1.0, false);
+                }
+            }
+            if let Some((far, light)) = lost.wreck.wave(age) {
+                let half = [[1.0, 0.0], [0.0, 1.0]].map(|way: [f32; 2]| {
+                    let [right, away] = lens.seen(way);
+                    let far = far * lens.zoom;
+                    [right * far, -away * lens.above.sin() * far]
+                });
+                if let Some(p) = assets.picture_named(WAVE) {
+                    canvas.laid(&p, now, half, light);
+                }
+            }
+            for piece in &lost.wreck.pieces {
+                let Some(f) = piece.flown(age - lost.wreck.life) else {
+                    continue;
+                };
+                let end = lost.place(lost.wreck.life);
+                let mut at = lens.spot([end[0] + f.at[0], end[1] + f.at[1]]);
+                at[1] -= f.at[2] * lens.above.cos() * lens.zoom;
+                let room = piece.size * lost.debris.1 * lens.zoom;
+                if !canvas.shows(at, NEAR * room) {
+                    continue;
+                }
+                let [tilt, roll, turn] = f.angles.map(f32::to_degrees);
+                let angles = [above + tilt, roll, turn - lens.turn.to_degrees()];
+                let object = format!("debris{}", piece.object);
+                let image = assets
+                    .model_file(lost.debris.0)
+                    .and_then(|m| crate::model::tumbling(m, &object, angles, room, f.light));
+                if let Some(p) = image {
+                    canvas.picture(&p, at, 1.0, 1.0, false);
+                }
             }
         }
     }
@@ -1327,7 +1618,7 @@ impl View {
                         self.hit(assets, canvas, lens, (from, to), struck, armor, landed);
                     }
                 }
-                Happening::Burst { from, to, struck } if age < BLAST => {
+                Happening::Burst { from, to, struck } if age < AFTER => {
                     let armor = MISSILE_ARMOR_HIT;
                     self.hit(assets, canvas, lens, (from, to), struck, armor, t);
                 }
@@ -1348,21 +1639,17 @@ impl View {
                         };
                         let head = along(age);
                         canvas.line(along(age - 0.4), head, [150.0, 90.0, 30.0], 2.0 * scale);
-                        canvas.glow(head, 3.0 * scale, [255.0, 230.0, 180.0], 1.0);
-                    }
-                }
-                Happening::Lost { who } if age < BLAST => {
-                    // Thirty pictures, numbered from 30.
-                    let picture = format!("ExploE{:04}", 30 + (age / BLAST * 30.0) as u32);
-                    let at = lens.spot(self.place(who).0);
-                    let fighter = matches!(self.film.actors[who].kind, ActorKind::Fighter { .. });
-                    let near = (self.zoom / START_ZOOM).max(0.7) * scale;
-                    let large = near * if fighter { 0.2 } else { 0.6 };
-                    match self.picture(assets, &picture) {
-                        Some(p) => canvas.picture(p, at, large, 1.0, true),
-                        None => {
-                            let left = 1.0 - age / BLAST;
-                            canvas.glow(at, 40.0 * large, [255.0, 180.0, 90.0], left);
+                        let way = lens.seen([b[0] - a[0], b[1] - a[1]]);
+                        let turn = way[0].atan2(way[1]);
+                        let file = self.missiles[from].clone();
+                        let (object, large) = match file.as_str() {
+                            "neworions25.vsx" => ("mis1", 0.35),
+                            _ => ("mis01", MISSILES * MODELS),
+                        };
+                        let room = large * self.zoom * scale;
+                        match self.model(assets, file, object.into(), turn, room) {
+                            Some(image) => canvas.picture(image, head, 1.0, 1.0, false),
+                            None => canvas.glow(head, 3.0 * scale, [255.0, 230.0, 180.0], 1.0),
                         }
                     }
                 }
@@ -1370,6 +1657,23 @@ impl View {
             }
         }
         self.film.events = events;
+        // The explosions on the ships that go.
+        let mut bursts = Vec::new();
+        for lost in &self.lost {
+            for from in lost.wreck.bursts() {
+                let age = now - lost.wreck.since - from;
+                let (base, frames, fps) = HULL_HIT;
+                if let Some(name) = frame(base, frames, fps, age, false).filter(|_| age >= 0.0) {
+                    let large = blast_size(self.hits[lost.who]) * lens.zoom;
+                    bursts.push((name, lens.spot(lost.place(from)), large));
+                }
+            }
+        }
+        for (name, at, large) in bursts {
+            if let Some(p) = self.picture(assets, &name) {
+                canvas.picture(p, at, large, BRIGHT, true);
+            }
+        }
     }
 
     /// Each task force's and planet's health under it, one bar a group, as
@@ -1525,6 +1829,7 @@ mod tests {
             winner: Some(EmpireId(1)),
             called_off: false,
             allies: Default::default(),
+            casualties: Vec::new(),
             film: Some(film),
         };
         match View::new(&state, &record, None) {
@@ -1602,7 +1907,8 @@ mod tests {
         };
         let effects = [bolt];
         let me = Some(EmpireId(1));
-        let heard = |from, to| v.sounds(from, to, &effects, me);
+        let names = |n: Vec<Noise>| -> Vec<String> { n.into_iter().map(|n| n.name).collect() };
+        let heard = |from, to| names(v.sounds(from, to, &effects, me));
         assert!(heard(0.0, 1.9).is_empty());
         assert_eq!(heard(1.9, 2.0), ["s_zap"]);
         // It has 18,000 units to fly at 5,000 a second. Then a shield took
@@ -1616,12 +1922,15 @@ mod tests {
         assert_eq!(heard(7.9, 8.0), ["StackExplode"]);
         // Empire 1's side won.
         assert_eq!(heard(9.9, 10.0), ["win"]);
-        assert_eq!(v.sounds(9.9, 10.0, &effects, Some(EmpireId(2))), ["loss"]);
+        assert_eq!(
+            names(v.sounds(9.9, 10.0, &effects, Some(EmpireId(2)))),
+            ["loss"]
+        );
         // A jump back, or a long one, sounds nothing old.
         assert!(heard(5.0, 1.0).is_empty());
         assert!(heard(0.0, 7.0).is_empty());
         // A look with no effect makes no shot sound.
-        assert_eq!(v.sounds(1.9, 2.0, &[], me), Vec::<String>::new());
+        assert!(v.sounds(1.9, 2.0, &[], me).is_empty());
     }
 
     /// Pictures' tops point the way they are turned, and a hit is as
@@ -1647,8 +1956,49 @@ mod tests {
         };
         v.film.events.insert(2, (300, burst));
         let heard = v.sounds(2.9, 3.0, &[], None);
+        let heard: Vec<_> = heard.into_iter().map(|n| n.name).collect();
         assert_eq!(heard[..2], ["HullHit", "ArmorHit"]);
         assert!(heard[2].starts_with("ShieldHit"));
+    }
+
+    /// Sounds are quieter away from the middle of the picture, and no more
+    /// than a few of a kind play at once.
+    #[test]
+    fn sounds_are_placed_and_kept_apart() {
+        let mut v = battle();
+        v.focus = [0.0; 2];
+        assert!((v.volume([0.0; 2]) - LOUD).abs() < 1e-5);
+        assert_eq!(v.volume([60_000.0, 0.0]), LEAST_LOUD);
+        let mut c = Crowd::default();
+        let hull = Kind::Hull;
+        assert!(c.admits(hull, 2.0, 1.0));
+        assert!(!c.admits(hull, 2.0, 1.1));
+        assert!(c.admits(Kind::Armor, 2.0, 1.1));
+        assert!(c.admits(hull, 2.0, 1.2) && c.admits(hull, 2.0, 1.4));
+        assert!(!c.admits(hull, 2.0, 2.9));
+        // The first is over.
+        assert!(c.admits(hull, 2.0, 3.1));
+        for i in 0..11 {
+            assert!(c.admits(Kind::Shot(i), 9.0, 3.1), "{i}");
+        }
+        assert!(!c.admits(Kind::Shield, 2.0, 3.1));
+        assert!(c.admits(Kind::End, 2.0, 3.1));
+    }
+
+    /// A lost ship goes on the way it was going until it breaks up.
+    #[test]
+    fn a_lost_ship_drifts_on() {
+        let v = battle();
+        let [lost] = &v.lost[..] else {
+            panic!("one ship is lost")
+        };
+        assert_eq!((lost.who, lost.wreck.since), (1, 8.0));
+        // 500 units a second, down the field.
+        assert!((lost.speed - 500.0).abs() < 1.0);
+        assert_eq!(lost.at, [0.0, 6_000.0]);
+        assert!((lost.place(0.5)[1] - 5_750.0).abs() < 1.0);
+        assert_eq!(lost.place(9.0), lost.place(lost.wreck.life));
+        assert!((7..=11).contains(&lost.wreck.pieces.len()));
     }
 
     #[test]

@@ -200,7 +200,9 @@ tweak.
 Each star's slot 62 (`0x6d4bf0`) runs planet slot 358 (`0x699150`) for
 **every** planet, owned or not, in the turn's "aging the galaxy" phase.
 It works out the two food shares from the colony's ledger (1 unless
-short; a planet nobody owns has an empty ledger, so its people are fed),
+short; a planet nobody ever owned has an empty ledger, so its people are
+fed, while one its owner lost keeps its last ledger, and its people can
+starve by it: plan 9.6),
 runs each region's growth, and adds the changes up in the colony
 (`+0x1d8`).
 
@@ -252,15 +254,36 @@ migration ([`migration.md`](migration.md)): on those turns the third of
 the colony's five figures at `+0x1d8` is not 0 and equals what moved,
 and a new colony's growth turns up in a neighbouring empty region.
 
+## Region buildings (plan 9.6)
+
+The region's own list also holds its buildings' values (region slot 87,
+`0x6bff60`), and growth and the limit read it. Two shipped rows count
+there: the Residential Metroplex (`MaxPop` +1) and Mass Vertical
+Urbanization (`MaxPop` +2). No area building and no unrest state has a
+row that growth or the limit reads.
+
+Four more raise the **ecosystem** of their region (`EcoSystm` +1 each):
+the Bioorganic Monitoring Station, the Regional Weather Controller, the
+Moisture Regulators and the Bioregeneration Enhancers. Region slot 78
+(`0x6bcc40`, in the star's turn, before growth) runs `0x6bd500`: the
+region's own ecosystem (`+0x2c`) plus the adds, at most 2, goes to
+`+0x30`, which fertility, the limit and the farms' output read. In 71
+autosaves all 285,065 regions hold that sum (317 of them raised).
+
+The port left both out until plan 9.6, so built-up planets filled too
+early and their people spilled onto poor neighbours. With them the New
+Orions' homeworld grows by the original's figure in nearly every region
+from turn 31 to 98.
+
 ## Still open
 
 - The galaxy-wide home-system choice and swap, once the region evaluation
   (`0x6c1ea0`) can be ported with the DEA formulas.
 - The port reads the modifiers from one list for the planet's figure
   and its moons' (the original reads the moons' `MaxPop` from the
-  empire's own lists only), and leaves out the areas', region buildings'
-  and unrest state's entries on the region's list for `MaxPop`,
-  `mPopGrow` and `StrvRate` (whether any shipped row carries those tags
-  there was not checked).
+  empire's own lists only).
+- A region's limit uses the ecosystem as it is now. The original puts the
+  ecosystem's share on the region's list at the start of the turn, so
+  there a new ecology building raises the limit one turn later.
 - Migration and its target planets are ported
   ([`migration.md`](migration.md)).

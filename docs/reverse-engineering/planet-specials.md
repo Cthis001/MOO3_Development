@@ -380,7 +380,11 @@ ownership check (slot 360).
   found or not, while the region's spaceport slot (region slot 32,
   `0x6bc950`, slot 2) holds a spaceport (kind 8).
 * A **ruin**, once found, counts `Deplete` (`+0x44`) down; at 0 it is
-  marked removed and keeps its name.
+  marked removed and keeps its name. The planet keeps it in its slots too,
+  even after the special is deleted: in cthis's turn-200 save Orion III,
+  Barnard I and Nilus I hold `spRuin` names with no ruin left. The original
+  so goes on showing the mark and the name in the star system screen; the
+  port drops them with the ruin (it does not read the slots).
 
 Removed specials go when the planet next works out its clearing costs
 (above), which only an owned planet does.

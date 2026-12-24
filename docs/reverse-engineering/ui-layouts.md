@@ -102,14 +102,35 @@ not, the offset is what places the text, as GAME OPTIONS' panel titles
 
 ### Text sizes
 
-Measured on the original's screens at 800 x 600: its OpenType fonts
-(`EurostileLTStd-*.otf`, fonts 0, 2, 3 and 4) come out at one pixel a
-point ("GAME OPTIONS", 20 point bold extended, is 270 wide; "Become the
-sole superpower", 12 point condensed, 131), and its one TrueType font
-(`EUBC____.ttf`, font 1, bold condensed) at 1.2 pixels a point ("Game
-Difficulty:" 84 wide, "REMIND EVERY:" 83, "CINEMATICS:" 69, all 14
-point). The client drew every font at 96 pixels an inch (4/3 a point),
-which made most text a third too big and the bold labels a tenth.
+A text's point size is its em in pixels (`0x75d470`: `FT_Set_Char_Size` with the size
+times 64 at 72 dots an inch), in every font. (The client drew every font at 96 pixels
+an inch at first, then at measured factors of 1 and 1.2 of the font's height, which
+come to the same: the bold condensed font is 1.19 ems high, the others 1.)
+
+**Letter spacing (9.59).** The spaces were too wide, not the letters: "Become the sole
+superpower" was 138 wide in the port and 131 in the original, while single words
+matched. Two things in the original make up the difference:
+
+* It draws every text at four times its size (`0x75d610`; every caller adds
+  `0x20000000` at `0x93f6dc`) and scales it down by four, and steps on by whole pixels
+  of the large text. The OpenType widths are cut to a quarter pixel of the shown text;
+  the TrueType font's fit when rounded.
+* Its FreeType gives an OpenType font's space the font's default width (condensed 204
+  units, bold extended 346, extended 272) and not its own (278, 494, 482). In these
+  fonts the space is a letter with nothing but a width and an end, and the old decoder
+  seems to pass over the width there. This is read from the screenshots, not from the
+  decoder's code.
+
+**Line breaks.** A text with flag `0x200` is broken by `0x72c0f0` to the rect's width
+less the x offset (`+0x98`) and `+0xa4`. A line may end after a space or a hyphen. It
+must be narrower than the room with its last space counted, so a word that would just
+fit without the space goes to the next line. A word too long for a line by itself is
+cut at the letter. CHOOSE PLAYER RACE's Human text breaks before "claim" by this.
+
+With both, 13 texts of the original's screenshots come out within 1.75 pixels (a test
+in `main.rs` holds them). Not carried over: letters past ASCII, drawn as `#`
+(`0x75d720`), and layout text with the `0x10` flag being measured at twice the size
+instead of four times (`0x72bd40`), which moves a centred line by up to a pixel.
 
 It lays lines out by the font's height at 96 pixels an inch, though: a
 line sits as low, and counts as tall, as it would at 4/3 a point, so the
@@ -355,10 +376,11 @@ passes through the processor's own precision; amounts ending in exactly 50
 differ between two precisions).
 
 Ported as `moo3_client::amounts::short`, and `0x6eb010` as `grouped`. The
-original's other users, not changed in the port yet:
+original's other users:
 
 * The system screen's economics figures (`0x576ac0`): short to one place
-  from 100,000 up, or from 10,000 for its sums; plain below.
+  from 100,000 up, or from 10,000 for its sums; plain below. Ported
+  (`main_screen::amount`, 9.26). The others are not yet:
 * The planets list (`0x4c9e70`): food, minerals, industry and research
   short with no decimals from 10,000 up. Its AU line is mode 0, plain
   digits with no commas.
@@ -653,8 +675,66 @@ the pictures and the captures. The window blends in linear light, so the
 pictures' soft edges are given linear alpha (`Image::glow`); otherwise
 each star shows a grey square. A star an empire holds has its name under
 it in that empire's colour (the `GalaxyLevel_SystemInfo` name style).
-The dust (`FlotsamTest1` to `3`, `0x566900`) is drawn on the Planets
-LOCATION map (see that section) but not yet on the main map.
+The dust (`FlotsamTest1` to `3`, `0x566900`) is drawn on both maps (see
+"Planets screen's LOCATION tab").
+
+### Lanes, dust and the graphic detail (9.43)
+
+`0x566fd0` gives each link a colour, five bits a channel, and `0x5688c0`
+draws it. A lane explored at both ends is (12, 12, 31), a wormhole
+(10, 20, 10). One explored at one end only is (31, 31, 31), or
+(24, 31, 27) for a wormhole. A link unknown to the player is not drawn.
+Off-road links ((15, 15, 10)) are drawn only with the map's `+0xd6` set,
+and lanes take their owners' colours only in mode 1 (`+0xd7`). The map
+starts with both off, and the key table (`0x41b6d8`) binds no key to
+`+0xd6`; `b` turns the owners' colours on (plan 9.22).
+
+A link is a line a pixel wide at 20/32 of its colour, with one at 10/32 on
+either side (the depth shade `0x568840` of the mean depth of its two ends,
+which is 20 in the map's plane; `+0xda` 0). On
+a capture of the first turn the white lanes have 19 and 9 of 31.
+
+`GraphicLevelDetail` (`0x97a048`; 0 Low, 1 Medium, 2 High) sets what moves:
+
+* Low: nothing; the dust is at full brightness.
+* Medium: the dust twinkles. Speck `i` reads the cosine table at
+  `(i mod 64) / 64` of a turn, moved on by `((i mod 8) + 1) / 8` of 0.22
+  turns a second (`0x90f320`): 0.65 up to 0.75 of the table, then 0.65 plus
+  twice what is over. A speck below the plane loses 0.005 a parsec, to no
+  less than 0.6, on every setting.
+* High: the nebulae turn, and links in the three colours other than white
+  and off-road's shimmer. Link `i` of all, with `n` half the count of such
+  links rounded up, reads the table at `(i mod n) / n`, moved on by 0.125
+  turns a second (`0x90f2c8`): the colour times 0.75, or 0.75 plus twice
+  what is over 0.75. A channel at 31 stays.
+
+The turn tables are the sine (`0x9d95c4`) and the cosine (`0x9db5c4`);
+earlier notes had them the other way round, which put the dust, the
+nebulae's cubes and the arms of new galaxies in the wrong places. With
+them right, every one of 28 specks read off the capture lies on one of the
+port's (`dust_lies_where_the_original_draws_it`).
+
+### Panels that slide open (9.43)
+
+A tab that opens a panel is an `SMRTAPTR` hook
+(`tSmartApertureButtonAuto`: step `0x736d10`, geometry `0x735830`, motion
+`0x735ea0`). Its flags (the second last field) are 1 start open, 2 a
+second click shuts it, 4 and 8 the way it opens, `0x10` centre the strut,
+`0x20` open at once and `0x40` change the words' colour. Its last field, a
+rate, counts only when the global speed is 0, which it never is. The global
+speed (`0x9d9388`, set by `0x41f947` from `globalAnimSpeed`) is 500 for Off,
+then 9, 12, 15 and 20.
+
+The panel starts as a slit two pixels high at the edge of its place
+nearest the tab, as wide as its strut (22 for the departments), centred on
+the tab. It grows to its full height in one over the speed seconds, then to
+its full width in as long, and after a few frames shows what is in it.
+Shutting hides that first and goes the same way back; another tab of the
+same set waits until it is shut. The bottom bar's eight tabs have flag 2
+only, so the department frames slide; tabs inside screens have `0x60` and
+do not. Ported for the department frames (`moo3_client::slide`). A few
+smaller panels also lack `0x20` (the build queue, the ship designer's weapon
+and defence panels, the unrest charts) and open at once in the port.
 
 ### The map's opening view (QA v10)
 
@@ -668,12 +748,83 @@ alike, straight from above, and a smaller y is higher on the screen.
 The port drew the galaxy the other way up (y growing up the screen);
 `Camera` and the map shaders now draw y down. A game opens on the
 player's home star at 6.0 pixels a parsec of the 800 by 600 screen
-(`Camera::open_on`, times the window's scale); Home still shows the
-whole galaxy. The camera itself (`tUIMapDisplay`, `0x567c00`) is a 3D
-one with a distance clamped to 1 to 6 and two angles, and the galaxy
-table's `Init_Zoom` is 1.00 for every galaxy; how those give 6.0 is not
-traced. Zhardan's and Dabih's names show on the original's turn-1 map
+(`Camera::open_on`, times the window's scale). How the view turns is in
+"Turning the map, and what cuts it off". Zhardan's and Dabih's names show on the original's turn-1 map
 (other empires' home systems); see the next section.
+
+### How close the map gets, and the empires' borders (9.27, 9.22)
+
+`0x567c00` keeps the zoom between 1 and 6 pixels a parsec of the 800 by
+600 screen, so a game opens as close as the map goes. Star names, the
+selected star's panel and what the borders draw over the stars show only
+above 2.5 (`0x90f268`, `+0xe8`). Ported in `camera.rs`; the port used to
+zoom from 0.05 to 200. The map has no menu on the right button: that
+button drags it.
+
+The `b` key (command `0x2e` of the key table) turns the borders on and off
+(`+0xd7`) and builds the map again (`0x566fd0`, mode 1):
+
+* A lane explored at both ends has the colour of the empire that owns the
+  most planets at each end, if that is the same one (star slot 30,
+  `0x6d7960`: none when two own as many), else grey (15, 15, 15). A lane
+  explored at one end stays white and wormholes green. Lanes in these
+  colours do not shimmer.
+* Over a star the map names, its foot at the top of the star's picture, is
+  the flag (`pflagNN_g`, 20 square) of the empire whose colour the name
+  has, in that colour, or `ico_contestedsystem` where the name is grey.
+  Nothing over a star nobody holds.
+* The flag stands in a frame (32 by 54, the flag 28 up) if an empire has its
+  capital there (`ico_TFframe_seat`), a planet has a Mobilization Center
+  (planet slot 27; `_base`), or both (`_baseseat`). It is tinted grey when
+  the player owns none of those centres.
+
+Ported as `scene::star_mark` and `Scene::show_borders`; `--borders` turns
+them on for a screenshot. Not shown by the original, so not ported:
+
+* The fleet floatie (`FleetFloatieDetails`, `0x44afd0`): a developer's box of
+  raw numbers (`Orders`, `Target Civ`, `Ring Sizes`), whose close button
+  (`fltBDClo`) its layout does not have.
+* The map's other switches (`0x2f` to `0x32`, `0x4c` to `0x4e`): the key table
+  has no keys for them.
+
+A department's strut (`MainUI_<name>Panel_Strut`, 22 by 30 at y 525) joins its
+frame to its tab in the bottom bar. The port left it out; it now draws it
+with the frame (`slide::strut`).
+
+### Turning the map, and what cuts it off (9.27)
+
+The view has no perspective (`0x6eb780`, `0x6ebb70`, at the start of
+`0x5688c0`). With (X, Y, H) a star's place from the middle of the view (H
+its own height above the plane), r the turn (`+0x30`), t the tilt (`+0x2c`),
+both 8192 to a circle, and Z the zoom:
+
+* across = X cos r - Y sin r, along = X sin r + Y cos r;
+* x = 400 + Z across, y = 300 + Z (along cos t - H sin t);
+* depth = Z (along sin t + H cos t), which sets a star's size, a ship
+  picture's and a lane's light.
+
+Lanes, dust, nebulae (their own spin too) and the places of names and
+pictures go through it; the pictures and names stay upright. A game opens at
+0 and 0. `0x567c00` moves the map while a key is held:
+
+* Page Up or `]` turns it clockwise, Insert or `[` back; Home or `;` tilts
+  its foot towards the player, End or `'` away: 1000 of 8192 a second, all
+  the way round. Enter sets both back to 0 (`0x5678c0`).
+* The arrows scroll it along the screen's axes, 50 times the fourth root of
+  the zoom parsecs a second, as far as the outermost stars (`0x5676f0`,
+  `0x5677c0`, `0x5678e0`). Up and down swap for a map seen from behind.
+* `=` and `-` change the zoom by twice itself a second, about the middle of
+  the screen. The wheel does so for one frame, times `MouseWheelSensitivity`
+  (4) and 2/3, so its step hangs on the frame rate; the port takes 60 a
+  second.
+* `h`, `s` and `f` go to a star at zoom 6 and leave the angles.
+
+The map and the star's panel are inside `StarDspR` ((2, 22), 796 by 533),
+which cuts them off at the menu bar and the tabs. The panel goes over the
+empire's figures (`GalShlfR`, y 22 to 53). Ported in `camera.rs` and
+`main_screen::MAP_BOX`; `--turn TURN,TILT` turns a screenshot's map. The port
+used to show the whole galaxy for Home, and left the stars where they were
+when it did.
 
 ### Which stars the map names (QA v14)
 
@@ -686,8 +837,13 @@ unexplored) is 0 or more, or when an empire holding a planet there has
 contact with the player (`0x5bdf80`, relation `+0xc` above 0), or always
 under a debug flag (`0x97a11e`). The colour starts as white (`0x769680`
 colour 6). With one holder it is that empire's colour (and its flag goes
-in `+0x48`); with several, the player's own if one of them is the player,
-else grey `(15, 15, 15)` and the `ico_contestedsystem` picture. The true
+in `+0x48`). With several, it is the owner's if only one planet there has
+an owner, else the player's own if the player owns a planet there, else
+grey `(15, 15, 15)` and the `ico_contestedsystem` picture. A holder is a
+planet's owner or an empire with people on a planet nobody owns (planet
+slot `0x25c`: outposts). With several holders, the player among them, the
+name is in brackets; with no owned planet at all, only outposts, it is in
+small letters (`0x6e9930`; `scene::star_words`). The true
 holders count, not what the player has scanned. That is why the turn-1
 map names the two neighbours' home stars: the player starts in contact
 with them. Ported as `moo3_client::scene::star_label`; the port used to
@@ -717,9 +873,7 @@ end of cycle read 1,920,765. At exactly 0 the treasury is white
 (`ledger::follow_treasury`).
 
 Not ported: the treasury flashes when the debt is deep (below minus half
-of slot `0x448`), and research is `RPCOUNTF`, `%rpCount% (%estRPCount%)`:
-the last cycle's points (`+0x110`), then the original's guess for the next
-(slot `0x340`, `0x6774c0`). The port shows only the first.
+of slot `0x448`).
 
 * `FoodPrdT` and `MinrPrdT` are `%s / %s`: summed over the empire's
   planets, the rounded fields `+0x20` and `+0x00` + `+0x10` of the record
@@ -741,11 +895,10 @@ the last cycle's points (`+0x110`), then the original's guess for the next
 * `EmpBudgT` is green (0, 251, 0 on cthis's screenshot), red in debt;
   `EmpCEstT` keeps the layout's black. Ported.
 
-Not ported yet:
-
 * `RschPrdT` is `RPCOUNTF` with `%rpCount%` (empire slot `0x33c(1)`) and
-  `%estRPCount%` (slot `0x340`): the original's `12 (51)`. The port shows
-  the first alone.
+  `%estRPCount%` (slot `0x340`): the original's `12 (51)`. The estimate
+  (`0x6774c0`) comes out high, a bug the port keeps
+  (`moo3_sim::spending::research_estimate`, original-bugs.md).
 
 ### Ship pictures and the fleet panel (plan 7.14, C)
 
@@ -753,10 +906,36 @@ Not ported yet:
 (`+0x174`, below 8) from the table at `0x90f1e0` (`HumNavIcon`,
 `EthNavIcon`, `GeoNavIcon`, `CybNavIcon`, `IchNavIcon`, `HarNavIcon`,
 `InsNavIcon`, `SauNavIcon`), `OriNavIcon` for species `0x13`,
-`FleetIcon_Bogus` for none. The port draws an empire's task forces at a
-star as one picture below and right of the star (half size, as cthis's
-screenshot shows it), and each one on a lane where it is; the code that
-places them in the original is not traced yet. A click on a picture opens
+`FleetIcon_Bogus` for none. `0x566fd0` and `0x570150` place them:
+
+* Every task force the player's scan reached has a picture (`0x5667b0`);
+  free ships and orbitals have none, though the star's panel counts them.
+* At a star there is one for each empire, in the empires' order, its middle
+  (25, -25), (28, 0), (25, 25), (0, -28) and (-25, 25) from the star. With
+  more than five empires the fifth is `FleetIcon_Extended`, for the rest. The
+  player's own with a route out are apart, at (-25, -25). The distances are
+  times the depth shade over 31 (25/31 in the plane), and a quarter of the
+  zoom below zoom 4.
+* On a lane it is where the task force is, one for all an empire has at that
+  very point.
+* Its size is its own times the depth shade over 31, at most 0.6, and 0.4 more
+  under the pointer or while its panel is open. It is drawn twice.
+* `pic_harrowblue` in the owner's colour starts 7 left of and 7 above its
+  bottom right corner (`0x97a090`, the setting `showTaskForceCivColorsOnMap`,
+  which is on).
+
+The pointer is on what is nearest within 16 pixels, star or ship picture.
+
+A route shows only for task forces picked in the open fleet panel (the map's
+`+0xdb`, end of `0x5688c0`): from the ship picture to each star in turn, or to
+the star under the pointer the way a click would send them (`0x44cd60`,
+`0x44d290`). It is a dashed white line a pixel wide between two grey ones
+(`0x7783c0`: 8 drawn, 4 not, moving 10 pixels a second). Ported
+(`fleet_spots`, `scene::Route`); not ported: the turns the original writes by
+the star under the pointer. Under the ship pictures and names in the port,
+where the original draws it over them.
+
+A click on a picture opens
 `MainUI_Fleets_Panel`: the owner (`CivNameR`), its task forces there as
 lines (`MainUI_Fleet_Template`: the mission's icon, the name and in small
 print the ships and the destination), the picked one's details and
@@ -778,12 +957,19 @@ turn's orders in and the turns to get there (`travel::eta`). Which keys
 the original uses for several lines, and how it picks a path, are not
 traced.
 
-Star pictures (QA v15): the original's shrink as the map zooms out. On
-its turn-1 capture at the opening zoom (6 pixels a parsec) its flares are
-about 17 pixels across where the port drew the whole 33-pixel picture, so
-the port draws them at 0.55 of their size there and in step with the zoom,
-kept between 0.2 and 1.0 (`map_star_scale`).
-
+Star pictures and names (9.71, `0x5688c0`): a star's picture is drawn at a
+share of its size set by its depth, `trunc(0.05 x (depth + 300) + 10)`
+kept between 8 and 31, over 31 (`0x568840`). The depth is its height above
+the plane in pixels at the map's zoom, so a star in the plane is at 25/31
+and one 19 parsecs up at the opening zoom is at 30/31. Below 2 pixels a
+parsec the share is also multiplied by half the zoom. Sizes fitted to 14
+stars on the capture of the first turn agree to a pixel or two. The name is
+12 high, centred, its foot `picture height x (share - 0.4) / 2 + 15` below
+the star. (QA v15's 0.55 came from the flares' bright part and is gone.)
+The star at the map's `+0xc0` is drawn 0.4 larger with a name 10 high; the
+port shows the selection marker instead, and which star that is was not
+traced. The Planets LOCATION map keeps its measured size
+(`PLANETS_MAP_STAR`).
 
 ## Foreign office: diplomacy
 
@@ -868,8 +1054,39 @@ unanswered message shows, else the in-box.
 **The ambassador's words** (`MsgTranR`) are in [diplomacy.md](diplomacy.md),
 "The ambassador's words".
 
-Left out: the tooltips (`SRMOVRTX`), which the port has nowhere yet;
-`FO_DiplomaticInfo` (plan 9.57).
+### The foreign matrix
+
+`0x437380` fills the FOREIGN MATRIX tab, `0x4368f0` its cells; port
+`foreign_matrix.rs`.
+
+* **The middle.** Select Empire (`MatrxCnB`) lists the player and the
+  empires it is in contact with, by id. Picking one (`0x436f00`) puts it in
+  the middle, and the cells then show whom *it* has met, known to the player
+  or not. The pick (`0x8f5a88`) outlives a change of tab; opening the
+  office sets it back to the player (`0x43bb50`).
+* **The cells.** Sixteen, by id. SHOW NEXT and SHOW PREVIOUS turn to the
+  empires from the seventeenth and back. A flag of 26 by 26 on black
+  (`FlagRect`, made at run time) goes at 76,0 of a cell and 88,4 of the
+  middle. The names stand 4 higher than the layout has them.
+* **Show Empires That** (`0x436d00`, `0x42f350`) lists names under it by the
+  *player's* relations, whoever is in the middle. "I have enforced peace
+  with" looks for an agreement of a kind that does not exist, so it is always
+  empty in the original; the port lists them.
+* **`FO_DiplomaticInfo`** (`0x435d90`) opens from a cell, at the cell's right
+  edge less a pixel and no lower than the black panel's foot. The cell is held
+  down, its name white, and both drop-downs are greyed. Pressing the cell
+  again or CLOSE closes it. Its rows are At War (`MTXRL`) with the middle empire's
+  rules of engagement (`BRDRP`), Trade Agreement with each (`MTXTA`), and
+  Non-Aggression Pact with the treaty (`MTXTR`): an alliance stands under that
+  heading too. With none, Diplomatic Channels. A row is 19 high and its
+  lines, with 5 between rows.
+* **Its meters.** Casus Belli gives the middle empire's, then the other's; the
+  arrow's middle is at (value + 200) / 400 of the bar. Then the relation.
+
+Checked against a capture of the tab (`foreign_matrix_help.jpg`); there is no
+capture of the box, which is from the code and the layout alone. The port
+goes back to the first sixteen when another empire is picked; the original
+stays on the second page, which can be blank.
 
 ## Foreign office: Orion Senate
 
@@ -1122,9 +1339,10 @@ drop-down `0x583270`):
   pulled down with the new kind zoned in its place. With nothing picked
   the button is off; the drop-down's callback also turns it off when the
   region has no room.
-- REMOVE THIS ITEM switches on the picked line's kind (a jump table of
-  five the decompiler does not recover); the port marks a built area to
-  be pulled down or takes the mark off (order 2) and clears a zoned
+- REMOVE THIS ITEM switches on the picked line's kind (economy-turn.md,
+  "Marking buildings"); the port marks a built area (order 2) or a
+  building (orders 25 to 27) to be pulled down, its name in red, or takes
+  the mark off, takes a queued improvement out, and clears a zoned
   place (order 62 action 1 with kind 0, which also takes a queued area
   out of the queue).
 
@@ -1185,6 +1403,9 @@ The larger ECONOMICS panel (`0x576ac0`, `0x577470`):
   rounded up. Improvements are counted one after another (`0x69b7e0`).
 - **ITEMIZED BUILD LIST** (`0x574de0`, `0x575f20`): buildings as plain
   lines; ground units and ships as branches of 1, 5 and 10 (`" x %d"`).
+  Ground units are technologies too, so they stand among the buildings in
+  the technologies' order (`0x55be80`, `0x666020`), then the designs by
+  number (`0x665b60`).
   BUILD ITEM works while the queue holds fewer than three (`0x5750e0`).
 - A picture name's `-i` turns its colours round: the lock `but_lock-i` is
   white on the black heading.
@@ -1193,13 +1414,12 @@ The larger ECONOMICS panel (`0x576ac0`, `0x577470`):
 
 Where the port differs: a queue's entries move with a click on one and then
 on another where the original drags (`0x575b40`); a slider is set by a click
-on its bar or arrows, not a drag; the build list's buildings go in the order
-of the technologies (the original's order is not traced); ground forces have
+on its bar or arrows, not a drag; ground forces have
 no names, so a size and number show; a task force shows Full Strength or
 Cadre only, as the port does not keep the strength it was formed at
 (`0x49ad30`); orbital stations show their icon instead of the turning model;
-scrapping a system ship and removing a building are greyed, as the sim has
-no such orders; a disband can not be called back.
+scrapping a system ship is greyed, as the sim has
+no such order; a disband can not be called back.
 
 ## Technology screen
 
@@ -1248,9 +1468,15 @@ What the controls do (traced 2026-12-21, panel setup at `0x5766a0`):
   (`BQSCRAP`, `BQUNSCRP`) for an entry, by the entry's scrap mark.
 - The button (`0x5750e0`) builds the picked available item (ships with
   `0x6669f0`, ground units `0x666b00`, others `0x6667e0`, all order 61)
-  while fewer than three are queued; on an entry that is a finished
-  item's mark it flips the mark, else it takes the entry out
-  (`0x666c00(k, end, empire, 0)`, order 61 with nothing to add).
+  while fewer than three are queued. On an entry with points in it
+  (item `+0x14`) it turns the item's scrap mark (`+0x28`) over: the name
+  goes red, the button's word changes, and `pic_builditem_scrapped` lies
+  over the entry's picture in ECONOMICS (`ItmScrpG`, `0x574a20`). Other
+  entries are taken out at once (`0x666c00(k, end, empire, 0)`, order 61
+  with nothing to add). The mark is kept on this machine only: as the
+  turn is sent, `0x584a80` gives the same order for every marked item of
+  the three queues (`0x6677b0`). REMOVE THIS ITEM marks an improvement
+  the same way, points or not.
 - The lock `LckMltQR` (`SMVALBTN`, picture `but_lock-i`, help
   `HTPLELOK`, set at `0x5768c6`) sends order 102 with its new state
   (`0x576460`), when the planet is the player's own.
@@ -1267,11 +1493,11 @@ BUILD ITEM orders one ship of it (`BuildShips`) or one unit
 a second click on it drops the pick, and a click on another entry moves
 the picked one there (`MoveBuild`, the same move as the original's
 drop); with an entry picked the button reads SCRAP ITEM and takes it out
-(`RemoveBuild`). The lock sends `SetRepeat` and shows the planet's
+(`RemoveBuild`), or marks it (`ScrapBuild`, tag 124: `BuildItem::scrap`,
+which `zoning::drop_scrapped` acts on once the empire's orders are done).
+A right click only picks. The lock sends `SetRepeat` and shows the planet's
 repeat as this turn's orders leave it. The list shows this turn's moves
-and removals at once. Security buildings (which also go in this queue),
-UNSCRAP, the lock's picture and the details of a picked entry are not
-wired.
+and removals at once.
 
 ## System panel buttons
 
@@ -1322,7 +1548,7 @@ The star system screen marks a planet with a battle `Battle`.
 | `AtkPlngR` | the attacker and its main race, battle intensity, the three weapons, collateral damage, battle plan, READY | yes; a click steps the plan on and a right click back (the original drops a list) |
 | `PreBttlR` | the gravity, terrain and battlefield each side's race rates best (`0x5958d0`, `0x595960`, `0x5959f0`), and the turns the planet has been contested | yes; the turns are in the header, as the list does not scroll |
 | `GroundCombat_Phase2Overview_Panel` | each side's units by type (`0x43fab0`) | yes; the enemy's show `?` until the two have met |
-| `GroundCombat_Phase2Details_Panel` | ORDER OF BATTLE, a tree: each side, its forces, their units (`0x440ef0`) | yes (pass 200); it does not fold, and a force goes by its size and number, as the port gives forces no names |
+| `GroundCombat_Phase2Details_Panel` | ORDER OF BATTLE, a tree: each side, its forces, their units (`0x440ef0`) | yes (pass 200). A click on a heading folds away what is under it (`0x440e70`); all start open, and no mark shows which are folded. A force without a name goes by its size and number |
 | `UnitInfo` | the picked unit's figures (`0x4407b0`): its type, race, level, equipment, what its race rates best, and its stats before the battlefield (`0x59e690`), with its hits less its wounds (`0x59f280`) | yes (pass 200) |
 
 DETAILS and OVERVIEW (`Go2DtlsR`, `Go2OvrvR`) change tabs. The lists in
@@ -1403,6 +1629,10 @@ screen.
 task force (plan `plans/8.7-task-force-assembly.md`, 2026-12-23,
 `task_force_window.rs`). The screen's code is `0x4dd6f0` to `0x4e02a0`, and
 it works on a task force builder (`0x5a10d0` to `0x5a4270`).
+
+The same file has a second screen, `deplySrc` (TASK FORCE DEPLOYMENT: a galaxy
+map, sectors and mobilization points). The program holds its names (`0x907524` to
+`0x907567`) but nothing refers to them, so it never opens.
 
 `0x44d9b0` opens it from DEPLOY TASK FORCE, from GO TO TASK FORCE CREATION
 (`GoTFCreR` on the system screen), and after the ground force screen for an
@@ -1539,8 +1769,8 @@ refreshed by `0x43e400`, its buttons `0x43ec70`)** opens for Control Combat.
 24,131). `StrcIntR` counts "now / at opening"; `GFrcsSld`, `DevelSld` and
 `PopulSld` are bars of plain green (`UISLDRBR`, 15-bit colour 992) under
 `pic_measuremeter03_outline`; `BtRepLst` is the report, kept at its end. The
-bombardment animation, the mercator map's bursts and the sounds are plan
-row 9.16.
+planet's explosions and the sounds are in
+[`ground-combat.md`](ground-combat.md), "The planet under fire".
 
 ## Multi-player setup
 
@@ -1557,6 +1787,11 @@ up the game parameters panel. The top-right panel goes into `GamePrmR`:
 * `upperRT2`, GAME PARAMETERS: Player Name, Game Name, CANCEL (`closeR`),
   CREATE (`createR`) and, once hosting, LAUNCH (`launchR`).
 * `upperRT0`, MASTER SERVERS, was GameSpy's and is not used.
+
+**Room code (the port's own, plan 9.66).** The port writes "Room code" on
+GameSpy's button (`RBtnR003`) and adds two boxes beside it, copies of the address
+box (`setup::add_room_boxes`): the room's code and the relay's address. See
+[internet-play.md](../design/internet-play.md).
 
 **How the screen opens** (`0x4f19e0`). The radio starts on LAN (it starts
 on IP Address only when `0x9eba73` is set, which BACK clears), and no
@@ -1597,11 +1832,20 @@ whose last character is `v` says "Version Mismatch" and ACCEPT is off;
 ACCEPT (`0x4f1520`) gives the player, when their empire is already taken,
 the first of the saved game's empires that nobody has; DENY (`0x4f15c0`)
 turns them away. START is off while two players have the same empire
-(`0x4a85b0`, only in a saved game). The port lists the players in the
-same box with the empire each will take in a saved game; a click on a
-line gives that player the next one, and LAUNCH says so and waits while
-two have the same. Players are admitted at once (no ACCEPT), and the
-save is part of the start message, so no copy is needed.
+(`0x4a85b0`, only in a saved game). `0x4efbf0` picks the line's icon by its
+last letter, which `0x4a8050` writes: `a` accepted (`icon_accept`), `r`
+turned away (`icon_reject`); `icon_forming`, `icon_progress`,
+`icon_serverIsPlayer` and `icon_serverNotPlayer` were for GameSpy's game
+list.
+
+The port draws the games found, the saved games and the players in the
+original's rows (`txtGmEnt`, `txtEntry`, `txtSrvEn`, 20 pixels each; the
+picked one on `c4white_semi`), and the box scrolls (`Setup::rows`). A
+guest has the accepted mark at once, so ACCEPT and DENY are left out. In
+a saved game the menu shows the empire each will take; a click on a line
+gives that player the next one, and LAUNCH says so and waits while two
+have the same. The save is part of the start message, so no copy is
+needed.
 
 ## Game options
 
@@ -1825,6 +2069,16 @@ window). In the code only the network screen's handling is found
 `tGameStateGenericWait_v2`) set their state field `+4` to 4 on key
 `0x1b`, and which state the menus run in is not traced.
 
+## Save and load lists
+
+SAVE GAME and LOAD GAME (`LoadSave.dat`) list their saves in `GListRct`, 587 by
+176, whose bar's thumb is `GListShk`. The row builder (`0x44a160`) stacks one
+`LoadSave_SaveGameEntry` (572 by 30: `NameRect`, `TurnRect`, `RaceRect`) for each
+save with no gap, so five whole rows show and most of a sixth. The picked row is
+lit across and the arrows are greyed while every row fits. The development plans'
+panels are the same with `Empire_SavePlanEntry`, a name only. In the port:
+`moo3_client::saves::Panel::rows_drawn`.
+
 ## Race picks (CUSTOMIZE)
 
 `RacePicks_Screen` (in `ChooseRace.dat`) is built by `0x426da0` over
@@ -1862,7 +2116,7 @@ does. BACK TO CHOOSE RACE is `0x426a20`.
 The picks' modifiers replace the race's default ones. Some are not
 plain modifiers: `_GSeries` sets the government series, `_Senate` the
 Orion Senate start (0 either, 1 not a member, 2 a member), `_PMine` and
-`_PBioD` the homeworld's minerals and biodiversity.
+`_BioD` the homeworld's minerals and biodiversity.
 
 The port reads these as `moo3_data::rules::race::picks`. An empire setup
 may carry picks (one number per pick table: the option, or the special
@@ -1871,8 +2125,9 @@ race's points and makes the race over with the options' modifiers, its
 creativity from `RaceCreativity`, the series from `_GSeries` and the
 start from `_Senate`. A new game keeps such races in its race rules, one
 per empire (`RaceRules::race_for`); picks the race may not have are
-ignored. `_PMine` and `_PBioD` are not used (the port does not read the
-races' own either). The game start message and saves (version 5) carry
+ignored. `_PMine` and `_BioD` set the homeworld's minerals and biodiversity
+in place of its template's (plan 9.7; a race nobody customised has neither,
+`0x6cb3a0`). The game start message and saves (version 5) carry
 the picks.
 
 The screen is `moo3_client::race_picks`: `Book` holds the picks with
@@ -2198,8 +2453,28 @@ I checked these rows by clicking them in the port.
   the port it goes back to the main menu. CANCEL and Escape close the
   panel.
 * **Race Picks...** opens RACE PICKS for the player's race and empire,
-  on the picks it was set up with. Leaving it by its buttons or Escape
-  goes back to the game. The port does not change the race in play.
+  on the picks it was set up with (`0x426da0` with no button, called by
+  the menu's handler `0x44e630` for its sixth item). It only shows them:
+  `0x95788c` is set, BACK TO CHOOSE RACE and RESET ALL PICKS are taken
+  off the screen, CONFIRM reads CLOSE (`CMNCLOSE`), every option is
+  greyed (`0x426040`, `0x4262f0`) and the name cannot be typed in. The
+  race in play never changes. Outside a game `0x4262f0` greys only the
+  options the race cannot take (cost -9999).
+
+## START NEW GAME's race picture
+
+`0x454530` fills `ngoRRaPi` (132 by 201) with `RaceS%c%c` (`0x6caed0`),
+the digits the race's species and its number in it. The 16 files are
+the `pic_<race>2` portraits (420 by 201, the whole race box) cut to the
+picture's place: the same pixels in 15 of them, almost the same in the
+Human one. `pic_<race>2` is named nowhere in the exe.
+
+## Computer empires' names
+
+`0x4c62d0` makes the players of a new game. Each computer player gets a
+name from `0x640050` with its species and race, the same name a planet's
+rebels take for their empire ([`breakaway.md`](breakaway.md)). The New
+Orions' is `RACENORI`.
 
 ## Shipyards FLEETS rows and the Antaran X list (QA v5)
 
@@ -2496,9 +2771,81 @@ The port's drop-downs step through their lists as the POLICIES tab's
 government box does: a click moves to the next entry and a right click
 to the one before. A plan cell is picked by clicking it. A classification
 cell picks every plan in its row. CLEAR SELECTED, CLEAR ROW (the rows of
-the picked cells) and CLEAR ALL empty slots with order 45. LOAD and SAVE
-(`Empire_LoadDevPlan_Panel` and `Empire_SaveDevPlan_Panel`, which use
-`.dat` files under `DevPlans`) are not ported.
+the picked cells) and CLEAR ALL empty slots with order 45.
+
+LOAD and SAVE (`0x42d300`, `0x42d330`) open `Empire_LoadDevPlan_Panel` and
+`Empire_SaveDevPlan_Panel` through the code of LOAD GAME and SAVE GAME
+(`0x44a480`, `0x44a620`), with the same questions before overwriting and
+deleting. The list is by name, the name box starts empty and nothing is
+picked. A plan file is `DevPlans\*.dat`, highest byte first: a u32 count,
+then for each classification its u32 number and three u64 tags (0 for an
+empty slot; the last letter of a tag comes first in the file). Loading
+(`0x42cea0`) clears every plan and sets the file's; saving (`0x42d110`)
+writes the table as shown, with this turn's changes. The port reads and
+writes the same files, in `DevPlans` beside its `Saves` folder. The
+original's install has no such file, so none of its own has been tried.
+
+## Technology screen (9.32)
+
+Compared with a picture of the original at turn 200
+(`observed/sec9/technology.jpg`), then with `0x4588f0`, `0x458680`,
+`0x458de7`, `0x4594b2`, `0x4599a0`, `0x45a4c0` and `0x45b4f0`:
+
+* The screen opens on RESEARCH with Economics picked and the player's own
+  technologies in the MATRIX.
+* A school's slider is green up to its thumb, whose middle sits at the
+  school's share of the 74-wide track.
+* RESEARCH ITEMS are rows of `RschItmR` (`RItmsLst`): the technology's
+  small picture, its name and the turns left, the picked one lit. Nothing
+  there changes a project's funding, so the port's clicks for it are gone;
+  the order (18) stays.
+* The information pane keeps the heading `TCHINFOR` (Information) over a
+  technology's description, and scrolls by lines, its picture with it.
+* Under an item's overview come last turn's events (`TCHPRJST`, `TCHEV`),
+  newest first. An overrun shows here also when no report told of it.
+* The MATRIX tab's VIEW BY (`MatRaceB`) lists the player and every empire
+  it has relations with. With no technology picked, the box below has the
+  picked school's description; with one, its name, level and the other
+  fields it needs (`TCHNAMEF`, `TCHREQRS`, `TCHADDRQ`).
+* A technology's description has its own column in `TechTables.txt`
+  (`kUnicodD`). It is not always the name's code with another letter:
+  ground forces' Titanium is `GCAMTitn` and `GDAMTitn`.
+* RESEARCH POINTS EXPECTED NEXT TURN is 7,902 in the port and 7,931 in the
+  original on that save. Not explained.
+
+`Technology_screen2`, `Victory_screen2` and `Victory_screen3` are the same
+screens with another tab open first; the port remembers the tab instead.
+The history graph leaves out the newest snapshot in the original too: its
+saves hold one snapshot more than the turn (201 on turn 200), and each
+empire's line ends at the turn (`+0x34`, set by `0x6b9750`).
+
+### A technology followed from the SitRep (8.8)
+
+Checked on the KLACKON save of turn 200 with the link of "Spies have stolen
+the Sub-Light Drives technologies from us!":
+
+* The link (`0x456740`) keeps the technology's id (`0x9c2478`) and presses
+  the TECHNOLOGY tab, which then opens on MATRIX (`0x45b860`). The MATRIX
+  tab's own code (`0x45b4f0`) sets VIEW BY to the player each time.
+* The rows are laid out with the followed technology's row at the top
+  (`0x45a4c0`: its row wins over the last known one's), as far as the list
+  scrolls, whether or not it was already in sight.
+* **String keys ignore case.** `0x6e8490` puts the key in capitals
+  (`0x6e7760`) before it looks it up. The tech sheet's `TBWrpD03` is
+  `TBWRPD03` in `wsTechnology.txt`; about 90 of the sheet's description
+  keys differ from the strings in case alone, and the port showed none of
+  those texts. The cost, hull space and speed are written out in the
+  string; the game fills nothing in.
+* **Scroll bars with nothing to scroll** (`0x706c10`). The thumb gets no
+  length. With `0x40` in the flags of its `SCRLTHMB` (the first byte: 66,
+  not 2) the arrows and the track go too; without it the arrows are only
+  greyed. 33 thumbs in the shipped layouts have the mark, `TechDShk` (this
+  description) among them; the matrix's rows (`MatrxShk`) do not.
+* **Tabs.** Opening a tab puts `Backgrnd` on top of the other parts and
+  then the tab on top of that (`0x45b4f0` for MATRIX, `0x458c70` for
+  RESEARCH, both by `0x6eccb0`). So the shut tab ends behind the panel's
+  top line and the open one runs into the panel. `Technology_screen` and
+  `Technology_screen2` list their parts in those two orders.
 
 ## Planets screen's LOCATION tab (QA v5)
 
@@ -2524,9 +2871,9 @@ planet's star (on the home star before a pick), with stars past the
 box's edge left out.
 
 QA v14 found no lanes on it. Being the galaxy map's own display, it draws
-the lanes and off-road links the player knows as the map does. The port
-now draws them from the galaxy map's scene (`Scene::build_for`) under the
-stars, at 0.65 of their width and cut at the box's edge.
+the lanes and wormholes the player knows as the map does. The port
+draws them from the galaxy map's scene (`Scene::build_for`) under the
+stars, as wide as there (three pixels), cut at the box's edge.
 
 **Dust, the picked star's name and no input (planets screen, part A).**
 
@@ -2546,8 +2893,8 @@ stars, at 0.65 of their width and cut at the box's edge.
   `tUIMapDisplay_v13` draws each speck at its picture's own size
   whatever the zoom, while nebulae are shown (`+0xd8`, on in this
   display), at brightness 0.65, rising to 1.15 where its entry of a slowly
-  turning sine table is above 0.75 (only on the higher detail settings
-  does the table turn). The port (`moo3_client::dust`) makes the same
+  turning cosine table is above 0.75 (above Low detail; see "Lanes, dust
+  and the graphic detail"). The port (`moo3_client::dust`) makes the same
   specks (`moo3_sim::galaxy::Galaxy::settings`, from the save or from the
   new game's shape row) and draws them under the lanes at the table's
   first moment, no brighter than full.
@@ -2605,11 +2952,29 @@ The window has TABLE OF CONTENTS and SUBJECT INDEX radio buttons
 picture (`TopicImg`), See Also (`AlsoRect`), and DETAILED DESCRIPTION
 (`SR000000`, scrolling).
 
-The port browses it (`encyclopedia.rs`). The table of contents lists the
-headings, each chapter, and under a chapter with more than one topic its
-topics. The subject index lists every topic by title. A row opens its
-topic, and clicking See Also opens the first related topic. Keyword search
-is not ported.
+The port has all of it (`encyclopedia.rs`, plan 9.30), checked beside
+the original's screen:
+
+* **The list** (`0x4b7c90`). Every `EGH_` line's title is a row in the wide
+  bold font (font 2), its leading blanks kept ("Getting Started" stands in
+  the middle by them), and opens nothing. Its topics follow, even a single
+  one, 10 from the left (`0x4b7110`; a heading stands at the layout's 5).
+  The subject index leaves out the topics whose title starts with "*" (the
+  team's jokes, `0x497cd0`), sorts by `UNI_SORT` (`0x6eace0`: letter by
+  letter, "Aa" alike, any other character first) and puts a heading at each
+  new first letter. The picked row lies on `c4white_semi` (`0x4b7bd0`).
+* **Keyword search** (`0x4b7890`, FIND IT or Enter in `TEXTKEYW`, at most 28
+  letters). An empty box does nothing. The articles (`UNI_ARTS`: a, an,
+  and, is, of, or, the) are taken out of the words, and the topics with
+  that very keyword (`0x498860`, `0x498b10`: the whole of a word between two
+  commas of `EGK_KEY`, in any letters) are listed, set in like headings,
+  jokes too. Neither radio button is pressed then.
+* **See Also** (`0x4b7240`): the related topics by title, each a link
+  (`0x4b7a10`).
+* The screen behind is dimmed, and a text that fits greys its bar's arrows.
+* The texts hold the line ends of their files (643 of the strings do); the
+  original shows none of them, and the port draws them as a blank
+  (`screen::broken_lines`).
 
 Opening it (QA v10, `0x4b7fa0`) sets the table of contents and calls
 `0x4b7b60` with the last topic read, kept in the game state at `+0x30`
@@ -2678,12 +3043,37 @@ hidden until asked for). The `` ` `` key opens and closes it (`HOTCHAT1`,
   "at war": in the port, a treaty in force and war.
 * `ChatTogR`, a tab under the panel.
 
-The waiting screen of a network turn (`Waiting.dat`'s `WaitPlyr`) has
-the same chat (`MpyChatR` at 127,408) under the list of players; the
-port keeps its plainer `waiting` screen and draws `ChatDspR` over it,
-so chat works while waiting too. The panel is `moo3_client::chat`; a
-line coming in opens it. The empire button offers only the other
-players' empires.
+The empire button offers only the other players' empires. A line from a
+player opens the panel; one from the game does so only when no screen is up.
+
+### Waiting for the other players (9.33)
+
+`Waiting.dat` has two screens (`0x4c43e0`): `WaitBase`, whose one text is
+`PROCTURN` "Processing Turn...", and `WaitPlyr` for a network game, with the
+lines `Title1` to `Title10` and the chat (`MpyChatR` at 127,408). `0x4c47a0`
+fills it:
+
+* `Title1`, the title, by what is waited for (`0x4c4510`): `waitBuld`
+  `GWTITLE1` "Choosing Empires", `waitKeys` 2 "Receiving Command Keys",
+  `waitProc` 3 "Empire Turn Commands", `scbtInit` 4 "Space Combat",
+  `bombDone` 5 "Space Bombardment", `gcbtDone` 6 "Ground Combat",
+  `ageGDone` 7 "Aging Galaxy", else `GWWAITNG` "Waiting for Empires".
+* A line for each person's empire (player kind 2), by name: red (15-bit
+  `0x6400`) until their machine is done, then green (`0x0320`).
+* After them `GWREMAIN` "Remaining computer empires: " and how many computer
+  empires are not done, red, or green at 0.
+
+The port shows it from END TURN until everyone's orders are in, with the title
+"Empire Turn Commands" (`main_screen::wait_players`). Its computer empires order
+only then, so the count stays as it is. The chat panel is drawn where that
+screen has its own, and is always up there.
+
+`NetworkDisconnected_Error` (`FirstMenus.dat`) is a box with OK over the main
+menu once a game has broken off (`0x4bdc00`): `MMNDISCN` "Network connection
+lost.", or `MMNHOLST` "Host empire lost the game!". The port shows the first
+over the game, which goes on alone. A player who leaves is a chat line,
+`MLTPLRDC` "has disconnected. Empire is reverting to AI control." after the
+empire's name (`0x4c6ac0`).
 
 ### "Resolving Remaining Space Combats" (QA v14, 8.1)
 
@@ -2744,7 +3134,8 @@ of its own is hidden, radio and words both.
 The port: `Hud::resolving`, drawn from the install's `waiting` layout and
 `SCHWAIT0`, for `RESOLVING_SHOWN` (0.8 seconds): after a turn with no
 battle of the player's, and when the space phase ends (NEXT PHASE with every
-battle done, or CEDE ALL). COMMIT and the `CEDEALL` question are in
+battle done, or CEDE ALL). The bombardment and ground combat phases end with their
+own words (`SCHWAIT1`, `SCHWAIT2`). COMMIT and the `CEDEALL` question are in
 [combat-and-columns.md](combat-and-columns.md), "The combat scheduler". The
 text's opacity is read for every text (`screen::text_opacity`). Not ported:
 the sound, the twinkle movies, the bombardment and ground versions. A
@@ -2796,15 +3187,16 @@ below is placed from the map rect's corner (`StarDspR`, 2,22).
 
 **The view (`0x492190`).** Eight orbit slots. A slot with a planet gets
 its ring, picture `orbitring%02d` (`Graphics/UI/System`), tinted its
-holder's colour (palette colour 6 for no one, grey when contested). The
+holder's colour (palette colour 6 for no one, grey when contested). A
+planet nobody owns takes the colour of the one empire with people there,
+its name in small letters; with several, the player's colour and brackets
+if it is one of them, else the grey. The
 pictures are quarter circles round their top-left corner: the star sits
 in the map's top-left corner, and ring `n` has radius `0x33 + 0x5f * n`
 (146 for ring 1, 811 for ring 8; `orbitring08` is the map's size, 800
 by 535). Every planet is drawn at the camera's angle (`fpatan` of the
 camera's place), so they lie on one line out from the star, each with
-its name. The port uses a fixed angle of 0.58 radians, which keeps the
-eighth orbit above the tab bar, and draws each planet as the planets
-screen's globe (14 + 3 pixels a region). A picked planet has the
+its name, size 11, under it. A picked planet has the
 `target_sys` marker: `SML` under size 4, `MED` under 8, else `LRG`
 (`0x48fb00`). On opening, the player's first planet there is picked
 (`tSysViewSurveyMode_v12`, `0x491f80`), or none.
@@ -2813,6 +3205,49 @@ screen's globe (14 + 3 pixels a region). A picked planet has the
 (SURVEY `0x48ea50` and `0x58bee0`, FORCES `0x48f800`). A click on the
 player's own planet again opens its planet screen (`0x491bc0`). The
 star (`SunButnR`) shows `SystemLevel_SunInfo_Panel`.
+
+**What the view draws (9.26; checked against `system_voross.jpg`).**
+
+* The planets lie on the map's diagonal: the angle of the rect's corner,
+  `atan(533 / 796)`.
+* The sun is a small movie, `Movies/Suns/<colour>Sun.bik` (128 by 128, 60
+  frames, see-through), played round and round in the corner while GAME
+  OPTIONS' diplomacy animations are on (`0x97a062`); else the still of that
+  name, its lower right quarter (`Assets::sun`).
+* A planet or moon is a ball with two maps (`0x48e3b0`): its surface and
+  its clouds, by the names in body `+0x04` and `+0x08`, each with `_s`
+  added. Body `+0x3c` is the map's column at the ball's left edge. The
+  names are rolled when the climate moves to another cell of
+  `terrainmaps.txt` (`0x6b0d50`, `0x6b0e60`) and kept in the save; the port
+  reads them (`system::Look`) and picks its own by the planet's number when
+  there are none. A cloud's pixel is as solid as the stronger of its red
+  and blue. The ball is shaded, but never under 20 of 32 (`0x4f4350`). The
+  planets list draws the same ball. (The direction of the light is the
+  port's own.)
+* Moons go on the planet's ring, each past the last (`moon_places`).
+* Left of a planet, from its corner down (`0x48de80`): special, seat of the
+  government, colony or outpost ship sent, migration target (`orbit_marks`).
+  The first is `Icon_PlanSpec`, the small green picture. It and the SURVEY
+  panel's `SpecialR` read the planet's two name slots (`0x6b2a00`, planet
+  slot `0x1cc`, `+0x138`), not its specials: a special that lost its name (a
+  splinter colony found, a mine run dry, one paid off) shows in neither
+  (`named_specials`). Achird V of the turn-200 save has such a splinter colony.
+* The bar of the empire's figures (food, minerals, industry; `GalShlfR`,
+  `0x958470`) is not there, on either tab. Each frame `0x4516b0` moves it its
+  own height above the window while the galaxy map's display (`StarMapD`) is
+  covered (`+0xdc`), and back to 0 when it is not. No option changes that, so
+  the audit's E1 "resource bar kept" was wrong.
+* A planet's name is only its name; the original adds no word for an order. The
+  sent and policy marks above say what a colony ship or migration target does.
+  The port still adds `(Battle)`, `(Invade)`, `(Bomb)` or `(Destroy)`: no
+  counterpart was found in this view for orders the port gives here.
+* The ring round the picked planet turns.
+* Black holes and neutron stars keep the map's picture, four times as
+  large; the original draws none.
+
+**RENAME** on the star panel opens `SystemSurvey_RenameObject` (`0x490c20`)
+and gives order 98 (`0x490660`, `Command::SetStarName`): not in a network
+game, and only with a planet there.
 
 **Tab bar.** `SystemLevel_Main_Panel` (root `SystemPl` at 1,480, 796
 by 50): `SrveyMdR` SURVEY (`SYSSRVEY`) at 187,7 and `FrcesMdR` FORCES
@@ -2830,15 +3265,16 @@ with `CtrldByR` in place of income and shipyard), root `PlntInfo` at
 | `PopulatR` | `%d / %d`: people now and at most for the player's race, each times 1000, rounded; `PIFUNKWN` if not known |
 | `DomPopuR` | `%raceName% - %percent%%`, or `CMNNONE2` |
 | `MinrRchR` | `MINER` word |
-| `AvgFertR` | `PLFRT` word of the regions' average fertility |
+| `AvgFertR` | `PLFRT` word of the average fertility of the better half of the regions, rounded up (`0x6aed90`) |
 | `PlntGrvR` | `PlGrv` word, coloured by how well the player's race works there |
 | `PlntSzeR` | regions (`MOONS` format with moons) |
 | `GrosIncR` | the player's own planets: income, `CMNNONE2` at 0; others `Unknown` |
 | `SYrdCapR` | the player's own planets: `TAHULL%02d` of the shipyard's capacity less one (`TAHULL00` Lancer to `TAHULL09` Dreadnought) |
 | `SpecialR` | up to two specials, or `CMNNONE2` |
 
-The port has no shipyard capacity per planet, so it shows the empire's
-largest hull.
+The most people is the sum of the regions' limits with the empire's
+modifiers; income is gross product plus trade. The words are black. `PlGrv`'s
+green is the darker one, (0, 123, 0).
 
 The player's own planet also has `SystemSurvey_PlanetEcon_Panel` (root
 `SysEconR` at 486,18, 313 by 313; `0x58bee0`). Its tab reads
@@ -2852,7 +3288,10 @@ with `%.0f%%` of each share in tenths of a percent, six spending
 categories 1 to 6 (`MiltFndR`, `PlntFndR`, `EconFndR`, `EnvrFndR`,
 `RschFndR`, `DebtFndR`; the slider name table at `0x912458` is filled at
 run time, so the order is read from the categories). `BuildAIR` is
-Planet Econ AI.
+Planet Econ AI. The shares are cut, not rounded, to whole percents, and
+the last is what the others leave of the budget. A queue's ground unit
+shows its technology's small picture (`0x574110`). Drawn and clicked by
+`planet_screen::system_panel`.
 
 **FORCES (`0x58b6e0`).** Hides the economics panel and lays
 `SystemForces_TaskForces_Panel` (root `SysTFrcR` at 579,1, 211 by 454)
@@ -2879,6 +3318,15 @@ where the planet can be a target, reading `SYSCNMIG` CANCEL MIGRATION
 once it is). The list (`0x58a290`) has the task forces, then the ships
 in none (system ships), two to a row of 79 by 79 entries
 (`SystemForces_TaskForce_Template`, icon `TFrcIcnR` 64 by 64 at 7,7).
+Every system ship is an entry of its own: they are the system's list
+(`tSystemImp` slots `0x14c`, `0x15c`: `0x6dc4b0`, `0x6dc4d0`), so a
+planet's orbitals and the empire's reserve are not among them. The box is
+174 by 155, so two rows nearly fit and the rest scroll (`ForceRows`; the
+port moves a row at a time). The entry's backing (`c4white_semi`) has the
+opacity 0 (`+0x40`) until it is picked, and the mission's icon its own size,
+32 by 32, at the icon's lower right (placement 13). A button that cannot be
+pressed (`0x734790`) shows its strip's fourth picture, with the words in the
+disabled colour (`+0x9e`, `0x4e73`: 156, 156, 156 by the bits).
 A task force shows its race's formation (`HumCircleCombat` under size
 4, else `HumDeltaCombat`; `0x588e50`) and its mission's icon
 (`icon_tf_LngRngAtk`, `ShtRngAtk`, `IndrctFire`, `Carrier`, `Recon`,
@@ -2899,11 +3347,17 @@ units there (`GrdUnitR`), the planet's missile, beam and fighter bases
 (`MslBaseR`, `BemBaseR`, `FgtBaseR`, its ` MisBase`, `FireBase` and
 `FightBas` counts) and its orbitals (`OrbitalR`, `+0x274`). The port
 counts the bases from the planet's buildings by name and the orbitals
-as the holder's orbital-hull ships at the star.
+as the holder's orbital-hull ships at that planet (`Ship::guards`).
 
 `SystemOperational_*` (FORCES IN SYSTEM, BOMBARD, INVADE, COLONIZE,
 CHANGE COMBAT LOCATION) are the view's panels during a battle; the port
-does not draw them.
+does not draw them. Nothing in `moo3.exe` opens
+`SystemOperational_SelectPlanet_Message_BS`,
+`SystemOperational_TaskForce_List` or the `SystemSurvey_BuildQueue_Panel`,
+and `SystemOperational_SelectPlanet_Message` and
+`SystemOperational_TFList_Template` are named but never used. Still to
+read: `SystemOperational_PlanetInformation_Panel` (`0x495027`) and FORCES'
+prompt `SystemForces_SelectionPrompt_Text` (`0x58aef3`, `SYSSLCT0` to `3`).
 
 ## Not done
 
@@ -2972,7 +3426,8 @@ the small marker, as an unexplored neutron star in the
 turn-100 save does (plan 8.3). The port shows the panel, with its ring on
 the star, when `main_screen::panel_opens` (that flag, `scene::star_label`)
 holds, and the small marker otherwise; with no panel its buttons take no
-clicks. The zoom band (`+0xe8`) is not ported.
+clicks. On a map zoomed far out it is the small marker always (see "How
+close the map gets" below).
 
 The small marker has one text (`SystNmeR`): the star's name if that flag is
 set, or if it is a black hole or a neutron star (slot 22 is 1), else its
@@ -3028,10 +3483,9 @@ the main menu and `OPTCNCL2`, BACK TO GAME, from the game menu.
 ### System and planet screens (plan 7.14, E part 1)
 
 The system screen's survey panels (`SystemSurvey_PlanetInfo_Panel` and
-the others) and `SystemSurvey_PlanetEcon_Panel` give their words colour 0
-in the layout, but cthis's screenshot of the original shows them all in
-(235, 235, 220), the screens' light text: the game sets them at run time
-(not traced). The port's `View::light` draws a panel's black words light.
+the others) and `SystemSurvey_PlanetEcon_Panel` have black words, as their
+layouts say. (This once said light: the audit's `StarSystemScreen_New` and
+`_Original` pictures have each other's names. Undone with 9.26.)
 The planet's name (`PlntInfo`, flags `0xa2`, 15 down) sits in the middle
 of the panel's black bar.
 
@@ -3255,6 +3709,26 @@ last. The capacity bar's red part stops short of the top by the space still
 free (`0x516410`), and the figures turn red when the parts do not fit. In the
 port the panel is blank while a list of parts to add is open.
 
+## FLEETS: system rows, places and cut words (copy B, KLACKON turn 200)
+
+- **System rows** (`0x512e80`) take the system record's own list (system
+  `+0x98`, slots `0x14c` and `0x15c`): its system ships. Orbital ships are
+  in their planet's list and show on no row; a system with only those has
+  none (`0x513f70`).
+- **Location** (`0x512fe0`): the star it is at, or `-> ` and the star its lane
+  leads to; ` -> ` and the route's last star when that is another; ` (n)`,
+  the turns (`0x49cda0`: what is left of the lane and each later leg over
+  the speed, added up, then rounded up once). The arrows are fixed in the exe.
+  An unexplored star ahead reads `SDSCDEUX` ("Unexp."). Sort By Location goes
+  by the first star's name alone (`0x513560`).
+- **Words are not cut** (`0x72d240` to `0x778a80` pass no width). "LR Attack" is
+  47 wide in a cell of 40 inside a column of 52. The port lets the words run
+  to the column's edge (`View::column`); the ship list's long names stop at their
+  cell, which ends with the column.
+- **MILITARY STRENGTH** of the diplomacy exchange (`0x4319d0`) counts the live
+  ships of the empire's task forces (slot `0x3dc`). Antaran expeditions are in
+  another list (`+0x274`) and do not count.
+
 ## FLEETS: short names, rows and scrap marks (QA round 15)
 
 - **Names.** The task force list takes its sizes from `FLSVS` (Detach, Squad,
@@ -3285,3 +3759,128 @@ port the panel is blank while a list of parts to add is open.
 - **In the port** both orders are `Command::ScrapShips`, one for each press,
   and the marks are `GameState::scrap_marks`, empty between turns. Marks
   already set in an original save made in mid-turn are not read.
+
+## Help text
+
+1,222 controls of the shipped layouts carry an `SRMOVRTX` hook
+(`tSRTextMouseOver`): words of their own (`fHelpText`, set on 14) and a key
+(`fHelpTextID`) into `wsHelpText.txt`, which wins.
+
+* **When it opens** (`0x7085a0`). The pointer has to rest on the control for
+  the delay. The wait starts again when the pointer has moved both across and
+  down since it last did. One box is open at a time.
+* **The delay** (`0x41f8ee`, from `helpTextDelay`): 0 is Off, 1 is 3 seconds
+  (Normal), 2 is 2 (Fast). The code also knows 3 (1 second) and 4 (half a
+  second), which GAME OPTIONS does not offer.
+* **Right click.** Letting the right button go on the control opens its box at
+  once, even with the option Off (`0x9eba3d` bit 4, set by `0x6ef540`).
+* **When it closes** (`0x70a450`). When the pointer leaves the control, or
+  after 15 seconds; the wait is long over by then, so it opens again at once.
+* **Where** (`0x41aed0`, `Rollover_HelpText_Template`). It laps 10 pixels over
+  the control's corner nearest the middle of the screen: below a control whose
+  top is in the upper half, else above; to the right of one whose left edge is
+  in the left half, else to the left. It is then moved left and up to stay on
+  the screen. Its picture's cut corner is at the top left, and is mirrored
+  (`-m`) and flipped (`-f`) to point at the control.
+* **How big.** 164 by 51 with room for 139 by 37 of text. Text over 37 high
+  makes it that much taller, and text over 74 high makes the room twice as wide
+  first. A line counts 14.67 pixels here (11 point at 96 dots an inch), though
+  lines are drawn 11 apart.
+
+The port does the same (plan 9.21, `moo3_client::help_text`,
+`screen::help_box`), without closing and opening again every 15 seconds.
+
+## The mouse cursors (9.28)
+
+`0x41efd0` (and `0x4c5230` as the program starts) loads the 18 files of
+`GameAssets/Common/Cursors` when GAME OPTIONS' CURSOR (`0x97a064`) is not System,
+and numbers them from 1 in this order: arrow, friend, enemy, waiting, move, patrol,
+invalid target, attack, attack (moving), top right, top left, top, left, bottom
+right, bottom left, right, bottom, direction. The cursor object is at `0x9d9434`
+(vtable `0x93be18`: slot 2 shows a game cursor, slot 3 a system one). Windows shows a
+cursor file at the system's size, so the edge arrows, 64 pixels in their files, are
+32 on the screen.
+
+| When | Game | System |
+|---|---|---|
+| Everywhere else | 1 arrow | arrow |
+| The turn is worked on, the combat scheduler resolves (`0x4c41a0`, `0x4883d0`) | 4 waiting | wait |
+| The right button drags the galaxy map (`0x567c00`) | 18 direction | size all |
+| The pointer at the screen's edge on the galaxy map (`0x4516b0`) | 10 to 17 | (no change) |
+| Over a text box (`0x72f940`), both ways of the option | | text beam |
+| A movie plays (`0x4c3cb0`) | hidden | hidden |
+| Picking a planet to attack in the system view (`0x48fb00`, on while `0x9eb9d5`) | 3 enemy, 7 invalid | cross, no |
+| Space combat (`0x4d6d50`, `0x4d9070`, `0x533380`) | 1 to 3, 5 to 17 | arrow, cross, size, up |
+
+**The edges scroll the map.** `MainUI_Screen` has eight rects 2 pixels wide round the
+800 x 600 screen (`ScrollTL` to `ScrollLf`; the code calls them `ScrlMH0` to `7`,
+callbacks `0x44f5d0` on). While the pointer is in one, `0x4516b0` moves the map that
+way each frame, unless `galaxyPushScrollingDisabled` (`0x97a088`) is set, by
+
+    MapScrollingSpeed (50) * seconds * zoom ^ 1/4
+
+parsecs on each axis (`0x5676f0` across, `0x5677c0` along), and then keeps the centre
+within the outermost stars (`0x5678e0`). The zoom (`0x567c00`'s 1 to 6) is taken as
+pixels a parsec: star places reach the map display as they are (`0x566fd0`), and the
+opening view was measured at 6.0. At that zoom the map moves 78 parsecs, or 470
+pixels, a second. The arrow keys use the same two functions.
+
+**The port** (`cursors.rs`, `App::show_pointer`, `App::scroll_at_edge`) does all of
+the table but its last two rows, whose cursors come with the screens they belong to
+(9.26 and 8.1). The zone is the window's own edge. Cursors grow with the window in
+whole steps. Both settings are read from `Settings.ini` under the original's names.
+
+## Personnel: leaders and spies (9.31)
+
+**LEADERS** (`0x4470f0`, `0x444da0`). The council is the four places of the
+entourage that hold a leader, in order, two cards abreast (`leaInfSR`,
+`AUTOSTCK`, 9 and 13 pixels apart). A card (`Leader_Record`, `0x444290`) has the
+portrait `<Picture>SML`, the name, and three signs `<Icon>sm` from the top down.
+`EntourageLeaderListb` has the names: column 2 the picture, 4, 6 and 8 the signs, 5, 7
+and 9 their words' ids. The card's tile (`0x444130`) says its state:
+
+| | Kept | Told to go |
+|---|---|---|
+| Not picked | `c4vii_wb_1pb` | `c4black_wb_2pb` |
+| Picked | `c4iii_wb_1pb` | `c4x2_1pb` |
+
+The first leader is picked as the tab opens. SELECTED LEADER INFO (`0x4444f0`) shows
+`<Picture>LRG`, the signs `<Icon>lg` with their words, and the description
+(`%Value1%` is the leader's name). A sign with no words, or `NONE`, is left out with
+its black square.
+
+DISMISS SELECTED LEADER, or a double click on a card, marks the leader; pressed again
+(CANCEL DISMISS ORDER, `LDRSDISC`) it takes the mark off. The order is AI command 14 to
+the leader's job (`0x443cb0`), and `0x68f9b0` empties the place, with no report. The
+port's is `Command::DismissLeader`. The leader is not hired again.
+
+**SPY TRAINING** (`0x4457a0`, `0x445680`). A row (`Leaders_Esp_Train`) shows the circle,
+what is left to pay (cost x turns left / turns in all, `0x6cd8c0`) and the turns till it
+is done, with those of the rows above. DELETE SELECTED marks a row, dark red, and becomes
+RESUME TRAINING; a recruit taken on the same turn leaves at once (`0x6ce7d0`). RECRUIT
+THIS SPY TYPE is meant to be grey on a full line (`0x446610`, `0x445140`), but the check
+runs too early as the screen opens, so it is lit until the first press.
+
+**AGENTS IN THE FIELD, AGENT INSERTION** (`0x446000`). A row (`Leaders_Esp_Empire`) has
+the empire's flag in its colour, its name and the number of agents. The name is red while
+agents there are called home; RECALL AGENTS then says CANCEL RECALL (`LDRSECRE`).
+
+**LIST OF SPIES** (`0x445990`). Spies abroad come first, then those at home, each from the
+office's last to its first (`0x448e30`). The last column is the spy's order, if it has
+one, else what it is doing. AGENT INSERTION is grey unless the spy is at home. With no
+spy the figures are 0. Unticking the retire box gives the spy back its orders.
+
+A double click on a row presses its list's button. A list that fits has a bar with no
+thumb and grey arrows; an empty one has lit arrows and no thumb.
+
+**The port** (`personnel.rs`): `Office` holds the game and the orders of the turn,
+`List` the five lists, each row drawn from its template. `Session::withdraw` takes an
+order back.
+
+**Two drawing rules**, seen in the capture `personnel_espionage.jpg`:
+
+* A black heading (`b13iii_2pb`) keeps its height in a lower rect, whatever the rect is
+  called. Turned over (`-mf`, `-fm`) its empty half hangs below. The port squeezed SPY
+  TRAINING's from 20 rows to 17 and cut the words.
+* A centred line wider than its rect runs past both edges alike (AGENTS IN THE FIELD
+  starts 7 pixels before its rect).
