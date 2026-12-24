@@ -2063,6 +2063,7 @@ fn a_planet_once_settled_from_its_system_is_not_tried_again() {
         gone: false,
         regroup: 0,
         settle: None,
+        people: None,
         orbit: None,
     });
     // A planet is worth settling with a colony of its own a lane away.
@@ -2115,6 +2116,7 @@ fn a_system_colony_ship_settles_its_own_system() {
         gone: false,
         regroup: 0,
         settle: None,
+        people: None,
         orbit: None,
     });
     let order = |s: &mut moo3_sim::GameState, ship, orbit| {
@@ -2158,6 +2160,7 @@ fn a_system_colony_ship_settles_its_own_system() {
         gone: false,
         regroup: 0,
         settle: None,
+        people: None,
         orbit: None,
     });
     order(&mut held, ship, Some(orbit));
@@ -2351,6 +2354,7 @@ fn only_ships_without_a_treaty_stop_a_task_force() {
         gone: false,
         regroup: 0,
         settle: None,
+        people: None,
         orbit: None,
     });
     assert_eq!(after(&s, &s.diplomacy), mid, "system ships do");
@@ -2970,7 +2974,7 @@ fn troops_board_and_garrison() {
     assert!(s.ground.sieges.is_empty(), "our own colony");
     let pool = &s.empires[1].troop_pool;
     assert!(pool[..4].iter().all(Option::is_none));
-    assert_eq!(pool[4].unwrap().regroup, 2, "one turn closer");
+    assert_eq!(pool[4].unwrap().regroup, 1, "a turn takes two off");
     // The task force has room for `room` units in all.
     let free = (room - 2) as u32;
     let base = s.empires[1].troop_pool.len() as u32;
@@ -4486,6 +4490,7 @@ fn ships_that_meet_fight() {
             gone: false,
             regroup: 0,
             settle: None,
+            people: None,
             orbit: None,
         });
     }
@@ -4643,6 +4648,7 @@ fn real_battles_file_research_requests() {
             gone: false,
             regroup: 0,
             settle: None,
+            people: None,
             orbit: None,
         });
     }
@@ -5754,6 +5760,7 @@ fn real_computer_empires_defend_their_systems() {
             gone: false,
             regroup: 0,
             settle: None,
+            people: None,
             orbit: None,
         });
     }
@@ -7515,6 +7522,7 @@ fn real_beaten_planets_lose_their_bases() {
         gone: false,
         regroup: 0,
         settle: None,
+        people: None,
         orbit: None,
     });
     let buildings = |s: &GameState| {
@@ -9984,6 +9992,7 @@ fn real_systems_count_their_own_defences() {
             gone: false,
             regroup: 0,
             settle: None,
+            people: None,
             orbit: None,
         });
         guard += hull;
@@ -10046,6 +10055,7 @@ fn real_systems_count_their_own_defences() {
                 gone: false,
                 regroup: 0,
                 settle: None,
+                people: None,
                 orbit: None,
             });
         }
@@ -10173,6 +10183,7 @@ fn fleets_gather_at_mobilization_centers() {
             gone,
             regroup: 0,
             settle: None,
+            people: None,
             orbit: None,
         });
     };
@@ -10209,8 +10220,8 @@ fn disbanding_a_task_force_sends_its_troops_home() {
     assert!(t.disbanded && t.troops.is_empty());
     let pool = &s.empires[1].troop_pool;
     assert_eq!(pool.iter().flatten().count(), before + 3);
-    // Five turns to regroup, counted down once in the same turn.
-    assert_eq!(pool.iter().flatten().filter(|u| u.regroup == 4).count(), 3);
+    // Five turns to regroup, counted down at both ends of the same turn.
+    assert_eq!(pool.iter().flatten().filter(|u| u.regroup == 3).count(), 3);
 }
 
 /// Transports follow the warships they came for: when free warships
@@ -10304,6 +10315,7 @@ fn real_transports_follow_the_attack() {
                 gone: false,
                 regroup: 0,
                 settle: None,
+                people: None,
                 orbit: None,
             });
         }
@@ -10745,6 +10757,7 @@ fn a_task_force_that_gets_away_turns_back() {
             gone: false,
             regroup: 0,
             settle: None,
+            people: None,
             orbit: None,
         });
         s.fleets.task_forces.push(TaskForce {
@@ -10913,8 +10926,9 @@ fn set_migration(s: &mut moo3_sim::GameState, tables: moo3_data::rules::Migratio
 }
 
 /// A quarter of every crowded region's people move to the planet their
-/// empire made a migration target, and the empire is told how many came:
-/// a turn later the planet is its colony.
+/// empire made a migration target, and the empire is told how many came.
+/// The ownership check comes after they move (`0x403a50`), so the planet
+/// is its colony the same turn.
 #[test]
 fn migrants_settle_the_target_planet() {
     use moo3_core::Fixed;
@@ -10935,11 +10949,7 @@ fn migrants_settle_the_target_planet() {
     set_migration(&mut s, t);
     let turn = s.advance(&[]);
     let system = |s: &moo3_sim::GameState| s.galaxy.systems[home.0 as usize].clone().unwrap();
-    // The turn after, the ownership check gives it the planet.
-    let mut later = s.clone();
-    set_migration(&mut later, still_tables());
-    let next = later.advance(&[]);
-    let settled = system(&later);
+    let settled = system(&s);
     let settled = settled.planets.iter().find(|p| p.orbit == orbit).unwrap();
     assert_eq!(settled.owner, Some(me));
     // They are the empire's own people, in its own regions.
@@ -10964,10 +10974,6 @@ fn migrants_settle_the_target_planet() {
     }
     assert!(moved > Fixed::ZERO);
     let target = mine.planets.iter().find(|p| p.orbit == orbit).unwrap();
-    // The regions are the empire's at once, the planet not yet.
-    assert_eq!(target.owner, None);
-    let held = target.body.regions.iter().filter(|r| r.holder == Some(me));
-    assert!(held.count() > 0);
     let came = target
         .body
         .regions
@@ -10986,7 +10992,7 @@ fn migrants_settle_the_target_planet() {
     let thousandths = (came * Fixed::from_int(1000)).round();
     assert_eq!(report.value2, Some(Value::Number(thousandths)));
     assert_eq!(
-        told(&next, kind::NEW_COLONY).value1,
+        told(&turn, kind::NEW_COLONY).value1,
         Some(Value::Planet { star: home, orbit })
     );
     // The other empire has no target, so its people stayed.
@@ -12416,6 +12422,7 @@ fn reinforce_home(s: &mut moo3_sim::GameState, owner: moo3_core::EmpireId, n: us
             gone: false,
             regroup: 0,
             settle: None,
+            people: None,
             orbit: None,
         });
         if let Some(tf) = tf {

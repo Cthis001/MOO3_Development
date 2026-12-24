@@ -353,7 +353,7 @@ impl GameState {
             }
         }
         let (mut fleets, expeditions) =
-            crate::original::fleets(&players, &g, &mut e, &rules.weapons).map_err(err)?;
+            crate::original::fleets(&players, &g, &mut e, &rules.weapons, &races).map_err(err)?;
         crate::original::guardian(&players, &g, &mut galaxy, &mut fleets);
         fleets.combat_timer = config.combat_timer;
         for (empire, &slot) in e.empires.iter_mut().zip(&e.slots) {
@@ -1717,7 +1717,7 @@ impl GameState {
                 built.extend(
                     i.built
                         .into_iter()
-                        .map(|(s, orbit, item)| (e.id, s, orbit, item)),
+                        .map(|(s, orbit, item, crew)| (e.id, s, orbit, item, crew)),
                 );
                 repeats.extend(i.repeats.into_iter().map(|c| (e.id, c)));
                 for (star, orbit, item, military) in i.finished {
@@ -1844,7 +1844,7 @@ impl GameState {
             }
             // Finished ship queue items become ships at their star, or in
             // the reserve.
-            for (owner, star, orbit, item) in built {
+            for (owner, star, orbit, item, crew) in built {
                 let kind = self.design(owner, item.design).map(|d| d.kind);
                 let home = self.empire(owner).and_then(|e| e.home);
                 let star = match home {
@@ -1853,7 +1853,7 @@ impl GameState {
                 };
                 let orbital = kind == Some(crate::fleet::HullKind::Orbital);
                 let orbit = orbital.then_some(orbit);
-                crate::fleet::launch(&mut self.fleets, owner, (star, orbit), &item);
+                crate::fleet::launch(&mut self.fleets, owner, (star, orbit), &item, crew);
             }
             // A repeating queue orders what it finished again, as its
             // owner (order 61, posted for the next orders): a design
@@ -1925,20 +1925,27 @@ impl GameState {
                 e.leader_effects = crate::leaders::modifiers(&rules.leaders, &e.entourage);
             }
         }
+        // Each empire's turn (slot 44) ends with its pool's units training,
+        // after its planets' new recruits joined.
+        for e in self.empires.iter_mut().filter(|e| e.alive) {
+            crate::ground::train_pool(&mut e.troop_pool);
+        }
         // After the treasury, every star's turn (`0x403a10`): its planets'
-        // specials count down, their people grow, their ownership check (a
-        // planet in revolt breaks away), then growth spills over on each
-        // planet and task forces explore the systems they are in.
+        // specials count down, their people grow, then growth spills over
+        // on each planet and task forces explore the systems they are in.
         crate::specials::end_of_turn(&mut self.galaxy.systems);
         self.lose_labourers();
         let growth = self.grow_planets(&unowned);
         let unrest = crate::reports::unrest(&self.galaxy.systems);
         self.reports.extend(unrest);
-        self.drop_full_targets(&unowned);
-        self.revolts();
         // Then people migrate (`0x6b6260`), once every star has had its
         // turn.
         self.move_people(&growth, &unowned);
+        // Only then the planets' ownership check (`0x403a50`, star slot 63,
+        // `0x69c8b0`): full ones stop being migration targets, those in
+        // revolt break away, and settlers take the planet they are on.
+        self.drop_full_targets(&unowned);
+        self.revolts();
         self.drop_settled();
         // A planet its people settle becomes the empire's colony at the
         // ownership check, which tells it (`NewColony`).
