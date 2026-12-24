@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before:
-`git show 6422592:handoff.md` (Spies screen, row 9.90, PR 512, and the older ones it names).
+`git show 8e7162c:handoff.md` (star system screen, 9.26, PR 520), `git show a49804a:handoff.md`
+(drop-down lists, PR 513) and `git show 6422592:handoff.md` (Spies screen, 9.90, PR 512).
 
 ## What this thread did
 
