@@ -690,9 +690,24 @@ fn a_given_planet_changes_the_takers_view_as_the_originals() {
         if turn == 201 {
             orders.push(gift.clone());
         }
+        let gross = |s: &moo3_sim::GameState| -> i64 {
+            let planets = s.galaxy.systems.iter().flatten().flat_map(|x| &x.planets);
+            planets
+                .filter(|p| p.owner == Some(devin))
+                .map(|p| p.economy.gross_product)
+                .sum()
+        };
+        let before = gross(&state);
         state.advance(&[orders]);
+        println!(
+            "turn {turn}: taker's gross product {before} to {}",
+            gross(&state)
+        );
         let r = state.diplomacy.relation(me, devin).unwrap();
         let (mine, theirs) = (r.side(me).unwrap(), r.side(devin).unwrap());
+        for m in &theirs.read {
+            println!("turn {turn}: read {} worth {:?}", m.kind, m.items[0]);
+        }
         println!(
             "turn {turn}: {:?} relation {}, casus belli {} {}, CRLarges {} {}, BaseCore {} {}, goodwill {} {}",
             r.stance,
