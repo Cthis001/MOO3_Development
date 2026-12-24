@@ -20,7 +20,7 @@ Plan, causes and outcome: [`docs/plans/original-save-tests.md`](docs/plans/origi
 ## Left
 
 * The plan's "Not explained" list: natives at star 17 planet 3, star 111 planet 1, star 134
-  planet 2, and the split of the computers' budgets between grants and military.
+  planet 2, minerals on the turn a planet gains an area (the test leaves those out), and the split of the computers' budgets between grants and military.
 * Not seen on screen: a disbanded force's units are free after three turns, though the report
   says 5 (original bug 144). A colony may now hold natives brought by the ship that settled it.
 

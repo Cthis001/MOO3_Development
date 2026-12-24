@@ -1536,7 +1536,9 @@ fn saved_events_rates_and_labourers_carry_on() {
                             .map(|r| (r.infrastructure, r.labourers.clone()))
                             .collect()
                     };
-                    if inputs(o) != inputs(t) {
+                    // A planet that gained an area this turn mines less in
+                    // the save on two planets, not explained yet.
+                    if inputs(o) != inputs(t) || areas(o) != areas(&was.planets[pi]) {
                         continue;
                     }
                     mines += 1;

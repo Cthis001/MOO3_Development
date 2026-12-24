@@ -48,5 +48,8 @@ people moved by dice.
   An old limit kept in the save's game (region `+0xa0`, not saved) would fit.
 * Two colony factors at star 111 planet 1 (long game); minerals at star 134 planet 2, where the
   port has 6/7 of the save's.
+* Minerals on the turn a planet gains an area: the port has 2.6% too much at star 19 planet 3 and
+  7.6% at star 121 planet 2 (turn 197 to 198), with the same areas, people, labourers and colony
+  factor. The test leaves such planets out.
 * The computers' budgets: a third to a half are exact late in a game. Grants and military mostly
   miss in opposite directions; VK-682-SIOD's research is 3.8% low every turn.
