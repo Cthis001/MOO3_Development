@@ -1564,6 +1564,13 @@ fn content_pictures(
     out
 }
 
+/// The SAVE GAME or LOAD GAME panel's list box.
+fn saves_list(panel: &moo3_data::layout::Layout) -> Option<moo3_client::screen::Area> {
+    moo3_client::screen::areas(panel, [0.0, 0.0], &View::default())
+        .into_iter()
+        .find(|a| a.name == moo3_client::saves::LIST)
+}
+
 /// What a click on the Personnel screen hit ([`Hud::personnel_hit`]).
 struct PersonnelHit {
     panel: String,
@@ -2251,7 +2258,6 @@ fn table(
             colour: matches!(
                 t.rect,
                 moo3_client::setup::MESSAGES
-                    | moo3_client::saves::LIST
                     | main_screen::FLEET_SHIPS
                     | main_screen::CURRENT_DESIGN_LIST
             )
@@ -6184,6 +6190,21 @@ impl Hud {
         out
     }
 
+    /// The pointer dragged to window point `p` with the button held, over
+    /// the SAVE GAME or LOAD GAME panel: its list's thumb follows it.
+    fn saves_drag(&mut self, p: [f32; 2]) -> bool {
+        let (scale, at) = self.fit;
+        let q = [0, 1].map(|i| (p[i] - at[i]) / scale);
+        let Some(panel) = self.saves.as_mut().filter(|s| s.ask.is_none()) else {
+            return false;
+        };
+        self.all
+            .get(&panel.layout().to_ascii_lowercase())
+            .and_then(saves_list)
+            .filter(|a| a.contains(q))
+            .is_some_and(|a| panel.list_drag([q[0] - a.at[0], q[1] - a.at[1]], a.size))
+    }
+
     /// A click (in layout coordinates) on the GAME OPTIONS screen or the
     /// SAVE GAME or LOAD GAME panel: whether one was up and took it.
     fn panel_click(&mut self, q: [f32; 2]) -> bool {
@@ -6234,12 +6255,9 @@ impl Hud {
                 let list = parts
                     .iter()
                     .find(|a| a.name == moo3_client::saves::LIST && a.contains(q));
-                let content = panel.content(&|_| String::new());
                 match (list, panel.ask) {
                     (Some(a), None) => {
-                        if let Some(row) = content.tables[0].row_at(a.at[1], q[1]) {
-                            panel.pick(row);
-                        }
+                        panel.list_click([q[0] - a.at[0], q[1] - a.at[1]], a.size);
                     }
                     _ => {
                         let name = moo3_client::screen::hit(&parts, q).map(|a| a.name.clone());
@@ -8368,10 +8386,14 @@ impl Hud {
         let mut out = Vec::new();
         if let Some(saves) = &self.saves {
             let race = |r: u8| self.races.get(usize::from(r)).cloned().unwrap_or_default();
-            let content = saves.content(&race);
+            let view = saves.content();
             if let Some(panel) = self.all.get(&saves.layout().to_ascii_lowercase()) {
                 moo3_client::screen::cover();
-                out.extend(content_pictures(panel, [0.0, 0.0], &content, painter));
+                out.extend(lay_out(panel, [0.0, 0.0], &view, painter));
+                let entry = self.all.get(&saves.entry().to_ascii_lowercase());
+                if let (Some(entry), Some(a)) = (entry, saves_list(panel)) {
+                    out.extend(saves.rows_drawn(entry, (a.at, a.size), &race, painter));
+                }
             }
             let ask = saves
                 .question()
@@ -13341,6 +13363,10 @@ impl ApplicationHandler for App {
                         self.camera.keep_in(bounds);
                     }
                     self.moved_map();
+                } else if self.front_held && self.hud.saves.is_some() {
+                    if self.hud.saves_drag(now) {
+                        self.refresh();
+                    }
                 } else if self.front_held && self.hud.front.is_some() {
                     if self.hud.front_drag(now) {
                         self.refresh();
@@ -13557,6 +13583,13 @@ impl ApplicationHandler for App {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 / 50.0,
                 };
+                if let Some(s) = &mut self.hud.saves {
+                    if s.ask.is_none() {
+                        s.scroll((-steps).round() as isize);
+                        self.refresh();
+                    }
+                    return;
+                }
                 if let Some(Front::End(s)) = &mut self.hud.front {
                     let by = (-steps).round() as isize;
                     if s.history {

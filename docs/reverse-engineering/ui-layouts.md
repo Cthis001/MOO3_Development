@@ -2083,6 +2083,16 @@ window). In the code only the network screen's handling is found
 `tGameStateGenericWait_v2`) set their state field `+4` to 4 on key
 `0x1b`, and which state the menus run in is not traced.
 
+## Save and load lists
+
+SAVE GAME and LOAD GAME (`LoadSave.dat`) list their saves in `GListRct`, 587 by
+176, whose bar's thumb is `GListShk`. The row builder (`0x44a160`) stacks one
+`LoadSave_SaveGameEntry` (572 by 30: `NameRect`, `TurnRect`, `RaceRect`) for each
+save with no gap, so five whole rows show and most of a sixth. The picked row is
+lit across and the arrows are greyed while every row fits. The development plans'
+panels are the same with `Empire_SavePlanEntry`, a name only. In the port:
+`moo3_client::saves::Panel::rows_drawn`.
+
 ## Race picks (CUSTOMIZE)
 
 `RacePicks_Screen` (in `ChooseRace.dat`) is built by `0x426da0` over
