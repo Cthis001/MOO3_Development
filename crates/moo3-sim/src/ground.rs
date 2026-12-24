@@ -2237,8 +2237,8 @@ const NO_OWNER: u8 = 0xff;
 /// the unrest state the original's `0x6bca90` gives it: a region of the
 /// planet's owner taken by another empire is subjugated, one the owner
 /// takes back goes to unrest 2. A conquest gives the planet to the
-/// attacker. The battlefield region then takes each side's collateral
-/// damage ([`battle_collateral`], then
+/// attacker, and a third empire's forces there break up. The battlefield
+/// region then takes each side's collateral damage ([`battle_collateral`], then
 /// [`crate::planet_buildings::collateral`] and [`bombard_population`]).
 /// A planet with no colony or no foreign force left leaves the list; the
 /// others stay, one turn older.
@@ -2596,6 +2596,15 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
                 }
             }
             crate::breakaway::leave_targets(planet, crate::breakaway::reason::CONQUERED);
+            // Any force there but the conqueror's breaks up (`0x6a2c40` with
+            // it for heir), a third empire's that only looked on.
+            for force in std::mem::take(&mut planet.troops) {
+                if force.empire == attacker {
+                    planet.troops.push(force);
+                } else if let Some(e) = pools.iter_mut().find(|(id, _)| *id == force.empire) {
+                    disband_force(&mut e.1, force, &mut told);
+                }
+            }
             // The New Orions mean to punish whoever takes one of their
             // planets (the ownership check, `0x69c8b0` → `0x638610`).
             if owner == crate::empire::NEW_ORIONS {

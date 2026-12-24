@@ -43,6 +43,35 @@ through `0x6a2c40` directly, not through slot 140.)
    (`0x698280`) gives it the planet (the AI's planet records, and the
    scan that explores the system).
 
+### The forces there
+
+`0x6a2c40(reason, heir)` breaks up the ground forces on the planet, after
+its queues are emptied and before the capital, the war loss and the owner
+are seen to. It walks the colony's list of forces (`+0x268` count, `+0x26c`)
+from the first, and calls `0x59d920(-1, 0)` for each whose empire (`+0x1c`)
+is not the heir: the units go back to their own empire's pool with a wait of
+5, and that empire hears `GroundForceDisband`. The reason makes no
+difference. The callers differ only in the heir they name:
+
+| Caller | Heir | So |
+|---|---|---|
+| A gift or an exchange (slot 139, `0x69d840`) | `0xff` | every force goes, the taker's too |
+| Slot 140, with an heir | the heir | the heir's stay |
+| Slot 140, founding an empire | `0xff` | every force goes |
+| Too few people (`0x69c8b0`, reason 2, or 0 when just struck) | `0xff` | every force goes |
+| Every region held by one other empire (`0x69c8b0`, reason 0): a conquest | that empire | the conqueror's stay, a third empire's go |
+| A planet destroyed (`0x6a27a0`) | the destroyer | its own go with the planet afterwards |
+| The Guardian gone (slot 16, `0x6c6150`) | `0xff` | every force goes |
+
+It does not touch the galaxy's ground battle list. A battle listed at the
+planet goes at the next set-up (`0x59c270`), which drops an entry with no
+colony or no other empire's force.
+
+In the port `GameState::leave` does it for all of them
+(`break_up_forces`), but a conquest, which `ground.rs` carries out in the
+battle itself: there a third empire's forces break up as the planet falls,
+where the original waits for the ownership check later in the same turn.
+
 In the port the population is always the owner's race, so the heir is an
 empire of the owner's race. Within a system the port goes by the planets'
 orbits, and lanes in the galaxy's order.
