@@ -1719,16 +1719,13 @@ fn saved_tax_collectors_and_ledgers_load() {
     println!("{systems} systems");
 }
 
-/// The Heavy Foot of Government counts the systems in an empire's list,
-/// which keeps those it has lost (`0x6745a0`; slot 53 of a system,
-/// `0x6dc530`, adds the system). One turn of the port against the next
-/// save, for every pair of saves a turn apart.
-#[test]
-fn saved_heavy_feet_count_the_systems() {
+/// Each save a turn before another of the same game, played one turn with
+/// no orders, and that other save.
+fn played_pairs() -> Vec<(moo3_sim::GameState, moo3_sim::GameState)> {
     let paths = saves();
     if paths.is_empty() {
         eprintln!("skipped: set MOO3_INSTALL_DIR to an install with saves in SaveGameFiles");
-        return;
+        return Vec::new();
     }
     let install = moo3_data::install::Install::from_env().unwrap().unwrap();
     let rules = install.rules().unwrap().game_rules().unwrap();
@@ -1746,29 +1743,70 @@ fn saved_heavy_feet_count_the_systems() {
             moo3_sim::GameState::from_original(&data, &path.display().to_string(), &config).unwrap()
         })
         .collect();
-    let (mut exact, mut near, mut all) = (0, 0, 0);
-    for a in &states {
-        let next = |b: &&moo3_sim::GameState| {
-            b.turn == a.turn + 1
-                && b.galaxy.stars == a.galaxy.stars
-                && b.galaxy.names == a.galaxy.names
-        };
-        let Some(b) = states.iter().find(next) else {
-            continue;
-        };
-        let mut played = a.clone();
-        played.advance(&[]);
+    let next = |a: &moo3_sim::GameState| {
+        let mut later = states.iter().filter(|b| b.turn == a.turn + 1);
+        later
+            .find(|b| b.galaxy.stars == a.galaxy.stars && b.galaxy.names == a.galaxy.names)
+            .cloned()
+    };
+    states
+        .iter()
+        .filter_map(|a| {
+            let b = next(a)?;
+            let mut played = a.clone();
+            played.advance(&[]);
+            Some((played, b))
+        })
+        .collect()
+}
+
+/// The Heavy Foot of Government counts the systems in an empire's list,
+/// which keeps those it has lost (`0x6745a0`; slot 53 of a system,
+/// `0x6dc530`, adds the system), and takes nothing from the senate's laws.
+#[test]
+fn saved_heavy_feet_count_the_systems() {
+    let (mut near, mut all) = (0, 0);
+    for (played, b) in played_pairs() {
         for e in &b.empires {
             let Some(ours) = played.empire(e.id).filter(|x| x.name == e.name) else {
                 continue;
             };
             let (x, y) = (ours.heavy_foot.to_f64(), e.heavy_foot.to_f64());
-            println!("{} {}: {x:.4} save {y:.4}", b.turn + 1, e.name);
             all += 1;
-            exact += u32::from(ours.heavy_foot == e.heavy_foot);
-            near += u32::from((x - y).abs() < 0.01);
+            if (x - y).abs() < 0.001 {
+                near += 1;
+            } else {
+                println!("turn {} {}: {x:.4} save {y:.4}", b.turn + 1, e.name);
+            }
         }
     }
-    println!("{exact} exact and {near} within 0.01 of {all}");
+    println!("{near} of {all}");
     assert!(near * 10 >= all * 9, "{near} of {all}");
+}
+
+/// The government areas' pushes go by the labourers who were there before
+/// the turn's forced labour: empire slot 47 runs for every empire before
+/// any empire's turn (`0x4ac190`). The labourers count by the empire's slave
+/// oppression.
+#[test]
+fn saved_infrastructure_goes_by_last_turns_labourers() {
+    let (mut near, mut all) = (0, 0);
+    for (played, b) in played_pairs() {
+        for (x, y) in played.galaxy.systems.iter().zip(&b.galaxy.systems) {
+            let (Some(x), Some(y)) = (x, y) else { continue };
+            for q in y.planets.iter().filter(|q| q.owner.is_some()) {
+                let same = |p: &&moo3_sim::system::Planet| p.orbit == q.orbit && p.owner == q.owner;
+                let Some(p) = x.planets.iter().find(same) else {
+                    continue;
+                };
+                for (r, s) in p.body.regions.iter().zip(&q.body.regions) {
+                    all += 1;
+                    let gap = (r.infrastructure.to_f64() - s.infrastructure.to_f64()).abs();
+                    near += u32::from(gap < 0.01);
+                }
+            }
+        }
+    }
+    println!("{near} of {all} regions");
+    assert!(near * 100 >= all * 92, "{near} of {all}");
 }

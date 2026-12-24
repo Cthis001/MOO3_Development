@@ -1703,7 +1703,46 @@ fn all_areas(
 /// slot 48 (the areas' slot 5), then every planet's slot 47 (each
 /// region's infrastructure, stored on the region, then the areas' slot
 /// 4).
+///
+/// `stood` is who laboured before this turn's forced labour: slot 47 runs
+/// for every empire (`0x4ac140`) before any empire's turn gives and takes
+/// labourers (`0x6838d0`).
 fn government_areas(
+    rules: &RaceRules,
+    systems: &mut [Option<StarSystem>],
+    lanes: &[crate::lanes::Lane],
+    empires: &[EmpireEconomy<'_>],
+    stood: &Labourers,
+    fresh: &FreshAreas,
+) -> AreaLists {
+    let now = labourers(systems);
+    set_labourers(systems, stood);
+    let lists = push_areas(rules, systems, lanes, empires, fresh);
+    set_labourers(systems, &now);
+    lists
+}
+
+/// Every region's labourers, by planet in the order of the map.
+pub(crate) type Labourers = Vec<[Vec<crate::labour::Labourer>; 3]>;
+
+fn regions_of(systems: &mut [Option<StarSystem>]) -> impl Iterator<Item = &mut Region> {
+    let planets = systems.iter_mut().flatten().flat_map(|s| &mut s.planets);
+    planets.flat_map(|p| &mut p.body.regions)
+}
+
+pub(crate) fn labourers(systems: &[Option<StarSystem>]) -> Labourers {
+    let planets = systems.iter().flatten().flat_map(|s| &s.planets);
+    let regions = planets.flat_map(|p| &p.body.regions);
+    regions.map(|r| r.labourers.clone()).collect()
+}
+
+fn set_labourers(systems: &mut [Option<StarSystem>], to: &Labourers) {
+    for (region, l) in regions_of(systems).zip(to) {
+        region.labourers.clone_from(l);
+    }
+}
+
+fn push_areas(
     rules: &RaceRules,
     systems: &mut [Option<StarSystem>],
     lanes: &[crate::lanes::Lane],
@@ -1745,7 +1784,8 @@ fn government_areas(
             for kind in CALMING.into_iter().filter(|&k| has(p, k)) {
                 let mods = planet_modifiers(&info, rules, e.effects, p);
                 let locals = locals(rules, &info, p);
-                let cx = planet_context(rules, &info, p, &mods, &locals);
+                let mut cx = planet_context(rules, &info, p, &mods, &locals);
+                cx.conditions.slave_oppression = e.slave_oppression;
                 let own = staffing(p);
                 let at = |r: usize, slot: usize| match fresh.contains(&(star, i, r, slot)) {
                     true => Fixed::ZERO,
@@ -1773,6 +1813,7 @@ fn government_areas(
                 let locals = locals(rules, &info, p);
                 let mut cx = planet_context(rules, &info, p, &mods, &locals);
                 cx.conditions.colony_factor = crate::economy::planet_factor(p);
+                cx.conditions.slave_oppression = e.slave_oppression;
                 pushes.push((star, i, o, infrastructure_pushes(&cx, p)));
             }
         }
@@ -1837,7 +1878,8 @@ fn government_areas(
                 n
             };
             let locals = locals(rules, &info, p);
-            let cx = planet_context(rules, &info, p, &mods, &locals);
+            let mut cx = planet_context(rules, &info, p, &mods, &locals);
+            cx.conditions.slave_oppression = e.slave_oppression;
             let mut out = unrest_and_tax_pushes(&cx, p, staffing, govmod(1));
             let [military, recreation] = CALMING;
             out.extend(military_pushes(&cx, p, staffing, govmod(2), n(military)));
@@ -2076,6 +2118,8 @@ impl Working {
 pub(crate) struct TurnFacts<'a> {
     /// The buildings' maintenance rate.
     pub building_rate: Fixed,
+    /// Who laboured before this turn's forced labour.
+    pub stood: &'a Labourers,
     pub garrisons: &'a crate::fleet::Garrisons,
     /// A game is being made.
     pub opening: bool,
@@ -2174,9 +2218,10 @@ fn plan_gifts(
     lanes: &[crate::lanes::Lane],
     empires: &[EmpireEconomy<'_>],
     income: &mut [EmpireIncome],
+    stood: &Labourers,
     fresh: &FreshAreas,
 ) {
-    let government = government_areas(rules, systems, lanes, empires, fresh);
+    let government = government_areas(rules, systems, lanes, empires, stood, fresh);
     let factor = rules.planet_ai.get("Gift2Emp").round();
     let loss = gift_loss(rules);
     for (star, s) in systems.iter_mut().enumerate() {
@@ -2234,7 +2279,14 @@ fn spend_budgets(
         opening,
         ..
     } = turn;
-    let government = government_areas(rules, systems, lanes, empires, &FreshAreas::new());
+    let government = government_areas(
+        rules,
+        systems,
+        lanes,
+        empires,
+        turn.stood,
+        &FreshAreas::new(),
+    );
     let planets = systems.iter_mut().enumerate().flat_map(|(i, s)| {
         s.iter_mut().flat_map(move |s| {
             s.planets
@@ -2457,7 +2509,7 @@ pub(crate) fn produce(
     }
     // The ageing step (`0x4ac190`) fills every modifier list afresh, so
     // what was just finished counts from here on.
-    let government = government_areas(rules, systems, lanes, empires, &fresh);
+    let government = government_areas(rules, systems, lanes, empires, turn.stood, &fresh);
     let planets = systems.iter_mut().enumerate().flat_map(|(i, s)| {
         s.iter_mut().flat_map(move |s| {
             s.planets
@@ -2734,7 +2786,15 @@ pub(crate) fn produce(
     for ((i, (product, trade)), e) in income.iter_mut().zip(gross).zip(empires) {
         i.taxes = empire_taxes(product, trade, e.taxes.empire);
     }
-    plan_gifts(rules, systems, lanes, empires, &mut income, &fresh);
+    plan_gifts(
+        rules,
+        systems,
+        lanes,
+        empires,
+        &mut income,
+        turn.stood,
+        &fresh,
+    );
     income
 }
 

@@ -1501,6 +1501,7 @@ impl GameState {
             // Each empire's forced labour (`0x6838d0`) comes before its
             // planets' turns.
             let facts = self.labour_facts(rules);
+            let stood = crate::homeworld::labourers(&self.galaxy.systems);
             let mut labour_rng =
                 GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 4]);
             Self::forced_labour(
@@ -1580,6 +1581,7 @@ impl GameState {
                 &std::mem::take(&mut self.calmed),
                 &crate::homeworld::TurnFacts {
                     building_rate: rates[moo3_data::rules::fleet::upkeep::BUILDINGS],
+                    stood: &stood,
                     garrisons: &garrisons,
                     opening: self.opening,
                     offroad: &self.galaxy.offroad,

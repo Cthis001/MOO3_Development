@@ -604,6 +604,18 @@ planet, the owner's side of the system (`tSystemImp`), the owner's systems
 one lane away, or every planet of the owner, which is what each list
 reaches.
 
+**Labourers in these areas** (plan 9.65). Each adds a tenth of the empire's
+slave oppression to an area's capacity (`0x66a790`), and so may raise its
+level. Until 9.65 the port gave these pushes (government, military and
+recreation areas') no slave oppression, so labourers did nothing here.
+They are the labourers of before the turn's forced labour: slot 47 runs for
+every empire (`0x4ac140`) before any empire's turn (slot 44, `0x6838d0`)
+gives and takes any. On turns 196 to 200 of the KLACKON game and the
+install's early saves, regions whose infrastructure is within 0.01 of the
+save went from 10,577 of 12,617 to 11,340 with the slave oppression and
+11,776 with the earlier labourers too (`tests/original.rs`,
+`saved_infrastructure_goes_by_last_turns_labourers`).
+
 ## Tax income (`tPlanet` slot 41, `0x6b4ab0`)
 
 Slot 41 is shared by planets, systems and sectors: it first runs slot 41

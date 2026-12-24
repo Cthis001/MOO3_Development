@@ -486,7 +486,8 @@ fn planet_money() {
                                 ("income", p.budget.income),
                                 ("gross", p.economy.gross_product),
                                 ("ledger au", p.economy.au),
-                                ("fixed costs", p.budget.fixed_costs()),
+                                // Not the clean-up, which a save just read has no price for.
+                                ("upkeep", p.budget.upkeep.iter().sum()),
                                 ("granted", p.budget.granted),
                                 ("industry", p.economy.industry.trunc()),
                                 ("research", p.economy.research.trunc()),

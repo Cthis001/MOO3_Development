@@ -866,8 +866,9 @@ clean-up.
 `mMaintAU`. In pass 176 it was exact on 38 of 40 early empire turns, but
 nearly all of those are 1 whatever `n` counts, so they did not show that
 the port counted planets. On turns 196 to 200 of the KLACKON game (plan
-9.65) it now matches the save to 0.0002 for ten of eleven empires, on all
-four turns; before, for none (KLACKON 1.3281, now 1.7965 as saved). Two
+9.65) it now matches the save to 0.0002 for ten of eleven empires (on turn
+197 the New Orions are 0.011 off); before, for none (KLACKON 1.3281, now
+1.7965 as saved). Two
 things were wrong: `n`, and the senate's laws, whose `HFofGovt *= 0.95`
 the original never applies (original bug 123).
 
