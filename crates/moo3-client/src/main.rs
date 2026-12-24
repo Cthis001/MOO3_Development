@@ -113,8 +113,8 @@ struct Args {
     /// Open on the main menu: with `--menu`, or when nothing says what
     /// to play.
     menu: bool,
-    /// Whether `--seed` was given (a game made from the menu is otherwise
-    /// seeded from the clock).
+    /// Whether `--seed` was given: every game then has that seed
+    /// ([`moo3_client::seeds`]).
     seed_given: bool,
     /// `--battle`: what to stage.
     battle: Option<Staging>,
@@ -10661,13 +10661,14 @@ impl Hud {
 }
 
 /// What the setup screen hosts with: the install (for the handshake and
-/// the galaxy), the galaxy settings, the seed and where to listen.
+/// the galaxy), the galaxy settings, the new games' seeds and where to
+/// listen.
 struct HostPlan {
     /// The player's name, for the setup screen.
     name: String,
     install: Option<String>,
     settings: moo3_net::Settings,
-    seed: u64,
+    seeds: moo3_client::seeds::Seeds,
     at: String,
 }
 
@@ -11847,7 +11848,7 @@ impl App {
     fn start_game(&mut self, choice: u8, name: &str, choices: &moo3_client::new_game::Choices) {
         let made = menu_game(
             self.host.install.as_deref(),
-            self.host.seed,
+            self.host.seeds.next_game(),
             &self.hud.race_list,
             (choice, name, self.hud.banner),
             self.hud.picks_for(choice),
@@ -11968,7 +11969,7 @@ impl App {
                             HostAt::Relay(relay),
                             versions(install.as_ref()),
                             self.host.settings.clone(),
-                            self.host.seed,
+                            self.host.seeds.next_game(),
                             name,
                             None,
                             resume,
@@ -12006,7 +12007,7 @@ impl App {
                                 listener,
                                 versions(install.as_ref()),
                                 self.host.settings.clone(),
-                                self.host.seed,
+                                self.host.seeds.next_game(),
                                 name,
                                 info,
                                 resume,
@@ -13756,11 +13757,13 @@ fn main() -> ExitCode {
         Some(dir) => moo3_data::Install::open(dir).ok(),
         None => moo3_data::Install::from_env().and_then(Result::ok),
     };
-    if args.menu && !args.seed_given {
-        // Each game from the menu is a new galaxy.
-        args.seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(1, |d| d.as_secs() ^ u64::from(d.subsec_nanos()));
+    // Each game made here is a new galaxy, unless `--seed` was given. The
+    // opening game of a run that says what to play keeps the default seed,
+    // but one hosted to be played is new too.
+    let mut seeds = moo3_client::seeds::Seeds::new(args.seed_given.then_some(args.seed));
+    let scripted = args.screenshot.is_some() || args.turns > 0;
+    if args.menu || (args.host.is_some() && !scripted) {
+        args.seed = seeds.next_game();
     }
     let networked = !args.multiplayer && (args.host.is_some() || args.join.is_some());
     let record;
@@ -14073,7 +14076,7 @@ fn main() -> ExitCode {
                 hud.front = None;
                 let made = menu_game(
                     args.install.as_deref(),
-                    args.seed,
+                    seeds.next_game(),
                     &hud.race_list,
                     (choice, &name, hud.banner),
                     hud.picks_for(choice),
@@ -14247,7 +14250,7 @@ fn main() -> ExitCode {
                 turn_timer: moo3_net::Settings::TURN_TIMER,
                 combats: moo3_net::Settings::COMBATS,
             },
-            seed: args.seed,
+            seeds,
             at: args.host.clone().map_or_else(
                 || format!("0.0.0.0:{}", moo3_net::DEFAULT_PORT),
                 |h| match h.parse::<u16>() {
