@@ -1,46 +1,26 @@
-# Handoff: Ship Design's item panels (8.7), 2026-12-24
+# Handoff: upcoming possibilities, 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before is
-`git show e7e80f9:handoff.md` (the planet build list, 9.24). What it and the ones it
-names list as left, next or for the next QA still stands.
+`git show df74a181:handoff.md` (Ship Design's item panels). What it and the ones
+it names list as left, next or for the next QA still stands.
 
 ## What this thread did
 
-Branch `claude/project-thread-oj65g1`, on main at PR 518. Plan:
-[`docs/plans/8.7-ship-design-panels.md`](docs/plans/8.7-ship-design-panels.md);
-trace: [`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md), "Ship Design:
-the item panels (8.7)".
+Plan and outcome: [`docs/plans/upcoming-possibilities.md`](docs/plans/upcoming-possibilities.md).
+Rules: [`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md), "What the
+list holds".
 
-* WEAPONS (DIRECT FIRE, MISSILES, FIGHTERS), ENGINES, DEFENSE and SPECIALS open
-  the original's panels, with their lists, modifications, counts, speed box,
-  figures, CANCEL and CONFIRM (`moo3_client::design_panels`,
-  `designer::add_by_hand`). The plain lists of parts are gone.
-* A new size, class or mission changes the design in place
-  (`main_screen::set_design_box`, called by the boxes' lists), and the lines over the parts lag behind as
-  the original's do. CONFIRM DESIGN is greyed while the design may not be built.
-* NEW DESIGN keeps the last design's own name. Missions read in words, Focus
-  Detection Array has its name, and Life Support, Crew Quarters and Bridge are
-  in the original's order.
-* AUTO-BUILD numbers its name as the original on a loaded original save
-  (`StrCruLR466`): the save keeps the places of deleted designs, the port packs
-  them, and `designer::design_count` reads the count from the names.
-* Five more bugs of the original, all kept: `original-bugs.md` 137 to 141.
-* On the KLACKON turn 200 save every figure is the original's: Laser Cannon,
-  Nuclear Warhead, Fighter Laser Cannon and Thrusters' top speed.
+The Technology screen's UPCOMING POSSIBILITIES lists two at most, by the ids'
+last letters, and leaves out technologies tagged `HIDETHIS` (a sort tag, not
+part of the id). The MATRIX tab reads the same tag now. All six schools match
+the original on the turn-200 KLACKON save; a test checks them.
 
-## What is next
+## Left
 
-* The other rows left in 8.7: the Stealth box, MARK OBSOLETE with Shift.
-
-## Left out
-
-* The DISCARD CHANGES? question and the DESIGN CONFIRMED stripe.
-* An arrow held down does not go on counting (0.04 s a step in the original),
-  and the wheel only scrolls an open list, not the SPECIALS panel's.
-* Computer empires of a loaded original save number new designs from the packed
-  list. Keeping the places would change the state's hash.
-* No code was found that greys CONFIRM DESIGN on an overfull hull; the port
-  does what the QA pictures show.
-* Nobody has listened to the panels' sounds.
+* The RESEARCH ITEMS list skips `HIDETHIS` technologies in the original
+  (`0x4595b6`); the port's `research_item_apps` does not.
+* The sim's `research::map_key` still orders technologies, schools and fields
+  otherwise than the original (row 7.11). It decides the order projects open
+  and roll in, so changing it changes games and golden hashes.
