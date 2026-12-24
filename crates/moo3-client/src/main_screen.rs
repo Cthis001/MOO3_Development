@@ -238,14 +238,17 @@ pub fn school_order(state: &GameState) -> Vec<usize> {
     let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
         return Vec::new();
     };
-    let key = |id: &str| {
-        let mut padded = format!("{id:>8}").into_bytes();
-        padded.reverse();
-        padded
-    };
     let mut order: Vec<usize> = (0..rules.schools.len()).collect();
-    order.sort_by_key(|&k| key(&rules.schools[k].id));
+    order.sort_by_key(|&k| map_order(&rules.schools[k].id));
     order
+}
+
+/// What sorts ids as the original's maps do (`0x45bf70`): they sit
+/// right-aligned in eight bytes and compare from the last letter back.
+pub(crate) fn map_order(id: &str) -> Vec<u8> {
+    let mut padded = format!("{id:>8}").into_bytes();
+    padded.reverse();
+    padded
 }
 
 /// The RESEARCH tab's school lines as the original fills them
@@ -2010,6 +2013,14 @@ pub(crate) const UNIT_NAMES: [&str; moo3_sim::ground::unit::COUNT] = [
     "Magazine",
 ];
 
+/// A ground unit type's name in a build list or queue (`0x665270`): its
+/// technology's, which the game's strings give ("Marine", "Mobile").
+pub(crate) fn unit_name(names: &Names, kind: usize) -> Option<String> {
+    let own = moo3_sim::ground::UNIT_TECH.get(kind).copied().flatten();
+    own.and_then(|id| names.techs.get(id).cloned())
+        .or_else(|| UNIT_NAMES.get(kind).map(|n| (*n).to_owned()))
+}
+
 /// What one ground unit of type `kind` costs the empire, as the order
 /// prices it (`mBuildAU`); `None` when it cannot recruit them.
 fn unit_cost(state: &GameState, e: &moo3_sim::Empire, kind: usize) -> Option<i64> {
@@ -2107,7 +2118,7 @@ pub fn build_queue_content(
             .map(|d| d.name.clone())
             .unwrap_or_default()
     };
-    let unit = |k: usize| UNIT_NAMES.get(k).copied().unwrap_or("Unit").to_owned();
+    let unit = |k: usize| unit_name(names, k).unwrap_or_else(|| "Unit".to_owned());
     let mut lines: Vec<String> = military_queue(planet, star, queued)
         .into_iter()
         .filter_map(|i| planet.ship_queue.get(i))
@@ -6854,6 +6865,26 @@ pub struct PlanetLine {
     )>,
 }
 
+/// The arrows of the Build Queue details, to the planet's military and
+/// planetary build lists.
+const TO_BUILD_LISTS: [&str; 2] = ["ToMiltQR", "ToPlntQR"];
+
+/// Which build list's arrow is at `q`, from the list's corner, when its
+/// lines show `details`: 0 the military queue's, 1 the planetary one's.
+/// `layout` is those details' template.
+pub fn planet_queue_under(
+    layout: Option<&moo3_data::layout::Layout>,
+    details: usize,
+    q: [f32; 2],
+) -> Option<u8> {
+    let layout = layout.filter(|_| details == 0)?;
+    let at = [q[0], q[1].rem_euclid(PLANET_LINE_STEP)];
+    let parts = crate::screen::areas(layout, PLANET_DETAILS_AT, &View::default());
+    let arrow = |name: &&str| parts.iter().any(|a| a.name == **name && a.contains(at));
+    let which = TO_BUILD_LISTS.iter().position(arrow)?;
+    u8::try_from(which).ok()
+}
+
 /// `0x4c9340`: who a planet is to the viewer: 0 the viewer's, 1
 /// another empire's, 2 no one's with the viewer's people on it, 3 no
 /// one's with people, 4 empty.
@@ -6897,7 +6928,7 @@ pub const PLANETS_MAP_ZOOM: f32 = 6.0 * 0.65;
 /// light falls off over 7 pixels there; QA v16).
 pub const PLANETS_MAP_STAR: f32 = 0.393;
 
-const PLANET_DETAIL_TEMPLATES: [&str; 5] = [
+pub const PLANET_DETAIL_TEMPLATES: [&str; 5] = [
     "PlanStat_Det_Queue",
     "PlanStat_Det_Special",
     "PlanStat_Det_Econ",
@@ -6947,7 +6978,7 @@ fn build_item_name(
     let at = usize::from(it.design);
     let name = match it.building {
         Some((tag, _)) => return Names::get(&names.techs, &tag.to_string()),
-        None if it.troop => UNIT_NAMES.get(at).map(|n| (*n).to_owned()),
+        None if it.troop => unit_name(names, at),
         None => empire
             .and_then(|e| e.designs.get(at))
             .map(|d| d.name.clone()),
@@ -9784,6 +9815,12 @@ pub(crate) mod tests {
         // A count shows only above one, and a troop is no design.
         let names = Names::default();
         assert_eq!(build_item_name(None, &names, &item), UNIT_NAMES[0]);
+        // A unit goes by its technology's name in the game's strings.
+        let mut own = Names::default();
+        own.techs.insert("SpcMarin".into(), "Marine".into());
+        item.design = moo3_sim::ground::unit::MARINE as u16;
+        assert_eq!(build_item_name(None, &own, &item), "Marine");
+        item.design = 0;
         item.count = 5;
         assert_eq!(
             build_item_name(None, &names, &item),

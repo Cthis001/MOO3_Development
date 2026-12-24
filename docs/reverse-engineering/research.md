@@ -54,6 +54,11 @@ All these maps are keyed by the 8-byte id, right-aligned with spaces
 (`0x45bf70`). So the schools run BS, EB, EN, MC, PS, SS and the fields
 Ecnmy, BioSc, Energ, Antar, SocSc, Const, MthCm. That order decides who
 gets the spare points of a split and who fills first.
+**Not so within the four bytes:** they compare as one little-endian number,
+so the last letter counts most (the classes `0x666720` tests, `"Plan"` and
+`"Secu"`, are stored in memory order; the saves and the build list's order
+agree, see `ui-layouts.md`, "Order and first pick"). `research::map_key`
+still compares them from the first letter; mending it changes turns.
 
 School item: `+00` id, `+08` locked (bit 0), `+09` slider, `+0c` points a
 turn.

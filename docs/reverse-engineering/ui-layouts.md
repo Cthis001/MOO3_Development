@@ -1404,8 +1404,19 @@ The larger ECONOMICS panel (`0x576ac0`, `0x577470`):
 - **ITEMIZED BUILD LIST** (`0x574de0`, `0x575f20`): buildings as plain
   lines; ground units and ships as branches of 1, 5 and 10 (`" x %d"`).
   Ground units are technologies too, so they stand among the buildings in
-  the technologies' order (`0x55be80`, `0x666020`), then the designs by
-  number (`0x665b60`).
+  the order of the technologies' map (`0x55be80`, `0x666020`; the id's last
+  letter counts most, so Mobile, Magazine, `AutoAssm`, `SpcMarin`,
+  `ComCntr`, Infantry; `main_screen::map_order`), then the designs by
+  number (`0x665b60`; an orbital only while the planet has room for one more,
+  slots 157 and 158).
+  What a queue is not offered (built, queued, not for this planet) is in
+  [`planet-governor.md`](planet-governor.md), "The queue's limits"; the port
+  asks `GameState::building_offers`. The list is filled again after each
+  order, and a picked item no longer in it is dropped.
+- **Ground units** go by their technologies' names (`0x665270`, the string of
+  the technology's `kUnicode` code) and words (`0x574110`, `kUnicodD`).
+  `GCUTSpcM` is in two string files, "Marine" in `wsGroundCombat` and "Space
+  Marines" in `wsTechnology`; the original's list shows the first.
   BUILD ITEM works while the queue holds fewer than three (`0x5750e0`).
 - A picture name's `-i` turns its colours round: the lock `but_lock-i` is
   white on the black heading.
@@ -1460,8 +1471,19 @@ What the controls do (traced 2026-12-21, panel setup at `0x5766a0`):
 - An entry is a drop target (`0x575b40`): an item dropped on entry `k`
   that sits at place `i` of the military queue is moved there (`i != k`)
   with order 61's move (`0x666c00(i, k, empire, 0)`).
-- A right click on an entry (`0x575a80`) shows it and lights
-  `BQItmBtn`. Picking an entry or an available item (`0x5756d0`) fills
+- A right click on an entry (`0x575a80`) picks it and presses `BQItmBtn`
+  (both slot `0x58`, a click; the button's is `0x734ec0`, which calls its
+  callback `0x5750e0`), so in the original it scraps the entry at once. The
+  port's right click only picks.
+- A second click on an entry or an available item within half a second
+  (`0x7336d0`, the wait at `0x93b0a8`) sets the component's byte `+0x21`
+  for that click, and `0x5756d0` then presses `BQItmBtn`: on an entry it is
+  SCRAP ITEM, points or not, as below; on an available item BUILD ITEM; on a
+  ground unit's or ship's own line it opens or folds the branch of numbers
+  instead. The port does this on entries (not yet on available items); its
+  own first click may have moved another entry there, and the second then
+  takes that move back.
+- Picking an entry or an available item (`0x5756d0`) fills
   SELECTED ITEM DETAILS (`0x5754b0`: name, description, picture,
   `PLTBQCST` cost and turns) and names the button: BUILD ITEM
   (`BQBUILD`) for an available item, SCRAP ITEM or UNSCRAP ITEM
@@ -2307,6 +2329,13 @@ original's AU (11838, 1582, 10447, 1795) and unrest (0). Achird
 II's Mass Synthesizer says 1 turn, as the original's: a queue asks for no
 more points than it has money for (`economy-turn.md`, "Money for the build
 queues").
+
+The two arrows at the lines' ends (`ToMiltQB`, `ToPlntQB` in
+`PlanStat_Det_Queue`, both `0x4ca4e0`) open the planet's screen as from the
+list, on ECONOMICS with the build list of the military queue (`0x90fb78` = 1)
+or the planetary one (2). They move nothing in a queue. The arrows of the
+other details (`ToPEconB`, `ToPMiltB`, `ToClassB`, `ToPInfrB`) open other
+panels the same way and are not ported.
 
 ### Last turn's ledger from a save (plan 9.65)
 

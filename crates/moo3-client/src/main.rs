@@ -5504,6 +5504,12 @@ impl Hud {
         self.open = Some(main_screen::PLANET_INFO.to_owned());
     }
 
+    /// The layout the planets list shows its `details` in.
+    fn planet_line_layout(&self, details: usize) -> Option<&moo3_data::layout::Layout> {
+        let name = main_screen::PLANET_DETAIL_TEMPLATES.get(details)?;
+        self.all.get(&name.to_ascii_lowercase())
+    }
+
     /// Does what the planet screen asked for, and gives its order.
     fn planet_done(
         &mut self,
@@ -5516,6 +5522,10 @@ impl Hud {
         match done {
             Done::Stay => {}
             Done::Order(order) => return Some(order),
+            Done::Instead(old, new) => {
+                self.withdrawn.push(old);
+                return Some(new);
+            }
             Done::Back => self.open = Some(main_screen::PLANETS_FRAME.to_owned()),
             Done::To(star, orbit) => self.info_at = Some((star, orbit)),
             Done::Form => {
@@ -6485,7 +6495,7 @@ impl Hud {
         }
         if let Some(g) = self.planet_game(state, player, queued) {
             let mut planet = self.planet.clone();
-            if let Some(done) = planet.press(&g, q, right) {
+            if let Some(done) = planet.press(&g, q, right, self.double) {
                 self.planet = planet;
                 return (true, self.planet_done(done, state, player, queued));
             }
@@ -7043,6 +7053,13 @@ impl Hud {
                     let (_, _, mut spots) =
                         main_screen::planets_list(state, id, self.planet_sort, self.planet_filters);
                     spots.drain(..self.planet_scroll.min(spots.len().saturating_sub(1)));
+                    // The arrows of a line's Build Queue open the planet's
+                    // screen on that build list (`0x4ca4e0`).
+                    let to_queue = main_screen::planet_queue_under(
+                        self.planet_line_layout(self.planet_details),
+                        self.planet_details,
+                        [q[0] - list.at[0], q[1] - list.at[1]],
+                    );
                     let spot = match content.tables.first() {
                         Some(t) => t.row_at(list.at[1], q[1]),
                         None => {
@@ -7057,6 +7074,12 @@ impl Hud {
                         let own = main_screen::planet_rows(state, id)
                             .iter()
                             .any(|r| (r.star, r.orbit) == (star, orbit));
+                        if let Some(which) = to_queue.filter(|_| own && !right) {
+                            self.planet_pick = Some((star, orbit));
+                            self.open_planet((star, orbit), true);
+                            self.planet.show_queue(which);
+                            return (true, None);
+                        }
                         if !right && (self.planet_pick != Some((star, orbit)) || !own) {
                             self.planet_pick = Some((star, orbit));
                         } else if right {
