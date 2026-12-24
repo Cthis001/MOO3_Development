@@ -14764,23 +14764,13 @@ mod tests {
         hud.main = true;
         hud.settings.masters_notes = false;
         hud.fit = (1.0, [0.0, 0.0]);
-        // Clicks over the window until one opens a list.
-        let mut found = None;
-        for (x, y) in (100..600)
-            .step_by(12)
-            .flat_map(|y| (50..750).step_by(40).map(move |x| (x, y)))
-        {
-            hud.open = Some(main_screen::FOREIGN_OFFICE_FRAME.to_owned());
-            (hud.fo_senate, hud.fo_diplomacy, hud.fo_propose) = (true, false, true);
-            hud.fo_matrix = Default::default();
-            let p = [x as f32, y as f32];
-            hud.click(p, false, &state, me, &[]);
-            if hud.list(&state, me, &[]).is_some() {
-                found = Some(p);
-                break;
-            }
-        }
-        let p = found.expect("the bill's empire box opens a list");
+        hud.open = Some(main_screen::FOREIGN_OFFICE_FRAME.to_owned());
+        (hud.fo_senate, hud.fo_diplomacy, hud.fo_propose) = (true, false, true);
+        let (screen, origin, _) = hud.open_content(&state, me, &[]).unwrap();
+        // The box's place in the panel, and the panel's over the tab.
+        let at = hud.senate_at(screen, origin).unwrap();
+        let p = [at[0] + 65.0 + 135.0, at[1] - 41.0 + 170.0];
+        hud.click(p, false, &state, me, &[]);
         let list = hud.list(&state, me, &[]).unwrap();
         let all = main_screen::propose_targets(&state, EmpireId(1));
         assert_eq!((list.items.len(), list.picked), (all.len(), 0));
@@ -14805,11 +14795,14 @@ mod tests {
         };
         setup.players = vec![seat("Cy", 0), seat("Di", 1)];
         hud.setup = Some(setup);
-        let spots = (0..600)
-            .step_by(6)
-            .flat_map(|y| (0..800).step_by(20).map(move |x| [x as f32, y as f32]));
-        let on = spots
+        let (screen, ..) = hud.setup_layouts().unwrap();
+        let games = moo3_client::screen::areas(&screen, [0.0, 0.0], &View::default())
             .into_iter()
+            .find(|a| a.name == moo3_client::setup::GAMES)
+            .unwrap();
+        let on = (0..games.size[0] as i32)
+            .step_by(10)
+            .map(|x| [games.at[0] + x as f32, games.at[1] + 30.0])
             .find(|q| hud.seat_box(*q).is_some_and(|(i, _)| i == 1));
         let on = on.expect("the guest's empire box");
         hud.click(on, true, &state, me, &[]);
