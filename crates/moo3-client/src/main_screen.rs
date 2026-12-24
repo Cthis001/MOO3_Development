@@ -2825,7 +2825,10 @@ pub fn planet_info_content(
         crate::system_screen::specials(p, names),
     );
     let e = &p.economy;
-    let n = |f: moo3_core::Fixed| (f.to_f64() as i64).to_string();
+    let n = |f: moo3_core::Fixed| f.round().to_string();
+    // Industry and test tubes are cut down (slots `0x2d4` and `0x2d8`, both
+    // `0x6f3b30`).
+    let whole = |f: moo3_core::Fixed| f.trunc().to_string();
     let produced = "@121,0";
     let need = "@189,0";
     t.insert(format!("FoodProR/EUINRect{produced}"), n(e.bio));
@@ -2843,21 +2846,22 @@ pub fn planet_info_content(
         format!("MnrlProR/EUINRect{need}"),
         n(e.mineral_food_needed + e.industry_minerals_wanted),
     );
-    t.insert(format!("CmntProR/EUINRect{produced}"), n(e.industry));
+    t.insert(format!("CmntProR/EUINRect{produced}"), whole(e.industry));
     // Production points: what this turn's building buys from the
     // industry (slot 195); test tubes the ledger's research (slot 182);
-    // research points what the research share buys (slot 204).
+    // research points what the research share buys (slot 204), both as
+    // things stand and not as last turn left them.
     let (_, points) = moo3_sim::spending::planet_spending(state, p);
     t.insert(format!("ProdPtsR/EUINRect{produced}"), points.to_string());
-    t.insert(format!("TestTbsR/EUINRect{produced}"), n(e.research));
+    t.insert(format!("TestTbsR/EUINRect{produced}"), whole(e.research));
     t.insert(
         format!("RsrcPtsR/EUINRect{produced}"),
-        p.budget.research_points.to_string(),
+        moo3_sim::spending::research_points(state, p).to_string(),
     );
     // DEA employment: the employed over the jobs (slots 134 and 135);
     // productivity the colony factor (slot 136) as a percentage.
     if let Some(r) = rules {
-        let (people, jobs, _) = moo3_sim::economy::planet_staffing(&r.dea, &r.research, p);
+        let (_, jobs, _) = moo3_sim::economy::planet_staffing(&r.dea, &r.research, p);
         t.insert(
             "DEAEmplR/EUINRect@190,0".into(),
             format!(
@@ -2866,7 +2870,7 @@ pub fn planet_info_content(
                 jobs.to_f64().round() as i64
             ),
         );
-        let factor = moo3_sim::economy::colony_factor(people, e.employed, e.idle);
+        let factor = moo3_sim::economy::standing_factor(p);
         t.insert(
             "PopProdR/EUINRect@190,0".into(),
             format!("{:.0}%", factor.to_f64() * 100.0),
@@ -7076,6 +7080,8 @@ pub fn planet_line(
         line.middle = "PlStInha";
         let e = &p.economy;
         let n = |f: moo3_core::Fixed| (f.to_f64().round() as i64).to_string();
+        // Industry and test tubes are cut down (`0x4c9f3e`, `0x4c9f6b`).
+        let whole = |f: moo3_core::Fixed| f.trunc().to_string();
         let item = "plstRItm";
         // The icon beside it, then the figure (`0x5641b0`).
         m.texts.insert(
@@ -7102,8 +7108,8 @@ pub fn planet_line(
                 n(e.minerals),
                 colour(e.minerals, need_minerals),
             ),
-            ("EUINRect@73,1/@1,24", n(e.industry), None),
-            ("EUINRect@105,1/@1,24", n(e.research), None),
+            ("EUINRect@73,1/@1,24", whole(e.industry), None),
+            ("EUINRect@105,1/@1,24", whole(e.research), None),
         ];
         for (k, words, c) in cells {
             m.texts.insert(k.into(), words);
@@ -8937,7 +8943,7 @@ pub(crate) mod tests {
         assert!(t["PopProdR/EUINRect@190,0"].ends_with('%'));
         assert_eq!(
             t["TestTbsR/EUINRect@121,0"],
-            (planet.economy.research.to_f64() as i64).to_string()
+            planet.economy.research.trunc().to_string()
         );
         // The tax arrows give order 4 a percent at a time, up to 45%; the
         // panel shows the ordered rate.
