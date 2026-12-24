@@ -135,6 +135,13 @@ impl Pollution {
             .unwrap_or(Fixed::ZERO)
     }
 
+    /// The pollution the planet still absorbs after `spending` AU of
+    /// building (`0x6a03f0`, what goes below 0). [`Pollution::free`] is
+    /// the same in AU.
+    pub fn absorbs(&self, spending: i64) -> Fixed {
+        (Fixed::ZERO - self.start() - self.per_unit * Fixed::from_int(spending)).max(Fixed::ZERO)
+    }
+
     /// What a region's areas make with the mess about (region slot 47,
     /// `0x6be9c0`).
     pub fn output_factor(&self) -> Fixed {

@@ -19,6 +19,18 @@ fn picture_name(hook: &Node) -> Option<&str> {
     })
 }
 
+/// Whether a value button (`SMVALBTN`) is smart-stretched over its rect
+/// (`0x734460`, `0x733b80`): bits 4 and 8 of its kind, its first byte. Of
+/// the layouts' buttons only kinds 5 (the senate election's ABSTAIN) and 9
+/// (the planets screen's order buttons) have one.
+fn fills_rect(hook: &Node) -> bool {
+    let kind = hook.values.iter().find_map(|v| match v {
+        Value::U8(k) => Some(*k),
+        _ => None,
+    });
+    kind.is_some_and(|k| k & 0xc != 0)
+}
+
 /// How opaque a stretched tile is drawn: the last field of an `SMSTTILE`
 /// or `TRISTILE` (`iiisiii`: ids, picture, mode, scale, opacity). The
 /// SitRep's report backing and header tab (`ReprtBkg`, `Tab`) are 0.25,
@@ -310,7 +322,8 @@ pub struct View {
     pub nudge: std::collections::BTreeMap<String, [f32; 2]>,
     /// Colours the game tints a rect's white pictures with at run time
     /// (`tBitmapInfoDisplay` and tile colour, `+0x4c`): by the rect's
-    /// name, `name#n` (the n-th rect of that name) or `name/picture`.
+    /// name, `name@x,y`, `name#n` (the n-th rect of that name) or
+    /// `name/picture`.
     pub tints: std::collections::BTreeMap<String, [u8; 3]>,
     /// The panel open from a tab (`SMRTAPTR`'s target): its tab is drawn
     /// pressed.
@@ -331,6 +344,9 @@ pub struct View {
     /// layouts say 0 (black) but show (235, 235, 220) on cthis's
     /// screenshot of the original (plan 7.14, E1).
     pub light: bool,
+    /// Words given at run time stay on one line at the layout's own size,
+    /// as a ledger row's do, instead of wrapping and shrinking to fit.
+    pub unwrapped: bool,
     /// How opaque the game makes a rect's pictures (`BINFODSP`, `+0x40`)
     /// at run time, by its name or as `parent/name`: the highlight of a
     /// list's row, 0 unless it is picked.
@@ -494,10 +510,43 @@ fn text_lines(
     style: &TextStyle,
     paint: &mut dyn Painter,
 ) -> Vec<Image> {
+    let lines = broken_lines(size, words, style, paint);
+    lines.into_iter().map(|(image, _)| image).collect()
+}
+
+/// What stands at both ends of a link's name in a text ([`linked`]), and
+/// the blank inside one, where no line breaks. Neither is drawn.
+const LINK_END: char = '\u{2060}';
+const LINK_BLANK: char = '\u{a0}';
+
+/// A link's name (`<H>#<Kind>id#Name<H>`), marked so that a text with it
+/// is drawn as the original's text renderer (`0x72c0f0`) does: never
+/// broken over two lines, and underlined.
+pub fn linked(name: &str) -> String {
+    let name = name.replace(' ', &LINK_BLANK.to_string());
+    format!("{LINK_END}{name}{LINK_END}")
+}
+
+/// A line of a text drawn, without its links' marks.
+fn draw_line(line: &str, style: &TextStyle, paint: &mut dyn Painter) -> Option<Image> {
+    if !line.contains([LINK_END, LINK_BLANK]) {
+        return paint.text(line, style);
+    }
+    let line = line.replace(LINK_END, "").replace(LINK_BLANK, " ");
+    paint.text(&line, style)
+}
+
+/// [`text_lines`], each with its words.
+fn broken_lines(
+    size: [f32; 2],
+    words: &str,
+    style: &TextStyle,
+    paint: &mut dyn Painter,
+) -> Vec<(Image, String)> {
     // "/p" breaks a line.
     let k = paint.scale();
     let room = (size[0] - style.inset) * k;
-    let mut lines: Vec<Image> = Vec::new();
+    let mut lines: Vec<(Image, String)> = Vec::new();
     let joined;
     let words = if style.one_line {
         joined = words.replace("/p", " ");
@@ -506,7 +555,7 @@ fn text_lines(
         words
     };
     for l in words.split("/p").map(str::trim) {
-        let Some(whole) = paint.text(l, style) else {
+        let Some(whole) = draw_line(l, style, paint) else {
             continue;
         };
         let two_lines = size[1] * k >= 2.0 * whole.height as f32;
@@ -515,7 +564,7 @@ fn text_lines(
             || whole.width as f32 <= room
             || !l.contains(' ')
         {
-            lines.push(whole);
+            lines.push((whole, l.to_owned()));
             continue;
         }
         // Break between words: the longest run of words that fits.
@@ -526,17 +575,15 @@ fn text_lines(
             } else {
                 format!("{line} {word}")
             };
-            let fits = paint
-                .text(&longer, style)
-                .is_some_and(|i| i.width as f32 <= room);
+            let fits = draw_line(&longer, style, paint).is_some_and(|i| i.width as f32 <= room);
             if fits || line.is_empty() {
                 line = longer;
             } else {
-                lines.extend(paint.text(&line, style));
+                lines.extend(draw_line(&line, style, paint).map(|i| (i, line)));
                 line = word.to_owned();
             }
         }
-        lines.extend(paint.text(&line, style));
+        lines.extend(draw_line(&line, style, paint).map(|i| (i, line)));
     }
     lines
 }
@@ -550,21 +597,26 @@ pub(crate) fn place_text(
     out: &mut Vec<Placed>,
 ) {
     let k = paint.scale();
-    let mut lines = text_lines(size, words, style, paint);
+    let mut lines = broken_lines(size, words, style, paint);
+    let mut drawn = style.clone();
     if style.wrap && !style.breaks {
         // Wrapped words that run past the rect's bottom are drawn smaller
         // first (the port's fonts are wider than the original's), down to
         // two thirds of their size; what still does not fit is cut.
         let mut smaller = style.clone();
-        let tall = |lines: &[Image]| lines.iter().map(|i| i.height as f32 / k).sum::<f32>();
+        let tall = |lines: &[(Image, String)]| {
+            let high = lines.iter().map(|(i, _)| i.height as f32 / k);
+            high.sum::<f32>()
+        };
         while tall(&lines) > size[1] && smaller.size > style.size * 0.7 {
             smaller.size *= 0.9;
-            lines = text_lines(size, words, &smaller, paint);
+            lines = broken_lines(size, words, &smaller, paint);
         }
+        drawn = smaller;
         let mut room = size[1];
         let keep = lines
             .iter()
-            .take_while(|i| {
+            .take_while(|(i, _)| {
                 room -= i.height as f32 / k;
                 room >= 0.0
             })
@@ -577,7 +629,7 @@ pub(crate) fn place_text(
         let mut top = 0.0;
         let keep = lines
             .iter()
-            .take_while(|i| {
+            .take_while(|(i, _)| {
                 let inside = top < size[1];
                 top += i.height as f32 / k;
                 inside
@@ -586,7 +638,98 @@ pub(crate) fn place_text(
             .max(1);
         lines.truncate(keep);
     }
-    draw_lines(at, size, lines, style, paint, out);
+    let (images, words): (Vec<Image>, Vec<String>) = lines.into_iter().unzip();
+    let from = out.len();
+    draw_lines(at, size, images, style, paint, out);
+    if words.iter().any(|w| w.contains(LINK_END)) {
+        let places: Vec<_> = out[from..].iter().map(|p| (p.at, p.size[1])).collect();
+        underline(&words, &places, &drawn, paint, out);
+    }
+}
+
+/// The blank rows between a link's capitals and its underline, as in
+/// cthis's screenshot of the original's SitRep (`0x703020` puts a line one
+/// high along the foot of the link's rect, 3 lower).
+const UNDERLINE_GAP: f32 = 2.0;
+
+/// The name of a link's rect (`tHyperlinkHandler`).
+const LINK_RECT: &str = "HYPRLINK";
+
+/// Underlines the links of a text's drawn `lines` (each at its place, as
+/// high as said), each through the one character after its name as the
+/// original's are ("Tania III!", the space after "Diplomacy"), in the words' colour, or in black under the pointer
+/// (`0x702ef0`); and keeps where they are ([`links_shown`]).
+fn underline(
+    lines: &[String],
+    places: &[([f32; 2], f32)],
+    style: &TextStyle,
+    paint: &mut dyn Painter,
+    out: &mut Vec<Placed>,
+) {
+    let k = paint.scale();
+    // The foot of the capitals.
+    let foot = paint.text("H", style).map_or(0.0, |i| {
+        let row = 4 * i.width.max(1) as usize;
+        let inked = |r: &[u8]| r.chunks_exact(4).any(|p| p[3] > 127);
+        let last = i.rgba.chunks_exact(row).rposition(inked);
+        last.map_or(i.height, |y| y as u32 + 1) as f32 / k
+    });
+    let mut wide = |words: &str| {
+        let image = draw_line(words, style, paint).filter(|_| !words.is_empty());
+        image.map_or(0.0, |i| i.width as f32 / k)
+    };
+    for (line, &(at, high)) in lines.iter().zip(places) {
+        // The pieces between the marks: every other one is a link.
+        let mut before = String::new();
+        let mut pieces = line.split(LINK_END).enumerate().peekable();
+        while let Some((i, piece)) = pieces.next() {
+            if i % 2 == 1 {
+                let next = pieces.peek().and_then(|(_, p)| p.chars().next());
+                let name: String = piece.chars().chain(next).collect();
+                let at = [at[0] + wide(&before), at[1]];
+                let size = [wide(&name), high];
+                let lit = is_lit(LINK_RECT, at);
+                let [r, g, b] = if lit {
+                    [0, 0, 0]
+                } else {
+                    style.colour.unwrap_or([235, 235, 220])
+                };
+                let mut image = Image::new(1, 1);
+                image.rgba.copy_from_slice(&[r, g, b, 255]);
+                out.push(Placed {
+                    image,
+                    at: [at[0], (at[1] + foot + UNDERLINE_GAP).round()],
+                    size: [size[0], 1.0],
+                });
+                let area = Area {
+                    name: LINK_RECT.to_owned(),
+                    at,
+                    size,
+                    opens: None,
+                    clickable: true,
+                    label: piece.replace(LINK_BLANK, " "),
+                    press: "",
+                    rollover: None,
+                    local: at,
+                    lights: true,
+                };
+                LINKS.with(|l| l.borrow_mut().push(area.clone()));
+                shown([area]);
+            }
+            before.push_str(piece);
+        }
+    }
+}
+
+thread_local! {
+    /// The links drawn since they were last asked for.
+    static LINKS: std::cell::RefCell<Vec<Area>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The links of the texts laid out since this was last asked, in their
+/// order: where each is.
+pub fn links_shown() -> Vec<Area> {
+    LINKS.with(std::cell::RefCell::take)
 }
 
 /// Lines of text laid out in a rect as `style` asks.
@@ -679,6 +822,10 @@ fn tint_of(
         return Some(*c);
     }
     if let Some(c) = view.tints.get(name) {
+        return Some(*c);
+    }
+    let [x, y] = rect.position().unwrap_or_default();
+    if let Some(c) = view.tints.get(&format!("{name}@{x},{y}")) {
         return Some(*c);
     }
     let n = layout
@@ -776,29 +923,46 @@ fn place(
         let class = hook.class.text();
         let class = class.as_str();
         if class == "SMRBHOOK" {
-            // A radio group: its picture holds four frames, off and on
-            // first; each button gets one at its corner.
-            let Some(strip) = picture_name(hook).and_then(|n| paint.picture(n)) else {
-                continue;
-            };
-            let h = strip.height / 4;
+            // A radio group: its picture holds four frames, off, on and
+            // their greyed ones (the view's button 3, by the group);
+            // each button gets one at its corner. A button that names a
+            // picture of its own has that (the senate election's ABSTAIN).
             let chosen = view
                 .radio
                 .get(&format!("{name}@{},{}", pos[0], pos[1]))
                 .or_else(|| view.radio.get(&name))
                 .copied();
+            let grey = view
+                .buttons
+                .get(&format!("{name}@{},{}", pos[0], pos[1]))
+                .or_else(|| view.buttons.get(&name))
+                == Some(&3);
             for (i, b) in radio_buttons(layout, rect).into_iter().enumerate() {
                 // A hidden button shows no frame either.
                 if hidden(layout, b, &b.name.text(), view) {
                     continue;
                 }
-                let frame = u32::from(chosen == Some(i));
+                let own = layout
+                    .hooks(b)
+                    .into_iter()
+                    .find(|h| h.class.text() == "SMVALBTN");
+                let Some(strip) = own
+                    .and_then(picture_name)
+                    .or_else(|| picture_name(hook))
+                    .and_then(|n| paint.picture(n))
+                else {
+                    continue;
+                };
+                let on = u32::from(chosen == Some(i)) + if grey { 2 } else { 0 };
                 let p = b.position().unwrap_or_default();
-                let x = guide(&strip);
-                out.push(Placed::at(
-                    strip.crop(x, frame * h, strip.width - x, h),
-                    [at[0] + p[0], at[1] + p[1]],
-                ));
+                let p = [at[0] + p[0], at[1] + p[1]];
+                let image = frame(&strip, on);
+                match b.size() {
+                    Some(size) if own.is_some_and(fills_rect) => {
+                        out.extend(Placed::nine_slice(&image, p, size));
+                    }
+                    _ => out.push(Placed::at(image, p)),
+                }
             }
         } else if matches!(class, "CALBKI32" | "CALBKATO" | "SMRTAPTR") {
             // Every button shows its picture: the first frame unless the
@@ -910,12 +1074,8 @@ fn place(
             }
             let x = guide(&strip);
             let image = strip.crop(x, frame * h, strip.width - x, h);
-            // Kind 9 is a button the size of its rect (the planets
-            // screen's Send Colony Ship), smart-stretched over it.
-            if matches!(
-                hook.values.iter().find(|v| matches!(v, Value::U8(_))),
-                Some(Value::U8(9))
-            ) {
+            // The planets screen's Send Colony Ship (kind 9).
+            if fills_rect(hook) {
                 out.extend(Placed::nine_slice(&image, at, size));
             } else {
                 out.push(Placed::at(image, at));
@@ -1099,6 +1259,8 @@ fn place(
                 view.pictures
                     .get(&format!("{bare}/{name}"))
                     .or_else(|| view.pictures.get(&name))
+                    // Or by its place, like the ballot's two portraits.
+                    .or_else(|| view.pictures.get(&format!("{name}@{},{}", pos[0], pos[1])))
             })
             .flatten();
             let Some(image) = set
@@ -1248,7 +1410,7 @@ fn place(
             let words = match text {
                 Some(w) => {
                     // The game's own words, given at run time, wrap.
-                    style.wrap |= !shared;
+                    style.wrap |= !shared && !view.unwrapped;
                     w.clone()
                 }
                 None => fill(
@@ -2531,6 +2693,85 @@ mod tests {
         assert_eq!(c.0, [Some(TYPED_TEXT)]);
     }
 
+    /// A link's name is underlined where it stands, in the words' colour
+    /// and black under the pointer, never broken over two lines, and its
+    /// marks are not drawn.
+    #[test]
+    fn a_link_is_underlined_whole_on_its_line() {
+        struct Ink;
+        impl Painter for Ink {
+            fn picture(&mut self, _: &str) -> Option<Image> {
+                None
+            }
+            fn text(&mut self, line: &str, _: &TextStyle) -> Option<Image> {
+                assert!(line.is_ascii(), "{line:?}");
+                // 5 wide a letter, 10 high, with ink down to row 7.
+                let mut i = Image::new(line.len() as u32 * 5, 10);
+                let row = i.width as usize * 4;
+                i.rgba[..row * 8].fill(255);
+                Some(i)
+            }
+        }
+        let hook = text_hook(20, 2, "x", 0xa4, 3);
+        let mut style = TextStyle::of(&hook).unwrap();
+        (style.wrap, style.inset, style.drop) = (true, 0.0, 0.0);
+        let words = format!("We took {} now.", linked("Tond III"));
+        links_shown();
+        let mut out = Vec::new();
+        // Room for 13 letters: the name goes to the next line whole.
+        place_text(
+            [10.0, 20.0],
+            [65.0, 40.0],
+            &words,
+            &style,
+            &mut Ink,
+            &mut out,
+        );
+        let sizes: Vec<_> = out.iter().map(|p| p.size).collect();
+        // The line runs on under the space after the name.
+        assert_eq!(sizes, [[35.0, 10.0], [65.0, 10.0], [45.0, 1.0]]);
+        let line = out[1].at;
+        assert_eq!(out[2].at, [line[0], line[1] + 10.0]);
+        assert_eq!(
+            out[2].image.rgba[..3],
+            style.colour.unwrap_or([235, 235, 220])
+        );
+        let links = links_shown();
+        assert_eq!(links.len(), 1);
+        assert_eq!((links[0].at, links[0].size), (line, [45.0, 10.0]));
+        assert_eq!(links[0].label, "Tond III");
+        assert!(links_shown().is_empty());
+        // Under the pointer.
+        set_lit(Some(&links[0]));
+        let mut out = Vec::new();
+        place_text(
+            [10.0, 20.0],
+            [65.0, 40.0],
+            &words,
+            &style,
+            &mut Ink,
+            &mut out,
+        );
+        assert_eq!(out[2].image.rgba, [0, 0, 0, 255]);
+        set_lit(None);
+        links_shown();
+        // Under a stop, but not the spaces after it; and to the text's end.
+        for (after, wide) in [("!  Now", 45.0), ("", 40.0)] {
+            let words = format!("{}{after}", linked("Tond III"));
+            let mut out = Vec::new();
+            place_text(
+                [10.0, 20.0],
+                [200.0, 40.0],
+                &words,
+                &style,
+                &mut Ink,
+                &mut out,
+            );
+            assert_eq!(out[1].size, [wide, 1.0], "{after:?}");
+            links_shown();
+        }
+    }
+
     #[test]
     fn left_text_breaks_lines_and_takes_its_inset() {
         let placed = lay_out(
@@ -2714,5 +2955,75 @@ mod tests {
         let placed = lay_out(&layout, [0.0, 0.0], &view, &mut Strip);
         let frames: Vec<([f32; 2], u8)> = placed.iter().map(|p| (p.at, p.image.rgba[0])).collect();
         assert_eq!(frames, [([15.0, 15.0], 0), ([15.0, 40.0], 1)]);
+    }
+
+    #[test]
+    fn a_radio_groups_button_can_have_its_own_picture() {
+        // The senate election's ABSTAIN: its own picture, and kind 5, whose
+        // bit 4 stretches it over the button's rect.
+        let mut group = rect(1, [2, 0, 0, 0, 10], [10.0, 10.0], [100.0, 60.0]);
+        group.name = tag("Group");
+        let mut a = rect(2, [0, 1, 0, 3, 20], [5.0, 5.0], [29.0, 31.0]);
+        a.name = tag("Btn1");
+        let mut b = rect(3, [0, 1, 2, 0, 30], [5.0, 30.0], [40.0, 20.0]);
+        b.name = tag("Btn2");
+        let button = |id, of, kind, picture: &str| {
+            let mut h = hook(id, of, 0, "SMVALBTN", Value::U8(kind));
+            h.values.push(Value::Strs(vec![picture.into()]));
+            h
+        };
+        let layout = Layout {
+            name: "Radios".into(),
+            flags: 0,
+            nodes: vec![
+                group,
+                hook(10, 1, 0, "SMRBHOOK", Value::Str("box".into())),
+                a,
+                button(20, 2, 1, "box"),
+                b,
+                button(30, 3, 5, "pill"),
+            ],
+        };
+        struct Strips;
+        impl Painter for Strips {
+            fn picture(&mut self, name: &str) -> Option<Image> {
+                // Four 3-high frames, each filled with its number, and 100
+                // more for the pill.
+                let base = if name == "pill" { 100 } else { 0 };
+                Some(Image {
+                    width: 3,
+                    height: 12,
+                    rgba: (0..12u8).flat_map(|y| [base + y / 3; 12]).collect(),
+                })
+            }
+            fn text(&mut self, _: &str, _: &TextStyle) -> Option<Image> {
+                None
+            }
+        }
+        let draw = |chosen, grey: bool| {
+            let mut view = View::default();
+            view.radio.insert("Group".into(), chosen);
+            if grey {
+                view.buttons.insert("Group".into(), 3);
+            }
+            lay_out(&layout, [0.0, 0.0], &view, &mut Strips)
+        };
+        for (chosen, grey, boxed, pill) in
+            [(1, false, 0, 101), (0, false, 1, 100), (0, true, 3, 102)]
+        {
+            let placed = draw(chosen, grey);
+            // The box at its own size, then the pill in nine pieces that
+            // fill its rect.
+            assert_eq!(placed.len(), 10);
+            assert_eq!(placed[0].image.rgba[0], boxed);
+            assert_eq!(placed[0].size, [3.0, 3.0]);
+            assert!(placed[1..].iter().all(|p| p.image.rgba[0] == pill));
+            assert_eq!(placed[1].at, [15.0, 40.0]);
+            let last = &placed[9];
+            assert_eq!(
+                [last.at[0] + last.size[0], last.at[1] + last.size[1]],
+                [55.0, 60.0]
+            );
+        }
     }
 }

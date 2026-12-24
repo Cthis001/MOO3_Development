@@ -10,6 +10,7 @@
 //! from frames or floats ever goes back into the simulation.
 
 pub mod ambassador;
+pub mod amounts;
 pub mod assets;
 pub mod battle_canvas;
 pub mod battle_panel;
@@ -26,6 +27,7 @@ pub mod encyclopedia;
 pub mod formation_window;
 pub mod ground_window;
 pub mod image;
+pub mod ledger;
 pub mod locate;
 pub mod main_screen;
 pub mod masters_box;

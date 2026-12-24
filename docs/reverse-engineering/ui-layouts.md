@@ -309,6 +309,62 @@ budget's big items other than intelligence (item 8) and tribute (item 7
 and the received total, 9.5), scrapping and the economy's robots are not
 in the sim yet, so their lines show 0.
 
+### How the ledger is drawn
+
+Each box holds one row template, `budLedIE`, with the line's name at the
+left and its figure, right-aligned, at the right; both 14 point, black.
+The first line fills it, and `0x5649c0` copies it one row height down for
+each line after it. The heights are the layout's own: 30 for the income,
+23 for the expenses. A line left out leaves no gap.
+
+* The income's total (`0x420ed0`) gets a `tUINodeRectAutoPosition` (vtable
+  `0x937818`, update `0x70ff20`) with both vertical anchors at 1, which
+  puts its bottom on the box's bottom, whatever the number of lines.
+* The expenses' total (`0x420f80`) moves one row further down, so one
+  empty row parts it from the last line.
+* The figures are `BUDGXXAU` (`%value% AU`) with the amount in full and a
+  comma every three digits (`0x6eb010`; mode 2 of `0x5641b0`). The four
+  balances use the same writer. A minus sign comes first.
+* The totals (`0x420d70`, `0x420da0`) add up every line, those below 0
+  that are left out too. The port's totals skip them (not changed here:
+  the amounts are other work).
+
+Ported in `moo3_client::ledger`. Checked against cthis's turn-20 picture
+of the original at 800 by 600: the first and last rows of both boxes and
+both totals are within a pixel. The rows keep the full 14 point
+(`View::unwrapped`): "TOTAL EXPENSES:" is 94 pixels wide, the original's 93.
+
+### The short number writer
+
+`0x6eb140(out, amount, decimals)` picks a step by the amount without its
+sign:
+
+| From | Factor | Letter |
+|---|---|---|
+| 1,000 | 0.001 | `k` |
+| 1,000,000 | 0.000001 | `M` |
+| 1,000,000,000 | 1e-9 | `G` |
+| 1,000,000,000,000 | 1e-12 | `T` |
+
+and prints `%0.*f%c`, so it rounds and does not cut (`0x7be110`: an exact
+half goes to the even digit). Below 1,000 it prints `%2lld`: whole, with a
+space before a lone digit. The step is chosen before rounding, so 999,950
+to 999,999 come out as `1000.0k` (`original-bugs.md`, 123). The product
+passes through the processor's own precision; amounts ending in exactly 50
+(for `k`) may round the other way in a few cases (8 of some 30,000 tried
+differ between two precisions).
+
+Ported as `moo3_client::amounts::short`, and `0x6eb010` as `grouped`. The
+original's other users, not changed in the port yet:
+
+* The system screen's economics figures (`0x576ac0`): short to one place
+  from 100,000 up, or from 10,000 for its sums; plain below.
+* The planets list (`0x4c9e70`): food, minerals, industry and research
+  short with no decimals from 10,000 up. Its AU line is mode 0, plain
+  digits with no commas.
+* The budget tab's slider amounts and TOTAL SPENT (`0x4220a0`) have
+  commas, as do two figures of the panel with `RPExpecT` (`0x45987c`).
+
 ## Finance budget tab
 
 The budget tab (`BudgetScreen_BigItems`) has four spending sliders and
@@ -359,7 +415,8 @@ at 0).
 
 The empire's update after the orders (slot 78) pays item 2 (additional
 research) and item 1 (military grants) out of the treasury with the
-others. Computer empires also spend item 1 (`0x633990`). Item 0 (grants
+others. Item 1 is then spent on the planets' military queues (`0x633990`,
+[`economy-turn.md`](economy-turn.md), "Military grants"). Item 0 (grants
 to planets) is handed out last (`0x65d830`, pass 121, below), by every
 empire with a territorial administration, a person's too.
 
@@ -536,8 +593,12 @@ only by colour. Events are never filtered (original-bugs row 89).
 
 The port keeps the word in the client, all boxes checked at the start as
 in the original's captures; the wheel and the scroll bar move the list a
-report (four by the bar's track). Links in the text (planet names) are
-not underlined or clickable yet.
+report (four by the bar's track). Links in the text are underlined and
+clickable (sitreps.md, Links).
+
+Behind it: opening the SitRep (`0x44b160`) keeps a picture of the star
+display at a quarter of its light (`0x7770a0(8)`), so the stat icons at
+the top show faintly through the title row and never over it.
 
 ### The SitRep of a loaded save (QA v14)
 
@@ -641,6 +702,24 @@ treasury (empire slot `0x44c`; green above 0, red below), and `EmpCEstT`
 next to it shows `(+%balanceEst%)`, or `(%balanceEst%)` below 0, with
 empire slot `0x468`, the cycle's net. The port shows the finance
 ledger's net there.
+
+Every figure of the bar goes through the short number writer ("The short
+number writer" above) with one decimal: the treasury, the estimate, food
+and minerals (both halves), industry, production points and research. The
+treasury is slot `0x44c` (`0x67dd30`), the money the empire has now
+(`+0x9c`), and not a balance of the ledger, whose beginning is `+0x148`.
+So the two can differ: at turn 200 of the KLACKON game the treasury in the
+save is 1,924,463 (`1.9M`), and with that turn's net on top it would be
+about 1,958,000, which is the `2.0M` seen at turn 201 while the ledger's
+end of cycle read 1,920,765. At exactly 0 the treasury is white
+(`0x769680` colour 6). `BudgDspR` stacks the two texts 4 apart, and
+`0x450220` makes the treasury's rect as wide as its words
+(`ledger::follow_treasury`).
+
+Not ported: the treasury flashes when the debt is deep (below minus half
+of slot `0x448`), and research is `RPCOUNTF`, `%rpCount% (%estRPCount%)`:
+the last cycle's points (`+0x110`), then the original's guess for the next
+(slot `0x340`, `0x6774c0`). The port shows only the first.
 
 * `FoodPrdT` and `MinrPrdT` are `%s / %s`: summed over the empire's
   planets, the rounded fields `+0x20` and `+0x00` + `+0x10` of the record
@@ -807,6 +886,13 @@ NEW BILL (`NwBilRct`) opens another panel.
 
 The port draws it in `senate_screen.rs`, as traced below (QA row 8.5).
 
+**It opens by itself.** When the galaxy map comes up, after each turn and on
+a load (`0x450220`), and an election runs in which the player sits as a
+member (seat exactly 1) and has cast no ballot, the game sets the foreign
+office's remembered tab to the senate and presses its button (`0x4516b0`).
+The SitRep does not open that turn, whatever its setting: only its button
+blinks (the port has no blink).
+
 **The lists** (`0x43b610`). A law's row is `LawTempR` (`0x43b370`), a
 bill's `FO_SenateBill`'s `BillTmpR` (`0x437a30`): 151x24, 12 point, the
 name 26 in from the left. A name that wraps makes its row taller; the icon
@@ -864,10 +950,48 @@ layout parks it, so it was behind the BILLS box and its buttons could not be
 reached. The members' votes said 0 because the save import left them out;
 it now reads them, the punishments and the president.
 
-Left out: the law panel (`0x438220`, traced: turns left, proposer, dates,
-votes, the "Ignore this law?" pair, order `0x28`), so a law takes no click;
-the slide; the SitRep's link that opens a bill here (`0x456e00`); the
-tooltips. The row's height adds the font's drop, as the port's other
+**The law panel** (`0x438220`, from the same row click). `LawDtlsR` is
+parked at x -317 of `LawPnlsR` and slides to 0. Only one of the two panels
+is open: a click on a row presses the other's CLOSE first. A punishment's
+row opens nothing. Its rows stack in `LawDtLst` and scroll in `LawDtRct`:
+
+| Row | Words |
+|---|---|
+| `LawTitlR` | the law's `Title` string |
+| `TurnsLbl` | `FOTRNLFT` "Effective for %turns% more turns", or `FOLAWPRM` "This law doesn't expire" at 0 |
+| `LwSumPnl` | the row's `Summary` string, as tall as its words (15 at least) |
+| `PrpByDat` | the proposer's name, or `FOCTZGAL` "Citizens of the Galaxy" |
+| `PrpGCDat`, `AppGCDat` | the years it was put forward and came into force |
+| `AppByDat` | `FOABYDAT` "%yays% to %nays% votes" |
+| `YurVtDat` | `FOVTENON`, `FOVTEABS`, `FOVTENAY` or `FOVTEYAY` |
+| `OthVoteR` | a line for each other empire that voted (`FOOTHVTF`, `FOOTHABS`) |
+| `LawDescR` | the row's `Law Description` string. The game has none of the 25 (`LQ01LAW` on), so it shows the key between two `#` (`0x72bba0`; `original-bugs.md`, 122) |
+
+"Ignore this law?" (`IgnrLawR`: Yes, No) sends order `0x28` at once
+(`0x4380c0`), and the row turns red with its own icon. The port scrolls the
+details by steps of a row's height (20).
+
+**The ballot** (`FO_Orion_Senate_Election`, laid over the chamber in
+`OSenateR` while an election runs, `0x43ae20`). Each candidate has a
+portrait (102x102 at 18, 44 and 206, 44), the empire's `pflagNN_g` in its
+colour (at 4, 154 and 290, 154) and `FOECANDT` "%name% /p%empire% empire"
+with its ruler's name. The candidates' buttons are check boxes
+(`but_radio_vote`); ABSTAIN (`RBtnR003`, 112x30) has a picture of its own,
+the pill `but_radio02_2pb`, stretched over its rect with the word on it.
+With no vote given the game chooses ABSTAIN (`0x43ae20` passes button 2), so
+the pill shows its pressed frame and the word moves 2 right and down
+(`0x43acc0`). A candidate's button sends the ballot (order `0x29`) at once and
+locks all three, greyed (`0x43acc0`, `0x701260`); ABSTAIN sends nothing.
+PROPOSE NEW BILL is greyed meanwhile, and laws and bills take no click.
+
+A ruler's small portrait (`0x6caf50`) is
+`pic_leader_<species>_<race>_<n>_sm`, `n` drawn at each showing from
+`rng_range(0, k)`, whose high end is never rolled. The `k`s give just the
+pictures the game has: 3 as a rule, 2 for races 0/0 and 4/0, 1 for the
+others with one picture. The port shows the same one all turn.
+
+Left out: the slides; the SitRep's link that opens a bill here
+(`0x456e00`); the tooltips. The row's height adds the font's drop, as the port's other
 stacked rows do, and has not been measured on the original's screen. The
 blue CAST YOUR VOTE tab is drawn inside its rect, not measured either.
 
@@ -2134,9 +2258,8 @@ port now breaks such a text even when it shares a rect with others.
 On the first turn of a new game the original shows the following.
 
 * LEADERS: "Your High Council is empty." (`LDRSPHCO`). The council
-  holds the leaders an empire hires, not its ruler and deputy. The port
-  hires no leaders yet, so its council stays empty; before this it listed
-  the ruler and deputy.
+  holds the leaders an empire hires, not its ruler and deputy
+  (leaders.md, "The LEADERS tab").
 * ESPIONAGE: AGENTS IN THE FIELD lists only empires the player has met.
   `0x4355a0` uses the same test for the in-box: contact above 0
   (`0x5bdf80`). The sim's contact is right here: a new game starts with
@@ -2575,7 +2698,8 @@ and Assault for the other, Blockade for a side without planets against
 one with them, Hold when neither has planets. So a meeting of fleets in a
 system with no planets of either offers Intercept Fleet and Hold
 Position, and an attack on an enemy home Assault Planet, Intercept Fleet
-and Blockade Planet; the port's rule is the same.
+and Blockade Planet; the port's rule is the same. A button with no mission
+of its own is hidden, radio and words both.
 
 The port: `Hud::resolving`, drawn from the install's `waiting` layout and
 `SCHWAIT0`, for `RESOLVING_SHOWN` (0.8 seconds): after a turn with no
@@ -2908,8 +3032,13 @@ layout) follows the worst region's state as the top bar's does.
 
 ### Screenshot audit G part 1 (Planets, Victory)
 
-- The planets screen's order buttons are `SMVALBTN` of kind 9 (first byte;
-  the only ones in the layouts) with `but_radio02_2pb`: a button the size of
+- A value button's (`SMVALBTN`) first byte holds flags (`+0x39`): 2 greyed;
+  4 or 8 smart-stretched over the button's rect (`0x734460`, drawn by
+  `0x733b80`), else the picture is drawn at its own size. The layouts have
+  476 of kind 1, 6 of kind 3, one of kind 5 (the senate election's ABSTAIN)
+  and 9 of kind 9. In a radio group (72 in the layouts) only ABSTAIN names
+  another picture than the group's.
+- The planets screen's order buttons are of kind 9 (the only ones) with `but_radio02_2pb`: a button the size of
   its rect, smart-stretched, greyed (frames 2 and 3, grey words) until a
   planet is picked.
 - The LOCATION tab's map shows the whole galaxy in cthis's screenshot of the

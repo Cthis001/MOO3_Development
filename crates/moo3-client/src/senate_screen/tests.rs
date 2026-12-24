@@ -317,11 +317,126 @@ fn punishments_follow_the_laws_in_blue() {
     g.0.senate.punished[2] = 1 << punish::ISOLATION;
     let them = g.0.empire(THEM).unwrap().name.clone();
     let d = Desk::new(&g);
-    let rows = d.tab.laws(&d.game(), &d.senate());
+    let rows = d.tab.laws(&d.game(), &d.senate(), ME);
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].colour, [0; 3]);
     assert_eq!(rows[1].words, format!("Diplomatic Isolation for {them}"));
     assert_eq!(rows[1].colour, [0, 0, 255]);
+}
+
+fn a_law(proposer: Option<EmpireId>, turns: i64) -> Bill {
+    let mut l = Bill::new(BillId::Law(4), proposer, None);
+    l.turns = turns;
+    l.years = [55, 58];
+    (l.yes, l.no) = (900, 120);
+    l.votes[1] = vote::FOR;
+    l.votes[2] = vote::AGAINST;
+    l
+}
+
+#[test]
+fn a_click_on_a_law_opens_its_panel() {
+    let Some(mut g) = game() else { return };
+    g.0.senate.laws = vec![a_law(None, 12)];
+    g.0.senate.bills = vec![isolation(1, Some(THEM))];
+    let them = g.0.empire(THEM).unwrap().name.clone();
+    let mut d = Desk::new(&g);
+    assert!(d.view().hide.contains(&LAW_PANEL.to_owned()));
+    d.press(LAWS, [40.0, 5.0]);
+    assert_eq!((d.tab.law, d.tab.bill), (Some(0), None));
+    // It slides to its parent's left edge.
+    let (panel, parent) = (d.area(LAW_PANEL), d.area(PANELS));
+    assert_eq!(panel.at[0], parent.at[0]);
+    let v = d.view();
+    let says = |r: &str| v.texts[r].as_str();
+    assert_eq!(says("TurnsLbl"), "Effective for 12 more turns");
+    assert!(says("LwSumPnl").starts_with("Increases the sale value"));
+    assert_eq!(says("PrpByDat"), "Citizens of the Galaxy");
+    assert_eq!((says("PrpGCDat"), says("AppGCDat")), ("55", "58"));
+    assert_eq!(says("AppByDat"), "900 to 120 votes");
+    assert_eq!(says("YurVtDat"), "Yea");
+    assert_eq!(says("OthVoteR"), format!("{them}: Nay"));
+    // The game has no strings for the laws' descriptions.
+    assert_eq!(says("LawDescR"), "#LQ05LAW#");
+    // A bill's panel takes its place, and CLOSE shuts it.
+    d.press(BILLS, [40.0, 5.0]);
+    assert_eq!((d.tab.law, d.tab.bill), (None, Some(0)));
+    d.press(LAWS, [40.0, 5.0]);
+    d.press(LAW_CLOSE, [10.0, 10.0]);
+    assert!(!d.tab.panel_open() && d.queued.is_empty());
+}
+
+#[test]
+fn a_law_can_be_ignored_from_its_panel() {
+    let Some(mut g) = game() else { return };
+    g.0.senate.laws = vec![a_law(Some(THEM), 0)];
+    let them = g.0.empire(THEM).unwrap().name.clone();
+    let mut d = Desk::new(&g);
+    d.press(LAWS, [40.0, 5.0]);
+    let v = d.view();
+    assert_eq!(v.texts["TurnsLbl"], "This law doesn't expire");
+    assert_eq!(v.texts["PrpByDat"], them);
+    assert_eq!(v.radio[IGNORE], 1);
+    // No changes nothing; Yes sends the order and marks the row.
+    d.press("RBtnR002", [5.0, 5.0]);
+    assert!(d.queued.is_empty());
+    d.press("RBtnR001", [5.0, 5.0]);
+    assert_eq!(d.queued, [Command::IgnoreLaw { law: 4, on: true }]);
+    assert_eq!(d.view().radio[IGNORE], 0);
+    let row = d.tab.laws(&d.game(), &d.senate(), ME).remove(0);
+    assert_eq!(
+        (row.icon, row.colour),
+        ("Icon_SenateIgnore", colour_15(IGNORED))
+    );
+    d.press("RBtnR002", [5.0, 5.0]);
+    assert_eq!(d.queued[1], Command::IgnoreLaw { law: 4, on: false });
+    assert_eq!(d.view().radio[IGNORE], 1);
+}
+
+#[test]
+fn a_laws_details_scroll_when_they_do_not_fit() {
+    let Some(mut g) = game() else { return };
+    g.0.senate.laws = vec![a_law(None, 3)];
+    let mut d = Desk::new(&g);
+    d.press(LAWS, [40.0, 5.0]);
+    // Under the box's 189: nothing to scroll.
+    let at = d.area(LAW_BOX).at;
+    let wheel = |d: &mut Desk, by| {
+        d.draw();
+        let mut tab = d.tab.clone();
+        let q = [at[0] + 20.0, at[1] + 20.0];
+        assert!(tab.wheel(&d.game(), d.layouts, [0.0; 2], q, by));
+        d.tab = tab;
+    };
+    LAW_TALL.with(|t| t.set(0.0));
+    d.draw();
+    let tall = LAW_TALL.with(std::cell::Cell::get);
+    let last = furthest(&law_steps(), d.area(LAW_BOX).size[1]);
+    assert!(tall > 120.0, "{tall}");
+    wheel(&mut d, 50);
+    assert_eq!(d.tab.down, last);
+    wheel(&mut d, -50);
+    assert_eq!(d.tab.down, 0);
+}
+
+/// The ballot's words and pictures go in rects told apart by their places,
+/// so each place must be one the original's layout has.
+#[test]
+fn the_ballots_places_are_the_layouts() {
+    let Some(g) = game() else { return };
+    let layout = &g.1[&crate::main_screen::ELECTION_PANEL.to_ascii_lowercase()];
+    let rects = layout.nodes.iter().filter(|n| n.kind == Kind::Rect);
+    let places: Vec<String> = rects
+        .map(|n| {
+            let [x, y] = n.position().unwrap_or_default();
+            format!("{}@{x},{y}", n.name.text())
+        })
+        .collect();
+    let keys = crate::main_screen::CANDIDATES.iter().flatten();
+    for key in keys.chain([&crate::main_screen::ELECTION_VOTE]) {
+        let place = key.rsplit("//").next().unwrap_or(key);
+        assert!(places.iter().any(|p| p == place), "{key} in {places:?}");
+    }
 }
 
 #[test]
@@ -333,4 +448,10 @@ fn an_election_greys_the_lists() {
     assert_eq!(d.bill().colour, colour_15(ELECTION));
     d.press(BILLS, [40.0, 5.0]);
     assert_eq!(d.tab.bill, None);
+    // Nor does a law open, nor a new bill.
+    g.0.senate.laws = vec![a_law(None, 3)];
+    let mut d = Desk::new(&g);
+    d.press(LAWS, [40.0, 5.0]);
+    assert!(!d.tab.panel_open());
+    assert_eq!(d.view().buttons[PROPOSE_OPEN], 3);
 }

@@ -432,6 +432,8 @@ impl GameState {
         let of_slot = |slot: u8| e.of_slot(slot);
         senate.bills = crate::original::senate_bills(&small.senate.bills, &races.senate, &of_slot);
         senate.laws = crate::original::senate_bills(&small.senate.laws, &races.senate, &of_slot);
+        crate::original::senate_ballots(&small.senate, &e.slots, &mut senate);
+        crate::original::ignored_laws(&players, &races.senate, &of_slot, &mut senate);
         let mut state = Self {
             seed,
             turn: u32::from(small.game.turn.max(1)) - 1,
@@ -526,6 +528,11 @@ impl GameState {
         state.snapshot_power();
         let history = crate::original::power_history(&small.power, &e.slots, &state.empires);
         state.events.keep_history(history);
+        // The candidates of an election under way are not in the save.
+        let mut rng = GameRng::stream(state.seed, &[state.turn_key(), streams::DIPLOMACY, 2]);
+        let ranks = (!state.events.history.is_empty()).then_some(state.events.ranks);
+        let ranks = ranks.as_ref().map(|r| &r[..]);
+        state.senate.find_candidates(ranks, &mut rng);
         // A person's starting task forces are formed by the military's
         // turn step (`tAIMilitary_v9`, `0x6242e0`: on turn 1, for an
         // empire a person plays, `0x6383b0`), after the turn-1 autosave is
@@ -1418,6 +1425,10 @@ impl GameState {
             .collect();
         let races = self.races.clone();
         if let Some(rules) = &races {
+            if !self.senate.ignored.is_empty() {
+                let parties = self.parties(rules);
+                self.senate.resent_ignored(&mut self.diplomacy, &parties);
+            }
             // Every empire's AI (`tAIEmpire`, run for people too) orders a
             // ruler for an empty ruler's place (order 82, three seeds) and a
             // plain leader for its second place (order 83).
@@ -1470,7 +1481,9 @@ impl GameState {
             // The senate's laws were applied just before (`0x4ac140`).
             Self::apply_events(&self.events, &mut self.empires, &mut self.galaxy.systems);
             for e in &mut self.empires {
-                crate::leaders::age(&mut e.entourage);
+                for leader in crate::leaders::age(&mut e.entourage) {
+                    self.reports.push(crate::leaders::died(e.id, &leader));
+                }
                 e.leader_effects = crate::leaders::modifiers(&rules.leaders, &e.entourage);
                 e.law_effects = self.senate.law_effects(&rules.senate, e.id);
                 // Then the empire's own (slot 47).
@@ -1482,11 +1495,7 @@ impl GameState {
                 // ledger, and the interest on it when in debt (slot 302,
                 // the first thing slot 77 does).
                 e.ledger.start_treasury = e.treasury;
-                e.ledger.debt_interest = if e.treasury < 0 {
-                    (Fixed::from_int(e.treasury) * crate::spending::empire_debt_rate(e)).round()
-                } else {
-                    0
-                };
+                e.ledger.debt_interest = debt_interest(e, e.treasury);
             }
             // Systems gained or lost since the last turn.
             for i in 0..self.empires.len() {
@@ -1560,6 +1569,13 @@ impl GameState {
                     effects: fx,
                     holdings: &e.holdings,
                     kept_taxes: &e.kept_taxes,
+                    // Paid with the orders (`pay_budget_items`), which do
+                    // not come while a game is made.
+                    military_grants: if e.alive && !self.opening {
+                        e.budget_items[crate::empire::MILITARY_GRANTS].max(0)
+                    } else {
+                        0
+                    },
                 })
                 .collect();
             let rates = self.fleet_rules.as_ref().map(|r| r.maintenance);
@@ -1638,6 +1654,13 @@ impl GameState {
                             .value1(Value::Planet { star, orbit })
                             .value2(Value::Number(i64::from(count))),
                     );
+                }
+                // The military grants nothing was left to build with go
+                // back at once, so the turn starts with them.
+                if i.grants_left > 0 {
+                    e.treasury = e.treasury.saturating_add(i.grants_left);
+                    e.ledger.start_treasury = e.ledger.start_treasury.saturating_add(i.grants_left);
+                    e.ledger.debt_interest = debt_interest(e, e.ledger.start_treasury);
                 }
                 e.treasury = e.treasury.saturating_add(i.taxes);
                 e.ledger.taxes = i.taxes;
@@ -1782,15 +1805,21 @@ impl GameState {
             self.reports.extend(reports);
             // The empire's turn ends with a chance to hire an entourage
             // leader (slot 335).
-            let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 2]);
+            let key = self.turn_key();
+            let mut rng = GameRng::stream(self.seed, &[key, streams::ECONOMY, 2]);
             for e in self.empires.iter_mut().filter(|e| e.alive) {
-                crate::leaders::maybe_hire(
+                let joined = crate::leaders::maybe_hire(
                     &rules.leaders,
                     &mut self.hired,
                     e.id,
                     &mut e.entourage,
                     &mut rng,
                 );
+                if let Some(leader) = joined {
+                    let mut rng = leader_names(self.seed, key, e.id, leader);
+                    crate::leaders::christen(&rules.leaders, &rules.names, leader, &mut rng);
+                    self.reports.push(crate::leaders::joined(e.id, leader));
+                }
                 e.leader_effects = crate::leaders::modifiers(&rules.leaders, &e.entourage);
             }
         }
@@ -2965,6 +2994,9 @@ impl GameState {
             holdings: &holdings,
             stars: self.galaxy.stars.len() as i64,
             ranks: (!self.events.history.is_empty()).then_some(&self.events.ranks[..]),
+            // The original counts turns from 1, and the turn goes up before
+            // the senate meets.
+            year: crate::senate::year(i64::from(self.turn) + 2),
         };
         let electing = self.senate.election;
         let dues = crate::senate::senate_turn(
@@ -3318,8 +3350,9 @@ impl GameState {
     }
 
     /// The rest of slot 78's payments: military maintenance (item 9),
-    /// additional research and military grants (items 2 and 1), then the
-    /// unrest item
+    /// additional research and military grants (items 2 and 1; the grants
+    /// are spent once the planets have spent their own money,
+    /// [`crate::military_grants`]), then the unrest item
     /// ([`crate::budget::unrest`]), which reaches the planets in the
     /// empire's planet order, then the grants to planets (item 0,
     /// `0x65d830`), which every empire pays, a person's too (pass 121).
@@ -4050,6 +4083,7 @@ impl GameState {
                 | Command::SenateSecond { .. }
                 | Command::SenateVote { .. }
                 | Command::SenateBallot { .. }
+                | Command::IgnoreLaw { .. }
                 | Command::IntelligenceBudget { .. }
                 | Command::MaintenanceBudget { .. }
                 | Command::TributeBudget { .. }
@@ -4570,6 +4604,14 @@ impl GameState {
                 self.senate
                     .ballot(id, *candidate)
                     .map_err(Rejection::Invalid)
+            }
+            (Issuer::Empire(id), Command::IgnoreLaw { law, on }) => {
+                let rules = self.races.as_ref().ok_or(Rejection::NotAllowed)?;
+                if usize::from(*law) >= rules.senate.laws.len() {
+                    return Err(Rejection::Invalid(format!("no law {law}")));
+                }
+                self.senate.ignore(id, *law, *on);
+                Ok(())
             }
             (Issuer::Empire(id), Command::IntelligenceBudget { amount }) => {
                 self.spies.office_mut(id).budget = i64::from(*amount);
@@ -6667,14 +6709,21 @@ impl crate::events::Host for EventHost<'_> {
 
     fn hire(&mut self, empire: EmpireId, rng: &mut GameRng) {
         let state = &mut *self.state;
+        let key = state.turn_key();
         if let Some(e) = state.empires.iter_mut().find(|e| e.id == empire) {
-            crate::leaders::hire(
+            let joined = crate::leaders::hire(
                 &self.rules.leaders,
                 &mut state.hired,
                 empire,
                 &mut e.entourage,
                 rng,
             );
+            if let Some(leader) = joined {
+                let mut rng = leader_names(state.seed, key, empire, leader);
+                let rules = self.rules;
+                crate::leaders::christen(&rules.leaders, &rules.names, leader, &mut rng);
+                state.reports.push(crate::leaders::joined(empire, leader));
+            }
             e.leader_effects = crate::leaders::modifiers(&self.rules.leaders, &e.entourage);
         }
     }
@@ -6728,6 +6777,27 @@ fn tax_rate(rate: u16) -> Result<Fixed, Rejection> {
 /// Highest oppression and slave oppression (`AgentOppress` has rows 0 to
 /// 10).
 const MAX_OPPRESSION: u8 = 10;
+
+/// The interest on a treasury in debt (empire slot 302), 0 or less.
+fn debt_interest(e: &Empire, treasury: i64) -> i64 {
+    if treasury < 0 {
+        (Fixed::from_int(treasury) * crate::spending::empire_debt_rate(e)).round()
+    } else {
+        0
+    }
+}
+
+/// The stream a leader hired in turn `key` draws its name from
+/// ([`crate::leaders::christen`]).
+fn leader_names(
+    seed: u64,
+    key: u64,
+    empire: EmpireId,
+    leader: &crate::leaders::Entourage,
+) -> GameRng {
+    let who = [u64::from(empire.0), u64::from(leader.leader)];
+    GameRng::stream(seed, &[key, streams::ECONOMY, 8, who[0], who[1]])
+}
 
 /// An empire's slot-47 modifiers ([`crate::government::empire_modifiers`]).
 fn government_effects(
@@ -6811,6 +6881,68 @@ mod spy_tests {
         assert_eq!(count(&mut s), before - 1);
         // Another empire's areas are not searched.
         assert_eq!(s.destroy_area_building(EmpireId(2), 6, &mut rng), None);
+    }
+
+    /// An event that hires a leader (`EvLdrEnt`) tells its empire as the
+    /// turn's end does, and tells nothing with no place free.
+    #[test]
+    fn an_events_leader_is_told_of() {
+        use crate::leaders::{Entourage, EntourageRule};
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../moo3-data/tests/fixtures/spreadsheets");
+        let rules = moo3_data::rules::RuleSet::from_dir(&dir).unwrap();
+        let mut rules = RaceRules::new(&rules.game_rules().unwrap(), 2);
+        let own = Arc::get_mut(&mut rules).unwrap();
+        own.leaders.entourage = ["Ann", "Bo"]
+            .map(|name| EntourageRule {
+                name: name.into(),
+                description: String::new(),
+                picture: String::new(),
+                icons: Default::default(),
+                species: 0,
+                race: 0,
+                modifiers: Vec::new(),
+                min_luck: 5,
+                max_luck: 6,
+            })
+            .into();
+        let setups = [0, 1].map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: i,
+            banner: Default::default(),
+            picks: None,
+        });
+        let mut s = GameState::with_empires(3, &GalaxyConfig::default(), &setups);
+        let me = s.empires[1].id;
+        s.reports.clear();
+        let mut rng = GameRng::new(4);
+        let mut host = EventHost {
+            state: &mut s,
+            rules: &rules,
+        };
+        crate::events::Host::hire(&mut host, me, &mut rng);
+        let leader = s.empires[1].entourage.iter().flatten().next().unwrap();
+        let name = rules.leaders.entourage[usize::from(leader.leader)]
+            .name
+            .clone();
+        let told = crate::reports::Report::new(me, crate::reports::kind::ENTOURAGE_LEADER)
+            .value1(crate::reports::Value::Leader(name));
+        assert_eq!(s.reports, [told]);
+        let full = Entourage {
+            leader: 0,
+            luck: 9,
+            name: String::new(),
+        };
+        s.empires[1].entourage = std::array::from_fn(|_| Some(full.clone()));
+        s.reports.clear();
+        let mut host = EventHost {
+            state: &mut s,
+            rules: &rules,
+        };
+        crate::events::Host::hire(&mut host, me, &mut rng);
+        assert!(s.reports.is_empty());
     }
 
     #[test]
