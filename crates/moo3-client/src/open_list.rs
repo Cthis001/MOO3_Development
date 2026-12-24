@@ -270,7 +270,7 @@ impl Hud {
                 self.fleet_picks = picks;
             }
             ListBox::Design(which) => {
-                main_screen::pick_design_box(which, line, state, player, &mut self.new_design);
+                main_screen::set_design_box(which, line, state, player, &mut self.new_design);
             }
             ListBox::Filter(which) => {
                 main_screen::pick_filter(which, line, &mut self.current_picks);

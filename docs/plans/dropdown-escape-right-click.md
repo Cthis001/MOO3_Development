@@ -15,7 +15,7 @@ Follows [`dropdown-lists.md`](dropdown-lists.md) (PR 513).
 | Step | What | Done when |
 |---|---|---|
 | A | Trace in the original: the right button on a box, on a line and off the list; Escape with a list open | `ui-layouts.md` says it, with addresses |
-| B | The trace shows the original closes the screen, list and all, so the port matches it: Escape in the game never closes a list alone, on any screen; row 137 of `original-bugs.md` | a test: Escape closes the screen and its list |
+| B | The trace shows the original closes the screen, list and all, so the port matches it: Escape in the game never closes a list alone, on any screen; row 142 of `original-bugs.md` | a test: Escape closes the screen and its list |
 | C | A right press opens no list on all six, does nothing on an open list or its box, and closes the list from anywhere else | a test for each |
 | D | `cargo fmt`, clippy, client tests; PR; merge on green Windows and Linux | merged |
 | E | `ui-layouts.md`, row 7.14, `handoff.md` | in the same PR |

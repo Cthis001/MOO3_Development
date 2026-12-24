@@ -21,6 +21,7 @@ pub mod choose_race;
 pub mod clips;
 pub mod credits;
 pub mod cursors;
+pub mod design_panels;
 pub mod dev_plans;
 pub mod diplomacy_screen;
 pub mod dropdown;
