@@ -2996,7 +2996,8 @@ of its own is hidden, radio and words both.
 The port: `Hud::resolving`, drawn from the install's `waiting` layout and
 `SCHWAIT0`, for `RESOLVING_SHOWN` (0.8 seconds): after a turn with no
 battle of the player's, and when the space phase ends (NEXT PHASE with every
-battle done, or CEDE ALL). COMMIT and the `CEDEALL` question are in
+battle done, or CEDE ALL). The bombardment and ground combat phases end with their
+own words (`SCHWAIT1`, `SCHWAIT2`). COMMIT and the `CEDEALL` question are in
 [combat-and-columns.md](combat-and-columns.md), "The combat scheduler". The
 text's opacity is read for every text (`screen::text_opacity`). Not ported:
 the sound, the twinkle movies, the bombardment and ground versions. A

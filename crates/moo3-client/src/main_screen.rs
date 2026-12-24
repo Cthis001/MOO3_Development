@@ -1193,7 +1193,7 @@ pub fn planet_word(
     viewer: EmpireId,
     queued: &[Command],
 ) -> Option<&'static str> {
-    let battle = || crate::ground_window::battle(state, star, orbit, viewer, queued).is_some();
+    let battle = || crate::ground_window::battle(state, star, orbit, viewer);
     attack_shown(star, orbit, queued).or_else(|| battle().then_some("Battle"))
 }
 
@@ -1596,6 +1596,7 @@ pub const WAITING_TEXT: &str = "waiting/@164,138";
 /// and ground combat), shown in the same `waiting` panel.
 pub const RESOLVING_SPACE: (&str, &str) = ("SCHWAIT0", "Resolving Remaining Space Combats");
 pub const RESOLVING_BOMBARDMENTS: (&str, &str) = ("SCHWAIT1", "Resolving Remaining Bombardments");
+pub const RESOLVING_GROUND: (&str, &str) = ("SCHWAIT2", "Resolving Remaining Ground Combats");
 
 /// The GAME MENU button, its drop-down list and the list's items.
 pub const GAME_MENU: &str = "GmeMenuR";

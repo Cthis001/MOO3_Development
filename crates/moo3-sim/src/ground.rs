@@ -1293,6 +1293,23 @@ pub struct GroundRecord {
     pub tallies: [Tally; 2],
     /// Each side's strength once the battle is over (`+0xc8`, `+0x1b8`).
     pub strength: [i64; 2],
+    /// Everyone on the planet's ground before the battle, the owner's
+    /// militia last as a force of its own.
+    pub forces: Vec<GroundForce>,
+    /// Who held each region then.
+    pub holders: Vec<moo3_core::EmpireId>,
+    /// Turns the planet has been fought over ([`Siege::turns`]).
+    pub turns: u32,
+    /// Each side's units and strength before the battle, and after it, as
+    /// the combat scheduler's ground phase shows them (`0x59c270`'s record
+    /// `+0x1c` to `+0x40`, then `+0x5c` to `+0x68`).
+    pub before: [Army; 2],
+    pub after: [Army; 2],
+    /// Which sides had an order for the battle, and did not leave it to
+    /// the computer (the record's `+0x10` and `+0x11`).
+    pub ordered: [bool; 2],
+    /// Whether a person fights on either side.
+    pub person: bool,
     /// How well the planet suits each side's species
     /// ([`Force::planet_rating`]).
     pub rating: [i64; 2],
@@ -1307,6 +1324,45 @@ pub struct GroundRecord {
     /// The battle's stream once the battle is over, for the report's
     /// rolls.
     pub rng: GameRng,
+}
+
+/// How many units a side has, and their strength together (`0x595460`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Army {
+    pub units: usize,
+    pub strength: i64,
+}
+
+/// The battlefield a battle's sides are first weighed on, before the
+/// battle picks its own (`0x596480`): plain surface, whatever the planet.
+const WEIGHED_ON: (usize, usize) = (7, 10);
+
+/// `force` as it comes to the battle, on a planet of gravity column
+/// `gravity`.
+fn weighed(rules: &moo3_data::rules::GroundRules, force: &Force, gravity: usize) -> Army {
+    use moo3_data::rules::ground::stat;
+    let (battleground, terrain) = WEIGHED_ON;
+    let field = Battlefield {
+        battleground,
+        terrain,
+        gravity,
+    };
+    let gear = force.gear.as_ref();
+    let strength = |t: &Trooper| {
+        field_stat(
+            rules,
+            base_stat(rules, &t.rows, gear, stat::STRENGTH),
+            stat::STRENGTH,
+            &t.rows,
+            &field,
+            force.rating(t.rows.species),
+            has_ability(rules, &t.rows, gear, stat::NEG_NBC_ENV),
+        )
+    };
+    Army {
+        units: force.units.len(),
+        strength: force.units.iter().map(strength).sum(),
+    }
 }
 
 /// Ground war state kept between turns.
@@ -2126,6 +2182,12 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
         .iter_mut()
         .map(|e| (e.id, std::mem::take(&mut e.troop_pool)))
         .collect();
+    let people: Vec<moo3_core::EmpireId> = state
+        .empires
+        .iter()
+        .filter(|e| e.controller == crate::Controller::Human)
+        .map(|e| e.id)
+        .collect();
     for (n, mut siege) in sieges.into_iter().enumerate() {
         let mut rng = state.rng(crate::state::streams::GROUND, n as u64);
         let empires: Vec<(moo3_core::EmpireId, u8)> =
@@ -2257,6 +2319,10 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
         };
         let (attack_units, attack_at) = gather(attacker);
         let (mut defend_units, defend_at) = gather(owner);
+        let mut present = planet.troops.clone();
+        let holders = planet.body.regions.iter();
+        let holders = holders.map(|r| r.holder.unwrap_or(owner)).collect();
+        let regulars = defend_units.len();
         // Each region's militia are its own people.
         defend_units.extend(militia(planet).into_iter().map(|who| {
             let people = who.map_or_else(|| info(owner), |p| races.people(p));
@@ -2271,7 +2337,19 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
                 ..Default::default()
             }
         }));
+        if defend_units.len() > regulars {
+            present.push(GroundForce {
+                empire: owner,
+                units: defend_units[regulars..].to_vec(),
+                breaking: false,
+                kind: 0,
+                fought: false,
+                name: String::new(),
+            });
+        }
         let forces = [side(attacker, attack_units), side(owner, defend_units)];
+        let gravity = usize::from(planet.body.gravity);
+        let before_battle = [0, 1].map(|i| weighed(rules, &forces[i], gravity));
         let terrain: Vec<u8> = planet.body.regions.iter().map(|r| r.terrain).collect();
         let before = held.clone();
         let outcome = fight_invasion(
@@ -2332,6 +2410,19 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
             result: outcome.result,
             tallies: outcome.tallies,
             strength: [0, 1].map(|i| strength(&outcome.survivors[i])),
+            forces: present,
+            holders,
+            turns: siege.turns,
+            before: before_battle,
+            after: [0, 1].map(|i| Army {
+                units: outcome.survivors[i].iter().filter(|u| !u.dead).count(),
+                strength: strength(&outcome.survivors[i]),
+            }),
+            ordered: [attacker, owner].map(|e| {
+                let at = (e, siege.star, siege.orbit);
+                authorized(e).is_some() || plans.iter().any(|&(e, s, o, _)| (e, s, o) == at)
+            }),
+            person: [attacker, owner].iter().any(|e| people.contains(e)),
             rating: [0, 1].map(|i| forces[i].planet_rating),
             battleground: [0, 1].map(|i| {
                 let row = forces[i].race.as_ref();

@@ -118,35 +118,12 @@ impl Orbital {
 
     /// What is under a point of the page.
     pub fn click(&self, p: [f32; 2]) -> Option<Click> {
-        if sch::inside(p, sch::NEXT_PHASE) {
-            return Some(Click::NextPhase);
-        }
-        if sch::inside(p, sch::CEDE_ALL) {
-            return Some(Click::CedeAll);
-        }
-        if sch::inside(p, sch::LIST_UP) || sch::inside(p, sch::LIST_DOWN) {
-            return Some(Click::Scroll(sch::inside(p, sch::LIST_DOWN)));
-        }
-        let (place, [x, y]) = sch::on_row(p)?;
-        let i = self.first + place;
-        if self.rows.get(i)?.done {
-            return None;
-        }
-        if sch::inside([x, y], sch::COMMIT) {
-            return Some(Click::Commit(i));
-        }
-        let (left, wide) = sch::MODE_GROUP;
-        let button = BUTTONS_Y
-            .iter()
-            .position(|&b| (b..b + BUTTON_HIGH).contains(&y))
-            .filter(|_| (left..left + wide).contains(&x))?;
-        Some(Click::Control(i, button == 1))
+        page_click(p, self.first, |i| self.rows.get(i).map(|r| r.done))
     }
 
     /// The list `by` rows on.
     pub fn scroll(&mut self, by: i64) {
-        let most = self.rows.len().saturating_sub(sch::SHOWN) as i64;
-        self.first = (self.first as i64 + by).clamp(0, most) as usize;
+        self.first = scrolled_to(self.first, by, self.rows.len());
     }
 
     /// ORBITAL ATTACK's report, `by` lines on.
@@ -205,6 +182,44 @@ impl Orbital {
     }
 }
 
+/// What is under a point of a page of planets, its list from row `first`:
+/// `done` says whether a row is finished, if there is one.
+pub(crate) fn page_click(
+    p: [f32; 2],
+    first: usize,
+    done: impl Fn(usize) -> Option<bool>,
+) -> Option<Click> {
+    if sch::inside(p, sch::NEXT_PHASE) {
+        return Some(Click::NextPhase);
+    }
+    if sch::inside(p, sch::CEDE_ALL) {
+        return Some(Click::CedeAll);
+    }
+    if sch::inside(p, sch::LIST_UP) || sch::inside(p, sch::LIST_DOWN) {
+        return Some(Click::Scroll(sch::inside(p, sch::LIST_DOWN)));
+    }
+    let (place, [x, y]) = sch::on_row(p)?;
+    let i = first + place;
+    if done(i)? {
+        return None;
+    }
+    if sch::inside([x, y], sch::COMMIT) {
+        return Some(Click::Commit(i));
+    }
+    let (left, wide) = sch::MODE_GROUP;
+    let button = BUTTONS_Y
+        .iter()
+        .position(|&b| (b..b + BUTTON_HIGH).contains(&y))
+        .filter(|_| (left..left + wide).contains(&x))?;
+    Some(Click::Control(i, button == 1))
+}
+
+/// The first row a list of `rows` shows, `by` rows on from `first`.
+pub(crate) fn scrolled_to(first: usize, by: i64, rows: usize) -> usize {
+    let most = rows.saturating_sub(sch::SHOWN) as i64;
+    (first as i64 + by).clamp(0, most) as usize
+}
+
 fn order(a: &Attack, act: Act) -> Command {
     Command::OrbitalAttack {
         star: a.star,
@@ -219,19 +234,33 @@ fn word(strings: &Strings, key: &str, plain: &str) -> String {
 
 /// The planet's place among its star's, and its name.
 fn planet(state: &GameState, a: &Attack) -> Option<(usize, String)> {
-    let StarId(star) = a.star;
+    planet_at(state, a.star, a.orbit)
+}
+
+/// [`planet`] at `orbit` of a star.
+pub(crate) fn planet_at(
+    state: &GameState,
+    StarId(star): StarId,
+    orbit: u8,
+) -> Option<(usize, String)> {
     let system = state.galaxy.systems.get(star as usize)?.as_ref()?;
-    let at = system.planets.iter().position(|p| p.orbit == a.orbit)?;
+    let at = system.planets.iter().position(|p| p.orbit == orbit)?;
     Some((
         at,
         crate::main_screen::planet_name(state, star as usize, at),
     ))
 }
 
-/// The page's own words and buttons: the scheduler's, but for its name and
-/// headings, and with neither combats left nor SYSTEM VIEW.
+/// The phases with a page of planets: their names' strings.
+pub const BOMBARDMENT: (&str, &str) = ("SCHDLR29", "BOMBARDMENT PHASE");
+pub const GROUND_COMBAT: (&str, &str) = ("SCHDLR28", "GROUND COMBAT PHASE");
+
+/// The own words and buttons of a `phase`'s page of `rows` planets, from
+/// row `first`: the scheduler's, but for its name and headings, and with
+/// neither combats left nor SYSTEM VIEW. `done` greys CEDE ALL.
 pub fn page_content(
-    o: &Orbital,
+    phase: (&str, &str),
+    (rows, first, done): (usize, usize, bool),
     time: Option<u64>,
     words: &[String; 7],
     strings: &Strings,
@@ -240,16 +269,15 @@ pub fn page_content(
         sch::Screen {
             combats: None,
             time,
-            rows: o.rows.len(),
-            first: o.first,
-            // CEDE ALL stays lit.
-            done: false,
+            rows,
+            first,
+            done,
         },
         words,
     );
     let v = &mut c.view;
     let t = &mut v.texts;
-    let name = word(strings, "SCHDLR29", "BOMBARDMENT PHASE");
+    let name = word(strings, phase.0, phase.1);
     t.insert("CbtPhseR".into(), name);
     let planet = word(strings, "SCHPLNET", "PLANET");
     t.insert("HeadersR/EUINRect@10,4".into(), planet);

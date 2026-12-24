@@ -33,6 +33,7 @@ pub mod ground_window;
 pub mod help_text;
 pub mod hotkeys;
 pub mod image;
+pub mod invasion;
 pub mod ledger;
 pub mod locate;
 pub mod main_screen;

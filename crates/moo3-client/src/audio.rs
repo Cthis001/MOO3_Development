@@ -119,6 +119,12 @@ impl Audio {
         self.play_music(key, Some(&path));
     }
 
+    /// No music, until some is asked for.
+    pub fn no_music(&self) {
+        self.asked.set(None);
+        self.play_music("", None);
+    }
+
     /// Play the original's music for `mood` and a race (its species
     /// family and race number), as `0x4ada50` does: the track
     /// `Music.txt` names, found in whichever folder holds it; silence

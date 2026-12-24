@@ -223,6 +223,8 @@ pub struct Showing<'a> {
     /// The scheduler's bombardment phase, and ORBITAL ATTACK over it.
     pub bombardment: bool,
     pub orbital_attack: bool,
+    /// The scheduler's ground combat phase.
+    pub ground_phase: bool,
 }
 
 /// The screen number for what is up, or none for a screen that asks for
@@ -249,6 +251,9 @@ pub fn screen_of(s: &Showing<'_>) -> Option<u8> {
     }
     if s.bombardment {
         return Some(25);
+    }
+    if s.ground_phase {
+        return Some(26);
     }
     if s.encyclopedia {
         return Some(8);

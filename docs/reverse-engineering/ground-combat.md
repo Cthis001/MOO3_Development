@@ -973,9 +973,50 @@ owner and the attacker hear of the first bombardment of the turn only.
 * the New Orions' own branch (their punishment, [`ai.md`](ai.md)) also
   runs with their orders each turn, not only after a battle;
 * the port's landing and bombardment from the star system screen, ordered before
-  the turn, stay;
-* the ground phase's scheduler page (`grdEntry`) is not built: ground
-  battles open one after another.
+  the turn, stay.
+
+## The ground combat phase (plan 9.61)
+
+After the bombardment phase the scheduler lists the turn's ground battles
+the player is in (`0x486a30`), one row each (`grdEntry`, filled by
+`0x487020`): the planet, AI Control or Control Combat, and for both sides the
+empire, its number of units and its army strength. The player's side is on the left,
+whichever it is. An empire no person leads (player state above 2) is left to
+the computer from the start.
+
+A battle's entry is `0x74` bytes (`0x59c270`, `0x59c6c0`):
+
+| At | What |
+|---|---|
+| `+0x10`, `+0x11` | the defender, the attacker gave orders |
+| `+0x18`, `+0x19` | their participation modes |
+| `+0x1c`, `+0x20` | the attacker's strength and units before the battle |
+| `+0x3c`, `+0x40` | the defender's |
+| `+0x5c`, `+0x60` | the attacker's strength and units after it |
+| `+0x64`, `+0x68` | the defender's |
+| `+0x6c` | the result: 2 conquered, 1, 0, -1, -2 repulsed |
+
+The strengths are weighed on a Surface battleground of Plain terrain
+(`0x596480`), wherever the battle is fought. Once a battle is over the row's numbers
+read "after / before", and its badge VICTORY, DEFEAT, GAINED GROUND, STALEMATE
+or LOST GROUND (`SCHVICTR`, `SCHDFEAT`, `SCHGRD0` to `2`), from the player's side.
+
+COMMIT on Control Combat opens GROUND COMBAT: PHASE 2 (`0x442d60`). READY
+(`0x441970`) takes the plan and the weapons and stops the music; its sounds are in
+"The planet under fire" below. After the battle the window loses its other tab, its
+list is headed `GRCBTLIF` "BATTLE INFORMATION:" and READY says `CMNDONE` "DONE".
+
+NEXT PHASE ends the phase with `SCHWAIT2`, asking `CEDEALL` first when a battle
+is left. CEDE ALL ends it with the bombardment phase's `SCHWAIT1` (original
+bug 134), and is greyed once every battle is over.
+
+**In the port** (`moo3_client::invasion`) the turn is played before the page
+shows, with the plans the computer draws, so a row on AI Control is over at
+COMMIT. READY's orders (`GroundPlan`, `GroundWeapons`) play the turn again.
+`GroundRecord` keeps what the page and the window show: the forces and the
+regions' holders before the battle, both sides' numbers before and after, and which
+side gave orders. The orders were asked for before the turn until now; the original
+has no such window, so that is gone.
 
 ## Destroying a planet (pass 187)
 
@@ -1170,18 +1211,16 @@ another name when they play (`radio::voice`). The rest stay as written.
 
 The port records each ground battle in the turn's report
 (`ground::GroundRecord`, with a copy of the battle's stream once it is
-over) and picks the lines with `radio::report`. After the turn, each
-ground battle the player fought opens its window again
-(`ground_window::Window::after`). The lines fill the pre-battle list's
-place one by one, each with its voice, and READY closes the window.
+over) and picks the lines with `radio::report`. A battle the player led
+in its window (see "The ground combat phase") plays them there once it is
+fought (`ground_window::Window::fought`). The lines fill the pre-battle list's
+place one by one, each with its voice, and DONE closes the window.
 Port choices:
 
 * The original rolls after collateral damage and before the turn goes
   on; the port's copy of the stream is taken at that point, so a
   report draws the same lines however often it is shown, and each
   player's from the same point.
-* The window stays open once the report is over, where the original
-  goes on to the next battle.
 * The voices play at the interface sounds' volume.
 * The capture is drawn in the turn (`moo3_sim::radio::capture`, from
   `GameState::capture_technologies` after the ground battles), for any

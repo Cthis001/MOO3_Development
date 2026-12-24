@@ -2647,6 +2647,22 @@ fn sides_order_battle_plans() {
         let report = s.advance(&[b]);
         let bad: Vec<_> = report.rejected.iter().filter_map(|r| r.command).collect();
         assert!(s.ground.plans.is_empty());
+        let ordered = plans.len() > bad.len() || weapons.is_some();
+        // The record tells the sides' forces as they came and as they went,
+        // and which side gave orders.
+        let [r] = &report.ground[..] else {
+            panic!("one battle on the ground");
+        };
+        assert_eq!(r.ordered, [ordered, false]);
+        assert_eq!(r.before[0].units, 12);
+        assert!(r.before[0].strength > 0 && r.turns == 0);
+        for side in 0..2 {
+            assert!(r.after[side].units <= r.before[side].units);
+            assert!(r.after[side].strength <= r.before[side].strength);
+            let of = |f: &&moo3_sim::ground::GroundForce| f.empire == r.empires[side];
+            let came: usize = r.forces.iter().filter(of).map(|f| f.units.len()).sum();
+            assert_eq!(came, r.before[side].units);
+        }
         (bad, s.state_hash())
     };
     let run = |plans: &[u8]| fight(plans, None);

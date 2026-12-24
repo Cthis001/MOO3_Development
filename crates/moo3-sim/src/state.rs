@@ -7504,6 +7504,13 @@ mod spy_tests {
             rating: [3, 3],
             battleground: [1, 1],
             species: [0, 1],
+            forces: Vec::new(),
+            holders: Vec::new(),
+            turns: 0,
+            before: Default::default(),
+            after: Default::default(),
+            ordered: [false; 2],
+            person: true,
             value: 1000,
             rng: GameRng::new(4),
         };

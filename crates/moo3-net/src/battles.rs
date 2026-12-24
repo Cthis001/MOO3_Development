@@ -35,9 +35,11 @@
 //! host's clock (the port's choice, for the same reason).
 //!
 //! What a person does in the bombardment phase (`Command::OrbitalAttack`)
-//! goes the same way. Someone with a planet to attack is not taken as done
-//! when the battles are over by the clock: the others wait for them, as in
-//! the original.
+//! goes the same way, and so do their orders in the ground phase
+//! (`Command::GroundPlan` and `Command::GroundWeapons`). Someone with a
+//! planet to attack or a ground battle is not taken as done when the space
+//! battles are over by the clock: the others wait for them, as in the
+//! original.
 
 use crate::conn::Connection;
 use crate::message::Message;
@@ -52,8 +54,9 @@ use std::time::{Duration, Instant};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BattleMove {
     /// Orders for the battles (only `Command::BattleOrder`,
-    /// `Command::BattleMission`, `Command::TakePart` and
-    /// `Command::OrbitalAttack`).
+    /// `Command::BattleMission`, `Command::TakePart`,
+    /// `Command::OrbitalAttack`, `Command::GroundPlan` and
+    /// `Command::GroundWeapons`).
     Orders(Vec<Command>),
     /// They are done with the battles.
     Done,
@@ -107,20 +110,25 @@ pub(crate) struct Round {
 }
 
 /// Whether a turn that came out as `report` has a battle a person is in
-/// (one with a film), or a planet one attacks from orbit: then it is
-/// fought before the hash check.
+/// (one with a film), a planet one attacks from orbit or a ground battle
+/// of theirs: then it is fought before the hash check.
 pub fn needed(report: &TurnReport) -> bool {
-    report.attacks.iter().any(|a| a.person) || report.battles.iter().any(|b| b.film.is_some())
+    report.attacks.iter().any(|a| a.person)
+        || report.ground.iter().any(|g| g.person)
+        || report.battles.iter().any(|b| b.film.is_some())
 }
 
 impl Round {
-    /// Whether `empire` attacks a planet from orbit.
+    /// Whether `empire` attacks a planet from orbit, or has a battle on
+    /// the ground.
     pub fn attacks(&self, empire: u8) -> bool {
         let e = EmpireId(empire.into());
         self.report.attacks.iter().any(|a| a.by == e)
+            || self.report.ground.iter().any(|g| g.empires.contains(&e))
     }
 
-    /// Whether `empire` is in one of those battles, or attacks a planet.
+    /// Whether `empire` is in one of those battles, attacks a planet or
+    /// fights on the ground.
     pub fn in_battle(&self, empire: u8) -> bool {
         let e = EmpireId(empire.into());
         self.attacks(empire)
@@ -161,6 +169,8 @@ fn battle_orders(b: &CommandBuffer) -> Result<u8, TurnError> {
                 | Command::BattleMission { .. }
                 | Command::TakePart { .. }
                 | Command::OrbitalAttack { .. }
+                | Command::GroundPlan { .. }
+                | Command::GroundWeapons { .. }
         )
     });
     match (b.issuer, only) {
@@ -455,6 +465,19 @@ mod tests {
             mission: 1,
         };
         assert_eq!(battle_orders(&buffer(2, 5, vec![mission])).ok(), Some(2));
+        let plan = Command::GroundPlan {
+            star: StarId(3),
+            orbit: 1,
+            plan: 5,
+        };
+        let weapons = Command::GroundWeapons {
+            star: StarId(3),
+            orbit: 1,
+            special: [false; 3],
+            collateral: 2,
+        };
+        let b = buffer(2, 5, vec![plan, weapons]);
+        assert_eq!(battle_orders(&b).ok(), Some(2));
     }
 
     #[test]
