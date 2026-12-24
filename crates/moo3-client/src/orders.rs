@@ -195,6 +195,7 @@ pub(crate) mod tests {
             blocked: false,
             fresh: false,
             strike_orbit: None,
+            landings: 0,
         }
     }
 

@@ -1918,6 +1918,7 @@ impl GameState {
                     .map(|e| crate::colonize::EmpireView {
                         race: e.race,
                         designs: &e.designs,
+                        settles: e.controller == Controller::Ai || e.auto_colonize,
                     })
                     .collect();
                 let landed = crate::colonize::land_colonies(
@@ -6114,6 +6115,9 @@ impl GameState {
                         name: force_name(&army.name),
                     });
                 }
+                use crate::reports::{kind, Report, Value};
+                let told = Report::new(id, kind::TASK_FORCE_FORMED).value1(Value::Star(*star));
+                self.reports.push(told);
                 Ok(())
             }
             (Issuer::Empire(id), Command::Redesign { mission }) => {
@@ -6464,6 +6468,13 @@ impl GameState {
                         Rejection::Invalid(format!("no task force {} of yours", task_force.0))
                     })?;
                 tf.disbanding = true;
+                // By the person's ministry, once it has failed twice.
+                if self.advising && tf.colonize.is_some() && tf.landings >= 2 {
+                    use crate::reports::{kind, Report, Value};
+                    let at = Value::Star(tf.star);
+                    let told = Report::new(id, kind::COLONY_TF_DISBANDED).value1(at);
+                    self.reports.push(told);
+                }
                 Ok(())
             }
             (Issuer::Empire(id), Command::KeepTaskForce { task_force }) => {
@@ -7887,6 +7898,7 @@ mod smackdown_tests {
             blocked: false,
             fresh,
             strike_orbit: None,
+            landings: 0,
             troops: Vec::new(),
         };
         let first = s.fleets.task_forces.len() as u32;

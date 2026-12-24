@@ -15095,6 +15095,7 @@ mod tests {
             blocked: false,
             fresh: false,
             strike_orbit: None,
+            landings: 0,
         });
         id
     }

@@ -10665,6 +10665,132 @@ fn real_colonization_policy_settles_for_a_person() {
     assert_eq!(run(false), (0, 0), "the ships wait for the person");
 }
 
+/// A colony task force whose planet somebody else took tries another
+/// planet of the same star, or goes back to the reserves when there is
+/// none; after two failures it goes back whatever there is, and a person
+/// is told (`0x65b200`).
+#[test]
+fn real_colony_ships_that_fail_try_the_same_star_once_more() {
+    use moo3_sim::reports::kind;
+    use moo3_sim::{
+        Command, Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules,
+    };
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 60,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setup = |name: &str, controller, race| EmpireSetup {
+        name: name.into(),
+        controller,
+        start: Default::default(),
+        race,
+        banner: Default::default(),
+        picks: None,
+    };
+    let setups = [
+        setup("P", Controller::Human, 0),
+        setup("AI", Controller::Ai, 1),
+    ];
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let (me, other) = (s.empires[1].id, s.empires[2].id);
+    s.empires[1].auto_colonize = true;
+    for star in 0..s.galaxy.stars.len() {
+        s.fog
+            .explore(&mut s.galaxy, me, moo3_core::StarId(star as u32));
+    }
+    let under_way = |s: &GameState| {
+        let mine = |t: &&moo3_sim::fleet::TaskForce| t.owner == me && t.active();
+        let settling = s.fleets.task_forces.iter().filter(mine);
+        settling
+            .filter(|t| t.colonize.is_some())
+            .map(|t| t.id)
+            .next()
+    };
+    let tf = (0..40)
+        .find_map(|_| {
+            s.advance(&[]);
+            under_way(&s)
+        })
+        .expect("a colony task force");
+    let at = tf.0 as usize;
+    // The star with the most planets nobody has, and somebody on the first.
+    let free = |s: &GameState, star: usize| -> Vec<u8> {
+        let planets = s.galaxy.systems[star].iter().flat_map(|x| &x.planets);
+        let open = planets.filter(|p| p.owner.is_none() && !p.body.regions.is_empty());
+        open.map(|p| p.orbit).collect()
+    };
+    let star = (0..s.galaxy.systems.len())
+        .max_by_key(|&i| free(&s, i).len())
+        .unwrap();
+    let orbits = free(&s, star);
+    assert!(orbits.len() > 1);
+    let to = moo3_core::StarId(star as u32);
+    let take = |s: &mut GameState, orbits: &[u8]| {
+        let system = s.galaxy.systems[star].as_mut().unwrap();
+        for p in &mut system.planets {
+            if orbits.contains(&p.orbit) {
+                p.owner = Some(other);
+            }
+        }
+    };
+    let t = &mut s.fleets.task_forces[at];
+    (t.star, t.travel, t.colonize) = (to, None, Some((to, orbits[0])));
+    t.route.clear();
+    take(&mut s, &orbits[..1]);
+    let orders = |s: &GameState, tries: u8| {
+        let mut s = s.clone();
+        s.fleets.task_forces[at].landings = tries;
+        let all = moo3_sim::ai::advisers(&s, me);
+        let ours = all.into_iter().filter(|c| match c {
+            Command::Colonize { task_force, .. }
+            | Command::AddWaypoint { task_force, .. }
+            | Command::DisbandTaskForce { task_force } => *task_force == tf,
+            _ => false,
+        });
+        ours.collect::<Vec<_>>()
+    };
+    let gone = vec![Command::DisbandTaskForce { task_force: tf }];
+    // Not tried yet: it waits for its turn to land.
+    assert_eq!(orders(&s, 0), []);
+    let again = orders(&s, 1);
+    let [Command::Colonize {
+        star: there, orbit, ..
+    }] = again[..]
+    else {
+        panic!("{again:?}");
+    };
+    assert_eq!(there, to);
+    assert!(orbits[1..].contains(&orbit));
+    assert_eq!(orders(&s, 2), gone);
+    // As the second landing fails, the person hears of both.
+    let mut twice = s.clone();
+    twice.fleets.task_forces[at].landings = 1;
+    let told = twice.advance(&[]).reports;
+    let about = |k: &str| {
+        let mine = told.iter().filter(|r| r.empire == me && r.kind == k);
+        mine.map(|r| r.value1.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(about(kind::COLONY_FAILED_COLONY_EXISTS).len(), 1);
+    let place = Some(moo3_sim::reports::Value::Star(to));
+    assert_eq!(about(kind::COLONY_TF_DISBANDED), [place]);
+    assert!(twice.fleets.task_forces[at].disbanding);
+    twice.advance(&[]);
+    assert!(!twice.fleets.task_forces[at].active());
+    // With no other planet free it goes at once.
+    take(&mut s, &orbits);
+    assert_eq!(orders(&s, 1), gone);
+}
+
 /// Computer empires hold their colony ships back while the stars next
 /// to their home are unexplored, in the first 8 turns.
 #[test]
@@ -10852,6 +10978,7 @@ fn a_task_force_that_gets_away_turns_back() {
             blocked: false,
             fresh: true,
             strike_orbit: None,
+            landings: 0,
         });
         id.0 as usize
     };

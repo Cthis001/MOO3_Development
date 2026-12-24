@@ -1092,13 +1092,24 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
     };
     let mut taken = e.settling.clone();
     let mut idle = Vec::new();
+    // Those standing at the star they were to settle, or short of it.
+    let (mut there, mut short) = (Vec::new(), Vec::new());
     for tf in &state.fleets.task_forces {
         if tf.owner != empire || !tf.active() {
             continue;
         }
         match tf.colonize {
-            Some(t) if !owned(t.0, t.1) => taken.push(t),
-            _ => {
+            Some(t) => {
+                if !owned(t.0, t.1) {
+                    taken.push(t);
+                }
+                if tf.travel.is_none() && tf.star == t.0 {
+                    there.push((tf, t));
+                } else if tf.travel.is_none() && tf.route.is_empty() {
+                    short.push((tf, t));
+                }
+            }
+            None => {
                 if tf.travel.is_none() && tf.route.is_empty() && pods(tf) {
                     idle.push(tf);
                 }
@@ -1132,7 +1143,20 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
         })
         .filter(|(_, ships)| !ships.is_empty())
         .collect();
-    if idle.is_empty() && free.is_empty() && local.is_empty() {
+    // A planet is worth its base value to a person's ministry (`0x6a81e0`).
+    let person = e.controller == crate::Controller::Human;
+    // The sector admirals' part (`0x65b200`). One that has failed twice is
+    // disbanded, and so is one with no colony ship left, unless it is a
+    // person's.
+    there.retain(|(tf, _)| {
+        let keep = tf.landings < 2 && (person || pods(tf));
+        if !keep {
+            out.push(Command::DisbandTaskForce { task_force: tf.id });
+        }
+        keep && tf.landings > 0 && pods(tf)
+    });
+    let nothing = there.is_empty() && short.is_empty();
+    if nothing && idle.is_empty() && free.is_empty() && local.is_empty() {
         return;
     }
     let mods = info.modifiers(&e.effects());
@@ -1155,6 +1179,7 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
         .map(|e| crate::colonize::EmpireView {
             race: e.race,
             designs: &e.designs,
+            settles: false,
         })
         .collect();
     // Every candidate, by star then orbit, with its worth. A system with
@@ -1178,7 +1203,7 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
             }
             let f = *reports[star]
                 .get_or_insert_with(|| settling::situation(&map.report(&present, empire, star)));
-            if f == Fixed::ZERO {
+            if f == Fixed::ZERO && !person {
                 continue;
             }
             let own = Some(crate::migration::people_of(&info));
@@ -1193,13 +1218,66 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
                 &p.body,
                 info.habitability,
             ));
-            let value = settling::target_value(base, class, terraform, f);
+            let value = if person {
+                settling::near_value(base, Fixed::ONE)
+            } else {
+                settling::target_value(base, class, terraform, f)
+            };
             if value > 0 {
                 candidates.push(((StarId(star as u32), p.orbit), value));
             }
         }
     }
-    // They go first: each, from the last, draws one of the open planets of
+    // One that has failed once draws another planet of its star, or is
+    // disbanded when there is none. One short of its star goes on.
+    for (tf, target) in there {
+        let mut open = Vec::new();
+        let system = state.galaxy.systems[target.0 .0 as usize].as_ref();
+        for p in system.iter().flat_map(|s| &s.planets) {
+            if p.orbit == target.1
+                || p.owner.is_some()
+                || p.body.regions.is_empty()
+                || crate::fog::scan(p, empire) < crate::fog::Scan::Surface
+            {
+                continue;
+            }
+            let own = Some(crate::migration::people_of(&info));
+            let Some(peopled) = settling::peopled(p, empire, own) else {
+                continue;
+            };
+            let mut f = Fixed::ONE;
+            if !person {
+                f = Fixed::from_int(peopled)
+                    * settling::factor(&map.report(&present, empire, target.0 .0 as usize));
+            }
+            let (regions, gravity) = crate::homeworld::colony_regions(rules, &info, &mods, p);
+            let base = settling::base_value(&regions, gravity, &rules.population.growth_rate);
+            let value = settling::near_value(base, f);
+            if value > 0 {
+                open.push(((target.0, p.orbit), value));
+            }
+        }
+        let Some((star, orbit)) = settling::draw(&open, rng) else {
+            out.push(Command::DisbandTaskForce { task_force: tf.id });
+            continue;
+        };
+        taken.push((star, orbit));
+        out.push(Command::Colonize {
+            task_force: tf.id,
+            star,
+            orbit,
+        });
+    }
+    for (tf, (star, _)) in short {
+        let path = settling::route(&map, empire, tf.star.0 as usize, star.0 as usize);
+        for s in path.unwrap_or_default() {
+            out.push(Command::AddWaypoint {
+                task_force: tf.id,
+                star: Some(s),
+            });
+        }
+    }
+    // System colony ships: each, from the last, draws one of the open planets of
     // its own system (`0x6248f0` for one star).
     for (star, ships) in local {
         for &ship in ships.iter().rev() {

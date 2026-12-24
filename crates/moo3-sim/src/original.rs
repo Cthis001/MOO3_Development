@@ -1765,6 +1765,7 @@ pub fn fleets(
                 blocked: false,
                 fresh: false,
                 strike_orbit: None,
+                landings: 0,
             });
             expeditions.push(Expedition {
                 task_force: tf,
@@ -1924,6 +1925,7 @@ fn task_force(
         fresh: false,
         // A New Orions strike force keeps the planet it was sent at.
         strike_orbit: (kind == 5 && owner == crate::empire::NEW_ORIONS).then_some(orbit),
+        landings: 0,
     }
 }
 
@@ -2094,6 +2096,7 @@ mod tests {
             blocked: false,
             fresh: false,
             strike_orbit: None,
+            landings: 0,
         };
         // Each empire's own, then the expeditions it has out.
         let fleets = Fleets {

@@ -437,6 +437,12 @@ pub mod kind {
     /// (`0x627e30`): value 1 the planet.
     pub const COLONY_TF_CHRISTENED: &str = "ColonyTFChristened";
     pub const OUTPOST_TF_CHRISTENED: &str = "OutpostTFChristened";
+    /// The ministry gives up on a colony task force that failed to settle
+    /// twice (`0x65b200`): value 1 the star.
+    pub const COLONY_TF_DISBANDED: &str = "ColonyTFDisbanded";
+    /// A person formed a task force (order 47, `0x61d170`; those the
+    /// ministries form say nothing): value 1 the star.
+    pub const TASK_FORCE_FORMED: &str = "TaskForceFormed";
     /// A scandal stirs unrest in an empire (`0x689ed0`): value 1 its
     /// capital.
     pub const CITIZEN_FEAR: &str = "CitizenFearT";

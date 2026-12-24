@@ -476,6 +476,7 @@ mod tests {
             blocked: false,
             fresh: true,
             strike_orbit: None,
+            landings: 0,
             troops: Vec::new(),
         });
     }

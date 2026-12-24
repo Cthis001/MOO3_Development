@@ -3129,6 +3129,7 @@ mod tests {
             blocked: false,
             fresh: true,
             strike_orbit: None,
+            landings: 0,
             troops: Vec::new(),
         });
         let c = |star: u32, a: u32, b: u32| Conflict {
@@ -3600,6 +3601,7 @@ mod tests {
                 blocked: false,
                 fresh: true,
                 strike_orbit: None,
+                landings: 0,
                 troops: Vec::new(),
             });
         }

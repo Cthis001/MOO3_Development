@@ -454,9 +454,25 @@ Each sector has a `tAISectorAdmiral` (vtable `0x924000`; the military's
 `+0x34` list). Its slot 9 (`0x659e40`, the gathering step; the New Orions
 take `0x65b7d0`) runs `0x659eb0`: the sector's task forces are split by
 the kind of their order 73 (task force `+0x20`): kind 0 (explore) go to
-`0x65a0b0`, kind 1 (settle) to `0x65b200`, which re-aims a colony task
-force at its own star's best planet (planet slot `0x264`, mode 1). Slot
-10 does nothing.
+`0x65a0b0`, kind 1 (settle) to `0x65b200`. Slot 10 does nothing.
+
+**`0x65b200`.** For each settling task force not on a lane. One short of its
+star with no route gets a route there. At its star, by how often it has tried
+to land (`+0x6c`, which `0x49aef0` counts for a computer empire, and for a
+person with the Colonization policy on):
+
+* twice or more: disbanded (order 79), and a person is told
+  `ColonyTFDisbanded`;
+* with no colony ship left: disbanded, unless it is a person's;
+* once: order 73 for another planet of the same star, drawn by worth (planet
+  slot `0x264` in mode 1: as for a new one, but the climate and the reach of
+  the empire's colonies do not count), or disbanded when none is worth
+  anything;
+* never: it waits (another empire may be keeping it away).
+
+In the port `ai::settle` and `TaskForce::landings`. A person's ministry
+weighs every planet by its base value alone: `0x6a81e0` looks at the
+situation only for computer empires.
 
 **`0x65a0b0`.** The targets are the stars in empire slot `0x364`
 (`0x67dc60`): the set of unexplored stars at the ends of lanes the empire
