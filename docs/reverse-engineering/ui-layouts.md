@@ -2064,6 +2064,45 @@ every rule is kept: it gives order `GarrisonTroops` for a planet, or opens
 the SHIP TASK FORCE screen for a transport. CANCEL or Escape closes the
 screen.
 
+## The game's buttons over the ASSEMBLY screens
+
+GROUND FORCES (`armyBase`) and SHIP TASK FORCE (`taskBase`) fill the space
+between the top bar and the tabs, and the game's own buttons go on working
+(plan `plans/ground-forces-menus.md`, 2026-12-24).
+
+**Proven from the program.** One pointer, `0x9d9254`, holds the button that
+closes the screen on top: CANCEL for these two, set where they open
+(`0x44db40`, `0x44d9b0`). A button that opens another screen finds it set,
+puts itself in `0x95844c` and presses CANCEL instead; the closer (`0x44da90`,
+`0x44d910`) takes the screen down and then presses the button that waits.
+
+| Pressed | What happens | The ASSEMBLY screen |
+| --- | --- | --- |
+| a tab (`0x44fd00`), SITREP (`0x44dd80`), ENCYCLOPEDIA (`0x44e180`) | CANCEL, then the other screen opens | gone, with its picks |
+| TURN (`0x44f920`) | clears the pointer and every screen, and ends the turn; no order comes from the screen | gone |
+| GAME MENU (`0x44e8d0`) and its six items (`0x44e630`) | the list or panel lies over it; none touches the pointer | stays, with its picks |
+| the time box (`TimeButn`) | the next way of telling the time | stays |
+| the money box (`AUDisply`), the figures | no handler: not buttons | stays |
+
+The hot keys (`0x452620`) for a button do as the button does. `?` shows the
+hot key list and leaves the screen; `G` closes every screen. The keys that
+move the map do nothing while a screen covers it (`0x95846c`). Escape
+(`0x452160`) closes a question or panel on top first, then the screen.
+
+**Seen in the running original** (QA, over GROUND FORCES): GAME MENU, SITREP
+and the EMPIRE tab only. TURN and SHIP TASK FORCE were not tried there.
+
+**In the port** `Hud::assembly_click` gives rows 22 to 555 to the screen and
+the bars to `Hud::bar_click`. A list that is down, or the box saying why a
+ship cannot join, takes the next click wherever it is; that a list does so in
+the original too is a guess. Clicks never reach the planet or the map behind.
+
+Two differences are left. The port holds one open screen, so the planet screen
+is not there again when the SitRep or EMPIRE closes; in the original it is, if
+it was opened from the map or a system (`0x9d9268` is 0). And the original's
+keys for the next and previous planet, and Tab, still work the planet screen
+behind; the port ignores them.
+
 ## SHIP TASK FORCE (ASSEMBLY)
 
 `taskBase` (`TaskForceScreen.dat`, 796x529) is where a player forms a ship

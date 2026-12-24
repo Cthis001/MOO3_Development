@@ -3298,12 +3298,13 @@ impl Hud {
             || std::mem::take(&mut self.invasion.asking)
             || self.in_phase()
             || self.ground.take().is_some()
-            || self.formation.take().is_some()
-            || self.task_force.as_mut().is_some_and(|f| f.escape())
-            || self.task_force.take().is_some()
+            || std::mem::take(&mut self.confirm_exit)
             || std::mem::take(&mut self.confirm_new)
             || std::mem::take(&mut self.hot_list)
             || std::mem::take(&mut self.menu)
+            || self.formation.take().is_some()
+            || self.task_force.as_mut().is_some_and(|f| f.escape())
+            || self.task_force.take().is_some()
             || self.open.take().is_some()
             || self.system_view.take().is_some()
             || self.selected.take().is_some()
@@ -6445,13 +6446,6 @@ impl Hud {
             self.ground_click(q, right, state);
             return (true, None);
         }
-        if self.formation.is_some() {
-            return (true, self.formation_click(q, right, state, player, queued));
-        }
-        if self.task_force.is_some() {
-            let act = TaskForceAct::Click(q, right);
-            return (true, self.task_force_act(act, state, player, queued));
-        }
         if self.encyclopedia.is_some() {
             self.encyclopedia_click(q);
             if let Some(picked) = self.encyclopedia.as_ref().and_then(|w| w.picked) {
@@ -6519,6 +6513,10 @@ impl Hud {
                 _ => {}
             }
             return (true, None);
+        }
+        if self.assembling() {
+            let order = self.assembly_click(&layout, q, right, state, player, queued);
+            return (true, order);
         }
         if let Some(order) = self.personnel_click(q, right, state, player, queued) {
             return (true, order);
@@ -7471,33 +7469,115 @@ impl Hud {
                 return done;
             }
         }
-        let used = match moo3_client::screen::hit(&areas, q) {
-            Some(area) => {
-                if let Some(target) = &area.opens {
-                    self.press_department(target, state);
-                }
-                if area.name == main_screen::END_TURN && !right {
-                    self.end_turn = true;
-                }
-                if area.name == main_screen::TIME_DISPLAY && !right {
-                    let timed = self.turn_clock.is_some();
-                    self.time_way = main_screen::next_time_way(self.time_way, timed);
-                }
-                if area.name == main_screen::GAME_MENU {
-                    self.menu = true;
-                }
-                if area.name == moo3_client::encyclopedia::BUTTON && !right {
-                    self.open_encyclopedia();
-                }
-                if area.name == main_screen::SITREP {
-                    self.press_sitrep();
-                }
+        // Clicks inside an open screen stay there.
+        let used = self.bar_click(&areas, q, right, state)
+            || (self.open.is_some() && q[1] > main_screen::FRAME_ORIGIN[1]);
+        (used, None)
+    }
+
+    /// A click on the main screen's own buttons (`areas`): the top bar's
+    /// and the tabs. Whether it was on one. The ASSEMBLY screens leave the
+    /// bars in the open: a button that opens a screen closes them first.
+    fn bar_click(
+        &mut self,
+        areas: &[moo3_client::screen::Area],
+        q: [f32; 2],
+        right: bool,
+        state: &GameState,
+    ) -> bool {
+        let Some(area) = moo3_client::screen::hit(areas, q) else {
+            return false;
+        };
+        if let Some(target) = &area.opens {
+            self.close_assembly();
+            self.press_department(target, state);
+        }
+        if area.name == main_screen::END_TURN && !right {
+            self.end_turn = true;
+        }
+        if area.name == main_screen::TIME_DISPLAY && !right {
+            let timed = self.turn_clock.is_some();
+            self.time_way = main_screen::next_time_way(self.time_way, timed);
+        }
+        if area.name == main_screen::GAME_MENU {
+            self.menu = true;
+        }
+        if area.name == moo3_client::encyclopedia::BUTTON && !right {
+            self.close_assembly();
+            self.open_encyclopedia();
+        }
+        if area.name == main_screen::SITREP {
+            self.close_assembly();
+            self.press_sitrep();
+        }
+        true
+    }
+
+    /// GROUND FORCES or SHIP TASK FORCE is up.
+    fn assembling(&self) -> bool {
+        self.formation.is_some() || self.task_force.is_some()
+    }
+
+    /// Closes them as their CANCEL does, with what was picked: the original
+    /// presses it for the button that opens another screen (`0x9d9254`).
+    fn close_assembly(&mut self) {
+        self.formation = None;
+        self.task_force = None;
+    }
+
+    /// A click at `q` with one of them up. They fill the game's screen
+    /// between the bars, whose buttons still work; but an open list, or the
+    /// box saying why a ship cannot join, takes every click.
+    fn assembly_click(
+        &mut self,
+        layout: &moo3_data::layout::Layout,
+        q: [f32; 2],
+        right: bool,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<Command> {
+        let keeps = self.formation.as_ref().is_some_and(|f| f.list_down())
+            || self.task_force.as_ref().is_some_and(|f| f.list_down());
+        let [lo, hi] = main_screen::MAP_BOX;
+        if !keeps && !(lo[1]..hi[1]).contains(&q[1]) {
+            if let Some(window) = &mut self.formation {
+                window.stop_typing();
+            }
+            if let Some(window) = &mut self.task_force {
+                window.stop_typing();
+            }
+            let view = View {
+                hide: main_screen::view_hidden(),
+                ..View::default()
+            };
+            let areas = moo3_client::screen::areas(layout, [0.0, 0.0], &view);
+            self.bar_click(&areas, q, right, state);
+            return None;
+        }
+        if self.formation.is_some() {
+            return self.formation_click(q, right, state, player, queued);
+        }
+        let act = TaskForceAct::Click(q, right);
+        self.task_force_act(act, state, player, queued)
+    }
+
+    /// A hot key with one of them up. Those that stand for a button do as
+    /// it does; the map's and those of the screen behind do nothing
+    /// (`0x452620`, `0x95846c`). Whether the key goes on.
+    fn key_over_assembly(&mut self, key: moo3_client::hotkeys::HotKey) -> bool {
+        use moo3_client::hotkeys::HotKey;
+        if !self.assembling() {
+            return true;
+        }
+        match key {
+            HotKey::Department(_) | HotKey::Encyclopedia | HotKey::SitRep | HotKey::Map => {
+                self.close_assembly();
                 true
             }
-            // Clicks inside an open screen stay there.
-            None => self.open.is_some() && q[1] > main_screen::FRAME_ORIGIN[1],
-        };
-        (used, None)
+            HotKey::EndTurn | HotKey::List => true,
+            _ => false,
+        }
     }
 
     /// A department's button: its screen opens, or closes when it is open.
@@ -7544,8 +7624,7 @@ impl Hud {
             || self.waiting
             || self.in_phase()
             || self.ground.is_some()
-            || self.formation.is_some()
-            || self.task_force.is_some()
+            || self.task_force.as_ref().is_some_and(|f| f.asks())
             || self.confirm_exit
             || self.confirm_new
             || self.saves.is_some()
@@ -11570,6 +11649,7 @@ impl App {
             && h.alarm_box.is_none()
             && h.battle.is_none()
             && h.ground.is_none()
+            && !h.assembling()
             && !h.in_phase()
             && !h.confirm_exit
             && !h.confirm_new
@@ -12965,6 +13045,9 @@ impl App {
         if self.net.as_ref().is_some_and(|net| net.busy) {
             return;
         }
+        // The turn takes the ASSEMBLY screens down with it (`0x44f920`):
+        // nothing on them is an order yet.
+        self.hud.close_assembly();
         for order in self.hud.school_orders(&self.session.state, true) {
             self.session.queue(order);
         }
@@ -13462,6 +13545,9 @@ impl App {
             return;
         }
         if self.hud.hot_list && key != HotKey::List {
+            return;
+        }
+        if !self.hud.key_over_assembly(key) {
             return;
         }
         let viewer = main_screen::shown_empire(state, me);
@@ -15724,33 +15810,41 @@ mod tests {
         (hud, GameState::with_empires(3, &config, &empires))
     }
 
+    fn tag(s: &str) -> moo3_data::layout::Tag {
+        let mut b = [b' '; 8];
+        b[8 - s.len()..].copy_from_slice(s.as_bytes());
+        moo3_data::layout::Tag(b)
+    }
+
+    /// A rect of a layout. Links: first child, parent, previous, next,
+    /// first hook.
+    fn rect(
+        id: u32,
+        name: &str,
+        links: [u32; 5],
+        at: [f32; 2],
+        size: [f32; 2],
+    ) -> moo3_data::layout::Node {
+        use moo3_data::layout::{Kind, Node, Value};
+        let float = |v: f32| Value::U32(v.to_bits());
+        let mut values: Vec<Value> = links.into_iter().map(Value::U32).collect();
+        values.extend([1.0, 1.0, 1.0, at[0], at[1], 0.0].map(float));
+        values.extend([0; 3].map(Value::U16));
+        values.extend([0.0, 0.0, 0.0, size[0], size[1], 0.0].map(float));
+        Node {
+            id,
+            class: tag("EUINRECT"),
+            name: tag(name),
+            kind: Kind::Rect,
+            values,
+        }
+    }
+
     /// LIST OF SPIES lies over the tabs that open it and AGENTS IN THE
     /// FIELD: they still take their clicks. The places are the original's.
     #[test]
     fn the_spy_lists_page_leaves_its_tabs_clickable() {
         use moo3_data::layout::{Kind, Layout, Node, Tag, Value};
-        let tag = |s: &str| {
-            let mut b = [b' '; 8];
-            b[8 - s.len()..].copy_from_slice(s.as_bytes());
-            Tag(b)
-        };
-        // Links: first child, parent, previous, next, first hook.
-        let rect = |id, name: &str, links: [u32; 5], at: [f32; 2], size: [f32; 2]| {
-            let float = |v: f32| Value::U32(v.to_bits());
-            let mut values: Vec<Value> = links.into_iter().map(Value::U32).collect();
-            values.extend([1.0, 1.0, 1.0, at[0], at[1], 0.0].map(float));
-            values.extend([0; 3].map(Value::U16));
-            values.extend([0.0, 0.0, 0.0, size[0], size[1], 0.0].map(float));
-            let (class, name) = (tag("EUINRECT"), tag(name));
-            let kind = Kind::Rect;
-            Node {
-                id,
-                class,
-                name,
-                kind,
-                values,
-            }
-        };
         let opens = |id, owner, target: &str| Node {
             id,
             class: tag("SMRTAPTR"),
@@ -15831,6 +15925,263 @@ mod tests {
                 Some(None)
             );
             assert!(!hud.personnel.spy_list, "AGENTS IN THE FIELD opens");
+        }
+    }
+
+    /// The main screen's bars, as the original places them, and the two
+    /// ASSEMBLY screens as one empty rect each.
+    fn bars_game() -> (Hud, GameState) {
+        use moo3_data::layout::{Kind, Layout, Node, Tag, Value};
+        let mut nodes = Vec::new();
+        // Its place in the file is its number; a hook's is 100 more.
+        let mut put = |name: &str, links: [u32; 4], at, size, opens: &str| {
+            let id = nodes.len() as u32 / 2 + 1;
+            let [child, parent, before, after] = links;
+            nodes.push(rect(
+                id,
+                name,
+                [child, parent, before, after, id + 100],
+                at,
+                size,
+            ));
+            let mut values: Vec<Value> = [id, 0, 0].map(Value::U32).to_vec();
+            values.extend([Value::U8(5), Value::Strs(Vec::new())]);
+            values.push(Value::Tag(Tag([0; 8])));
+            values.push(Value::Str(opens.into()));
+            nodes.push(Node {
+                id: id + 100,
+                class: tag(if opens.is_empty() {
+                    "CALBKATO"
+                } else {
+                    "SMRTAPTR"
+                }),
+                name: tag(""),
+                kind: Kind::Hook,
+                values,
+            });
+        };
+        let tab = [97.0, 45.0];
+        put("MainRect", [2, 0, 0, 0], [0.0; 2], [800.0, 600.0], "");
+        put(
+            main_screen::GAME_MENU,
+            [8, 1, 0, 3],
+            [2.0, 1.0],
+            [116.0, 16.0],
+            "",
+        );
+        put(
+            main_screen::SITREP,
+            [0, 1, 2, 4],
+            [123.0, 1.0],
+            [100.0, 16.0],
+            "",
+        );
+        put(
+            main_screen::TIME_DISPLAY,
+            [0, 1, 3, 5],
+            [220.0, 1.0],
+            [128.0, 16.0],
+            "",
+        );
+        put(
+            moo3_client::encyclopedia::BUTTON,
+            [0, 1, 4, 6],
+            [572.0, 1.0],
+            [136.0, 16.0],
+            "",
+        );
+        put(
+            main_screen::END_TURN,
+            [0, 1, 5, 7],
+            [705.0, -2.0],
+            [90.0, 24.0],
+            "",
+        );
+        put("empr_btn", [0, 1, 6, 0], [203.0, 555.0], tab, EMPIRE);
+        put(
+            main_screen::GAME_MENU_LIST,
+            [9, 2, 0, 0],
+            [0.0, 17.0],
+            [116.0, 126.0],
+            "",
+        );
+        let items = [
+            main_screen::NEW_GAME,
+            main_screen::RACE_PICKS,
+            main_screen::OPTIONS,
+            main_screen::LOAD_GAME,
+            main_screen::SAVE_GAME,
+            main_screen::QUIT_GAME,
+        ];
+        for (k, name) in (0u32..).zip(items) {
+            let before = if k == 0 { 0 } else { 8 + k };
+            let after = if k == 5 { 0 } else { 10 + k };
+            let at = [0.0, 18.0 * k as f32];
+            put(name, [0, 8, before, after], at, [116.0, 18.0], "");
+        }
+        let layout = |name: &str, nodes| Layout {
+            name: name.into(),
+            flags: 0,
+            nodes,
+        };
+        let (mut hud, state) = notes_game();
+        hud.settings.masters_notes = false;
+        hud.notes.off = true;
+        hud.layout = Some(layout("PlayingGame", nodes));
+        for name in [
+            moo3_client::formation_window::LAYOUT,
+            moo3_client::task_force_window::LAYOUT,
+        ] {
+            let page = rect(1, name, [0; 5], [0.0; 2], [796.0, 529.0]);
+            hud.all
+                .insert(name.to_ascii_lowercase(), layout(name, vec![page]));
+        }
+        (hud, state)
+    }
+
+    const EMPIRE: &str = "MainUI_EmpirePanel_Frame";
+
+    /// Puts GROUND FORCES up over the planet screen, or SHIP TASK FORCE.
+    fn assemble(hud: &mut Hud, state: &GameState, ships: bool) {
+        let me = EmpireId(1);
+        hud.open = Some(main_screen::PLANET_INFO.to_owned());
+        if ships {
+            hud.open_task_force(state, me, &[], 0, None);
+        } else {
+            let goes = moo3_client::formation_window::Goes::Planet(0);
+            hud.form_force(state, me, &[], 0, goes);
+        }
+    }
+
+    /// The tabs, SITREP and ENCYCLOPEDIA close GROUND FORCES and SHIP TASK
+    /// FORCE as CANCEL does and open their screens (`0x44fd00`, `0x44dd80`,
+    /// `0x44e180`); TURN ends the turn, and the time box leaves them up.
+    #[test]
+    fn the_games_bars_work_over_the_assembly_screens() {
+        let (mut hud, state) = bars_game();
+        let me = Some(EmpireId(1));
+        let up = |hud: &Hud| (hud.formation.is_some(), hud.task_force.is_some());
+        for ships in [false, true] {
+            assemble(&mut hud, &state, ships);
+            assert_eq!(up(&hud), (!ships, ships));
+            // Its own area, and the bars where no button is: nothing.
+            for q in [[400.0, 300.0], [400.0, 10.0], [650.0, 580.0]] {
+                assert_eq!(hud.click(q, false, &state, me, &[]), (true, None));
+                assert_eq!(up(&hud), (!ships, ships));
+                assert_eq!(hud.open.as_deref(), Some(main_screen::PLANET_INFO));
+            }
+            let way = hud.time_way;
+            assert_eq!(
+                hud.click([280.0, 9.0], false, &state, me, &[]),
+                (true, None)
+            );
+            assert_ne!(hud.time_way, way, "the time box");
+            assert_eq!(up(&hud), (!ships, ships));
+
+            assert_eq!(
+                hud.click([250.0, 580.0], false, &state, me, &[]),
+                (true, None)
+            );
+            assert_eq!(hud.open.as_deref(), Some(EMPIRE));
+            assert_eq!(up(&hud), (false, false));
+
+            assemble(&mut hud, &state, ships);
+            assert_eq!(
+                hud.click([170.0, 9.0], false, &state, me, &[]),
+                (true, None)
+            );
+            assert_eq!(hud.open.as_deref(), Some(main_screen::SITREP));
+            assert_eq!(up(&hud), (false, false));
+
+            assemble(&mut hud, &state, ships);
+            assert_eq!(
+                hud.click([640.0, 9.0], false, &state, me, &[]),
+                (true, None)
+            );
+            assert!(hud.encyclopedia.take().is_some());
+            assert_eq!(up(&hud), (false, false));
+
+            // TURN gives no order of its own, and the next turn finds no
+            // window left over.
+            assemble(&mut hud, &state, ships);
+            assert_eq!(
+                hud.click([750.0, 9.0], false, &state, me, &[]),
+                (true, None)
+            );
+            assert!(std::mem::take(&mut hud.end_turn));
+            let mut session = Session::new(state.clone(), me);
+            hud.end_turn(&mut session);
+            assert_eq!(up(&hud), (false, false));
+            assert_eq!(session.state.turn, state.turn + 1);
+        }
+    }
+
+    /// GAME MENU's list and what its items open lie over the two screens,
+    /// which stay as they were (`0x44e630`); Escape closes the top one
+    /// first (`0x452160`).
+    #[test]
+    fn the_game_menu_opens_over_the_assembly_screens() {
+        let (mut hud, state) = bars_game();
+        let me = Some(EmpireId(1));
+        for ships in [false, true] {
+            assemble(&mut hud, &state, ships);
+            let up = |hud: &Hud| hud.formation.is_some() || hud.task_force.is_some();
+            let item = |hud: &mut Hud, row: f32| {
+                assert_eq!(hud.click([60.0, 9.0], false, &state, me, &[]), (true, None));
+                assert!(hud.menu && up(hud), "the list is down");
+                let at = [60.0, 18.0 + 18.0 * row + 9.0];
+                assert_eq!(hud.click(at, false, &state, me, &[]), (true, None));
+                assert!(!hud.menu && up(hud), "row {row}");
+            };
+            item(&mut hud, 0.0);
+            assert!(hud.confirm_new);
+            assert!(hud.escape() && !hud.confirm_new && up(&hud));
+            item(&mut hud, 2.0);
+            assert!(hud.options.take().is_some());
+            item(&mut hud, 3.0);
+            assert!(hud.saves.take().is_some());
+            item(&mut hud, 4.0);
+            assert!(hud.saves.take().is_some());
+            item(&mut hud, 5.0);
+            assert!(hud.confirm_exit);
+            assert!(hud.escape() && !hud.confirm_exit && up(&hud));
+            // A click off the list closes it alone.
+            hud.click([60.0, 9.0], false, &state, me, &[]);
+            hud.click([400.0, 300.0], false, &state, me, &[]);
+            assert!(!hud.menu && up(&hud));
+            // Then Escape closes the screen, and the planet is there again.
+            assert!(hud.escape() && !up(&hud));
+            assert_eq!(hud.open.as_deref(), Some(main_screen::PLANET_INFO));
+        }
+    }
+
+    /// The hot keys work as the buttons do.
+    #[test]
+    fn keys_do_not_wait_for_the_assembly_screens() {
+        use moo3_client::hotkeys::HotKey;
+        let (mut hud, state) = bars_game();
+        for ships in [false, true] {
+            // (key, whether it does something, whether the screen stays)
+            for (key, goes_on, stays) in [
+                (HotKey::Department(2), true, false),
+                (HotKey::Encyclopedia, true, false),
+                (HotKey::SitRep, true, false),
+                (HotKey::Map, true, false),
+                (HotKey::EndTurn, true, true),
+                (HotKey::List, true, true),
+                (HotKey::Home, false, true),
+                (HotKey::Colony, false, true),
+                (HotKey::Planet { back: false }, false, true),
+                (HotKey::Tab { back: false }, false, true),
+                (HotKey::Level, false, true),
+            ] {
+                assemble(&mut hud, &state, ships);
+                assert!(!hud.keys_wait());
+                assert_eq!(hud.key_over_assembly(key), goes_on, "{key:?}");
+                assert_eq!(hud.assembling(), stays, "{key:?}");
+                hud.close_assembly();
+            }
+            assert!(hud.key_over_assembly(HotKey::Home), "on the map");
         }
     }
 

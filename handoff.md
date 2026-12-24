@@ -1,40 +1,39 @@
-# Handoff: lasting goodwill for given planets and technologies (row 9.65), 2026-12-24
+# Handoff: the game's buttons over GROUND FORCES and SHIP TASK FORCE (row 7.14), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
-`git show 9cb5f1e:handoff.md` (the forced labourer lost on Achird I),
-`git show 2a92012:handoff.md` (the SitRep after giving a planet away) and
-the ones it names; their "Not done", "Next" and "Left" still stand, but for
-the goodwill, which is done here.
+`git show 17b8b174:handoff.md` (goodwill for given planets) and the ones it
+names; their "Left" and "For the next QA" still stand.
+The thread before this one (Ship Design's lists, #555) keeps its own in
+[`docs/handoffs/ship-design-list-rows/handoff.md`](docs/handoffs/ship-design-list-rows/handoff.md).
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/gift-goodwill.md`](docs/plans/gift-goodwill.md);
-the rule is in `diplomacy.md`, "Lasting goodwill".
+Plan and outcome:
+[`docs/plans/ground-forces-menus.md`](docs/plans/ground-forces-menus.md); the
+original's rules are in `ui-layouts.md`, "The game's buttons over the ASSEMBLY
+screens".
 
-* A planet given away raises the taker's `BaseCore` towards the giver by its
-  people per region plus its regions, less what is left of the last planet's
-  (which wears off by 1 a turn). A technology raises it by 2 for each level
-  the taker is short on its first requirement, or by 1.
-* Gifts and accepted demands earn it; exchanges and counter-offers do not. It
-  never fades; its readers count at most 60. No die is drawn.
-* The import reads the two new figures from an original save.
-* Games saved by earlier builds stop at their first turn, as the state's hash
-  takes in the two figures.
-* Checked in the port on the KLACKON turn 200 save: Voross IV given to the
-  Devin (21.18 people, 5 regions) takes their `BaseCore` from -6 to 3;
-  technologies add 1, or 4 to the Kinokovi, 2 levels short.
-* The two install tests the last handoff lists as failing pass now, on all
-  four sets of saves; which change fixed them was not traced.
+* The two screens took every click. Now the tabs, SITREP and ENCYCLOPEDIA
+  close them as CANCEL does (picks are lost) and open their screens; TURN ends
+  the turn with no order from them; GAME MENU and the time box leave them up
+  with their picks. The hot keys follow the buttons.
+* Read from the original's program. Only GAME MENU, SITREP and EMPIRE were
+  seen in the running original, by QA, over GROUND FORCES.
 
 ## Left
 
-* The amounts were read in the exe, not seen in a save: none of the original's
-  saves at hand holds a planet gift.
+* The planet screen is not there again when the SitRep or a tab's screen,
+  opened over it, closes. In the original it is, if the planet was opened from
+  the map or a system. The port holds one open screen.
+* The original's next and previous planet keys and Tab still work the planet
+  screen behind these two; the port ignores them.
 
 ## For the next QA
 
-* On the KLACKON turn 200 save give Voross IV to the Devin in the original,
-  keep its autosave of the turn the planet changes hands, and compare the Devin
-  side's `+8` and `BaseCore` with the port's.
+* In the original, press TURN with GROUND FORCES up: the program says the turn
+  ends, the screen goes and no force is made.
+* In the original, open one of the screen's lists and click a tab: the port
+  only closes the list, which is a guess.
+* Losing the picks to a tab or SITREP is the original's way, not a bug.
