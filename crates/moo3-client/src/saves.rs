@@ -490,15 +490,27 @@ impl Panel {
         })
     }
 
+    /// A click on a row lights it; its name stays out of the name box
+    /// (`0x449df0`).
     pub fn pick(&mut self, row: usize) {
-        if let Some(s) = self.saves.get(row) {
+        if row < self.saves.len() {
             self.picked = Some(row);
-            self.name = TextField::with(&s.name, NAME_MAX);
         }
     }
 
+    /// A double click on a row loads it, or puts its name in the name box.
+    fn take(&mut self, row: usize) -> Option<Act> {
+        self.pick(row);
+        if self.mode == Mode::Load {
+            return self.confirm();
+        }
+        self.name = TextField::with(&self.saves.get(row)?.name, NAME_MAX);
+        None
+    }
+
     /// Reads the folder again, after a save or delete: nothing is picked.
-    /// The player's own saves come first, by name, then the autosaves.
+    /// The player's own saves come first, by name, capitals before small
+    /// letters (`0x4b1b30`), then the autosaves.
     pub fn refresh(&mut self) {
         self.picked = None;
         self.saves = if self.plans {
@@ -521,7 +533,7 @@ impl Panel {
             }
         }
         self.saves
-            .sort_by_cached_key(|s| (s.auto, s.name.to_lowercase(), s.original));
+            .sort_by_cached_key(|s| (s.auto, s.name.clone(), s.original));
     }
 
     /// A save's name as the list shows it. The port's folder and the
@@ -549,18 +561,22 @@ impl Panel {
     }
 
     /// A click `at` in the list box, `size` big: its bar scrolls it, and a
-    /// row is picked.
-    pub fn list_click(&mut self, at: [f32; 2], size: [f32; 2]) {
+    /// row is picked, or taken with a double click.
+    pub fn list_click(&mut self, at: [f32; 2], size: [f32; 2], double: bool) -> Option<Act> {
         let fit = self.fit(size[1]);
         if at[0] >= ROW_WIDTH {
             self.bar = self.bar.press(at[1], fit);
-            return;
+            return None;
         }
         let row = ((at[1].max(0.0) + self.bar.above(fit)) / ROW) as usize;
         if row < self.saves.len() {
             crate::screen::set_pressed(crate::screen::LIST_PICK);
+            if double && self.picked == Some(row) {
+                return self.take(row);
+            }
             self.pick(row);
         }
+        None
     }
 
     fn target(&self) -> PathBuf {
@@ -841,7 +857,7 @@ mod tests {
         assert!(p.content(size[1]).thumbs.contains_key(LIST_THUMB));
         // The down arrow moves the thumb five pixels of the 74 it can go,
         // and the list as much of its 184.
-        p.list_click([580.0, 170.0], size);
+        p.list_click([580.0, 170.0], size, false);
         assert_eq!((top(&p).0, top(&p).1[0].as_str()), (-12.0, "s00"));
         // The wheel moves it as far, to the last row's foot and no further.
         p.scroll(1, size[1]);
@@ -849,11 +865,15 @@ mod tests {
         p.scroll(50, size[1]);
         assert_eq!((top(&p).0, top(&p).1[0].as_str()), (-4.0, "s06"));
         assert_eq!(p.picked, None, "the bar picks nothing");
-        p.list_click([20.0, 170.0], size);
+        p.list_click([20.0, 170.0], size, false);
         assert_eq!(p.click(CONFIRM), Some(Act::Load("s11.moo3save".into())));
         // The thumb dragged to the top.
-        crate::thumb::press([580.0, 150.0], || p.list_click([580.0, 150.0], size));
-        crate::thumb::again(-500.0, || p.list_click([580.0, 150.0], size));
+        crate::thumb::press([580.0, 150.0], || {
+            p.list_click([580.0, 150.0], size, false);
+        });
+        crate::thumb::again(-500.0, || {
+            p.list_click([580.0, 150.0], size, false);
+        });
         crate::thumb::release();
         assert_eq!((top(&p).0, top(&p).1[0].as_str()), (0.0, "s00"));
         // A list that fits has nothing to scroll.
@@ -914,7 +934,7 @@ mod tests {
         autosave(&d, 3, &save(2)).unwrap();
         let p = Panel::open(Mode::Load, d.clone(), "");
         let names: Vec<_> = p.saves.iter().map(|s| s.name.as_str()).collect();
-        assert_eq!(names, ["KLACKON", "newgame", "QA T3", "AutoSave_00003"]);
+        assert_eq!(names, ["KLACKON", "QA T3", "newgame", "AutoSave_00003"]);
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -1110,7 +1130,8 @@ mod tests {
         write(&path_for(&d, "mine"), &save(1)).unwrap();
         let mut p = Panel::open(Mode::Save, d.clone(), "new one");
         assert_eq!(p.click(CONFIRM), Some(Act::Save(path_for(&d, "new one"))));
-        p.pick(0);
+        p.list_click([5.0, 5.0], [400.0, 176.0], false);
+        p.list_click([5.0, 5.0], [400.0, 176.0], true);
         assert_eq!(p.name.text, "mine");
         assert_eq!(p.click(CONFIRM), None);
         assert_eq!(p.question(), Some(OVERWRITE_PANEL));
@@ -1133,7 +1154,7 @@ mod tests {
         p.pick(0);
         // Typing does nothing on the load panel.
         p.key(Some(&Key::Text("x".into())));
-        assert_eq!(p.name.text, "only");
+        assert_eq!(p.name.text, "");
         assert_eq!(p.click(CONFIRM), Some(Act::Load(path_for(&d, "only"))));
         assert_eq!(p.click(DELETE), None);
         assert_eq!(p.question(), Some(DELETE_PANEL));
@@ -1144,6 +1165,17 @@ mod tests {
             rows,
             [(0.0, ["only", "3", "race 5"].map(String::from), true)]
         );
+        // A double click loads it, or names it in the SAVE panel.
+        let (row, size) = ([5.0, 5.0], [400.0, 176.0]);
+        let mut p = Panel::open(Mode::Load, d.clone(), "");
+        assert_eq!(p.list_click(row, size, false), None);
+        let taken = p.list_click(row, size, true);
+        assert_eq!(taken, Some(Act::Load(path_for(&d, "only"))));
+        let mut p = Panel::open(Mode::Save, d.clone(), "mine");
+        p.list_click(row, size, false);
+        assert_eq!(p.name.text, "mine");
+        p.list_click(row, size, true);
+        assert_eq!(p.name.text, "only");
         let empty = Panel::open(Mode::Load, scratch("none"), "");
         assert_eq!(empty.picked, None);
         let _ = std::fs::remove_dir_all(&d);

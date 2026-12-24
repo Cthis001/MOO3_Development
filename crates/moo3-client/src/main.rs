@@ -1297,10 +1297,10 @@ struct Hud {
     quit: bool,
     /// What changed in the last turn.
     sitrep: Vec<moo3_client::sitrep::Item>,
-    /// The SitRep's filter boxes (`sitrep::FILTERS`), and how far its list
-    /// is scrolled.
+    /// The SitRep's filter boxes (`sitrep::FILTERS`), and the first
+    /// report its list shows.
     sitrep_filters: u16,
-    sitrep_bar: Bar,
+    sitrep_scroll: usize,
     /// The links of the reports as last drawn, and where they lead.
     sitrep_links: std::cell::RefCell<Vec<(moo3_client::screen::Area, SitrepLink)>>,
     /// The empire screen's open policy panel, by index into
@@ -1708,8 +1708,14 @@ fn personnel_press(
         (personnel::DISMISS, _) => return Some(office.dismiss(p)),
         (personnel::RETIRE, _) => return Some(office.retire(p)),
         (personnel::CIRCLE_BOX, _) => p.menu = !right,
-        (personnel::RECRUIT, _) => return Some(office.recruit(p)),
-        (personnel::DELETE, _) => return Some(office.delete(p)),
+        (personnel::RECRUIT, _) => {
+            p.checked = true;
+            return Some(office.recruit(p));
+        }
+        (personnel::DELETE, _) => {
+            p.checked = true;
+            return Some(office.delete(p));
+        }
         (personnel::RECALL, _) => return Some(office.recall(p)),
         // The panels over the screen take what falls on them.
         _ if [personnel::INSERTION, personnel::SPIES_TAB].contains(&hit.panel.as_str()) => {}
@@ -2549,7 +2555,7 @@ impl Hud {
             quit: false,
             sitrep: Vec::new(),
             sitrep_filters: moo3_client::sitrep::ALL_FILTERS,
-            sitrep_bar: Bar::default(),
+            sitrep_scroll: 0,
             sitrep_links: Default::default(),
             policy: None,
             government_pick: None,
@@ -4112,7 +4118,7 @@ impl Hud {
     /// What the player hears after a turn, from the state before it.
     fn turn_done(&mut self, before: &GameState, session: &Session, report: &TurnReport) {
         moo3_client::thumb::release();
-        self.sitrep_bar = Bar::default();
+        self.sitrep_scroll = 0;
         self.sitrep = match session.player {
             Some(me) => {
                 moo3_client::sitrep::changes(before, &session.state, report, me, &self.names)
@@ -4225,7 +4231,7 @@ impl Hud {
         self.fo_bills = Default::default();
         self.fo_exchange = Default::default();
         self.sitrep.clear();
-        self.sitrep_bar = Bar::default();
+        self.sitrep_scroll = 0;
     }
 
     /// Whether the turn's SitRep opens by itself.
@@ -4511,12 +4517,6 @@ impl Hud {
                     .checks
                     .insert(name.into(), self.sitrep_filters & bit != 0);
             }
-            let list = moo3_client::screen::areas(screen, [0.0; 2], &View::default());
-            if let Some(list) = list.iter().find(|a| a.name == "ReprtRct") {
-                let fit = scroll_bar::fit(list, &self.sitrep_heights());
-                self.sitrep_bar
-                    .show(screen, &list.name, fit, &mut content.view);
-            }
             // The reports are drawn from their templates
             // ([`Hud::sitrep_items`]); a plain list only without them.
             if !self
@@ -4645,7 +4645,6 @@ impl Hud {
         let mut p = std::mem::take(&mut self.personnel);
         let office = self.office(state, player, queued);
         let double = self.double && !right;
-        p.checked = p.espionage;
         let acts = personnel_press(&office, &mut p, &self.all, &hit, q, double, right);
         self.personnel = p;
         let mut orders = Vec::new();
@@ -5991,7 +5990,7 @@ impl Hud {
         player: Option<EmpireId>,
     ) {
         self.sitrep.clear();
-        self.sitrep_bar = Bar::default();
+        self.sitrep_scroll = 0;
         if let (Some(last), Some(me)) = (last, player) {
             let (before, report) = (&last.before, &last.report);
             self.sitrep = moo3_client::sitrep::changes(before, state, report, me, &self.names);
@@ -6194,7 +6193,9 @@ impl Hud {
                     .find(|a| a.name == moo3_client::saves::LIST && a.contains(q));
                 match (list, panel.ask) {
                     (Some(a), None) => {
-                        panel.list_click([q[0] - a.at[0], q[1] - a.at[1]], a.size);
+                        let at = [q[0] - a.at[0], q[1] - a.at[1]];
+                        self.save_acts
+                            .extend(panel.list_click(at, a.size, self.double));
                     }
                     _ => {
                         let name = moo3_client::screen::hit(&parts, q).map(|a| a.name.clone());
@@ -6497,15 +6498,27 @@ impl Hud {
                     .find(|(n, _)| Some(*n) == hit);
                 if let Some((_, bit)) = filter {
                     self.sitrep_filters ^= bit;
-                    self.sitrep_bar = Bar::default();
+                    self.sitrep_scroll = 0;
                     return (true, None);
                 }
-                // Its scroll bar, down the list's right edge.
+                // Its scroll bar, down the list's right edge: a report
+                // by the arrows, four by the track.
                 let list = tables.iter().find(|a| a.name == "ReprtRct");
                 if let Some(list) = list.filter(|a| a.contains(q)) {
-                    if scroll_bar::over(list, q) {
-                        let fit = scroll_bar::fit(list, &self.sitrep_heights());
-                        self.sitrep_bar = self.sitrep_bar.press(q[1] - list.at[1], fit);
+                    let bar = moo3_client::screen::SCROLL_ARROW;
+                    if q[0] >= list.at[0] + list.size[0] - bar {
+                        let y = q[1] - list.at[1];
+                        let by: isize = if y < bar {
+                            -1
+                        } else if y >= list.size[1] - bar {
+                            1
+                        } else if y < list.size[1] / 2.0 {
+                            -4
+                        } else {
+                            4
+                        };
+                        let most = self.shown_sitrep().len().saturating_sub(1);
+                        self.sitrep_scroll = self.sitrep_scroll.saturating_add_signed(by).min(most);
                         return (true, None);
                     }
                     // Only the linked words take a click.
@@ -8377,11 +8390,19 @@ impl Hud {
                 .question()
                 .and_then(|q| self.all.get(&q.to_ascii_lowercase()));
             if let Some(ask) = ask {
-                // Its tile is see-through: back it.
-                let parts = moo3_client::screen::areas(ask, [0.0, 0.0], &View::default());
-                if let Some(whole) = parts.first() {
-                    out.push(dark_backing(whole.at, whole.size));
+                // The question about deleting darkens everything once more
+                // (`0x449d22`), the one about saving over a save its panel.
+                let mut dim = shaded();
+                if saves.ask == Some(moo3_client::saves::Ask::Overwrite) {
+                    let panel = self.all.get(&saves.layout().to_ascii_lowercase());
+                    let parts = panel
+                        .map(|p| moo3_client::screen::areas(p, [0.0; 2], &View::default()))
+                        .unwrap_or_default();
+                    if let Some(whole) = parts.first() {
+                        (dim.at, dim.size) = (whole.at, whole.size);
+                    }
                 }
+                out.push(dim);
                 moo3_client::screen::cover();
                 out.extend(lay_out(ask, [0.0, 0.0], &View::default(), painter));
             }
@@ -8719,7 +8740,8 @@ impl Hud {
     }
 
     /// The SitRep's reports, each in its colour's template
-    /// (`0x457190`), stacked down the report list and cut at its edges.
+    /// (`0x457190`), stacked down the report list from `sitrep_scroll`,
+    /// as many as fit.
     /// The planets screen's lines, each drawn from the original's line
     /// template with its middle and details templates in it, the picked
     /// one highlighted.
@@ -9473,11 +9495,7 @@ impl Hud {
         let Some(list) = areas.iter().find(|a| a.name == "ReprtRct") else {
             return out;
         };
-        let heights = self.sitrep_heights();
-        let above = self.sitrep_bar.above(scroll_bar::fit(list, &heights));
-        let items = self.shown_sitrep();
-        for (i, y) in scroll_bar::showing(&heights, above, list.size[1]) {
-            let (item, y) = (items[i].clone(), list.at[1] + y);
+        for (item, y, _) in self.sitrep_rows(list) {
             let template = sitrep::template(item.severity).to_ascii_lowercase();
             let Some(l) = self.all.get(&template) else {
                 continue;
@@ -9503,37 +9521,47 @@ impl Hud {
             let live = shown.zip(leads).filter_map(|(a, to)| Some((a, to?)));
             self.sitrep_links.borrow_mut().extend(live);
         }
-        scroll_bar::within(out, list)
+        out
     }
 
-    /// How far each shown report's top is from the next one's: its
-    /// template's height and the gap under it.
-    fn sitrep_heights(&self) -> Vec<f32> {
+    /// The reports that fit the SitRep's list, from the scrolled one down:
+    /// each with its top and its height.
+    fn sitrep_rows(
+        &self,
+        list: &moo3_client::screen::Area,
+    ) -> Vec<(moo3_client::sitrep::Item, f32, f32)> {
         use moo3_client::sitrep;
-        let high = |item: &sitrep::Item| {
+        let items = self.shown_sitrep();
+        let first = self.sitrep_scroll.min(items.len().saturating_sub(1));
+        let mut y = list.at[1];
+        let bottom = list.at[1] + list.size[1];
+        let mut out = Vec::new();
+        for item in items.into_iter().skip(first) {
             let template = sitrep::template(item.severity).to_ascii_lowercase();
-            let root = self.all.get(&template).and_then(|l| l.roots().next());
-            root.and_then(|r| r.size())
-                .map_or(0.0, |s| s[1] + sitrep::ITEM_GAP)
-        };
-        self.shown_sitrep().iter().map(high).collect()
+            let Some(root) = self.all.get(&template).and_then(|l| l.roots().next()) else {
+                continue;
+            };
+            let h = root.size().unwrap_or_default()[1];
+            if y + h > bottom && y > list.at[1] {
+                break;
+            }
+            out.push((item, y, h));
+            y += h + sitrep::ITEM_GAP;
+        }
+        out
     }
 
-    /// Turns the wheel `by` notches over the SitRep or the Planets screen.
-    fn list_wheel(&mut self, by: isize, state: &GameState, player: Option<EmpireId>) {
-        let area = |screen: &str, name: &str| {
-            let screen = self.all.get(&screen.to_ascii_lowercase())?;
-            let areas = moo3_client::screen::areas(screen, [0.0; 2], &View::default());
-            areas.into_iter().find(|a| a.name == name)
+    /// Turns the wheel `by` notches over the Planets screen.
+    fn planets_wheel(&mut self, by: isize, state: &GameState, player: Option<EmpireId>) {
+        let screen = main_screen::PLANETS_SCREEN.to_ascii_lowercase();
+        let Some(screen) = self.all.get(&screen) else {
+            return;
         };
-        if self.open.as_deref() == Some(main_screen::SITREP) {
-            if let Some(list) = area("Sitrep_screen", "ReprtRct") {
-                let fit = scroll_bar::fit(&list, &self.sitrep_heights());
-                self.sitrep_bar = self.sitrep_bar.step(by, fit);
-            }
-        } else if let Some(list) = area(main_screen::PLANETS_SCREEN, main_screen::PLANET_LIST) {
+        let areas = moo3_client::screen::areas(screen, [0.0; 2], &View::default());
+        let list = areas.iter().find(|a| a.name == main_screen::PLANET_LIST);
+        if let Some(list) = list {
             let lines = self.planet_spots(state, player).map_or(0, |s| s.len());
-            let fit = main_screen::planet_fit(lines, &list);
+            let fit = main_screen::planet_fit(lines, list);
             self.planet_bar = self.planet_bar.step(by, fit);
         }
     }
@@ -13818,9 +13846,10 @@ impl ApplicationHandler for App {
                     return;
                 }
                 if self.hud.open.as_deref() == Some(main_screen::SITREP) {
-                    let (state, player) = (&self.session.state, self.session.player);
-                    self.hud
-                        .list_wheel((-steps).round() as isize, state, player);
+                    let by = (-steps).round() as i64;
+                    let now = self.hud.sitrep_scroll as i64;
+                    let most = self.hud.shown_sitrep().len().saturating_sub(1) as i64;
+                    self.hud.sitrep_scroll = (now + by).clamp(0, most.max(0)) as usize;
                     self.refresh();
                     return;
                 }
@@ -13839,7 +13868,7 @@ impl ApplicationHandler for App {
                 if self.hud.open.as_deref() == Some(main_screen::PLANETS_FRAME) {
                     let (state, player) = (&self.session.state, self.session.player);
                     self.hud
-                        .list_wheel((-steps).round() as isize, state, player);
+                        .planets_wheel((-steps).round() as isize, state, player);
                     self.refresh();
                     return;
                 }

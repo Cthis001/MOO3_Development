@@ -171,9 +171,9 @@ pub struct Picks {
     pub spy_list: bool,
     /// AGENT INSERTION is open over the spy list.
     pub inserting: bool,
-    /// Something was pressed since the tab opened, so RECRUIT THIS SPY
-    /// TYPE has been checked: until then it is lit on a full line too
-    /// (`0x445140` runs before the screen is up).
+    /// RECRUIT THIS SPY TYPE or DELETE SELECTED was pressed since the tab
+    /// opened, so the first has been checked: until then it is lit on a
+    /// full line too (`0x445140` runs before the screen is up).
     pub checked: bool,
     /// The circle to recruit, 1 to 6 (0 reads as 1).
     pub circle: u8,
