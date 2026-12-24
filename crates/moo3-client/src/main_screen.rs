@@ -1444,6 +1444,9 @@ pub const MAP_ROWS: (f32, f32) = (54.0, 555.0);
 /// where white shows 57 and the bars at the top and the bottom are as ever.
 pub const DIMMED: (f32, f32) = (21.0, 555.0);
 pub const DIM: u8 = 198;
+/// What darkens the whole screen behind the panels that save and load:
+/// a quarter of its light is left (QA's pictures of the original).
+pub const SHADE: u8 = 191;
 /// The panel's boxes, which keep a click from the map under them.
 pub const PANEL_BOXES: [&str; 3] = ["TFrcsBkg", "Top", "Bottom"];
 
@@ -7080,6 +7083,14 @@ pub fn planet_order(
 /// is the next one's top.
 pub const PLANET_LINE: &str = "PlanStat2";
 pub const PLANET_LINE_STEP: f32 = 77.0;
+
+/// How the planets list's `lines` fit its box.
+pub fn planet_fit(lines: usize, list: &crate::screen::Area) -> crate::scroll_bar::Fit {
+    crate::scroll_bar::Fit {
+        room: list.size[1],
+        tall: lines as f32 * PLANET_LINE_STEP,
+    }
+}
 /// The picked line's highlight (`PlanSelBig`).
 pub const PLANET_PICKED: &str = "PlanSelBig";
 /// Where the middle column's template (`PlStInha` for the viewer's own

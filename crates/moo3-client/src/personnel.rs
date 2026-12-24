@@ -171,6 +171,10 @@ pub struct Picks {
     pub spy_list: bool,
     /// AGENT INSERTION is open over the spy list.
     pub inserting: bool,
+    /// Something was pressed since the tab opened, so RECRUIT THIS SPY
+    /// TYPE has been checked: until then it is lit on a full line too
+    /// (`0x445140` runs before the screen is up).
+    pub checked: bool,
     /// The circle to recruit, 1 to 6 (0 reads as 1).
     pub circle: u8,
     /// The circles' drop-down list is open.
@@ -202,6 +206,7 @@ impl Picks {
     /// Opens the LEADERS tab, on its first leader (`0x444ef0`).
     pub fn open_leaders(&mut self) {
         self.espionage = false;
+        self.checked = false;
         self.leader = 0;
         self.about = 0;
         self.first[List::Council as usize] = 0;
@@ -1059,7 +1064,7 @@ pub fn espionage_content(office: &Office<'_>, picks: &Picks) -> ScreenContent {
     v.texts
         .insert(UPKEEP.into(), format!("{} AU", upkeep(state, me)));
     let trainees = office.trainees();
-    if !office.room(trainees.len()) {
+    if picks.checked && !office.room(trainees.len()) {
         v.buttons.insert(RECRUIT.into(), 3);
     }
     let picked = office.picked(picks, List::Training);
@@ -1312,6 +1317,15 @@ mod tests {
         assert_eq!(o.delete(&picks), [Act::Withdraw(queued[0].clone())]);
         // Without rules there is no room for another.
         assert_eq!(o.recruit(&mut picks.clone()), []);
+        // Its button is lit all the same until something is pressed.
+        let c = espionage_content(&o, &picks);
+        assert_eq!(c.view.buttons.get(RECRUIT), None);
+        let pressed = Picks {
+            checked: true,
+            ..picks.clone()
+        };
+        let c = espionage_content(&o, &pressed);
+        assert_eq!(c.view.buttons.get(RECRUIT), Some(&3));
         // An empty line's button is greyed, and so is RECALL AGENTS.
         let c = espionage_content(&office(&state, me, &[]), &picks);
         assert_eq!(c.view.buttons.get(DELETE), Some(&3));

@@ -1,4 +1,4 @@
-//! The tab's scroll bars, which move by pixels as the original's do.
+//! Scroll bars that move their lists by pixels, as the original's do.
 //!
 //! An arrow (`TMADJBTN`, its value 5 or -5) and a notch of the wheel
 //! (`0x706c10`) move the thumb five pixels down or up its track, and the
@@ -8,7 +8,8 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use crate::image::Placed;
-use crate::screen::{Area, SCROLL_ARROW};
+use crate::screen::{Area, View, SCROLL_ARROW};
+use moo3_data::layout::Layout;
 
 /// How far an arrow or a notch of the wheel moves a thumb.
 const STEP: f32 = 5.0;
@@ -91,6 +92,19 @@ impl Bar {
         }
     }
 
+    /// Puts the bar of the box `name` of `layout` in `view`: its thumb, or
+    /// greyed arrows with nothing to scroll.
+    pub fn show(self, layout: &Layout, name: &str, fit: Fit, view: &mut View) {
+        let Some(thumb) = crate::screen::bar_name(layout, name) else {
+            return;
+        };
+        if fit.fits() {
+            view.still.push(thumb);
+        } else {
+            view.thumbs.insert(thumb, self.thumb(fit));
+        }
+    }
+
     /// Where the view puts the thumb (`View::thumbs`).
     pub fn thumb(self, fit: Fit) -> [f32; 2] {
         let track = fit.track();
@@ -131,6 +145,36 @@ pub fn row_at(rows: &[f32], y: f32) -> Option<usize> {
         top += h;
         inside
     })
+}
+
+/// Whether `q` is on the bar down the right edge of the box `area`.
+pub fn over(area: &Area, q: [f32; 2]) -> bool {
+    area.contains(q) && q[0] >= area.at[0] + area.size[0] - WIDE
+}
+
+/// What of `drawn` shows between the top and the foot of the box `area`.
+pub fn within(drawn: Vec<Placed>, area: &Area) -> Vec<Placed> {
+    let lo = [f32::MIN, area.at[1]];
+    let hi = [f32::MAX, area.at[1] + area.size[1]];
+    let cut = |p| crate::image::clipped(p, lo, hi);
+    drawn.into_iter().filter_map(cut).collect()
+}
+
+/// The rows of a list with `above` pixels of it over its box, `room` high,
+/// that show in it, whole or cut, and how far down the box each starts.
+pub fn showing(rows: &[f32], above: f32, room: f32) -> Vec<(usize, f32)> {
+    let mut y = -above;
+    let mut out = Vec::new();
+    for (i, h) in rows.iter().enumerate() {
+        if y >= room {
+            break;
+        }
+        if y + h > 0.0 {
+            out.push((i, y));
+        }
+        y += h;
+    }
+    out
 }
 
 /// Cuts a picture to what is between two corners; `None` when nothing is

@@ -30,10 +30,9 @@ use crate::main_screen::{bill_title, shown_empire, ELECTION_AT, SENATE_TAB};
 use crate::screen::{self, colour_15, Area, Painter, View};
 use crate::system_screen::GREYED;
 
-use bar::Bar;
+use crate::scroll_bar::{self as bar, Bar};
 use propose::Propose;
 
-mod bar;
 pub mod propose;
 
 type Layouts = HashMap<String, Layout>;
