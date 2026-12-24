@@ -4619,7 +4619,7 @@ impl Hud {
         }
         let panels = self.personnel_panels(screen, origin, state, player, queued);
         let all = std::iter::once((screen, origin, content)).chain(panels);
-        let mut found = None;
+        let mut found: Option<PersonnelHit> = None;
         // The topmost panel takes the click.
         for (layout, at, content) in all {
             let parts = moo3_client::screen::areas(layout, at, &content.view);
@@ -4629,6 +4629,15 @@ impl Hud {
             let rect = moo3_client::screen::hit(&parts, q);
             let office = self.office(state, player, queued);
             let list = office.list_at(&self.personnel, &self.all, layout, &parts, q);
+            // LIST OF SPIES' page lies over the tabs beside its place, which
+            // still take the clicks it has no use for.
+            let on_tab = found.as_ref().is_some_and(|h| {
+                let opens = h.opens.as_deref();
+                opens == Some(personnel::AGENTS_TAB) || opens == Some(personnel::SPIES_TAB)
+            });
+            if layout.name == personnel::SPIES_TAB && rect.is_none() && list.is_none() && on_tab {
+                continue;
+            }
             found = Some(PersonnelHit {
                 panel: layout.name.clone(),
                 name: rect.map(hit_name).unwrap_or_default(),
@@ -15472,6 +15481,116 @@ mod tests {
             ..GalaxyConfig::default()
         };
         (hud, GameState::with_empires(3, &config, &empires))
+    }
+
+    /// LIST OF SPIES lies over the tabs that open it and AGENTS IN THE
+    /// FIELD: they still take their clicks. The places are the original's.
+    #[test]
+    fn the_spy_lists_page_leaves_its_tabs_clickable() {
+        use moo3_data::layout::{Kind, Layout, Node, Tag, Value};
+        let tag = |s: &str| {
+            let mut b = [b' '; 8];
+            b[8 - s.len()..].copy_from_slice(s.as_bytes());
+            Tag(b)
+        };
+        // Links: first child, parent, previous, next, first hook.
+        let rect = |id, name: &str, links: [u32; 5], at: [f32; 2], size: [f32; 2]| {
+            let float = |v: f32| Value::U32(v.to_bits());
+            let mut values: Vec<Value> = links.into_iter().map(Value::U32).collect();
+            values.extend([1.0, 1.0, 1.0, at[0], at[1], 0.0].map(float));
+            values.extend([0; 3].map(Value::U16));
+            values.extend([0.0, 0.0, 0.0, size[0], size[1], 0.0].map(float));
+            let (class, name) = (tag("EUINRECT"), tag(name));
+            let kind = Kind::Rect;
+            Node {
+                id,
+                class,
+                name,
+                kind,
+                values,
+            }
+        };
+        let opens = |id, owner, target: &str| Node {
+            id,
+            class: tag("SMRTAPTR"),
+            name: tag(""),
+            kind: Kind::Hook,
+            values: vec![
+                Value::U32(owner),
+                Value::U32(0),
+                Value::U32(0),
+                Value::U8(1),
+                Value::Strs(vec!["but_bevtab_lt_2pb".into()]),
+                Value::Tag(Tag([0; 8])),
+                Value::Str(target.into()),
+                Value::Str(personnel::RIGHT_AT.into()),
+            ],
+        };
+        let layout = |name: &str, nodes| Layout {
+            name: name.into(),
+            flags: 0,
+            nodes,
+        };
+        let page = [380.0, 344.0];
+        let screen = vec![
+            rect(
+                1,
+                "espRRght",
+                [2, 0, 0, 0, 0],
+                [376.0, 109.0],
+                [390.0, 370.0],
+            ),
+            rect(2, "espRApAF", [0, 1, 0, 3, 20], [5.0, 6.0], [156.0, 32.0]),
+            opens(20, 2, personnel::AGENTS_TAB),
+            rect(3, "espRApLS", [0, 1, 2, 4, 30], [230.0, 6.0], [155.0, 32.0]),
+            opens(30, 3, personnel::SPIES_TAB),
+            rect(
+                4,
+                personnel::RIGHT_AT,
+                [5, 1, 3, 0, 0],
+                [5.0, 26.0],
+                [380.0, 324.0],
+            ),
+            rect(
+                5,
+                personnel::AGENTS_PANEL,
+                [0, 4, 0, 0, 0],
+                [0.0, -20.0],
+                page,
+            ),
+        ];
+        let list = vec![rect(1, "espListR", [0; 5], [0.0, -20.0], page)];
+
+        let (mut hud, state) = notes_game();
+        let me = Some(moo3_core::EmpireId(1));
+        for l in [
+            layout(personnel::SCREEN, Vec::new()),
+            layout(personnel::ESPIONAGE_SCREEN, screen),
+            layout(personnel::SPIES_TAB, list),
+        ] {
+            hud.all.insert(l.name.to_ascii_lowercase(), l);
+        }
+        hud.open = Some("MainUI_LeadersPanel_Frame".to_owned());
+        // Where QA clicked.
+        let (agents, spies) = ([452.0, 126.0], [705.0, 126.0]);
+        for _ in 0..2 {
+            assert_eq!(
+                hud.personnel_click(spies, false, &state, me, &[]),
+                Some(None)
+            );
+            assert!(hud.personnel.spy_list);
+            // The tab of the open page leaves it open, and so does a click
+            // on the page.
+            for q in [spies, [500.0, 300.0]] {
+                assert_eq!(hud.personnel_click(q, false, &state, me, &[]), Some(None));
+                assert!(hud.personnel.spy_list);
+            }
+            assert_eq!(
+                hud.personnel_click(agents, false, &state, me, &[]),
+                Some(None)
+            );
+            assert!(!hud.personnel.spy_list, "AGENTS IN THE FIELD opens");
+        }
     }
 
     /// The box's button, where the box for a long text puts it.

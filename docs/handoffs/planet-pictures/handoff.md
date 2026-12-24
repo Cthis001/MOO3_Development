@@ -1,4 +1,4 @@
-# Handoff: planet pictures (row 7.14), 2026-12-24
+# Handoff: planet pictures (rows 7.14 and 9.26), 2026-12-24
 
 Status lives in [`docs/project-plan.md`](../../project-plan.md).
 
