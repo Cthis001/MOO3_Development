@@ -446,10 +446,13 @@ fn value_written(state: &GameState, names: &Names, kind: &str, v: &Value) -> Wri
             Some(Link::Research(id.clone()))
         }
         Value::Empire(_) if links_empires(kind) => Some(Link::Diplomacy),
-        Value::Bill { id, target } => Some(Link::Bill {
-            id: *id,
-            target: *target,
-        }),
+        // One that failed or passed is a plain name.
+        Value::Bill { id, target } if matches!(kind, kind::BILL_PROPOSED | kind::BILL_SECONDED) => {
+            Some(Link::Bill {
+                id: *id,
+                target: *target,
+            })
+        }
         Value::Leader(_) if kind != kind::LEADER_DIED => Some(Link::Leaders),
         Value::Spy(n) => Some(Link::Spy(*n)),
         _ if kind == kind::SENATE_ELECTION_STARTS => Some(Link::Senate),
@@ -1077,6 +1080,10 @@ mod tests {
             kind::TECH_COMPLETE,
             kind::EXP_ENTIRE_SYSTEM,
             kind::SENATE_ELECTION_STARTS,
+            kind::BILL_PROPOSED,
+            kind::BILL_SECONDED,
+            kind::BILL_FAIL,
+            "LW01SSIT",
             "SpyDeadKilledCapturedE",
             "SpyBuilt",
         ];
@@ -1137,6 +1144,15 @@ mod tests {
         let title = Value::Text("President".into());
         let vote = leads(kind::SENATE_ELECTION_STARTS, &title, None);
         assert_eq!(vote, [Some(Link::Senate)]);
+        let id = moo3_sim::senate::BillId::Law(0);
+        let bill = Value::Bill { id, target: None };
+        for k in [kind::BILL_PROPOSED, kind::BILL_SECONDED] {
+            let to = Some(Link::Bill { id, target: None });
+            assert_eq!(leads(k, &bill, None), [to], "{k}");
+        }
+        for k in [kind::BILL_FAIL, "LW01SSIT"] {
+            assert!(leads(k, &bill, None).is_empty(), "{k}");
+        }
         assert_eq!(
             leads("SpyDeadKilledCapturedE", &them, None),
             [Some(Link::Diplomacy)]

@@ -643,7 +643,8 @@ const UNDERLINE_GAP: f32 = 2.0;
 const LINK_RECT: &str = "HYPRLINK";
 
 /// Underlines the links of a text's drawn `lines` (each at its place, as
-/// high as said), in the words' colour, or in black under the pointer
+/// high as said), each through the one character after its name as the
+/// original's are ("Tania III!", the space after "Diplomacy"), in the words' colour, or in black under the pointer
 /// (`0x702ef0`); and keeps where they are ([`links_shown`]).
 fn underline(
     lines: &[String],
@@ -667,10 +668,13 @@ fn underline(
     for (line, &(at, high)) in lines.iter().zip(places) {
         // The pieces between the marks: every other one is a link.
         let mut before = String::new();
-        for (i, piece) in line.split(LINK_END).enumerate() {
+        let mut pieces = line.split(LINK_END).enumerate().peekable();
+        while let Some((i, piece)) = pieces.next() {
             if i % 2 == 1 {
+                let next = pieces.peek().and_then(|(_, p)| p.chars().next());
+                let name: String = piece.chars().chain(next).collect();
                 let at = [at[0] + wide(&before), at[1]];
-                let size = [wide(piece), high];
+                let size = [wide(&name), high];
                 let lit = is_lit(LINK_RECT, at);
                 let [r, g, b] = if lit {
                     [0, 0, 0]
@@ -2692,7 +2696,8 @@ mod tests {
             &mut out,
         );
         let sizes: Vec<_> = out.iter().map(|p| p.size).collect();
-        assert_eq!(sizes, [[35.0, 10.0], [65.0, 10.0], [40.0, 1.0]]);
+        // The line runs on under the space after the name.
+        assert_eq!(sizes, [[35.0, 10.0], [65.0, 10.0], [45.0, 1.0]]);
         let line = out[1].at;
         assert_eq!(out[2].at, [line[0], line[1] + 10.0]);
         assert_eq!(
@@ -2701,7 +2706,7 @@ mod tests {
         );
         let links = links_shown();
         assert_eq!(links.len(), 1);
-        assert_eq!((links[0].at, links[0].size), (line, [40.0, 10.0]));
+        assert_eq!((links[0].at, links[0].size), (line, [45.0, 10.0]));
         assert_eq!(links[0].label, "Tond III");
         assert!(links_shown().is_empty());
         // Under the pointer.
@@ -2718,6 +2723,21 @@ mod tests {
         assert_eq!(out[2].image.rgba, [0, 0, 0, 255]);
         set_lit(None);
         links_shown();
+        // Under a stop, but not the spaces after it; and to the text's end.
+        for (after, wide) in [("!  Now", 45.0), ("", 40.0)] {
+            let words = format!("{}{after}", linked("Tond III"));
+            let mut out = Vec::new();
+            place_text(
+                [10.0, 20.0],
+                [200.0, 40.0],
+                &words,
+                &style,
+                &mut Ink,
+                &mut out,
+            );
+            assert_eq!(out[1].size, [wide, 1.0], "{after:?}");
+            links_shown();
+        }
     }
 
     #[test]
