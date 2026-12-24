@@ -28,6 +28,7 @@ Needs `pip install --user pefile capstone`.
 | `ptrscan.py` | `python ptrscan.py moo3.exe 91f654` | Finds every place a 32-bit pointer value appears in the image. |
 | `lan_capture.py` | `python lan_capture.py capture.pcap [slot,turn]` | Reads a tcpdump capture of the original's LAN game (port 25711): discovery packets, each stream's events, and every command buffer decrypted and parsed into orders. Keep the capture in the workspace. |
 | `moo3-wine-setup.sh` | `bash moo3-wine-setup.sh [folder-with-installer]` | On a Linux PC: installs the GOG original under Wine (its own 32-bit prefix `~/.wine-moo3`), writes the registry key the game reads, a launcher `~/moo3.sh`, and opens port 25711 for LAN play. Safe to run again. |
+| `qa_copy.sh` | `qa_copy.sh start orig`, `click orig x,y`, `shot orig out.png`, ... | On the Linux QA PC: runs extra copies of the original and the port on invisible screens, beside the first copy. See [`qa-copies.md`](qa-copies.md). |
 
 ## Ghidra (headless)
 
