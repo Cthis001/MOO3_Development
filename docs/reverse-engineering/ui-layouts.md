@@ -771,6 +771,25 @@ planet itself, not that view.
 
 These lines have no "- " in front, unlike the Build Queue's.
 
+**Economic** (`0x4cb270`), checked against QA's figures of Achird I to IV:
+
+* Mil, Plt, Econ, Terr and Research are categories 1 to 5 by `0x4cb0a0`: the
+  category's whole AU (slot `0x3f4`, `0x69b3b0`: budget x share / 1000, cut)
+  turned back into thousandths of the budget (slot `0x3f0`, `0x69b2c0`) and
+  divided by 10, cut. Mostly that is the share cut to whole per cent; with a
+  budget under 1000 AU it can be less.
+* Tax Rate: the rate (slot `0x9c`, `0x69da90`, colony `+0x80`) x 1000,
+  rounded (`0x6f3b50`), then divided by 10, cut. The planet's own screen
+  rounds, so 18.9% reads 18% here and 19% there (original-bugs row 160).
+* Econ AI: `PEconAIR`, a check box (`but_checkbox`), ticked by the viceroy
+  byte (slot `0x3c4`, `0x6af2d0`, planet `+0x178`), the same as `BuildAIR`.
+  Its callback `0x4cb1e0` calls slot `0x3cc` (`0x6a1a40`), which gives order
+  72. Only the viewer's own planets have it: the rest show Special
+  (`0x4cbc60`).
+
+The port: `economic_details`, `order_planet_line` (this turn's orders) and
+`planet_econ_ai_under` in `main_screen.rs`.
+
 **The order buttons** (`0x4cd6c0`; the answer is `0x4cbe50`: 0 active, 1
 active and pressed, 2 grey). All are grey with no planet picked. No ship is
 looked for.
@@ -1750,6 +1769,21 @@ Set beside the original's with KLACKON's turn-200 save, Achird I
   is the squad of the viewer's species group (`0x90fbe8`). More... shows for a
   unit only (`0x734960` takes it away), Disband Selected for either; there is
   no Move button.
+- **SPACE** (`0x57b860`) picks the first task force of the star's list as it is
+  filled, whoever's it is, as a click would: row lit, figures, picture, and
+  Disband Selected active if it is the viewer's (`0x57a6f0`). It picks
+  nothing where only orbital stations or system ships are: those rows are
+  added without a press. Picked by hand, such a row has a picture and no
+  figures, and the button stays grey. One ship among them, the viewer's,
+  makes the button active, to scrap it or take that back (`PLTSCRAP`,
+  `PLTUNSCR`).
+- **A click on the picked row** leaves it picked (`0x700430`: a row turns off
+  only with `+0x40` set, which `0x700280` clears).
+- **The larger panels' headings**: a panel's foot stays where the small one's
+  was (`0x728c60` moves its top by the difference of the heights), and the
+  bar is the panel's child, 22 above its top. With the layout's 22 for the
+  top bar: MILITARY INFO 466 + 20 - 454 + 22 = 54, PLANET CLASSIFICATIONS 358 +
+  83 - 262 + 22 = 201, DEMOGRAPHIC INFO 511 + 20 - 451 + 22 = 102.
 
 On the Planets list (`0x4cd6c0`, `0x4cbfa0`) the three orders are greyed with
 nothing picked. Send Colony Ship is greyed on an owned planet; Send Outpost
@@ -2704,11 +2738,19 @@ The holder column's species and race words, the list's own order, the
 money line and Shipyard Capacity are ported since; see "Planets list's
 order and words (QA round 15)".
 
-Not ported yet: the food and minerals colours' exact rule (the port: green above need, yellow
-at it, red below). The original's (planet slots `0x400` to `0x414`), read
-but not ported: with v = the resource's balance + its need + what industry
-wants, v below what the planet makes is green, above it yellow, else white
-at balance 0 and red otherwise.
+**Food and minerals colours** (`0x4c9e70`; planet slots `0x400`, `0x404`,
+`0x408` for food and `0x40c`, `0x410`, `0x414` for minerals: `0x6a2320`,
+`0x6a23e0`, `0x6a24a0`, `0x6a2500`, `0x6a25c0`, `0x6a2680`). With v = the
+good's balance after sharing + what the people need + what industry wants:
+
+* v below what the planet makes: green, it gave some away;
+* v above it: yellow, it was given some;
+* the same: white with a balance of 0 or more (`0x6f4530` is "at least"),
+  red below, short with nothing shared.
+
+So the colour is about sharing, not about need: Achird III makes 3 food,
+far under its need, and is yellow because others feed it; its 905 minerals
+are white because none moved. The figures are rounded (`0x6f3b50`).
 
 ### The AU, Unrest and Build Queue lines (plan 9.65)
 

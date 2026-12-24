@@ -325,10 +325,10 @@ impl PlanetScreen {
 
     pub(super) fn classes<'a>(&self, g: &Game<'a>) -> Option<Vec<Layer<'a>>> {
         let me = g.state.empire(g.me()?)?;
-        let corner = [341.0, 202.0];
+        let corner = [341.0, 201.0];
         let back = Layer::seated(g, "Planet_Classifications_background", corner)?;
         let mut l = Layer::seated(g, "Planet_Classifications", corner)?;
-        let head = Layer::seated(g, "Planet_Classifications_panel2", [384.0, 202.0])?;
+        let head = Layer::seated(g, "Planet_Classifications_panel2", [384.0, 201.0])?;
         let plans = dev_plans::shown(&me.plans, g.queued);
         let (row, node) = template(g, "PlanetClassification_Policy_Template")?;
         for (k, name) in ["PCls1Scr", "PCls2Scr"].into_iter().enumerate() {

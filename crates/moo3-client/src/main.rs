@@ -7053,6 +7053,13 @@ impl Hud {
                         self.planet_details,
                         [q[0] - list.at[0], y],
                     );
+                    // A line's Econ AI box switches the viceroy (order 72,
+                    // `0x4cb1e0`).
+                    let econ_ai = main_screen::planet_econ_ai_under(
+                        self.planet_line_layout(self.planet_details),
+                        self.planet_details,
+                        [q[0] - list.at[0], y],
+                    );
                     let step = main_screen::PLANET_LINE_STEP;
                     let spot = match content.tables.first() {
                         Some(t) => t.row_at(list.at[1], q[1]),
@@ -7067,6 +7074,10 @@ impl Hud {
                         let own = main_screen::planet_rows(state, id)
                             .iter()
                             .any(|r| (r.star, r.orbit) == (star, orbit));
+                        if econ_ai && own && !right {
+                            let at = (star, orbit);
+                            return (true, main_screen::viceroy_order(state, at, queued));
+                        }
                         if let Some(which) = to_queue.filter(|_| own && !right) {
                             self.planet_pick = Some((star, orbit));
                             self.open_planet((star, orbit), Opener::List);
@@ -8909,6 +8920,7 @@ impl Hud {
             };
             let picked = main_screen::planet_picked_for(state, me, spot, queued);
             main_screen::mark_planet_line(&mut line, picked);
+            main_screen::order_planet_line(&mut line, state, &self.names, queued);
             let at = [list.at[0], y];
             let shift = |d: [f32; 2]| [at[0] + d[0], at[1] + d[1]];
             if let Some(g) = self.planet_globe(&line, painter) {
