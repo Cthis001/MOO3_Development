@@ -1,38 +1,38 @@
-# Handoff: casus belli after a planet gift (row 9.65), 2026-12-24
+# Handoff: a new colony's growth and landing report (QA 134, 135), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
-`git show e21aca2:handoff.md` (the planet's funding sliders, #559) and the ones
-it names; their "Left" and "For the next QA" still stand.
+`git show 3eb36678:handoff.md` (casus belli after a gift) and the ones it
+names; their "Left" and "For the next QA" still stand.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/gift-casus-belli.md`](docs/plans/gift-casus-belli.md);
-the rule is in `diplomacy.md` ("A gift, read") and "Lasting goodwill".
+Plan and outcome: [`docs/plans/new-colony-growth.md`](docs/plans/new-colony-growth.md).
 
-* A large gift costs the **taker's** casus belli, at once; the port took it off
-  the giver's, a turn late. Read in the original's program and in its saves.
-* What a planet is worth to an empire counts the lanes to a system it has lost,
-  too, and a given planet's worth is worked out when the gift is read.
-* The goodwill of #554 (`BaseCore` -6 to 3) is confirmed by the original's saves.
-* A port save in which a gift was sent stops at that turn ("another build").
+* The SitRep lists a report once when several of one kind read the same, as the
+  original: three colony ships landing on one planet are one line (134).
+* A new colony's fast growth (135) and the migration mark that stays a turn
+  longer (134b) are luck: migrants, not a wrong rule. Nothing changed there.
+* `crates/moo3-sim/tests/new_colony.rs` measures small planets on real saves
+  (ignored tests, run by hand).
 
 ## Left
 
-* The giver's worth of Voross IV in a message is 160,344 in the port, 79,080 in
-  the original's save: the port adds the owner's bonus (3 times the value,
-  doubled) when it lists the item, the original only when it reads slot 7
-  (`0x5b9960`). A gift does not use it. Not checked for exchanges and demands.
-* Trade agreements' size reads the same star slot 29 through
-  `trade_stars::systems_of`, which leaves lost systems out. Not checked.
-* A given technology's worth is still the one from when it was sent.
-* The Devin's gross product is 258,297 on turn 201, the original's 258,879.
+* The original's people of Drakka I read 1 lower than the port's usual game on
+  each turn (1067, 1089, 1111, 1134 against 1068, 1090, 1112, 1135). Rounding
+  down explains three of the four. Not traced.
+* Drakka I's most possible people on turn 202: 43090 in the original, 43420 in
+  the port, equal from turn 203. Not looked into.
+* The original keeps every report on a second list as well (`0x587b30`, `+0x44`);
+  who reads it is not traced.
+* QA 136 (a ship missing from Tarsin II's queue after loading) is not part of
+  this work.
 
 ## For the next QA
 
-* KLACKON turn 200, Voross IV to the Devin, Foreign Matrix: the second Casus
-  Belli value goes to -200 on turn 201 and stays, the first stays above 0, and
-  the Devin turn hostile in a few turns. Which turn is dice.
-* The original's saves hold more than the screen shows: `Save::small_sections`
-  gives each relation with both sides and the turn's log of modifiers.
+* Send colony ships to Drakka I from the KLACKON turn 200 save: turn 202 tells
+  of the landing once.
+* Judge a colony's growth over several games with different orders, or by
+  opening the original's autosave and playing one turn; one run each says
+  little.

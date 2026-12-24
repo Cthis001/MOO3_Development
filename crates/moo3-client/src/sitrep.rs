@@ -613,6 +613,18 @@ fn star_name(state: &GameState, star: moo3_core::StarId) -> String {
         .unwrap_or_else(|| format!("Star {}", star.0))
 }
 
+/// Add `kind`'s line to the list, unless one of the same kind and priority
+/// already reads the same (`0x5879a0`): three colony ships that land on one
+/// planet tell it once. `kinds` holds the kind of each line in `out`.
+fn file<'a>(out: &mut Vec<Item>, kinds: &mut Vec<&'a str>, kind: &'a str, item: Item) {
+    let same =
+        |(k, i): (&&str, &Item)| *k == kind && i.severity == item.severity && i.text == item.text;
+    if !kinds.iter().zip(out.iter()).any(same) {
+        kinds.push(kind);
+        out.push(item);
+    }
+}
+
 /// The reports an original save kept for its player (`SITREPSV`), as the
 /// original shows them when the save is loaded: `0x588430` posts each
 /// again through `0x587b30` with its saved values. Its four texts are the
@@ -630,38 +642,36 @@ pub fn from_save(
         let to = |kind: &str, id: &str, name: &str| leads(state, names, kind, id, name);
         read_links(text, &to).trimmed()
     };
-    let mut out: Vec<Item> = items
-        .iter()
-        .enumerate()
-        .map(|(i, saved)| {
-            let kind = names.reports.get(saved.kind.trim());
-            let severity = severity(kind.and_then(|k| k.priority));
-            let class = kind.map_or(0, |k| k.class);
-            let icon = kind.map(|k| k.icon.clone()).unwrap_or_default();
-            let written = match kind.filter(|k| !k.texts.is_empty()) {
-                Some(k) => {
-                    let pick = (state.turn as usize).wrapping_add(i) % k.texts.len();
-                    let keys = ["%subject%", "%value1%", "%value2%", "%value3%"];
-                    let mut values: Vec<_> = keys
-                        .into_iter()
-                        .zip(saved.texts.iter().map(|t| read(t)))
-                        .collect();
-                    values.push(("%race1%", Written::default()));
-                    values.push(("%race2%", Written::default()));
-                    fill(read(&k.texts[pick]), &values)
-                }
-                None => Written::plain(saved.kind.clone()),
-            };
-            Item {
-                severity,
-                text: written.text,
-                class,
-                icon,
-                links: written.links,
-                own: false,
+    let (mut out, mut kinds) = (Vec::new(), Vec::new());
+    for (i, saved) in items.iter().enumerate() {
+        let kind = names.reports.get(saved.kind.trim());
+        let severity = severity(kind.and_then(|k| k.priority));
+        let class = kind.map_or(0, |k| k.class);
+        let icon = kind.map(|k| k.icon.clone()).unwrap_or_default();
+        let written = match kind.filter(|k| !k.texts.is_empty()) {
+            Some(k) => {
+                let pick = (state.turn as usize).wrapping_add(i) % k.texts.len();
+                let keys = ["%subject%", "%value1%", "%value2%", "%value3%"];
+                let mut values: Vec<_> = keys
+                    .into_iter()
+                    .zip(saved.texts.iter().map(|t| read(t)))
+                    .collect();
+                values.push(("%race1%", Written::default()));
+                values.push(("%race2%", Written::default()));
+                fill(read(&k.texts[pick]), &values)
             }
-        })
-        .collect();
+            None => Written::plain(saved.kind.clone()),
+        };
+        let item = Item {
+            severity,
+            text: written.text,
+            class,
+            icon,
+            links: written.links,
+            own: false,
+        };
+        file(&mut out, &mut kinds, saved.kind.trim(), item);
+    }
     out.sort_by_key(|i| i.severity);
     out
 }
@@ -677,7 +687,7 @@ pub fn changes(
     player: EmpireId,
     names: &Names,
 ) -> Vec<Item> {
-    let mut out = Vec::new();
+    let (mut out, mut kinds) = (Vec::new(), Vec::new());
     for (i, r) in report.reports.iter().enumerate() {
         if r.empire != player {
             continue;
@@ -688,7 +698,7 @@ pub fn changes(
             continue;
         }
         let pick = (report.turn as usize).wrapping_add(i);
-        out.push(write(after, names, r, pick));
+        file(&mut out, &mut kinds, &r.kind, write(after, names, r, pick));
     }
     let mut add = |severity, text: String| {
         out.push(Item {
@@ -934,6 +944,53 @@ mod tests {
         let list = changes(&state, &turn, me, &names);
         assert_eq!(list.len(), 1, "{list:?}");
         assert_ne!(list[0].text, "Unknown");
+    }
+
+    /// Three colony ships landing on one planet make one line (QA 134): a
+    /// report is not listed again while one of its name reads the same. Those
+    /// that read otherwise stay, and so does another kind's.
+    #[test]
+    fn the_same_report_is_listed_once() {
+        let me = EmpireId(1);
+        let state = GameState::new(3, &GalaxyConfig::default());
+        let mut names = Names::default();
+        for kind in ["Landed", "Other"] {
+            names.reports.insert(
+                kind.into(),
+                Kind {
+                    priority: Some(Priority::Green),
+                    texts: vec!["Landed at %value1%.".into()],
+                    ..Kind::default()
+                },
+            );
+        }
+        let told = |kind: &str, n| Report::new(me, kind).value1(Value::Number(n));
+        let mut turn = state.clone().advance_turn();
+        turn.reports = vec![
+            told("Landed", 1),
+            told("Landed", 1),
+            told("Landed", 2),
+            told("Other", 1),
+            told("Landed", 1),
+        ];
+        let texts = |list: Vec<Item>| list.into_iter().map(|i| i.text).collect::<Vec<_>>();
+        let want = ["Landed at 1.", "Landed at 2.", "Landed at 1."];
+        assert_eq!(texts(changes(&state, &turn, me, &names)), want);
+        // A loaded save's reports are posted again the same way.
+        let saved = |kind: &str, n: &str| moo3_data::gam::small::SitRepItem {
+            kind: kind.into(),
+            field_08: 0,
+            field_10: 0,
+            texts: [String::new(), n.into(), String::new(), String::new()],
+            field_last: 0,
+        };
+        let items = [
+            saved("Landed", "1"),
+            saved("Landed", "1"),
+            saved("Landed", "2"),
+            saved("Other", "1"),
+        ];
+        assert_eq!(texts(from_save(&state, &names, &items)), want);
     }
 
     /// `PendingMessages` links to the DIPLOMACY tab, in the turn's list and
