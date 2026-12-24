@@ -6704,6 +6704,43 @@ pub fn known_planet_rows(state: &GameState, empire: EmpireId) -> Vec<PlanetRow> 
 /// The planets screen's order buttons (`PlsOrder`), by their words.
 pub const PLANET_ORDERS: [&str; 3] = ["Send Colony Ship", "Send Outpost Ship", "Set Migration"];
 
+/// Each order button's rect, which share a name.
+pub const PLANET_ORDER_RECTS: [&str; 3] = [
+    "PlsOrder@239,65/EUINRect@1,0",
+    "PlsOrder@239,65/EUINRect@168,0",
+    "PlsOrder@239,65/EUINRect@336,0",
+];
+
+/// How an order button shows for the picked planet (`0x4cbe50`): greyed
+/// (`None`), or whether it is down. The original asks by the planet's real
+/// owner, known to the viewer or not.
+/// - Send Colony Ship is greyed on a planet anyone owns, and down once a
+///   colony ship is to go there;
+/// - Send Outpost Ship is greyed there too, and where the viewer has its
+///   outpost;
+/// - Set Migration is greyed where the viewer may not make the planet a
+///   target (`0x693a30`), and down where it is one.
+pub fn planet_order_shows(
+    state: &GameState,
+    viewer: EmpireId,
+    button: usize,
+    (star, orbit): (usize, u8),
+    queued: &[Command],
+) -> Option<bool> {
+    let p = planet_at(state, star, orbit)?;
+    if button == 2 {
+        let at = moo3_core::StarId(u32::try_from(star).ok()?);
+        return state
+            .may_target(at, orbit, viewer)
+            .then(|| migration_target(p, star, viewer, queued));
+    }
+    if p.owner.is_some() || button == 1 && p.outpost_of() == Some(viewer) {
+        return None;
+    }
+    let sent = settlers_sent(state, star, orbit, viewer, queued);
+    Some(sent[button.min(1)])
+}
+
 /// The order a planets screen button gives for the picked planet:
 /// - Send Colony Ship and Send Outpost Ship send the first idle colony
 ///   task force of the viewer's that carries that kind of pod (colony or
@@ -6721,9 +6758,10 @@ pub fn planet_order(
 ) -> Option<Command> {
     let at = moo3_core::StarId(u32::try_from(star).ok()?);
     let p = planet_at(state, star, orbit)?;
+    // A greyed button does nothing.
+    let down = planet_order_shows(state, viewer, button, (star, orbit), queued)?;
     if button == 2 {
-        let bit = 1u32.checked_shl(viewer.0)?;
-        let on = p.migration_targets & bit == 0;
+        let on = !down;
         return Some(Command::SetMigrationTarget {
             star: at,
             orbit,
@@ -7562,17 +7600,9 @@ pub(crate) mod tests {
         assert_eq!(other.details, "PlanStat_Det_Special");
         assert!(other.details_view.texts["@10,1"].starts_with("Population : "));
         assert_eq!(next_planet_details(0, true), PLANET_DETAILS.len() - 1);
-        // Set Migration marks the picked planet, or unmarks it.
-        let star1 = moo3_core::StarId(1);
-        let order = planet_order(&state, me, 2, (1, 3), &[]);
-        assert_eq!(
-            order,
-            Some(Command::SetMigrationTarget {
-                star: star1,
-                orbit: 3,
-                on: true
-            })
-        );
+        // Set Migration is greyed on a planet the empire holds nothing of.
+        assert_eq!(planet_order_shows(&state, me, 2, (1, 3), &[]), None);
+        assert_eq!(planet_order(&state, me, 2, (1, 3), &[]), None);
         // With no colony task force, nothing is sent.
         assert_eq!(planet_order(&state, me, 0, (1, 3), &[]), None);
         // A funding slider's arrows step its share, counting this turn's

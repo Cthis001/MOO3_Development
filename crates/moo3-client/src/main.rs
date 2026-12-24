@@ -4071,11 +4071,16 @@ impl Hud {
                 let first = self.planet_scroll.min(table.rows.len().saturating_sub(1));
                 table.rows.drain(..first);
                 // The order buttons show (the original's
-                // `but_radio02_2pb`), greyed until a planet is picked.
-                let key = "PlsOrder/EUINRect".to_owned();
-                view.checks.insert(key.clone(), false);
-                if self.planet_pick.is_none() {
-                    view.buttons.insert(key, 3);
+                // `but_radio02_2pb`), each greyed by its own test, and all
+                // of them until a planet is picked (`0x4cd6c0`).
+                for (b, rect) in main_screen::PLANET_ORDER_RECTS.iter().enumerate() {
+                    let shows = self
+                        .planet_pick
+                        .and_then(|at| main_screen::planet_order_shows(state, id, b, at, queued));
+                    view.checks.insert((*rect).into(), shows == Some(true));
+                    if shows.is_none() {
+                        view.buttons.insert((*rect).into(), 3);
+                    }
                 }
                 content.view = view;
                 content.tables = if self
