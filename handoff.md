@@ -24,7 +24,8 @@ Plan and figures: [`docs/plans/9.8-unrest-turn-202.md`](docs/plans/9.8-unrest-tu
   first. Compare by opening the original's autosave of a turn in the port and
   playing one turn.
 * The original's saves of turns 200 to 205 are `unrest_t200_t205.zip` in the
-  project's files. The ground is `autosave_compare`'s `planet_unrest`.
+  project's files. Measure with `planet_unrest` in
+  `autosave_compare.rs` (`MOO3_COMPARE_DIR`).
 * The two figures on DEMOGRAPHIC INFO were not looked at in the window.
 
 ## Left
