@@ -486,8 +486,10 @@ recipient" in [`government-unrest-research.md`](government-unrest-research.md).
 A planet that lost it had less income, and the rule leaves a planet 10
 turns of income, so its gift jumped. With that fixed the sums are 38,818,
 24,810, 31,464 and 42,414 against the saves' 23,614, 20,148, 20,523 and
-22,896. What is left comes from income still a few percent off, which the
-rule multiplies by 10.
+22,896. With the Heavy Foot, the senate's laws and the labourers in
+government areas put right they are 36,097, 25,974, 31,808 and 30,468. What
+is left comes from incomes still off, mostly by the forced labour's dice,
+which the rule multiplies by 10.
 
 ## Pulling areas down (5.10)
 

@@ -32,4 +32,37 @@ save; computers' gifts were right on all but one planet, before and after):
 | 198 to 199 | 130,227 | 31,464 | 20,523 | 31,073 | 7,051 |
 | 199 to 200 | 147,849 | 42,414 | 22,896 | 33,167 | 9,309 |
 
-"Income off" adds up each planet's miss. No planet's income is exact yet.
+"Income off" adds up each planet's miss.
+
+## Part 2: closer gifts
+
+1. The top bar's estimate leaves the gifts out, as empire slot `0x468` does.
+2. The Heavy Foot of Government counts the systems in the empire's list, and
+   the senate's laws give nothing (original bug 123).
+3. Forced labourers count in the government, military and recreation areas'
+   pushes, and are those of before the turn's forced labour.
+4. The spending figures clean up at the planet's own modifiers.
+
+Each had a failing test first. After all four:
+
+| Turn | Gifts | Save | Gift misses | Income misses |
+|---|---|---|---|---|
+| 196 to 197 | 36,097 | 23,614 | 13,467 | 3,019 |
+| 197 to 198 | 25,974 | 20,148 | 17,342 | 5,325 |
+| 198 to 199 | 31,808 | 20,523 | 12,287 | 2,972 |
+| 199 to 200 | 30,468 | 22,896 | 9,422 | 2,776 |
+
+After step 2 alone the gifts of turn 199 to 200 went up (42,414 to 47,857):
+the too low upkeep had hidden part of the low incomes. The computers' planet
+incomes there miss by 36,988 in all (167,063 at the end of part 1).
+
+What is left is mostly the forced labour's dice. Of KLACKON's planet turns
+where labourers, areas and buildings agree with the save, 24 of 37 have the
+exact gross product; where the labourers differ, 16 of 132, and those hold
+80% of the misses. The misses still lean low (the product is 1% to 2% under
+the save's), which dice alone do not explain; that part is open.
+The gift rule keeps ten turns of income back, so it multiplies each miss.
+
+Tried and left out: the finance adviser's clean-up (`finance_ai.rs`) at the
+planet's own modifiers. On the early saves it made the unrest item exact on
+54 of 76 empire turns (56 without) and the grants on 33 (34).
