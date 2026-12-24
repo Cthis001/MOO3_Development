@@ -590,7 +590,7 @@ fn planet_money() {
 
 /// What spies do in a turn, over many dice: the `SpyMissions` rows, and
 /// for each save how often each mission's reports come in one turn with
-/// `MOO3_SPY_SEEDS` seeds (40), then how many technologies the person in
+/// `MOO3_SPY_SEEDS` seeds (40), then how many technologies each empire in
 /// it loses over ten turns with a quarter as many. Run as the probe above,
 /// with `spy_missions` for the test name.
 #[test]
@@ -649,8 +649,7 @@ fn spy_missions() {
         for seed in 0..seeds {
             let mut played = start.clone();
             played.seed = seed + 1;
-            played.advance(&[]);
-            for r in &played.reports {
+            for r in &played.advance(&[]).reports {
                 if told.contains(r.kind.as_str()) {
                     *kinds
                         .entry(format!("{} to {}", r.kind, r.empire.0))
@@ -662,16 +661,18 @@ fn spy_missions() {
         for seed in 0..seeds / 4 {
             let mut played = start.clone();
             played.seed = seed + 1;
-            let mut stolen = Vec::new();
+            let mut stolen: BTreeMap<u32, u32> = BTreeMap::new();
             for _ in 0..10 {
-                played.advance(&[]);
-                for r in &played.reports {
+                for r in &played.advance(&[]).reports {
                     if r.kind == "StealTechT" {
-                        stolen.push((played.turn, r.empire.0));
+                        *stolen.entry(r.empire.0).or_default() += 1;
                     }
                 }
             }
-            println!("  ten turns, seed {}: stolen from {stolen:?}", seed + 1);
+            println!(
+                "  ten turns, seed {}: thefts by victim {stolen:?}",
+                seed + 1
+            );
         }
     }
 }
