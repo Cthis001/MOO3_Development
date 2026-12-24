@@ -25,3 +25,14 @@ rising. At 100 ms apart it keeps up. The Planets list shows its end after 10.7 s
    what is drawn. Every layout keeps its pictures for the draw, which sends the last.
 3. Measure again on Windows as QA did it: 40 notches at 30 ms, read off the screen.
 4. Row 7.14, `docs/handoffs/fleets-wheel/handoff.md`, PR, merge once Windows and Linux pass.
+
+## Measured after the fix
+
+Windows, 1280x800, read off the screen, time from the last input to the final picture:
+
+| Case | Before | After |
+|---|---|---|
+| FLEETS, 40 notches 30 ms apart | none in 40 s | there before the last notch |
+| FLEETS, 5 notches 30 ms apart | 3.55 s | 0.18 s |
+| FLEETS, 40 clicks on the arrow 30 ms apart | none in 12 s | 0.56 s |
+| Planets, 40 notches 30 ms apart | 10.7 s | 0.08 s |
