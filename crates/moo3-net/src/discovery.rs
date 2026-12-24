@@ -208,32 +208,45 @@ fn network_broadcast(own: Ipv4Addr) -> Ipv4Addr {
     Ipv4Addr::new(a, b, c, 255)
 }
 
-/// Send a probe to each of `targets` (broadcast or single addresses) and
+/// How often a search asks again while it waits (the menu waits 400 ms): one datagram can be lost,
+/// and Windows drops one that comes just as the beacon's wait runs out
+/// (9 of 400 in a test on one machine).
+const ASK_AGAIN: Duration = Duration::from_millis(120);
+
+/// Send probes to each of `targets` (broadcast or single addresses) and
 /// gather the answers that arrive within `wait`, one per host and port.
 /// Answers from another protocol are kept, so the client can say why it
 /// cannot join.
 pub fn discover_at(targets: &[SocketAddr], wait: Duration) -> io::Result<Vec<Found>> {
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
     socket.set_broadcast(true)?;
+    let ask = || -> Vec<io::Result<usize>> {
+        let all = targets.iter().map(|t| socket.send_to(&probe(), t));
+        all.collect()
+    };
     // One target out of reach does not spoil the others.
-    let sent: Vec<_> = targets
-        .iter()
-        .map(|t| socket.send_to(&probe(), t))
-        .collect();
+    let sent = ask();
     if sent.iter().all(Result::is_err) {
         if let Some(Err(e)) = sent.into_iter().next() {
             return Err(e);
         }
     }
     let deadline = Instant::now() + wait;
+    let mut again = Instant::now() + ASK_AGAIN;
     let mut found: Vec<Found> = Vec::new();
     let mut buf = [0; 1024];
     loop {
-        let left = deadline.saturating_duration_since(Instant::now());
+        let now = Instant::now();
+        let left = deadline.saturating_duration_since(now);
         if left.is_zero() {
             break;
         }
-        socket.set_read_timeout(Some(left))?;
+        if now >= again {
+            ask();
+            again = now + ASK_AGAIN;
+        }
+        let quiet_for = left.min(again.saturating_duration_since(now));
+        socket.set_read_timeout(Some(quiet_for.max(Duration::from_millis(1))))?;
         match socket.recv_from(&mut buf) {
             Ok((n, from)) => {
                 if let Ok(info) = read_answer(&buf[..n]) {
@@ -243,16 +256,9 @@ pub fn discover_at(targets: &[SocketAddr], wait: Duration) -> io::Result<Vec<Fou
                     }
                 }
             }
-            Err(e) if quiet(&e) => {
-                // A reset is about an earlier datagram; keep listening
-                // until the deadline.
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                ) {
-                    break;
-                }
-            }
+            // Time to ask again, or a reset about an earlier datagram:
+            // keep listening until the deadline.
+            Err(e) if quiet(&e) => {}
             Err(e) => return Err(e),
         }
     }
@@ -336,6 +342,25 @@ mod tests {
         let found = discover_at(&[addr], Duration::from_millis(1500)).unwrap();
         assert_eq!(found[0].info.players, 3);
         drop(handle);
+    }
+
+    /// A probe that goes missing is made up for by the next.
+    #[test]
+    fn a_search_asks_again() {
+        let host = UdpSocket::bind("127.0.0.1:0").unwrap();
+        host.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let addr = host.local_addr().unwrap();
+        let thread = std::thread::spawn(move || {
+            let mut buf = [0; 64];
+            // The first is lost.
+            host.recv_from(&mut buf).unwrap();
+            let (n, from) = host.recv_from(&mut buf).unwrap();
+            assert!(is_probe(&buf[..n]));
+            host.send_to(&answer(&info()), from).unwrap();
+        });
+        let found = discover_at(&[addr], Duration::from_millis(1500)).unwrap();
+        thread.join().unwrap();
+        assert_eq!(found.len(), 1);
     }
 
     #[test]
