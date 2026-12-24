@@ -309,6 +309,62 @@ budget's big items other than intelligence (item 8) and tribute (item 7
 and the received total, 9.5), scrapping and the economy's robots are not
 in the sim yet, so their lines show 0.
 
+### How the ledger is drawn
+
+Each box holds one row template, `budLedIE`, with the line's name at the
+left and its figure, right-aligned, at the right; both 14 point, black.
+The first line fills it, and `0x5649c0` copies it one row height down for
+each line after it. The heights are the layout's own: 30 for the income,
+23 for the expenses. A line left out leaves no gap.
+
+* The income's total (`0x420ed0`) gets a `tUINodeRectAutoPosition` (vtable
+  `0x937818`, update `0x70ff20`) with both vertical anchors at 1, which
+  puts its bottom on the box's bottom, whatever the number of lines.
+* The expenses' total (`0x420f80`) moves one row further down, so one
+  empty row parts it from the last line.
+* The figures are `BUDGXXAU` (`%value% AU`) with the amount in full and a
+  comma every three digits (`0x6eb010`; mode 2 of `0x5641b0`). The four
+  balances use the same writer. A minus sign comes first.
+* The totals (`0x420d70`, `0x420da0`) add up every line, those below 0
+  that are left out too. The port's totals skip them (not changed here:
+  the amounts are other work).
+
+Ported in `moo3_client::ledger`. Checked against cthis's turn-20 picture
+of the original at 800 by 600: the first and last rows of both boxes and
+both totals are within a pixel. The rows keep the full 14 point
+(`View::unwrapped`): "TOTAL EXPENSES:" is 94 pixels wide, the original's 93.
+
+### The short number writer
+
+`0x6eb140(out, amount, decimals)` picks a step by the amount without its
+sign:
+
+| From | Factor | Letter |
+|---|---|---|
+| 1,000 | 0.001 | `k` |
+| 1,000,000 | 0.000001 | `M` |
+| 1,000,000,000 | 1e-9 | `G` |
+| 1,000,000,000,000 | 1e-12 | `T` |
+
+and prints `%0.*f%c`, so it rounds and does not cut (`0x7be110`: an exact
+half goes to the even digit). Below 1,000 it prints `%2lld`: whole, with a
+space before a lone digit. The step is chosen before rounding, so 999,950
+to 999,999 come out as `1000.0k` (`original-bugs.md`, 123). The product
+passes through the processor's own precision; amounts ending in exactly 50
+(for `k`) may round the other way in a few cases (8 of some 30,000 tried
+differ between two precisions).
+
+Ported as `moo3_client::amounts::short`, and `0x6eb010` as `grouped`. The
+original's other users, not changed in the port yet:
+
+* The system screen's economics figures (`0x576ac0`): short to one place
+  from 100,000 up, or from 10,000 for its sums; plain below.
+* The planets list (`0x4c9e70`): food, minerals, industry and research
+  short with no decimals from 10,000 up. Its AU line is mode 0, plain
+  digits with no commas.
+* The budget tab's slider amounts and TOTAL SPENT (`0x4220a0`) have
+  commas, as do two figures of the panel with `RPExpecT` (`0x45987c`).
+
 ## Finance budget tab
 
 The budget tab (`BudgetScreen_BigItems`) has four spending sliders and
@@ -641,6 +697,24 @@ treasury (empire slot `0x44c`; green above 0, red below), and `EmpCEstT`
 next to it shows `(+%balanceEst%)`, or `(%balanceEst%)` below 0, with
 empire slot `0x468`, the cycle's net. The port shows the finance
 ledger's net there.
+
+Every figure of the bar goes through the short number writer ("The short
+number writer" above) with one decimal: the treasury, the estimate, food
+and minerals (both halves), industry, production points and research. The
+treasury is slot `0x44c` (`0x67dd30`), the money the empire has now
+(`+0x9c`), and not a balance of the ledger, whose beginning is `+0x148`.
+So the two can differ: at turn 200 of the KLACKON game the treasury in the
+save is 1,924,463 (`1.9M`), and with that turn's net on top it would be
+about 1,958,000, which is the `2.0M` seen at turn 201 while the ledger's
+end of cycle read 1,920,765. At exactly 0 the treasury is white
+(`0x769680` colour 6). `BudgDspR` stacks the two texts 4 apart, and
+`0x450220` makes the treasury's rect as wide as its words
+(`ledger::follow_treasury`).
+
+Not ported: the treasury flashes when the debt is deep (below minus half
+of slot `0x448`), and research is `RPCOUNTF`, `%rpCount% (%estRPCount%)`:
+the last cycle's points (`+0x110`), then the original's guess for the next
+(slot `0x340`, `0x6774c0`). The port shows only the first.
 
 * `FoodPrdT` and `MinrPrdT` are `%s / %s`: summed over the empire's
   planets, the rounded fields `+0x20` and `+0x00` + `+0x10` of the record

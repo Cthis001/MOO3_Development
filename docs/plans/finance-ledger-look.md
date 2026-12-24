@@ -18,6 +18,17 @@ ledger from the save): the "planet AU figures" work owns them. This work
 changes how figures are written and placed, not `main_screen::ledger` or the
 sim.
 
+## What the trace found
+
+* The top bar's treasury is the money the empire has now (`+0x9c`), not a
+  ledger balance; both of its figures are rounded to one place, not cut.
+* All of the bar's figures but the unrest word use the short writer.
+* The writers, the row template and where the totals sit are written up in
+  `ui-layouts.md`, "How the ledger is drawn" and "The short number
+  writer". Step 3's list of other users is there too.
+* The original's totals count lines below 0 that are left out; the port's
+  do not. That is an amount, so it stays as it is here.
+
 ## Steps
 
 1. Trace, before any code: the ledger tab (`0x422b30`, rows `0x420ff0` and
