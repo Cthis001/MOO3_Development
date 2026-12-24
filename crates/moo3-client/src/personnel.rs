@@ -199,6 +199,14 @@ impl Picks {
         }
     }
 
+    /// Opens the LEADERS tab, on its first leader (`0x444ef0`).
+    pub fn open_leaders(&mut self) {
+        self.espionage = false;
+        self.leader = 0;
+        self.about = 0;
+        self.first[List::Council as usize] = 0;
+    }
+
     pub fn circle(&self) -> u8 {
         self.circle.clamp(1, LAST_CIRCLE)
     }
@@ -347,6 +355,14 @@ fn activity(state: &GameState, spy: &Spy, strings: Option<&moo3_data::Strings>) 
         status::PRISON => at("LDRSESIM"),
         _ => at("LDRSESIN"),
     }
+}
+
+/// The slot of the player's spy called by row `name` of `OperativeNames`,
+/// as a SitRep link to one gives it (`0x5876b0`).
+pub fn spy_named(state: &GameState, player: Option<EmpireId>, name: i64) -> Option<u16> {
+    let me = shown_empire(state, player)?;
+    let mut spies = own_spies(state, me).into_iter();
+    spies.find(|(_, s)| s.name == name).map(|(slot, _)| slot)
 }
 
 /// A leader of the High Council.
@@ -944,7 +960,7 @@ fn card(l: &Councillor<'_>, picked: bool) -> View {
     v.pictures
         .insert("EUINRect@2,2".into(), sized(&l.rule.picture, "SML"));
     for (at, y) in [8, 46, 84].into_iter().enumerate() {
-        let sign = l.rule.signs.get(at).map_or("", |s| &s.0);
+        let sign = l.rule.icons.get(at).map_or("", |s| &s.0);
         v.pictures
             .insert(format!("EUINRect@127,{y}"), sized(sign, "sm"));
     }
@@ -981,7 +997,7 @@ pub fn leaders_content(office: &Office<'_>, picks: &Picks) -> ScreenContent {
         v.thumbs.insert(ABOUT_BAR.into(), [0.0, 0.0]);
     }
     for (at, y) in [21, 98, 172].into_iter().enumerate() {
-        let sign = shown.and_then(|l| l.rule.signs.get(at));
+        let sign = shown.and_then(|l| l.rule.icons.get(at));
         let sign = sign.filter(|(_, words)| !words.is_empty() && words != "NONE");
         let words = sign.map(|(_, words)| office.word(words));
         v.texts
@@ -1440,8 +1456,8 @@ mod tests {
         assert_eq!(c.view.texts["leaRSLeI//@3,3"], "Ann");
         let portrait = format!("{}LRG", rule.picture);
         assert_eq!(c.view.pictures["EUINRect@2,2"], portrait);
-        assert!(rule.signs[0].0.starts_with("leader_"));
-        let sign = format!("{}lg", rule.signs[0].0);
+        assert!(rule.icons[0].0.starts_with("leader_"));
+        let sign = format!("{}lg", rule.icons[0].0);
         assert_eq!(c.view.pictures["EUINRect@14,21"], sign);
         let gone = Command::DismissLeader { place: 2 };
         assert_eq!(o.dismiss(&picks), [Act::Queue(gone.clone())]);

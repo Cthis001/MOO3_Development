@@ -48,6 +48,8 @@ pub enum Value {
     Number(i64),
     /// A spy, by its row in `OperativeNames` (`0x5876b0`: its name).
     Spy(i64),
+    /// An entourage leader, by name (`0x587500`: a link to the leaders).
+    Leader(String),
     /// Something named by the game itself, such as a ship design as it was
     /// called when it was built.
     Text(String),
@@ -361,6 +363,12 @@ pub mod kind {
     pub const TECH_PROTOTYPE: &str = "TechPrototype";
     /// Fewer than 11 turns of money left (`0x654780`): value 1 the turns.
     pub const EMPIRE_BANKRUPT: &str = "EmpireBankrupt";
+    /// A leader joined the entourage (`0x673340`): value 1 the leader, a
+    /// link.
+    pub const ENTOURAGE_LEADER: &str = "EntourageLeader";
+    /// A leader's luck ran out (`0x68e800`): value 1 the leader, whose name
+    /// is no link here.
+    pub const LEADER_DIED: &str = "LeaderDied";
     /// The military scraps forces its maintenance budget cannot pay for
     /// (`0x632850`): no values.
     pub const MILITARY_MAINT_RESERVE_SCRAP: &str = "MilitaryMaintReserveScrap";
@@ -417,10 +425,6 @@ pub mod kind {
     pub const OWNED_OUTPOST_EXISTS: &str = "OwnedOutpostExists";
     /// The same when the outpost is nobody's any more.
     pub const UNOWNED_OUTPOST_EXISTS: &str = "UnownedOutpostExists";
-    /// An entourage leader joined (`0x673340`) or died (`0x68e800`):
-    /// value 1 its name.
-    pub const ENTOURAGE_LEADER: &str = "EntourageLeader";
-    pub const LEADER_DIED: &str = "LeaderDied";
     /// A task force disbanded into the reserve (`0x49c460`): value 1 the
     /// longest wait of its ships, value 2 its name, value 3 its ships.
     pub const TASK_FORCE_DISBAND: &str = "TaskForceDisband";

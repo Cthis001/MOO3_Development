@@ -1006,7 +1006,7 @@ pub fn leaders(
                         .map(|leader| Entourage {
                             leader,
                             luck: i64::from(base.field_06 as i16),
-                            name: name.trim().to_owned(),
+                            name: name.clone(),
                         })
                 }
                 _ => None,

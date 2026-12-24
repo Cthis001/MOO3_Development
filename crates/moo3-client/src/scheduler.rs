@@ -200,7 +200,8 @@ pub fn click(p: [f32; 2], rows: &[Row], first: usize) -> Option<Click> {
     let within = |(left, wide): (f32, f32)| (left..left + wide).contains(&x);
     Some(match button {
         Some(b) if within(MODE_GROUP) => Click::Mode(i, Mode::ALL[b]),
-        Some(b) if within(ACTION_GROUP) => Click::Mission(i, b),
+        // A hidden one takes no click.
+        Some(b) if within(ACTION_GROUP) && b < rows[i].missions.len() => Click::Mission(i, b),
         _ => Click::Row(i),
     })
 }
@@ -467,13 +468,18 @@ pub fn row_content(
     star(state, row.battle.star, v);
     let mode = Mode::ALL.iter().position(|&m| m == row.mode).unwrap_or(0);
     v.radio.insert("ParModeR".into(), mode);
+    // All three are hidden first, picture and words (the button's slot
+    // `0x9c`, `0x734940`), and each open mission shows one again.
     for (i, button) in ACTION_BUTTONS.iter().enumerate() {
-        let words = row
-            .missions
-            .get(i)
-            .map(|&m| labels[usize::from(m)].clone())
-            .unwrap_or_default();
-        v.texts.insert(format!("CmbtActR/{button}"), words);
+        match row.missions.get(i) {
+            Some(&m) => {
+                let words = labels[usize::from(m)].clone();
+                v.texts.insert(format!("CmbtActR/{button}"), words);
+            }
+            // PARTICIPATION MODE's own third button has the same name and
+            // place, and comes first in the layout.
+            None => v.hide.push(format!("RBtnR00{}#2", i + 1)),
+        }
     }
     if let Some(i) = row.missions.iter().position(|&m| m == row.mission()) {
         v.radio.insert("CmbtActR".into(), i);
@@ -666,6 +672,61 @@ mod tests {
         let b = battle([true, true, true, false, false]);
         let row = rows(&[b], EmpireId(4), &[]).remove(0);
         vec![row; 5]
+    }
+
+    /// With two missions open the third COMBAT ACTION button is hidden,
+    /// picture and words, and takes no click (`0x47ff30`).
+    #[test]
+    fn a_missing_missions_button_is_hidden() {
+        let config = moo3_sim::GalaxyConfig::default();
+        let state = GameState::new(3, &config);
+        let labels = ["Attack", "Hold", "Retreat", "Bombard", "Invade"].map(String::from);
+        let mut two = rows(
+            &[battle([true, true, false, false, false])],
+            EmpireId(4),
+            &[],
+        );
+        assert_eq!(two[0].missions, [0, 1]);
+        let (c, _) = row_content(&state, &two[0], &labels);
+        assert_eq!(c.view.hide, ["RBtnR003#2"]);
+        assert_eq!(c.view.texts["CmbtActR/RBtnR002@9,38"], "Hold");
+        assert!(!c.view.texts.contains_key("CmbtActR/RBtnR003@9,62"));
+        let at = |y: f32| [LIST_AT[0] + 198.0 + 30.0, LIST_AT[1] + y];
+        assert_eq!(click(at(40.0), &two, 0), Some(Click::Mission(0, 1)));
+        assert_eq!(click(at(64.0), &two, 0), Some(Click::Row(0)));
+        // With three, all show.
+        two[0].missions.push(2);
+        let (c, _) = row_content(&state, &two[0], &labels);
+        assert!(c.view.hide.is_empty());
+        assert_eq!(click(at(64.0), &two, 0), Some(Click::Mission(0, 2)));
+    }
+
+    /// The name the hidden button goes by is COMBAT ACTION's in the
+    /// install's row, not PARTICIPATION MODE's.
+    #[test]
+    fn the_hidden_button_is_a_combat_action() {
+        let Some(Ok(install)) = moo3_data::Install::from_env() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let all = moo3_data::layout::from_mob_file(install.layouts_mob()).unwrap();
+        let mut found = 0;
+        for l in all.iter().flat_map(|(_, f)| &f.layouts) {
+            let named = |n: &str| l.nodes.iter().find(|x| x.name.text() == n);
+            let (Some(mode), Some(action)) = (named("ParModeR"), named("CmbtActR")) else {
+                continue;
+            };
+            let thirds: Vec<_> = l
+                .nodes
+                .iter()
+                .filter(|x| x.name.text() == "RBtnR003")
+                .collect();
+            let of = |g| l.children(g).iter().any(|c| c.id == thirds[0].id);
+            assert_eq!(thirds.len(), 2);
+            assert!(of(mode) && !of(action));
+            found += 1;
+        }
+        assert!(found > 0);
     }
 
     #[test]

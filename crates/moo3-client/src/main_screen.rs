@@ -203,8 +203,9 @@ pub fn school_order(state: &GameState) -> Vec<usize> {
 /// The RESEARCH tab's school lines as the original fills them
 /// (`0x458de7`), in [`school_order`]: the school's name, its funding
 /// slider and per cent, its lock, and a level. The level is the level of
-/// the school's last field in the empire's field list, as the original's
-/// loop leaves it (each matching field overwrites the one before).
+/// the school's last field, as the original's loop leaves it (each
+/// matching field overwrites the one before); it skips a field the empire
+/// does not hold, so Energy shows no Antaran level.
 pub fn school_lines(
     state: &GameState,
     e: &moo3_sim::Empire,
@@ -224,7 +225,7 @@ pub fn school_lines(
             .fields
             .iter()
             .zip(&e.tech.fields)
-            .filter(|(f, _)| f.school == Some(k))
+            .filter(|(f, _)| f.held() && f.school == Some(k))
             .map(|(_, f)| f.level)
             .next_back()
             .unwrap_or(0);
@@ -2043,6 +2044,9 @@ pub fn build_order(star: usize, orbit: u8, pick: Option<BuildPick>) -> Option<Co
 /// The main screen's SITREP button: it has no frame of its own, so its
 /// name stands in for one in [`SCREENS`].
 pub const SITREP: &str = "sitr_rct";
+
+/// The main screen's star display (`StarDspR`): its corner and size.
+pub const STAR_DISPLAY: ([f32; 2], [f32; 2]) = ([2.0, 22.0], [796.0, 533.0]);
 
 /// Lines of text drawn in columns over a rect of a screen, for the lists
 /// the original builds at run time.
@@ -9329,6 +9333,9 @@ pub(crate) mod tests {
         // The school lines: name, per cent, level and lock for each.
         let lines = school_lines(&state, e, &names, &[]);
         assert_eq!(lines.len(), e.tech.schools.len());
+        let energy = rules.fields.iter().position(|f| f.id == "Energ").unwrap();
+        let level = format!("L{}", e.tech.fields[energy].level);
+        assert_eq!(lines[2].texts["SchlNmeR@261,0"], level);
         for (v, &k) in lines.iter().zip(&order) {
             let s = &e.tech.schools[k];
             assert_eq!(v.texts["FndPercR"], format!("{}%", s.slider));

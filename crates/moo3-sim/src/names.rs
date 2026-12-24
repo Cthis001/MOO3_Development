@@ -110,6 +110,9 @@ pub struct NameRules {
     nicknames: Vec<String>,
     /// `LSTNAM02`, kept whole.
     psilon_last: Vec<String>,
+    /// The longest an entourage leader's name may be (`MAXCHARS`, 20; the
+    /// generator's `+0x38`, -1 for no limit).
+    max_chars: Option<usize>,
     /// Key -> `[first, last]`.
     learned: BTreeMap<String, [Learned; 2]>,
 }
@@ -176,6 +179,7 @@ impl NameRules {
             titles: split(get("TITLENAM"), false),
             nicknames: split(get("NICKNAME"), false),
             psilon_last: Vec::new(),
+            max_chars: get("MAXCHARS").trim().parse().ok(),
             learned: BTreeMap::new(),
         };
         let prefixes = list("PREFIXES");
@@ -275,19 +279,23 @@ impl NameRules {
         }
     }
 
-    /// A first and a last name in one (`0x63ef70`), for an entourage
-    /// leader.
-    pub fn person(&self, species: i64, race: i64, rng: &mut GameRng) -> String {
+    /// An entourage leader's name (`0x63ef70`): a first and a last name with
+    /// a space between, drawn again until it is no longer than `MAXCHARS`.
+    /// Empty with no name lists. A race with no last names ends in the
+    /// space, as the original's does.
+    pub fn entourage(&self, species: i64, race: i64, rng: &mut GameRng) -> String {
         if self.is_empty() {
             return String::new();
         }
         let key = key(species, race);
-        LeaderName {
-            first: self.name(&key, 0, rng),
-            last: self.name(&key, 1, rng),
-            ..LeaderName::default()
+        let mut name = String::new();
+        for _ in 0..MAX_TRIES {
+            name = format!("{} {}", self.name(&key, 0, rng), self.name(&key, 1, rng));
+            if self.max_chars.map_or(true, |m| units(&name).len() <= m) {
+                break;
+            }
         }
-        .full()
+        name
     }
 
     /// `0x63eb00` (first, `which` 0) and `0x63ed20` (last, 1).
@@ -613,6 +621,24 @@ mod tests {
         let k = &r.learned["60"][0];
         assert_eq!(k.apostrophes.get(&5), Some(&vec![1, 1]));
         assert_eq!(k.apostrophe_at.get(&5), Some(&vec![4, 4]));
+    }
+
+    /// An entourage leader has a first and a last name, within the lists'
+    /// limit, and a Meklar's ends in the space before the last it lacks.
+    #[test]
+    fn entourage_leaders_have_first_and_last_names() {
+        let sample = format!("{SAMPLE}\\*MAXCHARS 20\n");
+        let r = NameRules::learn(&StringTable::parse_str("ws.txt", &sample));
+        assert_eq!(r.max_chars, Some(20));
+        for seed in 0..20 {
+            let n = r.entourage(0, 0, &mut GameRng::new(seed));
+            assert!(units(&n).len() <= 20 && n.trim().contains(' '), "{n}");
+        }
+        let m = r.entourage(3, 0, &mut GameRng::new(1));
+        assert!(m.ends_with(' ') && m.trim().len() == 11, "{m:?}");
+        let mut none = r.clone();
+        none.learned.clear();
+        assert_eq!(none.entourage(0, 0, &mut GameRng::new(1)), "");
     }
 
     #[test]
