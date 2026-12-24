@@ -3523,6 +3523,13 @@ impl Hud {
                 let area = parts.iter().find(|a| a.name == t.rect && a.contains(q))?;
                 Some((t.rect, t.row_at(area.at[1], q[1])?))
             });
+            let row = row.or_else(|| {
+                let list = parts.iter().find(|a| a.name == personnel::COUNCIL)?;
+                let q = [q[0] - list.at[0], q[1] - list.at[1]];
+                let count = personnel::council(state, player).len();
+                let i = personnel::record_under(q, count)?;
+                Some((personnel::COUNCIL, i))
+            });
             found = Some(PersonnelHit {
                 panel: layout.name.clone(),
                 name: rect.map(|a| a.name.clone()).unwrap_or_default(),
@@ -3531,6 +3538,43 @@ impl Hud {
             });
         }
         found
+    }
+
+    /// The LEADERS tab's list of the High Council.
+    fn council_pictures(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        let mut out = Vec::new();
+        let areas = moo3_client::screen::areas(screen, origin, &View::default());
+        let list = areas.iter().find(|a| a.name == personnel::COUNCIL);
+        let (Some(list), Some(record)) =
+            (list, self.all.get(&personnel::RECORD.to_ascii_lowercase()))
+        else {
+            return out;
+        };
+        let council = personnel::council(state, player);
+        for (i, (leader, rule)) in council.into_iter().enumerate() {
+            let picked = i == self.personnel.leader;
+            let record = personnel::leader_record(record, leader, rule, picked);
+            let at = personnel::record_at(i);
+            let at = [list.at[0] + at[0], list.at[1] + at[1]];
+            let root = record.roots().next();
+            if let Some(root) = root {
+                out.extend(moo3_client::screen::lay_out_node_at(
+                    &record,
+                    root,
+                    at,
+                    &View::default(),
+                    painter,
+                ));
+            }
+        }
+        out
     }
 
     /// A click on the Personnel screen: its tabs, the espionage tab's
@@ -3545,6 +3589,23 @@ impl Hud {
         queued: &[Command],
     ) -> Option<Option<Command>> {
         let hit = self.personnel_hit(q, state, player, queued)?;
+        // The scroll bar beside what the picked leader does.
+        if hit.panel == personnel::SCREEN {
+            let (screen, origin, _) = self.open_content(state, player, queued)?;
+            let parts = moo3_client::screen::areas(screen, origin, &View::default());
+            let (at, size) = personnel::WORDS_BOX;
+            let words = personnel::LEADER_WORDS;
+            if let Some(a) = parts.iter().find(|a| a.name == personnel::LEADER_BOX) {
+                let q = [q[0] - a.at[0] - at[0], q[1] - a.at[1] - at[1]];
+                let bar = size[0] - moo3_client::screen::SCROLL_ARROW - 1.0;
+                if (bar..size[0]).contains(&q[0]) && (0.0..size[1]).contains(&q[1]) {
+                    let first = &mut self.personnel.leader_scroll;
+                    let by = moo3_client::screen::scroll_by(q[1], size[1], words, *first);
+                    *first = moo3_client::screen::scroll_step(words, *first, by);
+                    return Some(None);
+                }
+            }
+        }
         let p = &mut self.personnel;
         let opens = hit.opens.as_deref();
         if hit.panel == personnel::INSERTION {
@@ -3564,7 +3625,11 @@ impl Hud {
             return Some(None);
         }
         match (hit.name.as_str(), opens) {
-            (_, Some(personnel::LEADERS_TAB)) => p.espionage = false,
+            // The tab opens on its first leader (`0x444ef0`).
+            (_, Some(personnel::LEADERS_TAB)) => {
+                p.espionage = false;
+                (p.leader, p.leader_scroll) = (0, 0);
+            }
             (_, Some(personnel::ESPIONAGE_TAB)) => p.espionage = true,
             (_, Some(personnel::SPIES_TAB)) => p.spy_list = true,
             (_, Some(personnel::AGENTS_TAB)) => {
@@ -3601,7 +3666,10 @@ impl Hud {
             _ => match hit.row {
                 Some((personnel::TRAINING, r)) => p.training = Some(r),
                 Some((personnel::AGENTS, r)) => p.field = personnel::field_row(state, player, r),
-                Some((personnel::COUNCIL, r)) => p.leader = r,
+                Some((personnel::COUNCIL, r)) => {
+                    p.leader = r;
+                    p.leader_scroll = 0;
+                }
                 Some((personnel::SPIES, r)) => {
                     p.spy = personnel::spy_row(state, player, r);
                     p.inserting = false;
@@ -4641,6 +4709,8 @@ impl Hud {
             Link::Leaders => {
                 self.open = Some("MainUI_LeadersPanel_Frame".to_owned());
                 self.personnel.espionage = false;
+                self.personnel.leader = 0;
+                self.personnel.leader_scroll = 0;
             }
             Link::Spy(name) => {
                 self.open = Some("MainUI_LeadersPanel_Frame".to_owned());
@@ -7127,6 +7197,13 @@ impl Hud {
         if let Some(g) = self.planet_game(state, player, queued) {
             out.extend(self.planet_backdrop(&g, painter));
             out.extend(self.planet.pieces(&g, painter));
+            return out;
+        }
+        if screen.name == personnel::SCREEN {
+            let (p, words) = (&self.personnel, self.strings.as_ref());
+            let screen = personnel::leader_details(screen, state, player, p, words);
+            out.extend(content_pictures(&screen, origin, &content, painter));
+            out.extend(self.council_pictures(&screen, origin, state, player, painter));
             return out;
         }
         out.extend(content_pictures(screen, origin, &content, painter));

@@ -9,6 +9,7 @@
 //! clicks in the original sends them, so the client does not either.
 
 use moo3_core::EmpireId;
+use moo3_data::layout::{Layout, Tag, Value};
 use moo3_sim::spies::{order, status, Spy};
 use moo3_sim::{Command, GameState};
 
@@ -69,6 +70,8 @@ pub struct Picks {
     /// agents in the field, of the spies and of the insertion list.
     pub training: Option<usize>,
     pub leader: usize,
+    /// The first line shown of what the picked leader does.
+    pub leader_scroll: usize,
     pub field: Option<EmpireId>,
     pub spy: Option<u16>,
     pub insert_to: Option<EmpireId>,
@@ -241,11 +244,10 @@ fn activity(state: &GameState, spy: &Spy, strings: Option<&moo3_data::Strings>) 
     }
 }
 
-/// The LEADERS tab: the High Council and the picked leader's details.
-/// The council holds the leaders an empire hires; its ruler and deputy
-/// are not among them, so on the first turn the original's council is
-/// empty ("no council"). The port hires no leaders yet, so it shows the
-/// empty council the original starts with.
+/// The LEADERS tab: how many the High Council holds, and what the picked
+/// leader does. The council holds the leaders an empire hires; its ruler
+/// and deputy are not among them. The rest of the tab is written into its
+/// layout by [`leader_details`].
 pub fn leaders_content(
     state: &GameState,
     player: Option<EmpireId>,
@@ -259,32 +261,166 @@ pub fn leaders_content(
     {
         return c;
     }
-    let council = Table::new(COUNCIL, &[0, 600], &[]);
-    let details: Vec<Vec<String>> = Vec::new();
-    let picked = picks.leader.min(details.len().saturating_sub(1));
-    let count = council.rows.len();
+    let council = council(state, player);
     let v = &mut c.view;
-    let header = if count == 0 {
+    let header = if council.is_empty() {
         word(strings, "LDRSPHCO")
     } else {
-        word(strings, "LDRSCOUN").replace("%value%", &count.to_string())
+        word(strings, "LDRSCOUN").replace("%value%", &council.len().to_string())
     };
     v.texts.insert("_leftbox//@15,13".into(), header);
-    let shown = details.get(picked);
-    v.texts.insert(
-        "leaRSLeI//@3,3".into(),
-        shown.and_then(|d| d.first()).cloned().unwrap_or_default(),
-    );
-    v.texts.insert(
-        "SR000000".into(),
-        shown.map(|d| d[1..].join("/p")).unwrap_or_default(),
-    );
-    // The leader's three bonuses and pictures: the port keeps none.
-    for at in ["@70,21", "@70,98", "@70,172"] {
-        v.texts.insert(format!("leaRSLeI//{at}"), String::new());
+    if council.is_empty() {
+        // DISMISS SELECTED LEADER is greyed (`0x4470f0`).
+        v.buttons.insert("EUINRect@69,2".into(), 3);
     }
-    c.tables.push(council);
+    let words = council.get(picks.leader).map(|(l, r)| {
+        // The description names the leader (`0x738360`).
+        word(strings, r.description.trim()).replace("%Value1%", l.name.trim())
+    });
+    v.texts
+        .insert(LEADER_WORDS.into(), words.unwrap_or_default());
+    v.scroll.insert(LEADER_WORDS.into(), picks.leader_scroll);
     c
+}
+
+/// What a leader does, a scrolling text, and its box in [`LEADER_BOX`].
+pub const LEADER_WORDS: &str = "SR000000";
+pub const LEADER_BOX: &str = "leaRSLeI";
+pub const WORDS_BOX: ([f32; 2], [f32; 2]) = ([12.0, 252.0], [317.0, 83.0]);
+
+/// The layout of one leader in the council's list.
+pub const RECORD: &str = "Leader_Record";
+/// One leader's box, and how far apart the list sets them, two to a row
+/// (`leaInfSR`'s `AUTOSTCK`: across first, 13 and 9 between, `0x711f30`).
+const RECORD_SIZE: [f32; 2] = [165.0, 154.0];
+const RECORD_STEP: [f32; 2] = [165.0 + 13.0, 154.0 + 9.0];
+
+/// Where the council's leader `i` goes in its list.
+pub fn record_at(i: usize) -> [f32; 2] {
+    [
+        (i % 2) as f32 * RECORD_STEP[0],
+        (i / 2) as f32 * RECORD_STEP[1],
+    ]
+}
+
+/// The leader of a council of `count` at `q` in its list.
+pub fn record_under(q: [f32; 2], count: usize) -> Option<usize> {
+    (0..count).find(|&i| {
+        let at = record_at(i);
+        (0..2).all(|k| (at[k]..at[k] + RECORD_SIZE[k]).contains(&q[k]))
+    })
+}
+
+/// The leaders of the player's High Council (`0x443b40`: the four
+/// entourage places, in order), each with its row of the leader table.
+pub fn council(
+    state: &GameState,
+    player: Option<EmpireId>,
+) -> Vec<(
+    &moo3_sim::leaders::Entourage,
+    &moo3_sim::leaders::EntourageRule,
+)> {
+    let empire = shown_empire(state, player).and_then(|id| state.empire(id));
+    let (Some(e), Some(rules)) = (empire, state.races.as_deref()) else {
+        return Vec::new();
+    };
+    let row = |l: &moo3_sim::leaders::Entourage| rules.leaders.entourage.get(usize::from(l.leader));
+    let there = e.entourage.iter().flatten();
+    there.filter_map(|l| Some((l, row(l)?))).collect()
+}
+
+/// A layout with what the game writes into its hooks, by the hooks' names,
+/// as the original finds them: a picture's or a tile's file, or a text's
+/// words. An empty file shows nothing.
+fn filled(layout: &Layout, set: &[(String, String)]) -> Layout {
+    let mut out = layout.clone();
+    for n in &mut out.nodes {
+        let name = n.name.text();
+        let Some((_, to)) = set.iter().find(|(hook, _)| *hook == name) else {
+            continue;
+        };
+        for v in &mut n.values {
+            match v {
+                Value::Str(s) => s.clone_from(to),
+                Value::WStr(s) => s.clone_from(to),
+                // The words' string id, else they would be looked up.
+                Value::Tag(t) => *t = Tag::default(),
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
+/// One leader of the council's list (`0x444290`): the small portrait and
+/// icons and the name, the picked one's box lighter (`0x444130`).
+pub fn leader_record(
+    layout: &Layout,
+    leader: &moo3_sim::leaders::Entourage,
+    rule: &moo3_sim::leaders::EntourageRule,
+    picked: bool,
+) -> Layout {
+    let tile = if picked {
+        "c4iii_wb_1pb"
+    } else {
+        "c4vii_wb_1pb"
+    };
+    let mut set = vec![
+        ("leaRecIB".to_owned(), tile.to_owned()),
+        ("leaRePic".to_owned(), sized(&rule.picture, "SML")),
+        ("leaReNam".to_owned(), leader.name.trim().to_owned()),
+    ];
+    for (i, (icon, _)) in rule.icons.iter().enumerate() {
+        set.push((format!("leaReIc{i}"), sized(icon, "sm")));
+    }
+    filled(layout, &set)
+}
+
+/// SELECTED LEADER INFO (`0x4444f0`) written into the screen: the large
+/// portrait, the name, and each bonus's icon and words. A bonus the leader
+/// does not have has no box, and with nobody picked all are blank.
+pub fn leader_details(
+    screen: &Layout,
+    state: &GameState,
+    player: Option<EmpireId>,
+    picks: &Picks,
+    strings: Option<&moo3_data::Strings>,
+) -> Layout {
+    let council = council(state, player);
+    let picked = council.get(picks.leader);
+    let of = |f: &dyn Fn(&moo3_sim::leaders::EntourageRule) -> String| {
+        picked.map(|(_, r)| f(r)).unwrap_or_default()
+    };
+    let name = picked.map(|(l, _)| l.name.trim().to_owned());
+    let mut set = vec![
+        ("leaInfPi".to_owned(), of(&|r| sized(&r.picture, "LRG"))),
+        ("leaInfNa".to_owned(), name.unwrap_or_default()),
+    ];
+    for i in 0..3 {
+        // No words: "0" or nothing in the sheet.
+        let key = of(&|r| r.icons[i].1.trim().to_owned());
+        let has = !key.is_empty() && key != "0";
+        let words = if has {
+            word(strings, &key)
+        } else {
+            String::new()
+        };
+        let tile = if has { "c4black_wb_2pb" } else { "" };
+        set.push((format!("leaInfD{i}"), words));
+        set.push((format!("leaInfB{i}"), tile.to_owned()));
+        set.push((format!("leaInfI{i}"), of(&|r| sized(&r.icons[i].0, "lg"))));
+    }
+    filled(screen, &set)
+}
+
+/// A picture's file: its name in the sheet and its size, or none.
+fn sized(name: &str, size: &str) -> String {
+    let name = name.trim();
+    if name.is_empty() {
+        String::new()
+    } else {
+        format!("{name}{size}")
+    }
 }
 
 /// The training line: the office's recruits, then those queued this turn
@@ -794,17 +930,83 @@ mod tests {
         assert_eq!(picked_spy(&state, Some(me), &clicked), Some(0));
     }
 
+    /// The council lists who an empire hired, two to a row, and the picked
+    /// one's details; with nobody hired it says so and shows no boxes.
     #[test]
-    fn the_leaders_tab_counts_the_council() {
-        let state = game();
+    fn the_leaders_tab_shows_the_council() {
+        use moo3_sim::leaders::Entourage;
+        let mut state = game();
         let me = state.empires[1].id;
-        let c = leaders_content(&state, Some(me), &Picks::default(), None);
-        let n = c.tables[0].rows.len();
-        let header = &c.view.texts["_leftbox//@15,13"];
-        if n == 0 {
-            assert_eq!(header, "LDRSPHCO");
-        } else {
-            assert_eq!(header, "LDRSCOUN");
+        state.empires[1].entourage = Default::default();
+        let mut picks = Picks::default();
+        let header = |state: &GameState, picks: &Picks| {
+            let c = leaders_content(state, Some(me), picks, None);
+            c.view.texts["_leftbox//@15,13"].clone()
+        };
+        assert_eq!(header(&state, &picks), "LDRSPHCO");
+        assert!(council(&state, Some(me)).is_empty());
+        let rows = state.races.as_ref().unwrap().leaders.entourage.len();
+        let who = |leader: u16, name: &str| Entourage {
+            leader,
+            luck: 60,
+            name: name.into(),
+        };
+        let hired = [who(0, "Hxee' Tchidala"), who(1, "ZZ-655-KAIL ")];
+        for (place, l) in state.empires[1].entourage.iter_mut().zip(hired) {
+            *place = (usize::from(l.leader) < rows).then_some(l);
+        }
+        assert_eq!(council(&state, Some(me)).len(), rows.min(2));
+        if rows > 0 {
+            assert_eq!(header(&state, &picks), "LDRSCOUN");
+        }
+        assert_eq!(record_under([170.0, 10.0], 2), None);
+        assert_eq!(record_under([180.0, 10.0], 2), Some(1));
+        assert_eq!(record_under([180.0, 10.0], 1), None);
+        assert_eq!(record_under([10.0, 170.0], 4), Some(2));
+        let Some(Ok(install)) = moo3_data::Install::from_env() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let files = moo3_data::layout::from_mob_file(install.layouts_mob()).unwrap();
+        let find = |name: &str| {
+            let mut all = files.iter().flat_map(|(_, f)| &f.layouts);
+            all.find(|l| l.name == name).unwrap()
+        };
+        let value = |l: &Layout, hook: &str| {
+            let n = l.nodes.iter().find(|n| n.name.text() == hook).unwrap();
+            let mut words = n.values.iter().filter_map(|v| match v {
+                Value::Str(s) | Value::WStr(s) => Some(s.clone()),
+                _ => None,
+            });
+            words.next().unwrap()
+        };
+        let leader = who(0, "Hxee' Tchidala");
+        let rule = moo3_sim::leaders::EntourageRule {
+            name: "Evon 4".into(),
+            description: "LEADDE43".into(),
+            picture: "EvonLeader04_".into(),
+            icons: [
+                ("leader_space_".into(), "LEADIC62".into()),
+                ("leader_economic_".into(), "LEADIC76".into()),
+                Default::default(),
+            ],
+            species: 0,
+            race: 1,
+            modifiers: Vec::new(),
+            min_luck: 50,
+            max_luck: 100,
+        };
+        let r = leader_record(find(RECORD), &leader, &rule, true);
+        assert_eq!(value(&r, "leaRePic"), "EvonLeader04_SML");
+        assert_eq!(value(&r, "leaReIc1"), "leader_economic_sm");
+        assert_eq!(value(&r, "leaReIc2"), "");
+        assert_eq!(value(&r, "leaReNam"), "Hxee' Tchidala");
+        assert_eq!(value(&r, "leaRecIB"), "c4iii_wb_1pb");
+        // Nobody picked: no name, portrait, words or boxes.
+        picks.leader = 9;
+        let none = leader_details(find(SCREEN), &state, Some(me), &picks, None);
+        for hook in ["leaInfNa", "leaInfPi", "leaInfD0", "leaInfB2", "leaInfI1"] {
+            assert_eq!(value(&none, hook), "", "{hook}");
         }
     }
 }

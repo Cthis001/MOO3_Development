@@ -948,7 +948,12 @@ pub fn leaders(
         jobs.territorial = plain(&p.empire.leader_24c);
         for (place, l) in e.entourage.iter_mut().zip(&p.empire.leaders) {
             *place = match l {
-                Some(Leader::Entourage { base, field_38, .. }) => {
+                Some(Leader::Entourage {
+                    base,
+                    field_38,
+                    name,
+                    ..
+                }) => {
                     let id = tag(*field_38).to_string();
                     rules
                         .entourage
@@ -958,6 +963,7 @@ pub fn leaders(
                         .map(|leader| Entourage {
                             leader,
                             luck: i64::from(base.field_06 as i16),
+                            name: name.clone(),
                         })
                 }
                 _ => None,

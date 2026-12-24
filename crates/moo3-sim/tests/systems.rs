@@ -3880,7 +3880,7 @@ fn empires_hire_entourage_leaders() {
                 .entourage
                 .iter()
                 .flatten()
-                .map(|x| rules.leaders.entourage[usize::from(x.leader)].name.clone())
+                .map(|x| x.name.trim().to_owned())
                 .collect();
             now.sort();
             had.sort();

@@ -1461,8 +1461,7 @@ impl GameState {
             Self::apply_events(&self.events, &mut self.empires, &mut self.galaxy.systems);
             for e in &mut self.empires {
                 for leader in crate::leaders::age(&mut e.entourage) {
-                    let told = crate::leaders::died(&rules.leaders, e.id, leader);
-                    self.reports.push(told);
+                    self.reports.push(crate::leaders::died(e.id, &leader));
                 }
                 e.leader_effects = crate::leaders::modifiers(&rules.leaders, &e.entourage);
                 e.law_effects = self.senate.law_effects(&rules.senate, e.id);
@@ -1775,7 +1774,8 @@ impl GameState {
             self.reports.extend(reports);
             // The empire's turn ends with a chance to hire an entourage
             // leader (slot 335).
-            let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 2]);
+            let key = self.turn_key();
+            let mut rng = GameRng::stream(self.seed, &[key, streams::ECONOMY, 2]);
             for e in self.empires.iter_mut().filter(|e| e.alive) {
                 let joined = crate::leaders::maybe_hire(
                     &rules.leaders,
@@ -1785,8 +1785,9 @@ impl GameState {
                     &mut rng,
                 );
                 if let Some(leader) = joined {
-                    let told = crate::leaders::joined(&rules.leaders, e.id, leader);
-                    self.reports.push(told);
+                    let mut rng = leader_names(self.seed, key, e.id, leader);
+                    crate::leaders::christen(&rules.leaders, &rules.names, leader, &mut rng);
+                    self.reports.push(crate::leaders::joined(e.id, leader));
                 }
                 e.leader_effects = crate::leaders::modifiers(&rules.leaders, &e.entourage);
             }
@@ -6664,6 +6665,7 @@ impl crate::events::Host for EventHost<'_> {
 
     fn hire(&mut self, empire: EmpireId, rng: &mut GameRng) {
         let state = &mut *self.state;
+        let key = state.turn_key();
         if let Some(e) = state.empires.iter_mut().find(|e| e.id == empire) {
             let joined = crate::leaders::hire(
                 &self.rules.leaders,
@@ -6673,8 +6675,10 @@ impl crate::events::Host for EventHost<'_> {
                 rng,
             );
             if let Some(leader) = joined {
-                let told = crate::leaders::joined(&self.rules.leaders, empire, leader);
-                state.reports.push(told);
+                let mut rng = leader_names(state.seed, key, empire, leader);
+                let rules = self.rules;
+                crate::leaders::christen(&rules.leaders, &rules.names, leader, &mut rng);
+                state.reports.push(crate::leaders::joined(empire, leader));
             }
             e.leader_effects = crate::leaders::modifiers(&self.rules.leaders, &e.entourage);
         }
@@ -6729,6 +6733,18 @@ fn tax_rate(rate: u16) -> Result<Fixed, Rejection> {
 /// Highest oppression and slave oppression (`AgentOppress` has rows 0 to
 /// 10).
 const MAX_OPPRESSION: u8 = 10;
+
+/// The stream a leader hired in turn `key` draws its name from
+/// ([`crate::leaders::christen`]).
+fn leader_names(
+    seed: u64,
+    key: u64,
+    empire: EmpireId,
+    leader: &crate::leaders::Entourage,
+) -> GameRng {
+    let who = [u64::from(empire.0), u64::from(leader.leader)];
+    GameRng::stream(seed, &[key, streams::ECONOMY, 8, who[0], who[1]])
+}
 
 /// An empire's slot-47 modifiers ([`crate::government::empire_modifiers`]).
 fn government_effects(
@@ -6828,12 +6844,24 @@ mod spy_tests {
             .map(|name| EntourageRule {
                 name: name.into(),
                 description: String::new(),
+                picture: String::new(),
+                icons: Default::default(),
+                species: 0,
+                race: 0,
                 modifiers: Vec::new(),
                 min_luck: 5,
                 max_luck: 6,
             })
             .into();
-        let mut s = GameState::new(3, &GalaxyConfig::default());
+        let setups = [0, 1].map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: i,
+            banner: Default::default(),
+            picks: None,
+        });
+        let mut s = GameState::with_empires(3, &GalaxyConfig::default(), &setups);
         let me = s.empires[1].id;
         s.reports.clear();
         let mut rng = GameRng::new(4);
@@ -6849,8 +6877,12 @@ mod spy_tests {
         let told = crate::reports::Report::new(me, crate::reports::kind::ENTOURAGE_LEADER)
             .value1(crate::reports::Value::Leader(name));
         assert_eq!(s.reports, [told]);
-        let full = Entourage { leader: 0, luck: 9 };
-        s.empires[1].entourage = [Some(full); crate::leaders::PLACES];
+        let full = Entourage {
+            leader: 0,
+            luck: 9,
+            name: String::new(),
+        };
+        s.empires[1].entourage = std::array::from_fn(|_| Some(full.clone()));
         s.reports.clear();
         let mut host = EventHost {
             state: &mut s,
