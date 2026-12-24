@@ -2068,6 +2068,9 @@ fn a_loaded_planet_taxes_as_the_original_shows() {
     let tax = moo3_sim::homeworld::tax_income(&state, star, p);
     println!("took {:?}", from.elapsed());
     assert_eq!(p.budget.income, 11838);
+    // The unrest factors are known before a turn is played (`0x6997f0`).
+    let causes: Vec<_> = p.unrest_causes.iter().map(|c| c.0.as_str()).collect();
+    assert_eq!(causes, ["HighTax"]);
     assert_eq!(tax, 11672);
     let (spent, _) = moo3_sim::spending::planet_spending(&state, p);
     assert_eq!(p.budget.balance + tax - spent.total(), 108_400);

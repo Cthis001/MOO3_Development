@@ -42,6 +42,9 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// stop at their first turn the same way. Version 16 added the orders that
 /// keep a governor's posts and pull down or mark buildings (104 to 106), the
 /// one that names a star (122) and the one that dismisses a leader (123).
+/// Later builds of version 16 round what government areas give in the
+/// original's order and price a loaded original save's clean-up before its
+/// first turn, so older saves can stop at a turn the same way.
 pub(crate) const VERSION: u16 = 16;
 
 /// A game as its start and its orders.

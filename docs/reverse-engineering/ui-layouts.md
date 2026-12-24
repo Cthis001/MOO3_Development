@@ -188,6 +188,33 @@ The fill stretches over the rect, the arrow (as wide as a row is high,
 scaled to the rect's height) sits at its right end. The port drew none
 until plan 7.14, so every drop-down was bare words.
 
+A click opens its list (`0x6fedc0`, placed by `0x6feb60`): under the box,
+or above it where it would cross 600 and fits there. The list is made of
+the box's own picture and its words' own type:
+
+* Row 5 (70,138,182 with a dark edge) is a line, row 4 (126,173,204) the
+  line under the pointer (`0x6fdb30`), row 6 the scroll bar's cyan thumb.
+  In these rows the art is only as wide as the row is high, after the
+  guide column.
+* The entry the box shows has no mark. Entries flagged hidden (`+0x30`)
+  are left out.
+* Ten lines show at most. With more, the lines are narrower by a line's
+  height and a scroll bar of that width runs down the right, under the
+  arrow, with no arrows of its own: a track of row 5, and a thumb whose
+  height is the share that shows, half a line at least.
+* A click on a line picks it. A press anywhere else closes the list. The
+  box has no handler for the right button.
+* The pointer within 9 pixels (`0x934d58`) of a long list's top or bottom
+  edge scrolls it. The port does not do this.
+
+The port has one list open at a time (`open_list.rs` in the client, drawn
+last in `Hud::screens` and `Hud::front_pictures`), drawn and scrolled by
+`dropdown::Dropdown`; START NEW GAME, PERSONNEL, the planet, task force and
+formation windows, the foreign matrix and the diplomacy exchange keep their
+own state and use the same `Dropdown`. It scrolls by whole lines, by the
+thumb, the track and the wheel. Escape closes it, but on the planet window,
+the foreign matrix and the diplomacy exchange, where it closes the screen.
+
 Field 6 of a text hook is its colour in 15-bit RGB (`0x7fff` white, 0
 black, `screen::colour_15`). About 1,760 texts are white, 3,020 have 0
 and a few dozen other colours. The client drew all of them light until
@@ -282,8 +309,8 @@ and puts its description, `EMPL1DSC` to `EMPL5DSC` in
   placeholders in the shipped layout.
 
 The client opens the panels the same way. The arrows step the sliders by
-one (orders 48 and 49), a click on the government box steps through the
-series (a right click steps back), and Change sends order 47. The
+one (orders 48 and 49), the government box lists the series'
+governments, and Change sends order 47 for the one picked. The
 colonization panel's On and Off queue `SetAutoColonize` at the click
 (`main_screen::policy_click`), and the panel shows the queued setting
 or the empire's (`policy_panel`). Zoning and the forced labour radio are
@@ -554,15 +581,15 @@ rows of `MissionShipRules`); their texts are `#~ERROR~#` in the layout and
 set at run time. AUTO-BUILD (`_cbauto`) makes a design from them; the
 parts list (`SDBucket`) and the details box (`DetlRect`: a name edit box,
 then five lines left as `No text set` and `#~ERROR~#`) show it, and
-CONFIRM DESIGN adds it (order 54). The original's own drop-down lists and
-the handler that builds from the boxes are not traced.
+CONFIRM DESIGN adds it (order 54). The handler that builds from the boxes
+is not traced.
 
 The picture beside the boxes (`_voxel`, a `VOXLDISP` hook) is the race
 family's 3D ship for the picked size, turning
 ([`3d-models.md`](3d-models.md), pass 201).
 
-The port steps a box to its next choice on a click (back on a right
-click), so `DDMENUTX` rects now take clicks. AUTO-BUILD runs the computer
+The port's boxes list the empire's hulls, the hull styles and the missions
+(`main_screen::design_box_list`). AUTO-BUILD runs the computer
 empires' designer (`moo3_sim::designer::auto_design`, falling back to
 `smallest_design` for colony and outpost ships, see
 [`ship-designer.md`](ship-designer.md)); the details lines show its name,
@@ -581,10 +608,10 @@ menus (`plsSorRP` PRIMARY, `plsSorRS` SECONDARY, `plsSorRV` VIEW BY,
 `plsShowR` DETAILS, all `None` in the layout), eight filter check boxes
 (`SMVALBTN`: Revolt, Unrest, Uncontrolled, Owned Planets, No Enemy
 Presence, Within Borders, Similar Environment, Blockaded) and three
-orders (Send Colony Ship, Send Outpost Ship, Set Migration). Their menus'
-entries and handlers are not traced.
+orders (Send Colony Ship, Send Outpost Ship, Set Migration). The sort
+menus' entries and handlers are not traced.
 
-The port's PRIMARY and SECONDARY boxes step through its own sorts (none,
+The port's PRIMARY and SECONDARY boxes list its own sorts (none,
 planet name A to Z, then population, food, minerals, industry and unrest,
 largest first). A click on a planet's line opens its information
 screen; a right click closes the screen with its star picked on the map,
@@ -1030,8 +1057,7 @@ after is a new one or a stalled one. The port's list lives as long; until
   the original then moves the next row down is not seen; the port does not.
 * A list with nothing to scroll shows no thumb and greyed arrows.
 * `MsgEmphR` is a drop-down of `PREMP` (new) or `RPEMP` (answers). Its rows
-  hang under it, over the bottom bar: a black edge and the fill of the sixth
-  frame of `pulldn_menu`.
+  hang under it, over the bottom bar, as every drop-down's do.
 * The two flags beside it (`PlrFlag0`, `PlrFlag1`) are both the other
   empire's. In the trade pane `PlyFlag1` is the player's and `PlyFlag3`
   theirs.
@@ -1375,7 +1401,7 @@ where the small panel's was.
   What opened the screen (`0x5714e0`, second argument) says what shows:
   previous and next for the planets list (1, 2) and the hot key (6,
   `0x571d80`) alone (`0x573ea8`); Back for all but the star system screen,
-  to the planets list, the SitRep (5) or the map (`0x5717c7`).
+  to the planets list, the SitRep (5) or, for the hot key, the map (`0x5717c7`).
 - **RENAME** (`0x572600`): `Planet_RenameObject` takes the button's place. A
   name with no letter is refused, and its first letter is made a capital.
 - **ENVIRONMENT** (`0x57e290`, `0x57e790`): the ground, the rings of a
@@ -1408,27 +1434,28 @@ Set beside the original's with KLACKON's turn-200 save, Achird I
 - **Tax Income** (`0x69d930`): the planet's gross product and trade at its
   rate, by its own `mTaxColl` and `gTaxColl`; where the planet collects for
   its system, also the system's (`0x6da4c0`). Right after a load each
-  government area is counted twice (`original-bugs.md`, row 136).
+  government area is counted twice (`original-bugs.md`, row 137).
   The areas push with the colony factor the turn worked with (colony
   `+0x1f8`, saved), not one for the people there now.
 - **EXPENSES**: production is the building points' price and the research
   money; maintenance the upkeep and the clean-up it starts with
-  (`0x69a0f0`, `0x6a0c80`); pollution `0x6a0570` (row 137).
+  (`0x69a0f0`, `0x6a0c80`); pollution `0x6a0570` (row 138).
 - **Unemployment and Employment** (`0x57d7f5`): the idle and employed shares,
-  `x 100 + 0.5`, then `%.0f` (row 138). The **unrest count** (`0x699ae0`)
+  `x 100 + 0.5`, then `%.0f` (row 139). The **unrest count** (`0x699ae0`)
   adds up the peopled regions' unrest, never under 0; the **factors**
   (`0x6997f0`, region slot 5 `0x6be540`) are the first four causes, without
   the unrest states themselves.
 - **The shield** (`0x57c750`): `PlnShd01`'s ` StpPow`, 1 when it has none,
-  and the planet's `PlanShld` (row 139).
+  and the planet's `PlanShld` (row 140).
 - **A ground force** goes by the type (`+0x1d`), size (`+0x1e`) and level
   (`+0x1f`) it was formed with, whatever its units are now. The first force
   is picked as the panel opens. Its figures are the means over the units
   whose type's `Class` is under 10, rounded down (`0x59e1a0`), each with the
   ability of the sector's leader (5 for KLACKON; ground-combat.md, "The
   battlefield"); hits are those left, without him (`0x59e280`). Its picture
-  is the squad of the viewer's species group (`0x90fbe8`). More... works for a
-  unit only, Disband Selected for either; there is no Move button.
+  is the squad of the viewer's species group (`0x90fbe8`). More... shows for a
+  unit only (`0x734960` takes it away), Disband Selected for either; there is
+  no Move button.
 
 On the Planets list (`0x4cd6c0`, `0x4cbfa0`) the three orders are greyed with
 nothing picked. Send Colony Ship is greyed on an owned planet; Send Outpost
@@ -2742,8 +2769,8 @@ the first and last turn of contact (`+0x30`, `+0x34`).
 The port keeps the snapshots in `Events::history` (not hashed: the turn
 never reads them), reads a save's from `POWERGSV` (`original::power_history`)
 and draws them as above (`main_screen::history_graph`). Not ported: picking
-the turn by clicking the graph (`TurnLneB`), the graph's scroll bars, and
-the drop-down (a click on `GraphByR` moves to the next choice). The port
+the turn by clicking the graph (`TurnLneB`) and the graph's scroll bars.
+`GraphByR` opens its list. The port
 shows the graph's newest turns when it is wider than its rect; which end
 the original's X scroll bar starts at is not traced.
 
@@ -2806,7 +2833,12 @@ shows the whole `Empire_screen_DevPlans` layout, which holds it.
   * PLANET CLASSIFICATION (`PltClsDD`) lists string list `PLCLS` entries
     1 to 35, from All Planets to Player Defined5.
   * DEVELOPMENT POLICY (`DevPolDD`) lists every `DevelopmentPlans` row by
-    its `kUnicode` name (`TADPMine`, Mine).
+    its `kUnicode` name (`TADPMine`, Mine), in the order of a sorted map
+    (`0x97a3dc`) and not the sheet's. The map's key is the plan's tag held
+    as a number whose last letter is the highest, so the plans go by their
+    tags read backwards: Recreation (`PlanRec`), Trade, Mine, Planetary
+    Defense, Military, Morale, Farm, Terraforming, Infrastructure,
+    Research, Manufacture, Government (`PlanGov`).
   * EMPHASIS (`EmphasDD`) lists `PLNGR`: Primary, Secondary, Tertiary.
 * `0x42cb34` is ADD PLAN. It puts the plan in the classification's slot
   (order 45). When the table already holds twelve classifications and
@@ -2817,9 +2849,8 @@ shows the whole `Empire_screen_DevPlans` layout, which holds it.
   that have a plan, in classification order. Each cell is a toggle that
   CLEAR SELECTED reads.
 
-The port's drop-downs step through their lists as the POLICIES tab's
-government box does: a click moves to the next entry and a right click
-to the one before. A plan cell is picked by clicking it. A classification
+The port's boxes open the same lists (`dev_plans::list`), Recreation
+showing first. A plan cell is picked by clicking it. A classification
 cell picks every plan in its row. CLEAR SELECTED, CLEAR ROW (the rows of
 the picked cells) and CLEAR ALL empty slots with order 45.
 
@@ -3277,6 +3308,20 @@ star (`SunButnR`) shows `SystemLevel_SunInfo_Panel`.
 * Moons go on the planet's ring, each past the last (`moon_places`).
 * Left of a planet, from its corner down (`0x48de80`): special, seat of the
   government, colony or outpost ship sent, migration target (`orbit_marks`).
+  The first is `Icon_PlanSpec`, the small green picture. It and the SURVEY
+  panel's `SpecialR` read the planet's two name slots (`0x6b2a00`, planet
+  slot `0x1cc`, `+0x138`), not its specials: a special that lost its name (a
+  splinter colony found, a mine run dry, one paid off) shows in neither
+  (`named_specials`). Achird V of the turn-200 save has such a splinter colony.
+* The bar of the empire's figures (food, minerals, industry; `GalShlfR`,
+  `0x958470`) is not there, on either tab. Each frame `0x4516b0` moves it its
+  own height above the window while the galaxy map's display (`StarMapD`) is
+  covered (`+0xdc`), and back to 0 when it is not. No option changes that, so
+  the audit's E1 "resource bar kept" was wrong.
+* A planet's name is only its name; the original adds no word for an order. The
+  sent and policy marks above say what a colony ship or migration target does.
+  The port still adds `(Battle)`, `(Invade)`, `(Bomb)` or `(Destroy)`: no
+  counterpart was found in this view for orders the port gives here.
 * The ring round the picked planet turns.
 * Black holes and neutron stars keep the map's picture, four times as
   large; the original draws none.
@@ -3354,6 +3399,15 @@ where the planet can be a target, reading `SYSCNMIG` CANCEL MIGRATION
 once it is). The list (`0x58a290`) has the task forces, then the ships
 in none (system ships), two to a row of 79 by 79 entries
 (`SystemForces_TaskForce_Template`, icon `TFrcIcnR` 64 by 64 at 7,7).
+Every system ship is an entry of its own: they are the system's list
+(`tSystemImp` slots `0x14c`, `0x15c`: `0x6dc4b0`, `0x6dc4d0`), so a
+planet's orbitals and the empire's reserve are not among them. The box is
+174 by 155, so two rows nearly fit and the rest scroll (`ForceRows`; the
+port moves a row at a time). The entry's backing (`c4white_semi`) has the
+opacity 0 (`+0x40`) until it is picked, and the mission's icon its own size,
+32 by 32, at the icon's lower right (placement 13). A button that cannot be
+pressed (`0x734790`) shows its strip's fourth picture, with the words in the
+disabled colour (`+0x9e`, `0x4e73`: 156, 156, 156 by the bits).
 A task force shows its race's formation (`HumCircleCombat` under size
 4, else `HumDeltaCombat`; `0x588e50`) and its mission's icon
 (`icon_tf_LngRngAtk`, `ShtRngAtk`, `IndrctFire`, `Carrier`, `Recon`,
@@ -3374,7 +3428,7 @@ units there (`GrdUnitR`), the planet's missile, beam and fighter bases
 (`MslBaseR`, `BemBaseR`, `FgtBaseR`, its ` MisBase`, `FireBase` and
 `FightBas` counts) and its orbitals (`OrbitalR`, `+0x274`). The port
 counts the bases from the planet's buildings by name and the orbitals
-as the holder's orbital-hull ships at the star.
+as the holder's orbital-hull ships at that planet (`Ship::guards`).
 
 `SystemOperational_*` (FORCES IN SYSTEM, BOMBARD, INVADE, COLONIZE,
 CHANGE COMBAT LOCATION) are the view's panels during a battle; the port

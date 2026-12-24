@@ -40,7 +40,7 @@ const WEAPON_BOXES: [&str; 3] = ["RBtnR001", "RBtnR003", "RBtnR002"];
 const COLLATERAL: &str = "ClltDmgR";
 /// The battle intensity's radio group has no name of its own.
 const INTENSITY: &str = "EUINRect@13,61";
-const PLAN: &str = "BttlPlnR";
+pub const PLAN: &str = "BttlPlnR";
 
 /// The DETAILS tab's panel, in the overview's place.
 pub const DETAILS: &str = "GroundCombat_Phase2Details_Panel";
@@ -256,6 +256,17 @@ fn planet(state: &GameState, star: usize, orbit: u8) -> Option<&moo3_sim::system
     system.planets.iter().find(|p| p.orbit == orbit)
 }
 
+/// A battle plan's name. The original falls back on the plan's code where
+/// its tag has no string.
+fn plan_words(state: &GameState, plan: u8, strings: &moo3_data::Strings) -> String {
+    let plan = usize::from(plan);
+    let rules = state.races.as_ref().map(|r| &r.ground);
+    let tag = rules.and_then(|r| r.plan_tags.get(plan));
+    let code = PLANS.get(plan).copied().unwrap_or_default();
+    let words = tag.and_then(|k| strings.get(k));
+    words.unwrap_or(code).to_owned()
+}
+
 fn units(forces: &[&ground::GroundForce]) -> Vec<ground::Trooper> {
     forces
         .iter()
@@ -387,14 +398,9 @@ impl Window {
     }
 
     /// A click on the window's rect `rect`, inside the panel `group`
-    /// ([`group_at`]). A right click steps the plan back. READY gives the
-    /// orders, and the battle should be fought with them.
-    pub fn click(
-        &mut self,
-        (group, rect): (&str, &str),
-        right: bool,
-        state: &GameState,
-    ) -> Option<[Command; 2]> {
+    /// ([`group_at`]). READY gives the orders, and the battle should be
+    /// fought with them. The plan box has a list ([`Window::plan_list`]).
+    pub fn click(&mut self, (group, rect): (&str, &str)) -> Option<[Command; 2]> {
         // After the battle DONE closes the window ([`Window::closes`]).
         if self.sent || self.report.is_some() {
             return None;
@@ -419,13 +425,6 @@ impl Window {
         if rect == TO_DETAILS || rect == TO_OVERVIEW {
             self.details = rect == TO_DETAILS;
         }
-        if rect == PLAN {
-            let all = self.plans(state);
-            let i = all.iter().position(|&p| p == self.plan).unwrap_or(0);
-            if let Some(&p) = all.get(crate::main_screen::next_offer(i, all.len(), right)) {
-                self.plan = p;
-            }
-        }
         if group == WEAPONS {
             if let Some(i) = WEAPON_BOXES.iter().position(|b| *b == rect) {
                 self.special[i] = !self.special[i];
@@ -439,6 +438,29 @@ impl Window {
             }
         }
         None
+    }
+
+    /// The battle plan box's list and the line it shows; none once the
+    /// orders are in.
+    pub fn plan_list(
+        &self,
+        state: &GameState,
+        strings: &moo3_data::Strings,
+    ) -> Option<(Vec<String>, usize)> {
+        if self.sent || self.report.is_some() {
+            return None;
+        }
+        let all = self.plans(state);
+        let picked = all.iter().position(|&p| p == self.plan).unwrap_or(0);
+        let words = all.iter().map(|&p| plan_words(state, p, strings));
+        Some((words.collect(), picked))
+    }
+
+    /// Line `line` of the battle plan box's list is picked.
+    pub fn pick_plan(&mut self, state: &GameState, line: usize) {
+        if let Some(&p) = self.plans(state).get(line) {
+            self.plan = p;
+        }
     }
 
     /// Whether a click on `rect` closes the window: DONE,
@@ -683,12 +705,7 @@ impl Window {
             "DomRaceR/EUINRect@119,0".into(),
             race.cloned().unwrap_or_default(),
         );
-        // The original falls back on the plan's code where its tag has no
-        // string.
-        let tag = rules.and_then(|r| r.plan_tags.get(plan));
-        let words = tag.and_then(|k| strings.get(k));
-        let code = PLANS.get(plan).copied().unwrap_or_default();
-        t.insert(PLAN.into(), words.unwrap_or(code).to_owned());
+        t.insert(PLAN.into(), plan_words(state, plan as u8, strings));
         // What each side's people fight best on (`0x5958d0`, `0x595960`,
         // `0x5959f0`).
         for (side, at) in [(self.viewer(), "@0,16#2"), (self.enemy(), "@0,32#2")] {
@@ -941,7 +958,7 @@ mod tests {
         assert!(!c.view.hide.iter().any(|h| h == REPORT_RECT));
         assert!(c.view.hide.iter().any(|h| h == "GravPrfH"));
         // Only READY answers now, and closes it.
-        assert_eq!(w.click(("", PLAN), false, &state), None);
+        assert_eq!(w.plan_list(&state, &strings), None);
         assert_eq!(usize::from(w.plan), 25);
         assert!(w.closes(READY) && !w.closes(PLAN));
     }
@@ -1005,10 +1022,14 @@ mod tests {
         }
         let last = w.overview().pop().unwrap();
         assert_eq!(last.2.view.texts["UnitTypR"], UNITS[unit::COUNT - 1]);
-        let mut press = |group, rect| w.click((group, rect), false, &state);
+        // The plan box lists the plans the side may choose.
+        let (lines, now) = w.plan_list(&state, &strings).unwrap();
+        assert!(lines.len() > now + 1 && lines.iter().all(|l| !l.is_empty()));
+        w.pick_plan(&state, now + 1);
+        assert_eq!(w.plan_list(&state, &strings).unwrap().1, now + 1);
+        let mut press = |group, rect| w.click((group, rect));
         assert_eq!(press("WpnAuthR", "RBtnR002"), None);
         assert_eq!(press("ClltDmgR", "RBtnR001"), None);
-        assert_eq!(press("", "BttlPlnR"), None);
         assert_eq!(
             press("", READY).unwrap(),
             [
@@ -1030,7 +1051,7 @@ mod tests {
         let mut d = Window::open(&record, them);
         assert!(!d.attacking);
         assert_eq!((d.plan, d.panel()), (25, OVERVIEW));
-        let pressed = d.click(("", "Go2DtlsR"), false, &state);
+        let pressed = d.click(("", "Go2DtlsR"));
         assert_eq!((pressed, d.panel()), (None, DETAILS));
         let [c, o] = d.content(&state, &[], &strings);
         let words = |t: &Table| -> Vec<String> {

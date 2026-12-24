@@ -181,22 +181,18 @@ impl PlanetScreen {
 
     /// The planet's orbitals: the viewer's ships here on an orbital hull.
     fn orbitals(&self, g: &Game) -> Vec<ShipId> {
-        self.ships(g, g.me(), true)
+        crate::system_screen::orbitals_at(g.state, g.me(), g.at())
     }
 
-    /// An empire's ships at the star outside task forces, the orbital
-    /// ones or the others.
-    fn ships(&self, g: &Game, owner: Option<EmpireId>, orbital: bool) -> Vec<ShipId> {
+    /// An empire's ships at the star outside task forces, but for orbitals.
+    fn ships(&self, g: &Game, owner: Option<EmpireId>) -> Vec<ShipId> {
         let at = g.star_id();
         let ships = g.state.fleets.ships.iter();
         ships
             .filter(|s| !s.gone && s.star == at && s.task_force.is_none())
             .filter(|s| !moo3_sim::battle::in_reserve(g.state, s))
             .filter(|s| Some(s.owner) == owner)
-            .filter(|s| {
-                let kind = design_of(g, s.id).map(|d| d.kind);
-                (kind == Some(HullKind::Orbital)) == orbital && (!orbital || s.guards(at, g.orbit))
-            })
+            .filter(|s| design_of(g, s.id).map(|d| d.kind) != Some(HullKind::Orbital))
             .map(|s| s.id)
             .collect()
     }
@@ -273,7 +269,8 @@ impl PlanetScreen {
             } else {
                 l.hide(&FIGURES);
             }
-            l.view.buttons.insert("MreGFDtR".into(), 3);
+            // More... is for a unit alone: gone, not grey (`0x734960`).
+            l.hide(&["MreGFDtR"]);
         }
         self.disband_button(g, &mut l);
         Some(l)
@@ -411,7 +408,7 @@ impl PlanetScreen {
                 self.branch(g, ForcePick::Orbitals, &icon, words, owner, &ships, rows);
             }
         }
-        let ships = self.ships(g, Some(owner), false);
+        let ships = self.ships(g, Some(owner));
         if !ships.is_empty() {
             let words = [
                 g.word("TFSYSSHP", "System ships"),

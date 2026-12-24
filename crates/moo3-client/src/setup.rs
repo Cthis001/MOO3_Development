@@ -22,6 +22,8 @@ pub const GAMES: &str = "GamesRct";
 /// The games box's rows: how tall each is, how many fit whole, and the
 /// box's scroll bar thumb.
 pub const GAME_ROW: f32 = 20.0;
+/// The box on a player's row with the saved empire they will play.
+pub const PLAYER_EMPIRE: &str = "PlyrEmpR";
 pub const GAME_ROWS: usize = 10;
 const GAMES_THUMB: &str = "SH000000";
 /// The boxes for a room's code and the relay's address, which the port adds
@@ -219,6 +221,10 @@ pub struct Listed {
 pub struct SeatShown {
     pub name: String,
     pub empire: Option<String>,
+    /// The saved game's people's empires, of which `empire` is the
+    /// `person`-th.
+    pub empires: Vec<String>,
+    pub person: usize,
 }
 
 /// What the screen asks the window to do.
@@ -249,9 +255,9 @@ pub enum Action {
     Refresh,
     /// Send a chat line.
     Say(String),
-    /// Give the `n`-th player (the host first) the saved game's next
-    /// empire.
-    NextEmpire(usize),
+    /// Give the `player`-th player (the host first) the empire of the saved
+    /// game's `person`-th person.
+    Empire { player: usize, person: usize },
     /// Leave the screen (or the game being set up).
     Back,
 }
@@ -644,16 +650,12 @@ impl Setup {
         self.resume = None;
     }
 
-    /// A click on row `i` of the games found (or of the saved games, or,
-    /// while hosting, of the players: in a saved game it gives that
-    /// player the next empire).
+    /// A click on row `i` of the games found (or of the saved games).
+    /// While hosting the rows are the players, whose empire boxes open
+    /// lists of their own.
     pub fn pick_game(&mut self, i: usize) -> Option<Action> {
         if self.hosting {
-            return self
-                .players
-                .get(i)
-                .and_then(|p| p.empire.as_ref())
-                .map(|_| Action::NextEmpire(i));
+            return None;
         }
         if let Some(saves) = &self.saves {
             if let Some((name, _)) = saves.get(i) {
@@ -754,9 +756,9 @@ impl Setup {
                     .extend(["EUINRect@254,2".into(), "EUINRect@272,2".into()]);
                 match &p.empire {
                     Some(empire) => {
-                        v.texts.insert("PlyrEmpR".into(), empire.clone());
+                        v.texts.insert(PLAYER_EMPIRE.into(), empire.clone());
                     }
-                    None => v.hide.push("PlyrEmpR".into()),
+                    None => v.hide.push(PLAYER_EMPIRE.into()),
                 }
                 ("txtSrvEn", v)
             };
@@ -1075,10 +1077,14 @@ mod tests {
             SeatShown {
                 name: "Cy".into(),
                 empire: Some("Velor".into()),
+                empires: vec!["Velor".into(), "Quan".into()],
+                person: 0,
             },
             SeatShown {
                 name: "Di".into(),
                 empire: Some("Quan".into()),
+                empires: vec!["Velor".into(), "Quan".into()],
+                person: 1,
             },
         ];
         let rows = s.rows();
@@ -1086,11 +1092,11 @@ mod tests {
         let di = &rows[1].1;
         assert_eq!((&*di.texts["name"], &*di.texts["PlyrEmpR"]), ("Di", "Quan"));
         assert_eq!(di.pictures["iconRect"], "icon_accept");
-        assert_eq!(s.pick_game(1), Some(Action::NextEmpire(1)));
-        assert_eq!(s.pick_game(2), None);
+        // Only the box on the row does anything.
+        assert_eq!(s.pick_game(1), None);
         // A new game has no saved empires to give.
         s.players[1].empire = None;
-        assert_eq!(s.pick_game(1), None);
+        assert!(s.rows()[1].1.hide.iter().any(|h| h == PLAYER_EMPIRE));
     }
 
     #[test]

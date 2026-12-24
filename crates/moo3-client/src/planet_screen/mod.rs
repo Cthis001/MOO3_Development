@@ -501,6 +501,16 @@ impl Opener {
         self == Opener::System
     }
 
+    /// The screen Back... opens, none for the map (`0x5717c7`; the key's
+    /// is `0x452f70`).
+    pub fn back(self) -> Option<&'static str> {
+        match self {
+            Opener::List => Some(ms::PLANETS_FRAME),
+            Opener::Sitrep => Some(ms::SITREP),
+            Opener::System | Opener::Key => None,
+        }
+    }
+
     /// Whether the arrows to the next and previous planets show
     /// (`0x573ea8`).
     fn steps(self) -> bool {

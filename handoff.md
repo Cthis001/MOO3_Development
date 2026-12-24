@@ -3,9 +3,13 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before:
+`git show 8e7162c:handoff.md` (the star system screen, 9.26),
+`git show a49804a:handoff.md` (drop-down lists, 7.14),
 `git show 6422592:handoff.md` (the Spies screen, row 9.90),
 `git show 66ad965:handoff.md` (saved troops, row 8.1, with PRs 509 to 515) and
 `git show 7375793:handoff.md` (section 9 discovery, PR 508, with its list of older ones).
+What they list as left, next or for the next QA still stands, but for the star system
+screen's ending bank, which is done here.
 
 ## What this thread did
 
@@ -21,15 +25,19 @@ Changes that reach further than that screen:
 * **What government areas give** is rounded in the original's order (`0x66bdce`), so taxes can
   differ by 1 AU from earlier builds. A game saved by an earlier build may stop at its first
   turn as "another build or other rules".
-* A game loaded from an original save shows the causes of unrest and the clean-up's price at
-  once, before a turn is played.
+* A game loaded from an original save has the causes of unrest and the clean-up's price at
+  once. Computer players weigh the price when they rank planets for garrisons and a new
+  capital, so the first turn after loading can differ from earlier builds.
+* The star system screen's economics come from the same functions, so its ending bank follows;
+  both screens count orbitals with `system_screen::orbitals_at`.
+* Back... after the hot key for the last planet returns to the map.
 
 ## For the next QA
 
 * Look over screens with middle or bottom text (drop-downs, Development Plans, the foreign
   matrix, the intelligence dossiers) beside the original's.
 * Load the save afresh before comparing: Tax Income is lower until the first turn is played, in
-  the original too ([`original-bugs.md`](docs/original-bugs.md), row 136).
+  the original too ([`original-bugs.md`](docs/original-bugs.md), row 137).
 
 ## Not done
 

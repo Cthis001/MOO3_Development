@@ -408,7 +408,7 @@ pub(crate) fn frame(strip: &Image, i: u32) -> Image {
 /// SERVERS, the host's CREATE GAME) has 247,148,29 and the planet
 /// screen's side buttons 255,153,102 where most have 255,102,51 or
 /// 255,102,0.
-fn guide(strip: &Image) -> u32 {
+pub(crate) fn guide(strip: &Image) -> u32 {
     let w = strip.width as usize;
     let guide = w > 1 && strip.rgba.chunks_exact(4).step_by(w).all(is_guide);
     u32::from(guide)
@@ -1237,6 +1237,10 @@ fn place(
                 continue;
             }
             let frame = u32::from(view.buttons.get(&name).copied().unwrap_or(0).min(3));
+            // Its open list looks as it does.
+            let texts = |h: &&Node| TEXT_HOOKS.contains(&h.class.text().as_str());
+            let words = layout.hooks(rect).into_iter().find(texts);
+            crate::dropdown::drew_box(at, &strip, words.and_then(TextStyle::of));
             let arrow_w = (h as f32 * size[1] / h as f32).min(size[0]);
             // The box's left edge stays one pixel; a column from the
             // middle of the fill stretches over the rest.
@@ -2303,6 +2307,7 @@ pub fn help_box(
 
 /// Forget the rects drawn before: the screen is being drawn again.
 pub fn begin_shown() {
+    crate::dropdown::begin();
     HELPS.with(|s| {
         let mut s = s.borrow_mut();
         s.0.clear();
@@ -2389,7 +2394,7 @@ pub fn lit_name() -> Option<String> {
     LIT.with(|l| l.borrow().as_ref().map(|(n, _)| n.clone()))
 }
 
-fn is_lit(name: &str, at: [f32; 2]) -> bool {
+pub(crate) fn is_lit(name: &str, at: [f32; 2]) -> bool {
     LIT.with(|l| {
         l.borrow().as_ref().is_some_and(|(n, a)| {
             n == name && (a[0] - at[0]).abs() < 0.5 && (a[1] - at[1]).abs() < 0.5

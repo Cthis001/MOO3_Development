@@ -402,7 +402,24 @@ fn a_ground_force_is_listed_and_broken_up() {
     p.troops.push(force);
     let mut d = Desk::new(&state, at, &layouts);
     d.press("ToMlInf2");
+    // More... is for a unit alone (`0x57a6f0`).
+    let more = |d: &Desk| {
+        let layers = d.screen.layers(&d.game());
+        let mut areas = layers.iter().flat_map(Layer::areas);
+        areas.any(|a| a.name == "MreGFDtR")
+    };
+    if !state
+        .empire(ME)
+        .unwrap()
+        .troop_pool
+        .iter()
+        .all(Vec::is_empty)
+    {
+        d.row(|a| matches!(a, Act::Force(ForcePick::Unit(..))));
+        assert!(more(&d));
+    }
     d.row(|a| matches!(a, Act::Force(ForcePick::Ground(_))));
+    assert!(!more(&d));
     assert!(matches!(
         d.press(ms::DISBAND_SELECTED),
         Done::Order(Command::BreakUpForce { .. })
@@ -461,11 +478,20 @@ fn the_rules_behind_the_panels_agree_with_the_planet() {
 /// (`0x573ea8`).
 #[test]
 fn what_opened_the_screen_says_what_shows() {
-    let Some((state, at, layouts)) = desk() else {
+    let Some((mut state, at, layouts)) = desk() else {
         return;
     };
+    // Another planet of the viewer's, for the row to lead to.
+    let planets = &mut state.galaxy.systems[at.0].as_mut().unwrap().planets;
+    let mut other = planets.iter().find(|p| p.orbit == at.1).unwrap().clone();
+    other.orbit = (0..10)
+        .find(|o| planets.iter().all(|p| p.orbit != *o))
+        .unwrap();
+    planets.push(other);
     let mut d = Desk::new(&state, at, &layouts);
-    let others = row_spots(&d.game()).iter().any(|s| s.own);
+    assert_eq!(Opener::List.back(), Some(ms::PLANETS_FRAME));
+    assert_eq!(Opener::Sitrep.back(), Some(ms::SITREP));
+    assert_eq!(Opener::Key.back(), None);
     for (opener, row, back, arrows) in [
         (Opener::System, true, false, false),
         (Opener::List, false, true, true),
@@ -474,7 +500,7 @@ fn what_opened_the_screen_says_what_shows() {
     ] {
         d.screen = PlanetScreen::open(opener);
         let planets = d.acts().iter().any(|a| matches!(a, Act::Planet(_)));
-        assert_eq!(planets, row && others, "{opener:?}");
+        assert_eq!(planets, row, "{opener:?}");
         let layers = d.screen.layers(&d.game());
         let names: Vec<String> = layers
             .iter()

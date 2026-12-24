@@ -65,6 +65,8 @@ pub const FORCE_INFO: &str = "TFrcInfR";
 /// An entry of the list is 79 by 79, two to a row (`0x58a290` adds a
 /// row's height every second entry).
 pub const FORCE_STEP: f32 = 79.0;
+/// The forces list's scroll bar thumb.
+pub const FORCE_THUMB: &str = "TFrcsShk";
 pub const FORCE_ICON: &str = "TFrcIcnR";
 
 /// What a greyed button's words look like (the original greys a disabled
@@ -117,6 +119,8 @@ pub struct SystemView {
     pub forces: bool,
     pub others: bool,
     pub picked: Option<Force>,
+    /// The first row its forces list shows.
+    pub first: usize,
     /// The star's new name, while its RENAME box is open.
     pub rename: Option<TextField>,
 }
@@ -142,6 +146,7 @@ impl SystemView {
             forces: false,
             others: false,
             picked: None,
+            first: 0,
             rename: None,
         }
     }
@@ -392,11 +397,7 @@ pub fn orbit_marks(
     let Some((_, p)) = planet_at(state, star, orbit) else {
         return out;
     };
-    let mut specials = p
-        .specials
-        .iter()
-        .chain(p.body.regions.iter().flat_map(|r| r.specials.iter()));
-    if specials.next().is_some() {
+    if named_specials(p).next().is_some() {
         out.push(OrbitMark::Picture("Icon_PlanSpec"));
     }
     let Some(me) = viewer else {
@@ -733,15 +734,26 @@ pub fn shipyard_word(state: &GameState, p: &moo3_sim::system::Planet, names: &Na
     }
 }
 
+/// The specials whose names the planet keeps (`+0x138`, two at most, its
+/// regions' first): one that has lost its name (a found splinter colony) or
+/// is being removed is not among them, but a ruin run dry is (`0x693ee0`
+/// is not called for it).
+fn named_specials(
+    p: &moo3_sim::system::Planet,
+) -> impl Iterator<Item = &moo3_sim::specials::Special> {
+    use moo3_sim::specials::{name_tag, Class};
+    let regional = p.body.regions.iter().flat_map(|r| r.specials.iter());
+    regional
+        .chain(&p.specials)
+        .filter(|s| s.name != name_tag(""))
+        .filter(|s| s.flags[1] == 0 || s.class == Class::Ruins)
+}
+
 /// A planet's specials by their words, the first two (`0x48ea50`), or
 /// `None`.
 pub fn specials(p: &moo3_sim::system::Planet, names: &Names) -> String {
     let mut out: Vec<String> = Vec::new();
-    let all = p
-        .specials
-        .iter()
-        .chain(p.body.regions.iter().flat_map(|r| r.specials.iter()));
-    for s in all {
+    for s in named_specials(p) {
         let key = s.name.to_string();
         let key = key.trim_matches(|c: char| c == '\0' || c == ' ');
         let name = names.strings.get(key).unwrap_or(key).to_owned();
@@ -781,8 +793,10 @@ pub fn sun_content(state: &GameState, star: usize, queued: &[Command]) -> Option
 
 /// The forces at the star the FORCES tab lists (`0x58b060`,
 /// `0x58b430`): the viewer's own, or everyone else's, task forces first,
-/// then ships in no task force. Task forces on their way through are not
-/// at the star.
+/// then the system's own ships (`tSystemImp` slots `0x6dc4b0`, `0x6dc4d0`),
+/// each on its own. The orbitals are their planets' and the reserve is the
+/// empire's: neither is here. Task forces on their way through are not at
+/// the star.
 pub fn forces(
     state: &GameState,
     star: usize,
@@ -809,6 +823,10 @@ pub fn forces(
             .iter()
             .filter(|s| !s.gone && s.star == at && s.task_force.is_none() && whose(s.owner))
             .filter(|s| !moo3_sim::battle::in_reserve(state, s))
+            .filter(|s| {
+                let design = state.design(s.owner, s.design);
+                design.is_none_or(|d| d.kind != moo3_sim::fleet::HullKind::Orbital)
+            })
             .map(|s| Force::Ship(s.id)),
     );
     out
@@ -1070,7 +1088,8 @@ pub fn button_order(
 }
 
 /// The forces panel's texts: the title, the picked force's details and
-/// the buttons' words, greyed where they cannot be pressed.
+/// the buttons' words. One that cannot be pressed has its strip's fourth
+/// picture and grey words (`0x734790`).
 pub fn forces_content(
     state: &GameState,
     viewer: Option<EmpireId>,
@@ -1090,11 +1109,11 @@ pub fn forces_content(
         word(names, "SYSTFRCS", "TASK FORCES - %systemName%").replace("%systemName%", &name),
     );
     if !others_here(state, view.star, viewer) {
-        panel.view.colours.insert(OTHER_TAB.into(), GREYED);
+        panel.view.buttons.insert(OTHER_TAB.into(), 3);
     }
     if !present(state, view.star, viewer) {
-        panel.view.colours.insert(TO_CREATION.into(), GREYED);
-        panel.view.colours.insert(GROUND_TRANSPORT.into(), GREYED);
+        panel.view.buttons.insert(TO_CREATION.into(), 3);
+        panel.view.buttons.insert(GROUND_TRANSPORT.into(), 3);
     }
     let mut list = ScreenContent::default();
     let details = view
@@ -1107,7 +1126,7 @@ pub fn forces_content(
         let mut set = |rect: &str, (words, on): (String, bool)| {
             list.view.texts.insert(rect.into(), words);
             if !on {
-                list.view.colours.insert(rect.into(), GREYED);
+                list.view.buttons.insert(rect.into(), 3);
             }
         };
         set(
@@ -1149,22 +1168,26 @@ pub fn planet_forces_content(
         t.insert(format!("{rect}#2"), n.to_string());
     }
     // Orbitals: the holder's ships with orbital hulls at the planet.
-    let orbitals = p.owner.map_or(0, |o| {
-        let designs = state.empire(o).map(|e| &e.designs);
-        state
-            .fleets
-            .ships
-            .iter()
-            .filter(|s| !s.gone && s.owner == o && s.guards(star_id(view.star), p.orbit))
-            .filter(|s| {
-                designs
-                    .and_then(|d| d.get(usize::from(s.design)))
-                    .is_some_and(|d| d.kind == moo3_sim::fleet::HullKind::Orbital)
-            })
-            .count()
-    });
+    let orbitals = orbitals_at(state, p.owner, (view.star, p.orbit)).len();
     t.insert("OrbitalR#2".into(), orbitals.to_string());
     Some(c)
+}
+
+/// An empire's orbitals at a planet: its ships on an orbital hull there.
+pub fn orbitals_at(
+    state: &GameState,
+    owner: Option<EmpireId>,
+    (star, orbit): (usize, u8),
+) -> Vec<moo3_core::ShipId> {
+    let ships = state.fleets.ships.iter();
+    ships
+        .filter(|s| !s.gone && Some(s.owner) == owner && s.guards(star_id(star), orbit))
+        .filter(|s| {
+            let design = state.design(s.owner, s.design);
+            design.is_some_and(|d| d.kind == moo3_sim::fleet::HullKind::Orbital)
+        })
+        .map(|s| s.id)
+        .collect()
 }
 
 /// A planet's missile, beam and fighter bases, by their buildings' names
@@ -1188,29 +1211,85 @@ pub fn base_counts(p: &moo3_sim::system::Planet) -> [usize; 3] {
     ]
 }
 
-/// Where entry `k` of a forces list goes, from the list's corner: two to
-/// a row.
-pub fn force_entry_at(list: [f32; 2], k: usize) -> [f32; 2] {
-    [
-        list[0] + (k % 2) as f32 * 80.0,
-        list[1] + (k / 2) as f32 * FORCE_STEP,
-    ]
+/// A forces list in its box: two entries to a row, scrolled a row at a
+/// time. A row at the box's edge shows as much as fits.
+#[derive(Debug, Clone, Copy)]
+pub struct ForceRows {
+    /// The box's corner and size, its scroll bar with it.
+    pub at: [f32; 2],
+    pub size: [f32; 2],
+    /// How many entries, and the first row asked for.
+    pub n: usize,
+    pub first: usize,
 }
 
-/// Which entry of a forces list `q` is on, if any.
-pub fn force_entry_under(list: [f32; 2], size: [f32; 2], n: usize, q: [f32; 2]) -> Option<usize> {
-    if q[0] < list[0] || q[1] < list[1] || q[0] >= list[0] + size[0] || q[1] >= list[1] + size[1] {
-        return None;
+impl ForceRows {
+    fn tall(&self) -> f32 {
+        self.n.div_ceil(2) as f32 * FORCE_STEP
     }
-    let col = ((q[0] - list[0]) / 80.0) as usize;
-    let row = ((q[1] - list[1]) / FORCE_STEP) as usize;
-    let k = row * 2 + col.min(1);
-    (k < n).then_some(k)
-}
 
-/// How many list entries fit in the box (whole rows only).
-pub fn forces_shown(size: [f32; 2]) -> usize {
-    ((size[1] / FORCE_STEP).floor() as usize).max(1) * 2
+    /// The furthest row the list scrolls to.
+    pub fn last(&self) -> usize {
+        ((self.tall() - self.size[1]).max(0.0) / FORCE_STEP).ceil() as usize
+    }
+
+    /// How far up the list is moved: its last row stops at the box's foot.
+    fn offset(&self) -> f32 {
+        (self.first as f32 * FORCE_STEP).min((self.tall() - self.size[1]).max(0.0))
+    }
+
+    /// The box's far corner, the scroll bar left out.
+    pub fn end(&self) -> [f32; 2] {
+        let bar = crate::screen::SCROLL_ARROW;
+        [self.at[0] + self.size[0] - bar, self.at[1] + self.size[1]]
+    }
+
+    /// Where entry `k` goes.
+    pub fn entry_at(&self, k: usize) -> [f32; 2] {
+        [
+            self.at[0] + (k % 2) as f32 * 80.0,
+            self.at[1] + (k / 2) as f32 * FORCE_STEP - self.offset(),
+        ]
+    }
+
+    /// Which entry `q` is on, if any.
+    pub fn under(&self, q: [f32; 2]) -> Option<usize> {
+        let end = self.end();
+        if q[0] < self.at[0] || q[1] < self.at[1] || q[0] >= end[0] || q[1] >= end[1] {
+            return None;
+        }
+        let col = ((q[0] - self.at[0]) / 80.0) as usize;
+        let row = ((q[1] - self.at[1] + self.offset()) / FORCE_STEP) as usize;
+        let k = row * 2 + col.min(1);
+        (k < self.n).then_some(k)
+    }
+
+    /// The first row after moving by `by`.
+    pub fn moved(&self, by: isize) -> usize {
+        let last = self.last();
+        self.first.min(last).saturating_add_signed(by).min(last)
+    }
+
+    /// The first row after a press on the scroll bar; none off it.
+    pub fn bar_pressed(&self, q: [f32; 2]) -> Option<usize> {
+        let end = self.end();
+        let on = q[0] >= end[0]
+            && q[0] < self.at[0] + self.size[0]
+            && q[1] >= self.at[1]
+            && q[1] < end[1];
+        let rows = self.n.div_ceil(2);
+        let shown = ((self.size[1] / FORCE_STEP).round() as usize).min(rows);
+        let step =
+            || crate::screen::bar_step(q[1] - self.at[1], self.size[1], self.first, rows, shown);
+        on.then(|| self.moved(step()))
+    }
+
+    /// Where the thumb starts and how long it is, as parts of its track;
+    /// none when the whole list shows.
+    pub fn thumb(&self) -> Option<[f32; 2]> {
+        let tall = self.tall();
+        (self.last() > 0).then(|| [self.offset() / tall, self.size[1] / tall])
+    }
 }
 
 /// `image`'s colours multiplied by `c`: a ring in its holder's colour.
@@ -1321,6 +1400,63 @@ mod tests {
             SystemView::open(&s, other.0 as usize, Some(me)).planet,
             None
         );
+    }
+
+    /// The save's Achird V has a splinter colony already found: its name
+    /// is gone, and so are the mark and the word.
+    #[test]
+    fn specials_without_a_name_do_not_show() {
+        use moo3_sim::specials::{name_tag, Class, Extra, Special};
+        let Some(mut s) = state() else {
+            return;
+        };
+        let (me, star) = home(&s);
+        let orbit = SystemView::open(&s, star, Some(me)).planet.unwrap();
+        let special = |name: &str, removed: u8| Special {
+            class: Class::Generic,
+            name: name_tag(name),
+            description: name_tag(""),
+            guard: 0,
+            durable: 50,
+            outreach: 0,
+            effect: Vec::new(),
+            discover: Vec::new(),
+            flags: [1, removed],
+            extra: Extra::None,
+        };
+        let names = Names::default();
+        let mut shown = |regional: Option<Special>, own: Vec<Special>| {
+            let system = s.galaxy.systems[star].as_mut().unwrap();
+            let p = system.planets.iter_mut().find(|p| p.orbit == orbit);
+            let p = p.unwrap();
+            for r in &mut p.body.regions {
+                r.specials.clear();
+            }
+            p.body.regions[0].specials.extend(regional);
+            p.specials = own;
+            let words = specials(p, &names);
+            let marks = orbit_marks(&s, star, orbit, Some(me), &[]);
+            (marks.contains(&OrbitMark::Picture("Icon_PlanSpec")), words)
+        };
+        let nothing = (false, none(&names));
+        assert_eq!(shown(None, vec![]), nothing);
+        assert_eq!(shown(None, vec![special("", 0)]), nothing);
+        // One paid off this turn is forgotten at once.
+        assert_eq!(shown(Some(special("spVolc", 1)), vec![]), nothing);
+        let volcano = (true, "spVolc".to_owned());
+        assert_eq!(
+            shown(Some(special("spVolc", 0)), vec![special("", 0)]),
+            volcano
+        );
+        // A region's comes before the planet's own.
+        assert_eq!(
+            shown(Some(special("spVolc", 0)), vec![special("spBtlDm", 0)]).1,
+            "spVolc,/pspBtlDm"
+        );
+        // A ruin run dry keeps its name.
+        let mut ruin = special("spRuin4", 1);
+        ruin.class = Class::Ruins;
+        assert_eq!(shown(Some(ruin), vec![]), (true, "spRuin4".to_owned()));
     }
 
     #[test]
@@ -1489,7 +1625,22 @@ mod tests {
             panel.view.texts["TFSystmR"],
             format!("TASK FORCES - {}", s.galaxy.names[star])
         );
-        assert_eq!(list.view.colours.get(SEND_COLONY), Some(&GREYED));
+        // Their greyed picture and words.
+        for b in [SEND_COLONY, SEND_OUTPOST] {
+            assert_eq!(list.view.buttons.get(b), Some(&3), "{b}");
+        }
+        // Orbitals are their planet's, not the system's (`0x6dc4b0`).
+        let mut s = s;
+        let ship = mine.iter().find_map(|f| match f {
+            Force::Ship(id) => Some(*id),
+            Force::TaskForce(_) => None,
+        });
+        if let Some(id) = ship {
+            let one = s.fleets.ships[id.0 as usize].clone();
+            let empire = s.empires.iter_mut().find(|e| e.id == me).unwrap();
+            empire.designs[usize::from(one.design)].kind = moo3_sim::fleet::HullKind::Orbital;
+            assert!(!forces(&s, star, Some(me), false).contains(&Force::Ship(id)));
+        }
     }
 
     #[test]
@@ -1513,17 +1664,21 @@ mod tests {
 
     #[test]
     fn list_entries_go_two_to_a_row() {
-        assert_eq!(force_entry_at([10.0, 20.0], 0), [10.0, 20.0]);
-        assert_eq!(force_entry_at([10.0, 20.0], 3), [90.0, 99.0]);
-        assert_eq!(
-            force_entry_under([10.0, 20.0], [159.0, 200.0], 4, [95.0, 100.0]),
-            Some(3)
-        );
-        assert_eq!(
-            force_entry_under([10.0, 20.0], [159.0, 200.0], 3, [95.0, 100.0]),
-            None
-        );
-        assert_eq!(forces_shown([174.0, 216.0]), 4);
+        let list = |n, first| ForceRows {
+            at: [10.0, 20.0],
+            size: [174.0, 155.0],
+            n,
+            first,
+        };
+        assert_eq!(list(4, 0).entry_at(0), [10.0, 20.0]);
+        assert_eq!(list(4, 0).entry_at(3), [90.0, 99.0]);
+        assert_eq!(list(4, 0).under([95.0, 100.0]), Some(3));
+        assert_eq!(list(3, 0).under([95.0, 100.0]), None);
+        assert_eq!((list(2, 0).last(), list(2, 0).thumb()), (0, None));
+        // Two rows are three pixels taller than the box.
+        assert_eq!((list(4, 0).last(), list(4, 9).moved(0)), (1, 1));
+        assert_eq!(list(4, 1).entry_at(2), [10.0, 96.0]);
+        assert_eq!(list(14, 0).thumb(), Some([0.0, 155.0 / 553.0]));
         assert_eq!(target_picture(3, 0.0), "target_sysSML0001");
         assert_eq!(target_picture(4, 0.1), "target_sysMED0004");
         assert_eq!(target_picture(9, 0.46), "target_sysLRG0001");
