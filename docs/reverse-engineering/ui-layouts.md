@@ -1171,9 +1171,15 @@ A route shows only for task forces picked in the open fleet panel (the map's
 the star under the pointer the way a click would send them (`0x44cd60`,
 `0x44d290`). It is a dashed white line a pixel wide between two grey ones
 (`0x7783c0`: 8 drawn, 4 not, moving 10 pixels a second). Ported
-(`fleet_spots`, `scene::Route`); not ported: the turns the original writes by
-the star under the pointer. Under the ship pictures and names in the port,
+(`fleet_spots`, `scene::Route`). Under the ship pictures and names in the port,
 where the original draws it over them.
+
+With it the original writes the turns, 20 pixels right of the star
+(`TFrcsETA`, `TFRCSETA`): "ETA: 5 turn(s)", or "3 - 5" for the soonest and the
+latest of the picked task forces (`0x49d370` for each). With Ctrl held
+(`0x6e4b60`) the way is the one star, straight there off the lanes, and so is
+the order a click gives. Ported (`orders::arrival`, `orders::Way`). Shift,
+which adds to the route already planned, is the port's own.
 
 A click on a picture opens
 `MainUI_Fleets_Panel`: the owner (`CivNameR`), its task forces there as
@@ -2490,7 +2496,11 @@ grey until something is (`0x44a480`, `0x44a620`); SAVE greys once its name is
 rubbed out (`0x44a050`). A click only lights a row; a double click loads it, or
 puts its name in the name box. The whole
 screen behind, the bars at the top and the bottom too, shows at a quarter of its
-light (`0x7092d0`); the question about deleting darkens everything once more. The port also keeps DELETE grey on the original's own saves, and marks
+light (`0x7092d0` with 12: bit 4 is `0x7770a0(8)`, 8 parts of 32); the
+question about deleting darkens everything once more. The same call is made
+for the hot key list, the questions to quit and to start another game, the
+alarm clock's two boxes and the lost connection's; Options and the race picks
+pass 9, whose bit 1 draws nothing. The port also keeps DELETE grey on the original's own saves, and marks
 one "(original)" when a save of the port's has the same name.
  The development plans'
 panels are the same with `Empire_SavePlanEntry`, a name only. In the port:

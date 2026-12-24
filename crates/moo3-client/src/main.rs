@@ -582,7 +582,8 @@ fn dimmed() -> Placed {
 }
 
 /// The black over the whole screen, its bars too, behind the panels that
-/// save and load: what is behind shows at a quarter of its light.
+/// save and load or ask to quit, the hot key list and the alarm clock's box
+/// (`0x7092d0` with 12): what is behind shows at a quarter of its light.
 fn shaded() -> Placed {
     let mut dim = dimmed();
     dim.image.rgba[3] = main_screen::SHADE;
@@ -2032,9 +2033,14 @@ impl Hud {
             return None;
         }
         let chosen = fleet_chosen(&rows, panel);
-        let append = self.keys.shift_key();
+        use moo3_client::orders::Way;
+        let way = match (self.keys.control_key(), self.keys.shift_key()) {
+            (true, _) => Way::Straight,
+            (_, true) => Way::On,
+            _ => Way::Lanes,
+        };
         Some(moo3_client::orders::send_picked(
-            state, me, &chosen, to, append, queued,
+            state, me, &chosen, to, way, queued,
         ))
     }
 
@@ -2078,6 +2084,31 @@ impl Hud {
         }
         let (scale, _) = main_screen::fit(camera.viewport);
         moo3_client::scene::star_at(state, camera, p, MAP_REACH * scale)
+    }
+
+    /// The turns the task forces picked in the open fleet panel need to the
+    /// star under the pointer, for a click there: "ETA: 5 turn(s)", or
+    /// "3 - 5" when they differ (`TFRCSETA`, `0x44d290`).
+    fn arrival(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<(moo3_core::StarId, String)> {
+        let star = self.map_star?;
+        let (_, _, _, rows) = self.fleet_panel_parts(state, player, queued)?;
+        let sends = self.fleet_panel_send(state, player, queued, star)?;
+        let chosen = fleet_chosen(&rows, self.fleet_panel.as_ref()?);
+        let orders = [queued, &sends].concat();
+        let (low, high) = moo3_client::orders::arrival(state, &chosen, &orders)?;
+        let turns = if low == high {
+            low.to_string()
+        } else {
+            format!("{low} - {high}")
+        };
+        let words = self.names.strings.get("TFRCSETA");
+        let words = words.unwrap_or("ETA: %numTurns% turn(s)");
+        Some((star, words.replace("%numTurns%", &turns)))
     }
 
     /// The routes the map draws: those of the player's task forces picked
@@ -8349,36 +8380,27 @@ impl Hud {
                 .all
                 .get(&main_screen::QUIT_CURRENT_PANEL.to_ascii_lowercase())
             {
-                let parts = moo3_client::screen::areas(panel, [0.0, 0.0], &View::default());
-                if let Some(whole) = parts.first() {
-                    out.push(dark_backing(whole.at, whole.size));
-                }
+                out.push(shaded());
                 out.extend(lay_out(panel, [0.0, 0.0], &View::default(), painter));
             }
         }
         if self.net_lost {
             if let Some(panel) = self.layout_named(main_screen::NET_LOST) {
                 moo3_client::screen::cover();
+                out.push(shaded());
                 out.extend(lay_out(panel, [0.0, 0.0], &View::default(), painter));
             }
         }
         if self.hot_list {
             if let Some(panel) = self.layout_named(moo3_client::hotkeys::LAYOUT) {
                 moo3_client::screen::cover();
-                let parts = moo3_client::screen::areas(panel, [0.0, 0.0], &View::default());
-                if let Some(whole) = parts.first() {
-                    out.push(dark_backing(whole.at, whole.size));
-                }
+                out.push(shaded());
                 out.extend(lay_out(panel, [0.0, 0.0], &View::default(), painter));
             }
         }
         if self.confirm_exit {
             if let Some(panel) = self.all.get(&main_screen::EXIT_PANEL.to_ascii_lowercase()) {
-                // Its picture is see-through on the right: back it.
-                let parts = moo3_client::screen::areas(panel, [0.0, 0.0], &View::default());
-                if let Some(whole) = parts.first() {
-                    out.push(dark_backing(whole.at, whole.size));
-                }
+                out.push(shaded());
                 out.extend(lay_out(panel, [0.0, 0.0], &View::default(), painter));
             }
         }
@@ -8507,11 +8529,7 @@ impl Hud {
             if let Some(l) = self.all.get(&ALARM_LAYOUT.to_ascii_lowercase()) {
                 let mut view = View::default();
                 view.texts.insert(ALARM_TEXT.into(), words.clone());
-                // Its tile is see-through: back it.
-                let parts = moo3_client::screen::areas(l, [0.0, 0.0], &view);
-                if let Some(whole) = parts.first() {
-                    out.push(dark_backing(whole.at, whole.size));
-                }
+                out.push(shaded());
                 out.extend(lay_out(l, [0.0, 0.0], &view, painter));
             }
         }
@@ -10712,6 +10730,23 @@ impl Hud {
             }
         }
         out.extend(self.map_fleets(state, player, queued, camera, painter, (lo, hi)));
+        // The turns to the star under the pointer, 20 to its right
+        // (`TFrcsETA`, 17 high).
+        let arrival = self.arrival(state, player, queued);
+        let arrival =
+            arrival.and_then(|(star, words)| Some((scene::star_point(state, star)?, words)));
+        if let (Some((at, words)), Some(style)) = (arrival, style.as_ref()) {
+            let mut st = style.clone();
+            (st.colour, st.size) = (Some([255; 3]), 12.0);
+            if let Some(img) = moo3_client::screen::Painter::text(painter, &words, &st) {
+                let (px, _) = camera.project(at);
+                let down = (17.0 * scale - img.height as f32) / 2.0;
+                out.push(Placed::at(
+                    img,
+                    [(px[0] + 20.0 * scale).round(), (px[1] + down).round()],
+                ));
+            }
+        }
         // Nothing of the map runs past the original's screen into the
         // window's black bars.
         [under, out].map(|part| {
@@ -13671,7 +13706,13 @@ impl ApplicationHandler for App {
                 }
                 self.cursor = now;
             }
-            WindowEvent::ModifiersChanged(m) => self.hud.keys = m.state(),
+            WindowEvent::ModifiersChanged(m) => {
+                self.hud.keys = m.state();
+                // Ctrl sends the picked task forces another way.
+                if self.hud.map_star.is_some() {
+                    self.refresh();
+                }
+            }
             // A click or a key skips the movie; Escape skips them all.
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
@@ -14899,6 +14940,12 @@ fn main() -> ExitCode {
                 let under = moo3_client::screen::help_under(at);
                 hud.help.at(at, under, None, std::time::Instant::now());
                 hud.help.ask();
+            }
+            // The way and the turns to a star, with task forces picked.
+            if hud.fleet_panel.is_some() {
+                hud.map_star =
+                    hud.star_under(&session.state, player, session.queued(), &camera, at);
+                scene.routes = hud.routes(&session.state, player, session.queued(), &camera);
             }
         }
         if let Some(view) = &mut hud.battle {
