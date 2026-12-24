@@ -66,6 +66,7 @@ pub mod sitrep;
 pub mod slide;
 pub mod system_screen;
 pub mod task_force_window;
+pub mod thumb;
 pub mod wrecks;
 
 pub use assets::Assets;
