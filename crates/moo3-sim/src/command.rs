@@ -443,6 +443,9 @@ pub enum Command {
     /// (by its place in the planet's list of forces) to break up at the
     /// end of the turn, its units going back to the pool (order 78).
     BreakUpForce { star: StarId, orbit: u8, force: u16 },
+    /// Take order 78's mark off such a force (order 78 with 0,
+    /// `0x59d870`: the planet screen's Cancel Disband).
+    KeepForce { star: StarId, orbit: u8, force: u16 },
     /// Mark one of the issuer's task forces to be disbanded at the end of
     /// the turn, its ships going back to the empire (order 79).
     DisbandTaskForce { task_force: TaskForceId },
@@ -810,6 +813,7 @@ impl Command {
             Self::ClearDesignBuilds { .. } => 128,
             Self::MarkBuilding { .. } => 105,
             Self::BreakUpForce { .. } => 41,
+            Self::KeepForce { .. } => 130,
             Self::DisbandTaskForce { .. } => 42,
             Self::FormColonyTaskForce {
                 star: None,
@@ -1267,7 +1271,8 @@ impl CommandBuffer {
                         w.extend(more.to_le_bytes());
                     }
                 }
-                Command::BreakUpForce { star, orbit, force } => {
+                Command::BreakUpForce { star, orbit, force }
+                | Command::KeepForce { star, orbit, force } => {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
                     w.extend(force.to_le_bytes());
@@ -2090,6 +2095,11 @@ impl CommandBuffer {
                     task_force: TaskForceId(r.u32()?),
                     on: r.u8()? != 0,
                 },
+                130 => Command::KeepForce {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    force: r.u16()?,
+                },
                 41 => Command::BreakUpForce {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
@@ -2732,6 +2742,11 @@ mod tests {
             sent: vec![(2, 0, 9)],
         })
         .push(Command::BreakUpForce {
+            star: StarId(3),
+            orbit: 2,
+            force: 1,
+        })
+        .push(Command::KeepForce {
             star: StarId(3),
             orbit: 2,
             force: 1,

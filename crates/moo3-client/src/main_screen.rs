@@ -4500,7 +4500,7 @@ pub fn ship_button_order(rows: &[ShipRow], pick: usize, button: usize) -> Option
 }
 
 /// The ships this turn's `queued` orders mark to be scrapped.
-fn scrap_marks(queued: &[Command]) -> std::collections::BTreeSet<moo3_core::ShipId> {
+pub(crate) fn scrap_marks(queued: &[Command]) -> std::collections::BTreeSet<moo3_core::ShipId> {
     let mut out = std::collections::BTreeSet::new();
     for c in queued {
         match c {

@@ -4764,6 +4764,7 @@ impl GameState {
                 | Command::ClearDesignBuilds { .. }
                 | Command::KeepPosts { .. }
                 | Command::BreakUpForce { .. }
+                | Command::KeepForce { .. }
                 | Command::DisbandTaskForce { .. }
                 | Command::KeepTaskForce { .. }
                 | Command::ClearDuty { .. }
@@ -6814,7 +6815,11 @@ impl GameState {
                     .ok_or_else(|| Rejection::Invalid(format!("no leader in place {place}")))?;
                 Ok(())
             }
-            (Issuer::Empire(id), Command::BreakUpForce { star, orbit, force }) => {
+            (
+                Issuer::Empire(id),
+                order @ (Command::BreakUpForce { star, orbit, force }
+                | Command::KeepForce { star, orbit, force }),
+            ) => {
                 let f = self
                     .galaxy
                     .systems
@@ -6829,7 +6834,7 @@ impl GameState {
                             star.0
                         ))
                     })?;
-                f.breaking = true;
+                f.breaking = matches!(order, Command::BreakUpForce { .. });
                 Ok(())
             }
             (

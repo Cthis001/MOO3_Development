@@ -160,6 +160,8 @@ enum Act {
     Structure(structures::Line),
     /// An offer of the open build list, and how many.
     Build(economics::Choice, u8),
+    /// A number in an available item's branch.
+    Number(economics::Choice, u8),
     /// The arrow of an offer's branch of numbers.
     Branch(economics::Choice),
     /// An entry of the open build queue.
@@ -520,10 +522,10 @@ impl Opener {
     }
 }
 
-/// A left press on an entry of the build queue.
+/// A left press on an entry of the build queue or an available item.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Clicked {
-    entry: u8,
+    on: Act,
     /// The order it gave: the picked entry's move to this place.
     moved: Option<Command>,
 }
@@ -848,7 +850,22 @@ impl PlanetScreen {
                 self.line = Some(line);
                 self.scroll.remove(TEXT_LIST);
             }
-            Act::Build(c, count) => self.pick_build(c, count),
+            Act::Build(c, count) | Act::Number(c, count) => {
+                self.pick_build(c, count);
+                // The second press of a double click builds it, or opens or
+                // folds the branch on the line that has one (`0x5756d0`).
+                if last.is_some_and(|l| l.on == act) {
+                    match (act, c) {
+                        (Act::Build(..), economics::Choice::Item(_)) => self.branch_of(c),
+                        _ => return self.build_or_scrap(g),
+                    }
+                } else if !right {
+                    self.clicked = Some(Clicked {
+                        on: act,
+                        moved: None,
+                    });
+                }
+            }
             Act::Branch(c) => self.branch_of(c),
             Act::Share(category, share) => return self.share(g, category, share),
             Act::Entry(k) => return self.entry(g, k, right, last),

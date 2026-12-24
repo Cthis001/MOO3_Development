@@ -1752,6 +1752,14 @@ Set beside the original's with KLACKON's turn-200 save, Achird I
   is the squad of the viewer's species group (`0x90fbe8`). More... shows for a
   unit only (`0x734960` takes it away), Disband Selected for either; there is
   no Move button.
+- **The button under both lists** (`0x57b430` on the SPACE side, words at
+  `0x57ac62`, `0x57b1f9` and `0x5792e6`) works both ways. A force of the
+  player's reads Disband Selected (`PLNTDSBD`) and, once marked, Cancel
+  Disband (`PLTCNDSB`): order 79 for a task force, order 78 for a ground
+  force (`0x59d7c0` on, `0x59d870` off). A system ship or orbital of its own
+  reads Scrap Selected (`PLTSCRAP`), then Cancel Scrap (`PLTUNSCR`), by the
+  scrap order for ships in no task force, and its name turns red (colour 0 of
+  `0x769680`). The lines over the system ships and the stations do nothing.
 
 On the Planets list (`0x4cd6c0`, `0x4cbfa0`) the three orders are greyed with
 nothing picked. Send Colony Ship is greyed on an owned planet; Send Outpost
@@ -1801,9 +1809,7 @@ on another where the original drags (`0x575b40`); a slider is set by a click
 on its bar or arrows, not a drag; a ground force formed in the port keeps no
 type or level of its own, so its most common unit's show; a task force shows Full Strength or
 Cadre only, as the port does not keep the strength it was formed at
-(`0x49ad30`); orbital stations show their icon instead of the turning model;
-scrapping a system ship is greyed, as the sim has
-no such order; a disband can not be called back.
+(`0x49ad30`).
 
 ## Technology screen
 
@@ -1846,14 +1852,13 @@ What the controls do (traced 2026-12-21, panel setup at `0x5766a0`):
   with order 61's move (`0x666c00(i, k, empire, 0)`).
 - A right click on an entry (`0x575a80`) picks it and presses `BQItmBtn`
   (both slot `0x58`, a click; the button's is `0x734ec0`, which calls its
-  callback `0x5750e0`), so in the original it scraps the entry at once. The
-  port's right click only picks.
+  callback `0x5750e0`), so it scraps the entry at once.
 - A second click on an entry or an available item within half a second
   (`0x7336d0`, the wait at `0x93b0a8`) sets the component's byte `+0x21`
   for that click, and `0x5756d0` then presses `BQItmBtn`: on an entry it is
   SCRAP ITEM, points or not, as below; on an available item BUILD ITEM; on a
   ground unit's or ship's own line it opens or folds the branch of numbers
-  instead. The port does this on entries (not yet on available items); its
+  instead. The port does the same; on an entry its
   own first click may have moved another entry there, and the second then
   takes that move back.
 - Picking an entry or an available item (`0x5756d0`) fills
@@ -1890,7 +1895,7 @@ the picked one there (`MoveBuild`, the same move as the original's
 drop); with an entry picked the button reads SCRAP ITEM and takes it out
 (`RemoveBuild`), or marks it (`ScrapBuild`, tag 124: `BuildItem::scrap`,
 which `zoning::drop_scrapped` acts on once the empire's orders are done).
-A right click only picks. The lock sends `SetRepeat` and shows the planet's
+A right click on an entry scraps it at once. The lock sends `SetRepeat` and shows the planet's
 repeat as this turn's orders leave it. The list shows this turn's moves
 and removals at once.
 
@@ -3822,7 +3827,10 @@ A task force shows its race's formation (`HumCircleCombat` under size
 are Hum, Eth, Geo, Cyb, Ith (`Ich` for the system ship), Har, Ins, Sau;
 the New Orions and monsters use `Ori`. Marks over an entry: a task force
 to break up `pic_tfdisbanded` (`TFDSBNDD`), one sent to settle
-`System_Forc_colon` (`TFCOLNZE`). The details (`0x589460`) are
+`System_Forc_colon` (`TFCOLNZE`), a ship to be scrapped the first picture
+again (`TFSCRAPD`). The button works both ways (`0x58a8ae`): pressed again it
+takes the mark off, and a system ship is marked to be scrapped with it. The
+details (`0x589460`) are
 `SYSTFDET` "Name: %name% /pMission: %mission% /pCore: %numCore%,
 Escort: %numEscort%, Picket: %numPicket% /pBelongs to: %empireName%
 /pDestination: %dest%" (missions from `TFRCM`) or `SYSSSDET` for a ship

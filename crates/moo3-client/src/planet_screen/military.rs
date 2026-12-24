@@ -466,6 +466,7 @@ impl PlanetScreen {
         if self.folded.contains(&pick) {
             return;
         }
+        let scrapped = ms::scrap_marks(g.queued);
         for &id in ships {
             let Some(d) = design_of(g, id) else {
                 continue;
@@ -480,6 +481,10 @@ impl PlanetScreen {
             r.picture("ShipIcnR", icon);
             r.lit("ShipTmpR", self.force == Some(ForcePick::Ship(id)));
             r.act = Some(Act::Force(ForcePick::Ship(id)));
+            if scrapped.contains(&id) {
+                let colours = &mut r.view.colours;
+                colours.insert("ShipTmpR".into(), super::economics::SCRAPPED);
+            }
             rows.push(r);
         }
     }
@@ -574,15 +579,26 @@ impl PlanetScreen {
         }
     }
 
-    /// Disband Selected: greyed with nothing of the viewer's to disband
-    /// picked, or once it is to be.
+    /// Disband Selected, greyed with nothing of the viewer's picked. Once
+    /// the pick is marked it takes the mark off again, and says so
+    /// (`0x57ac62`, `0x57b1f9`).
     fn disband_button(&self, g: &Game, l: &mut Layer) {
-        if self.disband(g).is_none() {
-            l.view.buttons.insert(DISBAND.into(), 3);
+        match self.disband(g) {
+            Some(((key, or), _)) => l.text(DISBAND, g.word(key, or)),
+            None => drop(l.view.buttons.insert(DISBAND.into(), 3)),
         }
     }
 
-    fn disband(&self, g: &Game) -> Option<Command> {
+    /// What the button says and does for what is picked: a force is
+    /// disbanded, a system ship or an orbital station scrapped
+    /// (`0x57b430`).
+    fn disband(&self, g: &Game) -> Option<((&'static str, &'static str), Command)> {
+        const DISBANDS: [(&str, &str); 2] = [
+            ("PLNTDSBD", "Disband Selected"),
+            ("PLTCNDSB", "Cancel Disband"),
+        ];
+        const SCRAPS: [(&str, &str); 2] =
+            [("PLTSCRAP", "Scrap Selected"), ("PLTUNSCR", "Cancel Scrap")];
         let me = g.me()?;
         let p = g.planet()?;
         let force = if self.in_space(p) {
@@ -590,24 +606,39 @@ impl PlanetScreen {
         } else {
             self.picked_force(p)
         };
-        let order = match force? {
+        match force? {
             ForcePick::Ground(i) => {
-                let f = g.planet()?.troops.get(i)?;
-                (f.empire == me && !f.breaking).then_some(Command::BreakUpForce {
-                    star: g.star_id(),
-                    orbit: g.orbit,
-                    force: u16::try_from(i).ok()?,
-                })?
+                let f = p.troops.get(i).filter(|f| f.empire == me)?;
+                let (star, orbit) = (g.star_id(), g.orbit);
+                let force = u16::try_from(i).ok()?;
+                let breaks = Command::BreakUpForce { star, orbit, force };
+                let keeps = Command::KeepForce { star, orbit, force };
+                let last = g.queued.iter().rfind(|c| [&breaks, &keeps].contains(c));
+                let marked = last.map_or(f.breaking, |c| *c == breaks);
+                Some((
+                    DISBANDS[usize::from(marked)],
+                    if marked { keeps } else { breaks },
+                ))
             }
             ForcePick::Task(id) => {
                 let all = &g.state.fleets.task_forces;
-                let t = all.iter().find(|t| t.id == id)?;
-                (t.owner == me && !t.disbanding)
-                    .then_some(Command::DisbandTaskForce { task_force: id })?
+                all.iter().find(|t| t.id == id && t.owner == me)?;
+                let (marked, _) = ms::fleet_marks(g.state, id, g.queued);
+                let order = ms::fleet_button_order(g.state, id, 0, g.queued);
+                Some((DISBANDS[usize::from(marked)], order))
             }
-            _ => return None,
-        };
-        (!g.queued.contains(&order)).then_some(order)
+            ForcePick::Ship(id) => {
+                let s = g.state.fleets.ships.iter().find(|s| s.id == id)?;
+                if s.owner != me || s.task_force.is_some() {
+                    return None;
+                }
+                let marked = ms::scrap_marks(g.queued).contains(&id);
+                let (ships, on) = (vec![id], !marked);
+                let order = Command::ScrapShips { ships, on };
+                Some((SCRAPS[usize::from(marked)], order))
+            }
+            _ => None,
+        }
     }
 
     pub(super) fn military_button(&mut self, g: &Game, name: &str) -> Option<Done> {
@@ -623,7 +654,7 @@ impl PlanetScreen {
                 self.more = (self.more + 1) % FIGURES.len() as u8;
                 Done::Stay
             }
-            DISBAND => self.disband(g).into(),
+            DISBAND => self.disband(g).map(|(_, order)| order).into(),
             crate::formation_window::OPEN => Done::Form,
             _ => return None,
         })

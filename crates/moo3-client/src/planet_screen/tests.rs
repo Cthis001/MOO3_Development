@@ -295,7 +295,10 @@ fn the_build_list_orders_moves_and_scraps() {
     assert_eq!(d.view(2).checks[ms::REPEAT_LOCK], !on);
     // An offer's arrow opens its numbers; five of it is one entry.
     d.row(|a| matches!(a, Act::Branch(_)));
-    let five = d.acts().into_iter().find(|a| matches!(a, Act::Build(_, 5)));
+    let five = d
+        .acts()
+        .into_iter()
+        .find(|a| matches!(a, Act::Number(_, 5)));
     d.row(|a| Some(a) == five);
     assert!(matches!(
         d.press(ms::BUILD_ITEM),
@@ -407,6 +410,44 @@ fn a_double_click_takes_an_entry_out() {
     let &(_, spot, size) = spots.find(|(act, ..)| *act == Act::Entry(0)).unwrap();
     assert_eq!(d.press_twice(spot, size, true), Done::Stay);
     assert_eq!(d.screen.entry, Some(0));
+
+    // A right click takes the entry out at once.
+    let q = [spot[0] + size[0] / 2.0, spot[1] + size[1] / 2.0];
+    let mut screen = d.screen.clone();
+    assert!(matches!(
+        screen.press(&d.game(), q, true, false),
+        Some(Done::Order(Command::RemoveBuild { at: 0, .. }))
+    ));
+}
+
+#[test]
+fn a_double_click_builds_an_available_item() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    queue_of_ships(&mut state, at, &[]);
+    let mut d = Desk::new(&state, at, &layouts);
+    d.screen.show_queue(0);
+    let twice = |d: &mut Desk, of: &dyn Fn(Act) -> bool| {
+        let layers = d.screen.layers(&d.game());
+        let mut spots = layers.iter().rev().flat_map(|l| &l.spots);
+        let &(_, at, size) = spots.find(|(act, ..)| of(*act)).unwrap();
+        [false, true].map(|second| d.press_twice(at, size, second))
+    };
+    // A ship's own line opens its numbers, and folds them again.
+    let own = |a: Act| matches!(a, Act::Build(economics::Choice::Item(_), _));
+    assert_eq!(twice(&mut d, &own), [Done::Stay, Done::Stay]);
+    assert_eq!(d.screen.opened.len(), 1);
+    // A number of them is built.
+    let [first, second] = twice(&mut d, &|a| matches!(a, Act::Number(_, 5)));
+    assert_eq!(first, Done::Stay, "one click only picks");
+    assert!(matches!(
+        second,
+        Done::Order(Command::BuildShips { count: 5, .. } | Command::RecruitTroops { count: 5, .. })
+    ));
+    twice(&mut d, &own);
+    assert!(d.screen.opened.is_empty());
+    play(&state, d.orders);
 }
 
 #[test]
@@ -614,7 +655,26 @@ fn a_ground_force_is_listed_and_broken_up() {
         d.press(ms::DISBAND_SELECTED),
         Done::Order(Command::BreakUpForce { .. })
     ));
-    play(&state, d.orders);
+    let word = |d: &Desk| {
+        let layers = d.screen.layers(&d.game());
+        let mut texts = layers.iter().rev().map(|l| &l.view.texts);
+        texts.find_map(|t| t.get(ms::DISBAND_SELECTED).cloned())
+    };
+    assert_eq!(word(&d).as_deref(), Some("Cancel Disband"));
+    let broken = play(&state, d.orders.clone());
+    // Pressed again it stays as it was.
+    assert!(matches!(
+        d.press(ms::DISBAND_SELECTED),
+        Done::Order(Command::KeepForce { .. })
+    ));
+    assert_eq!(word(&d).as_deref(), Some("Disband Selected"));
+    let kept = play(&state, d.orders);
+    let forces = |s: &GameState| {
+        let home = s.galaxy.systems[at.0].as_ref().unwrap();
+        let p = home.planets.iter().find(|p| p.orbit == at.1).unwrap();
+        p.troops.iter().filter(|f| f.empire == ME).count()
+    };
+    assert_eq!((forces(&broken), forces(&kept)), (0, 1));
 }
 
 #[test]

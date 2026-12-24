@@ -967,16 +967,18 @@ pub fn force_pictures(state: &GameState, force: Force) -> Option<(String, &'stat
 }
 
 /// The mark over a force in the list (`0x58a160`): the player's task
-/// force that is to break up, or one sent to settle a planet.
+/// force that is to break up, one sent to settle a planet, or a
+/// system ship to be scrapped.
 pub fn force_mark(state: &GameState, force: Force, queued: &[Command]) -> Option<&'static str> {
-    let Force::TaskForce(id) = force else {
-        return None;
+    let id = match force {
+        Force::TaskForce(id) => id,
+        Force::Ship(id) => {
+            let marks = crate::main_screen::scrap_marks(queued);
+            return marks.contains(&id).then_some("pic_tfdisbanded");
+        }
     };
     let t = state.fleets.task_forces.iter().find(|t| t.id == id)?;
-    let ordered = queued
-        .iter()
-        .any(|c| matches!(c, Command::DisbandTaskForce { task_force } if *task_force == id));
-    if t.disbanding || ordered {
+    if crate::main_screen::fleet_marks(state, id, queued).0 {
         return Some("pic_tfdisbanded");
     }
     let settling = t.colonize.is_some()
@@ -1159,7 +1161,8 @@ fn settle_button(
 }
 
 /// The buttons' state: DISBAND SELECTED TASK FORCE needs one of the
-/// viewer's task forces picked and not yet to break up; SEND COLONY and
+/// viewer's task forces or system ships picked, and pressed again takes the
+/// order back (`0x58a8ae`); SEND COLONY and
 /// SEND OUTPOST a picked planet that is not the viewer's, and SEND OUTPOST
 /// one with no outpost on it either (`0x589100`). Each says CANCEL ... when
 /// the planet is on the viewer's list of such targets (`0x625240`,
@@ -1174,13 +1177,13 @@ pub fn force_buttons(
     queued: &[Command],
 ) -> ForceButtons {
     let disband = match (view.picked, viewer) {
-        (Some(f @ Force::TaskForce(id)), Some(v)) => {
-            state
-                .fleets
-                .task_forces
-                .iter()
-                .any(|t| t.id == id && t.owner == v)
-                && force_mark(state, f, queued) != Some("pic_tfdisbanded")
+        (Some(Force::TaskForce(id)), Some(v)) => {
+            let mut all = state.fleets.task_forces.iter();
+            all.any(|t| t.id == id && t.owner == v)
+        }
+        (Some(Force::Ship(id)), Some(v)) => {
+            let mut all = state.fleets.ships.iter();
+            all.any(|s| s.id == id && s.owner == v)
         }
         _ => false,
     };
@@ -1234,8 +1237,13 @@ pub fn button_order(
     let b = force_buttons(state, viewer, names, view, queued);
     match button {
         DISBAND if b.disband => match view.picked? {
-            Force::TaskForce(task_force) => Some(Command::DisbandTaskForce { task_force }),
-            Force::Ship(_) => None,
+            Force::TaskForce(id) => {
+                Some(crate::main_screen::fleet_button_order(state, id, 0, queued))
+            }
+            Force::Ship(id) => Some(Command::ScrapShips {
+                ships: vec![id],
+                on: !crate::main_screen::scrap_marks(queued).contains(&id),
+            }),
         },
         SEND_COLONY | SEND_OUTPOST => {
             let k = usize::from(button == SEND_OUTPOST);
@@ -1809,10 +1817,25 @@ mod tests {
             );
             assert_eq!(
                 button_order(&s, Some(me), &names, &v, &queued, DISBAND),
-                None
+                Some(Command::KeepTaskForce { task_force: id }),
+                "the second press takes it back"
             );
             let details = force_details(&s, Some(me), &names, Force::TaskForce(id)).unwrap();
             assert!(details.starts_with("Name: "));
+        }
+        // A system ship is marked to be scrapped, and unmarked.
+        if let Some(f @ Force::Ship(id)) = mine.iter().find(|f| matches!(f, Force::Ship(_))) {
+            v.picked = Some(*f);
+            let order = |q: &[Command]| button_order(&s, Some(me), &names, &v, q, DISBAND);
+            let scraps = |on| {
+                let ships = vec![*id];
+                Some(Command::ScrapShips { ships, on })
+            };
+            assert_eq!(order(&[]), scraps(true));
+            let queued = [scraps(true).unwrap()];
+            assert_eq!(force_mark(&s, *f, &queued), Some("pic_tfdisbanded"));
+            assert_eq!(order(&queued), scraps(false));
+            v.picked = None;
         }
         for f in &mine {
             assert!(force_pictures(&s, *f).is_some());
