@@ -329,8 +329,22 @@ one (orders 48 and 49), the government box lists the series'
 governments, and Change sends order 47 for the one picked. The
 colonization panel's On and Off queue `SetAutoColonize` at the click
 (`main_screen::policy_click`), and the panel shows the queued setting
-or the empire's (`policy_panel`). Zoning and the forced labour radio are
-not in the sim and only show their choices.
+or the empire's (`policy_panel`).
+
+* **Regional zoning** (`0x42b370`, clicks `0x42b2a0`): the screen's copy
+  `0x8f4484` is 0 Specialized (`RBtnR001`), 1 Natural (`RBtnR002`) or 2
+  Balanced (`RBtnR003`), with the descriptions `EMPL3DE1` to `EMPL3DE3`.
+  Opening the screen reads empire setting 4 (slot `0x290`, field
+  `+0x208`); leaving it sends order 22 with setting 4 (slot `0x294`),
+  changed or not. Every empire starts at 1 (`0x6715b0`) and no computer
+  empire was found to change it. Only the planet governor uses it
+  ([`planet-governor.md`](planet-governor.md), "Zones"). A save has it
+  after the slave oppression (`Empire::field_1fc[3]`). In the port:
+  `Empire::zoning`, `Command::SetZoning` (tag 125), queued at the click.
+* **Forced labour's Allowed and Disallowed** is empire setting 3, field
+  `+0x1fc` (0 allowed, 1 not; copy `0x8f448c`, clicks `0x42b830`). It is
+  not in the sim: the radio only shows Allowed. Going to 1 also calls
+  `0x67d320` and keeps its result at `+0x638`, not traced.
 
 ## Finance ledger
 
@@ -1314,9 +1328,9 @@ last voter, and the space between wrapped names in the lists
 move the thumb 5 pixels; the list goes the same part of its way, to its last
 pixel. A bar whose `SCRLTHMB` flags have `0x40` (`LawDtRct`, `BlTxtRct`,
 `BlClsRct`, `BlDtlRct`) goes when everything fits; the others (`LawsLstR`,
-`BllsLstR`, `BlVteRct`, `BlLstRct`) grey their arrows. In the port a press on
-the track moves the thumb by its own length (not traced), and a thumb cannot be
-dragged.
+`BllsLstR`, `BlVteRct`, `BlLstRct`) grey their arrows. A press on the
+track moves the list by its box's height, and a held thumb goes with the
+pointer ("Dragging a thumb", under "Game menu").
 
 **The slides.** A law's and a bill's panel move at a rate of 15.0 a second
 (`0x70af40`), which is the whole way in 1/15 of a second, whatever UI
@@ -1387,6 +1401,44 @@ too, and a second Escape cancels. The other items do nothing yet. The
 panel's text is 16 point in a 211x59 rect and wraps to three lines in the
 port's wider font. Wrapped text too tall for its rect is now drawn
 smaller, down to 70% of its size, before any of it is cut.
+
+**Where the lines are.** In `PlayingGame.dat`, `GmeMenuR` is at 2, 1 and
+`GMenuDsp` at 0, 17 in it, so the list starts at 2, 18. Each line is 116 by 18,
+in this file order, and no two overlap:
+
+| Rect | Rows (800x600) | Value of its `CALBKI32` |
+|---|---|---|
+| `NewGameR` | 18 to 35 | 0 |
+| `RacePikR` | 36 to 53 | 5 |
+| `GenOptsR` | 54 to 71 | 4 |
+| `LodGameR` | 72 to 89 | 1 |
+| `SavGameR` | 90 to 107 | 2 |
+| `QutGameR` | 108 to 125 | 3 |
+| `ClsMenuR` (closes the list) | 126 to 134 | none |
+
+**How the original picks one.** The menu's handler `0x44e630` is given the
+button's value and switches on it. A rect is under the pointer (`0x6effa0`)
+from its left and top edge up to, not including, its right and bottom edge,
+its corners cut to whole pixels and clipped to what it is inside. The first
+rect found takes the pointer (`0x9eb984`), so only one can have it; the order
+they are asked in is not traced. A button acts as the mouse is let go over it
+(`0x7336d0`), not as it is pressed; the port acts on the press.
+
+**Dragging a thumb** (`0x7061a0`). The thumb goes to where it was when it was
+taken plus how far the pointer has moved since, kept inside its track, so the
+grabbed point stays under the pointer. Being off the bar's side does not
+matter; it lets go with the button. A press on the track moves the list by
+its box's height (`0x706b60`, `0x7067d0`, `0x704350`) and repeats while held.
+
+In the port (`thumb.rs`) a press that lands on a thumb is remembered, and
+handled again at the same point each time the pointer moves; the bar
+(`screen::bar_step`, the Senate's `Bar::press`) then answers with where the
+thumb is now. It does not repeat a held press on the track.
+
+**"Save Game... hits Quit Game"** (reported 2026-12-24) was a false alarm.
+Clicks on the top, middle and last row of all six lines, at 800x600 and at
+1280x800, each opened their own line; the report had clicked row 110, which is
+Quit Game's.
 
 ## Combat results
 
@@ -3723,8 +3775,8 @@ layout) follows the worst region's state as the top bar's does.
   one line, reading "/p" as a space.
 - A rect's `SMSTTILE`/`TRISTILE` goes under its other hooks: the forced
   labour radio group lists its buttons before its tile.
-- Regional zoning and forced labour's Allowed/Disallowed are not in the sim;
-  their panels show the original's start (Natural, Allowed).
+- Forced labour's Allowed/Disallowed is not in the sim; its panel shows the
+  original's start (Allowed).
 
 ### Screenshot audit F part 2 (Personnel, Foreign Matrix)
 

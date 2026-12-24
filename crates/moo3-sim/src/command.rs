@@ -556,6 +556,10 @@ pub enum Command {
     /// Set the issuer's press freedom, Free (0) to Banned (5) (order 22
     /// with setting 2, empire `+0x20c`).
     SetPressFreedom { level: u8 },
+    /// Set the issuer's regional zoning policy: 0 specialized, 1 natural,
+    /// 2 balanced (empire `+0x208`), which its planets' governors follow
+    /// when they choose areas ([`crate::governor`]).
+    SetZoning { policy: u8 },
     /// Form a task force of `mission` and `size` from the issuer's free
     /// starships at `star` and send it on an Antaran expedition at once
     /// (the AI's `0x62d0a0`: the task force builder, then order 86).
@@ -822,6 +826,7 @@ impl Command {
             Self::SpyOperations { .. } => 59,
             Self::SpyRisk { .. } => 60,
             Self::SetPressFreedom { .. } => 61,
+            Self::SetZoning { .. } => 125,
             Self::FormExpedition { .. } => 62,
             Self::AddCasusBelli { .. } => 63,
             Self::SetFightTarget { .. } => 64,
@@ -858,8 +863,8 @@ impl Command {
             Self::IgnoreLaw { .. } => 121,
             Self::DismissLeader { .. } => 123,
             Self::ScrapBuild { .. } => 124,
-            Self::SetColonyTarget { .. } => 125,
-            Self::SetOutpostTarget { .. } => 126,
+            Self::SetColonyTarget { .. } => 126,
+            Self::SetOutpostTarget { .. } => 127,
             Self::ClearDuty { .. } => 94,
             Self::SetDesignObsolete { .. } => 95,
             Self::TributeBudget { .. } => 96,
@@ -1050,6 +1055,7 @@ impl CommandBuffer {
                 }
                 Command::SpyFocus { focus } => w.push(*focus),
                 Command::SetPressFreedom { level } => w.push(*level),
+                Command::SetZoning { policy } => w.push(*policy),
                 Command::AddCasusBelli { toward, value } => {
                     w.extend(toward.0.to_le_bytes());
                     w.extend(value.to_le_bytes());
@@ -1770,6 +1776,7 @@ impl CommandBuffer {
                 },
                 57 => Command::SpyFocus { focus: r.u8()? },
                 61 => Command::SetPressFreedom { level: r.u8()? },
+                125 => Command::SetZoning { policy: r.u8()? },
                 63 => Command::AddCasusBelli {
                     toward: EmpireId(r.u32()?),
                     value: r.u32()? as i32,
@@ -1821,12 +1828,12 @@ impl CommandBuffer {
                     orbit: r.u8()?,
                     on: r.u8()? != 0,
                 },
-                125 => Command::SetColonyTarget {
+                126 => Command::SetColonyTarget {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
                     on: r.u8()? != 0,
                 },
-                126 => Command::SetOutpostTarget {
+                127 => Command::SetOutpostTarget {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
                     on: r.u8()? != 0,
@@ -2817,6 +2824,7 @@ mod tests {
             risk: 2,
         })
         .push(Command::SetPressFreedom { level: 4 })
+        .push(Command::SetZoning { policy: 2 })
         .push(Command::FormExpedition {
             star: StarId(5),
             mission: 1,

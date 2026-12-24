@@ -7171,7 +7171,7 @@ pub fn planet_line(
     let shown = shown_species(state, me, p, view);
     let class = shown.and_then(|s| class_for(state, p, s));
     let people: f64 = b.regions.iter().map(|r| r.population.to_f64()).sum();
-    let most = state.planet_limit(p).to_f64();
+    let most = state.planet_room(p, me).to_f64();
     let mut line = PlanetLine {
         star,
         orbit,
@@ -10836,10 +10836,19 @@ fn queued_colonization(queued: &[Command], now: bool) -> bool {
 pub const COLONIZATION_GROUP: &str = "Choices";
 pub const COLONIZATION_BUTTONS: [&str; 2] = ["RBtnR001", "RBtnR002"];
 
-/// The regional zoning choice shown (Specialized, Natural, Balanced) and
-/// each one's description (`wsEmpireScreen`), which the details box shows
-/// for the chosen one.
-pub const ZONING_START: usize = 1;
+/// The regional zoning policy the player last queued, or the empire's.
+fn queued_zoning(queued: &[Command], now: u8) -> usize {
+    let policy = queued.iter().rev().find_map(|c| match c {
+        Command::SetZoning { policy } => Some(*policy),
+        _ => None,
+    });
+    usize::from(policy.unwrap_or(now))
+}
+
+/// The regional zoning panel's buttons (Specialized, Natural, Balanced:
+/// the policy's 0 to 2) and each one's description (`wsEmpireScreen`),
+/// which the details box shows for the chosen one.
+pub const ZONING_BUTTONS: [&str; 3] = ["RBtnR001", "RBtnR002", "RBtnR003"];
 pub const ZONING_TEXTS: [&str; 3] = ["EMPL3DE1", "EMPL3DE2", "EMPL3DE3"];
 
 /// The government the player last queued, or the empire's.
@@ -10921,7 +10930,11 @@ pub fn policy_details(
 ) -> Option<String> {
     let &(rect, _, key) = POLICIES.get(panel)?;
     match rect {
-        "RZoningR" => ZONING_TEXTS.get(ZONING_START).map(|k| (*k).to_owned()),
+        "RZoningR" => {
+            let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
+            let zoning = queued_zoning(queued, e.zoning);
+            ZONING_TEXTS.get(zoning).map(|k| (*k).to_owned())
+        }
         "GovTypeR" => {
             let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
             let g = pick.unwrap_or_else(|| queued_government(queued, e.government));
@@ -10935,7 +10948,6 @@ pub fn policy_details(
 /// sliders at the empire's (or the queued) setting with their low and high
 /// marks, the government picked, and the colonization policy's On or Off
 /// (`0x42ad60` lights the first button when the game's `+0x48` is set).
-/// Zoning is not in the sim; its panel shows only its choices.
 pub fn policy_panel(
     panel: usize,
     state: &GameState,
@@ -10977,9 +10989,8 @@ pub fn policy_panel(
             level_words(&mut view, strings, "EUINRect@447,91", "EMPL5", [low, high]);
         }
         Some("Emp_Policies_RegionalZoning_Panel") => {
-            // The empire-wide zoning choice is not in the sim: the panel
-            // shows the original's start, Natural (cthis's screenshot).
-            view.radio.insert(COLONIZATION_GROUP.into(), ZONING_START);
+            let zoning = queued_zoning(queued, e.zoning);
+            view.radio.insert(COLONIZATION_GROUP.into(), zoning);
         }
         Some("Emp_Policies_GovernmentType_Panel") => {
             let g = pick.unwrap_or_else(|| queued_government(queued, e.government));
@@ -11011,8 +11022,9 @@ pub fn government_list(
 /// What a click on a policy panel's rect `rect` does: the arrows step the
 /// slider by one (order 48 or 49), Change orders the government shown
 /// (order 47; its box opens [`government_choices`]' list), and
-/// the colonization panel's On and Off order the policy (order 80; the
-/// original sends it when the screen closes, `0x42d9d0`).
+/// the colonization panel's On and Off order the policy (order 80), as do
+/// the zoning panel's three buttons (the original sends both when the
+/// screen closes, `0x42d9d0`).
 /// Returns the order and the government now shown.
 pub fn policy_click(
     panel: usize,
@@ -11034,6 +11046,11 @@ pub fn policy_click(
         Some("Emp_Policies_Colonization_Panel") => {
             let on = COLONIZATION_BUTTONS.iter().position(|b| *b == rect);
             (on.map(|i| Command::SetAutoColonize { on: i == 0 }), pick)
+        }
+        Some("Emp_Policies_RegionalZoning_Panel") => {
+            let policy = ZONING_BUTTONS.iter().position(|b| *b == rect);
+            let order = policy.map(|p| Command::SetZoning { policy: p as u8 });
+            (order, pick)
         }
         Some("Emp_Policies_Oppressometer_Panel") if step != 0 => {
             let level = (queued_level(queued, false, e.oppression) + step).clamp(0, 10) as u8;
@@ -11391,8 +11408,8 @@ mod policy_tests {
         let off = policy_click(0, "RBtnR002", &s, None, &[], None).0;
         assert_eq!(off, Some(Command::SetAutoColonize { on: false }));
         assert_eq!(policy_click(0, "Header", &s, None, &[], None).0, None);
-        // The other panels take no such click.
-        assert_eq!(policy_click(2, "RBtnR001", &s, None, &[], None).0, None);
+        // A click beside the panel's buttons orders nothing.
+        assert_eq!(policy_click(1, "RBtnR001", &s, None, &[], None).0, None);
         // The queued order shows at once, then the empire's own setting.
         let queued = [on.unwrap()];
         let v = policy_panel(0, &s, None, &queued, None, None);
@@ -11412,6 +11429,29 @@ mod policy_tests {
             policy_panel(0, &s, None, &queued, None, None).radio[COLONIZATION_GROUP],
             1
         );
+    }
+
+    #[test]
+    fn the_zoning_panel_orders_the_policy() {
+        let mut s = state();
+        let shown = |s: &GameState, queued: &[Command]| {
+            (
+                policy_panel(2, s, None, queued, None, None).radio[COLONIZATION_GROUP],
+                policy_details(2, s, None, queued, None).unwrap(),
+            )
+        };
+        assert_eq!(shown(&s, &[]), (1, "EMPL3DE2".to_owned()));
+        for (i, button) in ZONING_BUTTONS.iter().enumerate() {
+            let order = policy_click(2, button, &s, None, &[], None).0;
+            assert_eq!(order, Some(Command::SetZoning { policy: i as u8 }));
+            // The queued order shows at once.
+            let text = format!("EMPL3DE{}", i + 1);
+            assert_eq!(shown(&s, &[order.unwrap()]), (i, text));
+        }
+        assert_eq!(policy_click(2, "Header", &s, None, &[], None).0, None);
+        let id = shown_empire(&s, None).unwrap();
+        s.empires.iter_mut().find(|e| e.id == id).unwrap().zoning = 0;
+        assert_eq!(shown(&s, &[]), (0, "EMPL3DE1".to_owned()));
     }
 
     #[test]

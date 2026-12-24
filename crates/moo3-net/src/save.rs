@@ -42,8 +42,11 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// stop at their first turn the same way. Version 16 added the orders that
 /// keep a governor's posts and pull down or mark buildings (104 to 106), the
 /// one that names a star (122) and the one that dismisses a leader (123).
-/// Version 17 added the orders for colony and outpost targets (125, 126).
-pub(crate) const VERSION: u16 = 17;
+/// Version 17 added the order that sets the regional zoning (125). That build
+/// also reads the policy from an original save, so an older save of a game
+/// begun from one that is not Natural stops at its first turn.
+/// Version 18 added the orders for colony and outpost targets (126, 127).
+pub(crate) const VERSION: u16 = 18;
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]
