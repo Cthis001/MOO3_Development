@@ -7340,7 +7340,7 @@ fn goods_colour(
     match (balance + wanted).cmp(&made) {
         std::cmp::Ordering::Less => GREEN,
         std::cmp::Ordering::Greater => YELLOW,
-        _ if balance >= moo3_core::Fixed::ZERO => [255, 255, 255],
+        _ if balance >= moo3_core::Fixed::ZERO => WHITE,
         _ => RED,
     }
 }
