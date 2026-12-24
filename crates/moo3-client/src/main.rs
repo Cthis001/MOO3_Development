@@ -3105,6 +3105,7 @@ impl Hud {
         self.battle = self.battle_of(row).and_then(|b| {
             moo3_client::battle_view::View::new(state, b, self.planet_pictures.as_ref())
                 .map(|v| v.seen_by(self.phase.me, self.phase.timer))
+                .map(|v| v.detailed(state, self.settings.lists[5]))
         });
         // The turn is played again with it: whoever controls the battle has
         // their side wait for orders, and either way it runs to the whole
@@ -3161,6 +3162,7 @@ impl Hud {
         let pictures = self.planet_pictures.as_ref();
         let new =
             record.and_then(|b| moo3_client::battle_view::View::new(&session.state, b, pictures));
+        let new = new.map(|v| v.detailed(&session.state, self.settings.lists[5]));
         if let Some(mut new) = new {
             new.carry(&old);
             self.battle = Some(new);
@@ -11766,6 +11768,7 @@ impl App {
                     self.hud.battle = first.and_then(|b| {
                         moo3_client::battle_view::View::new(&self.session.state, b, pictures)
                             .map(|v| v.seen_by(self.hud.phase.me, self.hud.phase.timer))
+                            .map(|v| v.detailed(&self.session.state, self.hud.settings.lists[5]))
                     });
                 }
                 // Or the ground combat phase, with no space battle to see.

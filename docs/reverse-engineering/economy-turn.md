@@ -948,8 +948,8 @@ So an empire pays more only once its systems are crowded, and size alone
 costs nothing. A system the empire has lost stays in its list, without
 planets, and still counts. A last term, -0.01 times empire `+0x658`
 (accounts `+0x80`), is left out of the port: slot 330 (`0x6744a0`) sets it
-only for an empire of more than 5 planets with something from slot
-`0x41c`, and no save compared needed it.
+only for an empire of more than 5 planets with robot labourers (slot
+`0x41c` with 1), and the shipped game makes none.
 
 It multiplies building prices (`0x664a70`, after `mBuildAU`), a planet's
 upkeep (after `mMaintAU`), a spy's upkeep (`0x6ccc50`), the spy office's
