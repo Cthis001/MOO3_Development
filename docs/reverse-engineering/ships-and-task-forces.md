@@ -27,8 +27,9 @@ a count, and the species and race it is for.
 | `Systship` | the home system's list |
 | anything else (`Starship`) | the empire's free ships (`+0x29c`), for task forces |
 
-A flag at `0x97a10c` (0 in a new game; who sets it is not traced) can
-stop ships for some empires. The port gives every empire its ships.
+A flag at `0x97a10c` can keep these ships from every player but slot 1.
+It starts at 0 and nothing in the exe writes it (only `0x672f3b` and
+`0x67308c` read it), so every empire gets its ships, as in the port.
 
 The shipped rows for every empire make 8 designs and 6 ships: 1 colony
 ship and 2 scouts (star ships), and 3 Hawk Defense system ships.
@@ -55,7 +56,8 @@ The builder starts from the empire's free star ships at a place
 (`0x5a11c0`). With the size's numbers `min`, `max`, `pickets`,
 `escorts`, `mission`, and the empire's two size settings `a` and `b`
 (empire `+0x210` and `+0x211`, each capped at 4; the starting government sets
-both to 4, `0x685140`, so a task force fills to `MaxShip`):
+both to 4, `0x685140`, and nothing else writes them, so a task force
+always fills to `MaxShip`):
 
 ```text
 span        = (max - min) * a / 4
@@ -478,10 +480,6 @@ it.
 
 - How the design screen totals a design (the nine cached totals); the
   simulation does not need it, since orders carry them.
-- Whether the planet's own owner byte (`+0x14`) is set by the first pod
-  that lands or later; the port sets the owner at once, so a second
-  colony ship in the same task force fails.
-- The run-time flag at `0x97a10c` (0 in a new game).
 - What the order 64 flag at `tFlotilla`
   `+0x2c` blocks.
 - Colonizing, combat on arrival, and the shipyards that build new ships.

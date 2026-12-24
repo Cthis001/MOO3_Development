@@ -127,7 +127,8 @@ turns it 10 degrees a second. Two slips are kept, rows 70 and 71 in
 Layouts with the hook: the shipyards (new design and design pictures),
 reserves, the planet's space forces panel and the task force screen. The
 port shows the new design tab's, the space forces panel's and the task
-force screen's (`View::models`).
+force screen's (`View::models`). That is all of them: the exe never names
+the reserves screen's layout, a screen the original dropped (plan 11.3).
 
 ## In the space battle
 

@@ -20,7 +20,7 @@ rule. **BLOCKED** = cannot be tested until a stated feature exists.
 | 9.10 | Reports never posted | Partly covered | Most of the row was done by PR 487; what is left is listed below |
 | 9.11 | Spy risk | Covered since | Risk right for 5,544 of 5,571 pairs; it was 4,627, and 0 of the 944 above 0 |
 | 9.35 | Power ranking | Covered since | From a save the power is exact for 738 of 744 empires; after one turn the place is right 548 of 655 times (it was 179) |
-| 9.36 | Ships and task forces | Partly checked | Old designs piled up; fixed, now within 1.5% of the original's a turn on. The row's other parts are open |
+| 9.36 | Ships and task forces | Covered since | Old designs piled up; fixed, now within 1.5% of the original's a turn on. The row's other parts are in or needed nothing |
 | 9.38 | Unread spreadsheets | Checked | No gap: 10 of the 14 file names are not in `moo3.exe`, and nothing in a game uses the other three the port does not read |
 
 Not looked at yet: every other open row of section 9, and all of its Screen and
