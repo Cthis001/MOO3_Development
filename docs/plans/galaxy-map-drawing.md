@@ -27,4 +27,17 @@ Master's Notes, the right-click menus.
 
 ## Outcome
 
-(Filled in at the end.)
+A to G are done, in PR 508 (lanes, stars, nebulae, dust, names, zoom) and PR
+511 (ship pictures, routes, popup, map edges, turning, held keys, Home).
+
+The turn-200 KLACKON save was then drawn on cthis's PC and set against QA's
+notes. Lanes, routes, star sizes, the popup's edges and both fleets at Pinell
+are as the original's. One thing was not: the player's own task forces at
+Voross (E). The port keeps the ones away on an Antaran expedition in
+`Fleets::task_forces`; the original deletes them from the sector's list, which
+its map goes through. The map, the fleet panel
+and the fleet hot keys now leave them out.
+
+Not measured: how fast the route's dashes move, and the wheel's zoom step.
+Left: the turns the original writes by the star under the pointer; the route
+is drawn under the ship pictures, where the original draws it over.

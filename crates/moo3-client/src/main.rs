@@ -984,7 +984,7 @@ fn fleet_rows<'a>(state: &'a GameState, panel: &FleetPanel) -> Vec<&'a moo3_sim:
         .fleets
         .task_forces
         .iter()
-        .filter(|t| !t.disbanded && panel.forces.contains(&t.id))
+        .filter(|t| t.active() && panel.forces.contains(&t.id))
         .filter(|t| lane || (t.star == panel.star && t.travel.is_none()))
         .collect()
 }
@@ -12950,7 +12950,7 @@ impl App {
                     .fleets
                     .task_forces
                     .iter()
-                    .filter(|t| Some(t.owner) == viewer && !t.disbanded)
+                    .filter(|t| Some(t.owner) == viewer && t.active())
                     .collect();
                 let now = mine.iter().position(|t| Some(t.id) == self.hud.hot_fleet);
                 if let Some(t) = step(now, mine.len(), back).map(|i| mine[i]) {
@@ -14910,6 +14910,16 @@ mod tests {
             .collect();
         assert_eq!(near, want);
         assert!(near.len() >= 2);
+        // One away on an Antaran expedition is not at its star any more.
+        for id in mine {
+            s.fleets.task_forces[id.0 as usize].expedition = true;
+        }
+        let left = spots(&s, &camera);
+        assert!(left.iter().all(|f| (f.0, f.1) != (1, FleetPlace::Star)));
+        assert_eq!(left.len(), near.len() - 1);
+        for id in mine {
+            s.fleets.task_forces[id.0 as usize].expedition = false;
+        }
         // Further out they close in: half as far at 2 pixels a parsec.
         camera.zoom = 2.0;
         let far = spots(&s, &camera);
@@ -15244,8 +15254,15 @@ mod tests {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
             return;
         };
-        let (_, mut state) = notes_game();
-        let me = Some(EmpireId(1));
+        // The bills are the rules'.
+        let races = moo3_client::choose_race::Races::load(&install).unwrap();
+        let choices = moo3_client::new_game::Choices::default();
+        let me = (
+            moo3_sim::empire::race_choice(3, 1),
+            "Me",
+            Default::default(),
+        );
+        let (mut state, me, _) = menu_game(None, 9, &races, me, None, &choices).unwrap();
         state.senate.seats[1] = moo3_sim::senate::seat::MEMBER;
         let mut hud = Hud::load(Some(&install), 1, None);
         hud.main = true;
