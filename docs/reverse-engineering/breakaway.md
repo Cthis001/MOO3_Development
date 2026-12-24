@@ -73,7 +73,8 @@ orbits, and lanes in the galaxy's order.
 * **Knowledge.** For every research record, the old empire's entries are
   copied to the new one and its "known by" bit (`+0x1e8`) set as the old
   one's (`0x4af090`, `0x559a50`); the old empire's research tables are
-  copied whole (`0x4af3a0`, `0x559b70`). An empire founded from the New
+  copied whole (`0x4af3a0`, `0x559b70`). Their effects are not: none of the
+  four calls `0x55ec90`, which adds them (original bug 130). An empire founded from the New
   Orions also gets the five Antaran technologies (`0x55d3c0`).
 * **The capital.** Empire slot 341 (`0x675c00`) makes the planet its
   capital (`+0x84`, reason `+0x88` = 4).

@@ -5,8 +5,9 @@ replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
 lost-assault and new-spy SitRep lines) is `git show d31be87:handoff.md`.
 
-Main's own threads since PR 488 are merged into this branch (up to PR 505). What
-they left still stands: `git show e79e711:handoff.md` (military grants and colony ships),
+Main's own threads since PR 488 are merged into this branch (up to PR 506). What
+they left still stands: `git show 345925b:handoff.md` (Planets list figures and
+gifts, row 9.65), `git show e79e711:handoff.md` (military grants and colony ships),
 `git show 0cf7f1a:handoff.md` (the senate over turns), `git show 1beb248:handoff.md`
 (SitRep links; dismissing a leader is done here), `git show 3d571bc:handoff.md` (Finance ledger), `git show 65d445e:handoff.md`, `git show 201aa30:handoff.md`,
 `git show 8a1ec29:handoff.md`, `git show 6dbbf4b:handoff.md` (PRs 495 to 499),
@@ -36,7 +37,7 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
   expeditions and the artifacts.
 * 9.60 and 9.47: computers attack from orbit only a planet they have just won;
   struck planets keep their last people for a few turns; missing sound names.
-* 9.51, 9.52 and 9.65: a message's lists are rolled as it is made; garrison
+* 9.51, 9.52 and 9.72: a message's lists are rolled as it is made; garrison
   lists last from turn to turn; a planet is claimed only once a whole unit of
   people lives there.
 * 9.10: more turn reports. 9.45: the general search's six questions answered;
@@ -48,12 +49,12 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
 * 9.53: `moo3-headless --no-space-combat` and `--no-ground-combat`.
 
 * 9.6: region buildings raise how many people a region holds and its ecosystem,
-  abandoned planets' people can starve, migrants avoid struck planets. 9.65: a
+  abandoned planets' people can starve, migrants avoid struck planets. 9.72: a
   computer sends one system colony ship to a planet, not one after another.
 * 9.36: computers redesign on the original's turns and drop the old designs
   nothing uses; fleets on their way stop only for ships, not planets, and not
   under a treaty; settlers left without pods stay as a garrison.
-* 9.65: computers send no colony ship into a system another empire holds with
+* 9.72: computers send no colony ship into a system another empire holds with
   system ships, unless they are full allies; as many go out as in the original.
 * 9.70: late turns take less than half the time, with the same results.
 * 9.43: the map's lanes, wormholes and dust are the original's, and move with the

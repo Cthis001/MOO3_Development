@@ -27,17 +27,19 @@ pub(crate) const MAINTENANCE: Tag = Tag::new("mMaintAU");
 const HEAVY_FOOT: Tag = Tag::new("HFofGovt");
 
 /// The Heavy Foot of Government (`0x6745a0`, empire slot 352): what an
-/// empire of `planets` planets and `people` people multiplies its costs
-/// by. `divisors` is `HFOGDivisors`: people to a planet, then planets
-/// (the sheet calls that row `Stars`).
+/// empire of `systems` systems ([`crate::Empire::systems`], those it lost
+/// too) and `people` people multiplies its costs by. `divisors` is
+/// `HFOGDivisors`: people to a system, then systems (the sheet's `Stars`).
 ///
-/// With more people to a planet than the first divisor, it is the fourth
-/// root of how many times more, less 1; more planets than the second
+/// With more people to a system than the first divisor, it is the fourth
+/// root of how many times more, less 1; more systems than the second
 /// multiply that by the square root of how many times more. Each point of
 /// `HFofGovt` adds 0.01, its multipliers apply to the sum, and 1 is added,
-/// between 0.01 and 50. An empire without planets has 1.
-pub fn heavy_foot(people: Fixed, planets: usize, mods: &Modifiers, divisors: [Fixed; 2]) -> Fixed {
-    let count = Fixed::from_int(planets as i64);
+/// between 0.01 and 50. An empire without systems has 1. The original's
+/// last term, -0.01 times empire `+0x658` (slot 330: something only for an
+/// empire with forced labourers of its own on over 5 planets), is left out.
+pub fn heavy_foot(people: Fixed, systems: usize, mods: &Modifiers, divisors: [Fixed; 2]) -> Fixed {
+    let count = Fixed::from_int(systems as i64);
     let Some(crowd) = people.checked_div(count) else {
         return Fixed::ONE;
     };
@@ -127,13 +129,13 @@ mod tests {
         let f = Fixed::from_int;
         let mut mods = Modifiers::default();
         let foot =
-            |people, planets, mods: &Modifiers| heavy_foot(f(people), planets, mods, [f(16), f(4)]);
-        // Up to 16 people to a planet, the number of planets is free.
+            |people, systems, mods: &Modifiers| heavy_foot(f(people), systems, mods, [f(16), f(4)]);
+        // Up to 16 people to a system, the number of systems is free.
         assert_eq!(foot(16, 1, &mods), Fixed::ONE);
         assert_eq!(foot(1600, 100, &mods), Fixed::ONE);
-        // 256 to a planet: the fourth root of 16 is 2, so one more.
+        // 256 to a system: the fourth root of 16 is 2, so one more.
         assert_eq!(foot(256, 1, &mods), f(2));
-        // On 16 planets the one more doubles.
+        // On 16 systems the one more doubles.
         assert_eq!(foot(256 * 16, 16, &mods), f(3));
         // Points add a hundredth each before the multipliers.
         mods.push(HEAVY_FOOT, Combine::Add, f(-50));

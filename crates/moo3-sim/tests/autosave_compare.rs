@@ -415,3 +415,165 @@ fn trade_sizes() {
     println!("sizes exact {with} of {of}, without the star sets {without}");
     println!("after a turn: shared {shared} and near {near} of {empires} empires' sets exact");
 }
+
+/// Planets that match, planets, the port's sum, the save's sum and the
+/// sum of the misses, for one figure of [`planet_money`].
+type Tally = (u32, u32, i64, i64, i64);
+
+/// Every owned planet's money after one turn of the port against the next
+/// save: its gift (colony `+0xb0`) and flag (`+0xac`), balance (`+0x88`),
+/// tax income (planet `+0x30`, the planets screen's AU), gross product,
+/// ledger AU (`+0x68`), fixed costs, and what the ledger of its empire
+/// shows (row 9.65: the gifts from planets). People's and computer players'
+/// planets are counted apart: a person's orders are not in the saves.
+#[test]
+#[ignore = "measuring tool: needs MOO3_INSTALL_DIR with autosaves; run with --ignored --nocapture"]
+fn planet_money() {
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to an install with saves in SaveGameFiles");
+        return;
+    }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(Arc::new(moo3_sim::FleetRules::new(&rules, &designs))),
+        ..Default::default()
+    };
+    let show = std::env::var("MOO3_SHOW").is_ok();
+    // Each pair of saves on its own thread.
+    std::thread::scope(|scope| {
+        for pair in saves.windows(2) {
+            let config = &config;
+            scope.spawn(move || {
+                let load = |path: &PathBuf| {
+                    let data = std::fs::read(path).unwrap();
+                    GameState::from_original(&data, &path.display().to_string(), config).unwrap()
+                };
+                let (a, b) = (load(&pair[0]), load(&pair[1]));
+                if a.galaxy.stars != b.galaxy.stars || b.turn != a.turn + 1 {
+                    return;
+                }
+                let mut played = a.clone();
+                played.advance(&[]);
+                let mut out = format!("turn {} -> {}\n", a.turn + 1, b.turn + 1);
+                let mut detail = String::new();
+                let mut tally: BTreeMap<(bool, &str), Tally> = BTreeMap::new();
+                for (s, (ours, theirs)) in
+                    (played.galaxy.systems.iter().zip(&b.galaxy.systems)).enumerate()
+                {
+                    let (Some(ours), Some(theirs)) = (ours, theirs) else {
+                        continue;
+                    };
+                    for p in &ours.planets {
+                        let Some(q) = theirs.planets.iter().find(|q| q.orbit == p.orbit) else {
+                            continue;
+                        };
+                        let Some(e) = p.owner.filter(|_| p.owner == q.owner) else {
+                            continue;
+                        };
+                        let Some(empire) = b.empire(e) else {
+                            continue;
+                        };
+                        let person = empire.controller == moo3_sim::empire::Controller::Human;
+                        let f = |p: &moo3_sim::system::Planet| {
+                            [
+                                ("gift", p.budget.gift),
+                                ("gift on", i64::from(p.budget.gift_on)),
+                                ("balance", p.budget.balance),
+                                ("income", p.budget.income),
+                                ("gross", p.economy.gross_product),
+                                ("ledger au", p.economy.au),
+                                // Not the clean-up, which a save just read has no price for.
+                                ("upkeep", p.budget.upkeep.iter().sum()),
+                                ("granted", p.budget.granted),
+                                ("industry", p.economy.industry.trunc()),
+                                ("research", p.economy.research.trunc()),
+                            ]
+                        };
+                        for ((name, x), (_, y)) in f(p).into_iter().zip(f(q)) {
+                            let t = tally.entry((person, name)).or_default();
+                            t.0 += u32::from(x == y);
+                            t.1 += 1;
+                            t.2 += x;
+                            t.3 += y;
+                            t.4 += (x - y).abs();
+                        }
+                        if show {
+                            // What makes up the fixed costs and the product.
+                            let d = |p: &moo3_sim::system::Planet| {
+                                format!(
+                                    "{:?} clean {} rate {:.3} {:?}",
+                                    p.budget.upkeep,
+                                    p.budget.pollution.cost(0),
+                                    p.tax_rate.to_f64(),
+                                    p.economy
+                                )
+                            };
+                            detail += &format!(
+                                "{s}.{} {e:?}\n   port {}\n   save {}\n",
+                                p.orbit,
+                                d(p),
+                                d(q)
+                            );
+                        }
+                        // The original's own gift from its own balance and
+                        // income: the balance above ten turns of income.
+                        let b = &q.budget;
+                        let rule = if b.granted < 1 && b.balance > 1000 {
+                            (b.balance - 10 * b.income).clamp(0, b.balance - 1000)
+                        } else {
+                            0
+                        };
+                        let t = tally.entry((person, "gift rule")).or_default();
+                        t.0 += u32::from(rule == b.gift);
+                        t.1 += 1;
+                        t.2 += rule;
+                        t.3 += b.gift;
+                        t.4 += (rule - b.gift).abs();
+                        if show && person {
+                            let was = a.galaxy.systems[s]
+                                .as_ref()
+                                .unwrap()
+                                .planets
+                                .iter()
+                                .find(|w| w.orbit == p.orbit)
+                                .unwrap();
+                            out += &format!(
+                                "  {s}.{} was {:?}\n     port {:?}\n     save {:?}\n",
+                                p.orbit,
+                                f(was).map(|v| v.1),
+                                f(p).map(|v| v.1),
+                                f(q).map(|v| v.1)
+                            );
+                        }
+                    }
+                }
+                for ((person, name), (same, of, x, y, gap)) in tally {
+                    let who = if person { "person" } else { "computer" };
+                    out += &format!(
+                        "  {who:<9}{name:<12} {same:>4} of {of:<4} sum {x}/{y} gap {gap}\n"
+                    );
+                }
+                println!("{out}");
+                if show {
+                    for ((x, y), z) in played.empires.iter().zip(&b.empires).zip(&a.empires) {
+                        println!(
+                            "empire {} {:?} {}: foot was {:.4} port {:.4} save {:.4}; military upkeep {}/{}; taxes {}/{}; gifts {}/{}; start {}/{}; treasury {}/{}",
+                            b.turn + 1, x.id, x.name,
+                            z.heavy_foot.to_f64(), x.heavy_foot.to_f64(), y.heavy_foot.to_f64(),
+                            x.maintenance, y.maintenance,
+                            x.ledger.taxes, y.ledger.taxes,
+                            x.ledger.planet_gifts, y.ledger.planet_gifts,
+                            x.ledger.start_treasury, y.ledger.start_treasury,
+                            x.treasury, y.treasury,
+                        );
+                    }
+                    println!("detail {}\n{detail}", a.turn + 1);
+                }
+            });
+        }
+    });
+}

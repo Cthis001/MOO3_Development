@@ -305,9 +305,9 @@ migrants went to planets just struck. Empty planets settled only in the port
 fell from 194 to 147 planet-turns (the original settles 106, 38 of them by
 no empire). The largest left was one planet, star 15 orbit 5, on 34
 turns: the port's computer landed a colony ship there each turn. That was not
-migration but row 9.65's planet choice, and is fixed too (124 planet-turns now).
+migration but row 9.72's planet choice, and is fixed too (124 planet-turns now).
 
-### 9.65 The list of planets to settle
+### 9.72 The list of planets to settle
 
 In 71 saves each computer's list (`tColonyRequest`, military `+0x1d0`) holds
 exactly the planets the port calls open: 49,059 entries, none missing on either

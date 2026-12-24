@@ -360,6 +360,10 @@ impl GameState {
             empire.tech = crate::original::research(&tech, slot, &races.research);
             let player = players.iter().find(|p| p.slot == slot);
             empire.tech.refits = player.map(crate::original::refits).unwrap_or_default();
+            // An empire that broke away has none of their effects.
+            if let Some(p) = player {
+                crate::original::keep_saved(&mut empire.tech.effects, &p.empire.modifiers);
+            }
         }
         let hired = crate::original::leaders(
             &players,
@@ -1555,14 +1559,14 @@ impl GameState {
                 &mut self.reports,
             );
             // The events' effects (`0x6baf20`), then it ages its entourage.
-            // The senate's laws were applied just before (`0x4ac140`).
+            // The senate's laws come just before (`0x4ac140`), but never add
+            // their modifiers (original bug 125).
             Self::apply_events(&self.events, &mut self.empires, &mut self.galaxy.systems);
             for e in &mut self.empires {
                 for leader in crate::leaders::age(&mut e.entourage) {
                     self.reports.push(crate::leaders::died(e.id, &leader));
                 }
                 e.leader_effects = crate::leaders::modifiers(&rules.leaders, &e.entourage);
-                e.law_effects = self.senate.law_effects(&rules.senate, e.id);
                 // Then the empire's own (slot 47).
                 e.government_effects = government_effects(rules, e);
                 // Then its main turn starts by counting the turns since
@@ -1574,14 +1578,20 @@ impl GameState {
                 e.ledger.start_treasury = e.treasury;
                 e.ledger.debt_interest = debt_interest(e, e.treasury);
             }
-            // Systems gained or lost since the last turn.
+            // Systems gained since the last turn; the lost ones stay.
             for i in 0..self.empires.len() {
-                self.empires[i].systems = self.system_order(self.empires[i].id);
+                for star in self.system_order(self.empires[i].id) {
+                    let list = &mut self.empires[i].systems;
+                    if !list.contains(&star) {
+                        list.push(star);
+                    }
+                }
             }
             crate::trade_stars::note_near(&mut self.empires, &self.galaxy);
             // Each empire's forced labour (`0x6838d0`) comes before its
             // planets' turns.
             let facts = self.labour_facts(rules);
+            let stood = crate::homeworld::labourers(&self.galaxy.systems);
             let mut labour_rng =
                 GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 4]);
             Self::forced_labour(
@@ -1660,16 +1670,19 @@ impl GameState {
             let garrisons = crate::fleet::garrison_upkeep(&rates, &self.empires, &self.fleets);
             let lifted = crate::blockade::lifted(self);
             let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 0]);
+            let links = crate::homeworld::Links::new(&self.galaxy);
             let income = crate::homeworld::produce(
                 rules,
                 &mut self.galaxy.systems,
-                &self.galaxy.lanes,
+                &links,
                 &economies,
                 &std::mem::take(&mut self.calmed),
                 &crate::homeworld::TurnFacts {
                     building_rate: rates[moo3_data::rules::fleet::upkeep::BUILDINGS],
+                    stood: &stood,
                     garrisons: &garrisons,
                     opening: self.opening,
+                    lanes: &self.galaxy.lanes,
                     offroad: &self.galaxy.offroad,
                     lifted: &lifted,
                     // 1 for empires with no record (`0x5be700`).
@@ -3271,9 +3284,9 @@ impl GameState {
         }
     }
 
-    /// An empire's modifiers: race, technologies, leaders and laws.
+    /// An empire's modifiers: race, technologies and leaders.
     /// The empire's modifiers: its race's, with its technologies,
-    /// leaders, laws, government and events.
+    /// leaders, government and events.
     pub fn empire_modifiers(&self, id: EmpireId) -> crate::modifiers::Modifiers {
         match &self.races {
             Some(rules) => self.empire_mods(rules, id),
@@ -3348,21 +3361,20 @@ impl GameState {
     /// Work out each empire's Heavy Foot of Government for the turn
     /// (empire slot 44).
     fn heavy_feet(rules: &RaceRules, galaxy: &Galaxy, empires: &mut [Empire]) {
-        let mut size = vec![(Fixed::ZERO, 0usize); empires.len()];
+        let mut size = vec![Fixed::ZERO; empires.len()];
         for p in galaxy.systems.iter().flatten().flat_map(|s| &s.planets) {
-            if let Some((people, planets)) = p.owner.and_then(|o| size.get_mut(o.0 as usize)) {
+            if let Some(people) = p.owner.and_then(|o| size.get_mut(o.0 as usize)) {
                 *people += p
                     .body
                     .regions
                     .iter()
                     .fold(Fixed::ZERO, |a, r| a + r.population);
-                *planets += 1;
             }
         }
-        for (e, (people, planets)) in empires.iter_mut().zip(size) {
+        for (e, people) in empires.iter_mut().zip(size) {
             let mods = empire_mods(rules, e);
             let divisors = rules.government.heavy_foot;
-            e.heavy_foot = crate::upkeep::heavy_foot(people, planets, &mods, divisors);
+            e.heavy_foot = crate::upkeep::heavy_foot(people, e.systems.len(), &mods, divisors);
         }
     }
 
@@ -6594,7 +6606,7 @@ impl StableHash for GameState {
 /// original reads them from the empire's modifier list, which also gets
 /// government modifiers; not ported yet. Technology effects are added
 /// where they are read.)
-/// An empire's modifiers: race, technologies, leaders and laws.
+/// An empire's modifiers: race, technologies and leaders.
 fn empire_mods(rules: &RaceRules, e: &Empire) -> crate::modifiers::Modifiers {
     rules
         .race_for(e.id, e.race)

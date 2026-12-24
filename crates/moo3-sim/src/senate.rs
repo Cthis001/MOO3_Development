@@ -31,7 +31,7 @@ use moo3_data::rules::senate::SenateRules;
 use moo3_data::rules::DiplomacyRules;
 
 use crate::diplomacy::{establish, relation_modifier, roll, Diplomacy, Party};
-use crate::modifiers::{Entry, Tag};
+use crate::modifiers::Tag;
 use moo3_core::hash::{StableHash, StateHasher};
 
 /// Empire slots the senate keeps.
@@ -465,24 +465,6 @@ impl Senate {
         if self.election {
             find_leaders(self, ranks, rng);
         }
-    }
-
-    /// What the laws in force do to empire `e` (`0x5c2a70`): every law it
-    /// does not ignore, to everyone in the senate but the law's target.
-    pub fn law_effects(&self, rules: &SenateRules, e: EmpireId) -> Vec<Entry> {
-        if !self.sits(e) {
-            return Vec::new();
-        }
-        self.laws
-            .iter()
-            .filter(|l| l.target != Some(e))
-            .filter_map(|l| match l.id {
-                BillId::Law(row) if self.ignores(e, row) => None,
-                BillId::Law(row) => rules.laws.get(usize::from(row)),
-                BillId::Proposal(_) => None,
-            })
-            .flat_map(|r| r.modifiers.iter().filter_map(Entry::from_data))
-            .collect()
     }
 
     /// `0x5c0ed0`: give `e` a seat. An empire that had none makes contact
@@ -1417,9 +1399,6 @@ mod tests {
         assert_eq!(g.senate.laws[0].years, [55, 55]);
         let turns = g.senate.laws[0].turns;
         assert!((2..=6).contains(&turns) || turns == 4);
-        if row == 0 {
-            assert_eq!(g.senate.law_effects(&g.rules, EmpireId(0)).len(), 1);
-        }
         for _ in 0..turns {
             g.turn();
         }
@@ -1427,7 +1406,7 @@ mod tests {
     }
 
     #[test]
-    fn an_ignored_law_does_nothing_and_is_resented() {
+    fn an_ignored_law_is_resented() {
         let mut g = Game::new(3, &[1, 1, 1]);
         g.senate.seats[2] = seat::OBSERVER;
         let mut law = Bill::new(BillId::Law(0), None, None);
@@ -1443,8 +1422,6 @@ mod tests {
         assert_eq!(feels(&g, 1, 0), 0, "nobody ignores it");
         g.senate.ignore(me, 0, true);
         g.senate.resent_ignored(&mut g.diplomacy, &g.parties);
-        assert!(g.senate.law_effects(&g.rules, me).is_empty());
-        assert_eq!(g.senate.law_effects(&g.rules, EmpireId(1)).len(), 1);
         // -5, a third of it from a clean slate, as `0x5b4b50` damps it.
         assert_eq!((feels(&g, 1, 0), feels(&g, 2, 0)), (-1, -1));
         assert_eq!((feels(&g, 0, 1), feels(&g, 1, 2)), (0, 0));
@@ -1452,7 +1429,6 @@ mod tests {
         g.senate.ignore(me, 0, false);
         g.senate.resent_ignored(&mut g.diplomacy, &g.parties);
         assert_eq!(feels(&g, 1, 0), -1);
-        assert_eq!(g.senate.law_effects(&g.rules, me).len(), 1);
     }
 
     #[test]

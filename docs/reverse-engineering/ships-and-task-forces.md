@@ -260,7 +260,7 @@ turn. Otherwise every ship in the three rings, in order:
   the ownership check (`0x69c8b0`) finds a whole unit of them there, the
   same turn on a good planet; on a poor one (0.35 to 0.8 a pod) it takes
   a second pod or growth, and further pods land beside the first. Before
-  row 9.65 the port gave the planet at once, so such colonies were founded
+  row 9.72 the port gave the planet at once, so such colonies were founded
   and lost again within a few turns.
 - with outpost pods (`0x462bc0`): fails if the planet is owned or has
   its outpost already (planet `+0x1a8`); otherwise marks that region as

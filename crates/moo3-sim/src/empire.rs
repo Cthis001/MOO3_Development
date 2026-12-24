@@ -203,7 +203,7 @@ pub struct Empire {
     /// Planets its AI has sent a system colony ship to (its
     /// `tColonyRequest`s with state 2, set by order 34). It sends no other
     /// ship there until the planet has had an owner, even when the ship
-    /// was lost or the colony died out (plan 9.65). A task force's own
+    /// was lost or the colony died out (plan 9.72). A task force's own
     /// planet is not kept here: its request is taken only while it goes.
     pub settling: Vec<(StarId, u8)>,
     /// The New Orions' military only: the empire they mean to punish (the
@@ -251,9 +251,11 @@ pub struct Empire {
     /// set it (order 59): the paid total. The update after the orders
     /// pays it with the others.
     pub tribute_item: i64,
-    /// The systems it has planets in, in the order it came to have them
-    /// (its sectors' lists); [`crate::GameState::system_order`] adds any
-    /// newer ones.
+    /// The systems it has or had planets in, in the order it came to have
+    /// them (its sectors' lists). One it lost stays in the list, and the
+    /// Heavy Foot of Government counts it
+    /// ([`crate::upkeep::heavy_foot`]); [`crate::GameState::system_order`]
+    /// leaves those out and adds any newer ones.
     pub systems: Vec<moo3_core::StarId>,
     /// Stars where it had planets beside another empire's (`+0x35c`, see
     /// [`crate::trade_stars::note_shared`]), in star order.
@@ -326,9 +328,6 @@ pub struct Empire {
     /// What the entourage does (kept with the empire so every read of
     /// its modifiers sees it).
     pub leader_effects: Vec<crate::modifiers::Entry>,
-    /// What the Orion Senate's laws do to it (refreshed with the
-    /// leaders'; not hashed, the senate is).
-    pub law_effects: Vec<crate::modifiers::Entry>,
     /// What its government, oppression and the difficulty do to it each
     /// turn ([`crate::government::empire_modifiers`]; not hashed, they
     /// follow from what is).
@@ -524,7 +523,6 @@ impl Empire {
             designs: Vec::new(),
             entourage: Default::default(),
             leader_effects: Vec::new(),
-            law_effects: Vec::new(),
             government_effects: Vec::new(),
             event_effects: Vec::new(),
             own_effects: Vec::new(),
@@ -537,8 +535,9 @@ impl Empire {
         }
     }
 
-    /// The modifiers the empire's technologies, leaders, the senate's
-    /// laws and random events add to its race's.
+    /// The modifiers the empire's technologies, leaders, government and
+    /// random events add to its race's. The senate's laws add none
+    /// (original bug 125).
     ///
     /// The Heavy Foot of Government ([`Empire::heavy_foot`]) comes with
     /// them, as a multiplier on `mBuildAU` and `mMaintAU`: the original
@@ -547,7 +546,6 @@ impl Empire {
     pub fn effects(&self) -> Vec<crate::modifiers::Entry> {
         let mut v = self.tech.effects.0.clone();
         v.extend_from_slice(&self.leader_effects);
-        v.extend_from_slice(&self.law_effects);
         v.extend_from_slice(&self.government_effects);
         v.extend_from_slice(&self.event_effects);
         v.extend_from_slice(&self.own_effects);

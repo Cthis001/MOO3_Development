@@ -236,7 +236,7 @@ unowned planet is raised (planet slot 167, `0x698050`, and from planet
 slot 45); planet slot 169 (`0x698280`, a new owner's full view) drops the
 planet from every empire's list (`0x624e90`).
 
-**How long a request stays taken (plan 9.65).** The military's two senders
+**How long a request stays taken (plan 9.72).** The military's two senders
 (`0x6272e0` for system ships, `0x6274c0` for task forces) give order 34 with
 state 2. A task force's landing (`0x49aef0`) sets the state back to 0 as it
 starts, so the planet is open again even when the colony does not hold. A
@@ -430,7 +430,7 @@ settles another planet there.
   same star is passed over while another empire has a planet and system
   ships there, unless it is a full ally (`0x5be280`, test `0x17`): that is
   the draw's own test, so it holds for task forces too
-  (`colonize::closed`, row 9.65). A request that is
+  (`colonize::closed`, row 9.72). A request that is
   drawn is taken. With none left the star is done.
 - **The order** is `0x41` (system slots 126 and 128): the ship's slot, its
   planet, and whether to set or clear it. The system keeps them in a map at
@@ -1712,6 +1712,13 @@ adviser now works the pollution out from the planet's figures with the
 empire's modifiers, as the governor already did. Autosave compare:
 military grants 22 to 29 of 36 empire turns, grants 24 to 29, research
 24 to 30, unrest 32 to 34, treasury 20 to 22.
+
+**Plan 9.65.** The queues that slot 363 reads there already hold what the
+governors ordered this turn: they put their items straight in, before the
+adviser runs. The port read the queues without them, and priced the
+clean-up at the empire's modifiers where the original uses the planet's
+own. Compare over 76 empire turns: treasury 11 to 21, military grants 28
+to 40, grants 34 to 43, research 33 to 43, unrest 56 to 57.
 
 **Computer only.** When `T` is at most items 4 to 9 together, and they
 fit in `A`, those are the budget. When the treasury plus the turn's

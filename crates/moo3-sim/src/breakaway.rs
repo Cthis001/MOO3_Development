@@ -231,6 +231,10 @@ impl GameState {
             }
         }
         e.tech = p.tech.clone();
+        // The original copies the records (`0x4af090`, `0x4af3a0`) but not
+        // the effects finishing a technology gives (`0x55ec90`), so the
+        // new empire never has them (original bug 130).
+        e.tech.effects = Default::default();
         e.designs = p.designs.clone();
         match self.empires.get_mut(id.0 as usize) {
             Some(slot) => *slot = e,
