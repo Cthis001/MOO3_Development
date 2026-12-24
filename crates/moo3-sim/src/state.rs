@@ -3384,13 +3384,19 @@ impl GameState {
             .unwrap_or_default()
     }
 
-    /// What `RecruitSpy` of `circle` costs `id` now (`0x6cda80`, with the
-    /// empire's `SpyCost`), for the screens; `None` without rules.
-    pub fn spy_recruit_cost(&self, id: EmpireId, circle: u8) -> Option<i64> {
+    /// What `RecruitSpy` of `circle` puts in `id`'s training line, for the
+    /// screens; `None` without rules.
+    pub fn spy_recruit(&self, id: EmpireId, circle: u8) -> Option<crate::spies::Recruit> {
         let rules = self.races.as_deref()?;
-        let c = usize::from(circle);
-        (c < moo3_data::rules::spies::CIRCLES)
-            .then(|| crate::spies::recruit_cost(&rules.spies, &self.empire_mods(rules, id), c))
+        let mods = self.empire_mods(rules, id);
+        Some(crate::spies::new_recruit(&rules.spies, &mods, circle))
+    }
+
+    /// The figures of `id`'s spy `s`, with the empire's modifiers.
+    pub fn spy_figures(&self, id: EmpireId, s: &crate::spies::Spy) -> crate::spies::Figures {
+        let rules = self.races.as_deref();
+        let mods = rules.map(|r| self.empire_mods(r, id)).unwrap_or_default();
+        crate::spies::figures(&mods, s)
     }
 
     /// How many recruits `id`'s office trains at once.

@@ -1,7 +1,7 @@
 # Plan: five small drawing gaps against the original (row 7.14), 2026-12-24
 
 Status: the five gaps are fixed on this branch (see "What the exe said").
-Left: the pull request.
+Pull request 517.
 
 Source: QA's zoomed pictures of main 345925b beside the original, KLACKON
 at turn 200. The font, its 4/3 size, the borders and the icons already match.

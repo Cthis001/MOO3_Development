@@ -93,6 +93,11 @@ fn typed_rules_load() {
         assert!(r.class.starts_with("Ev") && r.turns >= 1, "{}", r.id);
         assert!(r.source.ends_with('S') && !r.target.is_empty(), "{}", r.id);
     }
+    // Spy names: a comment on the sheet's heading line is row 0.
+    let names = &g.spies.name_texts;
+    assert_eq!(g.spies.names, 1087);
+    assert_eq!(names[..2], ["No Name", "Achilles"]);
+    assert!(names.iter().all(|n| !n.is_empty()));
     // Scandals: every table loads, and the levels' highest rolls climb.
     let c = &g.spies.scandals;
     assert!(c.die > 0 && c.cover_up[4] > moo3_core::Fixed::ZERO);

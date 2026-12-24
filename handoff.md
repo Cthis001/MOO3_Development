@@ -3,10 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
-`git show b883b68:handoff.md` (the SitRep's technology link),
-`git show a83be52:handoff.md` (save lists) and
-`git show acfa810:handoff.md` (FLEETS counts; next: Pinell's Enemy Strength, row
-8.1); their "Next", "Leads" and "Left" still stand, as do the older ones they name.
+`git show 6422592:handoff.md` (the Spies screen) and the ones it names; their
+"Not done", "Next" and "Left" still stand.
 
 ## What this thread did
 
@@ -27,6 +25,9 @@ Plan: [`docs/plans/fine-graphics.md`](docs/plans/fine-graphics.md); write-ups:
 
 ## Left
 
+* In a large window a big planet on the star system screen has a slightly
+  stepped edge: `planet_ball::draw` makes it at its map's 90 pixels and the
+  window enlarges it. Drawing it at its final size would mend that.
 * Orbital bases show in SHIP DESIGN only: battles (row 9.14) still lack them.
   What the mesh's drawing flag `0x44` (`0x778d10`) does is not known.
 * Four small button pictures are drawn over their rect where the original
