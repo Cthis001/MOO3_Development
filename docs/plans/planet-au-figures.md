@@ -66,3 +66,20 @@ The gift rule keeps ten turns of income back, so it multiplies each miss.
 Tried and left out: the finance adviser's clean-up (`finance_ai.rs`) at the
 planet's own modifiers. On the early saves it made the unrest item exact on
 54 of 76 empire turns (56 without) and the grants on 33 (34).
+
+## Part 3: planets' products leaning low
+
+Planets whose labourers, areas and buildings agree with the save were set
+beside it figure by figure. Infrastructure was short, by the same factor on
+every planet of a system, in systems off-road from an empire's capital. The
+original's capital pushes along every link; the port used star lanes only.
+
+| Turn | Gifts | Save | Gift misses | Income misses | Product, port to save |
+|---|---|---|---|---|---|
+| 196 to 197 | 27,130 | 23,614 | 7,952 | 2,243 | 429,827 to 431,743 |
+| 197 to 198 | 19,085 | 20,148 | 11,731 | 4,358 | 482,944 to 480,370 |
+| 198 to 199 | 22,910 | 20,523 | 5,829 | 2,376 | 488,068 to 488,278 |
+| 199 to 200 | 24,917 | 22,896 | 6,593 | 1,850 | 494,155 to 495,234 |
+
+KLACKON's product no longer leans low. The computers' is still about 1%
+under the save's.

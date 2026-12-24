@@ -1808,7 +1808,7 @@ fn saved_infrastructure_goes_by_last_turns_labourers() {
         }
     }
     println!("{near} of {all} regions");
-    assert!(near * 100 >= all * 92, "{near} of {all}");
+    assert!(near * 100 >= all * 96, "{near} of {all}");
 }
 
 /// The spending figures clean pollution up at the planet's own modifiers

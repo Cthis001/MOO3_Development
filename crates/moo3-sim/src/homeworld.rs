@@ -1607,15 +1607,43 @@ struct AreaLists {
     regions: RegionLists,
 }
 
-/// The systems one star lane from `star`.
-fn next_to(lanes: &[crate::lanes::Lane], star: usize) -> impl Iterator<Item = usize> + '_ {
-    lanes.iter().filter_map(move |lane| {
-        let (a, b) = (lane.from.0 as usize, lane.to.0 as usize);
-        match star {
-            s if s == a => Some(b),
-            s if s == b => Some(a),
-            _ => None,
+/// What joins the systems, by how far an area's push goes along it.
+pub(crate) struct Links {
+    /// Star lanes and wormholes: military and recreation areas skip a link
+    /// whose slot 15 says it is off-road (`0x66d8ea`, `0x66e866`).
+    roads: Vec<(usize, usize)>,
+    /// Off-road links: the capital's push takes every link of its system
+    /// (`0x66bb4c`, `0x66c63a`).
+    offroad: Vec<(usize, usize)>,
+}
+
+impl Links {
+    pub(crate) fn new(galaxy: &crate::galaxy::Galaxy) -> Self {
+        let ends = |a: moo3_core::StarId, b: moo3_core::StarId| (a.0 as usize, b.0 as usize);
+        let holes = galaxy.wormholes.iter().map(|w| ends(w.a, w.b));
+        let lanes = galaxy.lanes.iter().map(|l| ends(l.from, l.to));
+        Self {
+            roads: lanes.chain(holes).collect(),
+            offroad: galaxy.offroad.iter().map(|l| ends(l.from, l.to)).collect(),
         }
+    }
+
+    /// The systems a lane or wormhole from `star`.
+    fn by_road(&self, star: usize) -> impl Iterator<Item = usize> + '_ {
+        far_ends(&self.roads, star)
+    }
+
+    /// The systems one link of any kind from `star`.
+    fn all(&self, star: usize) -> impl Iterator<Item = usize> + '_ {
+        self.by_road(star).chain(far_ends(&self.offroad, star))
+    }
+}
+
+fn far_ends(links: &[(usize, usize)], star: usize) -> impl Iterator<Item = usize> + '_ {
+    links.iter().filter_map(move |&(a, b)| match star {
+        s if s == a => Some(b),
+        s if s == b => Some(a),
+        _ => None,
     })
 }
 
@@ -1623,7 +1651,7 @@ impl GovernmentLists {
     fn keep(
         &mut self,
         dea: &moo3_data::rules::dea::DeaTables,
-        lanes: &[crate::lanes::Lane],
+        links: &Links,
         star: usize,
         i: usize,
         owner: u32,
@@ -1634,11 +1662,15 @@ impl GovernmentLists {
         for (r, e) in p.regions {
             self.regions.entry((star, i, r)).or_default().push(e);
         }
-        for other in next_to(lanes, star) {
+        for other in links.all(star) {
+            if let Some(l) = self.by_owner.get_mut(other) {
+                l.extend(p.next_systems.iter().map(|&e| (owner, e)));
+            }
+        }
+        for other in links.by_road(star) {
             let Some(l) = self.by_owner.get_mut(other) else {
                 continue;
             };
-            l.extend(p.next_systems.iter().map(|&e| (owner, e)));
             for &(kind, v) in &p.far {
                 let n = self.sharing.get(&(other, owner, kind as usize));
                 let n = n.map_or(0, |n| n.far);
@@ -1724,14 +1756,14 @@ fn all_areas(
 fn government_areas(
     rules: &RaceRules,
     systems: &mut [Option<StarSystem>],
-    lanes: &[crate::lanes::Lane],
+    links: &Links,
     empires: &[EmpireEconomy<'_>],
     stood: &Labourers,
     fresh: &FreshAreas,
 ) -> AreaLists {
     let now = labourers(systems);
     set_labourers(systems, stood);
-    let lists = push_areas(rules, systems, lanes, empires, fresh);
+    let lists = push_areas(rules, systems, links, empires, fresh);
     set_labourers(systems, &now);
     lists
 }
@@ -1759,7 +1791,7 @@ fn set_labourers(systems: &mut [Option<StarSystem>], to: &Labourers) {
 fn push_areas(
     rules: &RaceRules,
     systems: &mut [Option<StarSystem>],
-    lanes: &[crate::lanes::Lane],
+    links: &Links,
     empires: &[EmpireEconomy<'_>],
     fresh: &FreshAreas,
 ) -> AreaLists {
@@ -1813,7 +1845,7 @@ fn push_areas(
                     to.far += n.far;
                 };
                 add(star, n.system);
-                for other in next_to(lanes, star) {
+                for other in links.by_road(star) {
                     add(other, 0);
                 }
             }
@@ -1833,7 +1865,7 @@ fn push_areas(
         }
     }
     for (star, i, o, p) in pushes.drain(..) {
-        lists.keep(&rules.dea, lanes, star, i, o, p);
+        lists.keep(&rules.dea, links, star, i, o, p);
     }
     let mut regions = Vec::new();
     for (star, s) in systems.iter().enumerate() {
@@ -1902,7 +1934,7 @@ fn push_areas(
         }
     }
     for (star, i, o, p) in pushes {
-        lists.keep(&rules.dea, lanes, star, i, o, p);
+        lists.keep(&rules.dea, links, star, i, o, p);
     }
     let mut out: Vec<Vec<Vec<Entry>>> = lists
         .own
@@ -2137,7 +2169,8 @@ pub(crate) struct TurnFacts<'a> {
     pub garrisons: &'a crate::fleet::Garrisons,
     /// A game is being made.
     pub opening: bool,
-    /// The off-road links, which spaceports trade along too.
+    /// The star lanes and off-road links, which spaceports trade along.
+    pub lanes: &'a [crate::lanes::Lane],
     pub offroad: &'a [crate::lanes::Lane],
     /// The blockades that end once the ports have traded
     /// ([`crate::blockade::lifted`]).
@@ -2229,13 +2262,13 @@ fn gift_loss(rules: &RaceRules) -> Fixed {
 fn plan_gifts(
     rules: &RaceRules,
     systems: &mut [Option<StarSystem>],
-    lanes: &[crate::lanes::Lane],
+    links: &Links,
     empires: &[EmpireEconomy<'_>],
     income: &mut [EmpireIncome],
     stood: &Labourers,
     fresh: &FreshAreas,
 ) {
-    let government = government_areas(rules, systems, lanes, empires, stood, fresh);
+    let government = government_areas(rules, systems, links, empires, stood, fresh);
     let factor = rules.planet_ai.get("Gift2Emp").round();
     let loss = gift_loss(rules);
     for (star, s) in systems.iter_mut().enumerate() {
@@ -2282,7 +2315,7 @@ fn plan_gifts(
 fn spend_budgets(
     rules: &RaceRules,
     systems: &mut [Option<StarSystem>],
-    lanes: &[crate::lanes::Lane],
+    links: &Links,
     empires: &[EmpireEconomy<'_>],
     turn: &TurnFacts<'_>,
     income: &mut [EmpireIncome],
@@ -2296,7 +2329,7 @@ fn spend_budgets(
     let government = government_areas(
         rules,
         systems,
-        lanes,
+        links,
         empires,
         turn.stood,
         &FreshAreas::new(),
@@ -2489,7 +2522,7 @@ fn spend_budgets(
 pub(crate) fn produce(
     rules: &RaceRules,
     systems: &mut [Option<StarSystem>],
-    lanes: &[crate::lanes::Lane],
+    links: &Links,
     empires: &[EmpireEconomy<'_>],
     calmed: &[(moo3_core::StarId, u8, Fixed)],
     turn: &TurnFacts<'_>,
@@ -2503,7 +2536,7 @@ pub(crate) fn produce(
     let mut ports = Vec::new();
     let trade_rates = crate::spaceports::Rates::new(&rules.dea);
     let before = all_areas(systems);
-    spend_budgets(rules, systems, lanes, empires, turn, &mut income, rng);
+    spend_budgets(rules, systems, links, empires, turn, &mut income, rng);
     let fresh: FreshAreas = all_areas(systems)
         .difference(&before)
         .map(|&(star, i, r, slot, _)| (star, i, r, slot))
@@ -2523,7 +2556,7 @@ pub(crate) fn produce(
     }
     // The ageing step (`0x4ac190`) fills every modifier list afresh, so
     // what was just finished counts from here on.
-    let government = government_areas(rules, systems, lanes, empires, turn.stood, &fresh);
+    let government = government_areas(rules, systems, links, empires, turn.stood, &fresh);
     let planets = systems.iter_mut().enumerate().flat_map(|(i, s)| {
         s.iter_mut().flat_map(move |s| {
             s.planets
@@ -2729,20 +2762,23 @@ pub(crate) fn produce(
         working.push(work);
     }
     // Ports trade before any planet's goods are shared or taxed.
-    let mut links = vec![Vec::new(); systems.len()];
-    for lane in lanes.iter().chain(turn.offroad) {
+    let mut trade_links = vec![Vec::new(); systems.len()];
+    for lane in turn.lanes.iter().chain(turn.offroad) {
         let (a, b) = (lane.from.0 as usize, lane.to.0 as usize);
-        if a < links.len() && b < links.len() {
-            links[a].push(b);
-            links[b].push(a);
+        if a < trade_links.len() && b < trade_links.len() {
+            trade_links[a].push(b);
+            trade_links[b].push(a);
         }
     }
     let (places, ports): (Vec<_>, Vec<_>) =
         ports.into_iter().map(|(at, p)| (at, (at.0, p))).unzip();
-    let traded =
-        crate::spaceports::trade(&trade_rates, &links, &ports, turn.relation, &|star, e| {
-            crate::blockade::blockaded(systems, star, e)
-        });
+    let traded = crate::spaceports::trade(
+        &trade_rates,
+        &trade_links,
+        &ports,
+        turn.relation,
+        &|star, e| crate::blockade::blockaded(systems, star, e),
+    );
     // Then each system's turn sees whether a foe is still there.
     crate::blockade::lift(systems, turn.lifted);
     for ((star, index), income) in places.into_iter().zip(traded) {
@@ -2803,7 +2839,7 @@ pub(crate) fn produce(
     plan_gifts(
         rules,
         systems,
-        lanes,
+        links,
         empires,
         &mut income,
         turn.stood,

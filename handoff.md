@@ -30,15 +30,17 @@ write-ups: `ui-layouts.md`, "The AU, Unrest and Build Queue lines", and
   and the senate's laws give an empire nothing (original bug 123).
 * Forced labourers count in government, military and recreation areas, so
   infrastructure, unrest and tax collection are closer everywhere.
+* The capital's push (infrastructure, unrest) goes along off-road links and
+  wormholes; military and recreation areas' along lanes and wormholes.
 * `spending::funding`, `planet_spending` and `military_points` clean up at the
   planet's own modifiers.
 
 ## Left
 
-* Gifts are about a third above the original's at turn 200 (30,468 against
-  22,896). Most of it is the forced labour's dice, which the port cannot
-  match and the gift rule multiplies by 10. Planets' products also lean 1% to
-  2% low, not explained; the plan file has the counts.
+* Gifts are 5% to 15% off the original's (24,917 against 22,896 at turn 200).
+  Most of it is the forced labour's dice, which the port cannot match and the
+  gift rule multiplies by 10. The computers' products are about 1% low, not
+  explained; the plan file has the counts.
 * Variaiale, an empire that broke away: the original leaves its technologies'
   `HFofGovt` out of its Heavy Foot. Not traced.
 * Achird II's Mass Synthesizer shows 3 turns, the original 1 (2 before the
