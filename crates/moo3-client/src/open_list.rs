@@ -86,12 +86,37 @@ impl Hud {
         (up && !asked && !panels && !notes).then_some(list)
     }
 
-    /// Closes the open list, PERSONNEL's own too; whether one was up.
+    /// Closes the open list, those that PERSONNEL, the planet window and the
+    /// foreign office keep themselves too; whether one was up.
     pub(crate) fn close_list(&mut self) -> bool {
         let up = self.list_up().is_some();
         self.list_open = None;
         let circles = std::mem::take(&mut self.personnel.menu);
-        up || (circles && self.open.is_some())
+        up || (circles && self.open.is_some()) || self.close_own_list()
+    }
+
+    /// Closes the list of the planet window, the foreign matrix or the
+    /// diplomacy exchange, when that screen is up with nothing over it.
+    fn close_own_list(&mut self) -> bool {
+        let covered = self.menu
+            || self.hot_list
+            || self.scheduling
+            || self.encyclopedia.is_some()
+            || self.notes.showing().is_some()
+            || self.alarm_box.is_some()
+            || self.keys_wait();
+        if covered {
+            return false;
+        }
+        if self.open.as_deref() == Some(main_screen::PLANET_INFO) {
+            self.planet.close_list()
+        } else if !self.foreign_office_open() || self.fo_senate {
+            false
+        } else if self.fo_diplomacy {
+            self.fo_exchange.close_list()
+        } else {
+            self.fo_matrix.close_list()
+        }
     }
 
     /// The empire the victory screen analyses.

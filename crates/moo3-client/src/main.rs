@@ -1592,6 +1592,7 @@ fn personnel_press(
     hit: &PersonnelHit,
     q: [f32; 2],
     double: bool,
+    right: bool,
 ) -> Option<Vec<personnel::Act>> {
     use personnel::{List, Pressed};
     if p.menu {
@@ -1653,7 +1654,7 @@ fn personnel_press(
         (personnel::CANCEL, _) => p.inserting = false,
         (personnel::DISMISS, _) => return Some(office.dismiss(p)),
         (personnel::RETIRE, _) => return Some(office.retire(p)),
-        (personnel::CIRCLE_BOX, _) => p.menu = true,
+        (personnel::CIRCLE_BOX, _) => p.menu = !right,
         (personnel::RECRUIT, _) => return Some(office.recruit(p)),
         (personnel::DELETE, _) => return Some(office.delete(p)),
         (personnel::RECALL, _) => return Some(office.recall(p)),
@@ -4467,7 +4468,7 @@ impl Hud {
         let mut p = std::mem::take(&mut self.personnel);
         let office = self.office(state, player, queued);
         let double = self.double && !right;
-        let acts = personnel_press(&office, &mut p, &self.all, &hit, q, double);
+        let acts = personnel_press(&office, &mut p, &self.all, &hit, q, double, right);
         self.personnel = p;
         let mut orders = Vec::new();
         for act in acts? {
@@ -5408,7 +5409,7 @@ impl Hud {
             queued,
         };
         let mut exchange = self.fo_exchange.clone();
-        let done = exchange.click(&game, &self.all, at, q, self.double && !right)?;
+        let done = exchange.click(&game, &self.all, at, q, self.double && !right, right)?;
         Some((exchange, done))
     }
 
@@ -6292,7 +6293,7 @@ impl Hud {
             let (screen, origin, _) = self.open_content(state, player, queued)?;
             let mut matrix = self.fo_matrix.clone();
             matrix
-                .press(&game, &self.all, (screen, origin), q)
+                .press(&game, &self.all, (screen, origin), q, right)
                 .then_some(matrix)
         });
         if let Some(matrix) = pressed {
@@ -7592,9 +7593,8 @@ impl Hud {
             queued,
             strings: &self.names.strings,
         };
-        let moves = right || self.double;
         let star = window.star;
-        let answer = window.click(game, &parts, q, moves);
+        let answer = window.click(game, &parts, q, self.double, right);
         if answer == Answer::Stay {
             return None;
         }
@@ -15181,6 +15181,103 @@ mod tests {
             assert!(hud.close_list());
             assert!(!hud.close_list(), "Escape has nothing left to close");
         }
+    }
+
+    /// The lists the planet window, PERSONNEL and the foreign office keep
+    /// themselves: the left button opens one, the right one does not, and
+    /// Escape closes it but not its screen.
+    #[test]
+    fn escape_closes_a_screens_own_list_and_not_the_screen() {
+        use moo3_client::diplomacy_screen::{diplomacy_empires, Panel, EMPHASIS, EXCHANGE};
+        use moo3_client::planet_screen::PlanetScreen;
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let originals = moo3_client::saves::list_originals(&install.root().join("SaveGameFiles"));
+        let loaded = originals.iter().find_map(|save| {
+            let (state, me, _) = load_game(&save.path.to_string_lossy(), None, None).ok()?;
+            let them = *diplomacy_empires(&state, me?).first()?;
+            Some((state, me, them))
+        });
+        let Some((state, me, them)) = loaded else {
+            eprintln!("skipped: no .gam file with a met empire in the install");
+            return;
+        };
+        let mut hud = Hud::load(Some(&install), 1, None);
+        hud.main = true;
+        hud.settings.masters_notes = false;
+        hud.fit = (1.0, [0.0, 0.0]);
+        let check = |hud: &mut Hud, at: [f32; 2], what: &str| {
+            let screen = hud.open.clone();
+            hud.click(at, true, &state, me, &[]);
+            assert!(!hud.close_list(), "{what}: a right click opens no list");
+            assert_eq!(hud.open, screen, "{what}");
+            hud.click(at, false, &state, me, &[]);
+            assert!(hud.close_list(), "{what}: a click opens the list");
+            assert!(!hud.close_list(), "{what}: Escape closed it");
+            assert_eq!(hud.open, screen, "{what}: the screen stays");
+            // Under GAME MENU's list Escape is that list's.
+            hud.click(at, false, &state, me, &[]);
+            hud.menu = true;
+            assert!(!hud.close_list(), "{what}");
+            hud.menu = false;
+            assert!(hud.close_list(), "{what}");
+        };
+        let grid =
+            || (0..150).flat_map(|y| (0..160).map(move |x| [x as f32 * 5.0, y as f32 * 4.0]));
+
+        // PLANETARY INFRASTRUCTURE's kinds of area.
+        let mut systems = state.galaxy.systems.iter().enumerate();
+        let own = systems.find_map(|(star, s)| {
+            let mut planets = s.as_ref()?.planets.iter();
+            Some((star, planets.find(|p| p.owner == me)?.orbit))
+        });
+        hud.open_planet(own.unwrap(), false);
+        hud.planet = PlanetScreen::open_at(moo3_client::sitrep::Shows::Infrastructure);
+        let opens = |hud: &Hud, q: [f32; 2]| {
+            let game = hud.planet_game(&state, me, &[]).unwrap();
+            let mut planet = hud.planet.clone();
+            planet.press(&game, q, false).is_some() && planet.close_list()
+        };
+        let at = grid().find(|q| opens(&hud, *q)).unwrap();
+        check(&mut hud, at, "the planet window");
+
+        // The foreign matrix's two boxes.
+        hud.open = Some(main_screen::FOREIGN_OFFICE_FRAME.to_owned());
+        (hud.fo_senate, hud.fo_diplomacy) = (false, false);
+        for name in ["MatrxCnR", "ShowCvDR"] {
+            let (screen, origin, _) = hud.open_content(&state, me, &[]).unwrap();
+            let parts = moo3_client::screen::areas(screen, origin, &View::default());
+            let b = parts.iter().find(|a| a.name == name).unwrap().at;
+            check(&mut hud, [b[0] + 3.0, b[1] + 3.0], name);
+        }
+
+        // A new exchange's emphasis; the first click is this turn's.
+        hud.open_diplomacy();
+        let (screen, origin, _) = hud.open_content(&state, me, &[]).unwrap();
+        let spot = hud.diplomacy_at(screen, origin).unwrap();
+        let panel = hud.layout_named(EXCHANGE).unwrap();
+        let parts = moo3_client::screen::areas(panel, spot, &View::default());
+        let b = parts.iter().find(|a| a.name == EMPHASIS).unwrap().at;
+        hud.click([spot[0] + 1.0, spot[1] + 1.0], false, &state, me, &[]);
+        (hud.fo_exchange.panel, hud.fo_exchange.them) = (Panel::New, Some(them));
+        check(&mut hud, [b[0] + 3.0, b[1] + 3.0], "the exchange");
+
+        // PERSONNEL's mission circles.
+        hud.open = Some("MainUI_LeadersPanel_Frame".to_owned());
+        hud.personnel.espionage = true;
+        let circles = |hud: &Hud, q: [f32; 2]| {
+            let hit = hud.personnel_hit(q, &state, me, &[]);
+            hit.is_some_and(|h| h.name == personnel::CIRCLE_BOX)
+        };
+        let at = grid().find(|q| circles(&hud, *q)).unwrap();
+        let screen = hud.open.clone();
+        hud.click(at, true, &state, me, &[]);
+        assert!(!hud.close_list(), "PERSONNEL: a right click opens no list");
+        hud.click(at, false, &state, me, &[]);
+        assert!(hud.close_list() && !hud.close_list());
+        assert_eq!(hud.open, screen);
     }
 
     /// The empire box of the senate's PROPOSE NEW BILL, and those on the

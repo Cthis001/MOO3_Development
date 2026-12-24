@@ -999,7 +999,10 @@ impl Window {
             hit.name == MENU_BOX && hit.at == [panel[0] + place[0], panel[1] + place[1]]
         });
         if let Some((menu, ..)) = menu {
-            self.menu = Some(menu);
+            // The box takes the left button alone.
+            if !right {
+                self.menu = Some(menu);
+            }
             return Answer::Stay;
         }
         match hit.name.as_str() {

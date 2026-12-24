@@ -566,9 +566,17 @@ impl Window {
             .collect()
     }
 
-    /// A click at `p` on the screen's `areas`. `moves` for a double click,
-    /// or a right one: on a unit it moves it at once.
-    pub fn click(&mut self, game: Game<'_>, areas: &[Area], p: [f32; 2], moves: bool) -> Answer {
+    /// A click at `p` on the screen's `areas`, with the `right` button or
+    /// `double`: either moves a unit at once.
+    pub fn click(
+        &mut self,
+        game: Game<'_>,
+        areas: &[Area],
+        p: [f32; 2],
+        double: bool,
+        right: bool,
+    ) -> Answer {
+        let moves = double || right;
         if self.menu.is_some() {
             // Any click closes the list; one on a line picks it.
             let line = self.menu(game, areas).and_then(|l| l.line_at(p));
@@ -619,7 +627,10 @@ impl Window {
             hit.name == *rect && hit.at == [panel[0] + place[0], panel[1] + place[1]]
         });
         if let Some((menu, ..)) = menu {
-            self.menu = Some(*menu);
+            // The box takes the left button alone.
+            if !right {
+                self.menu = Some(*menu);
+            }
             return Answer::Stay;
         }
         match hit.name.as_str() {
@@ -903,8 +914,11 @@ mod tests {
         // It opens on a division, filled.
         assert!(!w.units.is_empty() && w.units.len() < corps);
         assert!(w.name.text.ends_with(" Division"), "{}", w.name.text);
-        let press = |w: &mut Window, p, right| w.click(game, &all, p, right);
-        // TYPE opens its list; a click off it closes it, nothing picked.
+        let press = |w: &mut Window, p, right| w.click(game, &all, p, false, right);
+        // TYPE opens its list, with the left button alone; a click off it
+        // closes it, nothing picked.
+        press(&mut w, [67.0, 35.0], true);
+        assert!(w.menu(game, &all).is_none());
         press(&mut w, [67.0, 35.0], false);
         let list = w.menu(game, &all).unwrap();
         assert_eq!((list.at, list.items.len()), ([62.0, 45.0], 5));
@@ -976,10 +990,10 @@ mod tests {
         let pieces = w.pieces(game, &all);
         assert!(pieces.last().unwrap().view.texts["unitName"].ends_with("(3)"));
         let unit = [310.0, 256.0];
-        assert_eq!(w.click(game, &all, unit, true), Answer::Stay);
+        assert_eq!(w.click(game, &all, unit, true, false), Answer::Stay);
         assert_eq!(w.units.len(), 1);
         let cancel = middle(CANCEL);
-        assert_eq!(w.click(game, &all, cancel, false), Answer::Close);
+        assert_eq!(w.click(game, &all, cancel, false, false), Answer::Close);
     }
 
     #[test]
@@ -1003,7 +1017,7 @@ mod tests {
         assert!(!w.units.is_empty());
         let kept: Vec<bool> = w.rules(game).iter().map(|r| r.1).collect();
         assert_eq!(kept, [true; 4]);
-        let accept = w.click(game, &areas(), middle(ACCEPT), false);
+        let accept = w.click(game, &areas(), middle(ACCEPT), false, false);
         let army = Army {
             units: w.units.clone(),
             level: 0,
