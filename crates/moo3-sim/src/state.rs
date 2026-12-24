@@ -2107,22 +2107,24 @@ impl GameState {
     pub fn planet_limit(&self, planet: &crate::system::Planet) -> Fixed {
         planet
             .owner
-            .map_or(Fixed::ZERO, |o| self.limit_for(planet, o))
+            .map_or(Fixed::ZERO, |o| self.planet_room(planet, o))
     }
 
-    /// The most people a planet holds as `viewer` sees it: an owned one its
-    /// owner's ([`GameState::planet_limit`]), one nobody owns what it would
-    /// hold of the viewer's race.
+    /// The most people a planet holds as the planets list gives it to
+    /// `viewer`: an owned one its [`GameState::planet_limit`], one nobody
+    /// owns what it could hold ([`crate::migration::room`]).
     pub fn planet_room(&self, planet: &crate::system::Planet, viewer: EmpireId) -> Fixed {
-        self.limit_for(planet, planet.owner.unwrap_or(viewer))
-    }
-
-    fn limit_for(&self, planet: &crate::system::Planet, empire: EmpireId) -> Fixed {
-        let (Some(rules), Some(e)) = (self.races.as_deref(), self.empire(empire)) else {
+        let asker = self.empire(planet.owner.unwrap_or(viewer));
+        let (Some(rules), Some(e)) = (self.races.as_deref(), asker) else {
             return Fixed::ZERO;
         };
+        let effects = e.effects();
         rules.race_for(e.id, e.race).map_or(Fixed::ZERO, |info| {
-            crate::migration::crowding(rules, planet, (&info, &e.effects()), false).limit
+            if planet.owner.is_some() {
+                crate::migration::crowding(rules, planet, (&info, &effects), false).limit
+            } else {
+                crate::migration::room(rules, planet, (&info, &effects))
+            }
         })
     }
 

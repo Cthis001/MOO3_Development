@@ -1793,6 +1793,7 @@ fn governor_pick(
         research_use,
         defence,
         terraform: sites.terraform,
+        specialized: zoning == crate::empire::ZONING_SPECIALIZED,
         ..PlanetFacts::default()
     };
     for r in &planet.body.regions {

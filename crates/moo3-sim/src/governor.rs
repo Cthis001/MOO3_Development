@@ -324,6 +324,10 @@ pub struct PlanetFacts {
     pub terraform: Option<(Fixed, Fixed)>,
     /// The planet's defence score (slot `0x460`).
     pub defence: i64,
+    /// The empire's regional zoning is specialized (its slot `0x290(4)` is
+    /// 0): lush and rich regions count for far more, and research is
+    /// looked at sooner.
+    pub specialized: bool,
 }
 
 /// How far the empire uses its research capacity (`0x644c70`): `points`
@@ -518,17 +522,17 @@ pub fn score_from(base: Goals, v: &PlanetAiValues, f: &PlanetFacts) -> Goals {
         g.add(goal::BIO_HA_EFF, food);
         g.add(goal::BIO_OUT_PT, food);
     }
+    // Specialized zoning squares what lush and rich regions add.
+    let special = |x: Fixed| if f.specialized { x * x } else { x };
     // A lush region, by the planet's biodiversity.
     if f.lush {
         let lush = val("LushReg");
-        g.add(
-            goal::DEA_FARM,
-            match f.biodiversity {
-                0 => lush.div_int(2),
-                1 => (lush * Fixed::from_int(3)).div_int(4),
-                n => (lush * Fixed::from_int(i64::from(n))).div_int(2),
-            },
-        );
+        let lush = match f.biodiversity {
+            0 => lush.div_int(2),
+            1 => (lush * Fixed::from_int(3)).div_int(4),
+            n => (lush * Fixed::from_int(i64::from(n))).div_int(2),
+        };
+        g.add(goal::DEA_FARM, special(lush));
     }
     // Minerals.
     let rm = f.minerals.ratio(f.queued_minerals).max(k());
@@ -554,7 +558,7 @@ pub fn score_from(base: Goals, v: &PlanetAiValues, f: &PlanetFacts) -> Goals {
     }
     g.add(goal::DEA_MINE, mineral.div_int(mines + 1));
     if f.rich {
-        g.add(goal::DEA_MINE, val("RichReg"));
+        g.add(goal::DEA_MINE, special(val("RichReg")));
     }
     // Industry.
     let d = (rm - one) * Fixed::from_int(100);
@@ -630,7 +634,9 @@ pub fn score_from(base: Goals, v: &PlanetAiValues, f: &PlanetFacts) -> Goals {
     // Research, once the planet has as many areas as regions, by how far the
     // empire uses the capacity it has.
     let queued: usize = f.queued[1..8].iter().map(|&n| usize::from(n)).sum();
-    if f.regions <= f.built + queued {
+    // Specialized zoning counts each area twice here.
+    let areas = (f.built + queued) * if f.specialized { 2 } else { 1 };
+    if f.regions <= areas {
         if f.built_research > 0 {
             let v = val("ImpRes") * f.research_use;
             for goal in [goal::RESEA_CAP, goal::RESEA_EFF, goal::OVER_RSCH] {
@@ -738,11 +744,14 @@ const ZONED: [AreaKind; 4] = [
     AreaKind::Research,
 ];
 
-/// The scoring's step for the empire's regional zoning (`0x644c70`):
-/// specialized adds `SpecZone` to one of the kinds the planet has most of,
-/// drawn when there are several; balanced adds `BalZone` for each area the
-/// rarest kind is behind to one it has fewest of. Natural, a planet with
-/// as many of every kind and an empty planet get nothing.
+/// The scoring's step for the empire's regional zoning (`0x648354` in
+/// `0x644c70`), over the areas built and queued: specialized adds
+/// `SpecZone` to a kind the planet has most of, when that is more than one;
+/// balanced adds `BalZone`, for each area the rarest kind is behind, to a
+/// kind it has fewest of. Either draws the kind, even from a list of one
+/// (from the game stream in the original, the governor's own here).
+/// Natural, a planet with as many of every kind and an empty planet get
+/// nothing.
 pub fn zone(g: &mut Goals, v: &PlanetAiValues, f: &PlanetFacts, zoning: u8, rng: &mut GameRng) {
     if f.population <= Fixed::ZERO {
         return;
@@ -750,24 +759,20 @@ pub fn zone(g: &mut Goals, v: &PlanetAiValues, f: &PlanetFacts, zoning: u8, rng:
     let counts = ZONED.map(|k| count(f, k));
     let most = counts.into_iter().max().unwrap_or(0);
     let fewest = counts.into_iter().min().unwrap_or(0);
+    let (of, gain) = match zoning {
+        crate::empire::ZONING_SPECIALIZED if most > 1 => (most, v.get("SpecZone")),
+        crate::empire::ZONING_BALANCED => {
+            (fewest, Fixed::from_int(most - fewest) * v.get("BalZone"))
+        }
+        _ => return,
+    };
     if fewest >= most {
         return;
     }
-    let with = |n: i64| ZONED.into_iter().zip(counts).filter(move |c| c.1 == n);
-    match zoning {
-        crate::empire::ZONING_SPECIALIZED if most > 1 => {
-            let tied: Vec<AreaKind> = with(most).map(|c| c.0).collect();
-            let at = rng.below(tied.len() as u64) as usize;
-            g.add(goal::dea(tied[at]), v.get("SpecZone"));
-        }
-        crate::empire::ZONING_BALANCED => {
-            if let Some((k, _)) = with(fewest).next() {
-                let gain = Fixed::from_int(most - fewest) * v.get("BalZone");
-                g.add(goal::dea(k), gain);
-            }
-        }
-        _ => {}
-    }
+    let kinds = ZONED.into_iter().zip(counts).filter(|c| c.1 == of);
+    let kinds: Vec<AreaKind> = kinds.map(|c| c.0).collect();
+    let at = rng.below(kinds.len() as u64) as usize;
+    g.add(goal::dea(kinds[at]), gain);
 }
 
 /// An area's priority (`0x649020`, item type 2): `2 + Employee x jobs`
@@ -1158,6 +1163,43 @@ mod tests {
         assert_eq!(zoned([2; 4], ZONING_SPECIALIZED), [0; 4]);
         assert_eq!(zoned([3, 3, 1, 2], ZONING_BALANCED), [0, 0, 20, 0]);
         assert_eq!(zoned([2; 4], ZONING_BALANCED), [0; 4]);
+        let tied = zoned([3, 1, 1, 2], ZONING_BALANCED);
+        assert!(tied == [0, 20, 0, 0] || tied == [0, 0, 20, 0], "{tied:?}");
+    }
+
+    #[test]
+    fn specialized_zoning_squares_what_good_regions_add() {
+        let v = PlanetAiValues {
+            values: vec![
+                ("LushReg".into(), Fixed::from_int(20)),
+                ("RichReg".into(), Fixed::from_int(15)),
+                ("ResDEA".into(), Fixed::from_int(7)),
+            ],
+        };
+        let mut f = PlanetFacts {
+            population: Fixed::from_int(10),
+            lush: true,
+            rich: true,
+            regions: 4,
+            built: 2,
+            research_use: Fixed::ONE,
+            ..PlanetFacts::default()
+        };
+        let wants = |f: &PlanetFacts| {
+            let poor = PlanetFacts {
+                lush: false,
+                rich: false,
+                regions: 9,
+                ..f.clone()
+            };
+            let (g, plain) = (score(&v, f), score(&v, &poor));
+            [goal::DEA_FARM, goal::DEA_MINE, goal::DEA_RESEARCH]
+                .map(|t| (g.get(t) - plain.get(t)).trunc())
+        };
+        // Half of 20 on a barren planet, and no word on research yet.
+        assert_eq!(wants(&f), [10, 15, 0]);
+        f.specialized = true;
+        assert_eq!(wants(&f), [100, 225, 7]);
     }
 
     #[test]
