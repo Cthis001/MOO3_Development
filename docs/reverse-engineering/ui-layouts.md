@@ -450,7 +450,8 @@ original's other users:
   short with no decimals from 10,000 up. Its AU line is mode 0, plain
   digits with no commas.
 * The budget tab's slider amounts and TOTAL SPENT (`0x4220a0`) have
-  commas, as do two figures of the panel with `RPExpecT` (`0x45987c`).
+  commas (ported), as do two figures of the panel with `RPExpecT`
+  (`0x45987c`).
 
 ## Finance budget tab
 
@@ -2670,7 +2671,7 @@ The original fills each line of the planets list from the template
 line's bottom border is the next one's top. `0x4c9030` builds a line:
 
 * **Name block** (`0x4c9910`): the planet's name and size; its picture,
-  a lit ball drawn from the planet's map; the ring round it,
+  a ball drawn from the planet's small map (next section); the ring round it,
   `pic_planetringsm_NN` (`0x4c90c0`, `0x4c9120`: a planet figure / 50,
   none on an empty planet); the habitability arrow `plsHBInd` on the
   bar `pic_habindicator`, at y -3, 1, 7, 16, 26, 35 or 44 for climate
@@ -2765,8 +2766,9 @@ same terms.
   (`research::map_key`: Biological Sciences, Economics & Business, Energy,
   Mathematics & Computers, Physical Sciences, Social Arts & Science). Each
   line has the name (`SchlNmeT` in `SchlNmeR@0,0`), the funding slider
-  (`FndLvThm`, the `pic_percentarrow` thumb, its middle on the
-  share of the 74-wide track, with `AdjustDn` / `AdjustUp` arrows calling `0x458440`), the lock
+  (`FndLvThm`, the `pic_percentarrow` marker over a green bar, with
+  `AdjustDn` / `AdjustUp` arrows calling `0x458440`; see "Slider bars"),
+  the lock
   (`FndLockB`, `but_lock`, calling `0x458560`; ticked when the school's
   byte `+8` bit 0 is set), the per cent (`FndPercT`) and a level
   (`SchlLevT` in the second `SchlNmeR`, at 261,0). The level loop walks the
@@ -3680,10 +3682,10 @@ star (`SunButnR`) shows `SystemLevel_SunInfo_Panel`.
   names are kept in the save and drawn as they are, whatever the climate is
   now; the port reads them (`system::Look`) and picks its own by the climate
   and the planet's number when there are none. They are rolled again ("When a
-  planet's pictures change" below). A cloud's pixel is as solid as the stronger of its red
-  and blue. The ball is shaded, but never under 20 of 32 (`0x4f4350`). The
-  planets list draws the same ball. (The direction of the light is the
-  port's own.)
+  planet's pictures change" below). A cloud's
+  pixel is as solid as the stronger of its red and blue. The planets list
+  draws the same ball; its light and shape are in "The lists' planet
+  pictures".
 * **When a planet's pictures change** (body slot 2, `0x6b0d50`; the roll is
   `0x6b0e60`). As a body is made, and at each move of the climate
   (`0x694c60`; a turn can make several, the drift back and then the paid
@@ -3841,6 +3843,54 @@ prompt `SystemForces_SelectionPrompt_Text` (`0x58aef3`, `SYSSLCT0` to `3`).
   hooks' fields mean. Names will come as the screens of plan 6.4 need them.
 * `SMSTTILE` is drawn as one stretched picture; the original probably
   stretches only its middle.
+* Four small buttons whose picture is not the size of their rect and whose
+  kind has neither stretch bit are drawn over the rect; the original draws
+  them at their own size (`0x775d30`): `but_scrollthumb` (11 by 10 in 20 by
+  10), `but_add` (26 by 42 in 26 by 40), `but_upscroll_sm2` (16 by 8 in 16 by
+  10) and `but_acdn-sm2` (19 by 27 in 17 by 20).
+
+## The lists' planet pictures (`0x48e3b0`)
+
+The planets list and the system screen draw their planets with one routine,
+`0x48e3b0` (from `0x4c9910`; `0x4872da`, `0x48e870`, `0x48e990`). It is not
+the turning globe of the planet screen and the battles. The ball is as tall
+as the small map (`<name>_s.png`, 360 by 90 or 368 by 92, four times as wide
+as tall), then shrunk into the rect.
+
+* **Maps** (`terrainmaps.txt`): the ground from `TerrainMaps` and
+  `TerrainFiles`, the clouds from `AtmosphereMaps` and `AtmosphereFiles` by
+  the same steps of climate; `x` is no clouds. When a planet's climate
+  changes step the row of each is drawn by lot (`0x6b0e60`) and kept in the
+  save. A destroyed planet has `PIANSSFire3`.
+* **Turn**: the planet's own number (`+0x3c`) is the map's column at the
+  left; one that is 0 or past the map's width gives a random column.
+* **A row** (`0x4f3930`) of `W` pixels starts at the turn plus the row's
+  inset. Pixel `i` at `t = pi * i / W` has a step of `1.2 - sin(t)`, scaled so
+  the steps would sum to `2D`, half the map. A step below 2 is raised to 2 and
+  the row moves on by that, so it shows more than half: the middle of a
+  90-pixel row has column 112. The pixel is the average of 2 to 4 columns
+  round its place (3 at most for the ground, `0x4f4350`). All are cut off to
+  whole numbers, not rounded.
+* **Light**, in 31 parts: full up to `0.7 pi` (`0x909ea0`), then falling to
+  none at `0.9 pi`. The ground never gets less than 20 parts of 32, the
+  clouds (`0x4f3e40`) 24, so the right end is a flat, darker band.
+* **Clouds** cover by their brightness, the larger of red and blue.
+* The two pixels at each end of a row are a quarter and a half as bright, the
+  last made from its neighbour. The clouds' pass does this again and mixes a
+  quarter of the row's end into the third pixel.
+
+The port (`planet_ball.rs`) does the same in 8 bits a channel, with the maps'
+names and the turn from the save (`system::Look`) or, without one, by the
+climate and the planet's number. A number past the map's width goes round.
+
+## Slider bars (`UISLDRBR`, `0x713880`)
+
+A bar fills its rect with its colour from the left edge to
+`round(value / most * width)`, over the full height. The school line's is in
+`FundLvlR` at 16, 1, 74 by 15, in colour 992, pure green; `0x458180` gives it
+the share out of 100. Its marker (`UISLDRTM`, kind 5, `0x705b60`) has its
+middle where the bar ends: `share * 74 - 7`. The port fills
+the bars its view names, in the colour it gives (`View::bars`).
 
 ## Interface sounds
 
@@ -3982,6 +4032,7 @@ layout) follows the worst region's state as the top bar's does.
   whose words sit in a child rect).
 - `but_lefttab` and `but_righttab` (127 wide) are drawn smart-stretched over
   wider rects, so their rounded end stays its own width (DEVELOPMENT PLANS).
+  It is their kind that says so, as for every button: see G part 1.
 - Text flag `0x400` (only the FOREIGN OFFICE title and three others) draws
   one line, reading "/p" as a space.
 - A rect's `SMSTTILE`/`TRISTILE` goes under its other hooks: the forced
@@ -4002,7 +4053,8 @@ layout) follows the worst region's state as the top bar's does.
 
 ### Screenshot audit G part 1 (Planets, Victory)
 
-- A value button's (`SMVALBTN`) first byte holds flags (`+0x39`): 2 greyed;
+- A button's first byte holds flags (`+0x39`), whatever its class
+  (`CALBKATO`, `CALBKI32`, `SMRTAPTR`, `SMVALBTN`): 2 greyed;
   4 or 8 smart-stretched over the button's rect (`0x734460`, drawn by
   `0x733b80`), else the picture is drawn at its own size. The layouts have
   476 of kind 1, 6 of kind 3, one of kind 5 (the senate election's ABSTAIN)
@@ -4037,12 +4089,15 @@ layout) follows the worst region's state as the top bar's does.
 ### Screenshot audit E part 2 (planet screen)
 
 - `PlntImgR` (208 square) is filled at run time with the planet: the port
-  draws its climate's map on a lit ball (the planets list's globe) inside
+  draws its climate's map on a lit ball (`Canvas::globe`, not the lists' ball) inside
   the value ring, turning with the model clock.
 - `LSACRBTN` is a panel's heading bar: `but_vacdnup_1pb`, four frames of 24
   high and a guide column; the port draws the first frame smart-stretched,
   so the ^^ mark keeps its size at the right.
 - `PStrBtnR`'s `but_acdn-lg2_2pb-m` is smart-stretched like the side tabs.
+- The top bar's treasury piece (`but_au`, 48 wide over 239) and the SHIP
+  DESIGN tabs (57 wide over 162) are such buttons too. Stretched whole, their
+  45-degree ends ran over the whole piece and let the stars through.
 - PLANET CLASSIFICATIONS shows the planet's two classes (`standing.classes`,
   names from `PLCLS`) in `PlClsD1R` and `PlClsD2R`.
 - Planet Size reads size over moons (corrected in 9.24), Population people

@@ -5211,6 +5211,9 @@ pub fn seed_new_design(state: &GameState, player: Option<EmpireId>, nd: &mut New
     nd.draft = Some(d);
 }
 
+/// The class that makes a design an orbital base (`0x517720`).
+const ORBITAL_CLASS: &str = "Orbital";
+
 /// The NEW DESIGN tab's boxes and the design being made: its name in the
 /// NAME box, its details, capacity and parts, and what an open item panel
 /// greys. Before the tab is opened it shows what it opens on
@@ -5245,20 +5248,33 @@ pub fn new_design_view(
         .insert(DESIGN_BOXES[1].into(), pick(&catalog.styles, nd.style));
     v.texts
         .insert(DESIGN_BOXES[2].into(), mission_words(names, nd.mission));
-    // The race family's ship of the picked size turns beside them.
+    // The race family's ship of the picked size turns beside them, or, for
+    // the class Orbital, its base, which is another kind of model
+    // (`0x517720`).
     let species = state
         .races
         .as_ref()
         .and_then(|r| r.race_for(e.id, e.race))
         .map_or(0, |i| i.race.species);
     let hull = nd.draft.as_ref().and_then(|d| d.hull).unwrap_or(nd.hull);
-    v.models.insert(
-        DESIGN_MODEL.into(),
-        (
-            moo3_data::model::ships_file(species, true),
-            moo3_data::model::ship_object(hull),
-        ),
-    );
+    let orbital = catalog
+        .styles
+        .get(nd.draft.as_ref().and_then(|d| d.style).unwrap_or(nd.style))
+        .and_then(|c| moo3_sim::designer::base_of(&c.item))
+        .is_some_and(|b| b.code.as_str() == ORBITAL_CLASS);
+    if orbital {
+        let file = moo3_data::mesh::base_file(species, hull).to_owned();
+        let least = crate::base_model::least_light(species);
+        v.bases.insert(DESIGN_MODEL.into(), (file, least));
+    } else {
+        v.models.insert(
+            DESIGN_MODEL.into(),
+            (
+                moo3_data::model::ships_file(species, true),
+                moo3_data::model::ship_object(hull),
+            ),
+        );
+    }
     let mut parts = Table::new("SDBucket", &[0], &[]);
     // CONFIRM DESIGN is greyed while the design may not be built.
     if !nd
@@ -9336,12 +9352,31 @@ pub(crate) mod tests {
         for key in PART_BUTTONS {
             assert_eq!(v.buttons.get(key), Some(&3));
         }
-        // The ship shown follows the size picked.
-        assert!(v.models[DESIGN_MODEL].0.ends_with("_all50.vsx"));
+        // It opens with a model: here the last design is an orbital base.
+        assert!(v.bases.contains_key(DESIGN_MODEL));
         nd.started = true;
         nd.hull = 4;
-        let (v, _) = new_design_view(&state, me, &names, &nd).unwrap();
-        assert_eq!(v.models[DESIGN_MODEL].1, "shp03");
+        let (catalog, _) = design_catalog(&state, state.empire(EmpireId(1)).unwrap()).unwrap();
+        let mut orbitals = 0;
+        for (i, style) in catalog.styles.iter().enumerate() {
+            nd.style = i;
+            let (v, _) = new_design_view(&state, me, &names, &nd).unwrap();
+            let code = moo3_sim::designer::base_of(&style.item).unwrap().code;
+            if code.as_str() == "Orbital" {
+                // An orbital base has its own kind of model.
+                orbitals += 1;
+                assert!(v.bases[DESIGN_MODEL].0.ends_with("Sta1.QSM"));
+                assert!(!v.models.contains_key(DESIGN_MODEL));
+            } else {
+                // The ship shown follows the size picked.
+                assert_eq!(v.models[DESIGN_MODEL].1, "shp03");
+                assert!(v.models[DESIGN_MODEL].0.ends_with("_all50.vsx"));
+                assert!(v.bases.is_empty());
+            }
+        }
+        assert_eq!(orbitals, 1);
+        assert!(catalog.styles.len() > 1);
+        nd.style = 0;
         nd.hull = 0;
         // Its boxes' lists hold every choice, and a line picked shows.
         for which in 0..3 {
@@ -11168,6 +11203,11 @@ pub(crate) mod tests {
             assert_eq!(v.texts["FndPercR"], format!("{}%", s.slider));
             assert!(v.texts["SchlNmeR@261,0"][1..].parse::<u8>().is_ok());
             assert_eq!(v.checks["FndLockR"], s.locked);
+            // The green runs to the share, and the marker is centred on
+            // where it ends.
+            let share = f32::from(s.slider.min(100)) / 100.0;
+            assert_eq!(v.bars[""], (share, [0, 255, 0]));
+            assert_eq!(v.shift["Thumb"], [(share * 74.0).round() - 7.0, 0.0]);
         }
         assert_eq!(
             school_orders(&state, &school_shares(&state, e, &[])).len(),
@@ -11925,7 +11965,7 @@ pub fn budget_tab(
     let (shares, items) = budget_items(state, e, queued);
     v.values.insert(
         "TOTAL SPENT:  %value% AU".into(),
-        items.iter().sum::<i64>().to_string(),
+        crate::amounts::grouped(items.iter().sum()),
     );
     // The first slider row is the layout's own; three copies go under it.
     let names = strings.and_then(|s| s.list("BFSLI"));
@@ -11935,8 +11975,9 @@ pub fn budget_tab(
             r.texts.insert("budSlidR/@7,0".into(), n.clone());
         }
         let item = SLIDER_ITEMS[i];
+        // With commas (`0x4220a0`, mode 2 of `0x5641b0`).
         r.values
-            .insert("%value% AU".into(), items[item].to_string());
+            .insert("%value% AU".into(), crate::amounts::grouped(items[item]));
         // The thumb centred on the share; the unrest slider's cost marks
         // (`0x679950`) are not drawn.
         let x = f32::from(shares[item]) / 1000.0 * SLIDER_WIDTH;
@@ -12149,6 +12190,27 @@ mod policy_tests {
         let (v, rows) = budget_tab(1, &s, None, &queued, None);
         assert_eq!(v.pictures["BudgIcnR"], "pic_budgetpolicy");
         assert_eq!(rows.len(), 3);
+    }
+
+    #[test]
+    fn the_spending_amounts_have_commas() {
+        let mut s = state();
+        let id = shown_empire(&s, None).unwrap();
+        let items = [1234, 0, 2_345_678, 999];
+        let e = s.empires.iter_mut().find(|e| e.id == id).unwrap();
+        e.budget_items = items;
+        let (v, rows) = budget_tab(0, &s, None, &[], None);
+        let total = crate::amounts::grouped(items.iter().sum());
+        assert_eq!(v.values["TOTAL SPENT:  %value% AU"], total);
+        let shown: Vec<&String> = std::iter::once(&v)
+            .chain(&rows)
+            .map(|r| &r.values["%value% AU"])
+            .collect();
+        let want: Vec<String> = SLIDER_ITEMS
+            .iter()
+            .map(|&i| crate::amounts::grouped(items[i]))
+            .collect();
+        assert_eq!(shown, want.iter().collect::<Vec<_>>());
     }
 
     #[test]
