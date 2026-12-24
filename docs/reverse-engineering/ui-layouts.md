@@ -2644,9 +2644,53 @@ The port's drop-downs step through their lists as the POLICIES tab's
 government box does: a click moves to the next entry and a right click
 to the one before. A plan cell is picked by clicking it. A classification
 cell picks every plan in its row. CLEAR SELECTED, CLEAR ROW (the rows of
-the picked cells) and CLEAR ALL empty slots with order 45. LOAD and SAVE
-(`Empire_LoadDevPlan_Panel` and `Empire_SaveDevPlan_Panel`, which use
-`.dat` files under `DevPlans`) are not ported.
+the picked cells) and CLEAR ALL empty slots with order 45.
+
+LOAD and SAVE (`0x42d300`, `0x42d330`) open `Empire_LoadDevPlan_Panel` and
+`Empire_SaveDevPlan_Panel` through the code of LOAD GAME and SAVE GAME
+(`0x44a480`, `0x44a620`), with the same questions before overwriting and
+deleting. The list is by name, the name box starts empty and nothing is
+picked. A plan file is `DevPlans\*.dat`, highest byte first: a u32 count,
+then for each classification its u32 number and three u64 tags (0 for an
+empty slot; the last letter of a tag comes first in the file). Loading
+(`0x42cea0`) clears every plan and sets the file's; saving (`0x42d110`)
+writes the table as shown, with this turn's changes. The port reads and
+writes the same files, in `DevPlans` beside its `Saves` folder. The
+original's install has no such file, so none of its own has been tried.
+
+## Technology screen (9.32)
+
+Compared with a picture of the original at turn 200
+(`observed/sec9/technology.jpg`), then with `0x4588f0`, `0x458680`,
+`0x458de7`, `0x4594b2`, `0x4599a0`, `0x45a4c0` and `0x45b4f0`:
+
+* The screen opens on RESEARCH with Economics picked and the player's own
+  technologies in the MATRIX.
+* A school's slider is green up to its thumb, whose middle sits at the
+  school's share of the 74-wide track.
+* RESEARCH ITEMS are rows of `RschItmR` (`RItmsLst`): the technology's
+  small picture, its name and the turns left, the picked one lit. Nothing
+  there changes a project's funding, so the port's clicks for it are gone;
+  the order (18) stays.
+* The information pane keeps the heading `TCHINFOR` (Information) over a
+  technology's description, and scrolls by lines, its picture with it.
+* Under an item's overview come last turn's events (`TCHPRJST`, `TCHEV`),
+  newest first. An overrun shows here also when no report told of it.
+* The MATRIX tab's VIEW BY (`MatRaceB`) lists the player and every empire
+  it has relations with. With no technology picked, the box below has the
+  picked school's description; with one, its name, level and the other
+  fields it needs (`TCHNAMEF`, `TCHREQRS`, `TCHADDRQ`).
+* A technology's description has its own column in `TechTables.txt`
+  (`kUnicodD`). It is not always the name's code with another letter:
+  ground forces' Titanium is `GCAMTitn` and `GDAMTitn`.
+* RESEARCH POINTS EXPECTED NEXT TURN is 7,902 in the port and 7,931 in the
+  original on that save. Not explained.
+
+`Technology_screen2`, `Victory_screen2` and `Victory_screen3` are the same
+screens with another tab open first; the port remembers the tab instead.
+The history graph leaves out the newest snapshot in the original too: its
+saves hold one snapshot more than the turn (201 on turn 200), and each
+empire's line ends at the turn (`+0x34`, set by `0x6b9750`).
 
 ## Planets screen's LOCATION tab (QA v5)
 

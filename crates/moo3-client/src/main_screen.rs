@@ -42,82 +42,50 @@ pub const TECH_SCREEN: &str = "Technology_screen";
 pub const TECH_PANEL: &str = "TechnRct";
 pub const TECH_RESEARCH_PANEL: &str = "RsrchRct";
 
-/// Funding levels as the screen names them (`FUNDING_PERCENT`): none,
-/// cancel, a quarter to full, crash.
-const FUNDING_NAMES: [&str; 7] = ["None", "Cancel", "25%", "50%", "75%", "100%", "Crash"];
+/// The RESEARCH tab's RESEARCH ITEMS list, its row's template (`RschItmR`)
+/// and how far apart the rows sit.
+pub const RESEARCH_ITEMS: &str = "RItmsRct";
+pub const RESEARCH_ITEM: &str = "RschItmR";
+pub const RESEARCH_ITEM_STEP: f32 = 40.0;
 
-/// A project's funding as the player last queued it.
-fn queued_funding(queued: &[Command], technology: &str, now: u8) -> u8 {
-    queued
-        .iter()
-        .rev()
-        .find_map(|c| match c {
-            Command::SetResearchFunding {
-                technology: t,
-                level,
-            } if t == technology => Some(*level),
-            _ => None,
-        })
-        .unwrap_or(now)
-}
-
-/// The next funding level up or down, skipping "cancel", which nothing in
-/// the port does yet.
-fn step_funding(level: u8, up: bool) -> u8 {
-    match (level, up) {
-        (0 | 1, true) => 2,
-        (l, true) => (l + 1).min(6),
-        (0..=2, false) => 0,
-        (l, false) => l - 1,
-    }
-}
-
-/// The technology screen's RESEARCH ITEMS (`RItmsRct`): the projects
-/// being researched, with their funding and the turns left at its rate
-/// (order 18 up on a click, down on a right click).
-fn research_items(
+/// The RESEARCH ITEMS (`0x4594b2`): each project being researched with its
+/// small picture, its name and the turns it still needs. The picked one is
+/// lit. The original gives no way to change a project's funding here.
+pub fn research_items(
     state: &GameState,
     e: &moo3_sim::Empire,
     names: &Names,
-    queued: &[Command],
-) -> Table {
-    let mut t = Table::new("RItmsRct", &[0, 600, 840], &["ITEM", "FUND", "TURNS"]);
+    picked: Option<usize>,
+) -> Vec<View> {
     let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
-        return t;
+        return Vec::new();
     };
-    for (rule, app) in rules.applications.iter().zip(&e.tech.apps) {
-        let Some(p) = app
-            .project
-            .filter(|p| p.state == moo3_sim::projects::state::AVAILABLE)
-        else {
-            continue;
-        };
-        let level = queued_funding(queued, &rule.id, p.funding);
-        let turns = if p.rate > 0 {
-            ((p.cost - p.points).max(0) + p.rate - 1) / p.rate
-        } else {
-            -1
-        };
-        let mark = if level == p.funding { "" } else { "*" };
-        t.rows.push(vec![
-            Names::get(&names.techs, &rule.id),
-            format!("{}{mark}", FUNDING_NAMES[usize::from(level.min(6))]),
-            if turns < 0 {
-                "-".into()
-            } else {
-                turns.to_string()
-            },
-        ]);
-        let set = |level: u8| Command::SetResearchFunding {
-            technology: rule.id.clone(),
-            level,
-        };
-        t.clicks.push((
-            set(step_funding(level, true)),
-            set(step_funding(level, false)),
-        ));
-    }
-    t
+    let items = research_item_apps(e);
+    let picked = picked.filter(|i| items.contains(i));
+    let picked = picked.or_else(|| items.first().copied());
+    items
+        .into_iter()
+        .filter_map(|i| {
+            let id = &rules.applications.get(i)?.id;
+            let project = e.tech.apps.get(i)?.project?;
+            let mut v = View::default();
+            v.texts
+                .insert(RESEARCH_ITEM.into(), project.turns_left().to_string());
+            v.texts
+                .insert("EUINRect@47,4".into(), Names::get(&names.techs, id));
+            if picked == Some(i) {
+                v.pictures
+                    .insert(RESEARCH_ITEM.into(), "c4white_semi".into());
+            }
+            match tech_pictures(names, id) {
+                Some([small, _]) => {
+                    v.pictures.insert("TechIcnR".into(), small);
+                }
+                None => v.hide.push("TechIcnR".into()),
+            }
+            Some(v)
+        })
+        .collect()
 }
 
 /// What the RESEARCH tab has picked: the school (shared with the MATRIX
@@ -129,14 +97,93 @@ pub struct ResearchPicks {
     pub item: Option<usize>,
     /// The first row the information pane shows.
     pub info_scroll: usize,
+    /// The first line the item's overview shows.
+    pub overview_scroll: usize,
+}
+
+/// The RESEARCH tab's item overview: the description, then the project's
+/// status.
+pub const OVERVIEW_LIST: &str = "OvervLst";
+/// The MATRIX tab's SELECTED ITEM INFORMATION text.
+pub const MATRIX_INFO_LIST: &str = "TechDLst";
+/// The size of that text's box, its scroll bar included.
+pub const MATRIX_INFO_BOX: [f32; 2] = [474.0, 85.0];
+/// The MATRIX tab's VIEW BY box.
+pub const MATRIX_EMPIRE_BOX: &str = "MatRaceR";
+
+/// `TCHEV`: what can happen to a project.
+const PROJECT_EVENTS: [&str; 8] = [
+    "Visible",
+    "Prototype available",
+    "Project available",
+    "Project started",
+    "Overrun",
+    "Positive overrun",
+    "Sabotaged",
+    "Completed",
+];
+
+/// What last turn did to the player's project `app`, the newest first
+/// (`0x4588f0`), by its place in `TCHEV`. The original keeps every overrun
+/// here, the ones it does not report too.
+fn project_events(state: &GameState, me: EmpireId, app: usize) -> Vec<usize> {
+    use moo3_sim::reports::{kind, Value};
+    let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
+        return Vec::new();
+    };
+    let Some(id) = rules.applications.get(app).map(|a| &a.id) else {
+        return Vec::new();
+    };
+    let mut out: Vec<usize> = state
+        .reports
+        .iter()
+        .rev()
+        .filter(|r| r.empire == me && matches!(&r.value1, Some(Value::Tech(t)) if t == id))
+        .filter_map(|r| {
+            Some(match r.kind.as_str() {
+                kind::TECH_VISIBLE => 0,
+                kind::TECH_PROTOTYPE => 1,
+                kind::TECH_AVAILABLE => 2,
+                kind::TECH_OVERRUN => 4,
+                kind::TECH_POSITIVE_OVERRUN => 5,
+                kind::TECH_OVERRUN_UNKNOWN => 6,
+                kind::TECH_COMPLETE => 7,
+                _ => return None,
+            })
+        })
+        .collect();
+    let late = state
+        .empire(me)
+        .and_then(|e| e.tech.apps.get(app)?.project)
+        .is_some_and(|p| p.late);
+    if late && !out.contains(&4) {
+        // Told before a prototype of the same turn.
+        let at = out.iter().position(|e| *e == 1).map_or(0, |p| p + 1);
+        out.insert(at, 4);
+    }
+    out
+}
+
+/// The lines under an item's overview on what last turn did to it
+/// (`TCHPRJST`, `TCHEV`), or nothing.
+fn project_status(state: &GameState, me: EmpireId, names: &Names, app: usize) -> String {
+    let events = project_events(state, me, app);
+    if events.is_empty() {
+        return String::new();
+    }
+    let heading = names
+        .strings
+        .get("TCHPRJST")
+        .unwrap_or("/p/pProject status:/p");
+    let lines = events
+        .into_iter()
+        .map(|e| listed(names, "TCHEV", e, &PROJECT_EVENTS) + "/p");
+    std::iter::once(heading.to_owned()).chain(lines).collect()
 }
 
 /// The RESEARCH tab's information pane's list: the picture and name,
 /// then the description.
 pub const INFO_LIST: &str = "UpInfLst";
-
-/// The RESEARCH tab's list of projects being researched.
-pub const RESEARCH_ITEMS: &str = "RItmsRct";
 
 /// UPCOMING POSSIBILITIES' three boxes.
 pub const UPCOMING: [&str; 3] = ["UpPossb0", "UpPossb1", "UpPossb2"];
@@ -177,9 +224,10 @@ pub const SCHOOL_LINE_STEP: f32 = 28.0;
 pub const SCHOOL_DOWN: [f32; 2] = [104.0, 119.0];
 pub const SCHOOL_UP: [f32; 2] = [192.0, 207.0];
 pub const SCHOOL_NAME_END: f32 = 99.0;
-/// How far the slider's thumb (14 wide) can travel along its 74-wide
-/// track.
-const SCHOOL_TRACK: f32 = 60.0;
+/// The funding slider's track, and how far left of the share's place the
+/// thumb (14 wide) starts: its middle points at it.
+const SCHOOL_TRACK: f32 = 74.0;
+const SCHOOL_THUMB: f32 = 7.0;
 
 /// The schools in the order the RESEARCH tab lists them, by school: the
 /// empire's school map (`0x458de7`), whose ids sit right-aligned in eight
@@ -235,9 +283,12 @@ pub fn school_lines(
         v.texts.insert("FndPercR".into(), format!("{to}%"));
         v.texts.insert("SchlNmeR@261,0".into(), format!("L{level}"));
         v.checks.insert("FndLockR".into(), s.locked);
+        // The track is green up to the thumb.
+        let share = f32::from(to.min(100)) / 100.0;
+        v.bars.insert(String::new(), (share, [0, 255, 0]));
         v.shift.insert(
             "Thumb".into(),
-            [f32::from(to.min(100)) / 100.0 * SCHOOL_TRACK, 0.0],
+            [(share * SCHOOL_TRACK).round() - SCHOOL_THUMB, 0.0],
         );
         out.push(v);
     }
@@ -402,11 +453,10 @@ pub fn research_details(
             None => c.view.hide.push((*rect).into()),
         }
     }
-    // The information pane: the picked possibility's picture with its
-    // name under it, then its description.
+    // The information pane: the picked possibility's picture over the
+    // layout's own heading (`TCHINFOR`), then its description.
     match picked {
         Some(i) => {
-            c.view.texts.insert("UpInfLst/Header@0,0".into(), name(i));
             c.view.texts.insert("InfoTxtR".into(), text(i));
             c.view.scroll.insert(INFO_LIST.into(), picks.info_scroll);
             match pictures(i) {
@@ -428,10 +478,15 @@ pub fn research_details(
     match item {
         Some(i) => {
             c.view.texts.insert("ItemNmeR".into(), name(i));
-            c.view.texts.insert("OvervLst".into(), text(i));
-            // The text's rect is lengthened to the text (`0x4588f0`); the
-            // port shows what fits in the pane (`OvervRct`, less its bar).
-            c.view.sizes.insert("OvervLst".into(), [262.0, 115.0]);
+            // The description, then what last turn did to the project
+            // (`0x4588f0`), scrolling in the pane (`OvervRct`).
+            let words = text(i) + &project_status(state, e.id, names, i);
+            c.view.texts.insert(OVERVIEW_LIST.into(), words);
+            c.view.sizes.insert(OVERVIEW_LIST.into(), [262.0, 115.0]);
+            c.view
+                .scroll
+                .insert(OVERVIEW_LIST.into(), picks.overview_scroll);
+            c.view.bare.push(OVERVIEW_LIST.into());
             match pictures(i) {
                 Some([_, big]) => {
                     c.view.pictures.insert("ItemImgR".into(), big);
@@ -496,10 +551,17 @@ pub fn matrix_rows(
             }
             let first = rule.requires.first()?;
             let of = first.field.and_then(|f| rules.fields.get(f))?.school;
-            (of == Some(school)).then_some((i, first.level, p.state, rule.requires.len() > 1))
+            // The level is the empire's own (`+0x54` + empire x 12).
+            let level = app.first_level;
+            (of == Some(school) && level <= 50).then_some((
+                i,
+                level,
+                p.state,
+                rule.requires.len() > 1,
+            ))
         })
         .collect();
-    let top = shown.iter().map(|s| s.1).max().unwrap_or(0).min(50);
+    let top = shown.iter().map(|s| s.1).max().unwrap_or(0);
     let mut out = Vec::new();
     for level in 0..=top {
         let at: Vec<_> = shown.iter().filter(|s| s.1 == level).collect();
@@ -603,18 +665,71 @@ pub fn matrix_school(names: &Names, state: &GameState, label: &str) -> Option<us
     })
 }
 
-/// The technology MATRIX panel around its rows ([`matrix_rows`]): the
-/// picked school's button down, and SELECTED ITEM INFORMATION for the
-/// picked technology, or else for the school's field (`0x45a4c0`).
+/// The empires the MATRIX tab's VIEW BY box lists (`0x45b4f0`): the
+/// player's own, then every empire it has relations with, by slot.
+pub fn matrix_empires(state: &GameState, me: EmpireId) -> Vec<EmpireId> {
+    let others = state.empires.iter().map(|e| e.id);
+    std::iter::once(me)
+        .chain(others.filter(|e| *e != me && state.diplomacy.relation(me, *e).is_some()))
+        .collect()
+}
+
+/// The strings on what each school studies (`0x8fa9c0`), by
+/// [`MATRIX_SCHOOLS`].
+const SCHOOL_TEXTS: [&str; 6] = [
+    "SchEconD", "SchEnerD", "SchBioSD", "SchMathD", "SchPhySD", "SchSocaD",
+];
+
+/// The heading over a picked technology (`0x4599a0`): its name and level
+/// (`TCHNAMEF`), and the other fields it needs (`TCHREQRS`, `TCHADDRQ`).
+fn matrix_tech_heading(
+    rules: &moo3_sim::research::ResearchRules,
+    e: &moo3_sim::Empire,
+    names: &Names,
+    i: usize,
+) -> String {
+    let Some(rule) = rules.applications.get(i) else {
+        return String::new();
+    };
+    let level = e.tech.apps.get(i).map_or(0, |a| a.first_level);
+    let others: Vec<String> = rule
+        .requires
+        .iter()
+        .skip(1)
+        .filter_map(|r| {
+            let field = rules.fields.get(r.field?)?;
+            Some(
+                worded(names, "TCHADDRQ", "%fieldName% L%level%")
+                    .replace("%fieldName%", &Names::get(&names.fields, &field.id))
+                    .replace("%level%", &r.level.to_string()),
+            )
+        })
+        .collect();
+    let (key, or) = if others.is_empty() {
+        ("TCHNAMEF", "%techName%, LEVEL %levelNum%")
+    } else {
+        ("TCHREQRS", "%techName%, LEVEL %levelNum% Req.: %addReqs%")
+    };
+    worded(names, key, or)
+        .replace("%techName%", &Names::get(&names.techs, &rule.id))
+        .replace("%levelNum%", &level.to_string())
+        .replace("%addReqs%", &others.join(", "))
+}
+
+/// The technology MATRIX panel around its rows ([`matrix_rows`]) for the
+/// technology of `viewed`: the picked school's button down, and SELECTED
+/// ITEM INFORMATION for the picked technology, or else for the school's
+/// field (`0x45a4c0`), its text from line `scroll` on.
 pub fn matrix_content(
     state: &GameState,
-    player: Option<EmpireId>,
+    viewed: Option<EmpireId>,
     names: &Names,
     school: usize,
     pick: Option<usize>,
+    scroll: usize,
 ) -> ScreenContent {
     let mut c = ScreenContent::default();
-    let e = shown_empire(state, player).and_then(|id| state.empire(id));
+    let e = viewed.and_then(|id| state.empire(id));
     let rules = state.races.as_ref().map(|r| &r.research);
     // The picked school's button is down, and the bar under the buttons
     // moves under it (`0x45a4c0` moves `FieldBar` into the button).
@@ -630,7 +745,13 @@ pub fn matrix_content(
     let (Some(e), Some(rules)) = (e, rules) else {
         return c;
     };
-    c.view.texts.insert("MatRaceR".into(), e.name.clone());
+    c.view
+        .texts
+        .insert(MATRIX_EMPIRE_BOX.into(), e.name.clone());
+    // The game lengthens the information's list to its words, which
+    // scroll in their box.
+    c.view.sizes.insert(MATRIX_INFO_LIST.into(), [454.0, 85.0]);
+    c.view.scroll.insert(MATRIX_INFO_LIST.into(), scroll);
     let text = |i: usize| {
         rules
             .applications
@@ -643,10 +764,8 @@ pub fn matrix_content(
         Some((i, app)) => {
             c.view
                 .texts
-                .insert("Header#2".into(), Names::get(&names.techs, &app.id));
-            c.view.texts.insert("TechDLst".into(), text(i));
-            // The game lengthens the description's list to its words.
-            c.view.sizes.insert("TechDLst".into(), [454.0, 85.0]);
+                .insert("Header#2".into(), matrix_tech_heading(rules, e, names, i));
+            c.view.texts.insert(MATRIX_INFO_LIST.into(), text(i));
             match tech_pictures(names, &app.id) {
                 Some([_, big]) => {
                     c.view.pictures.insert("FieldBpR".into(), big);
@@ -656,8 +775,11 @@ pub fn matrix_content(
         }
         None => {
             // The school's field: its level and how far to the next
-            // (`TCHMSCHF`), and its picture.
-            c.view.texts.insert("TechDLst".into(), String::new());
+            // (`TCHMSCHF`), what the school studies, and its picture.
+            c.view.texts.insert(
+                MATRIX_INFO_LIST.into(),
+                worded(names, SCHOOL_TEXTS[button], ""),
+            );
             let field = rules
                 .fields
                 .iter()
@@ -2214,6 +2336,9 @@ pub struct Names {
     /// `TB…` code (the `TA…` code's twin), and those codes as written.
     pub tech_texts: std::collections::BTreeMap<String, String>,
     pub tech_codes: std::collections::BTreeMap<String, String>,
+    /// The string code of each technology's description, by id: the
+    /// sheet's own column (`GDAMTitn` for ground forces' Titanium).
+    pub tech_text_keys: std::collections::BTreeMap<String, String>,
     /// Technologies' pictures by `Type_ID` (`IconName`).
     pub tech_icons: std::collections::BTreeMap<String, String>,
     /// Fields' pictures by `Type_ID` (`IconName`).
@@ -2278,6 +2403,11 @@ impl Names {
                 .iter()
                 .map(|a| (a.type_id.clone(), a.string_key.trim().to_owned()))
                 .collect(),
+            tech_text_keys: tree
+                .applications
+                .iter()
+                .map(|a| (a.type_id.clone(), a.description_key.trim().to_owned()))
+                .collect(),
             ..Names::default()
         }
     }
@@ -2307,11 +2437,8 @@ impl Names {
                 *name = s.to_owned();
             }
         }
-        for (id, key) in &self.tech_codes {
-            let text = key
-                .get(2..)
-                .and_then(|rest| strings.get(&format!("TB{rest}")));
-            if let Some(t) = text {
+        for (id, key) in &self.tech_text_keys {
+            if let Some(t) = strings.get(key) {
                 self.tech_texts.insert(id.clone(), t.to_owned());
             }
         }
@@ -2357,15 +2484,14 @@ pub fn screen_content(
                 .map(String::from)
                 .to_vec();
             // The labels stay the layout's; the figures go in the box at
-            // their right (`EUINRect` at 275, 0), as the original's. The
-            // estimate for next turn (empire slot `0x340`) is not ported:
-            // a dash.
-            c.view
-                .texts
-                .insert("RPAvailR/EUINRect@275,0".into(), e.research.to_string());
-            c.view
-                .texts
-                .insert("RPExpecR/EUINRect@275,0".into(), "-".into());
+            // their right (`EUINRect` at 275, 0), as the original's, with
+            // the estimate for next turn (empire slot `0x340`).
+            let next = moo3_sim::spending::research_estimate(state, id);
+            for (rect, n) in [("RPAvailR", e.research), ("RPExpecR", next)] {
+                c.view
+                    .texts
+                    .insert(format!("{rect}/EUINRect@275,0"), crate::amounts::grouped(n));
+            }
             let rules = state.races.as_ref().map(|r| &r.research);
             let mut schools =
                 Table::new("SchoolsR", &[0, 330, 540], &["SCHOOL", "FUNDING", "POINTS"]);
@@ -2397,7 +2523,6 @@ pub fn screen_content(
                 }
             }
             c.tables.push(schools);
-            c.tables.push(research_items(state, e, names, queued));
         }
         _ => {}
     }
@@ -7367,7 +7492,7 @@ pub(crate) mod tests {
         let state = GameState::with_empires(9, &GalaxyConfig::default(), &setups);
         let tech = screen_content("Technology_screen", &state, None, &Names::default(), &[]);
         let rects: Vec<_> = tech.tables.iter().map(|t| t.rect).collect();
-        assert_eq!(rects, ["SchoolsR", "RItmsRct"]);
+        assert_eq!(rects, ["SchoolsR"]);
         assert!(tech.view.hide.iter().any(|h| h == "SchlFndR"));
         assert!(tech.view.texts.contains_key("RPAvailR/EUINRect@275,0"));
         // Knowing no one, an empire analyses itself.
@@ -9419,6 +9544,7 @@ pub(crate) mod tests {
             upcoming: None,
             item: Some(first),
             info_scroll: 0,
+            overview_scroll: 0,
         };
         research_details(&mut c, &state, Some(me), &names, picks);
         let items = research_item_apps(e);
@@ -9445,12 +9571,8 @@ pub(crate) mod tests {
         let ids: Vec<&str> = order.iter().map(|&k| rules.schools[k].id.trim()).collect();
         assert_eq!(ids, ["EB", "MC", "EN", "BS", "PS", "SS"]);
         assert!(c.tables[0].rows[0][0].starts_with("> "));
-        // With none picked, the school's first possibility is the one
-        // shown and marked.
-        if let Some(&first) = upcoming(&state, e, 1).first() {
-            let name = Names::get(&names.techs, &rules.applications[first].id);
-            assert_eq!(c.view.texts["UpInfLst/Header@0,0"], name);
-        }
+        // The information pane keeps the layout's heading.
+        assert!(!c.view.texts.contains_key("UpInfLst/Header@0,0"));
         // The school lines: name, per cent, level and lock for each.
         let lines = school_lines(&state, e, &names, &[]);
         assert_eq!(lines.len(), e.tech.schools.len());
@@ -9573,12 +9695,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn research_items_and_the_matrix_give_research_orders() {
-        assert_eq!(step_funding(5, true), 6);
-        assert_eq!(step_funding(6, true), 6);
-        assert_eq!(step_funding(0, true), 2);
-        assert_eq!(step_funding(2, false), 0);
-        assert_eq!(step_funding(4, false), 3);
+    fn research_items_and_the_matrix_show_the_projects() {
         let Some(mut state) = crate::orders::tests::real_game() else {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
             return;
@@ -9591,15 +9708,11 @@ pub(crate) mod tests {
         item.unwrap().state = moo3_sim::projects::state::AVAILABLE;
         let e = state.empire(EmpireId(1)).unwrap();
         let names = Names::default();
-        let items = research_items(&state, e, &names, &[]);
-        assert!(!items.rows.is_empty());
-        assert_eq!(items.rows.len(), items.clicks.len());
-        let Command::SetResearchFunding { technology, level } = items.clicks[0].0.clone() else {
-            panic!("not a funding order");
-        };
-        let queued = [Command::SetResearchFunding { technology, level }];
-        let marked = research_items(&state, e, &names, &queued);
-        assert!(marked.rows[0][1].ends_with('*'));
+        // The first item is lit until another is picked.
+        let items = research_items(&state, e, &names, None);
+        assert_eq!(items.len(), research_item_apps(e).len());
+        assert!(items[0].pictures.contains_key(RESEARCH_ITEM));
+        assert!(items[0].texts[RESEARCH_ITEM].parse::<i64>().unwrap() > 0);
         // The matrix buttons find their schools, and the matrix lists a
         // school's visible technologies by level, three to a row, with a
         // row for every level up to the highest.
@@ -9627,9 +9740,46 @@ pub(crate) mod tests {
         }
         assert_eq!(rows[0].level, 0);
         assert!(matrix_first_row(&state, e, &rows) < rows.len());
-        let c = matrix_content(&state, me, &names, school, None);
+        let c = matrix_content(&state, me, &names, school, None, 0);
         assert!(c.view.texts["Header#2"].contains("Current Level"));
         assert!(c.tables.is_empty());
+    }
+
+    #[test]
+    fn a_projects_last_turn_is_told_newest_first() {
+        use moo3_sim::reports::{kind, Report, Value};
+        let Some(mut state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = EmpireId(1);
+        let e = state.empires.iter_mut().find(|e| e.id == me).unwrap();
+        let app = e.tech.apps.iter().position(|a| a.project.is_some());
+        let app = app.unwrap();
+        e.tech.apps[app].project.as_mut().unwrap().late = true;
+        state.reports.clear();
+        let names = Names::default();
+        // An overrun that is not reported still shows here.
+        assert_eq!(project_events(&state, me, app), [4]);
+        let id = state.races.as_ref().unwrap().research.applications[app]
+            .id
+            .clone();
+        for (who, what) in [(2, kind::TECH_COMPLETE), (1, kind::TECH_PROTOTYPE)] {
+            let mut r = Report::new(EmpireId(who), what);
+            r.value1 = Some(Value::Tech(id.clone()));
+            state.reports.push(r);
+        }
+        assert_eq!(project_events(&state, me, app), [1, 4]);
+        assert!(!project_status(&state, me, &names, app).is_empty());
+        state.reports.clear();
+        let e = state.empires.iter_mut().find(|e| e.id == me).unwrap();
+        e.tech.apps[app].project.as_mut().unwrap().late = false;
+        assert_eq!(project_status(&state, me, &names, app), "");
+        // Nobody is met at the start: VIEW BY lists the player alone, or
+        // with the New Orions.
+        let listed = matrix_empires(&state, me);
+        assert_eq!(listed[0], me);
+        assert_eq!(listed.iter().filter(|e| **e == me).count(), 1);
     }
 
     #[test]

@@ -147,6 +147,9 @@ pub struct Project {
     pub overruns: u32,
     /// Whether the last overrun was a discovery (`+40`).
     pub discovered: bool,
+    /// Whether it ran over in the last turn it was worked on, discovered
+    /// or not: the technology screen tells it either way (`0x4588f0`).
+    pub late: bool,
 }
 
 impl Project {
@@ -205,6 +208,7 @@ impl StableHash for App {
                 h.i64(p.overrun_total);
                 h.u32(p.overruns);
                 h.bool(p.discovered);
+                h.bool(p.late);
             }
         }
     }
@@ -355,6 +359,7 @@ impl Project {
             overrun_total: 0,
             overruns: 0,
             discovered: false,
+            late: false,
         }
     }
 
@@ -676,6 +681,7 @@ pub fn turn(
         }
         p.turns += 1;
         p.points += p.rate;
+        p.late = false;
         let point = overrun_point(
             rules,
             tech_over(rules, research, i, p.funding, scores) + p.overrun_roll,
@@ -686,6 +692,7 @@ pub fn turn(
             let pct = (progress * Fixed::from_int(100)).trunc();
             overrun(rules, &rules.applications[i], &mut p, pct, rng);
             p.discovered = discovery(rules, scores, rng);
+            p.late = true;
             late = p.discovered;
         }
         if p.points >= p.cost {

@@ -1987,6 +1987,7 @@ pub fn research(
             overrun_roll: n[8],
             turns: p.field_3c,
             discovered: p.field_40 != 0,
+            late: false,
         };
         if let Some(app) = r.apps.get_mut(i) {
             app.project = Some(project);

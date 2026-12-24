@@ -108,6 +108,9 @@ Branch `claude/project-thread-lky2vw`. PR 488 is merged; the work after it
   shows next turn's research. Loaded saves keep the research points agreements brought.
 * The Technology screen's schools show the levels an original save holds (Energy
   showed 1 for 18).
+* 9.32: the Technology screen as the original's (green sliders, pictured research
+  items, VIEW BY, school descriptions, project events, scrolling), and development
+  plans saved and loaded (`dev_plans.rs`, `saves::Panel::open_plans`).
 * 9.7: single buildings can be pulled down and queued improvements taken back from
   the planet screen; queues drop what has no place; terraforming suits the most
   numerous people; planets keep their first leader; each orbital belongs to its

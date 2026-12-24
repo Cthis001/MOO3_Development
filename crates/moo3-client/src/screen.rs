@@ -1617,6 +1617,12 @@ pub fn scroll_by(y: f32, height: f32, name: &str, first: usize) -> isize {
     bar_step(y, height, first, s.total, s.shown)
 }
 
+/// The first line or row of list `name`, now at `first`, after a click at
+/// `y` down its vertical scroll bar `height` tall.
+pub fn bar_pressed(y: f32, height: f32, name: &str, first: usize) -> usize {
+    scroll_step(name, first, scroll_by(y, height, name, first))
+}
+
 /// How far a click at `y` down a vertical scroll bar `height` tall moves
 /// a list of `total` lines or rows that shows `shown` from its `first`:
 /// one by the arrows, a page by the track either side of the thumb,
@@ -1850,10 +1856,31 @@ fn stack_rows(
     // Each row's height, and the heights its texts take.
     let mut heights = Vec::new();
     let mut grown = Vec::new();
+    // A row that is itself a text can be taller than the box: the stack
+    // then moves by that text's lines, its pictures cut at the box.
+    let mut smooth = None;
     for row in &rows {
         let rname = row.name.text();
         let mut h = row.size().unwrap_or_default()[1];
         let mut sizes = Vec::new();
+        let rpos = row.position().unwrap_or_default();
+        let hooks = layout.hooks(row);
+        let style = hooks
+            .iter()
+            .find(|h| TEXT_HOOKS.contains(&h.class.text().as_str()))
+            .and_then(|h| TextStyle::of(h));
+        if let (Some(words), Some(mut style)) = (view.texts.get(&rname), style) {
+            style.wrap = true;
+            let wide = row.size().unwrap_or_default()[0];
+            let lines = text_lines([wide, h], words, &style, paint);
+            let step = paint.line_step(&style);
+            let (down, _) = paint.sink(&style);
+            let tall = lines.iter().map(|i| step.unwrap_or(i.height as f32 / k));
+            let one = tall.clone().next().unwrap_or(1.0).max(1.0);
+            h = h.max(tall.sum::<f32>() + down.max(0.0));
+            sizes.push((format!("{rname}@{},{}", rpos[0], rpos[1]), [wide, h]));
+            smooth = Some(one);
+        }
         for c in layout.children(row) {
             let cname = c.name.text();
             let cpos = c.position().unwrap_or_default();
@@ -1885,6 +1912,38 @@ fn stack_rows(
         }
         heights.push(h);
         grown.push(sizes);
+    }
+    if let Some(line) = smooth {
+        let tall: f32 = heights.iter().sum();
+        let last = ((tall - room).max(0.0) / line).ceil() as usize;
+        let first = want.min(last);
+        let up = (first as f32 * line).min((tall - room).max(0.0));
+        let mut y = -up;
+        let mut drawn = Vec::new();
+        for (i, row) in rows.iter().enumerate() {
+            let pos = row.position().unwrap_or_default();
+            let mut v = view.clone();
+            let name = format!("{}@{},{}", row.name.text(), pos[0], pos[1]);
+            v.shift.insert(name, [0.0, y - pos[1]]);
+            for (placed, s) in &grown[i] {
+                v.sizes.insert(placed.clone(), *s);
+            }
+            place(layout, (row, path), at, &v, paint, &mut drawn);
+            y += heights[i];
+        }
+        let (lo, hi) = ([f32::MIN, at[1]], [f32::MAX, at[1] + room]);
+        out.extend(
+            drawn
+                .into_iter()
+                .filter_map(|p| crate::image::clipped(p, lo, hi)),
+        );
+        let shown = (room / line).floor().max(1.0) as usize;
+        return Scrolled {
+            first,
+            total: last + shown,
+            shown,
+            last,
+        };
     }
     let total = rows.len();
     // The furthest first row: the one from which the rest just fit.

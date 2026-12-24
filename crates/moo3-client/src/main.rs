@@ -1232,6 +1232,16 @@ struct Hud {
     tech_item: Option<usize>,
     /// The first row the RESEARCH tab's information pane shows.
     tech_info_scroll: usize,
+    /// The first of the RESEARCH ITEMS shown.
+    tech_items_scroll: usize,
+    /// The first line the picked research item's overview shows.
+    tech_overview_scroll: usize,
+    /// The empire whose technology the MATRIX shows (VIEW BY), the
+    /// player's own at first, and whether that box's list is open.
+    matrix_empire: Option<EmpireId>,
+    matrix_menu: bool,
+    /// The first line the MATRIX's information shows.
+    matrix_info_scroll: usize,
     /// The technology picked in the MATRIX, and the matrix's first row
     /// shown when the player has scrolled it.
     matrix_pick: Option<usize>,
@@ -2325,6 +2335,11 @@ impl Hud {
             tech_school: 0,
             tech_upcoming: None,
             tech_info_scroll: 0,
+            tech_items_scroll: 0,
+            tech_overview_scroll: 0,
+            matrix_empire: None,
+            matrix_menu: false,
+            matrix_info_scroll: 0,
             matrix_pick: None,
             matrix_scroll: None,
             tech_item: None,
@@ -3673,6 +3688,7 @@ impl Hud {
                 school: self.tech_school,
                 upcoming: self.tech_upcoming,
                 info_scroll: self.tech_info_scroll,
+                overview_scroll: self.tech_overview_scroll,
                 item: self.tech_item,
             };
             main_screen::research_details(&mut content, state, player, &self.names, picks);
@@ -3682,6 +3698,21 @@ impl Hud {
                 .is_some()
             {
                 content.tables.retain(|t| t.rect != "SchoolsR");
+            }
+            // The research items' bar.
+            let me = main_screen::shown_empire(state, player).and_then(|id| state.empire(id));
+            let total = me.map_or(0, |e| main_screen::research_item_apps(e).len());
+            let tall = moo3_client::screen::areas(screen, [0.0, 0.0], &View::default())
+                .into_iter()
+                .find(|a| a.name == main_screen::RESEARCH_ITEMS)
+                .map_or(0.0, |a| a.size[1]);
+            let shown = Self::research_items_shown(tall);
+            if total > shown {
+                let first = self.research_items_first(total, shown) as f32;
+                let part = [first, shown as f32].map(|n| n / total as f32);
+                content.view.thumbs.insert("RItmsShk".into(), part);
+            } else {
+                content.view.still.push("RItmsShk".into());
             }
         }
         if screen.name == personnel::SCREEN {
@@ -4049,10 +4080,11 @@ impl Hud {
         let _ = queued;
         let mut content = main_screen::matrix_content(
             state,
-            player,
+            self.matrix_viewed(state, player),
             &self.names,
             self.tech_school,
             self.matrix_pick,
+            self.matrix_info_scroll,
         );
         if let Some((rows, first)) = self.matrix_rows(state, player) {
             let total = rows.len().max(1) as f32;
@@ -4065,6 +4097,56 @@ impl Hud {
         Some((layout, at, content))
     }
 
+    /// The empire whose technology the MATRIX shows.
+    fn matrix_viewed(&self, state: &GameState, player: Option<EmpireId>) -> Option<EmpireId> {
+        let me = main_screen::shown_empire(state, player)?;
+        let listed = |e: &EmpireId| main_screen::matrix_empires(state, me).contains(e);
+        Some(self.matrix_empire.filter(listed).unwrap_or(me))
+    }
+
+    /// The technology screen's tab as it opens: on the player's own
+    /// technology and the first school (`0x45b4f0`, `0x458de7`), and so on
+    /// that school's first possibility (`0x457a00`).
+    fn tech_tab_opens(&mut self, state: &GameState) {
+        if let Some(&first) = main_screen::school_order(state).first() {
+            self.tech_school = first;
+        }
+        self.tech_upcoming = None;
+        self.tech_info_scroll = 0;
+        self.tech_items_scroll = 0;
+        self.tech_overview_scroll = 0;
+        self.matrix_empire = None;
+        self.matrix_menu = false;
+        self.matrix_pick = None;
+        self.matrix_scroll = None;
+        self.matrix_info_scroll = 0;
+    }
+
+    /// The MATRIX tab's open VIEW BY list.
+    fn matrix_list(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<moo3_client::dropdown::Dropdown> {
+        if !self.matrix_menu {
+            return None;
+        }
+        let (screen, origin, _) = self.open_content(state, player, queued)?;
+        let (panel, at, _) = self.tech_panel(screen, origin, state, player, queued)?;
+        let area = moo3_client::screen::areas(panel, at, &View::default())
+            .into_iter()
+            .find(|a| a.name == main_screen::MATRIX_EMPIRE_BOX)?;
+        let all = main_screen::matrix_empires(state, main_screen::shown_empire(state, player)?);
+        let viewed = self.matrix_viewed(state, player);
+        let picked = all.iter().position(|e| Some(*e) == viewed).unwrap_or(0);
+        let name = |e| state.empire(e).map(|e| e.name.clone()).unwrap_or_default();
+        let lines = all.into_iter().map(|e| name(e).into()).collect();
+        Some(moo3_client::dropdown::Dropdown::open(
+            area.at, area.size, lines, picked,
+        ))
+    }
+
     /// The technology matrix's rows for the picked school and the first
     /// one shown.
     fn matrix_rows(
@@ -4072,7 +4154,7 @@ impl Hud {
         state: &GameState,
         player: Option<EmpireId>,
     ) -> Option<(Vec<main_screen::MatrixRow>, usize)> {
-        let e = main_screen::shown_empire(state, player).and_then(|id| state.empire(id))?;
+        let e = state.empire(self.matrix_viewed(state, player)?)?;
         let rows = main_screen::matrix_rows(state, e, &self.names, self.tech_school);
         let last = rows.len().saturating_sub(main_screen::MATRIX_ROWS_SHOWN);
         let first = self
@@ -5186,8 +5268,8 @@ impl Hud {
             }
             Link::Research(ref app) => {
                 self.open = Some("MainUI_TechPanel_Frame".to_owned());
+                self.tech_tab_opens(state);
                 self.tech_matrix = true;
-                self.matrix_scroll = None;
                 let rules = state.races.as_ref().map(|r| &r.research);
                 let found = rules.and_then(|r| {
                     let i = r.applications.iter().position(|a| a.id == *app)?;
@@ -5963,6 +6045,24 @@ impl Hud {
         if let Some((screen, origin, content)) = self.open_content(state, player, queued) {
             let victory = screen.name == main_screen::VICTORY_SCREEN;
             let tables = moo3_client::screen::areas(screen, origin, &View::default());
+            if self.matrix_menu {
+                let line = self
+                    .matrix_list(state, player, queued)
+                    .and_then(|l| l.line_at(q));
+                self.matrix_menu = false;
+                let me = main_screen::shown_empire(state, player);
+                let picked = line.zip(me).and_then(|(line, me)| {
+                    main_screen::matrix_empires(state, me).get(line).copied()
+                });
+                if picked.is_some() {
+                    // Its school's button is pressed again (`0x45ad40`).
+                    self.matrix_empire = picked;
+                    self.matrix_pick = None;
+                    self.matrix_scroll = None;
+                    self.matrix_info_scroll = 0;
+                }
+                return (true, None);
+            }
             if victory && self.victory_menu.is_some() {
                 return (true, self.victory_pick(q, state, player, queued));
             }
@@ -6041,12 +6141,24 @@ impl Hud {
                     plans::CLEAR_SELECTED,
                     plans::CLEAR_ROW,
                     plans::CLEAR_ALL,
+                    plans::LOAD,
+                    plans::SAVE,
                 ];
                 let hit = tables.iter().rev().find(|a| {
                     (rects.contains(&a.name.as_str()) || plans::CELLS.contains(&a.name.as_str()))
                         && a.contains(q)
                 });
                 if let Some(a) = hit {
+                    use moo3_client::saves::{plans_dir, Mode, Panel};
+                    let mode = match a.name.as_str() {
+                        plans::LOAD => Some(Mode::Load),
+                        plans::SAVE => Some(Mode::Save),
+                        _ => None,
+                    };
+                    if let Some(mode) = mode {
+                        self.saves = Some(Panel::open_plans(mode, plans_dir()));
+                        return (true, None);
+                    }
                     let grid = tables.iter().find(|g| g.name == "GridsBox");
                     let cell = grid
                         .and_then(|g| plans::cell_at(&a.name, a.at[1], g.at[1], g.size[1] / 272.0));
@@ -6153,10 +6265,12 @@ impl Hud {
             if screen.name == main_screen::TECH_SCREEN {
                 match opens.as_deref() {
                     Some(main_screen::TECH_MATRIX) => {
+                        self.tech_tab_opens(state);
                         self.tech_matrix = true;
                         return (true, None);
                     }
                     Some(main_screen::TECH_RESEARCH) => {
+                        self.tech_tab_opens(state);
                         self.tech_matrix = false;
                         return (true, None);
                     }
@@ -6177,9 +6291,32 @@ impl Hud {
                             self.tech_school = s;
                             self.matrix_pick = None;
                             self.matrix_scroll = None;
+                            self.matrix_info_scroll = 0;
                         }
                         return (true, None);
                     }
+                    if a.name == main_screen::MATRIX_EMPIRE_BOX {
+                        self.matrix_menu = true;
+                        return (true, None);
+                    }
+                }
+                // The information's scroll bar.
+                let list = parts
+                    .iter()
+                    .find(|a| a.name == main_screen::MATRIX_INFO_LIST);
+                let [wide, tall] = main_screen::MATRIX_INFO_BOX;
+                let on = list
+                    .map(|a| [q[0] - a.at[0], q[1] - a.at[1]])
+                    .filter(|p| p[0] < wide && (0.0..tall).contains(&p[1]))
+                    .filter(|p| p[0] >= wide - moo3_client::screen::SCROLL_ARROW);
+                if let Some(p) = on {
+                    self.matrix_info_scroll = moo3_client::screen::bar_pressed(
+                        p[1],
+                        tall,
+                        main_screen::MATRIX_INFO_LIST,
+                        self.matrix_info_scroll,
+                    );
+                    return (true, None);
                 }
                 // A technology in the matrix: its information; the list's
                 // scroll bar moves it a row or a page.
@@ -6202,6 +6339,7 @@ impl Hud {
                             .position(|[from, to]| x >= *from && x < *to);
                         if let Some(&app) = slot.and_then(|k| rows.get(r)?.apps.get(k)) {
                             self.matrix_pick = Some(app);
+                            self.matrix_info_scroll = 0;
                         }
                         return (true, None);
                     }
@@ -6659,16 +6797,46 @@ impl Hud {
                     .iter()
                     .find(|a| a.name == "UpInfRct" && a.contains(q));
                 if let Some(a) = pane.filter(|a| q[0] >= a.at[0] + a.size[0] - 15.0) {
-                    let by = moo3_client::screen::scroll_by(
+                    self.tech_info_scroll = moo3_client::screen::bar_pressed(
                         q[1] - a.at[1],
                         a.size[1],
                         main_screen::INFO_LIST,
                         self.tech_info_scroll,
                     );
-                    self.tech_info_scroll = moo3_client::screen::scroll_step(
-                        main_screen::INFO_LIST,
-                        self.tech_info_scroll,
-                        by,
+                    return (true, None);
+                }
+                // The research items: a click picks one, the bar scrolls.
+                let list = tables
+                    .iter()
+                    .find(|a| a.name == main_screen::RESEARCH_ITEMS && a.contains(q));
+                if let (Some(a), Some(e)) = (list, me) {
+                    let items = main_screen::research_item_apps(e);
+                    let shown = Self::research_items_shown(a.size[1]);
+                    let first = self.research_items_first(items.len(), shown);
+                    let y = q[1] - a.at[1];
+                    if q[0] >= a.at[0] + a.size[0] - 15.0 {
+                        let by =
+                            moo3_client::screen::bar_step(y, a.size[1], first, items.len(), shown);
+                        self.tech_items_scroll = first.saturating_add_signed(by);
+                    } else {
+                        let row = first + (y / main_screen::RESEARCH_ITEM_STEP) as usize;
+                        if let Some(&i) = items.get(row) {
+                            self.tech_item = Some(i);
+                            self.tech_overview_scroll = 0;
+                        }
+                    }
+                    return (true, None);
+                }
+                // The item overview's.
+                let pane = tables
+                    .iter()
+                    .find(|a| a.name == "OvervRct" && a.contains(q));
+                if let Some(a) = pane.filter(|a| q[0] >= a.at[0] + a.size[0] - 15.0) {
+                    self.tech_overview_scroll = moo3_client::screen::bar_pressed(
+                        q[1] - a.at[1],
+                        a.size[1],
+                        main_screen::OVERVIEW_LIST,
+                        self.tech_overview_scroll,
                     );
                     return (true, None);
                 }
@@ -6725,10 +6893,6 @@ impl Hud {
                             .copied()
                             .unwrap_or(row);
                         self.tech_upcoming = None;
-                        return (true, None);
-                    }
-                    if let (main_screen::RESEARCH_ITEMS, Some(e)) = (t.rect, me) {
-                        self.tech_item = main_screen::research_item_apps(e).get(row).copied();
                         return (true, None);
                     }
                 }
@@ -6817,15 +6981,9 @@ impl Hud {
         // colonization, as the original's does.
         self.policy = None;
         self.government_pick = None;
-        // The technology screen picks its first school line
-        // (`0x458de7`), Economics, and so that school's first
-        // possibility (`0x457a00`).
+        self.matrix_menu = false;
         if !same && target == "MainUI_TechPanel_Frame" {
-            if let Some(&first) = main_screen::school_order(state).first() {
-                self.tech_school = first;
-            }
-            self.tech_upcoming = None;
-            self.tech_info_scroll = 0;
+            self.tech_tab_opens(state);
         }
         // The shipyards' design panel opens on NEW DESIGN,
         // started again from the empire's last design
@@ -7706,6 +7864,67 @@ impl Hud {
         out
     }
 
+    /// What the development plans' LOAD and SAVE panels asked for, and the
+    /// orders loading gives.
+    fn plan_acts(
+        &mut self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Vec<Command> {
+        use moo3_client::{dev_plans, saves::Act};
+        let mut orders = Vec::new();
+        if !self.saves.as_ref().is_some_and(|p| p.plans) {
+            return orders;
+        }
+        let me = player.and_then(|p| state.empire(p));
+        let now = me.map(|e| dev_plans::shown(&e.plans, queued));
+        let now = now.unwrap_or_default();
+        for act in std::mem::take(&mut self.save_acts) {
+            let problem = match act {
+                Act::Close => {
+                    self.saves = None;
+                    None
+                }
+                Act::Save(path) => match dev_plans::write(&path, &now) {
+                    Ok(()) => {
+                        self.saves = None;
+                        None
+                    }
+                    Err(e) => {
+                        eprintln!("error: saving {}: {e}", path.display());
+                        Some("COULD NOT SAVE")
+                    }
+                },
+                Act::Load(path) => {
+                    let file = std::fs::read(&path).ok();
+                    match file.and_then(|b| dev_plans::decode(&b)) {
+                        Some(file) => {
+                            orders.extend(dev_plans::load(state, &now, &file));
+                            self.plan_picks.selected.clear();
+                            self.saves = None;
+                            None
+                        }
+                        None => Some("COULD NOT LOAD THAT PLAN"),
+                    }
+                }
+                Act::Delete(path) => {
+                    if let Err(e) = std::fs::remove_file(&path) {
+                        eprintln!("error: deleting {}: {e}", path.display());
+                    }
+                    if let Some(p) = &mut self.saves {
+                        p.refresh();
+                    }
+                    None
+                }
+            };
+            if let (Some(p), Some(text)) = (&mut self.saves, problem) {
+                p.problem = Some(text.to_owned());
+            }
+        }
+        orders
+    }
+
     /// The SAVE GAME or LOAD GAME panel and the GAME OPTIONS screen, when
     /// up, in layout coordinates.
     fn panels(&self, painter: &mut InstallPainter) -> Vec<Placed> {
@@ -7944,6 +8163,7 @@ impl Hud {
         }
         if screen.name == main_screen::TECH_SCREEN && !self.tech_matrix {
             out.extend(self.school_lines(screen, origin, state, player, queued, painter));
+            out.extend(self.research_items(screen, origin, state, player, painter));
         }
         if let Some((panel, at, view)) = self.policy_panel(screen, origin, state, player, queued) {
             out.extend(lay_out(panel, at, &view, painter));
@@ -7978,6 +8198,9 @@ impl Hud {
         if let Some((panel, at, content)) = self.tech_panel(screen, origin, state, player, queued) {
             out.extend(content_pictures(panel, at, &content, painter));
             out.extend(self.matrix_pieces(panel, at, state, player, painter));
+            if let Some(list) = self.matrix_list(state, player, queued) {
+                out.extend(list.pictures(painter));
+            }
         }
         if let Some((panel, at, content)) = self.victory_panel(screen, origin, state, player) {
             out.extend(content_pictures(panel, at, &content, painter));
@@ -8098,6 +8321,53 @@ impl Hud {
             out.extend(moo3_client::screen::lay_out_node_at(
                 screen, template, at, &v, painter,
             ));
+        }
+        out
+    }
+
+    /// How many research items fit whole in their box, and the first one
+    /// shown of `total`.
+    fn research_items_shown(tall: f32) -> usize {
+        ((tall / main_screen::RESEARCH_ITEM_STEP) as usize).max(1)
+    }
+
+    fn research_items_first(&self, total: usize, shown: usize) -> usize {
+        self.tech_items_scroll.min(total.saturating_sub(shown))
+    }
+
+    /// The RESEARCH tab's RESEARCH ITEMS, each laid out from its template.
+    fn research_items(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        let mut out = Vec::new();
+        let template =
+            moo3_client::screen::child_named(screen, "RItmsLst", main_screen::RESEARCH_ITEM);
+        let e = main_screen::shown_empire(state, player).and_then(|id| state.empire(id));
+        let areas = moo3_client::screen::areas(screen, origin, &View::default());
+        let list = areas.iter().find(|a| a.name == main_screen::RESEARCH_ITEMS);
+        let (Some(template), Some(e), Some(list)) = (template, e, list) else {
+            return out;
+        };
+        let items = main_screen::research_items(state, e, &self.names, self.tech_item);
+        let shown = Self::research_items_shown(list.size[1]);
+        let first = self.research_items_first(items.len(), shown);
+        let end = [0, 1].map(|k| list.at[k] + list.size[k]);
+        // The box is not quite three rows high: the third is cut.
+        for (k, v) in items.iter().skip(first).take(shown + 1).enumerate() {
+            let at = [
+                list.at[0],
+                list.at[1] + k as f32 * main_screen::RESEARCH_ITEM_STEP,
+            ];
+            let row = moo3_client::screen::lay_out_node_at(screen, template, at, v, painter);
+            out.extend(
+                row.into_iter()
+                    .filter_map(|p| moo3_client::image::clipped(p, list.at, end)),
+            );
         }
         out
     }
@@ -11669,6 +11939,10 @@ impl App {
     /// What the SAVE GAME and LOAD GAME panels asked for.
     fn save_acts(&mut self) {
         use moo3_client::saves::{self, Act};
+        let s = &self.session;
+        for order in self.hud.plan_acts(&s.state, s.player, s.queued()) {
+            self.session.queue(order);
+        }
         for act in std::mem::take(&mut self.hud.save_acts) {
             let problem = match act {
                 Act::Close => {
@@ -13292,6 +13566,7 @@ fn main() -> ExitCode {
         args.layout.as_deref(),
     );
     hud.open = args.open.clone();
+    hud.tech_tab_opens(&state);
     // `--open chat` shows the network game's chat panel, with a line in it.
     if args.open.as_deref() == Some(moo3_client::hotkeys::LAYOUT) {
         hud.open = None;
@@ -13511,6 +13786,9 @@ fn main() -> ExitCode {
             }
             if let Some(a) = &mut hud.assets {
                 a.model_time = args.battle_time;
+            }
+            for order in hud.plan_acts(&session.state, player, session.queued()) {
+                session.queue(order);
             }
             // Saving works here too (loading needs the window).
             for act in std::mem::take(&mut hud.save_acts) {
