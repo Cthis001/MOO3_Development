@@ -2105,10 +2105,20 @@ impl GameState {
     /// people's limit (the first figure of planet slot 174, `0x695b60`).
     /// It is crowded past three quarters of it and overcrowded past 85%.
     pub fn planet_limit(&self, planet: &crate::system::Planet) -> Fixed {
-        let (Some(rules), Some(e)) = (
-            self.races.as_deref(),
-            planet.owner.and_then(|o| self.empire(o)),
-        ) else {
+        planet
+            .owner
+            .map_or(Fixed::ZERO, |o| self.limit_for(planet, o))
+    }
+
+    /// The most people a planet holds as `viewer` sees it: an owned one its
+    /// owner's ([`GameState::planet_limit`]), one nobody owns what it would
+    /// hold of the viewer's race.
+    pub fn planet_room(&self, planet: &crate::system::Planet, viewer: EmpireId) -> Fixed {
+        self.limit_for(planet, planet.owner.unwrap_or(viewer))
+    }
+
+    fn limit_for(&self, planet: &crate::system::Planet, empire: EmpireId) -> Fixed {
+        let (Some(rules), Some(e)) = (self.races.as_deref(), self.empire(empire)) else {
             return Fixed::ZERO;
         };
         rules.race_for(e.id, e.race).map_or(Fixed::ZERO, |info| {
@@ -4358,6 +4368,7 @@ impl GameState {
                 | Command::SpyOperations { .. }
                 | Command::SpyRisk { .. }
                 | Command::SetPressFreedom { .. }
+                | Command::SetZoning { .. }
                 | Command::SendExpedition { .. }
                 | Command::BuildShips { .. }
                 | Command::AddDesign { .. }
@@ -4675,6 +4686,13 @@ impl GameState {
                 self.empire_mut(id)
                     .ok_or(Rejection::NoSuchIssuer)?
                     .spending_policy = *policy;
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetZoning { policy }) => {
+                if *policy > crate::empire::ZONING_BALANCED {
+                    return Err(Rejection::Invalid(format!("no zoning policy {policy}")));
+                }
+                self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?.zoning = *policy;
                 Ok(())
             }
             (Issuer::Empire(id), Command::SetPressFreedom { level }) => {
