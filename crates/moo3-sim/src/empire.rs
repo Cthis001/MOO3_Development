@@ -4,6 +4,7 @@ use moo3_core::{EmpireId, Fixed, StableHash, StarId, StateHasher};
 
 use crate::government::TaxRates;
 use crate::start::StartPreference;
+use crate::targets::{List, Target};
 
 /// Most empires a game can hold, as in the original (32 slots).
 pub const MAX_EMPIRES: usize = 32;
@@ -210,6 +211,11 @@ pub struct Empire {
     /// was lost or the colony died out (plan 9.72). A task force's own
     /// planet is not kept here: its request is taken only while it goes.
     pub settling: Vec<(StarId, u8)>,
+    /// The planets the empire wants a colony on, and those it wants an
+    /// outpost on, in the order they were put there (the military's
+    /// `+0x1dc` and `+0x1e8`; see [`crate::targets`]).
+    pub colony_targets: Vec<Target>,
+    pub outpost_targets: Vec<Target>,
     /// The New Orions' military only: the empire they mean to punish (the
     /// military's `+0x27c`, set by `0x638610`), `None` for none (0).
     pub smackdown: Option<EmpireId>,
@@ -475,6 +481,14 @@ pub struct Ledger {
 }
 
 impl Empire {
+    /// Its colony targets or its outpost targets.
+    pub(crate) fn targets_mut(&mut self, list: List) -> &mut Vec<Target> {
+        match list {
+            List::Colony => &mut self.colony_targets,
+            List::Outpost => &mut self.outpost_targets,
+        }
+    }
+
     /// A new empire as the original's constructor leaves it (`0x6714a0`):
     /// a balanced spending policy, the starting budget shares, five turns
     /// since its government changed, and nothing else.
@@ -508,6 +522,8 @@ impl Empire {
             smackdowns: 0,
             posts: Default::default(),
             settling: Vec::new(),
+            colony_targets: Vec::new(),
+            outpost_targets: Vec::new(),
             research_requests: Vec::new(),
             research_goal: Default::default(),
             budget_shares: START_SHARES,
@@ -670,6 +686,12 @@ impl StableHash for Empire {
             for (star, orbit) in &self.settling {
                 h.value(star);
                 h.u8(*orbit);
+            }
+        }
+        for (code, list) in [(0x54, &self.colony_targets), (0x55, &self.outpost_targets)] {
+            if !list.is_empty() {
+                h.u8(code);
+                h.value(list);
             }
         }
         if self.smackdowns != 0 {

@@ -384,15 +384,15 @@ impl Map<'_> {
 /// before it is squared. 0 when no colony of the empire is in reach.
 pub(crate) fn situation(r: &Report) -> Fixed {
     if r.reach {
-        factor(r)
+        listed_situation(r)
     } else {
         Fixed::ZERO
     }
 }
 
-/// [`situation`] wherever the star is, for a task force already there
-/// (mode 1).
-pub(crate) fn factor(r: &Report) -> Fixed {
+/// The same for a planet on one of the empire's own lists (mode 1), which
+/// need not be in reach of a colony.
+pub(crate) fn listed_situation(r: &Report) -> Fixed {
     let mut f = Fixed::ONE;
     if r.enemy_near {
         f = f * dec("0.6");
@@ -480,9 +480,9 @@ pub(crate) fn target_value(base: Fixed, class: i64, terraform: i64, f: Fixed) ->
     crate::projects::ceil(v * (f * f))
 }
 
-/// The same in mode 1, for a task force already at the star: the climate
-/// does not count.
-pub(crate) fn near_value(base: Fixed, f: Fixed) -> i64 {
+/// A listed planet's worth (`0x6a81e0` in mode 1): the climate does not
+/// count.
+pub(crate) fn listed_value(base: Fixed, f: Fixed) -> i64 {
     crate::projects::ceil(base * (f * f))
 }
 

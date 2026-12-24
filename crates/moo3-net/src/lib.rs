@@ -51,9 +51,9 @@ pub use turn::{
 /// 17 the order to ignore a senate law; 18 commits passed on as they come,
 /// the news of who left or came back, the last turn's orders to a new host,
 /// and the order that dismisses a leader; 19 the order that sets the
-/// regional zoning; 20 the order that takes a design's ships out of the
-/// build queues.
-pub const PROTOCOL: u16 = 20;
+/// regional zoning; 20 the orders for colony and outpost targets; 21 the
+/// order that takes a design's ships out of the build queues.
+pub const PROTOCOL: u16 = 21;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

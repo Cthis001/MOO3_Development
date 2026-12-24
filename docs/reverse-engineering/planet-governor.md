@@ -450,7 +450,7 @@ which draws its goal from them the same turn, after every ministry's slot
   candidate item counts once for every goal it serves. A goal with a count
   below 2 and a priority above 1 is asked for at `priority / (count + 1)`.
   The priority is read as unsigned, so a goal below 0 asks at about 4
-  billion ([bug 156](../original-bugs.md)). `PlayDEAD` makes one of ` DEAFarm`
+  billion ([bug 162](../original-bugs.md)). `PlayDEAD` makes one of ` DEAFarm`
   and ` DEAMine` on every planet where no region with room for an area
   (slot `0x7c`) could grow food or mine; farms and mines already there make
   no difference (`0x645a6d`).

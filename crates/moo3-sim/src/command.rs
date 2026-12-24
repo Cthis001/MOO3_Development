@@ -586,6 +586,13 @@ pub enum Command {
     /// player's governors). The original asks nothing about the planet,
     /// so neither does the port. See [`crate::migration`].
     SetMigrationTarget { star: StarId, orbit: u8, on: bool },
+    /// Put a planet on the issuer's list of colony targets, or take it off
+    /// (orders 66 and 68, the Planets tab's Send Colony Ship): the military
+    /// sends colony ships there. See [`crate::targets`].
+    SetColonyTarget { star: StarId, orbit: u8, on: bool },
+    /// The same for the outpost targets (orders 69 and 71, Send Outpost
+    /// Ship).
+    SetOutpostTarget { star: StarId, orbit: u8, on: bool },
     /// Take item `at` (from 0) out of one of a planet's build queues
     /// (order 61 with the place and nothing to add, `0x666c00`): queue 0
     /// is the military one, 1 the planetary one and 2 the improvements.
@@ -796,7 +803,7 @@ impl Command {
             Self::Redesign { .. } => 39,
             Self::ForgetRefits => 40,
             Self::DropOldBuilds => 104,
-            Self::ClearDesignBuilds { .. } => 126,
+            Self::ClearDesignBuilds { .. } => 128,
             Self::MarkBuilding { .. } => 105,
             Self::BreakUpForce { .. } => 41,
             Self::DisbandTaskForce { .. } => 42,
@@ -862,6 +869,8 @@ impl Command {
             Self::IgnoreLaw { .. } => 121,
             Self::DismissLeader { .. } => 123,
             Self::ScrapBuild { .. } => 124,
+            Self::SetColonyTarget { .. } => 126,
+            Self::SetOutpostTarget { .. } => 127,
             Self::ClearDuty { .. } => 94,
             Self::SetDesignObsolete { .. } => 95,
             Self::TributeBudget { .. } => 96,
@@ -1061,7 +1070,9 @@ impl CommandBuffer {
                     w.extend(empire.map_or(u32::MAX, |e| e.0).to_le_bytes());
                 }
                 Command::SetAutoColonize { on } => w.push(u8::from(*on)),
-                Command::SetMigrationTarget { star, orbit, on } => {
+                Command::SetMigrationTarget { star, orbit, on }
+                | Command::SetColonyTarget { star, orbit, on }
+                | Command::SetOutpostTarget { star, orbit, on } => {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
                     w.push(u8::from(*on));
@@ -1707,7 +1718,7 @@ impl CommandBuffer {
                 39 => Command::Redesign { mission: r.u8()? },
                 40 => Command::ForgetRefits,
                 104 => Command::DropOldBuilds,
-                126 => Command::ClearDesignBuilds {
+                128 => Command::ClearDesignBuilds {
                     design: r.u16()?,
                     started: r.u8()? != 0,
                 },
@@ -1827,6 +1838,16 @@ impl CommandBuffer {
                 },
                 69 => Command::SetAutoColonize { on: r.u8()? != 0 },
                 70 => Command::SetMigrationTarget {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    on: r.u8()? != 0,
+                },
+                126 => Command::SetColonyTarget {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    on: r.u8()? != 0,
+                },
+                127 => Command::SetOutpostTarget {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
                     on: r.u8()? != 0,
@@ -2888,6 +2909,16 @@ mod tests {
             star: StarId(77),
             orbit: 3,
             on: true,
+        })
+        .push(Command::SetColonyTarget {
+            star: StarId(300),
+            orbit: 4,
+            on: true,
+        })
+        .push(Command::SetOutpostTarget {
+            star: StarId(301),
+            orbit: 5,
+            on: false,
         })
         .push(Command::RemoveBuild {
             star: StarId(78),

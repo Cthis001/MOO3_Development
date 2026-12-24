@@ -28,6 +28,7 @@ use crate::homeworld::RaceRules;
 use crate::lanes::Lane;
 use crate::modifiers::Tag;
 use crate::system::{Body, Planet, Region, StarInfo, StarSystem};
+use crate::targets::Target;
 
 /// A tag as the save keeps it: 8 bytes, last letter first.
 pub fn tag(v: u64) -> Tag {
@@ -1234,7 +1235,12 @@ pub fn empires(
         // Planets its AI has already sent a colony ship to. Those of a
         // task force on its way are dropped in [`fleets`].
         let ai = p.empire.unit.ai.as_ref();
-        let asked = ai.and_then(|a| a.military.as_ref());
+        let military = ai.and_then(|a| a.military.as_ref());
+        if let Some(military) = military {
+            m.colony_targets = targets(&military.marks[0]);
+            m.outpost_targets = targets(&military.marks[1]);
+        }
+        let asked = military;
         let asked = asked.into_iter().flat_map(|m| &m.targets.items);
         m.settling = asked
             .filter(|(_, t)| t.field_18 == 2)
@@ -1892,6 +1898,23 @@ pub fn guardian(players: &[Player], g: &gam::Galaxy, galaxy: &mut Galaxy, fleets
     }
 }
 
+/// A list of the planets the empire wants settled, each once: the first
+/// entry is the one every order finds.
+fn targets(marks: &[moo3_data::gam::players::Mark]) -> Vec<Target> {
+    let mut out: Vec<Target> = Vec::new();
+    for m in marks {
+        let at = (StarId(u32::from(m.planet[0])), m.planet[1]);
+        if out.iter().all(|t| t.at() != at) {
+            out.push(Target {
+                star: at.0,
+                orbit: at.1,
+                sent: m.sent,
+            });
+        }
+    }
+    out
+}
+
 /// Each empire's own people as a save numbers them (empire `+0x80`,
 /// species and race) and as the port does.
 fn peoples(
@@ -2130,6 +2153,23 @@ pub fn new_orions_star(players: &[moo3_data::gam::players::Player]) -> Option<St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_targets_keep_their_order_and_share() {
+        let mark = |star, orbit, sent| moo3_data::gam::players::Mark {
+            planet: [star, orbit, 0xff],
+            sent,
+        };
+        let target = |star, orbit, sent| Target {
+            star: StarId(star),
+            orbit,
+            sent,
+        };
+        // The original may keep a planet twice.
+        let saved = [mark(200, 3, 55), mark(7, 0, 0), mark(200, 3, 100)];
+        assert_eq!(targets(&saved), [target(200, 3, 55), target(7, 0, 0)]);
+        assert_eq!(targets(&[]), []);
+    }
 
     #[test]
     fn saved_indexes_do_not_count_expeditions() {

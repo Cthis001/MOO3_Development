@@ -8565,7 +8565,7 @@ impl Hud {
             }
         }
         if screen.name == main_screen::PLANETS_SCREEN {
-            out.extend(self.planet_lines(screen, origin, state, player, painter));
+            out.extend(self.planet_lines(screen, origin, state, player, queued, painter));
             if self.planets_location {
                 out.extend(self.planets_map(origin, state, player, painter));
             }
@@ -8781,12 +8781,14 @@ impl Hud {
         out
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn planet_lines(
         &self,
         screen: &moo3_data::layout::Layout,
         origin: [f32; 2],
         state: &GameState,
         player: Option<EmpireId>,
+        queued: &[Command],
         painter: &mut InstallPainter<'_>,
     ) -> Vec<Placed> {
         let mut out = Vec::new();
@@ -8815,9 +8817,12 @@ impl Hud {
                 break;
             }
             let shows = [self.planet_details, self.planet_view];
-            let Some(line) = main_screen::planet_line(state, me, &self.names, spot, shows) else {
+            let Some(mut line) = main_screen::planet_line(state, me, &self.names, spot, shows)
+            else {
                 continue;
             };
+            let picked = main_screen::planet_picked_for(state, me, spot, queued);
+            main_screen::mark_planet_line(&mut line, picked);
             let at = [list.at[0], y];
             let shift = |d: [f32; 2]| [at[0] + d[0], at[1] + d[1]];
             if let Some(g) = self.planet_globe(&line, painter) {

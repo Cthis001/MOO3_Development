@@ -240,7 +240,11 @@ region that is not the owner's own people's. Left out:
   (`CustomRace::people`). The original gives every player's race a record of
   its own, numbered by slot + 4 (`0x6cb3a0`), so there two empires of one
   race are always two peoples; in the port they are one when neither has
-  picks of its own.
+  picks of its own. A race's standard picks go with its people too, onto
+  a planet another empire took (plan 9.6): until then the port gave them
+  the bare row, and a Cynoid mine under a Nommo empire made 12 where the
+  KLACKON game's saves have 14. Mines equal to the next save there went
+  from 64 of 68 to 68 of 69.
 - The AI's region score (`0x6bd690`) takes the region's species, or the
   asking empire's for an empty region. The port uses the owner's for all.
 

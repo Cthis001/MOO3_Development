@@ -956,10 +956,6 @@ pub(crate) struct PlanetLists {
     chain: Modifiers,
     /// How many of the chain's first entries are the asking empire's.
     asker: usize,
-    /// The asking empire's people and their picks. An empire's race is a
-    /// record of its own (`0x4adaf0`: the race's row with the picks put
-    /// on it), so the picks go with its people, not with its planets.
-    own: Option<(People, Vec<Entry>)>,
     /// Each region's own list, once.
     regions: Vec<Modifiers>,
     /// How many times the planet's specials are on its lists
@@ -984,10 +980,7 @@ impl PlanetLists {
         let owned = planet.owner.is_some() && !fresh;
         let copies = if owned { 1 } else { 2 };
         let mut chain: Vec<Entry> = Vec::new();
-        let mut own = None;
-        if let Some((info, effects)) = asker {
-            let picks = info.race.picks.iter().filter_map(Entry::from_data);
-            own = Some((crate::migration::people_of(info), picks.collect()));
+        if let Some((_, effects)) = asker {
             chain.extend_from_slice(effects);
         }
         let asker = chain.len();
@@ -1001,7 +994,6 @@ impl PlanetLists {
         Self {
             chain: Modifiers(chain),
             asker,
-            own,
             regions: region_lists(rules, planet),
             copies,
             owned,
@@ -1019,13 +1011,7 @@ impl PlanetLists {
 
     /// The row of modifiers `info`'s people bring (`0x6cab60`).
     fn row(&self, info: &RaceInfo<'_>) -> Modifiers {
-        let race = info.race.modifiers.iter().filter_map(Entry::from_data);
-        let who = crate::migration::people_of(info);
-        let picks = self.own.iter().filter(|(p, _)| *p == who);
-        Modifiers(
-            race.chain(picks.flat_map(|(_, l)| l.iter().copied()))
-                .collect(),
-        )
+        Modifiers(people_row(info))
     }
 
     /// The planet's chain: its own list and its reader's.
@@ -1259,11 +1245,11 @@ fn species_of(info: &RaceInfo<'_>, tables: &PopulationTables, planet: &Planet) -
     }
 }
 
-/// The row of modifiers a people that is no empire's brings (`0x6cab60`):
-/// its race's, without picks.
-fn plain_row(info: &RaceInfo<'_>) -> Vec<Entry> {
-    let row = info.race.modifiers.iter();
-    row.filter_map(Entry::from_data).collect()
+/// The row of modifiers a people brings wherever it lives (`0x6cab60`),
+/// its race's picks on it: every empire's race is a record of its own
+/// with them (`0x4adaf0`), and natives' races have none.
+fn people_row(info: &RaceInfo<'_>) -> Vec<Entry> {
+    info.modifiers(&[]).0
 }
 
 /// Who lives in each region of a planet the race `info` owns, where it is
@@ -1293,7 +1279,7 @@ pub(crate) fn locals(
         let mut species = species_of(&people, tables, planet);
         let mut row = Vec::new();
         if here.is_some() {
-            row = plain_row(&people);
+            row = people_row(&people);
         } else {
             species.mine_family = -1;
         }

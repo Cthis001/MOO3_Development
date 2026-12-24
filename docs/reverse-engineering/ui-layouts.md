@@ -691,8 +691,8 @@ for: the picked one; under Dominant the one most of the planet's people are,
 or the viewer's own where nobody lives. It sets
 
 * the habitability arrow (`0x4c8f70`);
-* on planets not the viewer's, the fertility word and the gravity's colour
-  (`0x4c9e70`);
+* on planets not the viewer's, the fertility word, for the regions nobody
+  lives in (below), and the gravity's colour (`0x4c9e70`);
 * the species of the empty regions in the most population (`0x4cbc60`, slot
   171; a region with people keeps its own people's limit, `0x6bc420`);
 * the Fertility sort.
@@ -706,8 +706,32 @@ Classification and Military (`PLSSDEBQ`, `SP`, `EC`, `CL`, `MI`).
 
 The port does all this (`planet_sort_key`, `shown_species` and
 `judged_species` in `main_screen.rs`), but for the most population, which
-does not follow VIEW BY yet. The fertility and minerals words' own colours
-(`0x4c9e20`, `0x4c9dd0`, under a flag at `0x958a58`) are not ported.
+does not follow VIEW BY yet. The fertility and minerals words are white: their
+own colours (`0x4c9e20`, `0x4c9dd0`) wait on a hidden flag (`0x958a58`), off
+unless the player types a certain name, and are not ported.
+
+### Fertility and minerals words (plan `plans/planet-ratings.md`)
+
+Traced in the exe; the words and rows QA read in the original on the turn-200
+KLACKON save come out the same.
+
+* **Fertility** (planet base slot 26, `0x6aed90`): each region's level
+  (`0x6bc3c0`), sorted from the poorest; the average of the lower half of them
+  (half the count, rounded up), a half rounding up. A region someone lives in
+  goes by its own people's climate class. The species asked for, VIEW BY's or
+  the dominant one, counts only for empty regions.
+* **Minerals**, on this list alone (slot 28, `0x6aef00`): the same average of
+  the regions' mineral levels (`0x6694d0`), the planet's rating with
+  `MineralTerrainMod` for the region's people and terrain, 0 to 5; the plain
+  rating in an empty region. So most settled planets read lower than their
+  rating. The Minerals **sort**, the SURVEY panel (`0x48ea50`), the planet
+  screen (`0x572b30`) and ground combat (`0x442050`) use the plain rating.
+* SURVEY asks fertility for the viewer's own species, and on the viewer's own
+  planets for the dominant one; the planet screen always for the dominant one.
+* **Specials** (`0x4ca660`): the planet's two name slots, `+0x138` and
+  `+0x140`, in order; the same name twice is written twice. Galaxy making
+  (`0x6c8240`) fills them from the regions in order, then the planet's own.
+  Taking the first out moves the second up (`0x693ee0`). Saves keep them.
 
 ### Filters, details and order buttons (plan `plans/planets-filters-details.md`)
 
@@ -765,9 +789,34 @@ A press is kept as a pick (`0x4cc020`) and the picks go out together
 ([`ai.md`](ai.md), "Three lists").
 
 The port: `planet_passes`, `planet_line`, `planet_bases` and
-`planet_order_active` in `main_screen.rs`. Its two ship buttons still send
-the first idle ship at once and do nothing without one. A button is drawn
-pressed when its order stands (`planet_order_shows`).
+`planet_order_active` in `main_screen.rs`; `planet_order` switches the lists
+(orders of the turn, `Command::SetColonyTarget` and `SetOutpostTarget`).
+
+**What shows a pick** (traced, not watched; `0x4cbfa0` answers for a planet
+and a button, clicks not yet sent first).
+
+* The button: `but_radio02_2pb` is 90 by 30, four frames: raised, sunk, and
+  both at half opacity. Active is frame 0, active and picked frame 1; greyed
+  adds 2. The port does the same (`planet_order_shows`). While picked, the original also
+  moves the words 2 right and 2 down (`0x4cc800`); the port does not. A greyed
+  button there keeps the value of the planet picked before, so it can stay
+  sunk; the port's goes by the planet.
+* The line (`0x4c9180`): three 15 by 15 pictures right of the habitability
+  bar, at 95, 19 (`_colony`, `ico_plnts_colshipSent`), 95, 39 (`_outpost`,
+  `ico_plnts_outshipSent`) and 95, 59 (`_migrat`, `ico_plnts_policset`);
+  nothing where the planet is not picked. `mark_planet_line` in the port.
+
+**The star system screen's SEND COLONY and SEND OUTPOST** (`0x589100`,
+`0x58a7f0`, traced). With no force picked, or one without the right pods, a
+click switches the planet on the list at once, and the button reads CANCEL
+COLONY or CANCEL OUTPOST for a listed planet. Ships on their way do not count.
+Both are grey on the viewer's own planet, and SEND OUTPOST where anyone has an
+outpost; another empire's planet does not grey SEND COLONY. With a force picked
+that has the pods, the button reads CREATE COLONY or CREATE OUTPOST and sends
+that force itself, or CANCEL and calls it back. The port (`settle_button` in
+`system_screen.rs`) does this, but has no order that calls a task force back,
+so its button is grey then. The port's marks beside a planet show for listed
+planets, and for ships on their way too.
 
 ## SitRep (QA v4)
 
@@ -3647,7 +3696,7 @@ with `CtrldByR` in place of income and shipyard), root `PlntInfo` at
 | `PopulatR` | `%d / %d`: people now and at most for the player's race, each times 1000, rounded; `PIFUNKWN` if not known |
 | `DomPopuR` | `%raceName% - %percent%%`, or `CMNNONE2` |
 | `MinrRchR` | `MINER` word |
-| `AvgFertR` | `PLFRT` word of the average fertility of the better half of the regions, rounded up (`0x6aed90`) |
+| `AvgFertR` | `PLFRT` word of the average fertility of the poorer half of the regions (`0x6aed90`) |
 | `PlntGrvR` | `PlGrv` word, coloured by how well the player's race works there |
 | `PlntSzeR` | regions (`MOONS` format with moons) |
 | `GrosIncR` | the player's own planets: income, `CMNNONE2` at 0; others `Unknown` |

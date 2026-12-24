@@ -134,7 +134,7 @@ pub struct Goal {
 /// The original reads the priority as unsigned, so one below 0 is a huge
 /// number: with nothing to serve it the weight comes out as the priority
 /// itself, below 0, but with one item it is about 2,147,483,600
-/// ([`crate`]'s bug 156).
+/// ([`crate`]'s bug 162).
 ///
 /// The job of a planet has no leader to add to the weight, and the
 /// distance from the empire's capital comes off it (`0x655650`, in whole

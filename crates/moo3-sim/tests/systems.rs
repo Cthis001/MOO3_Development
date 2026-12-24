@@ -6672,7 +6672,8 @@ fn real_computer_empires_redesign_their_ships() {
     s.empires[1].tech.refits = (0..6).collect();
     s.advance(&[]);
     let e = &s.empires[1];
-    assert!(e.tech.refits.is_empty());
+    // Only what it learned at the end of this turn may wait.
+    assert!(e.tech.refits.len() <= 1, "{:?}", e.tech.refits);
     assert!(e.designs.len() > before);
     // The AI no longer picks the old designs of the redesigned missions.
     assert!(e.designs[..before]

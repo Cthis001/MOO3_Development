@@ -139,11 +139,11 @@ addr	row	verdict	port	note
 0x624380	8.10	Covered	moo3-sim/src/ai.rs	tAIMilitary slot 10: deployments and build requests.
 0x624670	8.10	Covered	moo3-sim/src/settling.rs	Adds a planet to the request list when an empire's scan of it is raised.
 0x624e90	8.10	Covered	moo3-sim/src/settling.rs	Drops a planet from every empire's request list when it is taken.
-0x625a70	8.10	Covered	moo3-sim/src/settling.rs	A colony ship's target: the player's list first (empty for computers), else the draw the port makes.
-0x626210	8.10	Gap		Picks an outpost target from the player's list (orders 66, 68; not in the sim).
-0x626980	8.10	Gap		Drops entries of the player's target list with order 68 (not in the sim).
-0x626ad0	8.10	Gap		Re-aims colony task forces at the player's own target list. The list is filled only by the galaxy map's orders 66 and 68, which the sim does not have; a computer's list is always empty.
-0x626fa0	8.10	Gap		Re-aims outpost task forces at the player's list (orders 66, 68; not in the sim).
+0x625a70	8.10	Covered	moo3-sim/src/ai.rs	A colony ship's target: drawn from the empire's own list first, else the military's own draw.
+0x626210	8.10	Covered	moo3-sim/src/ai.rs	Draws an outpost target from the empire's list.
+0x626980	8.10	Covered	moo3-sim/src/targets.rs	Drops the planets that have an owner, or the empire's outpost, from the target lists.
+0x626ad0	8.10	Covered	moo3-sim/src/ai.rs	Sends system ships and idle task forces at a listed planet's star to it, colony ships.
+0x626fa0	8.10	Covered	moo3-sim/src/ai.rs	The same for outpost ships.
 0x629e90	8.10	Covered	moo3-sim/src/military_ai.rs	The first item a colony can build from its buildable list.
 0x62b670	8.10	Covered	moo3-sim/src/military_ai.rs	The 0.2-floor lottery over missions 0, 1, 3, 4 for an orbital ship.
 0x632470	8.10	Covered	moo3-sim/src/military_ai.rs	The least of a system's planets' defences.
@@ -353,7 +353,7 @@ addr	row	verdict	port	note
 0x623030	8.10	N/A		Constructor: fills in an object's first values; the port's own types start with theirs.
 0x624010	8.9	N/A		Deletes the object (its C++ destructor).
 0x624060	8.9	N/A		Deletes the object (its C++ destructor).
-0x625e10	8.10	N/A		List or string upkeep (add, drop, find, clear or copy an entry); the port uses its own collections.
+0x625e10	8.10	Covered	moo3-sim/src/targets.rs	Order 69 adds an outpost target; 0x6265b0 says whether a ship is on its way already.
 0x626900	8.10	Covered	moo3-sim/src/ai.rs	Order in which a computer empire's ministries and sector admirals act.
 0x6296c0	8.10	N/A		Empty in the shipped game.
 0x62a340	8.9	N/A		Returns a field.
