@@ -354,6 +354,7 @@ mod tests {
                 star,
                 planets,
                 blockaded: Vec::new(),
+                old_claims: Vec::new(),
             }),
         ];
         // The homeworld at orbit 4 came first, then orbit 1.
@@ -435,6 +436,7 @@ mod tests {
                     ..crate::planet_buildings::tests::planet(Vec::new())
                 }],
                 blockaded,
+                old_claims: Vec::new(),
             })
         };
         let holdings = [(0, vec![1]), (1, vec![1])];

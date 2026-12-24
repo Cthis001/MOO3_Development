@@ -63,7 +63,8 @@ pub(crate) fn base_value(regions: &[ColonyRegion], gravity: Fixed, growth: &[Fix
 
 /// The empires with something at each star, as the original keeps a system
 /// object for each (`tSystemImp`), and whether it is a planet (slot 75) or
-/// only people on planets nobody owns, outposts among them (slot 78).
+/// only people on planets nobody owns, outposts among them, or regions it
+/// lost there and still lists ([`crate::system::OldClaim`]; slot 78).
 pub(crate) type Present = Vec<Vec<(EmpireId, bool)>>;
 
 pub(crate) fn present(systems: &[Option<StarSystem>]) -> Present {
@@ -79,6 +80,7 @@ pub(crate) fn present(systems: &[Option<StarSystem>]) -> Present {
         for e in unowned
             .flat_map(|p| &p.body.regions)
             .filter_map(|r| r.holder)
+            .chain(s.iter().flat_map(|s| &s.old_claims).map(|c| c.empire))
         {
             if !out.iter().any(|&(o, _)| o == e) {
                 out.push((e, false));
@@ -194,16 +196,23 @@ impl Map<'_> {
     }
 
     /// Whether a way may go on from the star (`0x6d33f0`): the empire has
-    /// planets or people there itself, or it has explored the star and
-    /// every empire that has any there, the Guardian too, has a treaty in
-    /// force with it (`0x5be1d0`).
-    fn passes(&self, empire: EmpireId, star: usize) -> bool {
+    /// planets or people there itself, or still lists a region it lost
+    /// there ([`crate::system::OldClaim`]), or it has explored the star and
+    /// every empire of which the same is true, the Guardian too, has a
+    /// treaty in force with it (`0x5be1d0`).
+    pub(crate) fn passes(&self, empire: EmpireId, star: usize) -> bool {
+        let system = self.systems.get(star).and_then(Option::as_ref);
         let there = || {
-            self.planets(star).iter().flat_map(|p| {
+            let planets = self.planets(star).iter().flat_map(|p| {
                 p.owner
                     .into_iter()
                     .chain(p.body.regions.iter().filter_map(|r| r.holder))
-            })
+            });
+            planets.chain(
+                system
+                    .iter()
+                    .flat_map(|s| s.old_claims.iter().map(|c| c.empire)),
+            )
         };
         there().any(|e| e == empire)
             || self.explored(empire, star) && there().all(|e| self.diplomacy.in_treaty(empire, e))
@@ -726,6 +735,52 @@ mod tests {
         assert_eq!(worth(vec![ours(3), theirs(3), wild(10)]), Some(16));
         // Nowhere to land.
         assert_eq!(worth(vec![theirs(3), wild(10)]), None);
+    }
+
+    /// Whoever is settled over still counts as being at the star, as the
+    /// original's saves show it (turn 72 of one game: star 37, orbit 6).
+    #[test]
+    fn people_settled_over_stay_listed_at_the_star() {
+        let (me, winner) = (EmpireId(1), EmpireId(2));
+        let region = |holder: Option<EmpireId>| Region {
+            holder,
+            population: Fixed::ONE,
+            ..crate::planet_buildings::tests::region([None; 3], 0)
+        };
+        let mut p = crate::planet_buildings::tests::planet(Vec::new());
+        p.owner = None;
+        p.body.regions = vec![region(Some(me)), region(None), region(Some(winner))];
+        let orbit = p.orbit;
+        let mut s = StarSystem {
+            star: crate::system::StarInfo {
+                luminosity_class: "V".into(),
+                spectral: "G2".into(),
+                temperature: 5800,
+                luminosity: Fixed::ONE,
+                mass: Fixed::ONE,
+                radius: Fixed::ONE,
+                first_orbit: 1,
+                age: 1000,
+            },
+            planets: vec![p],
+            blockaded: Vec::new(),
+            old_claims: Vec::new(),
+        };
+        let at = |s: &StarSystem| present(&[Some(s.clone())])[0].clone();
+        assert_eq!(at(&s), [(me, false), (winner, false)]);
+
+        s.settle_claims(orbit, winner);
+        s.planets[0].owner = Some(winner);
+        for r in &mut s.planets[0].body.regions {
+            r.holder = None;
+        }
+        assert_eq!(at(&s), [(winner, true), (me, false)]);
+        assert_eq!(s.old_claims.len(), 1);
+
+        // Left empty and settled by the one listed there: its entry goes.
+        s.planets[0].owner = None;
+        s.settle_claims(orbit, me);
+        assert!(s.old_claims.is_empty());
     }
 
     #[test]

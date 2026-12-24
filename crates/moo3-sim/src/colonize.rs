@@ -749,6 +749,7 @@ mod tests {
             };
             vec![Some(StarSystem {
                 blockaded: Vec::new(),
+                old_claims: Vec::new(),
                 star: crate::system::StarInfo {
                     luminosity_class: "V".into(),
                     spectral: "G2".into(),

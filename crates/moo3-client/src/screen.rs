@@ -312,8 +312,8 @@ pub struct View {
     /// box's scroll bar thumb shows where the list is ([`scrolled`]).
     pub scroll: std::collections::BTreeMap<String, usize>,
     /// Scroll bar thumbs, by the name their `SCRLTHMB` gives
-    /// (`PFlagShk`): where they start and how long they are, as parts of
-    /// their track.
+    /// (`PFlagShk`), or `box/name` for one of several: where they start and
+    /// how long they are, as parts of their track.
     pub thumbs: std::collections::BTreeMap<String, [f32; 2]>,
     /// Scroll bars, by the same names, with nothing to scroll: they show
     /// no thumb and their arrows are greyed.
@@ -1776,15 +1776,29 @@ fn find_inside<'a>(layout: &'a Layout, rect: &Node, name: &str) -> Option<(&'a N
 /// Whether the scroll bar whose thumb is called `thumb` goes, arrows and
 /// all, while everything fits: `0x40` in the thumb's flags (`0x706c10`).
 pub fn bar_goes(layout: &Layout, thumb: &str) -> bool {
-    layout.nodes.iter().any(|n| {
-        n.class.text() == "SCRLTHMB"
-            && n.values
-                .iter()
-                .any(|v| matches!(v, Value::Tag(t) if t.text() == thumb))
-            && n.values
-                .iter()
-                .any(|v| matches!(v, Value::U8(flags) if flags & 0x40 != 0))
-    })
+    layout.nodes.iter().any(|n| goes(n, thumb))
+}
+
+fn goes(hook: &Node, thumb: &str) -> bool {
+    hook.class.text() == "SCRLTHMB"
+        && hook
+            .values
+            .iter()
+            .any(|v| matches!(v, Value::Tag(t) if t.text() == thumb))
+        && hook
+            .values
+            .iter()
+            .any(|v| matches!(v, Value::U8(flags) if flags & 0x40 != 0))
+}
+
+/// As [`bar_goes`], for the bar inside `rect`: the fleet panel's two boxes
+/// call their thumbs the same.
+fn bar_goes_in(layout: &Layout, rect: &Node, thumb: &str) -> bool {
+    layout.hooks(rect).into_iter().any(|h| goes(h, thumb))
+        || layout
+            .children(rect)
+            .into_iter()
+            .any(|c| bar_goes_in(layout, c, thumb))
 }
 
 /// A box with a scrolling list (`SCRRHOOK`) the view scrolls: draws the
@@ -1853,8 +1867,17 @@ fn scroll_box(
         if scrolled.last == 0 && view.greyed.contains(&name) {
             v.still.push(thumb.clone());
         }
-        v.thumbs.entry(thumb.clone()).or_insert(t);
-        let goes = view.bare.contains(&name) || bar_goes(layout, &thumb);
+        // By its box first (`box/thumb`), where two share a name.
+        let own = format!("{}/{thumb}", rect.name.text());
+        match view.thumbs.get(&own) {
+            Some(&own) => {
+                v.thumbs.insert(thumb.clone(), own);
+            }
+            None => {
+                v.thumbs.entry(thumb.clone()).or_insert(t);
+            }
+        }
+        let goes = view.bare.contains(&name) || bar_goes_in(layout, rect, &thumb);
         if scrolled.last == 0 && goes {
             // The bar's parts are the box's children but the list.
             let parts = layout

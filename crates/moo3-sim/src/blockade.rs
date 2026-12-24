@@ -130,6 +130,7 @@ mod tests {
             },
             planets: vec![planet(1, A), planet(2, B)],
             blockaded: Vec::new(),
+            old_claims: Vec::new(),
         })]
     }
 

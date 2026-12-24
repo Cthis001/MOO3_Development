@@ -320,6 +320,55 @@ pub struct StarSystem {
     /// The empires whose systems here are blockaded (`tSystemImp`
     /// `+0x8c`), in id order; see [`crate::blockade`].
     pub blockaded: Vec<EmpireId>,
+    /// Regions an empire's system here still lists though they are not its
+    /// any more, in the order they were lost.
+    pub old_claims: Vec<OldClaim>,
+}
+
+/// A region an empire's system object (`tSystemImp` `+0x6c`, saved as
+/// `System.references`) lists after losing it.
+///
+/// An empire's system lists its regions on planets nobody owns, and goes
+/// when it has neither planets nor listed regions left. When such a planet
+/// gets an owner (`0x69c8b0`), every region is made the owner's first
+/// (`0x693c90`) and only then taken off the list of whoever holds it
+/// (`0x69d230`): the owner's own. Another empire's stay listed for good, so
+/// it still counts as being at the star. A bug of the original's, kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OldClaim {
+    pub empire: EmpireId,
+    pub orbit: u8,
+    pub region: u8,
+}
+
+impl StarSystem {
+    /// A planet nobody owned becomes `owner`'s: what the empires' lists of
+    /// regions make of it ([`OldClaim`]). Call it while the regions are
+    /// still held as they were.
+    pub(crate) fn settle_claims(&mut self, orbit: u8, owner: EmpireId) {
+        let Some(planet) = self.planets.iter().find(|p| p.orbit == orbit) else {
+            return;
+        };
+        for (i, r) in planet.body.regions.iter().enumerate() {
+            let region = i as u8;
+            let of = |empire| OldClaim {
+                empire,
+                orbit,
+                region,
+            };
+            if r.holder == Some(owner) {
+                // Its own entry goes; an older one for the region stays.
+                continue;
+            }
+            if let Some(e) = r.holder {
+                self.old_claims.push(of(e));
+            }
+            // With no entry of its own to go, an older one does.
+            if let Some(k) = self.old_claims.iter().position(|&c| c == of(owner)) {
+                self.old_claims.remove(k);
+            }
+        }
+    }
 }
 
 /// Highest orbit a planet may take.
@@ -606,6 +655,7 @@ impl StarSystem {
             star,
             planets: Vec::new(),
             blockaded: Vec::new(),
+            old_claims: Vec::new(),
         };
         // Step 11.
         if first_orbit > LAST_PLANET_ORBIT {
@@ -921,6 +971,12 @@ impl StableHash for StarSystem {
         for e in &self.blockaded {
             h.u8(0x42);
             h.u32(e.0);
+        }
+        for c in &self.old_claims {
+            h.u8(0x43);
+            h.u32(c.empire.0);
+            h.u8(c.orbit);
+            h.u8(c.region);
         }
     }
 }

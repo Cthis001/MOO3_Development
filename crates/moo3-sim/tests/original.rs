@@ -2455,3 +2455,29 @@ fn saved_planets_have_passed_the_ownership_check() {
     }
     println!("{loose} planets with settlers nobody owns, {marked} targets");
 }
+
+/// The way to Tegmine from Drakka goes by Keoan, a system of an empire the
+/// player is at war with: people of the player's lived on Keoan VIII when
+/// it was settled over them, and the original never takes such a region
+/// off the empire's list for the star (`System.references`), so its fleets
+/// may still pass there (`0x6d33f0`). Seen on screen: Keoan, Tania, Achird,
+/// Tegmine; and to Jobe by Tarsin and Que.
+#[test]
+fn turn_200_routes_pass_where_people_were_settled_over() {
+    let Some(state) = turn_200() else {
+        return;
+    };
+    let me = state.empires.iter().find(|e| e.name == "KLACKON").unwrap();
+    let at = |name: &str| {
+        let i = state.galaxy.names.iter().position(|n| n == name).unwrap();
+        moo3_core::StarId(i as u32)
+    };
+    let way = |to: &str| {
+        moo3_sim::travel::path(&state, me.id, at("Drakka"), at(to))
+            .iter()
+            .map(|s| state.galaxy.names[s.0 as usize].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(way("Tegmine"), ["Keoan", "Tania", "Achird", "Tegmine"]);
+    assert_eq!(way("Jobe"), ["Tarsin", "Que", "Jobe"]);
+}

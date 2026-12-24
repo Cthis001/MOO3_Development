@@ -401,18 +401,43 @@ grows from its first stars by the cheapest travel cost, each link at its slot
 | A person's task force (`0x44d48f`, then `0x44d4d1`) | `0xa`, then 0 when there is no such way |
 
 **Stars it may pass (`0x6d33f0`, row 9.4).** A way goes on from a star
-where the empire holds planets or regions. It goes on from any other only
-when the empire has explored it and has a treaty in force (`0x5be1d0`) with
-everyone who holds something there, the Guardian included: war, plain
-neutrality and no contact all block. Any star may still be where a way ends.
-Port: `settling::Map::passes`.
+where the empire has a system object (`tSystemImp`). It goes on from any
+other only when the empire has explored it and has a treaty in force
+(`0x5be1d0`) with everyone who has one there, the Guardian included: war,
+plain neutrality and no contact all block. Any star may still be where a way
+ends. Port: `settling::Map::passes`.
 
-So only defence, the strike and a person's fallback may leave the lanes, at 20
-times the cost. In 70 turns of the original's autosaves no task force does.
+An empire's system object lists its planets there and its regions on planets
+nobody owns (`+0x6c`, saved as `System.references`), and goes when both lists
+are empty. When such a planet gets an owner (`0x69c8b0`, at `0x69ce80`),
+`0x693c90` first makes every region the new owner's, and only then the loop at
+`0x69d230` takes each region off the list of whoever holds it: the new
+owner's. **Another empire's people settled over stay on their empire's list
+for good**, so that empire goes on passing the star, whoever holds it and
+whatever the treaties, and still counts as being there. On the turn-200 save
+the KLACKON pass Keoan, held by an empire they are at war with, because their
+people on Keoan VIII were settled over. In all five planets of the autosaves
+settled over while others still lived there the entries stayed (turns 72, 79
+twice, 81 and 199). Port: `system::OldClaim`, read from a save's references
+and kept by `StarSystem::settle_claims`
+([original-bugs.md](../original-bugs.md), 167).
+
+**A person's way (`0x44d290`).** The flags are 10, then 0 when that way costs
+nothing (there is none). The first star gets no exemption in the tree
+(`0x6d2e70`, `0x6d3150`), so from a star the empire may not pass there is only
+the second try. Flags 0 let any star be passed, but an unknown lane costs the
+off-road price (`0x6d2de0`, 20 times), as does leaving the lanes, and the last
+leg may be straight from any star reached (`0x6d32a0`). Port: `travel::path`,
+`way_any`.
+
+So only defence, the strike and a person's second try may leave the lanes, at
+20 times the cost. In 70 turns of the original's autosaves no task force does.
 The port (`settling::links`, `route`, `any_route`) keeps every computer's way
-to the lanes; the strike and a person's way leave them only when no lane leads
-there. Defence does not: such a trip would nearly always be past the turns it
-allows.
+to the lanes; the strike leaves them only when no lane leads there. Defence
+does not: such a trip would nearly always be past the turns it allows. Two
+differences are left in the computers' ways: the port lets a way begin at a
+star the empire may not pass, and leaves out unknown lanes where the original
+charges the off-road price.
 
 ## Settling an empire's own systems (pass 181)
 
