@@ -824,10 +824,10 @@ impl Window {
         Answer::Stay
     }
 
-    /// Escape while no name is typed: closes the box over the screen, or an
-    /// open list. Whether there was one.
+    /// Escape while no name is typed: closes the box over the screen.
+    /// Whether there was one.
     pub fn escape(&mut self) -> bool {
-        self.error.take().is_some() || self.menu.take().is_some()
+        self.error.take().is_some()
     }
 
     fn span(&self) -> Span {
@@ -999,7 +999,10 @@ impl Window {
             hit.name == MENU_BOX && hit.at == [panel[0] + place[0], panel[1] + place[1]]
         });
         if let Some((menu, ..)) = menu {
-            self.menu = Some(menu);
+            // The box takes the left button alone.
+            if !right {
+                self.menu = Some(menu);
+            }
             return Answer::Stay;
         }
         match hit.name.as_str() {

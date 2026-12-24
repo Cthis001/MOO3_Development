@@ -1423,6 +1423,11 @@ impl Exchange {
         self.draft.menu
     }
 
+    /// Closes the emphasis list; whether it was down.
+    pub fn close_list(&mut self) -> bool {
+        std::mem::take(&mut self.draft.menu)
+    }
+
     /// The open emphasis list, under its box.
     fn menu_list(&self, game: &Game, areas: &[Area]) -> Option<Dropdown> {
         let b = named(areas, EMPHASIS)?;
@@ -1446,6 +1451,7 @@ impl Exchange {
         at: [f32; 2],
         q: [f32; 2],
         double: bool,
+        right: bool,
     ) -> Option<Click> {
         *self = self.now(game);
         if self.panel == Panel::Inbox {
@@ -1480,7 +1486,7 @@ impl Exchange {
                 return Some(click);
             }
             Some(EMPHASIS) => {
-                self.draft.menu = !greyed(EMPHASIS);
+                self.draft.menu = !right && !greyed(EMPHASIS);
                 return Some(click);
             }
             Some(b @ (PREVIOUS | NEXT)) => {
@@ -2106,9 +2112,13 @@ mod tests {
         }
 
         fn press(&mut self, q: [f32; 2], double: bool) {
+            self.press_with(q, double, false);
+        }
+
+        fn press_with(&mut self, q: [f32; 2], double: bool, right: bool) {
             let mut x = self.x.clone();
             let c = x
-                .click(&self.game(), self.layouts, [0.0; 2], q, double)
+                .click(&self.game(), self.layouts, [0.0; 2], q, double, right)
                 .expect("a click on the panel");
             self.x = x;
             self.queued.extend(c.order);
@@ -2212,6 +2222,13 @@ mod tests {
         // A kind, said another way, and sent.
         desk.offer(d::THREAT, false);
         assert!(!desk.greyed(SEND));
+        // The right button opens no list.
+        let on = named(&desk.areas(), EMPHASIS).unwrap().at;
+        desk.press_with([on[0] + 2.0, on[1] + 2.0], false, true);
+        assert!(!desk.x.menu_open());
+        desk.button(EMPHASIS);
+        assert!(desk.x.close_list() && !desk.x.close_list());
+        assert_eq!(desk.x.panel, Panel::New);
         desk.button(EMPHASIS);
         let list = desk.x.menu_list(&desk.game(), &desk.areas()).unwrap();
         assert_eq!(list.items.len(), 7);
