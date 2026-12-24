@@ -19,7 +19,7 @@ All of it was read in the original's code; none was watched in play.
 * The Planets tab shows picks: the button pressed and a mark on the line, for
   migration too. The star system screen's SEND COLONY and SEND OUTPOST use the
   same lists, or send the picked ship.
-* Original faults kept: rows 147 to 149 of `docs/original-bugs.md`. Row 150 is
+* Original faults kept: rows 153 to 155 of `docs/original-bugs.md`. Row 156 is
   not kept, because it would differ between machines.
 
 ## Left

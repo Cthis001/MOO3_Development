@@ -16,6 +16,19 @@ use moo3_data::rules::DiplomacyRules;
 use crate::diplomacy::{self as d, Diplomacy, Party, Relation, Side, Stance};
 use crate::senate::{punish, Senate};
 
+/// The weight a proposal is listed at. `LottryWt` is blank for an exchange
+/// and the original's loader seems to skip a blank cell (`0x5bfb1b`), which
+/// leaves whatever was in memory. Its computers do send exchanges (13 in
+/// the saves of turns 31 to 100), so that is above 0. An exchange is alone
+/// in its list, or nearly always, so 1 stands for it.
+fn list_weight(kind: u8, lottery: i64) -> i64 {
+    if kind == d::EXCHANGE && lottery == 0 {
+        1
+    } else {
+        lottery
+    }
+}
+
 /// What the foreign office reads besides the two empires.
 pub struct View<'a> {
     /// What the empires know, for the items they give and ask for.
@@ -344,7 +357,7 @@ impl View<'_> {
             return 0;
         };
         let mut asking = row.asking_check;
-        let mut lottery = row.lottery;
+        let mut lottery = list_weight(kind, row.lottery);
         let roll = roll100(rng);
         let member = self.member(me.id);
         let isolated = member && self.senate.is_punished(other, punish::ISOLATION);
@@ -403,9 +416,8 @@ impl View<'_> {
 
     /// A demand's interest (`0x5bd2a0`), only of an empire it has a
     /// treaty with: its `LottryWt` when this empire lost more than
-    /// the other in the wars both are in, and a roll of 1 to 100 is below
-    /// half the gap. (The original asks that of last turn's losses too,
-    /// and takes the gap from those; the port keeps only this turn's.)
+    /// the other in the wars both are in, both this turn and the last,
+    /// and a roll of 1 to 100 is below half of last turn's gap.
     fn demand_interest(
         &self,
         r: &Relation,
@@ -418,14 +430,17 @@ impl View<'_> {
         }
         let losses = |a: EmpireId, b: EmpireId| {
             let r = self.diplomacy.relation(a, b)?;
-            let at_war = r.stance == Stance::War;
-            r.side(a).filter(|_| at_war).map(|s| s.war_score.round())
+            let s = r.side(a).filter(|_| r.stance == Stance::War)?;
+            Some([s.war_score.round(), s.last_war_score.round()])
         };
-        let gap: i64 = known_to_both(self.diplomacy, me, other)
-            .into_iter()
-            .filter_map(|x| Some(losses(me, x)? - losses(other, x)?))
-            .sum();
-        if gap > 0 && roll100(rng) < gap / 2 {
+        let (mut now, mut before) = (0, 0);
+        for x in known_to_both(self.diplomacy, me, other) {
+            if let (Some(m), Some(o)) = (losses(me, x), losses(other, x)) {
+                now += m[0] - o[0];
+                before += m[1] - o[1];
+            }
+        }
+        if now > 0 && before > 0 && roll100(rng) < before / 2 {
             self.lottery(d::DEMAND)
         } else {
             0
@@ -801,6 +816,15 @@ pub fn choose(view: &View, me: &Party, other: &Party, rng: &mut GameRng) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_exchange_is_listed_though_its_weight_is_blank() {
+        assert_eq!(list_weight(d::EXCHANGE, 0), 1);
+        // A mod that fills the cell in is obeyed.
+        assert_eq!(list_weight(d::EXCHANGE, 30), 30);
+        assert_eq!(list_weight(d::DEMAND, 0), 0);
+        assert_eq!(list_weight(d::CEASE_FIRE, 0), 0);
+    }
 
     #[test]
     fn bands_are_found_from_the_bottom() {

@@ -19,8 +19,8 @@ use moo3_data::rules::{GameRules, SpeciesHabitability};
 
 use crate::economy::{BaseValues, Conditions, Context, Local, Species};
 use crate::government::{
-    empire_taxes, oppression_unrest, planet_taxes, planet_unrest, starvation_unrest, system_taxes,
-    tags as unrest_tags, tax_unrest, update_unrest, viceroy_rate, TaxRates,
+    empire_taxes, planet_taxes, planet_unrest, system_taxes, tags as unrest_tags, tax_unrest,
+    update_unrest, viceroy_rate, TaxRates,
 };
 use crate::modifiers::{Combine, Entry, Modifiers, Tag};
 use crate::population::{
@@ -1533,6 +1533,208 @@ pub fn own_modifiers(state: &crate::GameState, planet: &Planet) -> Modifiers {
         .unwrap_or_default()
 }
 
+/// Every owned planet's modifiers as they stand, with what the government
+/// areas push now, by star and place in its system (empty for the rest).
+/// Only the systems `wanted` picks are worked out, and only their areas
+/// push.
+fn standing_modifiers(
+    state: &crate::GameState,
+    wanted: impl Fn(usize, &StarSystem) -> bool,
+) -> Vec<Vec<Modifiers>> {
+    let Some(rules) = state.races.as_deref() else {
+        return Vec::new();
+    };
+    let effects: Vec<_> = state.empires.iter().map(|e| e.effects()).collect();
+    let economies: Vec<_> = state
+        .empires
+        .iter()
+        .zip(&effects)
+        .map(|(e, fx)| EmpireEconomy {
+            id: e.id,
+            race: e.race,
+            government: e.government,
+            taxes: e.taxes,
+            oppression: e.oppression,
+            slave_oppression: e.slave_oppression,
+            effects: fx,
+            holdings: &e.holdings,
+            kept_taxes: &e.kept_taxes,
+            military_grants: 0,
+        })
+        .collect();
+    // The areas store each region's infrastructure, so on a copy.
+    let mut systems: Vec<Option<StarSystem>> = state
+        .galaxy
+        .systems
+        .iter()
+        .enumerate()
+        .map(|(star, s)| s.as_ref().filter(|s| wanted(star, s)).cloned())
+        .collect();
+    let links = Links::new(&state.galaxy);
+    let pushed = push_areas(
+        rules,
+        &mut systems,
+        &links,
+        &economies,
+        &FreshAreas::new(),
+        Some(state.areas_counted()),
+    );
+    let mut out: Vec<Vec<Modifiers>> = systems
+        .iter()
+        .map(|s| vec![Modifiers::default(); s.as_ref().map_or(0, |s| s.planets.len())])
+        .collect();
+    for (star, s) in systems.iter().enumerate() {
+        for (i, p, _, e, info) in owned_planets(rules, s.as_ref(), &economies) {
+            let mut mods = planet_modifiers(&info, rules, e.effects, p);
+            mods.0.extend_from_slice(&pushed.planets[star][i]);
+            out[star][i] = mods;
+        }
+    }
+    out
+}
+
+/// The tax a planet would collect as things stand, which its screen shows
+/// as Tax Income (planet slot `0x2dc`, `0x69d930`): its own at its rate
+/// and, where it collects for its system, the system's (`0x6da4c0`).
+/// `planet.budget.income` is what it did collect last turn.
+pub fn tax_income(state: &crate::GameState, star: usize, planet: &Planet) -> i64 {
+    let system = state.galaxy.systems.get(star).and_then(Option::as_ref);
+    let place = |s: &StarSystem| s.planets.iter().position(|p| p.orbit == planet.orbit);
+    let Some((system, index)) = system.and_then(|s| Some((s, place(s)?))) else {
+        return 0;
+    };
+    let Some(empire) = planet.owner.and_then(|o| state.empire(o)) else {
+        return 0;
+    };
+    // What reaches its tax: its own system's areas and those that hold the
+    // empire's seat, wherever they are.
+    let all = standing_modifiers(state, |at, s| {
+        let mut held = s.planets.iter().filter(|p| p.owner == planet.owner);
+        at == star || held.any(crate::gov_areas::holds_the_seat)
+    });
+    let Some(mods) = all.get(star).and_then(|s| s.get(index)) else {
+        return 0;
+    };
+    let l = &planet.economy;
+    let own = planet_taxes(l.gross_product, l.trade, planet.tax_rate, mods);
+    if crate::system::collects(system, empire.id) != Some(index) {
+        return own;
+    }
+    let held = system.planets.iter().filter(|p| p.owner == planet.owner);
+    let (product, trade) = held.fold((0, 0), |(g, t), p| {
+        (g + p.economy.gross_product, t + p.economy.trade)
+    });
+    own + system_taxes(product, trade, empire.taxes.system, mods)
+}
+
+/// The AU that would finish terraforming the planet, rounded up (planet
+/// slot `0x1e8`).
+pub(crate) fn to_terraform(state: &crate::GameState, planet: &Planet) -> i64 {
+    let owner = planet.owner.and_then(|o| state.empire(o));
+    let (Some(rules), Some(e)) = (state.races.as_deref(), owner) else {
+        return 0;
+    };
+    let Some(info) = rules.race_for(e.id, e.race) else {
+        return 0;
+    };
+    let mods = own_modifiers(state, planet);
+    let t = terraform_of(rules, &info, &mods, planet);
+    crate::projects::ceil(t.to_finish(&planet.body)).max(0)
+}
+
+/// Works out what a loaded planet's clean-up costs. The original works it
+/// out from the planet's figures each time it asks (`0x6a0ba0`), so its
+/// save has no price; the port keeps the turn's.
+pub(crate) fn price_clean_up(state: &mut crate::GameState) {
+    let Some(rules) = state.races.clone() else {
+        return;
+    };
+    let mut systems = std::mem::take(&mut state.galaxy.systems);
+    let planets = systems.iter_mut().flatten().flat_map(|s| &mut s.planets);
+    for p in planets.filter(|p| p.owner.is_some()) {
+        let mods = own_modifiers(state, p);
+        let budget = &mut p.budget;
+        budget
+            .pollution
+            .refresh(&p.economy, &rules.base_values, &mods);
+    }
+    state.galaxy.systems = systems;
+}
+
+/// Works out what raises unrest on a loaded game's planets. The original
+/// asks each region as its screen opens (planet slot `0x2c0`, `0x6997f0`)
+/// and saves none of it; the port keeps what the turn found
+/// ([`produce`]), so a loaded game takes it from the state as it stands.
+pub(crate) fn find_unrest_causes(state: &mut crate::GameState) {
+    let Some(rules) = state.races.clone() else {
+        return;
+    };
+    let gov = &rules.government;
+    let piracy = crate::piracy::piracy(state);
+    let all = standing_modifiers(state, |_, _| true);
+    let mut systems = std::mem::take(&mut state.galaxy.systems);
+    for (star, s) in systems.iter_mut().enumerate() {
+        for (index, planet) in s.iter_mut().flat_map(|s| &mut s.planets).enumerate() {
+            let Some(e) = planet.owner.and_then(|o| state.empire(o)) else {
+                continue;
+            };
+            let Some(info) = rules.race_for(e.id, e.race) else {
+                continue;
+            };
+            let Some(mods) = all.get(star).and_then(|s| s.get(index)) else {
+                continue;
+            };
+            let mut causes = crate::government::Causes::default();
+            let rate = planet.tax_rate + e.taxes.system + e.taxes.empire;
+            if let Some((Combine::Add, v)) = tax_unrest(gov, e.government, rate) {
+                // The list has it twice, as in the turn.
+                causes.everywhere.push(("HighTax", v + v));
+            }
+            let pirates = piracy.iter().find(|&&(o, s, _)| o == e.id && s == star);
+            let pirates = pirates.and_then(|p| crate::piracy::unrest(&gov.unrest_bad, p.2));
+            if let Some(v) = pirates {
+                causes.everywhere.push(("Piracy", v));
+            }
+            let locals = locals(&rules, &info, planet);
+            let own = species_of(&info, &rules.population, planet);
+            for (i, region) in planet.body.regions.iter().enumerate() {
+                if region.population <= Fixed::ZERO {
+                    continue;
+                }
+                let local = locals.get(i).and_then(Option::as_ref);
+                let people = local.map_or(own, |l| l.species);
+                let mut m = crate::planet_buildings::region_modifiers(
+                    &rules.research,
+                    region,
+                    mods,
+                    rules.state_mods.get(usize::from(region.unrest_state)),
+                )
+                .unwrap_or_else(|| mods.clone());
+                if let Some(l) = local {
+                    m = l.swap(&m);
+                }
+                causes.region();
+                causes.of_region(
+                    gov,
+                    region
+                        .others()
+                        .and_then(|p| rules.people(p))
+                        .unwrap_or(info),
+                    crate::economy::food_share(
+                        &planet.economy,
+                        people.bio_food,
+                        people.mineral_food,
+                    ),
+                    (people.family, e.government, e.oppression),
+                    &mut m,
+                );
+            }
+            planet.unrest_causes = causes.sorted();
+        }
+    }
+    state.galaxy.systems = systems;
+}
+
 /// What a planet of `empire` adds up for one tag, over the race, the
 /// empire, the planet's events and specials and its buildings.
 pub(crate) fn planet_tag(
@@ -1634,7 +1836,7 @@ pub fn region_figures(state: &crate::GameState, planet: &Planet) -> Vec<RegionFi
         own.filter(|e| e.op == Combine::Sub)
             .fold(Fixed::ZERO, |a, e| a + e.value)
     };
-    let gov = crate::gov_areas::unrest_and_tax_pushes(&cx, planet, &same, govmod(1));
+    let gov = crate::gov_areas::unrest_and_tax_pushes(&cx, planet, &same, govmod(1), 1);
     let share = |kind| crate::gov_areas::sharing(&cx, planet, &same, kind);
     let army = share(AreaKind::Military);
     let army = crate::gov_areas::military_pushes(&cx, planet, &same, govmod(2), army);
@@ -1881,7 +2083,7 @@ fn government_areas(
 ) -> AreaLists {
     let now = labourers(systems);
     set_labourers(systems, stood);
-    let lists = push_areas(rules, systems, links, empires, fresh);
+    let lists = push_areas(rules, systems, links, empires, fresh, None);
     set_labourers(systems, &now);
     lists
 }
@@ -1912,7 +2114,9 @@ fn push_areas(
     links: &Links,
     empires: &[EmpireEconomy<'_>],
     fresh: &FreshAreas,
+    standing: Option<usize>,
 ) -> AreaLists {
+    let counted = standing.unwrap_or(1);
     use crate::gov_areas::{
         count, infrastructure, infrastructure_pushes, military_pushes, recreation_pushes, sharing,
         unrest_and_tax_pushes, Sharing, CALMING,
@@ -1976,9 +2180,12 @@ fn push_areas(
                 let mods = planet_modifiers(&info, rules, e.effects, p);
                 let locals = locals(rules, &info, p);
                 let mut cx = planet_context(rules, &info, p, &mods, &locals);
-                cx.conditions.colony_factor = crate::economy::planet_factor(p);
+                cx.conditions.colony_factor = match standing {
+                    Some(_) => crate::economy::standing_factor(p),
+                    None => crate::economy::planet_factor(p),
+                };
                 cx.conditions.slave_oppression = e.slave_oppression;
-                pushes.push((star, i, o, infrastructure_pushes(&cx, p)));
+                pushes.push((star, i, o, infrastructure_pushes(&cx, p, counted)));
             }
         }
     }
@@ -2044,7 +2251,7 @@ fn push_areas(
             let locals = locals(rules, &info, p);
             let mut cx = planet_context(rules, &info, p, &mods, &locals);
             cx.conditions.slave_oppression = e.slave_oppression;
-            let mut out = unrest_and_tax_pushes(&cx, p, staffing, govmod(1));
+            let mut out = unrest_and_tax_pushes(&cx, p, staffing, govmod(1), counted);
             let [military, recreation] = CALMING;
             out.extend(military_pushes(&cx, p, staffing, govmod(2), n(military)));
             out.extend(recreation_pushes(&cx, p, staffing, n(recreation)));
@@ -2813,13 +3020,20 @@ pub(crate) fn produce(
     let mut ports = Vec::new();
     let trade_rates = crate::spaceports::Rates::new(&rules.dea);
     let before = all_areas(systems);
+    let unguarded = crate::piracy::planet_guards(&rules.research, systems);
     spend_budgets(rules, systems, links, empires, turn, &mut income, rng);
     let fresh: FreshAreas = all_areas(systems)
         .difference(&before)
         .map(|&(star, i, r, slot, _)| (star, i, r, slot))
         .collect();
-    // Ships just finished guard their systems against piracy already.
+    // Ships just finished guard their systems against piracy already, and
+    // so do shields and bases.
     let mut piracy = turn.piracy.to_vec();
+    let guarded = crate::piracy::planet_guards(&rules.research, systems);
+    for (who, star, left) in &mut piracy {
+        let of = |g: &crate::piracy::Guards| g.get(&(*who, *star)).copied().unwrap_or_default();
+        *left -= of(&guarded) - of(&unguarded);
+    }
     for (e, got) in empires.iter().zip(&income) {
         for (star, _, item, _) in &got.built {
             let guard = (turn.built_guard)(e.id, item);
@@ -2961,34 +3175,17 @@ pub(crate) fn produce(
             }
             if region.population > Fixed::ZERO {
                 causes.region();
-                // The race's own restlessness, under its name.
                 let who = region
                     .others()
                     .and_then(|p| rules.people(p))
                     .unwrap_or(info);
-                let own = who.modifiers(&[]).raising(unrest_tags::UNREST);
-                causes.add(&who.race.name, own);
                 let food = crate::economy::food_share(
                     &planet.economy,
                     people.bio_food,
                     people.mineral_food,
                 );
-                if let Some(v) = starvation_unrest(gov, food) {
-                    m.push(unrest_tags::UNREST, Combine::Add, v);
-                    causes.add("Starve", v);
-                }
-                if let Some((op, v)) =
-                    oppression_unrest(gov, people.family, empire.government, empire.oppression, &m)
-                {
-                    m.push(unrest_tags::UNREST, op, v);
-                    // Below 0 either way when it calms them.
-                    let raises = Modifiers(vec![Entry {
-                        tag: unrest_tags::UNREST,
-                        op,
-                        value: v,
-                    }]);
-                    causes.add("OppBad", raises.raising(unrest_tags::UNREST));
-                }
+                let oppressed = (people.family, empire.government, empire.oppression);
+                causes.of_region(gov, who, food, oppressed, &mut m);
             }
             update_unrest(gov, region, &m, shared);
             // A region in revolt wrecks what is around it (`0x6be950`),
@@ -3031,6 +3228,7 @@ pub(crate) fn produce(
             },
         };
         planet.economy = crate::economy::planet_ledger(&work.context(rules), planet, &meal);
+        planet.economy.factor = work.conditions.colony_factor;
         // Local travel pays into the planet's goods (slot 29, `0x66f280`).
         planet.economy.au += commuters;
         let pollution = &mut planet.budget.pollution;

@@ -277,6 +277,10 @@ pub struct GameState {
     /// orders, by star and orbit, until the turn ages (empire `+0x8dc`).
     /// Empty between turns, so it is neither saved nor hashed.
     calmed: Vec<(moo3_core::StarId, u8, Fixed)>,
+    /// Loaded from one of the original's saves and not turned yet
+    /// ([`GameState::areas_counted`]). Only what a planet's screen shows
+    /// goes by it, so it is neither saved nor hashed.
+    loaded: bool,
     /// The ships marked by this turn's orders to be scrapped
     /// ([`Command::ScrapShips`]). Empty between turns, so it is neither
     /// saved nor hashed.
@@ -292,6 +296,15 @@ impl GameState {
     /// A game with no empires (for galaxy tests and tools).
     pub fn new(seed: u64, config: &GalaxyConfig) -> Self {
         Self::with_empires(seed, config, &[])
+    }
+
+    /// How often each government area is in its planet's count, which
+    /// weakens what it gives (`GovDimRet`). The original saves the count
+    /// (colony `+0x208`) and fills the lists again on loading (`0x4ac6c0`)
+    /// without clearing it, so until the turn's ageing does (planet slot
+    /// 49) a loaded game counts each area twice (`docs/original-bugs.md`).
+    pub fn areas_counted(&self) -> usize {
+        1 + usize::from(self.loaded)
     }
 
     /// A game from one of the original's saves (`.gam`), going on from
@@ -504,6 +517,7 @@ impl GameState {
             advising: false,
             kept_upkeep: Vec::new(),
             calmed: Vec::new(),
+            loaded: false,
             scrap_marks: Default::default(),
             reports: Vec::new(),
             movies: Vec::new(),
@@ -563,6 +577,9 @@ impl GameState {
         let ranks = (!state.events.history.is_empty()).then_some(state.events.ranks);
         let ranks = ranks.as_ref().map(|r| &r[..]);
         state.senate.find_candidates(ranks, &mut rng);
+        state.loaded = true;
+        crate::homeworld::price_clean_up(&mut state);
+        crate::homeworld::find_unrest_causes(&mut state);
         // A person's starting task forces are formed by the military's
         // turn step (`tAIMilitary_v9`, `0x6242e0`: on turn 1, for an
         // empire a person plays, `0x6383b0`), after the turn-1 autosave is
@@ -939,6 +956,7 @@ impl GameState {
             advising: false,
             kept_upkeep: Vec::new(),
             calmed: Vec::new(),
+            loaded: false,
             scrap_marks: Default::default(),
             reports: Vec::new(),
             movies: Vec::new(),
@@ -1140,6 +1158,8 @@ impl GameState {
     /// Run one turn. `orders` may come in any order; they are sorted by
     /// issuer here, so every machine applies them identically.
     pub fn advance(&mut self, orders: &[CommandBuffer]) -> TurnReport {
+        // The turn's ageing clears what loading counted twice.
+        self.loaded = false;
         let first_draw = moo3_core::rng::draws();
         let mut report = TurnReport {
             turn: self.turn,
@@ -4314,6 +4334,9 @@ impl GameState {
         self.fleets.empty_lists();
         // Slot 9 also clears the war counters (`+0x5c8` to `+0x5d0`).
         self.diplomacy.clear_counters();
+        // The computers saw what they sent last turn and what was said to
+        // them; both are forgotten before this turn's orders.
+        self.diplomacy.start_turn();
         // The AI's last step checks the treasury (order 96).
         let computers: Vec<EmpireId> = buffers
             .iter()
@@ -4747,6 +4770,7 @@ impl GameState {
                     units,
                     breaking: false,
                     kind: *level,
+                    formed: None,
                     fought: false,
                     name: force_name(name),
                 });
@@ -6181,6 +6205,7 @@ impl GameState {
                         units,
                         breaking: false,
                         kind: army.level,
+                        formed: None,
                         fought: false,
                         name: force_name(&army.name),
                     });
@@ -6430,6 +6455,7 @@ impl GameState {
                         units,
                         breaking: false,
                         kind: *level,
+                        formed: None,
                         fought: false,
                         name: String::new(),
                     });
@@ -6683,6 +6709,7 @@ impl GameState {
                     units,
                     breaking: false,
                     kind: *level,
+                    formed: None,
                     fought: false,
                     name: force_name(name),
                 };

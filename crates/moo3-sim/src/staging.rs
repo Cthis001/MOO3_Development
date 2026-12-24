@@ -183,6 +183,7 @@ pub fn stage_battle(
             units: vec![Trooper::default(); TROOPS],
             breaking: false,
             kind: 0,
+            formed: None,
             fought: false,
             name: String::new(),
         }];

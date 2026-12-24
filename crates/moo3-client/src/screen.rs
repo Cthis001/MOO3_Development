@@ -207,12 +207,11 @@ pub trait Painter {
     /// One line of text in the style's font and size.
     fn text(&mut self, line: &str, style: &TextStyle) -> Option<Image>;
     /// How much lower the original sets a line than its drawn size gives,
-    /// in layout pixels, and how much taller it counts the line: it lays
-    /// text out by the font's height at 96 pixels an inch but draws most
-    /// fonts smaller (see `spacing` in the client). GAME OPTIONS'
-    /// value boxes put "Off" 3 pixels lower than the port did.
-    fn sink(&mut self, _style: &TextStyle) -> (f32, f32) {
-        (0.0, 0.0)
+    /// in layout pixels: it lays text out by the font's height at 96 pixels
+    /// an inch but draws most fonts smaller (see `spacing` in the client).
+    /// GAME OPTIONS' value boxes put "Off" 3 pixels lower than the port did.
+    fn sink(&mut self, _style: &TextStyle) -> f32 {
+        0.0
     }
     /// How far apart the original sets a text's lines, in layout pixels,
     /// where that is not the drawn line's own height.
@@ -643,7 +642,7 @@ pub(crate) fn place_text(
             let high = lines.iter().map(|(i, _)| i.height as f32 / k);
             high.sum::<f32>()
         };
-        while tall(&lines) > size[1] && smaller.size > style.size * 0.7 {
+        while lines.len() > 1 && tall(&lines) > size[1] && smaller.size > style.size * 0.7 {
             smaller.size *= 0.9;
             lines = broken_lines(size, words, &smaller, paint);
         }
@@ -780,12 +779,14 @@ fn draw_lines(
     // A line wider than its rect is drawn whole, past the rect's edge, as
     // the original's are (START NEW GAME's "Random Event Generator:").
     let step = paint.line_step(style);
-    let total: f32 = lines
+    // To place them in the middle or at the bottom each line counts as high
+    // as its point size (`0x72d700`, `0x72d807`, `0x72d837`), whatever the
+    // font: Immigration on the population changes panel.
+    let laid: f32 = lines
         .iter()
-        .map(|i| step.unwrap_or(i.height as f32 / k))
+        .map(|i| step.unwrap_or(i.height as f32 / k).min(style.size))
         .sum();
-    let (down, taller) = paint.sink(style);
-    let laid = total + taller * lines.len() as f32;
+    let down = paint.sink(style);
     let mut y = match style.valign {
         Align::Left => at[1],
         Align::Right => at[1] + (size[1] - laid).max(0.0),
@@ -1866,7 +1867,7 @@ fn text_rows(
     let lines = text_lines(size, words, &style, paint);
     let k = paint.scale();
     let step = paint.line_step(&style);
-    let (down, _) = paint.sink(&style);
+    let down = paint.sink(&style);
     let step = lines
         .first()
         .map_or(1.0, |i| step.unwrap_or(i.height as f32 / k))
@@ -1987,7 +1988,7 @@ fn stack_rows(
             let wide = row.size().unwrap_or_default()[0];
             let lines = text_lines([wide, h], words, &style, paint);
             let step = paint.line_step(&style);
-            let (down, _) = paint.sink(&style);
+            let down = paint.sink(&style);
             let tall = lines.iter().map(|i| step.unwrap_or(i.height as f32 / k));
             let one = tall.clone().next().unwrap_or(1.0).max(1.0);
             h = h.max(tall.sum::<f32>() + down.max(0.0));
@@ -2014,7 +2015,7 @@ fn stack_rows(
             style.wrap = true;
             let lines = text_lines(csize, words, &style, paint);
             let step = paint.line_step(&style);
-            let (down, _) = paint.sink(&style);
+            let down = paint.sink(&style);
             let tall: f32 = lines
                 .iter()
                 .map(|i| step.unwrap_or(i.height as f32 / k))
@@ -2996,6 +2997,52 @@ mod tests {
         assert_eq!(placed[1].at[1], 80.0);
         assert_eq!(placed[2].at[1], 120.0 - 16.0);
         assert!(fill("<<Insert a description.>>", &View::default()).is_empty());
+    }
+
+    /// A font drawn 16 high at 12 point, set 3 lower than drawn.
+    struct Tall;
+
+    impl Painter for Tall {
+        fn picture(&mut self, _: &str) -> Option<Image> {
+            None
+        }
+        fn text(&mut self, line: &str, style: &TextStyle) -> Option<Image> {
+            let high = style.size * 16.0 / 12.0;
+            Some(Image::new(line.len() as u32, high as u32))
+        }
+        fn sink(&mut self, _: &TextStyle) -> f32 {
+            3.0
+        }
+    }
+
+    #[test]
+    fn a_line_counts_as_high_as_its_point_size() {
+        let style = |valign| {
+            let hook = text_hook(20, 2, "x", 0x84, 0);
+            let mut s = TextStyle::of(&hook).unwrap();
+            (s.size, s.valign, s.wrap) = (12.0, valign, true);
+            s
+        };
+        let at = |valign| {
+            let mut out = Vec::new();
+            let rect = ([0.0, 100.0], [80.0, 28.0]);
+            place_text(rect.0, rect.1, "x", &style(valign), &mut Tall, &mut out);
+            out[0].at[1]
+        };
+        assert_eq!(at(Align::Left), 103.0);
+        assert_eq!(at(Align::Centre), 100.0 + (28.0 - 12.0) / 2.0 + 3.0);
+        assert_eq!(at(Align::Right), 100.0 + 28.0 - 12.0 + 3.0);
+        // One line taller than its rect keeps its size (the net change).
+        let mut out = Vec::new();
+        place_text(
+            [0.0; 2],
+            [32.0, 14.0],
+            "x",
+            &style(Align::Left),
+            &mut Tall,
+            &mut out,
+        );
+        assert_eq!(out[0].size[1], 16.0);
     }
 
     #[test]
