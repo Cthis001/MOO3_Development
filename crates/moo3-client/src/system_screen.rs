@@ -623,9 +623,13 @@ pub fn survey_content(
         c.view.colours.insert("PlntGrvR#2".into(), colour);
     }
     let t = &mut c.view.texts;
-    let fertility = info
-        .as_ref()
-        .and_then(|i| fertility_word(state, p, i.race.species, names));
+    // On the player's own planets the empty regions go by the people most
+    // of it are, elsewhere by the player's (`0x48ea50`).
+    let asked = dominant(state, p)
+        .filter(|_| mine)
+        .map(|((species, _), _)| species)
+        .or(info.as_ref().map(|i| i.race.species));
+    let fertility = asked.and_then(|s| fertility_word(state, p, s, names));
     t.insert(
         "AvgFertR#2".into(),
         fertility.unwrap_or_else(|| unknown(names)),

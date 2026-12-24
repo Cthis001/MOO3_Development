@@ -2866,11 +2866,12 @@ pub fn planet_info_content(
             .unwrap_or_default();
         t.insert((*rect).into(), name);
     }
-    // Fertility for the viewer's race, shipyard capacity and specials as
-    // the system panel's SURVEY words them (`0x572b30`).
-    let fertility = info
-        .as_ref()
-        .and_then(|i| crate::system_screen::fertility_word(state, p, i.race.species, names));
+    // Fertility for the people most of it are, shipyard capacity and
+    // specials as the system panel's SURVEY words them (`0x572b30`).
+    let fertility = crate::system_screen::dominant(state, p)
+        .map(|((species, _), _)| species)
+        .or(info.as_ref().map(|i| i.race.species))
+        .and_then(|s| crate::system_screen::fertility_word(state, p, s, names));
     t.insert("AvgFertR#2".into(), fertility.unwrap_or_else(|| "-".into()));
     if let (Some(r), Some(i)) = (rules, info.as_ref()) {
         let colour = crate::system_screen::gravity_colour(r, b.gravity, i.gravity);
@@ -7863,6 +7864,23 @@ pub(crate) mod tests {
         let planets = &mut state.galaxy.systems[0].as_mut().unwrap().planets;
         planets[2].body.regions[0].holder = Some(EmpireId(2));
         assert_eq!(on(&state, 3), [true, true, false]);
+    }
+
+    /// The Technology screen's points expected next turn, as QA read them
+    /// in the original.
+    #[test]
+    fn the_research_estimate_matches_the_original_on_the_turn_200_save() {
+        let Some((state, me, _)) = turn_200() else {
+            return;
+        };
+        let e = state.empire(me).unwrap();
+        println!(
+            "additional research {}, carried {}, held {:?}",
+            e.budget_items[moo3_sim::empire::ADDITIONAL_RESEARCH],
+            e.research_carry,
+            e.holdings
+        );
+        assert_eq!(moo3_sim::spending::research_estimate(&state, me), 7_931);
     }
 
     /// QA saw these in the original on the same save (row 7.14).
