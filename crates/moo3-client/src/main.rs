@@ -11142,6 +11142,8 @@ struct App {
     arrow_step: Option<std::time::Instant>,
     /// When the 3D models on the screen last turned a step.
     model_step: Option<std::time::Instant>,
+    /// What the next drawing of the window has to do first.
+    frame: moo3_client::frame::Frame,
     /// When the nebulae started turning, and whether the map shows them
     /// (the `N` key; the original's map `+0xd8`, on at first).
     map_start: std::time::Instant,
@@ -11205,6 +11207,21 @@ impl App {
     }
 
     fn refresh(&mut self) {
+        self.lay_out();
+        self.redraw();
+    }
+
+    /// Something changed that shows by the next drawing: however many such
+    /// changes come before it, the screen is laid out for it once. A wheel
+    /// turns faster than a full screen is laid out.
+    fn refresh_soon(&mut self) {
+        self.frame.change();
+        self.redraw();
+    }
+
+    /// Lays out what the window shows, for the next drawing.
+    fn lay_out(&mut self) {
+        self.frame.laid_out();
         // The Technology screen gives its orders as it closes.
         for order in self.hud.school_orders(&self.session.state, false) {
             self.session.queue(order);
@@ -11214,10 +11231,7 @@ impl App {
         self.hud.networked = self.net.is_some();
         if self.movie.is_some() {
             let pictures = self.movie_pictures();
-            if let Some(r) = &mut self.renderer {
-                r.set_overlay(&pictures);
-            }
-            self.redraw();
+            self.frame.show(pictures, false);
             return;
         }
         if self.hud.front.is_some() {
@@ -11255,14 +11269,9 @@ impl App {
             self.session.queued(),
             &self.camera,
         );
-        if let Some(r) = &mut self.renderer {
-            r.set_scene(&self.scene);
-            r.set_stars(&self.hud.stars);
-            r.set_overlay(&pictures);
-        }
+        self.frame.show(pictures, true);
         if let Some(w) = &self.window {
             w.set_title(&self.title());
-            w.request_redraw();
         }
     }
 
@@ -11647,7 +11656,7 @@ impl App {
             if let Some(a) = &mut self.hud.assets {
                 a.model_time += passed.as_secs_f32().min(1.0);
             }
-            self.refresh();
+            self.refresh_soon();
         }
         let next = self.model_step.unwrap_or(now) + STEP;
         // Another part of the window may want to wake sooner.
@@ -12156,9 +12165,7 @@ impl App {
         if let Some(p) = movie.picture(t) {
             self.movie_picture = Some(p);
             let pictures = self.movie_pictures();
-            if let Some(r) = &mut self.renderer {
-                r.set_overlay(&pictures);
-            }
+            self.frame.show(pictures, false);
             self.redraw();
         }
         if self.movie.as_ref().is_some_and(|(m, _, _)| m.finished()) {
@@ -13565,6 +13572,14 @@ impl ApplicationHandler for App {
             }
             _ => {}
         }
+        // A press goes by what is on the screen.
+        if matches!(
+            event,
+            WindowEvent::MouseInput { .. } | WindowEvent::KeyboardInput { .. }
+        ) && self.frame.is_stale()
+        {
+            self.refresh();
+        }
         if self.movie.is_none() && self.battle_input(&event) {
             return;
         }
@@ -13579,6 +13594,10 @@ impl ApplicationHandler for App {
                 self.refresh();
             }
             WindowEvent::RedrawRequested => {
+                if self.frame.is_stale() {
+                    self.lay_out();
+                }
+                let shown = self.frame.take();
                 let moves = self.map_moves();
                 let detail = self.hud.settings.lists[4];
                 if let Some(r) = &mut self.renderer {
@@ -13587,6 +13606,13 @@ impl ApplicationHandler for App {
                     } else {
                         0.0
                     };
+                    if let Some((pictures, scene)) = shown {
+                        if scene {
+                            r.set_scene(&self.scene);
+                            r.set_stars(&self.hud.stars);
+                        }
+                        r.set_overlay(&pictures);
+                    }
                     r.set_motion(detail, seconds);
                     r.draw(&self.camera);
                 }
@@ -13847,12 +13873,12 @@ impl ApplicationHandler for App {
                 };
                 // An open list keeps the wheel from the screen under it.
                 if moo3_client::dropdown::wheel((-steps).round() as isize) {
-                    self.refresh();
+                    self.refresh_soon();
                     return;
                 }
                 if self.hud.saves.is_some() {
                     self.hud.saves_wheel((-steps).round() as isize);
-                    self.refresh();
+                    self.refresh_soon();
                     return;
                 }
                 if let Some(Front::End(s)) = &mut self.hud.front {
@@ -13866,29 +13892,29 @@ impl ApplicationHandler for App {
                     } else {
                         s.scroll(by);
                     }
-                    self.refresh();
+                    self.refresh_soon();
                     return;
                 }
                 if self.hud.scheduling {
                     self.hud.scroll_schedule((-steps).round() as i64);
-                    self.refresh();
+                    self.refresh_soon();
                     return;
                 }
                 if self.hud.orbital.up {
                     self.hud.orbital.wheel((-steps).round() as isize);
-                    self.refresh();
+                    self.refresh_soon();
                     return;
                 }
                 if self.hud.invasion.up && self.hud.ground.is_none() {
                     self.hud.invasion.scroll((-steps).round() as i64);
-                    self.refresh();
+                    self.refresh_soon();
                     return;
                 }
                 if self.hud.task_force.is_some() {
                     let (scale, at) = self.hud.fit;
                     let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
                     self.hud.task_force_wheel(q, (-steps).round() as isize);
-                    self.refresh();
+                    self.refresh_soon();
                     return;
                 }
                 if self.hud.formation.is_some() {
@@ -13901,12 +13927,12 @@ impl ApplicationHandler for App {
                         self.session.player,
                         self.session.queued(),
                     );
-                    self.refresh();
+                    self.refresh_soon();
                     return;
                 }
                 if self.hud.open.as_deref() == Some(main_screen::SITREP) {
                     self.hud.sitrep_wheel((-steps).round() as isize);
-                    self.refresh();
+                    self.refresh_soon();
                     return;
                 }
                 // The HISTORY tab's list of empires.
@@ -13918,14 +13944,14 @@ impl ApplicationHandler for App {
                         let rows = main_screen::history_empires(state, me).len();
                         self.hud.history.scroll(rows, (-steps).round() as i64);
                     }
-                    self.refresh();
+                    self.refresh_soon();
                     return;
                 }
                 if self.hud.open.as_deref() == Some(main_screen::PLANETS_FRAME) {
                     let (state, player) = (&self.session.state, self.session.player);
                     self.hud
                         .planets_wheel((-steps).round() as isize, state, player);
-                    self.refresh();
+                    self.refresh_soon();
                     return;
                 }
                 if self.hud.open.as_deref() == Some(main_screen::SHIPYARDS_FRAME) {
@@ -13938,7 +13964,7 @@ impl ApplicationHandler for App {
                     } else {
                         self.hud.item_info_step(state, player, by);
                     }
-                    self.refresh();
+                    self.refresh_soon();
                     return;
                 }
                 if self.hud.open.as_deref() == Some(main_screen::PLANET_INFO) {
@@ -13949,7 +13975,7 @@ impl ApplicationHandler for App {
                         .hud
                         .planet_wheel(self.cursor, by, state, player, queued)
                     {
-                        self.refresh();
+                        self.refresh_soon();
                     }
                     return;
                 }
@@ -13961,7 +13987,7 @@ impl ApplicationHandler for App {
                         .hud
                         .matrix_wheel(self.cursor, by, state, player, queued)
                     {
-                        self.refresh();
+                        self.refresh_soon();
                         return;
                     }
                 }
@@ -13973,7 +13999,7 @@ impl ApplicationHandler for App {
                         .hud
                         .personnel_wheel(self.cursor, by, state, player, queued)
                     {
-                        self.refresh();
+                        self.refresh_soon();
                         return;
                     }
                 }
@@ -13985,7 +14011,7 @@ impl ApplicationHandler for App {
                         .hud
                         .senate_wheel(self.cursor, by, state, player, queued)
                     {
-                        self.refresh();
+                        self.refresh_soon();
                         return;
                     }
                 }
@@ -13997,7 +14023,7 @@ impl ApplicationHandler for App {
                         .hud
                         .diplomacy_wheel(self.cursor, by, state, player, queued)
                     {
-                        self.refresh();
+                        self.refresh_soon();
                         return;
                     }
                 }
@@ -14007,14 +14033,14 @@ impl ApplicationHandler for App {
                     let by = (-steps).round() as isize;
                     let (state, player) = (&self.session.state, self.session.player);
                     if self.hud.forces_wheel(q, by, state, player) {
-                        self.refresh();
+                        self.refresh_soon();
                         return;
                     }
                 }
                 if steps != 0.0 {
                     self.camera
                         .zoom_by(moo3_client::hotkeys::wheel_step(steps < 0.0));
-                    self.moved_map();
+                    self.refresh_soon();
                 }
             }
             WindowEvent::KeyboardInput { event, .. }
@@ -14890,6 +14916,7 @@ fn main() -> ExitCode {
         movie_picture: None,
         clips,
         model_step: None,
+        frame: Default::default(),
         map_start: std::time::Instant::now(),
         show_nebulae: true,
         battle_step: None,
