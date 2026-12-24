@@ -8593,11 +8593,17 @@ pub(crate) mod tests {
         for key in PART_BUTTONS {
             assert_eq!(v.buttons.get(key), Some(&3));
         }
-        // The ship shown follows the size picked.
-        assert!(v.models[DESIGN_MODEL].0.ends_with("_all50.vsx"));
+        // That design is a starbase, so a station is shown; a starship
+        // follows the size picked.
+        assert_eq!(
+            v.models[DESIGN_MODEL],
+            (moo3_data::qsm::orbital_file(1, nd.hull), String::new())
+        );
         nd.started = true;
+        nd.style = 0;
         nd.hull = 4;
         let (v, _) = new_design_view(&state, me, &names, &nd).unwrap();
+        assert!(v.models[DESIGN_MODEL].0.ends_with("_all50.vsx"));
         assert_eq!(v.models[DESIGN_MODEL].1, "shp03");
         nd.hull = 0;
         // Its boxes' lists hold every choice, and a line picked shows.

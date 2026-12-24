@@ -219,6 +219,15 @@ for the same system all but once (one more system on turn 94). An earlier count 
 the original's left out task forces with a name already in use, so its figures
 (21 colony forces, 17 scouts, 9 defence) were too low.
 
+**Attacks, 2026-12-24.** New task forces on attack duty over the same 30 single
+turns: the original 34 with 184 ships, the port 41 with 257 before and 35 with
+232 now. All 18 of the original's troop transports are now sent on the same turn,
+to the same star, with as many ships and units. Three causes: the troops wanted
+were short by the units aboard transports on their way, not by their room; ships
+still regrouping were counted as able to carry; and stars never explored were left
+out though their owner was met. The warships' targets, missions and sizes are
+drawn, so they differ.
+
 After 70+30, with the expeditions now read counted on both sides: task forces
 124/112, ships in them 318/337, ships in the reserve
 451/516, on defence duty 31/26, on attack duty 27/17, settling 27/25, scouts

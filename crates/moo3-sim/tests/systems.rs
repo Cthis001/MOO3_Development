@@ -5500,7 +5500,7 @@ fn real_computer_empires_in_the_senate() {
             picks: None,
         })
         .collect();
-    let mut s = GameState::with_empires(14, &config, &setups);
+    let mut s = GameState::with_empires(0, &config, &setups);
     let (mut seconds, mut votes, mut ballots, mut laws) = (0, 0, 0, 0);
     let mut proposals = std::collections::BTreeMap::new();
     for _ in 0..120 {

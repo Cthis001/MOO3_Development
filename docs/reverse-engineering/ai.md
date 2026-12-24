@@ -147,9 +147,10 @@ score:
 * Slot 226 (`0x6ae960`) with 5 counts the planet's general areas of type
   5: government.
 * Slot `0x438` (`0x6a30a0`) asks each region's slot `0x7c` (`0x6bc6e0`)
-  with `(0, 0, 1)`: two general slots, less the area orders in the
-  planet's queue for that region (any but type 2), less each slot that
-  holds an area; true when above 0.
+  with `(0, 0, 1)`: two general slots, less the planet's zoned places
+  for that region that are not built (region slot `0x6c`, `0x6bc5f0`,
+  over planet slot `0x378`; planned and queued alike), less each slot
+  that holds an area; true when above 0.
 
 The move is slot 341 (`0x675c00`) with 0: it sets `+0x84` and `+0x88 =
 4` and tells the new capital's system (`0x6d44b0`); the seat of
@@ -162,9 +163,7 @@ and `Empire::capital` (its orbit), the homeworld at the start. The port's
 approximations: political units are the empires owning planets at a
 star (5.10 found the original's star lists hold more, see
 `planet-governor.md`); neighbours are lanes, off-road links and
-wormholes; queued areas
-have no region in the port, so they are not counted against a region's
-room; the main planet is the one with a seat, else the empire's first
+wormholes; the main planet is the one with a seat, else the empire's first
 there (`ai::main_planet`). An empire with no planets is left to the
 turn's deaths (`victory.md`) instead of dying here. The planet governor's
 imperial seat follows the moved capital.
@@ -1103,8 +1102,11 @@ attacks.
 **The stars it knows.** For each other empire, these are the stars where
 that empire has a system and this one knows of it (`0x631e10`: the other
 empire's slot `0x2f0` set against this one's slot `0x324` set). The New
-Orions are never in it. The port takes the stars where the other empire
-has a planet and that this empire has explored.
+Orions are never in it. Every star's turn (`0x6d4bf0`) fills that second
+set: a star with a system of the other empire goes in once this empire
+has explored it **or** is in contact with the other (`0x5bdf80`). So a
+computer empire may attack stars it has never seen. The port takes the
+stars where the other empire has a planet, by the same rule.
 
 **Picking a target** (`0x630d20`):
 
@@ -1166,9 +1168,10 @@ found get order 79. The port disbands the free task forces sent nowhere
 (pass 87).
 
 **Transports go along** (pass 160). The gather keeps every task force
-of the empire with ground units aboard (`0x49e3f0`, the units on its
-ships, `0x49ab90`) apart from the warships, whatever its duty: map `E`,
-by where it is going, with its units. In the same step:
+of the empire with room for ground units (`0x49e3f0`: the `TrpCap` of its
+ships added up, `0x49ab90`, whether units are aboard or not) apart from
+the warships, whatever its duty: map `E`, by where it is going, with its
+room. In the same step:
 
 * When a group of free task forces gets a target, the transports going
   to the group's star get the same order (kind 5, the target and its
@@ -1200,11 +1203,12 @@ attacks (`0x6319c0`). Those systems are the targets of its attacking
 task forces, including those it sent this turn.
 
 **The share.** It counts the troops its ships can carry: the `TrpCap`
-of its task forces (empire slot `0x248`) and of its free ships (slot
-`0x24c`). That total is split evenly over its targets, and always over
+of its task forces (empire slot `0x248`) and of its free ships that are
+not regrouping (slot `0x24c`, `0x673e80`). That total is split evenly over its targets, and always over
 at least four. A target gets what its share is short of the troops
 already bound for it: the gather's `E` map as the attack step left it,
-the units aboard its task forces by where they are going.
+the room (not the units) of its task forces by where they are going. The
+port counted the units until 2026-12-24 and sent too many.
 
 **Each target** (`0x631b20`). It forms transports at the nearest of the
 systems it gathers its fleets at (as for an attack), with the route to

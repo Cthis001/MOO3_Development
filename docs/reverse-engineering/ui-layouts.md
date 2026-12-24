@@ -412,7 +412,7 @@ original's other users:
   short with no decimals from 10,000 up. Its AU line is mode 0, plain
   digits with no commas. Ported (9.65).
 * The budget tab's slider amounts and TOTAL SPENT (`0x4220a0`, each amount
-  at least 0, `0x422220`) have commas. Ported (9.65). So do two figures of the panel with `RPExpecT` (`0x45987c`).
+  at least 0, `0x422220`) have commas. Ported (9.65). So do the Technology screen's two research points figures (`RPAvailT`, `RPExpecT`, `0x45987c`); ported.
 
 ## Finance budget tab
 

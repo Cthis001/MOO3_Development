@@ -127,6 +127,16 @@ pub fn border(state: &GameState, star: StarId, empire: EmpireId) -> bool {
     false
 }
 
+/// Whether a region has a general slot left once the places planned for it
+/// and not built are taken off (planet slot `0x438(0, 0, 1)`, region slot
+/// `0x7c`, `0x6bc6e0`).
+fn room(p: &Planet) -> bool {
+    p.body.regions.iter().enumerate().any(|(i, r)| {
+        let free = r.areas.0[..2].iter().filter(|a| a.is_none()).count();
+        free > crate::zoning::planned_in(&p.zones, i)
+    })
+}
+
 fn candidate(
     state: &GameState,
     values: &crate::planet_value::Valuer<'_>,
@@ -150,7 +160,7 @@ fn candidate(
         government: regions
             .iter()
             .any(|r| r.areas.0[..2].contains(&Some(AreaKind::Government))),
-        room: regions.iter().any(|r| r.areas.0[..2].contains(&None)),
+        room: room(p),
     }
 }
 
@@ -239,6 +249,18 @@ mod tests {
         assert!(!hold(None, Some(me)));
         assert!(hold(None, Some(other)));
         assert!(hold(Some(me), Some(other)));
+    }
+
+    #[test]
+    fn planned_places_use_up_a_regions_room() {
+        use crate::planet_buildings::tests::{planet, region};
+        let farm = Some(AreaKind::Farm);
+        let mut p = planet(vec![region([farm, None, None], 0)]);
+        assert!(room(&p));
+        assert!(crate::zoning::plan(&mut p, 1, 3, 0, false));
+        assert!(!room(&p));
+        assert!(crate::zoning::set_state(&mut p, 1, crate::zoning::BUILT));
+        assert!(room(&p));
     }
 
     #[test]

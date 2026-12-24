@@ -76,11 +76,15 @@ pub fn draw(
     shrink(&canvas, [w, h])
 }
 
+/// A corner as it is drawn: its place, how lit it is, and its place on the
+/// texture.
+type Placed = ([f32; 3], f32, [f32; 2]);
+
 /// Draws one triangle where it is the nearest.
 fn fill(
     canvas: &mut [Option<(f32, [f32; 3])>],
     [w, h]: [u32; 2],
-    [a, b, c]: [&([f32; 3], f32, [f32; 2]); 3],
+    [a, b, c]: [&Placed; 3],
     texture: Option<&Image>,
 ) {
     let area = (b.0[0] - a.0[0]) * (c.0[1] - a.0[1]) - (b.0[1] - a.0[1]) * (c.0[0] - a.0[0]);
@@ -103,9 +107,8 @@ fn fill(
             if share.iter().any(|s| *s < 0.0) {
                 continue;
             }
-            let mix = |f: &dyn Fn(&([f32; 3], f32, [f32; 2])) -> f32| {
-                share[0] * f(a) + share[1] * f(b) + share[2] * f(c)
-            };
+            let mix =
+                |f: &dyn Fn(&Placed) -> f32| share[0] * f(a) + share[1] * f(b) + share[2] * f(c);
             let near = mix(&|p| p.0[2]);
             let Some(spot) = canvas.get_mut((y * w + x) as usize) else {
                 continue;

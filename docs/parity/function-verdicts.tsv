@@ -258,7 +258,7 @@ addr	row	verdict	port	note
 0x49ab90	8.10	Covered	moo3-sim/src/military_ai.rs	Counts the military ministry reads: ships, troops aboard and hull sizes.
 0x49b710	8.9	N/A		Deletes the object (its C++ destructor).
 0x49ca90	8.11	Covered	moo3-sim/src/fleet.rs	A task force's ships, speed, cost, or the design's index in its empire.
-0x49e3f0	8.10	Covered	moo3-sim/src/military_ai.rs	Counts the military ministry reads: ships, troops aboard and hull sizes.
+0x49e3f0	8.10	Covered	moo3-sim/src/military_ai.rs	Counts the military ministry reads: ships, room for troops and hull sizes.
 0x49e480	8.10	N/A		Builds an order and queues it for the turn; the port makes a Command instead.
 0x49e6b0	8.9	N/A		Deletes the object (its C++ destructor).
 0x49e720	8.12	N/A		Deletes the object (its C++ destructor).

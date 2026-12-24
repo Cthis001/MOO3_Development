@@ -266,13 +266,14 @@ struct Force {
     sent: bool,
 }
 
-/// A task force with ground units aboard (an entry of the gather's `E`
+/// A task force with room for ground units (an entry of the gather's `E`
 /// map).
 struct Carrier {
     id: TaskForceId,
     /// Where it is, or the star it reaches next.
     next: StarId,
-    units: i64,
+    /// The ground units it can carry.
+    room: i64,
 }
 
 /// What [`deploy`] works with for one empire this turn.
@@ -448,10 +449,10 @@ impl Plan<'_> {
 
     /// Troop transports for the systems it attacks (`0x6319c0`). What its
     /// ships can carry (empire slots `0x248`, its task forces, and
-    /// `0x24c`, its free ships) is shared out evenly, over at least four
-    /// systems; each system gets what its share is short of the troops
-    /// already bound there (`bound`, the gather's `E`: the units aboard
-    /// its task forces by where they are going).
+    /// `0x24c`, its free ships that are not regrouping) is shared out evenly, over at least four
+    /// systems; each system gets what its share is short of the room
+    /// already bound there (`bound`, the gather's `E`: what its task forces
+    /// can carry by where they are going, full or not).
     fn invasions(&mut self, targets: &BTreeSet<usize>, bound: &BTreeMap<usize, i64>) {
         if targets.is_empty() {
             return;
@@ -460,11 +461,6 @@ impl Plan<'_> {
         let me = self.me;
         let designs = self.designs;
         let ships = &state.fleets.ships;
-        let carry = |s: &Ship| {
-            designs
-                .get(usize::from(s.design))
-                .map_or(0, |d| d.troop_capacity)
-        };
         let mut total: i64 = state
             .fleets
             .task_forces
@@ -473,18 +469,7 @@ impl Plan<'_> {
             .filter(|(_, t)| t.owner == me && t.active())
             .map(|(i, _)| state.fleets.troop_capacity(i, designs))
             .sum();
-        total += ships
-            .iter()
-            .filter(|s| {
-                s.owner == me
-                    && !s.gone
-                    && s.task_force.is_none()
-                    && designs
-                        .get(usize::from(s.design))
-                        .is_some_and(|d| d.kind == HullKind::Star)
-            })
-            .map(carry)
-            .sum::<i64>();
+        total += free_room(designs, ships, me);
         let n = (targets.len() as i64).max(4);
         let share = (Fixed::ONE.div_int(n) * Fixed::from_int(total)).trunc();
         for &star in targets {
@@ -723,20 +708,25 @@ impl Plan<'_> {
     }
 
     /// The stars of each other empire it knows: those where the empire
-    /// has a planet and that it has explored (`0x631e10`; empire slot
-    /// `0x2f0` of the other empire against this one's slot `0x324`). Never
-    /// the New Orions.
+    /// has a planet, and that it has explored or whose owner it is in
+    /// contact with (`0x631e10`; empire slot `0x2f0` of the other empire
+    /// against this one's slot `0x324`, a set each star's turn fills,
+    /// `0x6d4c83`). Never the New Orions.
     fn known_stars(&self) -> Vec<Vec<usize>> {
         let mut out = vec![Vec::new(); 32];
         for (star, system) in self.state.galaxy.systems.iter().enumerate() {
             let Some(system) = system else { continue };
-            if !self.state.fog.is_explored(self.me, StarId(star as u32)) {
-                continue;
-            }
+            let explored = self.state.fog.is_explored(self.me, StarId(star as u32));
             for p in &system.planets {
                 if let Some(o) = p.owner {
                     let i = o.0 as usize;
-                    if o != self.me && o.0 != 0 && i < 32 && out[i].last() != Some(&star) {
+                    let known = explored
+                        || self
+                            .state
+                            .diplomacy
+                            .relation(self.me, o)
+                            .is_some_and(|r| r.contact > 0);
+                    if known && o != self.me && o.0 != 0 && i < 32 && out[i].last() != Some(&star) {
                         out[i].push(star);
                     }
                 }
@@ -1038,7 +1028,7 @@ pub fn deploy(
             || !tf.active()
             || tf.blocked
             || tf.colonize.is_some()
-            || !tf.troops.is_empty()
+            || troop_room(designs, ships, tf) > 0
             || settlers(designs, ships, tf)
         {
             continue;
@@ -1077,12 +1067,13 @@ pub fn deploy(
             }
         }
     }
-    // Its task forces with units aboard, whatever their duty, by where
-    // they are going (`E`).
+    // Its task forces with room for troops, with units aboard or not and
+    // whatever their duty, by where they are going (`E`). It counts the
+    // room (`0x49e3f0`), not the units.
     let mut carriers: BTreeMap<usize, Vec<Carrier>> = BTreeMap::new();
     for tf in state.fleets.listed() {
-        let units: usize = tf.troops.iter().map(|f| f.units.len()).sum();
-        if tf.owner != me || !tf.fresh || !tf.active() || tf.blocked || units == 0 {
+        let room = troop_room(designs, ships, tf);
+        if tf.owner != me || !tf.fresh || !tf.active() || tf.blocked || room == 0 {
             continue;
         }
         let speed = crate::travel::speed(designs, ships, tf);
@@ -1090,7 +1081,7 @@ pub fn deploy(
         carriers.entry(dest.0 as usize).or_default().push(Carrier {
             id: tf.id,
             next: tf.travel.map_or(tf.star, |l| l.to),
-            units: units as i64,
+            room,
         });
     }
     // What each threatened system defends itself with (`0x632260`). It
@@ -1373,7 +1364,7 @@ pub fn deploy(
     // Troops for the systems under attack (`0x6319c0`).
     let bound: BTreeMap<usize, i64> = carriers
         .iter()
-        .map(|(&star, list)| (star, list.iter().map(|c| c.units).sum()))
+        .map(|(&star, list)| (star, list.iter().map(|c| c.room).sum()))
         .collect();
     plan.invasions(&targeted, &bound);
     // The defense again, for three times each threat (`0x62f990` mode
@@ -1500,6 +1491,32 @@ fn settlers(designs: &[Design], ships: &[Ship], tf: &crate::fleet::TaskForce) ->
                 .get(usize::from(s.design))
                 .is_some_and(|d| d.colony_pods > 0)
         })
+}
+
+/// The ground units `tf`'s ships can carry (`0x49e3f0`).
+fn troop_room(designs: &[Design], ships: &[Ship], tf: &crate::fleet::TaskForce) -> i64 {
+    tf.rings
+        .core
+        .iter()
+        .chain(&tf.rings.escorts)
+        .chain(&tf.rings.pickets)
+        .filter_map(|s| ships.get(s.0 as usize))
+        .filter(|s| !s.gone)
+        .filter_map(|s| designs.get(usize::from(s.design)))
+        .map(|d| d.troop_capacity)
+        .sum()
+}
+
+/// The ground units `me`'s free ships can carry (empire slot `0x24c`,
+/// `0x673e80`). Ships still regrouping are left out.
+fn free_room(designs: &[Design], ships: &[Ship], me: EmpireId) -> i64 {
+    ships
+        .iter()
+        .filter(|s| s.owner == me && !s.gone && s.task_force.is_none() && s.regroup == 0)
+        .filter_map(|s| designs.get(usize::from(s.design)))
+        .filter(|d| d.kind == HullKind::Star)
+        .map(|d| d.troop_capacity)
+        .sum()
 }
 
 /// Whether `c` gives `task_force` a duty.
@@ -2849,6 +2866,46 @@ pub fn smackdown(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn regrouping_ships_carry_no_troops() {
+        use super::*;
+        let design = Design {
+            data: None,
+            name: String::new(),
+            kind: HullKind::Star,
+            mission: 7,
+            warp_speed: Fixed::ZERO,
+            colony_pods: 0,
+            outpost_pods: 0,
+            troop_capacity: 4,
+            hull_size: 3,
+            bombard: Fixed::ZERO,
+            cost: Fixed::ZERO,
+            deleted: false,
+            obsolete: false,
+            combat: Default::default(),
+        };
+        let me = EmpireId(1);
+        let ship = |id, owner, regroup, task_force| Ship {
+            id: ShipId(id),
+            owner,
+            design: 0,
+            star: StarId(0),
+            task_force,
+            gone: false,
+            regroup,
+            settle: None,
+            orbit: None,
+        };
+        let ships = [
+            ship(0, me, 0, None),
+            ship(1, me, 3, None),
+            ship(2, me, 0, Some(TaskForceId(0))),
+            ship(3, EmpireId(2), 0, None),
+        ];
+        assert_eq!(free_room(&[design], &ships, me), 4);
+    }
+
     #[test]
     fn threatened_systems_are_defended_in_the_originals_order() {
         let at = |star, value| super::Threatened {
