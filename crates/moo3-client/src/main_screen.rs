@@ -4439,7 +4439,7 @@ pub fn ship_row_view(row: &ShipRow, names: &Names) -> View {
     ];
     for (key, words) in cells {
         v.texts.insert(key.into(), words);
-        v.column.push(key.into());
+        v.clip.push(key.into());
     }
     let obsolete = if row.obsolete {
         word("SDSRPLIO", "OBSOLETE")

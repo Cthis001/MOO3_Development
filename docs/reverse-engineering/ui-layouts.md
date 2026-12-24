@@ -3606,7 +3606,8 @@ port the panel is blank while a list of parts to add is open.
   by the first star's name alone (`0x513560`).
 - **Words are not cut** (`0x72d240` to `0x778a80` pass no width). "LR Attack" is
   47 wide in a cell of 40 inside a column of 52. The port lets the words run
-  to the column's edge (`View::column`).
+  to the column's edge (`View::column`); the ship list's long names stop at their
+  cell, which ends with the column.
 - **MILITARY STRENGTH** of the diplomacy exchange (`0x4319d0`) counts the live
   ships of the empire's task forces (slot `0x3dc`). Antaran expeditions are in
   another list (`+0x274`) and do not count.
