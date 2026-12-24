@@ -5,6 +5,8 @@ replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
 `git show 17b8b174:handoff.md` (goodwill for given planets) and the ones it
 names; their "Left" and "For the next QA" still stand.
+The thread before this one (Ship Design's lists, #555) keeps its own in
+[`docs/handoffs/ship-design-list-rows/handoff.md`](docs/handoffs/ship-design-list-rows/handoff.md).
 
 ## What this thread did
 
