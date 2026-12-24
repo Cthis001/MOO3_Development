@@ -26,7 +26,7 @@ bugs included.
 
 * Trace: when, how often, the number, what is cleared, who writes it in a
   network game, and how LOAD GAME lists it (`0x4b0ba0`).
-* Fix: `saves::Autosave` writes the session's record to
+* Fix: `saves::autosave` writes the session's record to
   `AutoSaveHistory/AutoSave_%05d.moo3save` after each turn, played here,
   over the network, by auto-run or played again. Not for staged games,
   games with no record, or offline scripted runs (no `--menu`, no
@@ -44,3 +44,39 @@ fmt, clippy, the whole suite with the install, soak and hashes, then the
 real client: two games in a run, ten turns of autosaves, a quiet turn, an
 autosave loaded. Then the write-ups, the verdict table, the plan's status
 and `handoff.md`.
+
+## Outcome (2026-12-24)
+
+1. **Seeds.** Cause as described. `moo3_client::seeds::Seeds` hands out one
+   seed a game. A game hosted with `--host` to be played is fresh too;
+   scripted runs (`--screenshot`, `--turns`) keep seed 1 for their opening
+   game. Tested: two games differ, `--seed` repeats, a lobby's guest starts
+   from the host's seed.
+2. **The opening treasury.** Half right. The money is an abandoned colony's,
+   but the original's order is the reverse of the guess: specials first
+   (`0x6c8240`), homeworlds after (`0x405260`), as new planets that never
+   have one. The port did it the other way round. An abandoned colony on
+   another planet of the home system still pays on turn 1, for people and
+   computers: that is what the original's code does, though no save at hand
+   shows it. Seeds before and after, and what the saves say:
+   [`planet-specials.md`](../reverse-engineering/planet-specials.md), "At
+   home". No golden hash changed: the fixtures' games have no homeworlds.
+   Every new game with the install's rules differs from before for one seed.
+   The save version (16) and the protocol (18) stay: the formats are the
+   same, a played save from an older build is stopped by its state hashes,
+   and two builds do not play together.
+3. **The autosave.** As planned; traced in
+   [`save-files.md`](../reverse-engineering/save-files.md). `history.dat` is
+   kept too, so the interval can be changed as in the original. LOAD GAME and
+   RESUME GAME list the autosaves, SAVE GAME does not (the original does).
+4. **The SitRep.** Traced in [`sitreps.md`](../reverse-engineering/sitreps.md),
+   "When it opens by itself". The port's own lines are listed but do not open
+   it.
+
+Played in the window: a quick game over ten turns kept autosaves 7 to 11, the
+SitRep stayed shut on the one turn without news (9), autosave 9 loaded at the
+same map and figures, and a second quick game in that run had another galaxy
+and left only its own turn 1 autosave.
+
+Left: the original opens the SitRep after a load too when the save has
+reports; the port waits for its button.
