@@ -4398,11 +4398,17 @@ impl Hud {
                 let first = self.planet_scroll.min(table.rows.len().saturating_sub(1));
                 table.rows.drain(..first);
                 // The order buttons show (the original's
-                // `but_radio02_2pb`), greyed until a planet is picked.
-                let key = "PlsOrder/EUINRect".to_owned();
-                view.checks.insert(key.clone(), false);
-                if self.planet_pick.is_none() {
-                    view.buttons.insert(key, 3);
+                // `but_radio02_2pb`), each greyed when the picked planet
+                // does not allow it, all with none picked.
+                view.checks.insert("PlsOrder/EUINRect".into(), false);
+                for (k, rect) in main_screen::PLANET_ORDER_RECTS.iter().enumerate() {
+                    let active = self
+                        .planet_pick
+                        .zip(player)
+                        .is_some_and(|(at, me)| main_screen::planet_order_active(state, me, k, at));
+                    if !active {
+                        view.buttons.insert((*rect).into(), 3);
+                    }
                 }
                 content.view = view;
                 content.tables = if self
@@ -6934,8 +6940,9 @@ impl Hud {
                     .iter()
                     .position(|f| tables.iter().any(|a| a.contains(q) && a.label == *f));
                 if let (Some(b), Some(at), Some(me)) = (button, self.planet_pick, player) {
-                    let order = main_screen::planet_order(state, me, b, at, queued);
-                    return (true, order);
+                    let order = main_screen::planet_order_active(state, me, b, at)
+                        .then(|| main_screen::planet_order(state, me, b, at, queued));
+                    return (true, order.flatten());
                 }
                 // A planet's line opens its information screen; a right
                 // click picks its star on the map and closes the screen,

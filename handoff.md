@@ -1,35 +1,37 @@
-# Handoff: research shares stay at 100 percent (row 7.14), 2026-12-24
+# Handoff: the Planets tab's filters, details and order buttons (row 7.14), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before is
-`git show d37e99c:handoff.md`. What it and the ones it names list as left, next
-or for the next QA still stands.
+`git show 9925c4f:handoff.md` (research shares, row 7.14);
+what it and the ones it names list as left, next or for the next QA still stands.
 
 ## What this thread did
 
-Plan: [`docs/plans/research-shares.md`](docs/plans/research-shares.md). Rules:
-[`research.md`](docs/reverse-engineering/research.md), "The RESEARCH tab's
-sliders".
+Plan and outcome:
+[`docs/plans/planets-filters-details.md`](docs/plans/planets-filters-details.md).
+Rules: [`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md), "Filters,
+details and order buttons", traced in the exe and watched in the original on the
+turn-200 KLACKON save.
 
-An arrow moves a school's share one point (it was five), and the others make
-room at once: the first in the list that is not locked and not at 0 gives.
-Held, it goes on after a second. The orders go out as the screen closes or the
-turn ends, all six, as the original's.
+* Revolt and Unrest list the same planets, anyone's, as the original does. It is
+  kept as a fault, row 145 of `docs/original-bugs.md`.
+* Uncontrolled and Owned Planets go by the holder as it is now.
+* Classification shows both classes; Military shows the bases, the orbitals and
+  the ground units.
+* Each order button is grey or active by the picked planet
+  (`main_screen::planet_order_active`), and a grey one gives no order.
 
 ## Left
 
-* The lock button does nothing. The original writes the lock without an order,
-  so the port needs an order of its own for network games (a protocol change).
-  Locks in original saves are kept and respected.
-* The thumb cannot be dragged, and a press on the track does nothing.
-* The arrows do nothing without research points, but are not drawn greyed.
-* A held arrow steps every 33 ms; the original's is a point a frame, and its
-  frame rate was not measured.
+* The colony and outpost target lists (orders 66 to 71). `planet_order` still
+  sends the first idle ship, so an active ship button may do nothing.
+* A button is not drawn pressed when its planet is already picked for it.
+* The Economic details: tax rate 18 against 19, the Mil and Research shares, and
+  the Econ AI box.
 
 ## For the next QA
 
-* In the original: press up on Social Sciences five times, close the screen,
-  open it again. By its code the shares differ from those shown before closing
-  (original-bugs.md, row 144). The port does this; nobody has seen it in the
-  original.
+Only traced, not watched: a planet in revolt (state 4) and a subjugated one
+(state 5) under the two filters, the bases of a planet with such a region, and
+the ship buttons on the Guardian's planet.
