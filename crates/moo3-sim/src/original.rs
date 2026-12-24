@@ -467,6 +467,19 @@ fn star_and_orbit(reference: u32) -> (StarId, u8) {
     (StarId(u32::from(b[1])), b[2])
 }
 
+/// The orbit of the planet that collects the system's tax: the system's
+/// political unit names it as its recipient (`+0x1c`, a reference). When
+/// it names none of the empire's planets there, the first listed.
+fn tax_collector<T>(reference: u32, star: u8, planets: &[(u8, T)]) -> Option<u8> {
+    let (at, orbit) = star_and_orbit(reference);
+    let named = at == StarId(u32::from(star)) && reference.to_be_bytes()[3] == 0;
+    planets
+        .iter()
+        .find(|(o, _)| named && *o == orbit)
+        .or(planets.first())
+        .map(|(o, _)| *o)
+}
+
 /// The intelligence offices (`0x606390`): each player's spies by place
 /// (`0x614ad0`), its training line (`0x614e50`) and the risk it sets on
 /// each empire (`+0x6c`, by slot). The office's edge (`+0x110`) is worked
@@ -1099,6 +1112,10 @@ pub fn empires(
         // Its interest on debt (`+0x328`) and what trade made or lost
         // (`+0x334`), which the finance adviser counts too.
         m.ledger.debt_interest = i64::from(e.field_328[0] as i32);
+        // The treasury its turn started with (`+0x148`) and the gifts its
+        // planets will send next (`+0x330`): two more of the ledger's.
+        m.ledger.start_treasury = i64::from(e.field_13c[3] as i32);
+        m.ledger.planet_gifts = i64::from(e.field_328[2] as i32);
         m.trade_income = i64::from(e.field_328[3] as i32);
         // The Orion Senate's dues paid to it this turn (`+0x338`), already
         // in the treasury: the finance ledger's Orion Senate Trade.
@@ -1152,12 +1169,11 @@ pub fn empires(
                 if system.field_8c != 0 {
                     s.blockaded.push(id);
                 }
-                for (k, (orbit, unit)) in system.planets.iter().enumerate() {
+                let collecting = tax_collector(system.unit.reference, *star, &system.planets);
+                for (orbit, unit) in &system.planets {
                     if let Some(planet) = s.planets.iter_mut().find(|x| x.orbit == *orbit) {
                         planet.owner = Some(id);
-                        // The save does not name the planet that collects
-                        // the system's tax: the first listed does.
-                        planet.budget.collects_for = (k == 0).then_some(id);
+                        planet.budget.collects_for = (collecting == Some(*orbit)).then_some(id);
                         // The planet's gross product (`+0x34`), which the
                         // advisers read before the turn works it out again.
                         planet.economy.gross_product = i64::from(unit.field_30[1] as i32);
@@ -1876,6 +1892,17 @@ mod tests {
     #[test]
     fn a_tag_reads_first_letter_first() {
         assert_eq!(tag(u64::from_be_bytes(*b"taeSepmI")), Tag::new("ImpeSeat"));
+    }
+
+    #[test]
+    fn the_saves_reference_names_the_tax_collector() {
+        let planets = [(1, ()), (4, ()), (5, ())];
+        assert_eq!(tax_collector(0x0007_0400, 7, &planets), Some(4));
+        // Another star's, a moon's or a lost planet's: the first.
+        assert_eq!(tax_collector(0x0008_0400, 7, &planets), Some(1));
+        assert_eq!(tax_collector(0x0007_0401, 7, &planets), Some(1));
+        assert_eq!(tax_collector(0x0007_0200, 7, &planets), Some(1));
+        assert_eq!(tax_collector::<()>(0x0007_0400, 7, &[]), None);
     }
 
     #[test]

@@ -1898,10 +1898,47 @@ order and words (QA round 15)".
 
 Not ported yet: the
 planet classes (Classification shows the first `PLCLS` word), the
-planetary queue's item names, the food and minerals
-colours' exact rule (the port: green above need, yellow at it, red
-below), and the AU line's colour rule (the port: cyan when the planet
-has AU).
+food and minerals colours' exact rule (the port: green above need, yellow
+at it, red below). The original's (planet slots `0x400` to `0x414`), read
+but not ported: with v = the resource's balance + its need + what industry
+wants, v below what the planet makes is green, above it yellow, else white
+at balance 0 and red otherwise.
+
+### The AU, Unrest and Build Queue lines (plan 9.65)
+
+* **AU** (`0x4c9e70`) is planet slot 33 (`0x420c30`), planet `+0x30`: the
+  tax income that came to the planet last turn (`Budget::income`), not the
+  AU its economy made (`Ledger::au`, colony ledger `+0x68`), which the port
+  showed before. The line is cyan when slot 184 (`0x6995a0`) is not 0: the
+  planet sends a gift to the empire (`Budget::transfer`).
+* **Unrest** (`0x4c9a70`) is slot 179 (`0x699a20`): the highest of the
+  regions' unrest, starting from 0, rounded. The port showed their mean.
+* **Build Queue** (`0x4ca950`): both lines are `PLSRBLDQ` with the first
+  item's name (`0x665270`: a design's, a ground unit's or a building's,
+  and ` x n` for more than one) and its turns, or `PLSRBQME` / `PLSRBQPE`
+  for an empty queue. The turns come from slot 198 (`0x69b570`): the
+  categories' money (slot `0x3f4`), what it buys (`0x69a2f0`, `0x69b930`)
+  and `0x6651a0`, the greater of what the points take and what the item
+  must still wait. They are 0 when the category has no money, and
+  2147483647 when its money buys no point. The military line is cyan when
+  the queue repeats (`+0x18`).
+
+At turn 200 of the KLACKON game the four Achird planets show the
+original's AU (11838, 1582, 10447, 1795) and unrest (0). **Open:** Achird
+II's Mass Synthesizer says 2 turns where the original says 1. It needs 3
+points and the port's split gives it 2 a turn. One thing found on the way,
+not fixed: `spending::funding`, `planet_spending` and `military_points`
+work out a planet's pollution with the empire's modifiers only, where the
+original (slot `0xb8`, as in `0x69fef0`) and the port's own turn use the
+planet's. On that planet the pollution an AU makes is 1.0 against the
+turn's 0.667. That alone does not turn the 2 into 1.
+
+### Last turn's ledger from a save (plan 9.65)
+
+The import reads the treasury at the start of the cycle (empire `+0x148`)
+and the gifts from planets (`+0x330`), so the LEDGER tab of a game just
+loaded shows the original's figures, and the top bar's estimate counts
+the gifts.
 
 ## Technology screen's RESEARCH tab (QA v4)
 

@@ -646,8 +646,10 @@ takes over (slot 15, `0x6d9d00`). So one planet in each system gets
 its balance and its `+0x30`. Until pass 170 the port dropped this tax, and
 home planets earned about a fifth too little. With it, 26 of 47 planet
 incomes in the autosaves match to the AU (2 before). Ported as `system_taxes` and
-`system::collector`. A save does not say which planet collects; the port
-takes the first in the empire's list.
+`system::collector`. A save names the planet that collects: the
+`reference` of the system's political unit, which `0x60d370` reads into
+`+0x1c`. The import takes it (plan 9.65), and falls back to the first in the
+empire's list when it names none. Before, the port always took the first.
 
 Tax rates are stored in thousandths: orders 4 and 5 divide their argument
 by 1000. Order 4 on a planet sets its colony's rate.

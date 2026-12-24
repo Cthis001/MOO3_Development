@@ -6485,6 +6485,40 @@ fn species_name(names: &Names, species: i64) -> String {
         .map_or_else(|| format!("Species {species}"), |w| w.trim().to_owned())
 }
 
+/// The name of what a queue holds first (`0x665270`): a design's, a
+/// ground unit's or a building's, and `x 5` after it for five.
+fn build_item_name(
+    empire: Option<&moo3_sim::empire::Empire>,
+    names: &Names,
+    it: &moo3_sim::shipyard::BuildItem,
+) -> String {
+    let at = usize::from(it.design);
+    let name = match it.building {
+        Some((tag, _)) => return Names::get(&names.techs, &tag.to_string()),
+        None if it.troop => UNIT_NAMES.get(at).map(|n| (*n).to_owned()),
+        None => empire
+            .and_then(|e| e.designs.get(at))
+            .map(|d| d.name.clone()),
+    }
+    .unwrap_or_else(|| "Not Found".to_owned());
+    if it.count > 1 {
+        format!("{name} x {}", it.count)
+    } else {
+        name
+    }
+}
+
+/// The turns the planets list gives a queue's first item (`0x4ca950`,
+/// planet slot 198, `0x69b570`): 0 when its category gets no money, else
+/// what its points a turn take ([`moo3_sim::shipyard::turns_left`]). Money
+/// too small for a point gives the original's largest number (`0x6651a0`).
+fn queue_turns(queue: &[moo3_sim::shipyard::BuildItem], money: i64, points: i64) -> i64 {
+    if money == 0 {
+        return 0;
+    }
+    moo3_sim::shipyard::turns_left(queue, 0, points).unwrap_or(i64::from(i32::MAX))
+}
+
 /// The line for the planet at `orbit` of `star`, as `me` sees it, with
 /// details choice `details` (an index into [`PLANET_DETAILS`]).
 pub fn planet_line(
@@ -6585,7 +6619,7 @@ pub fn planet_line(
         // The icon beside it, then the figure (`0x5641b0`).
         m.texts.insert(
             format!("{item}/@44,51"),
-            word("BUDGXXAU", "%value% AU").replace("%value%", &e.au.to_string()),
+            word("BUDGXXAU", "%value% AU").replace("%value%", &p.budget.income.to_string()),
         );
         let need_food = e.bio_food_needed;
         let need_minerals = e.mineral_food_needed + e.industry_minerals_wanted;
@@ -6616,17 +6650,17 @@ pub fn planet_line(
                 m.colours.insert(k.into(), c);
             }
         }
-        if e.au > 0 {
+        // The AU line turns cyan on a planet sending a gift to its empire
+        // (slot 184).
+        if p.budget.transfer() != 0 {
             m.colours.insert(format!("{item}/@44,51"), CYAN);
         }
-        // Unrest (`0x4c9a70`): the regions' average and the worst state's
-        // picture.
-        let regions = b.regions.len().max(1) as f64;
-        let unrest: f64 = b.regions.iter().map(|r| r.unrest.to_f64()).sum::<f64>() / regions;
+        // Unrest (`0x4c9a70`): the highest of its regions, at least 0
+        // (slot 179), and the worst state's picture.
+        let unrest = moo3_sim::government::planet_unrest(&b.regions);
         m.texts.insert(
             "plstRUnr/@0,53".into(),
-            word("PLSRUNRE", "Unrest: %value%")
-                .replace("%value%", &(unrest.round() as i64).to_string()),
+            word("PLSRUNRE", "Unrest: %value%").replace("%value%", &unrest.round().to_string()),
         );
         let worst = b.regions.iter().map(|r| r.unrest_state).max().unwrap_or(0);
         let icon = match worst {
@@ -6704,22 +6738,26 @@ pub fn planet_line(
     let item = |s: String| word("PLSRDETI", "- %value%").replace("%value%", &s);
     let lines: Vec<String> = match choice {
         0 => {
-            let designs = empire.map(|e| &e.designs);
-            let military = match p.ship_queue.first() {
-                Some(it) => {
-                    let name = designs
-                        .and_then(|d| d.get(usize::from(it.design)))
-                        .map_or_else(|| "Ship".to_owned(), |d| d.name.clone());
+            use moo3_sim::spending::{MILITARY, PLANETARY};
+            // Each queue's first item and the turns it still takes at the
+            // planet's shares (`0x4ca950`, slot 198).
+            let funding = moo3_sim::spending::funding(state, p, &p.budget.shares);
+            let first = |queue: &[moo3_sim::shipyard::BuildItem], k: usize, points: i64| {
+                let turns = queue_turns(queue, funding.money[k], points);
+                queue.first().map(|it| {
                     word("PLSRBLDQ", "- %buildItem%, %numTurns% trn.")
-                        .replace("%buildItem%", &name)
-                        .replace("%numTurns%", &it.turns.max(1).to_string())
-                }
-                None => word("PLSRBQME", "- Military Queue Empty"),
+                        .replace("%buildItem%", &build_item_name(empire, names, it))
+                        .replace("%numTurns%", &turns.to_string())
+                })
             };
-            let planetary = match p.planet_queue.len() {
-                0 => word("PLSRBQPE", "- Planetary Queue Empty"),
-                n => item(format!("{n} planetary")),
-            };
+            let military = first(&p.ship_queue, MILITARY, funding.points[0])
+                .unwrap_or_else(|| word("PLSRBQME", "- Military Queue Empty"));
+            let planetary = first(&p.planet_queue, PLANETARY, funding.points[1])
+                .unwrap_or_else(|| word("PLSRBQPE", "- Planetary Queue Empty"));
+            // A repeating military queue's line is cyan.
+            if p.repeat && !p.ship_queue.is_empty() {
+                d.colours.insert("@7,22".into(), CYAN);
+            }
             // The largest hull its yards can build (`0x4ca950`).
             d.texts.insert(
                 "@7,50#2".into(),
@@ -7044,6 +7082,45 @@ mod tests {
         assert_eq!(own.middle, "PlStInha");
         assert_eq!(own.details, "PlanStat_Det_Military");
         assert_eq!(own.details_view.texts["@7,22"], "- Ground Units: 0");
+        // The AU line is the planet's tax income (planet slot 33), not the
+        // ledger's AU, and cyan only while it sends a gift; its unrest is
+        // the highest of its regions, at least 0; its queues show their
+        // first items.
+        let mut rich = state.clone();
+        let index = rich.galaxy.systems[1].as_ref().unwrap();
+        let index = index.planets.iter().position(|p| p.orbit == 2).unwrap();
+        let p = &mut rich.galaxy.systems[1].as_mut().unwrap().planets[index];
+        p.economy.au = 18078;
+        p.budget.income = 11838;
+        for (r, u) in p.body.regions.iter_mut().zip([-9, -4]) {
+            r.unrest = moo3_core::Fixed::from_int(u);
+        }
+        let building = moo3_sim::shipyard::BuildItem {
+            design: 0,
+            count: 1,
+            cost: 100,
+            min_turns: 0,
+            turns: 0,
+            progress: 0,
+            building: Some((moo3_sim::modifiers::Tag::new("MassSynt"), 0)),
+            troop: false,
+            governor: false,
+            region: None,
+        };
+        p.planet_queue = vec![building];
+        let line = planet_line(&rich, me, &names, (1, 2), 0).unwrap();
+        assert_eq!(line.middle_view.texts["plstRItm/@44,51"], "11838 AU");
+        assert!(!line.middle_view.colours.contains_key("plstRItm/@44,51"));
+        assert_eq!(line.middle_view.texts["plstRUnr/@0,53"], "Unrest: 0");
+        let queue = &line.details_view.texts;
+        assert_eq!(queue["@7,22"], "- Military Queue Empty");
+        assert_eq!(queue["@7,36"], "- MassSynt, 0 trn.");
+        let p = &mut rich.galaxy.systems[1].as_mut().unwrap().planets[index];
+        p.budget.gift = 292;
+        p.body.regions[0].unrest = moo3_core::Fixed::from_int(7);
+        let line = planet_line(&rich, me, &names, (1, 2), 0).unwrap();
+        assert_eq!(line.middle_view.colours["plstRItm/@44,51"], CYAN);
+        assert_eq!(line.middle_view.texts["plstRUnr/@0,53"], "Unrest: 7");
         let other = planet_line(&state, me, &names, (1, 3), 4).unwrap();
         assert_eq!(other.middle, "PlStUnin");
         assert_eq!(other.details, "PlanStat_Det_Special");
@@ -9032,6 +9109,38 @@ mod tests {
     }
 
     #[test]
+    fn a_queue_line_names_its_first_item_and_its_turns() {
+        let mut item = moo3_sim::shipyard::BuildItem {
+            design: 0,
+            count: 1,
+            cost: 100,
+            min_turns: 0,
+            turns: 0,
+            progress: 25,
+            building: None,
+            troop: true,
+            governor: false,
+            region: None,
+        };
+        // No money is 0 turns; money too small for a point is the
+        // original's largest number (`0x6651a0`).
+        let queue = [item.clone()];
+        assert_eq!(queue_turns(&queue, 0, 0), 0);
+        assert_eq!(queue_turns(&queue, 40, 30), 3);
+        assert_eq!(queue_turns(&queue, 1, 0), 2_147_483_647);
+        // A count shows only above one, and a troop is no design.
+        let names = Names::default();
+        assert_eq!(build_item_name(None, &names, &item), UNIT_NAMES[0]);
+        item.count = 5;
+        assert_eq!(
+            build_item_name(None, &names, &item),
+            format!("{} x 5", UNIT_NAMES[0])
+        );
+        item.building = Some((moo3_sim::modifiers::Tag::new("MassSynt"), 0));
+        assert_eq!(build_item_name(None, &names, &item), "MassSynt");
+    }
+
+    #[test]
     fn a_planet_line_names_its_people_yards_and_money() {
         let Some(state) = crate::orders::tests::real_game() else {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
@@ -9056,7 +9165,7 @@ mod tests {
         let line = planet_line(&state, me, &names, (own.star, own.orbit), 0).unwrap();
         let p = planet_at(&state, own.star, own.orbit).unwrap();
         let au = &line.middle_view.texts["plstRItm/@44,51"];
-        assert_eq!(*au, format!("{} AU", p.economy.au));
+        assert_eq!(*au, format!("{} AU", p.budget.income));
         let people = &line.view.texts["plstRPop/@3,37"];
         assert!(people.contains(" - "), "{people}");
         assert_eq!(line.view.texts["plstRPop/@4,53"], "100% of population");

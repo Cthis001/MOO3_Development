@@ -475,7 +475,19 @@ through slot 186.
 `spending::to_split`; `homeworld::plan_gifts` runs at the end of
 `homeworld::produce`, and the treasury takes the gifts with the taxes.
 `Command::SetGift` (tag 86) is order 101. The save import reads `+0xac` and
-`+0xb0`. None of the saves in hand has a gift.
+`+0xb0`.
+
+**Checked** (plan 9.65) on the KLACKON game's saves of turns 196 to 200.
+The original's own saved figures satisfy the rule on all 172 KLACKON planet
+turns and on all but 1 of 1,608 of the computers'. The port's gifts there
+were still about six times too high (147,849 against 22,896 at turn 199 to
+200), because the system tax went to the wrong planet: see "The system's
+recipient" in [`government-unrest-research.md`](government-unrest-research.md).
+A planet that lost it had less income, and the rule leaves a planet 10
+turns of income, so its gift jumped. With that fixed the sums are 38,818,
+24,810, 31,464 and 42,414 against the saves' 23,614, 20,148, 20,523 and
+22,896. What is left comes from income still a few percent off, which the
+rule multiplies by 10.
 
 ## Pulling areas down (5.10)
 
@@ -833,6 +845,13 @@ crowd = P / n > 16 ? fourth root(P / n / 16) - 1 : 0
 wide  = n > 4 ? sqrt(n / 4) : 1
 foot  = (crowd * wide + 0.01 * HFofGovt additions) * HFofGovt multipliers + 1
 ```
+
+**Lead, not solved** (plan 9.65): on the saves of turns 196 to 200 the port
+works the foot out too low for every empire (KLACKON 1.3281, saved 1.7965),
+which makes planet upkeep about a quarter too low. The system's slot 53
+(`0x6dc530`) adds the system itself to the list, so `n` may count systems
+and not planets. That comes much closer (KLACKON 1.90) but does not match.
+
 
 held between 0.01 and 50. 16 and 4 are `HFOGDivisors` in
 `GovernModifiers.txt` (`0x95c148`, `0x95c150`); the sheet calls the second

@@ -1658,3 +1658,63 @@ fn artifacts_and_expeditions_are_read() {
     assert_eq!(a.holders[1], [EmpireId(4)]);
     assert_eq!(a.expeditions, [sent]);
 }
+
+/// Each system's political unit names the planet its tax goes to
+/// (`+0x1c`, a reference), and the empire keeps last turn's ledger: the
+/// treasury at the start of its turn (`+0x148`) and its planets' gifts
+/// (`+0x330`).
+#[test]
+fn saved_tax_collectors_and_ledgers_load() {
+    let paths = saves();
+    if paths.is_empty() {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to an install with saves in SaveGameFiles");
+        return;
+    }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let fleet = std::sync::Arc::new(moo3_sim::FleetRules::new(&rules, &designs));
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(fleet),
+        ..Default::default()
+    };
+    let mut systems = 0;
+    for path in paths {
+        let data = std::fs::read(&path).unwrap();
+        let file = path.display().to_string();
+        let state = moo3_sim::GameState::from_original(&data, &file, &config).unwrap();
+        let players = Save::parse(&file, &data).unwrap().players(&file).unwrap();
+        for p in players.iter().filter(|p| p.slot < 32) {
+            let Some(e) = state.empires.iter().find(|e| e.name == p.empire.name) else {
+                continue;
+            };
+            assert_eq!(
+                e.ledger.start_treasury,
+                i64::from(p.empire.field_13c[3] as i32)
+            );
+            assert_eq!(
+                e.ledger.planet_gifts,
+                i64::from(p.empire.field_328[2] as i32)
+            );
+            for (_, star, s) in p.empire.sectors.iter().flat_map(|(_, s)| &s.systems) {
+                let [_, at, orbit, moon] = s.unit.reference.to_be_bytes();
+                if moon != 0 || at != *star {
+                    continue;
+                }
+                let planets = &state.galaxy.systems[usize::from(*star)]
+                    .as_ref()
+                    .unwrap()
+                    .planets;
+                let ours: Vec<u8> = planets
+                    .iter()
+                    .filter(|x| x.budget.collects_for == Some(e.id))
+                    .map(|x| x.orbit)
+                    .collect();
+                assert_eq!(ours, [orbit], "{file}: {} at star {star}", e.name);
+                systems += 1;
+            }
+        }
+    }
+    println!("{systems} systems");
+}
