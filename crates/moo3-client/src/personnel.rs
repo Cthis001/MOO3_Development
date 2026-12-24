@@ -945,20 +945,6 @@ mod tests {
         };
         assert_eq!(header(&state, &picks), "LDRSPHCO");
         assert!(council(&state, Some(me)).is_empty());
-        let rows = state.races.as_ref().unwrap().leaders.entourage.len();
-        let who = |leader: u16, name: &str| Entourage {
-            leader,
-            luck: 60,
-            name: name.into(),
-        };
-        let hired = [who(0, "Hxee' Tchidala"), who(1, "ZZ-655-KAIL ")];
-        for (place, l) in state.empires[1].entourage.iter_mut().zip(hired) {
-            *place = (usize::from(l.leader) < rows).then_some(l);
-        }
-        assert_eq!(council(&state, Some(me)).len(), rows.min(2));
-        if rows > 0 {
-            assert_eq!(header(&state, &picks), "LDRSCOUN");
-        }
         assert_eq!(record_under([170.0, 10.0], 2), None);
         assert_eq!(record_under([180.0, 10.0], 2), Some(1));
         assert_eq!(record_under([180.0, 10.0], 1), None);
@@ -967,20 +953,6 @@ mod tests {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
             return;
         };
-        let files = moo3_data::layout::from_mob_file(install.layouts_mob()).unwrap();
-        let find = |name: &str| {
-            let mut all = files.iter().flat_map(|(_, f)| &f.layouts);
-            all.find(|l| l.name == name).unwrap()
-        };
-        let value = |l: &Layout, hook: &str| {
-            let n = l.nodes.iter().find(|n| n.name.text() == hook).unwrap();
-            let mut words = n.values.iter().filter_map(|v| match v {
-                Value::Str(s) | Value::WStr(s) => Some(s.clone()),
-                _ => None,
-            });
-            words.next().unwrap()
-        };
-        let leader = who(0, "Hxee' Tchidala");
         let rule = moo3_sim::leaders::EntourageRule {
             name: "Evon 4".into(),
             description: "LEADDE43".into(),
@@ -996,6 +968,36 @@ mod tests {
             min_luck: 50,
             max_luck: 100,
         };
+        let game = install.rules().unwrap().game_rules().unwrap();
+        let mut rules = moo3_sim::RaceRules::new(&game, 2);
+        let table = &mut std::sync::Arc::get_mut(&mut rules).unwrap().leaders;
+        table.entourage = vec![rule.clone(), rule.clone()];
+        state.races = Some(rules);
+        let who = |leader: u16, name: &str| Entourage {
+            leader,
+            luck: 60,
+            name: name.into(),
+        };
+        let hired = [who(0, "Hxee' Tchidala"), who(1, "ZZ-655-KAIL ")];
+        for (place, l) in state.empires[1].entourage.iter_mut().zip(hired) {
+            *place = Some(l);
+        }
+        assert_eq!(council(&state, Some(me)).len(), 2);
+        assert_eq!(header(&state, &picks), "LDRSCOUN");
+        let files = moo3_data::layout::from_mob_file(install.layouts_mob()).unwrap();
+        let find = |name: &str| {
+            let mut all = files.iter().flat_map(|(_, f)| &f.layouts);
+            all.find(|l| l.name == name).unwrap()
+        };
+        let value = |l: &Layout, hook: &str| {
+            let n = l.nodes.iter().find(|n| n.name.text() == hook).unwrap();
+            let mut words = n.values.iter().filter_map(|v| match v {
+                Value::Str(s) | Value::WStr(s) => Some(s.clone()),
+                _ => None,
+            });
+            words.next().unwrap()
+        };
+        let leader = who(0, "Hxee' Tchidala");
         let r = leader_record(find(RECORD), &leader, &rule, true);
         assert_eq!(value(&r, "leaRePic"), "EvonLeader04_SML");
         assert_eq!(value(&r, "leaReIc1"), "leader_economic_sm");
