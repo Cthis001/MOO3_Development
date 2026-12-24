@@ -1325,7 +1325,9 @@ fn content_pictures(
     let areas = moo3_client::screen::areas(layout, origin, &View::default());
     for t in &content.tables {
         if let Some(area) = areas.iter().find(|a| a.name == t.rect) {
-            out.extend(table(painter, area, t));
+            // The finance ledger has a row template of its own.
+            let rows = moo3_client::ledger::rows(layout, area, t, painter);
+            out.extend(rows.unwrap_or_else(|| table(painter, area, t)));
         }
     }
     out
@@ -9173,7 +9175,7 @@ impl Hud {
             return self.setup_pictures(window);
         }
         if let (Some(layout), Some(mut assets)) = (self.layout.clone(), self.assets.take()) {
-            let view = if self.main {
+            let mut view = if self.main {
                 let mut v = main_screen::view(state, player);
                 v.open = self.open.clone();
                 v.texts.insert(
@@ -9192,6 +9194,7 @@ impl Hud {
                 fonts: &mut fonts,
                 scale,
             };
+            moo3_client::ledger::follow_treasury(&layout, &mut view, &mut painter);
             let mut out = Vec::new();
             if self.main {
                 out = self.system_backdrop(state, player, queued, &mut painter);

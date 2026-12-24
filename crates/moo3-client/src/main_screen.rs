@@ -1494,9 +1494,6 @@ pub fn save_name(empire: &str, turn: u32) -> String {
     format!("{}  Turn {turn:04}", empire.to_uppercase())
 }
 
-/// About how wide a digit of the top bar's credits is, in layout pixels.
-const TOP_BAR_DIGIT: f32 = 6.5;
-
 /// The cycle's net for the treasury: the ledger's income less its
 /// expenses, as the finance screen's NET SURPLUS/DEFICIT.
 pub fn balance_estimate(state: &GameState, empire: EmpireId) -> i64 {
@@ -1523,32 +1520,38 @@ pub fn view(state: &GameState, player: Option<EmpireId>) -> View {
     };
     let [food, minerals, industry] = production(state, empire.id);
     let [food_need, minerals_need] = needs(state, empire.id);
-    let treasury = empire.treasury.to_string();
+    // The bar writes every figure short, to one place (`0x450220`,
+    // `0x4516b0`). The original adds its guess for the next cycle after
+    // the research (`RPCOUNTF`), which the port does not have.
+    let short = |n: i64| crate::amounts::short(n, 1);
     // The estimate beside the treasury (`0x4516b0`: empire slot `0x468`,
     // the cycle's net, as `(+%balanceEst%)`, or `(%balanceEst%)` below 0):
     // the finance ledger's net, as the original's ledger shows it.
     let net = balance_estimate(state, empire.id);
     let est = if net < 0 {
-        format!("({net})")
+        format!("({})", short(net))
     } else {
-        format!("(+{net})")
+        format!("(+{})", short(net))
     };
-    // The two sit in a row (`BudgDspR`), the estimate after the
-    // treasury however wide it is (`0x450220` sets each one's width).
-    let wider = (treasury.len() as f32 * TOP_BAR_DIGIT + 4.0 - 19.0).max(0.0);
-    text("EmpBudgR", treasury);
+    text("EmpBudgR", short(empire.treasury));
     text("EmpCEstR", est);
     // Food and minerals are `%s / %s`, made and needed, red when short
     // (`FoodPrdT`, `MinrPrdT`).
-    text("FoodPrdR", format!("{food} / {food_need}"));
-    text("MinrPrdR", format!("{minerals} / {minerals_need}"));
-    text("IndProdR", industry.to_string());
-    text("RschPrdR", empire.research.to_string());
+    text(
+        "FoodPrdR",
+        format!("{} / {}", short(food), short(food_need)),
+    );
+    text(
+        "MinrPrdR",
+        format!("{} / {}", short(minerals), short(minerals_need)),
+    );
+    text("IndProdR", short(industry));
+    text("RschPrdR", short(empire.research));
     // Production points: industry after inefficiency and overdriving
     // (planet slot `0x30c`, summed).
     text(
         "PPntPrdR",
-        moo3_sim::spending::production_points(state, empire.id).to_string(),
+        short(moo3_sim::spending::production_points(state, empire.id)),
     );
     // The planets' unrest (planet slot `0x2c4`, the worst region's state)
     // averaged, as an `UNRST` word ("Content") with its picture
@@ -1578,15 +1581,14 @@ pub fn view(state: &GameState, player: Option<EmpireId>) -> View {
     };
     v.pictures.insert("UnrstLvR".into(), icon.into());
     v.placed.push("UnrstLvR".into());
-    v.shift.insert("EmpCEstR".into(), [wider, 0.0]);
-    // The treasury is green, red when in debt (`0x4516b0`); the estimate
-    // keeps the layout's black.
+    // The treasury is green, red when in debt and white at 0
+    // (`0x450220`); the estimate keeps the layout's black.
     v.colours.insert(
         "EmpBudgR".into(),
-        if empire.treasury < 0 {
-            RED
-        } else {
-            [0, 251, 0]
+        match empire.treasury {
+            ..0 => RED,
+            0 => [255, 255, 255],
+            _ => [0, 251, 0],
         },
     );
     for (rect, made, need) in [
@@ -6102,18 +6104,19 @@ pub fn ledger(state: &GameState, empire: EmpireId) -> ([i64; 7], [i64; 9]) {
 }
 
 /// One side of the ledger: a row a line, then the total. A line below 0
-/// is left out, as the original does.
+/// is left out, as the original does. [`crate::ledger::rows`] draws it.
 fn ledger_table(rect: &'static str, lines: &[String], figures: &[i64], total: &str) -> Table {
+    let au = |n: i64| format!("{} AU", crate::amounts::grouped(n));
     let mut t = Table::new(rect, &[40, 720], &["", ""]);
     for (i, &v) in figures.iter().enumerate().filter(|(_, v)| **v >= 0) {
         let name = lines
             .get(i)
             .cloned()
             .unwrap_or_else(|| format!("{}", i + 1));
-        t.rows.push(vec![name, v.to_string()]);
+        t.rows.push(vec![name, au(v)]);
     }
     let sum: i64 = figures.iter().filter(|v| **v >= 0).sum();
-    t.rows.push(vec![total.to_owned(), sum.to_string()]);
+    t.rows.push(vec![total.to_owned(), au(sum)]);
     t
 }
 
@@ -6133,16 +6136,18 @@ fn finance(state: &GameState, e: &moo3_sim::empire::Empire, names: &Names, c: &m
             start + total_in,
         ),
     ] {
-        c.view.values.insert(template.into(), v.to_string());
+        c.view
+            .values
+            .insert(template.into(), crate::amounts::grouped(v));
     }
     c.tables.push(ledger_table(
-        "budLIncR",
+        crate::ledger::INCOME,
         &names.income_lines,
         &income,
         &names.totals[0],
     ));
     c.tables.push(ledger_table(
-        "budLExpR",
+        crate::ledger::EXPENSES,
         &names.expense_lines,
         &expenses,
         &names.totals[1],
@@ -7250,12 +7255,20 @@ mod tests {
             .map(|r| r[0].as_str())
             .collect();
         assert_eq!(rows, ["Gold", "Silver", "3", "4", "5", "6", "7", "In"]);
-        assert_eq!(finance.tables[0].rows[7][1], "30");
-        assert_eq!(finance.tables[1].rows[9], ["Out", "4"]);
+        assert_eq!(finance.tables[0].rows[7][1], "30 AU");
+        assert_eq!(finance.tables[1].rows[9], ["Out", "4 AU"]);
         let v = &finance.view.values;
         assert_eq!(v["TREASURY BALANCE AT END OF CYCLE:  %value% AU"], "126");
         assert_eq!(v["NET SURPLUS/DEFICIT THIS CYCLE:  %value% AU"], "26");
         assert_eq!(v["AVAILABLE BALANCE FOR THIS CYCLE:  %value% AU"], "130");
+        // Thousands are set apart, in the rows and the balances.
+        state.empires[0].ledger.taxes = 47_237;
+        state.empires[0].ledger.start_treasury = -1_857_562;
+        let finance = screen_content("BudgetScreen", &state, Some(me), &names, &[]);
+        assert_eq!(finance.tables[0].rows[0][1], "47,237 AU");
+        let v = &finance.view.values;
+        let begins = "TREASURY BALANCE AT BEGINNING OF CYCLE:  %value% AU";
+        assert_eq!(v[begins], "-1,857,562");
     }
 
     #[test]
