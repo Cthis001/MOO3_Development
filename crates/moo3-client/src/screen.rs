@@ -457,7 +457,7 @@ pub fn radio_buttons<'a>(layout: &'a Layout, group: &Node) -> Vec<&'a Node> {
 }
 
 /// A greyed button's words.
-const GREYED_WORDS: [u8; 3] = [156, 154, 156];
+pub const GREYED_WORDS: [u8; 3] = [156, 154, 156];
 
 /// Where a rect goes: its place in its parent, moved by the view.
 fn place_of(rect: &Node, name: &str, origin: [f32; 2], view: &View) -> [f32; 2] {
@@ -1241,7 +1241,15 @@ fn place(
             if h == 0 || w <= h || size[0] <= 0.0 || size[1] <= 0.0 {
                 continue;
             }
-            let frame = u32::from(view.buttons.get(&name).copied().unwrap_or(0).min(3));
+            // By `name@x,y` first, where boxes share a name.
+            let frame = view
+                .buttons
+                .get(&format!("{name}@{},{}", pos[0], pos[1]))
+                .or_else(|| view.buttons.get(&name));
+            let frame = u32::from(frame.copied().unwrap_or(0).min(3));
+            if frame == 3 {
+                tab_words = Some(GREYED_WORDS);
+            }
             // Its open list looks as it does.
             let texts = |h: &&Node| TEXT_HOOKS.contains(&h.class.text().as_str());
             let words = layout.hooks(rect).into_iter().find(texts);
@@ -1281,8 +1289,8 @@ fn place(
             let x = guide(&strip).max(u32::from(strip.width % 2 == 1));
             let image = strip.crop(x, 0, strip.width.saturating_sub(x), h);
             out.extend(Placed::nine_slice(&image, at, size));
-        } else if class == "TMADJBTN" {
-            // A scroll bar's arrow: its picture stacks four frames (up,
+        } else if matches!(class, "TMADJBTN" | "VLSPNBTN") {
+            // A scroll bar's arrow, or a number box's: its picture stacks four frames (up,
             // lit, down, greyed), as a button's do.
             let Some(strip) = picture_name(hook).and_then(|n| paint.picture(n)) else {
                 continue;
@@ -2443,7 +2451,8 @@ pub fn take_pressed() -> Option<&'static str> {
 
 /// Hooks that make a rect react to clicks.
 const CLICKABLE: &[&str] = &[
-    "SMRTAPTR", "CALBKATO", "CALBKI32", "SMVALBTN", "TMADJBTN", "SPCBKI32", "DDMENUTX", "LSACRBTN",
+    "SMRTAPTR", "CALBKATO", "CALBKI32", "SMVALBTN", "TMADJBTN", "VLSPNBTN", "SPCBKI32", "DDMENUTX",
+    "LSACRBTN",
 ];
 
 fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mut Vec<Area>) {

@@ -628,6 +628,15 @@ pub fn place(
     *artifacts = maker.artifacts;
 }
 
+/// The artifact of the first Antaran X among `specials` (region slot
+/// `+0x130`).
+pub(crate) fn antaran_x(specials: &[Special]) -> Option<u8> {
+    specials.iter().find_map(|s| match s.extra {
+        Extra::AntaranX(k) => Some(k),
+        _ => None,
+    })
+}
+
 /// An effect as a modifier entry; a comparison (`<`, `>`) is none.
 pub fn entry(e: &Effect) -> Option<Entry> {
     let op = match e.op {

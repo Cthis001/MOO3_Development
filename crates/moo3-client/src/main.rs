@@ -58,7 +58,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use moo3_client::screen::{lay_out, transform, TextStyle, View};
-use moo3_client::{battle_panel, choose_race, main_screen, personnel};
+use moo3_client::{battle_panel, choose_race, design_panels, main_screen, personnel};
 use moo3_client::{Assets, Camera, Image, Placed, Scene, Session, Spacing};
 use moo3_core::EmpireId;
 use moo3_data::rules::galaxy::GalaxyMenu;
@@ -118,8 +118,8 @@ struct Args {
     /// Open on the main menu: with `--menu`, or when nothing says what
     /// to play.
     menu: bool,
-    /// Whether `--seed` was given (a game made from the menu is otherwise
-    /// seeded from the clock).
+    /// Whether `--seed` was given: every game then has that seed
+    /// ([`moo3_client::seeds`]).
     seed_given: bool,
     /// `--battle`: what to stage.
     battle: Option<Staging>,
@@ -459,7 +459,7 @@ fn hosted_save(
     install: Option<&str>,
 ) -> Result<moo3_net::SaveGame, String> {
     use moo3_client::saves;
-    let path = saves::path_for(&saves::dir(), name);
+    let path = saves::path_of(&saves::dir(), name);
     if path.exists() {
         return saves::read(&path);
     }
@@ -481,6 +481,39 @@ fn hosted_save(
     Ok(save)
 }
 
+/// Saves the turn the game is at by itself in `dir`
+/// ([`moo3_client::saves::autosave`]), with the Master's `notes` seen; a
+/// staged battle is not saved, as its save would not play it again. When it
+/// fails the game goes on.
+fn autosave(
+    dir: Option<&std::path::Path>,
+    session: &Session,
+    notes: &moo3_sim::masters_notes::MastersNotes,
+) {
+    let (Some(dir), Some(record), false) = (dir, &session.record, session.staged) else {
+        return;
+    };
+    let mut record = record.clone();
+    record.notes = notes.saved();
+    // The original counts turns from 1.
+    let turn = session.state.turn.saturating_add(1);
+    if let Err(e) = moo3_client::saves::autosave(dir, turn, &record) {
+        eprintln!("error: autosaving: {e}");
+    }
+}
+
+/// Whether a run saves its turns by itself: every one with a window, and
+/// one without (`--screenshot`) only from the menu or when told where
+/// saves go, so scripted runs leave the player's autosaves alone.
+fn autosaves(window: bool, menu: bool, told: bool) -> bool {
+    window || menu || told
+}
+
+/// Whether `record` is a game just made, not one loaded.
+fn new_game(record: &moo3_net::SaveGame) -> bool {
+    record.turns.is_empty() && record.original.is_none()
+}
+
 /// A saved game, by its name in the saves folder or its path, played
 /// again to where it was saved: the state, the player's empire, and the
 /// record to go on from.
@@ -494,7 +527,7 @@ fn load_game(
     let path = if path.exists() {
         path.to_path_buf()
     } else {
-        saves::path_for(&saves::dir(), wanted)
+        saves::path_of(&saves::dir(), wanted)
     };
     if path
         .extension()
@@ -3088,7 +3121,7 @@ impl Hud {
     /// from), without closing what is open: the battle watched goes on from
     /// where it was in the battle as it now goes.
     fn turn_again(&mut self, before: &GameState, session: &Session, report: &TurnReport) {
-        let open = self.open.clone();
+        let (open, waits, news) = (self.open.clone(), self.sitrep_waits, self.sitrep_news());
         let (scheduling, phase) = (self.scheduling, self.phase.clone());
         let resolving = self.resolving;
         let orbital = std::mem::take(&mut self.orbital);
@@ -3101,7 +3134,12 @@ impl Hud {
             self.ground = ground;
             self.ground_fought(me);
         }
-        self.open = open;
+        // The SitRep is as it was left, unless its news came or went with
+        // the battle.
+        if news == self.sitrep_news() {
+            self.open = open;
+            self.sitrep_waits = waits;
+        }
         self.scheduling = scheduling;
         self.phase = phase;
         self.resolving = resolving;
@@ -4025,7 +4063,21 @@ impl Hud {
         // The galaxy map asks for its notes as the turn starts; the
         // sitrep waits for them (`0x450220`, manager `+8`).
         self.notes_asked = None;
-        if self.settings.sitrep_every_turn && session.player.is_some() {
+        self.sitrep_scroll = 0;
+        self.sitrep = match session.player {
+            Some(me) => {
+                moo3_client::sitrep::changes(before, &session.state, report, me, &self.names)
+            }
+            None => Vec::new(),
+        };
+        // It comes up only with something to show; a turn without news
+        // stays on the map.
+        self.sitrep_waits = false;
+        let news = self.sitrep_news();
+        if !news && self.open.as_deref() == Some(main_screen::SITREP) {
+            self.open = None;
+        }
+        if self.settings.sitrep_every_turn && news {
             let turn = i64::from(session.state.turn) + 1;
             self.notes.off = !self.settings.masters_notes;
             if self.notes.open(0, turn).is_some() {
@@ -4071,13 +4123,6 @@ impl Hud {
         } else if session.can_replay() && !session.auto_running() {
             self.ground_phase_up();
         }
-        self.sitrep_scroll = 0;
-        self.sitrep = match session.player {
-            Some(me) => {
-                moo3_client::sitrep::changes(before, &session.state, report, me, &self.names)
-            }
-            None => Vec::new(),
-        };
         // The bills have moved on, so none is picked.
         self.fo_bills = Default::default();
         // An empire that lost its seat is shown DIPLOMACY in place of the
@@ -4088,6 +4133,11 @@ impl Hud {
             self.open_diplomacy();
         }
         self.open_election(&session.state, session.player);
+    }
+
+    /// Whether the turn told the player anything the SitRep now shows.
+    fn sitrep_news(&self) -> bool {
+        moo3_client::sitrep::opens(&self.sitrep, self.sitrep_filters)
     }
 
     /// An election that waits for the player's vote opens the foreign
@@ -5316,6 +5366,12 @@ impl Hud {
         self.open = Some(main_screen::PLANET_INFO.to_owned());
     }
 
+    /// The layout the planets list shows its `details` in.
+    fn planet_line_layout(&self, details: usize) -> Option<&moo3_data::layout::Layout> {
+        let name = main_screen::PLANET_DETAIL_TEMPLATES.get(details)?;
+        self.all.get(&name.to_ascii_lowercase())
+    }
+
     /// Does what the planet screen asked for, and gives its order.
     fn planet_done(
         &mut self,
@@ -5328,6 +5384,10 @@ impl Hud {
         match done {
             Done::Stay => {}
             Done::Order(order) => return Some(order),
+            Done::Instead(old, new) => {
+                self.withdrawn.push(old);
+                return Some(new);
+            }
             Done::Back => self.open = Some(main_screen::PLANETS_FRAME.to_owned()),
             Done::To(star, orbit) => self.info_at = Some((star, orbit)),
             Done::Form => {
@@ -6287,7 +6347,7 @@ impl Hud {
         }
         if let Some(g) = self.planet_game(state, player, queued) {
             let mut planet = self.planet.clone();
-            if let Some(done) = planet.press(&g, q, right) {
+            if let Some(done) = planet.press(&g, q, right, self.double) {
                 self.planet = planet;
                 return (true, self.planet_done(done, state, player, queued));
             }
@@ -6305,6 +6365,16 @@ impl Hud {
         }
         if let Some((screen, origin, content)) = self.open_content(state, player, queued) {
             let tables = moo3_client::screen::areas(screen, origin, &View::default());
+            // The shipyards' item panels, their lists and their buttons.
+            if self.new_design_open() && screen.name == main_screen::SHIPYARDS {
+                let mut nd = self.new_design.clone();
+                let (all, names) = (&self.all, &self.names);
+                let at = (screen, origin);
+                if design_panels::click(q, all, at, state, player, names, &mut nd) {
+                    self.new_design = nd;
+                    return (true, None);
+                }
+            }
             // The screen's own CLOSE button.
             let close = moo3_client::screen::hit(&tables, q)
                 .is_some_and(|a| a.label.eq_ignore_ascii_case("close"));
@@ -6853,6 +6923,13 @@ impl Hud {
                     let (_, _, mut spots) =
                         main_screen::planets_list(state, id, self.planet_sort, self.planet_filters);
                     spots.drain(..self.planet_scroll.min(spots.len().saturating_sub(1)));
+                    // The arrows of a line's Build Queue open the planet's
+                    // screen on that build list (`0x4ca4e0`).
+                    let to_queue = main_screen::planet_queue_under(
+                        self.planet_line_layout(self.planet_details),
+                        self.planet_details,
+                        [q[0] - list.at[0], q[1] - list.at[1]],
+                    );
                     let spot = match content.tables.first() {
                         Some(t) => t.row_at(list.at[1], q[1]),
                         None => {
@@ -6867,6 +6944,12 @@ impl Hud {
                         let own = main_screen::planet_rows(state, id)
                             .iter()
                             .any(|r| (r.star, r.orbit) == (star, orbit));
+                        if let Some(which) = to_queue.filter(|_| own && !right) {
+                            self.planet_pick = Some((star, orbit));
+                            self.open_planet((star, orbit), true);
+                            self.planet.show_queue(which);
+                            return (true, None);
+                        }
                         if !right && (self.planet_pick != Some((star, orbit)) || !own) {
                             self.planet_pick = Some((star, orbit));
                         } else if right {
@@ -6961,11 +7044,8 @@ impl Hud {
                                 .then_some(4)
                         })
                 });
-                // The parts box: a list's button, a line, the quantity
-                // buttons and REMOVE ITEM.
-                let list = opens
-                    .as_deref()
-                    .and_then(|o| main_screen::ADD_PARTS.iter().position(|p| *p == o));
+                // The parts box: a line, the quantity buttons and REMOVE
+                // ITEM.
                 let line = || {
                     content.tables.iter().find_map(|t| {
                         let area = tables.iter().find(|a| a.name == t.rect && a.contains(q))?;
@@ -6982,9 +7062,7 @@ impl Hud {
                     .filter(|a| a.name == "EUINRect" && a.size == [21.0, 21.0])
                     .map(|a| a.at[0])
                     .fold(f32::MAX, f32::min);
-                let part = if let Some(k) = list {
-                    Some(main_screen::PartClick::List(k))
-                } else if let Some(x) = button {
+                let part = if let Some(x) = button {
                     Some(if x <= more_x {
                         main_screen::PartClick::More
                     } else {
@@ -7008,13 +7086,8 @@ impl Hud {
                     return (true, None);
                 }
                 if let Some(t) = target {
-                    let order = main_screen::new_design_click(
-                        t,
-                        right,
-                        state,
-                        player,
-                        &mut self.new_design,
-                    );
+                    let order =
+                        main_screen::new_design_click(t, state, player, &mut self.new_design);
                     return (true, order);
                 }
             }
@@ -8426,6 +8499,13 @@ impl Hud {
         if screen.name == main_screen::SHIPYARDS && !self.ship_fleets {
             out.extend(self.bucket_pick(screen, origin, &content, state, player));
             out.extend(self.item_info_lines(screen, origin, state, player, painter));
+            if !self.design_current {
+                let (names, nd) = (&self.names, &self.new_design);
+                let at = (screen, origin);
+                out.extend(design_panels::pieces(
+                    &self.all, at, state, player, names, nd, painter,
+                ));
+            }
         }
         if screen.name == main_screen::PLANETS_SCREEN {
             out.extend(self.planet_lines(screen, origin, state, player, painter));
@@ -8742,6 +8822,13 @@ impl Hud {
         Some((tab, at))
     }
 
+    /// Whether the shipyards show NEW DESIGN.
+    fn new_design_open(&self) -> bool {
+        self.open.as_deref() == Some(main_screen::SHIPYARDS_FRAME)
+            && !self.ship_fleets
+            && !self.design_current
+    }
+
     /// SELECTED ITEM INFORMATION's lines and the first one shown.
     fn item_info(
         &self,
@@ -8833,7 +8920,7 @@ impl Hud {
 
     /// The parts box's picked line, lit with `c4white_semi` as the
     /// original's (`0x516630`): CURRENT DESIGNS' picked part, or NEW
-    /// DESIGN's while no part list is open.
+    /// DESIGN's.
     fn bucket_pick(
         &self,
         screen: &moo3_data::layout::Layout,
@@ -8844,8 +8931,6 @@ impl Hud {
     ) -> Option<Placed> {
         let row = if self.design_current {
             main_screen::current_design_view(state, player, &self.names, self.current_picks)?.5?
-        } else if self.new_design.adding.is_some() {
-            return None;
         } else if self.new_design.started {
             self.new_design.draft.as_ref()?;
             self.new_design.part_pick?
@@ -10760,13 +10845,14 @@ impl Hud {
 }
 
 /// What the setup screen hosts with: the install (for the handshake and
-/// the galaxy), the galaxy settings, the seed and where to listen.
+/// the galaxy), the galaxy settings, the new games' seeds and where to
+/// listen.
 struct HostPlan {
     /// The player's name, for the setup screen.
     name: String,
     install: Option<String>,
     settings: moo3_net::Settings,
-    seed: u64,
+    seeds: moo3_client::seeds::Seeds,
     at: String,
 }
 
@@ -10799,6 +10885,9 @@ type MadePointer = (
 
 struct App {
     session: Session,
+    /// The saves folder, where each turn is saved by itself
+    /// ([`autosave`]); `None` for a run that does not.
+    autosaves: Option<std::path::PathBuf>,
     /// The speakers, once the window is open (`None` when muted or with
     /// no install or no output).
     audio: Option<audio::Audio>,
@@ -11593,6 +11682,7 @@ impl App {
         let Some((before, report)) = self.session.replay_turn(orders) else {
             return;
         };
+        self.autosave();
         self.show_turn(&before, &report);
     }
 
@@ -11611,6 +11701,7 @@ impl App {
             return;
         }
         if let Some((before, report)) = self.session.replay_turn(missions) {
+            self.autosave();
             self.show_turn(&before, &report);
         }
     }
@@ -11996,7 +12087,7 @@ impl App {
     fn start_game(&mut self, choice: u8, name: &str, choices: &moo3_client::new_game::Choices) {
         let made = menu_game(
             self.host.install.as_deref(),
-            self.host.seed,
+            self.host.seeds.next_game(),
             &self.hud.race_list,
             (choice, name, self.hud.banner),
             self.hud.picks_for(choice),
@@ -12013,6 +12104,7 @@ impl App {
         self.played();
         self.hud.new_game_notes(Some(&record));
         self.session.record = Some(record);
+        self.autosave();
         // Auto-run: the computer plays the player's empire up to that turn.
         self.session.auto_run = (choices.auto_run > 1).then_some(choices.auto_run);
         self.net = None;
@@ -12028,6 +12120,11 @@ impl App {
         hud.sitrep.clear();
         self.scene = Scene::build_for(&self.session.state, self.session.player);
         self.open_view();
+    }
+
+    /// Saves the turn the game is at by itself.
+    fn autosave(&self) {
+        autosave(self.autosaves.as_deref(), &self.session, &self.hud.notes);
     }
 
     /// A game is being played: remember the person's race for the main
@@ -12079,8 +12176,10 @@ impl App {
             match action {
                 Action::ListSaves => {
                     let originals = self.hud.originals.as_deref();
-                    let saves = moo3_client::saves::list(&moo3_client::saves::dir())
+                    let dir = moo3_client::saves::dir();
+                    let saves = moo3_client::saves::list(&dir)
                         .into_iter()
+                        .chain(moo3_client::saves::list_autosaves(&dir))
                         .chain(
                             originals
                                 .into_iter()
@@ -12117,7 +12216,7 @@ impl App {
                             HostAt::Relay(relay),
                             versions(install.as_ref()),
                             self.host.settings.clone(),
-                            self.host.seed,
+                            self.host.seeds.next_game(),
                             name,
                             None,
                             resume,
@@ -12155,7 +12254,7 @@ impl App {
                                 listener,
                                 versions(install.as_ref()),
                                 self.host.settings.clone(),
-                                self.host.seed,
+                                self.host.seeds.next_game(),
                                 name,
                                 info,
                                 resume,
@@ -12310,7 +12409,11 @@ impl App {
                             self.session = Session::new(state, Some(me));
                             self.played();
                             self.hud.new_game_notes(Some(&record));
+                            let new = new_game(&record);
                             self.session.record = Some(record);
+                            if new {
+                                self.autosave();
+                            }
                             self.scene = Scene::build_for(&self.session.state, Some(me));
                             self.open_view();
                         }
@@ -12500,6 +12603,7 @@ impl App {
             event_loop.set_control_flow(ControlFlow::WaitUntil(at));
             return;
         };
+        self.autosave();
         self.hud.waiting = false;
         self.hud.playing = false;
         self.hud.turn_done(&before, &self.session, &report);
@@ -12849,6 +12953,8 @@ impl App {
                 // While its battles were fought the turn showed already.
                 let before = self.fight.take().map_or(before, |f| f.before);
                 self.session.recorded(&orders, &report);
+                // Every machine keeps its own.
+                self.autosave();
                 // A player who left: the computer plays their empire now.
                 let left = moo3_client::chat::left(&before, &self.session.state);
                 let back = moo3_client::chat::rejoined(&before, &self.session.state);
@@ -13795,6 +13901,22 @@ impl ApplicationHandler for App {
                 }
                 self.refresh();
             }
+            // So does the shipyards' speed box.
+            WindowEvent::KeyboardInput { event, .. }
+                if self.hud.new_design_open()
+                    && self.hud.new_design.panel.as_ref().is_some_and(|p| p.typing)
+                    && !self.session.playing()
+                    && event.state == ElementState::Pressed =>
+            {
+                let key = typed(&event);
+                if key.is_none() && !is_escape(&event) {
+                    // Shift, Num Lock and the like: not Escape.
+                    return;
+                }
+                let (state, player) = (&self.session.state, self.session.player);
+                design_panels::key(key.as_ref(), state, player, &mut self.hud.new_design);
+                self.refresh();
+            }
             // The planet screen's RENAME box takes the keys while it is
             // open.
             WindowEvent::KeyboardInput { event, .. }
@@ -13975,11 +14097,13 @@ fn main() -> ExitCode {
         Some(dir) => moo3_data::Install::open(dir).ok(),
         None => moo3_data::Install::from_env().and_then(Result::ok),
     };
-    if args.menu && !args.seed_given {
-        // Each game from the menu is a new galaxy.
-        args.seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(1, |d| d.as_secs() ^ u64::from(d.subsec_nanos()));
+    // Each game made here is a new galaxy, unless `--seed` was given. The
+    // opening game of a run that says what to play keeps the default seed,
+    // but one hosted to be played is new too.
+    let mut seeds = moo3_client::seeds::Seeds::new(args.seed_given.then_some(args.seed));
+    let scripted = args.screenshot.is_some() || args.turns > 0;
+    if args.menu || (args.host.is_some() && !scripted) {
+        args.seed = seeds.next_game();
     }
     let networked = !args.multiplayer && (args.host.is_some() || args.join.is_some());
     let record;
@@ -14126,8 +14250,17 @@ fn main() -> ExitCode {
     if args.open.is_none() {
         hud.open_election(&session.state, session.player);
     }
+    let new = record.as_ref().is_some_and(new_game);
     session.record = record;
     session.staged = staged.is_some();
+    let told = std::env::var_os("MOO3_SAVE_DIR").is_some();
+    let auto_dir =
+        autosaves(args.screenshot.is_none(), args.menu, told).then(moo3_client::saves::dir);
+    let auto_dir = auto_dir.as_deref();
+    // The game behind the main menu is nobody's.
+    if new && !args.menu && !args.multiplayer {
+        autosave(auto_dir, &session, &hud.notes);
+    }
     let mut net = net;
     for _ in 0..args.turns {
         match &mut net {
@@ -14143,6 +14276,7 @@ fn main() -> ExitCode {
                     Some(Ok((after, report, orders))) => {
                         session.state = after;
                         session.recorded(&orders, &report);
+                        autosave(auto_dir, &session, &hud.notes);
                         hud.turn_done(&before, &session, &report);
                     }
                     Some(Err(e)) => {
@@ -14152,7 +14286,10 @@ fn main() -> ExitCode {
                     None => break,
                 }
             }
-            None => hud.end_turn(&mut session),
+            None => {
+                hud.end_turn(&mut session);
+                autosave(auto_dir, &session, &hud.notes);
+            }
         }
     }
     if let (Some(moo3_client::end_game::LAYOUT), Some(me)) = (args.open.as_deref(), player) {
@@ -14211,6 +14348,7 @@ fn main() -> ExitCode {
             let missions = std::mem::take(&mut hud.mission_out);
             if !missions.is_empty() {
                 if let Some((before, report)) = session.replay_turn(missions) {
+                    autosave(auto_dir, &session, &hud.notes);
                     hud.turn_again(&before, &session, &report);
                 }
             }
@@ -14292,7 +14430,7 @@ fn main() -> ExitCode {
                 hud.front = None;
                 let made = menu_game(
                     args.install.as_deref(),
-                    args.seed,
+                    seeds.next_game(),
                     &hud.race_list,
                     (choice, &name, hud.banner),
                     hud.picks_for(choice),
@@ -14303,6 +14441,7 @@ fn main() -> ExitCode {
                         session = Session::new(state, me);
                         hud.new_game_notes(Some(&record));
                         session.record = Some(record);
+                        autosave(auto_dir, &session, &hud.notes);
                         player = me;
                         scene = draw_scene(&session.state, player);
                         open_view(&mut camera, &scene, &session.state, player);
@@ -14333,6 +14472,7 @@ fn main() -> ExitCode {
             }
             if std::mem::take(&mut hud.end_turn) {
                 hud.end_turn(&mut session);
+                autosave(auto_dir, &session, &hud.notes);
             }
             let star = hud.star_under(&session.state, player, session.queued(), &camera, at);
             let sent = star
@@ -14431,6 +14571,7 @@ fn main() -> ExitCode {
         .and_then(|i| moo3_client::clips::Clips::open(&i.movies_mob()).ok());
     let mut app = App {
         session,
+        autosaves: auto_dir.map(std::path::Path::to_path_buf),
         audio: None,
         sound_from,
         movies: Default::default(),
@@ -14466,7 +14607,7 @@ fn main() -> ExitCode {
                 turn_timer: moo3_net::Settings::TURN_TIMER,
                 combats: moo3_net::Settings::COMBATS,
             },
-            seed: args.seed,
+            seeds,
             at: args.host.clone().map_or_else(
                 || format!("0.0.0.0:{}", moo3_net::DEFAULT_PORT),
                 |h| match h.parse::<u16>() {
@@ -15533,6 +15674,154 @@ mod tests {
         assert!(hud.foreign_office_open());
         assert_eq!((hud.fo_senate, hud.fo_diplomacy), (false, true));
         assert_eq!((hud.fo_exchange.them, hud.fo_theme), (None, None));
+    }
+
+    /// A session a turn on from `state`, and that turn's report with
+    /// `kinds` told to the player.
+    fn told(state: &GameState, kinds: &[&str]) -> (Session, TurnReport) {
+        let mut session = Session::new(state.clone(), Some(EmpireId(1)));
+        let mut report = session.end_turn();
+        let news = |k: &&str| moo3_sim::reports::Report::new(EmpireId(1), *k);
+        report.reports = kinds.iter().map(news).collect();
+        (session, report)
+    }
+
+    /// The SitRep comes up after a turn only with a report its filters
+    /// show; a turn without news stays on the map (`0x450220`).
+    #[test]
+    fn a_turn_without_news_stays_on_the_map() {
+        use moo3_client::sitrep::{Item, Severity};
+        use moo3_sim::reports::kind::SPECIAL_DISCOVERED;
+        let (mut hud, state) = notes_game();
+        hud.settings.masters_notes = false;
+        hud.settings.sitrep_every_turn = true;
+        let sitrep = Some(main_screen::SITREP);
+        let (session, quiet) = told(&state, &[]);
+        hud.turn_done(&state, &session, &quiet);
+        assert_eq!((hud.open.as_deref(), hud.sitrep_waits), (None, false));
+        let (session, news) = told(&state, &[SPECIAL_DISCOVERED]);
+        hud.turn_done(&state, &session, &news);
+        assert_eq!(hud.open.as_deref(), sitrep);
+        // Left open, it goes when the next turn has nothing.
+        hud.turn_done(&state, &session, &quiet);
+        assert_eq!(hud.open, None);
+        // Filtered out, or with the option off, it stays shut.
+        hud.sitrep_filters = 0;
+        hud.turn_done(&state, &session, &news);
+        let shown = moo3_client::sitrep::opens(&hud.sitrep, 0);
+        assert_eq!(hud.open.is_some(), shown);
+        assert_eq!(hud.sitrep[0].severity == Severity::Event, shown);
+        hud.sitrep_filters = moo3_client::sitrep::ALL_FILTERS;
+        hud.open = None;
+        hud.settings.sitrep_every_turn = false;
+        hud.turn_done(&state, &session, &news);
+        assert_eq!(hud.open, None);
+        // The port's own lines are listed but are no news.
+        let mut own: Item = hud.sitrep[0].clone();
+        own.own = true;
+        assert!(!moo3_client::sitrep::opens(
+            &[own],
+            moo3_client::sitrep::ALL_FILTERS
+        ));
+    }
+
+    /// Behind a Master's note the SitRep waits only when it has news.
+    #[test]
+    fn the_sitrep_waits_behind_a_note_only_with_news() {
+        use moo3_sim::reports::kind::SPECIAL_DISCOVERED;
+        for news in [false, true] {
+            let (mut hud, state) = notes_game();
+            hud.settings.sitrep_every_turn = true;
+            let kinds: &[&str] = if news { &[SPECIAL_DISCOVERED] } else { &[] };
+            let (session, report) = told(&state, kinds);
+            hud.turn_done(&state, &session, &report);
+            assert_eq!((hud.open.as_deref(), hud.sitrep_waits), (None, news));
+            // The map shows its note either way.
+            hud.ask_notes(&session.state, session.player);
+            assert_eq!(hud.notes.showing().map(|n| n.number), Some(1));
+            press_button(&mut hud);
+            assert_eq!(hud.notes.showing(), None);
+            let sitrep = news.then_some(main_screen::SITREP);
+            assert_eq!(hud.open.as_deref(), sitrep);
+        }
+    }
+
+    /// A folder of a test's own, for saves.
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("moo3-main-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    /// A game of the player's, made as the menu makes one: with the
+    /// original's rules when the install is there.
+    fn a_game(seed: u64) -> (GameState, Option<EmpireId>, moo3_net::SaveGame) {
+        let races = moo3_client::choose_race::Races::default();
+        let choices = moo3_client::new_game::Choices::default();
+        let me = (0, "Me", Default::default());
+        menu_game(None, seed, &races, me, None, &choices).unwrap()
+    }
+
+    #[test]
+    fn two_games_from_the_menu_have_different_galaxies() {
+        let galaxies = |mut seeds: moo3_client::seeds::Seeds| {
+            [(); 2].map(|()| {
+                let (state, _, record) = a_game(seeds.next_game());
+                assert_eq!(record.start.seed, state.seed);
+                state.state_hash().full
+            })
+        };
+        let [a, b] = galaxies(moo3_client::seeds::Seeds::new(None));
+        assert_ne!(a, b);
+        let [a, b] = galaxies(moo3_client::seeds::Seeds::new(Some(9)));
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn each_turn_is_saved_and_loads_again() {
+        let d = scratch("auto");
+        let (state, me, record) = a_game(4);
+        assert!(new_game(&record));
+        let mut session = Session::new(state, me);
+        session.record = Some(record);
+        let notes = moo3_sim::masters_notes::MastersNotes::new(vec![note(1, 0, 0)]);
+        autosave(Some(&d), &session, &notes);
+        for _ in 0..3 {
+            session.end_turn();
+            autosave(Some(&d), &session, &notes);
+        }
+        // Played again with an order in its battle: the turn's own
+        // autosave is written over.
+        session.replay_turn(Vec::new()).unwrap();
+        autosave(Some(&d), &session, &notes);
+        let list = moo3_client::saves::list_autosaves(&d);
+        assert_eq!(list.len(), 4);
+        let last = list.iter().find(|s| s.turns == 3).unwrap();
+        assert_eq!(last.name, "AutoSaveHistory:AutoSave_00004");
+        let (loaded, player, record) = load_game(&last.path.to_string_lossy(), None, None).unwrap();
+        assert_eq!(loaded.state_hash(), session.state.state_hash());
+        assert_eq!(player, me);
+        assert_eq!(record.notes, [(1, false)]);
+        assert!(!new_game(&record));
+        // Neither a staged battle nor a game with no record is saved, nor
+        // one in a run that does not.
+        let none = scratch("auto-none");
+        session.staged = true;
+        autosave(Some(&none), &session, &notes);
+        session.staged = false;
+        autosave(None, &session, &notes);
+        session.record = None;
+        autosave(Some(&none), &session, &notes);
+        assert!(!none.exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn scripted_runs_leave_the_players_autosaves_alone() {
+        assert!(!autosaves(false, false, false));
+        assert!(autosaves(true, false, false));
+        assert!(autosaves(false, true, false));
+        assert!(autosaves(false, false, true));
     }
 
     /// An election opens the office at the senate by itself, and the

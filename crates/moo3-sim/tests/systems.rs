@@ -9295,6 +9295,75 @@ fn real_planets_get_specials() {
     );
 }
 
+/// A homeworld is a new planet put in the place of the one that was there,
+/// after the galaxy's specials (`0x404780`: `0x6c8240` for every planet,
+/// then `0x405260`), so it never has any; what else lies in the home
+/// system is found at once. Nobody is told of those finds: the SitRep is
+/// shut while a game is made (`0x587990` to `0x587980`, `0x4c62d0`).
+#[test]
+fn real_homeworlds_have_no_specials_and_home_finds_go_unreported() {
+    use moo3_sim::reports::kind::{SPECIAL_DISCOVERED, SPLINTER_COLONY};
+    use moo3_sim::specials::{Class, Extra, SpecialRules};
+    use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let config = GalaxyConfig {
+        star_count: 120,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        planet_specials: Some(SpecialRules::new(&g, moo3_data::rules::specials::MORE)),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..8)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: i,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut home_finds = 0;
+    for seed in 1..7 {
+        let s = GameState::with_empires(seed, &config, &setups);
+        for e in &s.empires {
+            let home = s.galaxy.systems[e.home.unwrap().0 as usize]
+                .as_ref()
+                .unwrap();
+            for p in &home.planets {
+                let regions = p.body.regions.iter().flat_map(|r| &r.specials);
+                let all: Vec<_> = p.specials.iter().chain(regions).collect();
+                if Some(p.orbit) == e.capital {
+                    assert!(all.is_empty(), "seed {seed} {}: {all:?}", e.name);
+                }
+                assert!(all.iter().all(|x| x.flags[0] == 1), "seed {seed}");
+                home_finds += all.len();
+            }
+        }
+        // Without the Guardian the one artifact out is an Antaran X's
+        // still on its planet, or found and held.
+        let left = s
+            .galaxy
+            .systems
+            .iter()
+            .flatten()
+            .flat_map(|s| &s.planets)
+            .flat_map(|p| &p.body.regions)
+            .flat_map(|r| &r.specials)
+            .filter(|x| x.class == Class::AntaranX && x.extra != Extra::AntaranX(0xff))
+            .count();
+        let out = s.antarans.claimed.iter().filter(|c| **c).count();
+        assert!(out <= left, "seed {seed}: {out} artifacts out, {left} left");
+        let told = |k: &str| k == SPECIAL_DISCOVERED || k == SPLINTER_COLONY;
+        assert!(!s.reports.iter().any(|r| told(&r.kind)), "seed {seed}");
+    }
+    assert!(home_finds > 20, "{home_finds}");
+}
+
 /// With the premade designs the Guardian holds a big planet in each
 /// Antaran X system that has one, keeps it with no people, and lets it go
 /// once its ship is gone, its artifact to the empires there.

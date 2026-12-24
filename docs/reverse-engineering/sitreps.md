@@ -261,9 +261,35 @@ planet's specials) are dropped. They are not part of the state hash.
   not matched to the port's orders, and never seen in the saves;
   `ColonyTFDisbanded` (`0x65b200`), after a colony task force failed twice.
 
-Not known: what `[0x9d8d94] +0x8c` is. The specials' reports also need
-it set; it may be off while the galaxy is made, in which case the
-home systems' finds are not reported.
+The home systems' finds are not reported (2026-12-24). The report list
+is shut as a game is made (`0x587990` at the start of `0x4c62d0`, open again
+by `0x587980` at its end), and while it is shut `0x587b30` adds nothing.
+Not known: what `[0x9d8d94] +0x8c`, which the specials' reports also need, is.
+
+## When it opens by itself
+
+As the galaxy map comes up, `0x450220` counts the reports that the list would
+show (`0x5880b0`: red, events, yellow and green, each through the filters of
+`0x5881b0`; events pass always). Only when there is one, and the option
+`checkSitrepEveryTurn` (`0x97a060`) is on, does it set the flag `0x958450`.
+`0x4516b0` then acts on it once:
+
+* an election that waits for the player's vote opens the foreign office at
+  the senate instead ([ui-layouts.md](ui-layouts.md));
+* else it presses the SitRep button, except on turn 1 with the Master's
+  notes on;
+* the button (`0x44dd80`) opens the screen, or, while a Master's note is up,
+  marks the report as waiting (`0x4ee2a0(1)`): the note's CLOSE opens it
+  ([masters-notes.md](masters-notes.md)).
+
+So a turn with nothing to show stays on the map, and no report waits behind
+its note. The port does the same (`sitrep::opens`, `Hud::turn_done`). The
+lines it adds of its own (`Item::own`: a refused order, a task force
+arrived, a debt) are listed but do not open the screen, since the original
+tells none of them. When a turn is played again with orders in its battle
+and the news comes or goes with it, the screen follows. Left: after a load
+the original opens a saved SitRep too; the port shows it only when its button
+is pressed.
 
 ## In the client
 
