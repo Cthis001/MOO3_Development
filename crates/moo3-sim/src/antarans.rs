@@ -117,6 +117,14 @@ impl Antarans {
         self.hold(empire, artifact)
     }
 
+    /// `0x464da0`: an artifact taken but held by nobody is free again, as
+    /// when the Antaran X keeping it goes.
+    pub fn release(&mut self, artifact: usize) {
+        if self.holders.get(artifact).is_some_and(Vec::is_empty) {
+            self.claimed[artifact] = false;
+        }
+    }
+
     /// `0x464ac0`: `empire` is added to the artifact's holders, once,
     /// without taking it. Returns whether it is new to the list.
     pub fn hold(&mut self, empire: EmpireId, artifact: usize) -> bool {

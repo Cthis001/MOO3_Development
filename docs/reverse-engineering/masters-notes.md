@@ -45,7 +45,10 @@ it is filled from `MastersNotes.txt` (`0x4ed920`):
    * CLOSE (`0x4ee890`) shuts the box and calls `0x4ed8a0` again for the
      same screen, so that screen's other due notes follow anyway. When
      none is left and the turn's situation report is waiting (manager
-     `+8`, set by `0x450220`), it presses the sitrep button.
+     `+8`), it presses the sitrep button. The report waits when its button
+     is pressed while a note is up (`0x44dd80` calls `0x4ee2a0(1)`), which
+     the turn does only when there is news
+     ([sitreps.md](sitreps.md#when-it-opens-by-itself)).
 5. The box's DON'T SHOW MASTER'S NOTES check (`0x4ee860`) and the game
    options' `showMastersNotes` (`0x41efd0`, `0x4acc40`) both turn every
    note off or on (`0x4ee220`).

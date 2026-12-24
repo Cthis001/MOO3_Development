@@ -1,0 +1,247 @@
+//! The tab's scroll bars, which move by pixels as the original's do.
+//!
+//! An arrow (`TMADJBTN`, its value 5 or -5) and a notch of the wheel
+//! (`0x706c10`) move the thumb five pixels down or up its track, and the
+//! list follows by the part of its way the thumb has gone (`0x706950`).
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
+use crate::image::Placed;
+use crate::screen::{Area, SCROLL_ARROW};
+
+/// How far an arrow or a notch of the wheel moves a thumb.
+const STEP: f32 = 5.0;
+/// A bar's width, and the least a thumb is long.
+pub const WIDE: f32 = 15.0;
+
+/// How far down its track a bar's thumb is.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Bar(f32);
+
+/// A list `tall` high in a box `room` high.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fit {
+    pub room: f32,
+    pub tall: f32,
+}
+
+impl Fit {
+    pub fn fits(self) -> bool {
+        self.tall <= self.room
+    }
+    fn track(self) -> f32 {
+        (self.room - 2.0 * SCROLL_ARROW).max(WIDE)
+    }
+    fn thumb(self) -> f32 {
+        (self.track() * self.room / self.tall.max(1.0)).clamp(WIDE, self.track())
+    }
+    /// How far the thumb can go.
+    fn way(self) -> f32 {
+        if self.fits() {
+            0.0
+        } else {
+            self.track() - self.thumb()
+        }
+    }
+    /// How far the thumb goes for the list to move by its box's height.
+    fn page(self) -> f32 {
+        self.way() * self.room / (self.tall - self.room).max(1.0)
+    }
+}
+
+impl Bar {
+    /// How many pixels of the list are above its box.
+    pub fn above(self, fit: Fit) -> f32 {
+        if fit.way() <= 0.0 {
+            return 0.0;
+        }
+        let part = self.0.min(fit.way()) / fit.way();
+        (part * (fit.tall - fit.room)).round()
+    }
+
+    /// `n` presses of an arrow, or notches of the wheel.
+    pub fn step(self, n: isize, fit: Fit) -> Bar {
+        self.by(n as f32 * STEP, fit)
+    }
+
+    fn by(self, far: f32, fit: Fit) -> Bar {
+        Bar((self.0.min(fit.way()) + far).clamp(0.0, fit.way()))
+    }
+
+    /// The bar after a press `y` down it: its arrows step, and its track
+    /// moves the list by its box's height (`0x706b60`). A press on the
+    /// thumb holds it, and it goes with the pointer ([`crate::thumb`]).
+    pub fn press(self, y: f32, fit: Fit) -> Bar {
+        if let Some([top, _]) = crate::thumb::dragged() {
+            return Bar(top.min(fit.way()));
+        }
+        let at = self.0.min(fit.way());
+        if y < SCROLL_ARROW {
+            self.step(-1, fit)
+        } else if y >= fit.room - SCROLL_ARROW {
+            self.step(1, fit)
+        } else if y - SCROLL_ARROW < at {
+            self.by(-fit.page(), fit)
+        } else if y - SCROLL_ARROW >= at + fit.thumb() {
+            self.by(fit.page(), fit)
+        } else {
+            crate::thumb::grab(at, fit.way());
+            self
+        }
+    }
+
+    /// Where the view puts the thumb (`View::thumbs`).
+    pub fn thumb(self, fit: Fit) -> [f32; 2] {
+        let track = fit.track();
+        [self.0.min(fit.way()) / track, fit.thumb() / track]
+    }
+}
+
+thread_local! {
+    /// How tall each list's rows were last drawn, by its box: only the
+    /// painter knows how words wrap, and a click has none.
+    static DRAWN: RefCell<BTreeMap<&'static str, Vec<f32>>> =
+        const { RefCell::new(BTreeMap::new()) };
+}
+
+/// Keeps how tall the rows of box `name` are.
+pub fn keep(name: &'static str, rows: Vec<f32>) {
+    DRAWN.with(|d| d.borrow_mut().insert(name, rows));
+}
+
+/// How tall the rows of box `name` were last drawn.
+pub fn kept(name: &str) -> Vec<f32> {
+    DRAWN.with(|d| d.borrow().get(name).cloned().unwrap_or_default())
+}
+
+/// How the list of the box `area` fits it.
+pub fn fit(area: &Area, rows: &[f32]) -> Fit {
+    Fit {
+        room: area.size[1],
+        tall: rows.iter().sum(),
+    }
+}
+
+/// The row under `y` down the list.
+pub fn row_at(rows: &[f32], y: f32) -> Option<usize> {
+    let mut top = 0.0;
+    rows.iter().position(|h| {
+        let inside = y >= top && y < top + h;
+        top += h;
+        inside
+    })
+}
+
+/// Cuts a picture to what is between two corners; `None` when nothing is
+/// left of it.
+pub fn clip(mut p: Placed, [from, to]: [[f32; 2]; 2]) -> Option<Placed> {
+    let own = [p.image.width as f32, p.image.height as f32];
+    let (mut start, mut left) = ([0u32; 2], [p.image.width, p.image.height]);
+    let (mut at, mut size) = (p.at, p.size);
+    for i in 0..2 {
+        if p.at[i] >= from[i] && p.at[i] + p.size[i] <= to[i] {
+            continue;
+        }
+        let k = own[i] / p.size[i].max(f32::MIN_POSITIVE);
+        let first = ((from[i] - p.at[i]).max(0.0) * k).ceil();
+        let last = ((to[i] - p.at[i]) * k).min(own[i]).floor();
+        if last - first < 1.0 {
+            // A stretched pixel (a flat ground) is cut by its size alone.
+            let (a, b) = (p.at[i].max(from[i]), (p.at[i] + p.size[i]).min(to[i]));
+            if k >= 1.0 || b <= a {
+                return None;
+            }
+            (at[i], size[i]) = (a, b - a);
+            continue;
+        }
+        (start[i], left[i]) = (first as u32, (last - first) as u32);
+        at[i] = p.at[i] + first / k;
+        size[i] = (last - first) / k;
+    }
+    if start != [0; 2] || left != [p.image.width, p.image.height] {
+        p.image = p.image.crop(start[0], start[1], left[0], left[1]);
+    }
+    (p.at, p.size) = (at, size);
+    Some(p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::image::Image;
+
+    #[test]
+    fn a_bar_goes_five_pixels_a_press_to_the_very_end() {
+        // Nine rows of 20 in the propose panel's 112.
+        let fit = Fit {
+            room: 112.0,
+            tall: 180.0,
+        };
+        let one = Bar::default().step(1, fit);
+        assert_eq!(one.0, 5.0);
+        // Of a way of 82 - 82 * 112 / 180 the list goes 68.
+        assert_eq!(one.above(fit), (5.0 / fit.way() * 68.0_f32).round());
+        let end = one.step(50, fit);
+        assert_eq!(end.above(fit), 68.0);
+        assert_eq!(end.press(105.0, fit), end);
+        assert_eq!(end.press(2.0, fit).0, fit.way() - 5.0);
+        assert_eq!(end.step(-50, fit), Bar::default());
+        // On the thumb nothing, past it a thumb's length.
+        assert_eq!(one.press(25.0, fit), one);
+        assert_eq!(one.press(95.0, fit).above(fit), 68.0);
+    }
+
+    #[test]
+    fn a_held_thumb_follows_the_pointer() {
+        let fit = Fit {
+            room: 112.0,
+            tall: 180.0,
+        };
+        let one = Bar::default().step(1, fit);
+        let bar = crate::thumb::press([300.0, 25.0], || one.press(25.0, fit));
+        assert_eq!(bar, one);
+        let mut to = bar;
+        crate::thumb::again(4.0, || to = bar.press(25.0, fit));
+        assert_eq!(to.0, 9.0);
+        // From where it was taken, not from where it is.
+        crate::thumb::again(6.0, || to = to.press(25.0, fit));
+        assert_eq!(to.0, 11.0);
+        crate::thumb::again(500.0, || to = to.press(25.0, fit));
+        assert_eq!(to.above(fit), 68.0);
+        crate::thumb::again(-500.0, || to = to.press(25.0, fit));
+        assert_eq!(to, Bar::default());
+        crate::thumb::release();
+    }
+
+    #[test]
+    fn a_list_that_fits_does_not_move() {
+        let fit = Fit {
+            room: 60.0,
+            tall: 60.0,
+        };
+        assert!(fit.fits());
+        assert_eq!(Bar(30.0).above(fit), 0.0);
+        assert_eq!(Bar::default().step(3, fit), Bar::default());
+    }
+
+    #[test]
+    fn a_picture_is_cut_on_every_side() {
+        let p = Placed {
+            image: Image::new(20, 10),
+            at: [0.0, 0.0],
+            size: [20.0, 10.0],
+        };
+        let c = clip(p.clone(), [[5.0, 2.0], [15.0, 8.0]]).unwrap();
+        assert_eq!((c.at, c.size), ([5.0, 2.0], [10.0, 6.0]));
+        assert_eq!((c.image.width, c.image.height), (10, 6));
+        assert!(clip(p, [[20.0, 0.0], [30.0, 10.0]]).is_none());
+        let flat = Placed {
+            image: Image::new(1, 1),
+            at: [0.0, 0.0],
+            size: [100.0, 100.0],
+        };
+        let c = clip(flat, [[10.0, 0.0], [60.0, 200.0]]).unwrap();
+        assert_eq!((c.at, c.size), ([10.0, 0.0], [50.0, 100.0]));
+    }
+}

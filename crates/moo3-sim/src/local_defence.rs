@@ -306,11 +306,8 @@ pub fn planetary_defence(
     best.map(|(id, _)| id).or(drawn).or(no_code.0)
 }
 
-/// The buildings `p` can add to its military queue (`0x666020` on
-/// colony `+0x18`), in map order: security buildings the empire knows,
-/// a system one only on the system's main planet and an imperial one
-/// only on the capital, a planet building with its allowance, none
-/// already queued, with a place on the planet.
+/// The buildings `p` can add to its military queue, in map order
+/// ([`GameState::building_offers`]).
 fn security_offers<'a>(
     state: &GameState,
     me: EmpireId,
@@ -319,45 +316,8 @@ fn security_offers<'a>(
     star: usize,
     p: &Planet,
 ) -> Vec<&'a AppRule> {
-    use crate::planet_buildings::{Place, Queue};
-    let is_main = state
-        .galaxy
-        .systems
-        .get(star)
-        .and_then(|s| s.as_ref())
-        .and_then(|s| crate::ai::main_planet(s, me))
-        == Some(p.orbit);
-    let is_capital = state.empire(me).and_then(|e| e.home.zip(e.capital))
-        == Some((StarId(star as u32), p.orbit));
-    rules
-        .research
-        .applications
-        .iter()
-        .filter(|a| crate::planet_buildings::queue_of(a) == Some(Queue::Military))
-        .filter(|a| known.contains(a.id.as_str()))
-        .filter(|a| (!a.building.system || is_main) && (!a.building.imperial || is_capital))
-        .filter(|a| {
-            matches!(
-                a.building.place,
-                Some(Place::Area(_) | Place::Region | Place::Planet)
-            )
-        })
-        .filter(|a| {
-            (a.building.place != Some(Place::Planet) && a.building.special.is_none())
-                || crate::planet_buildings::allowance(&rules.research, p, a) >= 1
-        })
-        .filter(|a| {
-            let id = Tag::new(&a.id);
-            !p.ship_queue
-                .iter()
-                .any(|i| i.building.map(|b| b.0) == Some(id))
-        })
-        .filter(|a| {
-            state
-                .building_item(me, StarId(star as u32), p.orbit, Tag::new(&a.id))
-                .is_ok()
-        })
-        .collect()
+    let queue = crate::planet_buildings::Queue::Military;
+    state.offers_among(me, &rules.research, known, star, p, queue)
 }
 
 /// A shipyard module in place of a ship too large for the planet `p` of
@@ -906,6 +866,7 @@ mod tests {
             weapon: None,
             id: id.into(),
             keep: false,
+            hidden: false,
             antaran_x: false,
             requires: Vec::new(),
             effects: Vec::new(),

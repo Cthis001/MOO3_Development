@@ -571,8 +571,9 @@ one leaves (`tSystemImp` slot 15, `0x6d9d00`) and moved by slot 14
 
 **In the port** (`governor::system_seat`, `imperial_seat`, `SeatFacts`,
 the `ImpeSeat` and `SystSeat` goals; `planet_buildings::has`,
-`allowance`, `regions_with`, `BuildingRule::special`; the filters in
-`ai::governor_pick`). The main planet is the one with a seat, else the
+`allowance`, `regions_with`, `BuildingRule::special`; the whole filter is
+`planet_buildings::takes`, which the governor, the local defence and the
+planet screen's build list share). The main planet is the one with a seat, else the
 first in orbit order (the port keeps no order of settling), and the
 capital the home system's planet with the imperial seat, else its first.
 Kind-5 buildings (slot 226) are not counted; room for an area is any

@@ -95,7 +95,7 @@ const MISSIONS: [[&str; 4]; 8] = [
     ["TASKOUTP", "Outpost", "TSKNOUTP", "Out"],
 ];
 /// The ship missions (`MissionShipRules`).
-const SHIP_MISSIONS: [[&str; 2]; 10] = [
+pub(crate) const SHIP_MISSIONS: [[&str; 2]; 10] = [
     ["SHPMLRSS", "Long Range Attack"],
     ["SHPMSRSS", "Short Range Attack"],
     ["SHPMPLDS", "Planet Destroyer"],
@@ -824,10 +824,10 @@ impl Window {
         Answer::Stay
     }
 
-    /// Escape while no name is typed: closes the box over the screen, or an
-    /// open list. Whether there was one.
+    /// Escape while no name is typed: closes the box over the screen.
+    /// Whether there was one.
     pub fn escape(&mut self) -> bool {
-        self.error.take().is_some() || self.menu.take().is_some()
+        self.error.take().is_some()
     }
 
     fn span(&self) -> Span {
@@ -846,6 +846,18 @@ impl Window {
             high(&list[s.first..s.first + s.shown]),
             high(list),
         ]
+    }
+
+    /// How many lines are over the point `high` pixels down the list, the
+    /// one it is in counted when it is past its middle.
+    fn lines_to(&self, high: isize) -> usize {
+        let mut top = 0.0;
+        let over = |line: &&Line| {
+            let tall = line.layout().1;
+            top += tall;
+            top - tall / 2.0 <= high as f32
+        };
+        self.drawn.list.iter().take_while(over).count()
     }
 
     fn scroll(&mut self, by: isize) {
@@ -945,9 +957,16 @@ impl Window {
                 // The thumb goes by the lines' heights.
                 let [above, seen, all] = self.heights().map(|h| h as usize);
                 let y = p[1] - area.at[1];
+                let dragged = crate::thumb::held().is_some();
                 let by = screen::bar_step(y, area.size[1], above, all, seen);
                 let page = shown.shown.max(1) as isize;
-                self.scroll(if by.abs() > 1 { by.signum() * page } else { by });
+                self.scroll(if dragged {
+                    self.lines_to(above as isize + by) as isize - shown.first as isize
+                } else if by.abs() > 1 {
+                    by.signum() * page
+                } else {
+                    by
+                });
                 return Answer::Stay;
             }
             let mut y = area.at[1] + LIST_AT[1];
@@ -999,7 +1018,10 @@ impl Window {
             hit.name == MENU_BOX && hit.at == [panel[0] + place[0], panel[1] + place[1]]
         });
         if let Some((menu, ..)) = menu {
-            self.menu = Some(menu);
+            // The box takes the left button alone.
+            if !right {
+                self.menu = Some(menu);
+            }
             return Answer::Stay;
         }
         match hit.name.as_str() {

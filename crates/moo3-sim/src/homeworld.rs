@@ -705,14 +705,16 @@ pub(crate) struct Seat<'a> {
 /// difficulty, drawn at random, then the planet, `0x4106b0`, and its
 /// moons), then swap that system to the empire's starting star
 /// ([`swap_systems`]). An empire with no starting star keeps the system
-/// where it was found. Orion's star is then named "Orion". Returns each
-/// empire's home star.
+/// where it was found. Orion's star is then named "Orion". The planet
+/// replaced goes with its specials (`0x410b10`); an Antaran X on it lets
+/// its artifact go (`0x6c5f60`). Returns each empire's home star.
 pub(crate) fn place_homeworlds(
     rules: &RaceRules,
     sheet: &StarSheet,
     galaxy: &mut crate::galaxy::Galaxy,
     seats: &[Seat<'_>],
     first: Option<&crate::research::Research>,
+    artifacts: &mut crate::antarans::Antarans,
     seed: u64,
 ) -> Vec<Option<StarId>> {
     let mut homes = Vec::with_capacity(seats.len());
@@ -777,7 +779,12 @@ pub(crate) fn place_homeworlds(
         ) {
             add_home_buildings(&rules.research, research, b, &mut planet);
         }
-        system.place_homeworld(sheet, planet);
+        let old = system.place_homeworld(sheet, planet);
+        let mut lost = old.iter().flat_map(|p| &p.body.regions);
+        // The first region with one (planet slot 344, `0x693e50`).
+        if let Some(k) = lost.find_map(|r| crate::specials::antaran_x(&r.specials)) {
+            artifacts.release(usize::from(k));
+        }
         let home = match seat.start {
             Some(start) => {
                 swap_systems(galaxy, at, start.0 as usize);
@@ -2717,6 +2724,7 @@ fn military_item(
 /// industry runs and it raises taxes for itself and the empire. Returns each
 /// empire's income, by slot. The modifiers so far are the race's own, its
 /// known technologies' effects, unrest and the unrest states' effects.
+/// Unrest rolls on the turn's shared dice (`0x6864d0`), the rest on `rng`.
 pub(crate) fn produce(
     rules: &RaceRules,
     systems: &mut [Option<StarSystem>],
@@ -2724,7 +2732,7 @@ pub(crate) fn produce(
     empires: &[EmpireEconomy<'_>],
     calmed: &[(moo3_core::StarId, u8, Fixed)],
     turn: &TurnFacts<'_>,
-    rng: &mut GameRng,
+    (rng, shared): (&mut GameRng, &mut GameRng),
 ) -> Vec<EmpireIncome> {
     let tables = &rules.population;
     let mut income = vec![EmpireIncome::default(); empires.len()];
@@ -2911,7 +2919,7 @@ pub(crate) fn produce(
                     causes.add("OppBad", raises.raising(unrest_tags::UNREST));
                 }
             }
-            update_unrest(gov, region, &m, rng);
+            update_unrest(gov, region, &m, shared);
             // A region in revolt wrecks what is around it (`0x6be950`),
             // before the next region's unrest is worked out.
             if region.population > Fixed::ZERO && region.unrest_state == crate::government::REVOLT {
@@ -2919,7 +2927,7 @@ pub(crate) fn produce(
                     .get(i)
                     .copied()
                     .unwrap_or(Fixed::ONE);
-                wrecked += crate::government::revolt(&rules.research, planet, i, max, rng);
+                wrecked += crate::government::revolt(&rules.research, planet, i, max, shared);
             }
         }
         planet.unrest_causes = causes.sorted();
@@ -3148,6 +3156,7 @@ mod tests {
             weapon: None,
             id: id.into(),
             keep: false,
+            hidden: false,
             antaran_x: false,
             requires: vec![Requirement {
                 field: Some(0),

@@ -35,8 +35,6 @@ pub(crate) enum ListBox {
     Plan(&'static str),
     /// The empire the chat goes to.
     ChatEmpire,
-    /// The empire PROPOSE NEW BILL is about.
-    Propose,
     /// The plan of the ground battle that waits for its orders.
     BattlePlan,
     /// The saved empire of the hosted game's player with this place.
@@ -86,12 +84,30 @@ impl Hud {
         (up && !asked && !panels && !notes).then_some(list)
     }
 
-    /// Closes the open list, PERSONNEL's own too; whether one was up.
+    /// Closes the open list, those that PERSONNEL, the planet window, the
+    /// foreign office and Ship Design's item panels keep themselves too;
+    /// whether one was open.
     pub(crate) fn close_list(&mut self) -> bool {
         let up = self.list_up().is_some();
         self.list_open = None;
-        let circles = std::mem::take(&mut self.personnel.menu);
-        up || (circles && self.open.is_some())
+        let own = [
+            std::mem::take(&mut self.personnel.menu),
+            self.planet.close_list(),
+            self.fo_exchange.close_list(),
+            self.fo_matrix.close_list(),
+            self.fo_bills.close_menu(),
+            self.new_design
+                .panel
+                .as_mut()
+                .is_some_and(|p| p.close_list()),
+        ];
+        up || own.contains(&true)
+    }
+
+    /// Escape on the screens out of the game (the lobby, the end's HISTORY)
+    /// closes an open list first; whether one was.
+    pub(crate) fn escape_list(&mut self) -> bool {
+        (self.front.is_some() || self.setup.is_some()) && self.close_list()
     }
 
     /// The empire the victory screen analyses.
@@ -110,7 +126,15 @@ impl Hud {
         let list = self.list_up()?;
         let (lines, picked) = self.list_lines(list.of, state, player, queued)?;
         let items = lines.into_iter().map(Item::from).collect();
-        Some(Dropdown::open(list.at, list.size, items, picked))
+        let above = matches!(
+            list.of,
+            ListBox::PlanetSort(_) | ListBox::PlanetView | ListBox::PlanetDetails
+        );
+        Some(if above {
+            Dropdown::open_above(list.at, list.size, items, picked)
+        } else {
+            Dropdown::open(list.at, list.size, items, picked)
+        })
     }
 
     /// What the list of `of` holds, and the line its box shows.
@@ -168,9 +192,18 @@ impl Hud {
                 let picks = self.current_picks;
                 main_screen::filter_box_list(state, player, &self.names, picks, which)?
             }
-            ListBox::PlanetSort(i) => (words(&main_screen::PLANET_SORTS), self.planet_sort[i]),
-            ListBox::PlanetView => (words(&main_screen::PLANET_VIEWS), 0),
-            ListBox::PlanetDetails => (words(&main_screen::PLANET_DETAILS), self.planet_details),
+            ListBox::PlanetSort(i) => (
+                main_screen::planet_sort_words(&self.names),
+                self.planet_sort[i],
+            ),
+            ListBox::PlanetView => (
+                main_screen::planet_view_words(&self.names),
+                self.planet_view,
+            ),
+            ListBox::PlanetDetails => (
+                main_screen::planet_detail_words(&self.names),
+                self.planet_details,
+            ),
             ListBox::Government => {
                 let pick = self.government_pick;
                 let (all, picked) = main_screen::government_list(state, player, queued, pick)?;
@@ -188,7 +221,6 @@ impl Hud {
                 let lines = others.into_iter().map(|(_, name)| name).collect();
                 (lines, self.chat.empire)
             }
-            ListBox::Propose => empires(main_screen::propose_targets(state, me()?), self.fo_target),
             ListBox::BattlePlan => {
                 let window = self.ground.as_ref()?;
                 window.plan_list(state, &self.names.strings)?
@@ -258,13 +290,13 @@ impl Hud {
                 self.fleet_picks = picks;
             }
             ListBox::Design(which) => {
-                main_screen::pick_design_box(which, line, state, player, &mut self.new_design);
+                main_screen::set_design_box(which, line, state, player, &mut self.new_design);
             }
             ListBox::Filter(which) => {
                 main_screen::pick_filter(which, line, &mut self.current_picks);
             }
             ListBox::PlanetSort(i) => self.planet_sort[i] = line,
-            ListBox::PlanetView => {}
+            ListBox::PlanetView => self.planet_view = line,
             ListBox::PlanetDetails => self.planet_details = line,
             ListBox::Government => {
                 let pick = self.government_pick;
@@ -273,10 +305,6 @@ impl Hud {
             }
             ListBox::Plan(rect) => dev_plans::pick(rect, line, &mut self.plan_picks),
             ListBox::ChatEmpire => self.chat.pick_empire(line),
-            ListBox::Propose => {
-                let all = main_screen::propose_targets(state, me?);
-                self.fo_target = all.get(line).copied();
-            }
             ListBox::BattlePlan => self.ground.as_mut()?.pick_plan(state, line),
             ListBox::Seat(player) => {
                 let person = line;
@@ -311,26 +339,6 @@ impl Hud {
                 };
                 Some((ListBox::Fleets(menu), a))
             })
-    }
-
-    /// PROPOSE NEW BILL's empire box at `q`.
-    pub(crate) fn propose_box(
-        &self,
-        screen: &moo3_data::layout::Layout,
-        origin: [f32; 2],
-        q: [f32; 2],
-        state: &GameState,
-        player: Option<EmpireId>,
-        queued: &[Command],
-    ) -> Option<Area> {
-        let extras = self.senate_extras(screen, origin, state, player, queued);
-        let (panel, at, content) = extras
-            .iter()
-            .find(|e| e.0.name == main_screen::PROPOSE_PANEL)?;
-        let parts = moo3_client::screen::areas(panel, *at, &content.view);
-        moo3_client::screen::hit(&parts, q)
-            .filter(|a| a.name == main_screen::PROPOSE_EMPIRE)
-            .cloned()
     }
 
     /// The empire box at `q` on a player's row of the hosted game, and

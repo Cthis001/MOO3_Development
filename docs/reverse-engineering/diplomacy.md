@@ -1162,8 +1162,10 @@ message to send. The kind it returns drives the senate proposals
 * `+0x64` (side): the kind of message the empire last sent the other.
   The relation's slot 1 (`tCivRelationship_v1`, receiving an order 90)
   puts the message in the receiver's list and the kind on the sender's
-  side. Nothing clears it, so the group's counter stays at 0 until the
-  empire sends another kind.
+  side. Step 4 of every turn sets it back to -1 (`0x5bebf0`, `0x5b1be0`,
+  `0x5b4b06`; none of 82 values in the original's saves of turns 30 to 60
+  lasted a turn). **Gap:** the port never clears it, so the group's counter
+  stays at 0 until the empire sends another kind.
 
 ### The builder (`0x5b6070`, AI flag set)
 

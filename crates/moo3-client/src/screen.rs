@@ -449,7 +449,7 @@ pub fn radio_buttons<'a>(layout: &'a Layout, group: &Node) -> Vec<&'a Node> {
 }
 
 /// A greyed button's words.
-const GREYED_WORDS: [u8; 3] = [156, 154, 156];
+pub const GREYED_WORDS: [u8; 3] = [156, 154, 156];
 
 /// Where a rect goes: its place in its parent, moved by the view.
 fn place_of(rect: &Node, name: &str, origin: [f32; 2], view: &View) -> [f32; 2] {
@@ -1233,7 +1233,15 @@ fn place(
             if h == 0 || w <= h || size[0] <= 0.0 || size[1] <= 0.0 {
                 continue;
             }
-            let frame = u32::from(view.buttons.get(&name).copied().unwrap_or(0).min(3));
+            // By `name@x,y` first, where boxes share a name.
+            let frame = view
+                .buttons
+                .get(&format!("{name}@{},{}", pos[0], pos[1]))
+                .or_else(|| view.buttons.get(&name));
+            let frame = u32::from(frame.copied().unwrap_or(0).min(3));
+            if frame == 3 {
+                tab_words = Some(GREYED_WORDS);
+            }
             // Its open list looks as it does.
             let texts = |h: &&Node| TEXT_HOOKS.contains(&h.class.text().as_str());
             let words = layout.hooks(rect).into_iter().find(texts);
@@ -1273,8 +1281,8 @@ fn place(
             let x = guide(&strip).max(u32::from(strip.width % 2 == 1));
             let image = strip.crop(x, 0, strip.width.saturating_sub(x), h);
             out.extend(Placed::nine_slice(&image, at, size));
-        } else if class == "TMADJBTN" {
-            // A scroll bar's arrow: its picture stacks four frames (up,
+        } else if matches!(class, "TMADJBTN" | "VLSPNBTN") {
+            // A scroll bar's arrow, or a number box's: its picture stacks four frames (up,
             // lit, down, greyed), as a button's do.
             let Some(strip) = picture_name(hook).and_then(|n| paint.picture(n)) else {
                 continue;
@@ -1657,8 +1665,19 @@ pub fn bar_pressed(y: f32, height: f32, name: &str, first: usize) -> usize {
 /// How far a click at `y` down a vertical scroll bar `height` tall moves
 /// a list of `total` lines or rows that shows `shown` from its `first`:
 /// one by the arrows, a page by the track either side of the thumb,
-/// nothing on the thumb.
+/// nothing on the thumb, which is then held; while it is dragged
+/// ([`crate::thumb`]), to where it is now. A step can go past either end.
 pub fn bar_step(y: f32, height: f32, first: usize, total: usize, shown: usize) -> isize {
+    if let Some([top, way]) = crate::thumb::dragged() {
+        // At the track's foot the list is at its end, however few of its
+        // last rows fit.
+        let to = if top >= way {
+            total as f32
+        } else {
+            (top / way * total.saturating_sub(shown) as f32).round()
+        };
+        return to as isize - first as isize;
+    }
     if y < SCROLL_ARROW {
         return -1;
     }
@@ -1670,13 +1689,19 @@ pub fn bar_step(y: f32, height: f32, first: usize, total: usize, shown: usize) -
     }
     let page = shown.max(1) as isize;
     let track = (height - 2.0 * SCROLL_ARROW).max(1.0);
-    let from = SCROLL_ARROW + track * first as f32 / total as f32;
-    let to = from + (track * shown as f32 / total as f32).max(SCROLL_ARROW);
-    if y < from {
+    // As the thumb is drawn: never shorter than it is wide.
+    let long = (track * shown as f32 / total as f32)
+        .max(SCROLL_ARROW)
+        .min(track);
+    let way = track - long;
+    let top = (track * first as f32 / total as f32).min(way);
+    let on = y - SCROLL_ARROW;
+    if on < top {
         -page
-    } else if y >= to {
+    } else if on >= top + long {
         page
     } else {
+        crate::thumb::grab(top, way);
         0
     }
 }
@@ -1706,7 +1731,7 @@ fn find_inside<'a>(layout: &'a Layout, rect: &Node, name: &str) -> Option<(&'a N
 
 /// Whether the scroll bar whose thumb is called `thumb` goes, arrows and
 /// all, while everything fits: `0x40` in the thumb's flags (`0x706c10`).
-fn bar_goes(layout: &Layout, thumb: &str) -> bool {
+pub fn bar_goes(layout: &Layout, thumb: &str) -> bool {
     layout.nodes.iter().any(|n| {
         n.class.text() == "SCRLTHMB"
             && n.values
@@ -1881,6 +1906,35 @@ pub fn text_height(layout: &Layout, name: &str, words: &str, paint: &mut dyn Pai
         .map_or(1.0, |i| step.unwrap_or(i.height as f32 / k))
         .max(1.0);
     lines.len() as f32 * step
+}
+
+/// How tall the rect `name`'s text says it is with `words` in it: a line is
+/// as high as the font's points (`0x72d240`), and more than one line asks
+/// for a line more (`0x72bb00`). The original sizes rows and lists by it.
+pub fn asked_height(layout: &Layout, name: &str, words: &str, paint: &mut dyn Painter) -> f32 {
+    if words.trim().is_empty() {
+        return 0.0;
+    }
+    let mut rects = layout
+        .nodes
+        .iter()
+        .filter(|n| n.kind == moo3_data::layout::Kind::Rect);
+    let Some(rect) = rects.find(|n| n.name.text() == name) else {
+        return 0.0;
+    };
+    let hooks = layout.hooks(rect);
+    let mut texts = hooks
+        .iter()
+        .filter(|h| TEXT_HOOKS.contains(&h.class.text().as_str()));
+    let Some(style) = texts.find_map(|h| TextStyle::of(h)) else {
+        return 0.0;
+    };
+    let width = rect.size().unwrap_or_default()[0];
+    let lines = match text_lines([width, f32::MAX], words, &style, paint).len() {
+        0 | 1 => 1,
+        n => n + 1,
+    };
+    lines as f32 * style.size
 }
 
 /// A scrolling stack of rows (`AUTOSTCK`), each as tall as its texts need:
@@ -2427,7 +2481,8 @@ pub fn take_pressed() -> Option<&'static str> {
 
 /// Hooks that make a rect react to clicks.
 const CLICKABLE: &[&str] = &[
-    "SMRTAPTR", "CALBKATO", "CALBKI32", "SMVALBTN", "TMADJBTN", "SPCBKI32", "DDMENUTX", "LSACRBTN",
+    "SMRTAPTR", "CALBKATO", "CALBKI32", "SMVALBTN", "TMADJBTN", "VLSPNBTN", "SPCBKI32", "DDMENUTX",
+    "LSACRBTN",
 ];
 
 fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mut Vec<Area>) {
@@ -2823,6 +2878,25 @@ mod tests {
         assert_eq!(thumb(&placed), ([90.0, 24.0], [10.0, 16.0]));
         assert_eq!(scrolled("List").map(|s| s.first), Some(3));
         assert_eq!(scroll_step("List", 3, -1), 2);
+    }
+
+    /// A bar 130 tall has a track of 100, so 20 rows showing 5 have a thumb
+    /// of 25 that goes 75 for the 15 rows below.
+    #[test]
+    fn a_dragged_thumb_moves_the_list_by_its_part_of_the_way() {
+        let step = |first| bar_step(20.0, 130.0, first, 20, 5);
+        assert_eq!(crate::thumb::press([0.0, 20.0], || step(0)), 0);
+        for (down, first) in [(5.0, 1), (37.5, 8), (36.0, 7), (75.0, 20), (-9.0, 0)] {
+            for now in [0, 6] {
+                let mut by = 0;
+                crate::thumb::again(down, || by = step(now));
+                assert_eq!(now as isize + by, first, "{down} down from row {now}");
+            }
+        }
+        crate::thumb::release();
+        // The track pages, and its press holds nothing.
+        let page = crate::thumb::press([0.0, 60.0], || bar_step(60.0, 130.0, 0, 20, 5));
+        assert_eq!((page, crate::thumb::held()), (5, None));
     }
 
     /// A bar whose thumb the layout marks (`0x40` in its flags, the
