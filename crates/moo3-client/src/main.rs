@@ -1596,6 +1596,10 @@ impl moo3_client::screen::Painter for InstallPainter<'_> {
     ) -> Option<Image> {
         self.assets.model(file, object, display, size, self.scale)
     }
+
+    fn base(&mut self, file: &str, least: f32, size: [f32; 2]) -> Option<Image> {
+        self.assets.base(file, least, size, self.scale)
+    }
 }
 
 /// Rows of text in columns across `area`, the first row as headings.
@@ -3617,7 +3621,7 @@ impl Hud {
         let [t, a] = moo3_sim::population::climate(&p.body);
         let climate = [t.round(), a.round()];
         let names = self.skin(climate, usize::from(p.variant), p.body.look.as_deref())?;
-        skin_map(&names, "", painter)
+        skin_map(&names, painter)
     }
 
     /// The pictures of a planet's surface and clouds: its own, or what its
@@ -10016,14 +10020,18 @@ impl Hud {
         if let Some(b) = self.balls.borrow().get(&key) {
             return Some(b.clone());
         }
-        let map = skin_map(&key.0, "_s", painter);
-        // The number is the map's column at the planet's left edge, a
-        // quarter turn from its middle.
-        let turned = map.as_ref().map_or(0.0, |m| {
-            let wide = m.width.max(1);
-            (turned as u32 % wide) as f32 / wide as f32 + 0.25
-        });
-        let image = turned_ball(px, map.as_ref(), turned, LEAST_LIGHT);
+        let mut small = |name: &str| {
+            let short = painter.assets.picture_named(&format!("{name}_s"));
+            short.or_else(|| painter.assets.picture_named(name))
+        };
+        let image = match small(&key.0 .0) {
+            Some(map) => {
+                let clouds = key.0 .1.as_deref().and_then(small);
+                let whole = moo3_client::planet_ball::draw(&map, clouds.as_ref(), turned as u32);
+                moo3_client::planet_ball::shrunk(whole, px)
+            }
+            None => ball(px, None),
+        };
         self.balls.borrow_mut().insert(key, image.clone());
         Some(image)
     }
@@ -15152,10 +15160,6 @@ fn rounded_climate(body: &moo3_sim::system::Body) -> [i64; 2] {
     moo3_sim::population::climate(body).map(|v| v.round())
 }
 
-/// The darkest a planet's ball gets (20 of 32, `0x4f4350` in its first
-/// shading).
-const LEAST_LIGHT: f32 = 0.625;
-
 /// The names of the pictures of a planet's surface and clouds.
 type Skin = (String, Option<String>);
 
@@ -15164,21 +15168,17 @@ type Siege = (moo3_core::StarId, u8, bool);
 
 /// A planet filling a picture `px` across, its climate's `map` round it.
 fn ball(px: u32, map: Option<&Image>) -> Image {
-    turned_ball(px, map, 0.0, 0.0)
+    let half = px as f32 / 2.0;
+    let mut c = moo3_client::battle_canvas::Canvas::new([px, px]);
+    c.globe([half, half], half, map, 0.0);
+    see_past(&mut c.image);
+    c.image
 }
 
 /// A planet's map: its surface with its clouds over it (`0x4f3e40`), each
-/// as solid as the stronger of its red and blue. `small` ends the small
-/// maps' names.
-fn skin_map(
-    (surface, clouds): &Skin,
-    small: &str,
-    painter: &mut InstallPainter<'_>,
-) -> Option<Image> {
-    let mut get = |name: &str| {
-        let short = painter.assets.picture_named(&format!("{name}{small}"));
-        short.or_else(|| painter.assets.picture_named(name))
-    };
+/// as solid as the stronger of its red and blue.
+fn skin_map((surface, clouds): &Skin, painter: &mut InstallPainter<'_>) -> Option<Image> {
+    let mut get = |name: &str| painter.assets.picture_named(name);
     let mut map = get(surface)?;
     let Some(over) = clouds.as_deref().and_then(get) else {
         return Some(map);
@@ -15197,15 +15197,6 @@ fn skin_map(
         }
     }
     Some(map)
-}
-
-/// [`ball`] with its map `turned` by a part of a circle.
-fn turned_ball(px: u32, map: Option<&Image>, turned: f32, least: f32) -> Image {
-    let half = px as f32 / 2.0;
-    let mut c = moo3_client::battle_canvas::Canvas::new([px, px]);
-    c.ball([half, half], half, map, turned, least);
-    see_past(&mut c.image);
-    c.image
 }
 
 /// The black outside a planet's ball shows what is behind.

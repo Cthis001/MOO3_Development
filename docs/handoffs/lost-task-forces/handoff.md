@@ -17,6 +17,13 @@ Rules: [`ships-and-task-forces.md`](../../reverse-engineering/ships-and-task-for
 * No original bug was found or kept. The save version and the network protocol
   are unchanged.
 
+## Checked
+
+On the real saves: `tests/original.rs` passes on every set. Seven turns from the
+KLACKON turn-200 save without orders leave no empty task force in any empire
+(main had 20), and none of the 105 new ones is called "Task Force N". Not seen:
+a new colony task force of the person's own, and the FLEETS tab on screen.
+
 ## Left
 
 * After a space battle the original also ends a task force that lost its last

@@ -19,10 +19,13 @@ fn picture_name(hook: &Node) -> Option<&str> {
     })
 }
 
-/// Whether a value button (`SMVALBTN`) is smart-stretched over its rect
-/// (`0x734460`, `0x733b80`): bits 4 and 8 of its kind, its first byte. Of
-/// the layouts' buttons only kinds 5 (the senate election's ABSTAIN) and 9
-/// (the planets screen's order buttons) have one.
+/// Whether a button is smart-stretched over its rect (`0x734460`,
+/// `0x733b80`, which draws them all): bits 4 and 8 of its kind, its first
+/// byte. Its ends keep their size and only the middle stretches, as the
+/// top bar's treasury piece and the NEW DESIGN tab's slants show. Nearly
+/// every plain button and tab has one; of the value buttons (`SMVALBTN`)
+/// only kinds 5 (the senate election's ABSTAIN) and 9 (the planets
+/// screen's order buttons) do.
 fn fills_rect(hook: &Node) -> bool {
     let kind = hook.values.iter().find_map(|v| match v {
         Value::U8(k) => Some(*k),
@@ -234,6 +237,11 @@ pub trait Painter {
     ) -> Option<Image> {
         None
     }
+    /// An orbital base (a `.QSM` file), its dark side lit as said, in a
+    /// rect of `size` layout pixels.
+    fn base(&mut self, _file: &str, _least: f32, _size: [f32; 2]) -> Option<Image> {
+        None
+    }
     /// The words for a string-table key.
     fn words(&mut self, _key: &str) -> Option<String> {
         None
@@ -292,6 +300,9 @@ pub struct View {
     /// the `.vsx` file and the object. The layouts name stand-ins, so a
     /// rect without one here shows nothing.
     pub models: std::collections::BTreeMap<String, (String, String)>,
+    /// The orbital base a `QSMDISPL` rect shows, by its parent's name: the
+    /// `.QSM` file and the light its dark side gets.
+    pub bases: std::collections::BTreeMap<String, (String, f32)>,
     /// How the game sets a `VOXLDISP` rect, by its name, to show its model:
     /// its spin, its angles and its scale. The rest is the layout's.
     pub poses: std::collections::BTreeMap<String, ([f32; 3], [f32; 3], f32)>,
@@ -1086,15 +1097,10 @@ fn place(
                     [0, 0, 0]
                 });
             }
-            // A screen's side tab (`but_lefttab`, `but_righttab`, 127
-            // wide) stretched over a wider rect keeps its rounded ends and
-            // stretches its middle, as the original's DEVELOPMENT PLANS
-            // tab (cthis's screenshot): stretched whole, its end cut the
-            // words off.
-            // The star system screen's two are plain buttons.
-            let side_tab = matches!(file, "but_lefttab" | "but_righttab")
-                || class == "SMRTAPTR" && file.starts_with("but_acdn");
-            if (heading || side_tab) && (image.width as f32) < size[0] {
+            // One the size of its rect is left whole: cut up, its parts can
+            // part by a pixel when the window is scaled.
+            let own = size == [image.width as f32, image.height as f32];
+            if fills_rect(hook) && !own || heading && (image.width as f32) < size[0] {
                 out.extend(Placed::nine_slice(&image, at, size));
             } else {
                 out.push(Placed { image, at, size });
@@ -1417,6 +1423,12 @@ fn place(
             let shown = view.models.get(&name).or_else(|| view.models.get(above));
             let image = shown.and_then(|(f, o)| paint.model(f, o, &display, size));
             if let Some(image) = image {
+                out.push(Placed { image, at, size });
+            }
+        } else if class == "QSMDISPL" {
+            let above = parent.split('@').next().unwrap_or(parent);
+            let shown = view.bases.get(above);
+            if let Some(image) = shown.and_then(|(f, least)| paint.base(f, *least, size)) {
                 out.push(Placed { image, at, size });
             }
         } else if TEXT_HOOKS.contains(&class) {
@@ -3599,6 +3611,55 @@ mod tests {
                 [last.at[0] + last.size[0], last.at[1] + last.size[1]],
                 [55.0, 60.0]
             );
+        }
+    }
+
+    /// A button strip: four frames 5 wide and 3 high, no guide line.
+    struct Button;
+    impl Painter for Button {
+        fn picture(&mut self, _: &str) -> Option<Image> {
+            Some(Image {
+                width: 5,
+                height: 12,
+                rgba: (0..60u8).flat_map(|i| [i, i, i, 200]).collect(),
+            })
+        }
+        fn text(&mut self, _: &str, _: &TextStyle) -> Option<Image> {
+            None
+        }
+    }
+
+    #[test]
+    fn a_button_keeps_its_ends_when_its_kind_says() {
+        // Bits 4 and 8 of a button's kind: its corners keep their size and
+        // only the middle stretches (the treasury's 48-wide `but_au` over
+        // 239, the NEW DESIGN tab's 57 over 162).
+        for class in ["CALBKATO", "CALBKI32", "SMRTAPTR"] {
+            for (kind, whole) in [(5, false), (20, false), (9, false), (1, true)] {
+                let mut h = hook(10, 1, 0, class, Value::U8(kind));
+                h.values.push(Value::Strs(vec!["pill".into()]));
+                let layout = Layout {
+                    name: "B".into(),
+                    flags: 0,
+                    nodes: vec![rect(1, [0, 0, 0, 0, 10], [10.0, 10.0], [50.0, 3.0]), h],
+                };
+                let placed = lay_out(&layout, [0.0, 0.0], &View::default(), &mut Button);
+                if whole {
+                    assert_eq!(placed.len(), 1, "{class} {kind}");
+                    continue;
+                }
+                let ends: Vec<_> = placed
+                    .iter()
+                    .filter(|p| p.at[0] == 10.0 || p.at[0] + p.size[0] == 60.0)
+                    .collect();
+                assert_eq!(ends.len(), 6, "{class} {kind}");
+                assert!(ends.iter().all(|p| p.size[0] == 2.0));
+                // One the size of its picture is drawn in one piece.
+                let mut own = layout.clone();
+                own.nodes[0] = rect(1, [0, 0, 0, 0, 10], [10.0, 10.0], [5.0, 3.0]);
+                let placed = lay_out(&own, [0.0, 0.0], &View::default(), &mut Button);
+                assert_eq!(placed.len(), 1, "{class} {kind}");
+            }
         }
     }
 }
