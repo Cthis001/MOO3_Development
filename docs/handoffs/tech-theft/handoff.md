@@ -25,10 +25,10 @@ Plan and figures: [`docs/plans/tech-theft.md`](../../plans/tech-theft.md). Rule:
 
 ## Left
 
-* In the one original run measured (turns 201 to 205) more spies work in KLACKON than in the
-  port's games: 2.2 a turn against 0.6. All spies abroad are near (9.6 and 8.2). One game is
-  thin evidence; the original's saves are `unrest_t200_t205.zip` in the project's files.
-  Next step: compare each sender's weights in `send_spies` on those saves.
+* Nothing on the theft rate. The follow-up of 2026-12-24 pooled 73 pairs of original saves:
+  spies are kept, lost, jailed and sent as often as in the original (figures in the plan).
+  The original's many thefts on turns 204 to 206 were most likely luck. To judge the port,
+  count over many games with other orders, never one run.
 * `original.rs`, `saved_events_rates_and_labourers_carry_on`, now fails on the real saves of
   turns 196 to 198 (not run by CI): 36 of 38 planets have the save's minerals, 94.7% against
   the 95% asked. It passed before the scandal lotteries lost their threshold, which shifts

@@ -530,6 +530,13 @@ fn signed_roll(rng: &mut GameRng, n: i64) -> i64 {
     }
 }
 
+/// Whether a check's roll is under its sum. The original compares without
+/// sign (`0x68a3fd`, `0x68a594`), so a sum below 0 always passes; see
+/// `docs/original-bugs.md`.
+fn under(roll: i64, sum: i64) -> bool {
+    sum < 0 || roll < sum
+}
+
 /// What a spy was doing when its dice turned against it (the last
 /// argument of office slots 38 to 45: 0 to 3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -651,7 +658,7 @@ impl Dice<'_> {
             v -= self.pressure(t).round();
         }
         v += self.advantage[s.slot()];
-        self.rng.range_i64(1, 151) < v
+        under(self.rng.range_i64(1, 151), v)
     }
 
     /// `0x68a420`: the saving roll (`SpySavingRolls`).
@@ -671,7 +678,7 @@ impl Dice<'_> {
             v -= self.pressure(t).round();
         }
         v += self.advantage[s.slot()];
-        self.rng.range_i64(1, r.saving_die + 1) < v
+        under(self.rng.range_i64(1, r.saving_die + 1), v)
     }
 
     /// Tell the owner, and the target where it hears, what became of `s`
@@ -2838,6 +2845,12 @@ mod tests {
         phase(&world, &mut spies, 5, &mut log, &mut GameRng::new(3));
         assert_eq!(log.stolen.len(), 1);
         assert!(log.reports.is_empty(), "{:?}", log.reports);
+    }
+
+    #[test]
+    fn a_check_with_a_sum_below_zero_passes() {
+        assert!(under(1, 2) && under(100, -1));
+        assert!(!under(2, 2) && !under(1, 0));
     }
 
     #[test]
