@@ -1,10 +1,11 @@
-# Handoff: the SitRep's technology link (8.8), 2026-12-23
+# Handoff: the SitRep's technology link (8.8), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). This work follows the
-section 9 work (PR 508, row 9.32); that thread's own handoff, with its "Left"
-list, still stands: `git show 7375793:handoff.md`.
+section 9 work (PR 508, row 9.32). The handoff before is `git show acfa810:handoff.md`
+(FLEETS counts; next: Pinell's Enemy Strength, row 8.1); its "Next" and "Left" still
+stand, as do the older ones it names.
 
 ## What this thread did
 
@@ -34,3 +35,5 @@ The save's own test needs `MOO3_INSTALL_DIR` and `MOO3_KLACKON_SAVE` (the path o
 * In the original a scroll bar without the mark keeps its track and greys its
   arrows when everything fits (`0x706c10`). The port does that only for the lists
   named in `View::greyed` and `View::still`.
+* Not looked at on screen: the other screens whose descriptions and scroll bars these
+  fixes change. Only the automated tests cover them.
