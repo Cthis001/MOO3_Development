@@ -818,14 +818,8 @@ fn saved_troops_are_aboard_their_own_task_force() {
         assert_eq!(have, want, "{file}");
         checked += want.len();
     }
-<<<<<<< HEAD
-    // Early saves have no troops under way.
-    if checked == 0 {
-        eprintln!("skipped: no save has a task force with troops aboard");
-=======
     if checked == 0 {
         eprintln!("skipped the check: no save has troops aboard a task force");
->>>>>>> origin/main
     }
 }
 

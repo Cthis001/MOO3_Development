@@ -2896,6 +2896,7 @@ mod tests {
             regroup,
             settle: None,
             orbit: None,
+            people: None,
         };
         let ships = [
             ship(0, me, 0, None),
