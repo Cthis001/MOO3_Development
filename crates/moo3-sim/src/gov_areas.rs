@@ -142,6 +142,12 @@ fn seats(region: &Region, slot: usize) -> (bool, bool) {
     (b.contains(&SYSTEM_SEAT), b.contains(&IMPERIAL_SEAT))
 }
 
+/// Whether one of the planet's areas is the empire's seat.
+pub(crate) fn holds_the_seat(planet: &Planet) -> bool {
+    let mut regions = planet.body.regions.iter();
+    regions.any(|r| (0..r.areas.0.len()).any(|slot| seats(r, slot).1))
+}
+
 /// The base efficiency of a government area (`BaseCapacity` row `Extra`,
 /// `0x959910`).
 fn base_efficiency(dea: &DeaTables) -> Fixed {
@@ -180,9 +186,11 @@ fn each_area<F: FnMut(&Context<'_>, usize, &Region, usize)>(
 /// efficiency is the area's own (`0x669a70`, with `GovEff`), taken while
 /// region `+0x40` is 1 (`0x6c0000` has just set it). `cx` holds the
 /// planet's lists and its colony factor.
-pub fn infrastructure_pushes(cx: &Context<'_>, planet: &Planet) -> Pushes {
+/// `counted` is how often each area is in the count (see
+/// `GameState::areas_counted`).
+pub fn infrastructure_pushes(cx: &Context<'_>, planet: &Planet, counted: usize) -> Pushes {
     let mut out = Pushes::default();
-    let dim = diminishing(cx.dea, count(planet));
+    let dim = diminishing(cx.dea, count(planet) * counted);
     let rows = &cx.dea.gov_infrastructure;
     each_area(cx, planet, AreaKind::Government, |acx, _, region, slot| {
         let acx = Context {
@@ -227,16 +235,17 @@ pub fn unrest_and_tax_pushes(
     planet: &Planet,
     staffing: Staffing<'_>,
     govmod: Fixed,
+    counted: usize,
 ) -> Pushes {
     let mut out = Pushes::default();
-    let dim = diminishing(cx.dea, count(planet));
+    let dim = diminishing(cx.dea, count(planet) * counted);
     let unrest = &cx.dea.gov_unrest_reduce;
     let tax = &cx.dea.gov_tax_money;
     each_area(cx, planet, AreaKind::Government, |acx, i, region, slot| {
-        let eff = acx
-            .mods
-            .apply(GOVERNMENT_EFFICIENCY, base_efficiency(cx.dea))
-            * region.infrastructure
+        // The multipliers take the infrastructure before the base does
+        // (`0x66bdce`, `0x66bde3`): each step rounds down.
+        let eff = (base_efficiency(cx.dea) + acx.mods.add(GOVERNMENT_EFFICIENCY))
+            * (acx.mods.mul(GOVERNMENT_EFFICIENCY) * region.infrastructure)
             * economy::gravity_efficiency(acx, planet);
         let labourers = economy::labourers(region, slot);
         let lv = level(government_capacity(acx, staffing(i, slot), labourers));

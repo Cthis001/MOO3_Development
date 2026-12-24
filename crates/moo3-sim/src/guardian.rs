@@ -443,6 +443,7 @@ mod tests {
                 units: vec![Default::default()],
                 breaking: false,
                 kind: 0,
+                formed: None,
                 fought: false,
                 name: String::new(),
             });
