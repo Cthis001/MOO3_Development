@@ -3129,110 +3129,12 @@ pub fn senate_tab_open(state: &GameState, me: EmpireId) -> bool {
     state.senate.sits(me)
 }
 
-/// The PROPOSE NEW BILL panel (opened by its heading button over the
-/// tab's foot) and its rects.
-pub const PROPOSE_PANEL: &str = "FO_ProposeNewBill_P2";
-pub const PROPOSE_OPEN: &str = "ToNwBll2";
-pub const PROPOSE_SHUT: &str = "ToNwBll1";
-pub const PROPOSE_LIST: &str = "BlLstRct";
-pub const PROPOSE_EMPIRE: &str = "RegEmprR";
-pub const PROPOSE_SEND: &str = "ProSBRct";
 /// The presidential ballot, laid over the bill box while an election
 /// runs, and its radio group (two candidates, then ABSTAIN).
 pub const ELECTION_PANEL: &str = "FO_Orion_Senate_Election";
 pub const ELECTION_AT: &str = "OSenateR";
 pub const ELECTION_VOTE: &str = "EUINRect@0,193";
 const ELECTION_ABSTAIN: usize = 2;
-
-/// The empires a bill can be about: every living empire but the
-/// proposer.
-pub fn propose_targets(state: &GameState, me: EmpireId) -> Vec<EmpireId> {
-    state
-        .empires
-        .iter()
-        .filter(|e| e.alive && e.id != me)
-        .map(|e| e.id)
-        .collect()
-}
-
-/// The PROPOSE NEW BILL panel: the fifteen proposals, the empire the
-/// picked one is about (`target`, else the first), its name and, when
-/// it went in this turn, so. Only a member may propose.
-pub fn propose_content(
-    state: &GameState,
-    player: Option<EmpireId>,
-    pick: Option<u8>,
-    target: Option<EmpireId>,
-    queued: &[Command],
-    strings: &moo3_data::Strings,
-) -> Option<ScreenContent> {
-    let me = shown_empire(state, player)?;
-    let mut c = ScreenContent::default();
-    // The list's row template.
-    c.view.hide.push("AvlBillR".into());
-    let mut list = Table::new(PROPOSE_LIST, &[0], &[]);
-    for k in 0..moo3_sim::senate::kind::COUNT {
-        let name = bill_title(state, strings, moo3_sim::senate::BillId::Proposal(k), None);
-        let mark = if pick == Some(k) { "> " } else { "" };
-        list.rows.push(vec![format!("{mark}{name}")]);
-    }
-    c.tables.push(list);
-    let target = target.or_else(|| propose_targets(state, me).first().copied());
-    let t = &mut c.view.texts;
-    t.insert(
-        PROPOSE_EMPIRE.into(),
-        target
-            .and_then(|e| state.empire(e))
-            .map(|e| e.name.clone())
-            .unwrap_or_default(),
-    );
-    let detail = match (pick, target) {
-        (Some(k), Some(e)) => {
-            let title = bill_title(
-                state,
-                strings,
-                moo3_sim::senate::BillId::Proposal(k),
-                Some(e),
-            );
-            let sent = queued.iter().any(|c| {
-                matches!(c, Command::SenatePropose { kind, target } if *kind == k && *target == e)
-            });
-            if sent {
-                format!("{title}/pProposed this turn.")
-            } else {
-                title
-            }
-        }
-        _ => String::new(),
-    };
-    t.insert("BlDtlLst".into(), detail);
-    if !state.senate.can_vote(me) {
-        c.view.hide.push(PROPOSE_SEND.into());
-        t.insert(
-            "BlDtlLst".into(),
-            "Only members of the Orion Senate may propose bills.".into(),
-        );
-    }
-    Some(c)
-}
-
-/// PROPOSE THIS BILL.
-pub fn propose_order(
-    state: &GameState,
-    player: Option<EmpireId>,
-    pick: Option<u8>,
-    target: Option<EmpireId>,
-) -> Option<Command> {
-    let me = shown_empire(state, player)?;
-    if !state.senate.can_vote(me) {
-        return None;
-    }
-    let target = target.or_else(|| propose_targets(state, me).first().copied())?;
-    Some(Command::SenatePropose {
-        kind: pick?,
-        target,
-    })
-}
 
 /// Whether an election waits for `player`'s vote, so that the foreign
 /// office opens at it by itself (`0x450220`): the player sits as a member
@@ -10152,7 +10054,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn members_propose_bills_and_vote_for_president() {
+    fn members_vote_for_president() {
         use moo3_sim::senate::seat;
         use moo3_sim::{Controller, EmpireSetup, GalaxyConfig};
         let setups: Vec<_> = (0..3)
@@ -10167,33 +10069,8 @@ pub(crate) mod tests {
             .collect();
         let mut state = GameState::with_empires(4, &GalaxyConfig::default(), &setups);
         let (me, them) = (state.empires[1].id, state.empires[2].id);
-        // Outside the senate there is nothing to propose.
-        state.senate.seats[1] = seat::OUT;
-        assert!(propose_order(&state, Some(me), Some(2), Some(them)).is_none());
-        let c = propose_content(&state, Some(me), None, None, &[], &Default::default()).unwrap();
-        assert_eq!(c.tables[0].rows.len(), 15);
-        assert!(c.view.hide.iter().any(|h| h == PROPOSE_SEND));
         state.senate.seats[1] = seat::MEMBER;
         state.senate.seats[2] = seat::MEMBER;
-        let order = propose_order(&state, Some(me), Some(2), Some(them)).unwrap();
-        assert_eq!(
-            order,
-            Command::SenatePropose {
-                kind: 2,
-                target: them
-            }
-        );
-        let c = propose_content(
-            &state,
-            Some(me),
-            Some(2),
-            Some(them),
-            &[order],
-            &Default::default(),
-        )
-        .unwrap();
-        assert!(c.view.texts["BlDtlLst"].ends_with("Proposed this turn."));
-        assert!(c.tables[0].rows[2][0].starts_with("> "));
         // No election, no ballot.
         let strings = moo3_data::Strings::default();
         assert!(election_content(&state, Some(me), &[], &strings).is_none());
