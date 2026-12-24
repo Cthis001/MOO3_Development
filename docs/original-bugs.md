@@ -168,6 +168,7 @@ finds another one.
 | 154 | **Settlers lost on the way are never replaced.** A task force that is destroyed should give back its part of the colony it was sent for. Its dead ships are taken out of it first, so it has nothing to give back, and the planet stays covered with nobody coming. Colony ships that never leave their system give nothing back either. An outpost target does open again. | `0x49cb30` empties the task force before it calls `0x49bfa0` | Kept (`GameState::lost_settlers`) | [ai.md](reverse-engineering/ai.md), "Colony and outpost targets" |
 | 155 | **A blocked task force counts as sent.** The military sends a task force at a listed planet's star to it and counts its colonists. A task force that cannot take the order stays where it is, but is counted. | `0x626ad0` gives order 67 whatever order 73 did | Kept (`Command::Colonize` does the same for the military's orders) | [ai.md](reverse-engineering/ai.md), "Colony and outpost targets" |
 | 156 | **Outpost ships on their way are looked for once a game.** A planet put on the outpost list starts as served when an outpost ship is on its way to it, but the task forces with outpost pods are listed the first time that is asked and never again. A planet listed later can get a second ship. | `0x6265b0`, the list at `+0x294`, `+0x29c` | Not kept: the port looks at the task forces there are | [ai.md](reverse-engineering/ai.md), "Colony and outpost targets" |
+| 158 | **RECRUIT THIS SPY TYPE is lit on a full training line until it or DELETE SELECTED is pressed,** and recruits nothing. Its check runs before the screen is up. | `0x445140`, `0x446610` | Kept (`personnel::Picks::checked`) | [ui-layouts.md](reverse-engineering/ui-layouts.md), "Personnel: leaders and spies" |
 
 ## Fixed rather than kept
 
@@ -199,10 +200,6 @@ These original faults are corrected:
 * "I have enforced peace with" in the FOREIGN MATRIX (`0x42f350`) looks for a kind of agreement that
   does not exist and never names anyone. The port names them
   ([ui-layouts.md](reverse-engineering/ui-layouts.md), "The foreign matrix").
-
-* RECRUIT THIS SPY TYPE is lit on a full training line until something is pressed, and then does
-  nothing: its check (`0x445140`) runs before the screen is up. The port greys it from the start
-  ([ui-layouts.md](reverse-engineering/ui-layouts.md), "Personnel: leaders and spies").
 
 * A spy taken out of training on a later turn is refunded at its full price (`0x6cd8c0`), though
   `SpyCost` changed what was paid (`0x6cda80`): with a cheaper `SpyCost` the empire gains. The port
