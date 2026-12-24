@@ -137,8 +137,9 @@ pub struct Side {
     /// `count_proposals`). The AI reads the other empire's to space its
     /// proposals.
     pub proposal_turns: [i32; 4],
-    /// The kind of message this empire last sent the other (`+0x64`), 0
-    /// before any. The AI does not send the same kind twice running.
+    /// The kind of message this empire last sent the other (`+0x64`) in
+    /// the turn just played, 0 for none. The AI does not send the same
+    /// kind two turns running.
     pub last_sent: u8,
     /// This empire's border policy towards the other (`+0x30`, order 32):
     /// [`QUIET_FRONT`], [`DEFENSIVE_FRONT`], [`TOTAL_WAR_FRONT`],
@@ -608,6 +609,14 @@ impl Diplomacy {
     /// Empire slot 9 (`0x672960`) clears the war counters.
     pub fn clear_counters(&mut self) {
         self.counters.fill([0; 3]);
+    }
+
+    /// Step 4 of the turn (`0x5b4b00`): the kind each side last sent is
+    /// forgotten before this turn's orders send anything.
+    pub fn forget_last_sent(&mut self) {
+        for s in self.relations.iter_mut().flat_map(|r| &mut r.sides) {
+            s.last_sent = 0;
+        }
     }
 
     /// Empire slot 308 (`0x67d2b0`): one more war, embargo or sanctions.
@@ -2360,8 +2369,9 @@ pub fn settle_replies(
 /// The start of a side's turn (`0x5b3a20`): the four proposal counters
 /// go up, and the one for the kind the empire last sent (peace offers 16
 /// to 20, treaties 21 to 24, trade agreements 25 to 30, exchanges 31 to
-/// 33) goes back to 0. As the last kind is kept, that counter stays at 0
-/// until the empire sends another kind.
+/// 33) goes back to 0. The last kind is this turn's
+/// ([`Diplomacy::forget_last_sent`]), so the counter goes up again from
+/// the next turn on.
 fn count_proposals(s: &mut Side) {
     for v in &mut s.proposal_turns {
         *v = v.saturating_add(1);
@@ -3924,6 +3934,25 @@ mod tests {
         s.last_sent = ATTABOY;
         count_proposals(&mut s);
         assert_eq!(s.proposal_turns, [4, 1, 4, 4]);
+    }
+
+    #[test]
+    fn the_last_kind_sent_is_forgotten_the_turn_after() {
+        let r = rules();
+        let (a, b) = (party(0, 0, 0), party(1, 0, 0));
+        let mut d = Diplomacy::default();
+        establish(&mut d, &r, &a, &b, 1);
+        d.send(Message::new(NON_AGGRESSION_PACT, a.id, b.id, 3, false))
+            .unwrap();
+        count_proposals(&mut d.relations[0].sides[0]);
+        assert_eq!(d.relations[0].sides[0].last_sent, NON_AGGRESSION_PACT);
+        assert_eq!(d.relations[0].sides[0].proposal_turns, [1, 0, 1, 1]);
+        for turns in 1..4 {
+            d.forget_last_sent();
+            count_proposals(&mut d.relations[0].sides[0]);
+            assert_eq!(d.relations[0].sides[0].last_sent, 0);
+            assert_eq!(d.relations[0].sides[0].proposal_turns[1], turns);
+        }
     }
 
     /// A seed whose first roll of 1 to 100 is (or is not) 1.
