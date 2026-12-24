@@ -390,8 +390,11 @@ Ported as `ground::battle_stat` and `BattleSide`.
 ## The battlefield (pass 35)
 
 `0x59e7d0(stat)` is a unit's stat where it fights: its base stat
-(`0x59e690`) plus four rows, when it is in a battle. (Outside one it
-adds a value from its owner instead; not decoded.)
+(`0x59e690`) plus four rows, when it is in a battle. Outside one it adds the
+ability of the leader over its force instead, to every figure alike: the
+force's `+8` (`0x59d7a4`) is its sector's second job (`tSector` slot 77,
+`+0x68`, kind `0x1d`, so the Diplomatic ability table; `0x6c2700`). Only the
+planet screen shows it (`ground::sector_leader`, `ground::force_stat`).
 
 `gcRaceModifiers.txt` loads (`0x58e2c0`) into three tables,
 `RaceModifiers0` to `RaceModifiers2` (`0x9c2a20`, `0x9c2a28`,

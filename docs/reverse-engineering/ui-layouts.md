@@ -1230,13 +1230,16 @@ planet's vtable is `0x92a774`):
 - Production Points: what the planet's planned building money buys from
   its industry (slot `0x30c`, `0x69b4e0`); the top bar's figure is these
   summed. Test Tubes: the ledger's research (slot `0x2d8`). Research
-  Points: what the research share bought (slot `0x330`, colony
-  `+0x1d0`).
+  Points: what the research share buys as things stand (slot `0x330`,
+  `0x69b510`), not last turn's. Food and minerals are
+  rounded, industry and test tubes cut down (slots `0x2d4`, `0x2d8`), here
+  and in the Planets list (`0x4c9f3e`, `0x4c9f6b`).
 - DEA Employment: `employed / jobs`, each rounded (slots `0x218`, planet
   `+0x170`, and `0x21c`, `0x698770`). DEA Productivity from Population:
   the colony factor (slot `0x220`, `0x698ba0`) as `%.0f%%`.
 - REVENUE: GDP Local is the gross product (slot `0x94`, `+0x34`), Tax
-  Income the tax that came last turn (slot `0x2dc`), Trade the
+  Income the tax the planet would collect as things stand (slot `0x2dc`,
+  `0x69d930`), not what came last turn, Trade the
   spaceports' earnings (slot `0x98`, `+0x38`), Grants the grants that
   reached it (slot `0x8c`, `+0x3c`). INCOME is tax plus grants: the
   original leaves trade out. EXPENSES are this turn's planned building
@@ -1250,7 +1253,8 @@ planet's vtable is `0x92a774`):
   and -1 at `0x577010`) move the rate a percent, between 0 and 45%
   (`0x910370`). The original only changes the figure in the box; the
   port gives order 4 (`SetPlanetTax`) at each click, so the rate shown
-  is the last one ordered this turn. The tax income stays last turn's.
+  is the last one ordered this turn. The tax income stays at the rate in
+  force.
 - Planet Econ AI (`BuildAIR`, a check box, `PLTBLDAI`) shows the
   planet's viceroy and a click switches it (order 72, `SetViceroy`).
 
@@ -1297,16 +1301,21 @@ Traced and set beside cthis's 13 screenshots of the original's screen
 panel is open at a time; opening one closes the other, and its foot stays
 where the small panel's was.
 
-- **Under the boxes** (`0x493c50`): the lower right quarter of the star in
-  the corner; the system's planets in a row by orbit, each as wide as its
-  size says, with a target on the one shown; a click on another of the
-  player's own goes to it. Round the planet's picture is `ring_00` to
+- **Under the boxes** (`0x493c50`): opened from the star system screen, the
+  lower right quarter of the star in the corner and the system's planets in
+  a row by orbit, each as wide as its size says, with a target on the one
+  shown; a click on another of the player's own goes to it. Opened from
+  anywhere else (`0x9d9268` is not 0), neither: the galaxy map as it was,
+  darkened (`0x44b160`, `0x7770a0(8)`), and the planet alone (`0x571d10`).
+  Round the planet's picture is `ring_00` to
   `ring_20`, a twentieth for each 50 points of the planet's value.
 - **Statistics** (`0x572b30`): Planet Size is the size, then its moons
   ("6 / 3"), not regions over size. Population is people over the planet's
   limit, each region by its own people's limit (slot 174, `0x695b60`).
-  Back..., previous and next show only when the planets list opened the
-  screen.
+  What opened the screen (`0x5714e0`, second argument) says what shows:
+  previous and next for the planets list (1, 2) and the hot key (6,
+  `0x571d80`) alone (`0x573ea8`); Back for all but the star system screen,
+  to the planets list, the SitRep (5) or the map (`0x5717c7`).
 - **RENAME** (`0x572600`): `Planet_RenameObject` takes the button's place. A
   name with no letter is refused, and its first letter is made a capital.
 - **ENVIRONMENT** (`0x57e290`, `0x57e790`): the ground, the rings of a
@@ -1328,6 +1337,42 @@ where the small panel's was.
   terrain, fertility leaf, specials, people, buildings and areas. An area's
   picture goes by its kind (`0x90fb7c`). The picked line's name, count and
   words are at the right; the button reads ADD TO REGION or CHANGE TYPE.
+
+#### What the planet screen's figures are
+
+Set beside the original's with KLACKON's turn-200 save, Achird I
+(`docs/plans/planet-screen-qa.md`).
+
+- **Short amounts** (`0x5641b0`, `0x6eb140`): INCOME, EXPENSES and the two
+  banks from 10,000 AU, their parts from 100,000 AU, in both panels.
+- **Tax Income** (`0x69d930`): the planet's gross product and trade at its
+  rate, by its own `mTaxColl` and `gTaxColl`; where the planet collects for
+  its system, also the system's (`0x6da4c0`). Right after a load each
+  government area is counted twice (`original-bugs.md`, row 136).
+  The areas push with the colony factor the turn worked with (colony
+  `+0x1f8`, saved), not one for the people there now.
+- **EXPENSES**: production is the building points' price and the research
+  money; maintenance the upkeep and the clean-up it starts with
+  (`0x69a0f0`, `0x6a0c80`); pollution `0x6a0570` (row 137).
+- **Unemployment and Employment** (`0x57d7f5`): the idle and employed shares,
+  `x 100 + 0.5`, then `%.0f` (row 138). The **unrest count** (`0x699ae0`)
+  adds up the peopled regions' unrest, never under 0; the **factors**
+  (`0x6997f0`, region slot 5 `0x6be540`) are the first four causes, without
+  the unrest states themselves.
+- **The shield** (`0x57c750`): `PlnShd01`'s ` StpPow`, 1 when it has none,
+  and the planet's `PlanShld` (row 139).
+- **A ground force** goes by the type (`+0x1d`), size (`+0x1e`) and level
+  (`+0x1f`) it was formed with, whatever its units are now. The first force
+  is picked as the panel opens. Its figures are the means over the units
+  whose type's `Class` is under 10, rounded down (`0x59e1a0`), each with the
+  ability of the sector's leader (5 for KLACKON; ground-combat.md, "The
+  battlefield"); hits are those left, without him (`0x59e280`). Its picture
+  is the squad of the viewer's species group (`0x90fbe8`). More... works for a unit only, Disband Selected for either.
+
+On the Planets list (`0x4cd6c0`, `0x4cbfa0`) the three orders are greyed with
+nothing picked. Send Colony Ship is greyed on an owned planet; Send Outpost
+Ship also at the player's own outpost (`0x6ad7d0`); Set Migration unless the
+planet may take migrants (`0x693a30`). A button is down when its order stands.
 
 The larger ECONOMICS panel (`0x576ac0`, `0x577470`):
 
@@ -1358,8 +1403,8 @@ The larger ECONOMICS panel (`0x576ac0`, `0x577470`):
 
 Where the port differs: a queue's entries move with a click on one and then
 on another where the original drags (`0x575b40`); a slider is set by a click
-on its bar or arrows, not a drag; ground forces have
-no names, so a size and number show; a task force shows Full Strength or
+on its bar or arrows, not a drag; a ground force formed in the port keeps no
+type or level of its own, so its most common unit's show; a task force shows Full Strength or
 Cadre only, as the port does not keep the strength it was formed at
 (`0x49ad30`); orbital stations show their icon instead of the turning model;
 scrapping a system ship is greyed, as the sim has
