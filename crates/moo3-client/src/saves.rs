@@ -114,12 +114,19 @@ pub fn read(path: &Path) -> Result<SaveGame, String> {
 pub struct Saved {
     pub name: String,
     pub path: PathBuf,
-    /// Turns played.
+    /// Turns played, with those before the original's save it began from.
     pub turns: u32,
     /// The player's race (its place in the race list), if a person plays.
     pub race: Option<u8>,
     /// One of the original game's saves, which the panel never deletes.
     pub original: bool,
+}
+
+/// The turns played when one of the original's saves (its bytes `data`)
+/// was made: the original counts from 1.
+fn original_turns(file: &str, data: &[u8]) -> Option<u32> {
+    let save = moo3_data::gam::Save::parse(file, data).ok()?;
+    Some(u32::from(save.turn(file).ok()?.max(1)) - 1)
 }
 
 /// The player's empire slot in a game's start, if a person plays.
@@ -145,12 +152,19 @@ pub fn list(dir: &Path) -> Vec<Saved> {
             let race = player_slot(&save)
                 .and_then(|slot| save.start.empires.get(usize::from(slot).checked_sub(1)?))
                 .map(|e| e.race);
+            // A game that began from one of the original's saves goes on
+            // from its turn.
+            let before = save
+                .original
+                .as_deref()
+                .and_then(|data| original_turns(&name, data))
+                .unwrap_or(0);
             Some((
                 when,
                 Saved {
                     name,
                     path,
-                    turns: save.turns.len() as u32,
+                    turns: before + save.turns.len() as u32,
                     race,
                     original: false,
                 },
@@ -599,6 +613,36 @@ mod tests {
             vec![("first".into(), 3, Some(5)), ("second".into(), 7, Some(5))]
         );
         assert!(!d.join("first.moo3save.tmp").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A game that began from one of the original's saves goes on from its
+    /// turn: one of turn 200 (as the original counts), three turns later.
+    #[test]
+    fn a_game_from_an_originals_save_lists_its_own_turn() {
+        fn section(tag: &str, body: &[u8]) -> Vec<u8> {
+            // Tags are stored back to front.
+            let mut b: Vec<u8> = tag.bytes().rev().collect();
+            b.extend((body.len() as u32).to_be_bytes());
+            b.extend(body);
+            b
+        }
+        let mut game = vec![0xc1, 0, 0];
+        game.extend(200u16.to_be_bytes());
+        game.resize(game.len() + 6 * 4 + 8 + 3, 0);
+        let mut original = section("HEADR3SV", &[]);
+        original.extend(section("GAMMGRSV", &game));
+        let d = scratch("from-original");
+        for (name, turns) in [("at once", 0), ("later", 3)] {
+            let mut s = save(turns);
+            s.original = Some(original.clone());
+            write(&path_for(&d, name), &s).unwrap();
+        }
+        let p = Panel::open(Mode::Save, d.clone(), "");
+        let rows = &p.content(&|_| String::new()).tables[0].rows;
+        let turn = |name: &str| rows.iter().find(|r| r[0] == name).map(|r| r[1].as_str());
+        assert_eq!(turn("at once"), Some("200"));
+        assert_eq!(turn("later"), Some("203"));
         let _ = std::fs::remove_dir_all(&d);
     }
 
