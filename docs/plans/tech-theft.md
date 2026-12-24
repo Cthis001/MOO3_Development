@@ -25,3 +25,14 @@ Found beside it: the lottery of missions (and of a new spy's talents and skills)
    project report for a theft, no threshold in those lotteries.
 3. Measure again; correct `spies.md` and original bug 24; plan row, handoff, PR, merge
    once Windows and Linux pass.
+
+## Measured (KLACKON turn 200 save, `spy_missions`)
+
+* One turn, 80 seeds: 65 thefts, 16 of them from KLACKON, each told once to each side.
+* Ten turns, 20 seeds: 163 thefts, 27 from KLACKON (1.35 a game).
+* The save's own dice, no orders: the first theft from KLACKON comes on turn 208, then 209,
+  on main as well. A QA game that stops before that sees none.
+* Spies after turns 1 to 5, port (20 games) against the original's saves of one game: at home
+  28.6 and 28.6, in the field 8.2 and 9.6, in prison 2.9 and 3.6, in the field in KLACKON 0.6
+  and 2.2. The last is not explained: no other 64 port games reached the original's count,
+  yet the sending rule (`0x623180`) reads the same but for dead empires, now left out.

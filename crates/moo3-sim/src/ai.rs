@@ -359,7 +359,7 @@ fn foreign_office(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &
 /// on this side:
 ///
 /// * the first weighs a third of minus its casus belli, plus 20 for the
-///   empire this one means to fight, plus, for an empire that is alive,
+///   empire this one means to fight, plus
 ///   `10c` (`c` the artifacts it holds that this one does not), `10c`
 ///   more with the Antaran win on, and `10c` more for each of the
 ///   conquest and diplomatic wins that is off when it is on;
@@ -419,7 +419,7 @@ fn send_spies(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut 
     let d = &state.diplomacy;
     let mut grudges: Vec<(EmpireId, i64)> = Vec::new();
     let mut science: Vec<(EmpireId, i64)> = Vec::new();
-    for o in state.empires.iter().filter(|o| o.id != empire) {
+    for o in state.empires.iter().filter(|o| o.id != empire && o.alive) {
         let Some(side) = d.relation(empire, o.id).and_then(|r| r.side(empire)) else {
             continue;
         };
@@ -427,20 +427,18 @@ fn send_spies(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut 
         if me.fight == Some(o.id) {
             w += Fixed::from_int(20);
         }
-        if o.alive {
-            let c = holds(o.id).iter().filter(|k| !mine.contains(k)).count() as i64;
-            let mut add = c * 10;
-            if won(kind::ANTARAN) {
+        let c = holds(o.id).iter().filter(|k| !mine.contains(k)).count() as i64;
+        let mut add = c * 10;
+        if won(kind::ANTARAN) {
+            add += c * 10;
+            if !won(kind::CONQUEST) {
                 add += c * 10;
-                if !won(kind::CONQUEST) {
-                    add += c * 10;
-                }
-                if !won(kind::DIPLOMATIC) {
-                    add += c * 10;
-                }
             }
-            w += Fixed::from_int(add);
+            if !won(kind::DIPLOMATIC) {
+                add += c * 10;
+            }
         }
+        w += Fixed::from_int(add);
         let w2 = w + Fixed::from_int((mine_known - known(o)) * 5);
         if w > Fixed::ZERO {
             grudges.push((o.id, ceil(w)));
@@ -2741,6 +2739,15 @@ mod tests {
                 },
             ]
         );
+        // A dead empire is no target, and its grudge takes no spy's turn.
+        let mut late = s.clone();
+        late.empires[2].alive = false;
+        late.diplomacy.relations[1].sides[0].casus_belli = -30;
+        let mut out = Vec::new();
+        send_spies(&late, me, &mut GameRng::new(5), &mut out);
+        let target = friend;
+        let sent = [0, 2].map(|spy| Command::InsertSpy { spy, target });
+        assert_eq!(out, sent);
         // A person's empire sends none.
         s.empires[1].controller = Controller::Human;
         let mut out = Vec::new();
