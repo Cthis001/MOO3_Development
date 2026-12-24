@@ -10061,18 +10061,16 @@ impl Hud {
                 }
                 done = true;
             }
-            if !done {
-                if self.forces_list(v.others).is_some_and(|l| l.contains(q)) {
-                    let forces = sys::forces(state, v.star, player, v.others);
-                    let rows = self.force_rows(&v, forces.len());
-                    if let Some(first) = rows.and_then(|r| r.bar_pressed(q)) {
-                        v.first = first;
-                    } else if let Some(i) = rows.and_then(|r| r.under(q)) {
-                        v.picked = forces.get(i).copied();
-                        moo3_client::screen::set_pressed(moo3_client::screen::LIST_PICK);
-                    }
-                    done = true;
+            if !done && self.forces_list(v.others).is_some_and(|l| l.contains(q)) {
+                let forces = sys::forces(state, v.star, player, v.others);
+                let rows = self.force_rows(&v, forces.len());
+                if let Some(first) = rows.and_then(|r| r.bar_pressed(q)) {
+                    v.first = first;
+                } else if let Some(i) = rows.and_then(|r| r.under(q)) {
+                    v.picked = forces.get(i).copied();
+                    moo3_client::screen::set_pressed(moo3_client::screen::LIST_PICK);
                 }
+                done = true;
             }
             if !done && !v.others {
                 let parts = match self.forces_box() {

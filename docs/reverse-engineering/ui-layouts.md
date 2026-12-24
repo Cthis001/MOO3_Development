@@ -3138,6 +3138,11 @@ star (`SunButnR`) shows `SystemLevel_SunInfo_Panel`.
   slot `0x1cc`, `+0x138`), not its specials: a special that lost its name (a
   splinter colony found, a mine run dry, one paid off) shows in neither
   (`named_specials`). Achird V of the turn-200 save has such a splinter colony.
+* The bar of the empire's figures (food, minerals, industry; `GalShlfR`,
+  `0x958470`) is not there, on either tab. Each frame `0x4516b0` moves it its
+  own height above the window while the galaxy map's display (`StarMapD`) is
+  covered (`+0xdc`), and back to 0 when it is not. No option changes that, so
+  the audit's E1 "resource bar kept" was wrong.
 * A planet's name is only its name; the original adds no word for an order. The
   sent and policy marks above say what a colony ship or migration target does.
   The port still adds `(Battle)`, `(Invade)`, `(Bomb)` or `(Destroy)`: no
