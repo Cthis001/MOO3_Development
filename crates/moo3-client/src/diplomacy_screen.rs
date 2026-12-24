@@ -2222,7 +2222,7 @@ mod tests {
         // A kind, said another way, and sent.
         desk.offer(d::THREAT, false);
         assert!(!desk.greyed(SEND));
-        // The right button opens no list, and Escape closes one.
+        // The right button opens no list.
         let on = named(&desk.areas(), EMPHASIS).unwrap().at;
         desk.press_with([on[0] + 2.0, on[1] + 2.0], false, true);
         assert!(!desk.x.menu_open());

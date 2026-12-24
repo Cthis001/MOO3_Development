@@ -172,6 +172,17 @@ pub fn press(p: [f32; 2]) -> bool {
     })
 }
 
+/// Whether `p` is on the open list or its box, where a right press does
+/// nothing (`0x6fde90`: it closes the list only from off both).
+pub fn holds(p: [f32; 2]) -> bool {
+    let within =
+        |at: [f32; 2], size: [f32; 2]| (0..2).all(|i| (at[i]..at[i] + size[i]).contains(&p[i]));
+    LIVE.with(|l| {
+        let live = l.borrow().filter(|_| up());
+        live.is_some_and(|l| within(l.of, l.size) || within(l.at, [l.size[0], l.tall()]))
+    })
+}
+
 /// The pointer moved to `p` with the button down: a held thumb follows it.
 /// Whether one is held.
 pub fn drag(p: [f32; 2]) -> bool {
@@ -487,6 +498,23 @@ pub(crate) mod tests {
         assert!(!press([50.0, 125.0]) && !wheel(1));
         begin();
         assert_eq!(first(), 0);
+    }
+
+    #[test]
+    fn an_open_list_and_its_box_hold_the_right_button() {
+        begin();
+        begin();
+        assert!(!holds([15.0, 125.0]), "no list is open");
+        list(100.0).pictures(&mut Fake);
+        for on in [[15.0, 105.0], [15.0, 125.0], [59.0, 179.0]] {
+            assert!(holds(on), "{on:?}");
+        }
+        for off in [[15.0, 99.0], [15.0, 181.0], [61.0, 125.0], [9.0, 125.0]] {
+            assert!(!holds(off), "{off:?}");
+        }
+        begin();
+        assert!(!holds([15.0, 125.0]), "drawn without it");
+        begin();
     }
 
     #[test]

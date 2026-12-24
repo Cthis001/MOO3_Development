@@ -87,36 +87,23 @@ impl Hud {
     }
 
     /// Closes the open list, those that PERSONNEL, the planet window and the
-    /// foreign office keep themselves too; whether one was up.
+    /// foreign office keep themselves too; whether one was open.
     pub(crate) fn close_list(&mut self) -> bool {
         let up = self.list_up().is_some();
         self.list_open = None;
-        let circles = std::mem::take(&mut self.personnel.menu);
-        up || (circles && self.open.is_some()) || self.close_own_list()
+        let own = [
+            std::mem::take(&mut self.personnel.menu),
+            self.planet.close_list(),
+            self.fo_exchange.close_list(),
+            self.fo_matrix.close_list(),
+        ];
+        up || own.contains(&true)
     }
 
-    /// Closes the list of the planet window, the foreign matrix or the
-    /// diplomacy exchange, when that screen is up with nothing over it.
-    fn close_own_list(&mut self) -> bool {
-        let covered = self.menu
-            || self.hot_list
-            || self.scheduling
-            || self.encyclopedia.is_some()
-            || self.notes.showing().is_some()
-            || self.alarm_box.is_some()
-            || self.keys_wait();
-        if covered {
-            return false;
-        }
-        if self.open.as_deref() == Some(main_screen::PLANET_INFO) {
-            self.planet.close_list()
-        } else if !self.foreign_office_open() || self.fo_senate {
-            false
-        } else if self.fo_diplomacy {
-            self.fo_exchange.close_list()
-        } else {
-            self.fo_matrix.close_list()
-        }
+    /// Escape on the screens out of the game (the lobby, the end's HISTORY)
+    /// closes an open list first; whether one was.
+    pub(crate) fn escape_list(&mut self) -> bool {
+        (self.front.is_some() || self.setup.is_some()) && self.close_list()
     }
 
     /// The empire the victory screen analyses.

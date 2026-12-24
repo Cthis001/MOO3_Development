@@ -477,11 +477,6 @@ impl Window {
         Some(Dropdown::open(at, size, items, picked))
     }
 
-    /// Escape with a list open closes it. Whether one was.
-    pub fn escape(&mut self) -> bool {
-        self.menu.take().is_some()
-    }
-
     fn choose(&mut self, game: Game<'_>, menu: Menu, i: usize) {
         let f = &mut self.formation;
         match menu {

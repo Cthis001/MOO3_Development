@@ -824,10 +824,10 @@ impl Window {
         Answer::Stay
     }
 
-    /// Escape while no name is typed: closes the box over the screen, or an
-    /// open list. Whether there was one.
+    /// Escape while no name is typed: closes the box over the screen.
+    /// Whether there was one.
     pub fn escape(&mut self) -> bool {
-        self.error.take().is_some() || self.menu.take().is_some()
+        self.error.take().is_some()
     }
 
     fn span(&self) -> Span {

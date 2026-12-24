@@ -3168,6 +3168,33 @@ impl Hud {
         self.resolving_what = what;
     }
 
+    /// Whether the pointer at window point `p` is on an open list or its box.
+    fn list_holds(&self, p: [f32; 2]) -> bool {
+        let (scale, at) = self.fit;
+        moo3_client::dropdown::holds([0, 1].map(|i| (p[i] - at[i]) / scale))
+    }
+
+    /// Escape in the game: closes what is on top, with its open list; the
+    /// original's never closes a list alone (`0x452160`). Whether there was
+    /// anything to close.
+    fn escape(&mut self) -> bool {
+        self.close_list();
+        std::mem::take(&mut self.phase.asking)
+            || std::mem::take(&mut self.orbital.asking)
+            || std::mem::take(&mut self.invasion.asking)
+            || self.in_phase()
+            || self.ground.take().is_some()
+            || self.formation.take().is_some()
+            || self.task_force.as_mut().is_some_and(|f| f.escape())
+            || self.task_force.take().is_some()
+            || std::mem::take(&mut self.confirm_new)
+            || std::mem::take(&mut self.hot_list)
+            || std::mem::take(&mut self.menu)
+            || self.open.take().is_some()
+            || self.system_view.take().is_some()
+            || self.selected.take().is_some()
+    }
+
     /// The scheduler is up, in one of its three phases.
     fn in_phase(&self) -> bool {
         self.scheduling || self.orbital.up || self.invasion.up
@@ -13205,14 +13232,21 @@ impl ApplicationHandler for App {
                 self.next_movie();
             }
             WindowEvent::MouseInput { .. } if self.movie.is_some() => {}
-            // Escape closes an open list before anything else.
+            // Escape closes an open list before anything else on the screens
+            // out of the game; in it the list only goes with its screen.
             WindowEvent::KeyboardInput { event, .. }
                 if event.state == ElementState::Pressed
                     && is_escape(&event)
-                    && self.hud.close_list() =>
+                    && self.hud.escape_list() =>
             {
                 self.refresh();
             }
+            // A right press on an open list or its box does nothing.
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Right,
+                ..
+            } if self.hud.list_holds(self.cursor) => {}
             WindowEvent::MouseInput {
                 state,
                 button: button @ (MouseButton::Left | MouseButton::Right),
@@ -13656,7 +13690,10 @@ impl ApplicationHandler for App {
                         self.hud.chat.open = !self.hud.chat.open;
                         self.hud.close_list();
                     }
-                    None => self.hud.chat.open = false,
+                    None => {
+                        self.hud.close_list();
+                        self.hud.chat.open = false;
+                    }
                     Some(k) => {
                         let (me, others) = chat_people(&self.session.state, self.session.player);
                         let sent = self.hud.chat.key(&k, &me, &others);
@@ -13781,22 +13818,7 @@ impl ApplicationHandler for App {
                         self.refresh();
                     }
                     Key::Named(NamedKey::Escape) => {
-                        if std::mem::take(&mut self.hud.phase.asking)
-                            || std::mem::take(&mut self.hud.orbital.asking)
-                            || std::mem::take(&mut self.hud.invasion.asking)
-                            || self.hud.in_phase()
-                            || self.hud.ground.take().is_some()
-                            || self.hud.formation.as_mut().is_some_and(|f| f.escape())
-                            || self.hud.formation.take().is_some()
-                            || self.hud.task_force.as_mut().is_some_and(|f| f.escape())
-                            || self.hud.task_force.take().is_some()
-                            || std::mem::take(&mut self.hud.confirm_new)
-                            || std::mem::take(&mut self.hud.hot_list)
-                            || std::mem::take(&mut self.hud.menu)
-                            || self.hud.open.take().is_some()
-                            || self.hud.system_view.take().is_some()
-                            || self.hud.selected.take().is_some()
-                        {
+                        if self.hud.escape() {
                             self.refresh();
                         } else if self.hud.main {
                             // Ask first, as GAME MENU's Quit Game does; a
@@ -15179,15 +15201,15 @@ mod tests {
             let again = hud.list(&state, me, &[]).unwrap();
             assert_eq!(again.picked, line, "{of:?}");
             assert!(hud.close_list());
-            assert!(!hud.close_list(), "Escape has nothing left to close");
+            assert!(!hud.close_list(), "nothing is left to close");
         }
     }
 
     /// The lists the planet window, PERSONNEL and the foreign office keep
     /// themselves: the left button opens one, the right one does not, and
-    /// Escape closes it but not its screen.
+    /// Escape closes the screen with it, as the original's does.
     #[test]
-    fn escape_closes_a_screens_own_list_and_not_the_screen() {
+    fn escape_closes_a_screen_with_its_open_list() {
         use moo3_client::diplomacy_screen::{diplomacy_empires, Panel, EMPHASIS, EXCHANGE};
         use moo3_client::planet_screen::PlanetScreen;
         let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
@@ -15215,14 +15237,10 @@ mod tests {
             assert_eq!(hud.open, screen, "{what}");
             hud.click(at, false, &state, me, &[]);
             assert!(hud.close_list(), "{what}: a click opens the list");
-            assert!(!hud.close_list(), "{what}: Escape closed it");
-            assert_eq!(hud.open, screen, "{what}: the screen stays");
-            // Under GAME MENU's list Escape is that list's.
             hud.click(at, false, &state, me, &[]);
-            hud.menu = true;
-            assert!(!hud.close_list(), "{what}");
-            hud.menu = false;
-            assert!(hud.close_list(), "{what}");
+            assert!(hud.escape() && hud.open.is_none(), "{what}: Escape");
+            assert!(!hud.close_list(), "{what}: the list went too");
+            hud.open = screen;
         };
         let grid =
             || (0..150).flat_map(|y| (0..160).map(move |x| [x as f32 * 5.0, y as f32 * 4.0]));
@@ -15272,12 +15290,7 @@ mod tests {
             hit.is_some_and(|h| h.name == personnel::CIRCLE_BOX)
         };
         let at = grid().find(|q| circles(&hud, *q)).unwrap();
-        let screen = hud.open.clone();
-        hud.click(at, true, &state, me, &[]);
-        assert!(!hud.close_list(), "PERSONNEL: a right click opens no list");
-        hud.click(at, false, &state, me, &[]);
-        assert!(hud.close_list() && !hud.close_list());
-        assert_eq!(hud.open, screen);
+        check(&mut hud, at, "PERSONNEL");
     }
 
     /// The empire box of the senate's PROPOSE NEW BILL, and those on the
