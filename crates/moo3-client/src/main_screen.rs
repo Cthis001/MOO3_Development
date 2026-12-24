@@ -7119,7 +7119,7 @@ pub const PLANET_BAR: [f32; 2] = [716.0, 733.0];
 /// Whether `q` is on the bar beside the planets list.
 pub fn on_planet_bar(list: &crate::screen::Area, q: [f32; 2]) -> bool {
     let [x, y] = [q[0] - list.at[0], q[1] - list.at[1]];
-    x >= PLANET_BAR[0] && x < PLANET_BAR[1] && y >= 0.0 && y < list.size[1]
+    (PLANET_BAR[0]..PLANET_BAR[1]).contains(&x) && (0.0..list.size[1]).contains(&y)
 }
 
 /// How many planets the list shows, as its layout says.
