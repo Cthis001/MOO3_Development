@@ -220,7 +220,7 @@ during the systems' and empires' own turns.
 4. Each side's turn (`0x5b3a20`), the lower id's first:
    1. Four counters (`+0xc` to `+0x12`) go up, and the one for the kind
       of message at `+0x64` (peace 16 to 20, treaty 21 to 24, trade 25 to
-      30, exchange 31 to 33) goes back to 0: probably turns since the last
+      30, exchange 31 to 33) goes back to 0: turns since the last
       proposal of each kind.
    2. The local player hears that enforced peace is expiring (three turns
       left) or has expired.
@@ -930,9 +930,14 @@ The candidates (`0x5bcd40`) are four lists:
 ### Gifts, demands and exchanges of technologies (pass 182)
 
 **Who sends them.** `ForeignRelations` leaves `LottryWt` blank for all
-three kinds, so their interest is 0 and list 5 never yields one in the
-shipped game. A demand also needs a relation and a casus belli of exactly
-200. A computer empire therefore only ever gives, and only from the
+three kinds. Computer empires do send exchanges all the same: 13 in 2,188
+pair-turns of the original's saves (turns 31 to 100). The rules' loader skips
+the store when the cell lookup gives nothing (`0x5bfb1b` to `0x5bfb30`) and the
+row's setup (`0x5c05d0`) never sets the field, so the weight is probably what
+was left in memory (inferred; its value was not read). The port lists an
+exchange at weight 1 (`foreign_ai::list_weight`). A gift's interest is always 0
+and a demand needs a relation and a casus belli of exactly 200, so list 5
+yields neither in the shipped game. A computer empire gives only from the
 flag-`0x400` branch of `0x6210b0`: at a roll of 100 or more, one of its
 technologies, each as likely as the next, goes into the pronouncements'
 list at weight 50 (`+0xc`, which an earlier note here took for the
@@ -982,9 +987,7 @@ the levels the taker was short, but names no empires (original-bugs.md,
 of 0 (57).
 
 **In the port**: `exchange.rs`, `Message::items`, the `SendOffer` order
-(code 74) and `settle_replies`, which returns what moves. A demand's
-interest reads only this turn's war losses, where the original also reads
-last turn's; with the shipped rules it makes no difference. A person gives
+(code 74) and `settle_replies`, which returns what moves. A person gives
 or demands one technology at a time on the diplomacy screen: New Exchange
 lists the messages, and pressed again the technologies (since pass 186 an
 exchange can be put together there, see [`ui-layouts.md`](ui-layouts.md)).

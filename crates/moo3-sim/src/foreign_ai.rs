@@ -16,6 +16,19 @@ use moo3_data::rules::DiplomacyRules;
 use crate::diplomacy::{self as d, Diplomacy, Party, Relation, Side, Stance};
 use crate::senate::{punish, Senate};
 
+/// The weight a proposal is listed at. `LottryWt` is blank for an exchange
+/// and the original's loader seems to skip a blank cell (`0x5bfb1b`), which
+/// leaves whatever was in memory. Its computers do send exchanges (13 in
+/// the saves of turns 31 to 100), so that is above 0. An exchange is alone
+/// in its list, or nearly always, so 1 stands for it.
+fn list_weight(kind: u8, lottery: i64) -> i64 {
+    if kind == d::EXCHANGE && lottery == 0 {
+        1
+    } else {
+        lottery
+    }
+}
+
 /// What the foreign office reads besides the two empires.
 pub struct View<'a> {
     /// What the empires know, for the items they give and ask for.
@@ -344,7 +357,7 @@ impl View<'_> {
             return 0;
         };
         let mut asking = row.asking_check;
-        let mut lottery = row.lottery;
+        let mut lottery = list_weight(kind, row.lottery);
         let roll = roll100(rng);
         let member = self.member(me.id);
         let isolated = member && self.senate.is_punished(other, punish::ISOLATION);
@@ -803,6 +816,15 @@ pub fn choose(view: &View, me: &Party, other: &Party, rng: &mut GameRng) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_exchange_is_listed_though_its_weight_is_blank() {
+        assert_eq!(list_weight(d::EXCHANGE, 0), 1);
+        // A mod that fills the cell in is obeyed.
+        assert_eq!(list_weight(d::EXCHANGE, 30), 30);
+        assert_eq!(list_weight(d::DEMAND, 0), 0);
+        assert_eq!(list_weight(d::CEASE_FIRE, 0), 0);
+    }
 
     #[test]
     fn bands_are_found_from_the_bottom() {
