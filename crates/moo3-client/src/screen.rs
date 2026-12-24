@@ -1500,7 +1500,7 @@ fn place(
                 let edge = if view.clip.contains(&name) {
                     Some(at[0] + size[0])
                 } else if view.column.contains(&name) {
-                    Some(at[0] - pos[0] as f32 + TRACK.with(std::cell::Cell::get)[0])
+                    Some(at[0] - pos[0] + TRACK.with(std::cell::Cell::get)[0])
                 } else {
                     None
                 };
