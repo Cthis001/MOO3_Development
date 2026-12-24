@@ -8954,6 +8954,51 @@ fn calm_world(edit: impl FnOnce(&mut moo3_sim::RaceRules)) -> moo3_sim::GameStat
     GameState::with_empires(5, &config, &setups)
 }
 
+/// The empire screen's regional zoning: natural at the start, one of three
+/// policies by order, and part of the state's hash.
+#[test]
+fn the_regional_zoning_is_ordered() {
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let start = calm_world(|_| {});
+    let me = start.empires[1].id;
+    assert!(start.empires.iter().all(|e| e.zoning == 1));
+    let run = |policy: u8| {
+        let mut s = start.clone();
+        let r = s.advance(&[CommandBuffer {
+            issuer: Issuer::Empire(me),
+            turn: s.turn,
+            commands: vec![Command::SetZoning { policy }],
+        }]);
+        (
+            s.empire(me).unwrap().zoning,
+            r.rejected.len(),
+            s.state_hash(),
+        )
+    };
+    let (natural, special, balanced) = (run(1), run(0), run(2));
+    assert_eq!((natural.0, natural.1), (1, 0));
+    assert_eq!((special.0, special.1), (0, 0));
+    assert_eq!((balanced.0, balanced.1), (2, 0));
+    assert_ne!(natural.2, special.2);
+    assert_ne!(balanced.2, special.2);
+    assert_eq!((run(3).0, run(3).1), (1, 1), "there is no fourth policy");
+}
+
+/// A planet nobody owns has room for the viewer's people; an owned one
+/// for its owner's, whoever looks.
+#[test]
+fn an_unowned_planet_shows_its_room_for_the_viewer() {
+    let s = calm_world(|_| {});
+    let (me, other) = (s.empires[1].id, s.empires[2].id);
+    let planets = || s.galaxy.systems.iter().flatten().flat_map(|y| &y.planets);
+    let free: Vec<_> = planets().filter(|p| p.owner.is_none()).collect();
+    assert!(free.iter().any(|p| s.planet_room(p, me) > Fixed::ZERO));
+    assert!(free.iter().all(|p| s.planet_limit(p) == Fixed::ZERO));
+    let home = planets().find(|p| p.owner == Some(me)).unwrap();
+    assert!(s.planet_limit(home) > Fixed::ZERO);
+    assert_eq!(s.planet_room(home, other), s.planet_limit(home));
+}
+
 /// The first player's home, a planet of its own in a system one lane away
 /// and one in a system further off, each with people in two regions.
 fn calm_places(s: &mut moo3_sim::GameState) -> [(moo3_core::StarId, u8); 3] {
