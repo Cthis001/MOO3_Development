@@ -3748,6 +3748,26 @@ impl GameState {
         out
     }
 
+    /// The planets an empire has, by system, in the order it came to have
+    /// them (empire slot 181, `0x6763b0`: its sectors, their systems, their
+    /// planets). A system lost and won back keeps its place
+    /// ([`crate::Empire::systems`]); a planet does not.
+    pub fn planet_order(&self, id: EmpireId) -> Vec<(moo3_core::StarId, Vec<u8>)> {
+        let Some(e) = self.empire(id) else {
+            return Vec::new();
+        };
+        let mut held = e.holdings.clone();
+        crate::sharing::hold(&mut held, id, &self.galaxy.systems);
+        let mut out: Vec<_> = held
+            .into_iter()
+            .map(|(star, orbits)| (moo3_core::StarId(star), orbits))
+            .collect();
+        // Stable: systems newer than that list stay as they were gained.
+        let place = |star| e.systems.iter().position(|s| *s == star);
+        out.sort_by_key(|(star, _)| place(*star).unwrap_or(usize::MAX));
+        out
+    }
+
     /// The rest of slot 78's payments: military maintenance (item 9),
     /// additional research and military grants (items 2 and 1; the grants
     /// are spent once the planets have spent their own money,
@@ -4297,6 +4317,9 @@ impl GameState {
         self.fleets.empty_lists();
         // Slot 9 also clears the war counters (`+0x5c8` to `+0x5d0`).
         self.diplomacy.clear_counters();
+        // The computers saw what they sent last turn and what was said to
+        // them; both are forgotten before this turn's orders.
+        self.diplomacy.start_turn();
         // The AI's last step checks the treasury (order 96).
         let computers: Vec<EmpireId> = buffers
             .iter()

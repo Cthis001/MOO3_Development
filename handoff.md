@@ -1,55 +1,44 @@
-# Handoff: the planet screen beside the original's, 2026-12-24
+# Handoff: the Exchange Items lists (row 8.4), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoffs before:
-`git show 7e5f1bd:handoff.md` (the original-save tests, 9.92, with how to run them),
-`git show 940d67d:handoff.md` (the Planets tab's filters and details, 7.14, which names the ones
-between it and 04dbc9c),
-`git show 04dbc9c:handoff.md` (upcoming possibilities, 7.14),
-`git show df74a181:handoff.md` (Ship Design's item panels, 8.7),
-`git show e7e80f9:handoff.md` (the planet's build list, 9.24),
-`git show f0c4a698:handoff.md` (fresh galaxies and autosaves, 8.12),
-`git show 8e7162c:handoff.md` (the star system screen, 9.26),
-`git show a49804a:handoff.md` (drop-down lists, 7.14),
-`git show 6422592:handoff.md` (the Spies screen, row 9.90),
-`git show 66ad965:handoff.md` (saved troops, row 8.1, with PRs 509 to 515) and
-`git show 7375793:handoff.md` (section 9 discovery, PR 508, with its list of older ones).
-What they list as left, next or for the next QA still stands, but for the star system
-screen's ending bank and the Planets tab's pressed order buttons, which are done here.
+[`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
+`git show 7e5f1bd:handoff.md` (original-save tests),
+`git show 940d67d:handoff.md` (Planets tab filters and order buttons),
+`git show 9925c4f:handoff.md` (research shares),
+`git show d37e99c:handoff.md` (Regional Zoning),
+`git show 1d001b0:handoff.md` (dragged scroll bar thumbs),
+`git show 18385fa:handoff.md` (chance after a reload) and
+`git show d360771:handoff.md` (Escape and the right button on drop-down
+lists); what they and the ones they name left still stands.
 
 ## What this thread did
 
-Row 9.24's QA gaps. Plan, causes and results:
-[`docs/plans/planet-screen-qa.md`](docs/plans/planet-screen-qa.md). Every figure QA read
-on the original's planet screen (KLACKON, turn 200, Achird I) is now the port's.
+Plan: [`docs/plans/exchange-items-lists.md`](docs/plans/exchange-items-lists.md).
+What the original does: `docs/reverse-engineering/diplomacy.md`, "The order of
+the lists" and "The AI's side".
 
-Changes that reach further than that screen:
+* SELECT ITEMS TO TRADE lists planets as the empire came to have them
+  (`GameState::planet_order`) and technologies by id from the last letter back
+  (`research::map_order`), and shows the other empire's planets whether seen
+  or not, all but its capital.
+* Computer empires draw items from the same lists, so a die can land on
+  another item than before.
+* How an offer is worded no longer changes a computer empire's answer: the
+  original finds no column in `EmphasisModifiers` and `MissedByModifier`.
 
-* **Text placing, every screen.** Text set in the middle or at the bottom of its rect now sits
-  2 to 4 pixels lower, as the original's (`screen::draw_lines`, `0x72d700`). A single line
-  taller than its rect is no longer shrunk.
-* **What government areas give** is rounded in the original's order (`0x66bdce`), so taxes can
-  differ by 1 AU from earlier builds. A game saved by an earlier build may stop at its first
-  turn as "another build or other rules".
-* A game loaded from an original save has the causes of unrest and the clean-up's price at
-  once. Computer players weigh the price when they rank planets for garrisons and a new
-  capital, so the first turn after loading can differ from earlier builds.
-* The star system screen's economics come from the same functions, so its ending bank follows;
-  both screens count orbitals with `system_screen::orbitals_at`.
-* Back... after the hot key for the last planet returns to the map.
+## What QA should check
 
-## For the next QA
-
-* Look over screens with middle or bottom text (drop-downs, Development Plans, the foreign
-  matrix, the intelligence dossiers) beside the original's.
-* Load the save afresh before comparing: Tax Income is lower until the first turn is played, in
-  the original too ([`original-bugs.md`](docs/original-bugs.md), row 147).
-* Not checked: text of several lines at the bottom of a box, shrunk text, and whether working
-  out Tax Income at every redraw slows the planet and star system screens late in a game.
+The turn 200 KLACKON save, Exchange Items with the New Orions: both sides from
+top to bottom, not only the first names, and the two Pronouncements lists,
+whose order was traced but not held against the original's screen.
 
 ## Not done
 
-* A ground force the port forms itself keeps no type or level of its own, so its most common
-  unit's show.
-* The rest of row 9.24's "Left" list in the plan.
+* The sim's `research::map_key` still sorts schools, fields and technologies
+  in an order the saves do not bear out (row 7.11): it reads each half of the
+  id forwards. Research's spare points and what computer empires build go by
+  it. `map_order` is the right one; changing over moves technologies'
+  numbers, so orders and golden hashes need care.
+* `sharing::hold` puts a system lost and won back at the end; the original
+  keeps its old place, as `planet_order` does.

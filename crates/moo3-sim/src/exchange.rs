@@ -140,9 +140,12 @@ fn worth(
 /// message from `sender`, one of the two, with the weight each has when a
 /// computer empire draws one (`0x5b9cb0`): 5 for every technology the
 /// giver knows when it is the sender's to give, 10 when it is asked for,
-/// and then more for one that helps the sender's research goal. With
+/// and then more for one that helps the sender's research goal. They come
+/// in the order of the original's map (`0x55bfe0`, [`map_order`]). With
 /// `lead`, only those whose first field the giver is at least that many
 /// levels past.
+///
+/// [`map_order`]: crate::research::map_order
 pub fn technologies(
     state: &GameState,
     giver: EmpireId,
@@ -174,10 +177,11 @@ pub fn technologies(
     let known = all.clone().filter(|&i| knows(&g.tech, i)).count() as i64;
     let goal = t.research_goal;
     let mut out = Vec::new();
-    for i in all {
-        if !knows(&g.tech, i) || knows(&t.tech, i) {
-            continue;
-        }
+    let mut order: Vec<usize> = all
+        .filter(|&i| knows(&g.tech, i) && !knows(&t.tech, i))
+        .collect();
+    order.sort_by_key(|&i| crate::research::map_order(&research.applications[i].id));
+    for i in order {
         let Some((give, take)) = worth(research, i, &g.tech, &t.tech) else {
             continue;
         };
@@ -208,7 +212,8 @@ pub fn technologies(
 
 /// The planets `giver` could hand to `taker`, as items of a message from
 /// `sender`, one of the two (`0x5b9630`): all but its capital, and of the
-/// sender's own, none with a region in revolt.
+/// sender's own, none with a region in revolt. They come as the empire
+/// lists them (slot 181, `0x6763b0`; [`GameState::planet_order`]).
 ///
 /// The weight a computer empire draws one by: the fewer regions and the
 /// higher the value the more, but none above 200 nor where most people
@@ -236,9 +241,11 @@ pub fn planets(
     let own = own.map(|i| crate::migration::people_of(&i));
     let whole = |v: i64| v.clamp(0, i64::from(i32::MAX)) as i32;
     let mut out = Vec::new();
-    for (star, system) in state.galaxy.systems.iter().enumerate() {
-        let at = StarId(star as u32);
-        for p in system.iter().flat_map(|s| &s.planets) {
+    for (at, orbits) in state.planet_order(giver) {
+        let star = at.0 as usize;
+        let system = state.galaxy.systems.get(star).and_then(Option::as_ref);
+        let find = |o: &u8| system?.planets.iter().find(|p| p.orbit == *o);
+        for p in orbits.iter().filter_map(find) {
             let capital = g.home == Some(at) && g.capital == Some(p.orbit);
             if p.owner != Some(giver) || capital {
                 continue;
