@@ -163,8 +163,8 @@ and `Empire::capital` (its orbit), the homeworld at the start. The port's
 approximations: political units are the empires owning planets at a
 star (5.10 found the original's star lists hold more, see
 `planet-governor.md`); neighbours are lanes, off-road links and
-wormholes; the main planet is the one with a seat, else the empire's first
-there (`ai::main_planet`). An empire with no planets is left to the
+wormholes. The main planet is the one the system's tax goes to
+(`ai::main_planet`). An empire with no planets is left to the
 turn's deaths (`victory.md`) instead of dying here. The planet governor's
 imperial seat follows the moved capital.
 

@@ -666,7 +666,7 @@ pub fn local_defence(
             .systems
             .get(star)
             .and_then(|s| s.as_ref())
-            .and_then(|s| crate::ai::main_planet(s, me))
+            .and_then(|s| crate::ai::main_planet(state.empire(me)?, star, s))
             == Some(p.orbit);
         let mut count = here.ship_queue.len();
         let mut order_one = |here: &mut Planet, ordered: &mut Ordered, c: Option<Command>| {

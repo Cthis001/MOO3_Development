@@ -24,8 +24,6 @@ Plan and outcome: [`docs/plans/planet-ratings.md`](../../plans/planet-ratings.md
 
 ## What is next
 
-* Research expected next turn is 7,919 against 7,931 (7,902 before). Read the
-  additional research amount on the original's Finance screen on this save:
-  3,966 confirms the lead in the plan, 3,942 rules it out.
-* The port's figure falls by about 9 after a click on a research share; the
-  original's stays. Not traced.
+* Research expected next turn is done: 7,931 as the original's. The lead first
+  given here was wrong; see
+  [`research-estimate`](../research-estimate/handoff.md).
