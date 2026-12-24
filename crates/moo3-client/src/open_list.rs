@@ -298,6 +298,7 @@ impl Hud {
             }
             ListBox::Filter(which) => {
                 main_screen::pick_filter(which, line, &mut self.current_picks);
+                self.designs_bar = Default::default();
             }
             ListBox::PlanetSort(i) => {
                 self.planet_sort[i] = line;
