@@ -1,33 +1,38 @@
-# Handoff: the planet's funding sliders change its figures (row 9.24), 2026-12-24
+# Handoff: casus belli after a planet gift (row 9.65), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
-`git show 7297120:handoff.md` (GROUND FORCES' recruits and lists, #557) and the
-ones it names; their "Left" and "For the next QA" still stand.
+`git show e21aca2:handoff.md` (the planet's funding sliders, #559) and the ones
+it names; their "Left" and "For the next QA" still stand.
 
 ## What this thread did
 
-Plan, trace and figures:
-[`docs/plans/planet-spending-slider.md`](docs/plans/planet-spending-slider.md);
-the original's rules are in `ui-layouts.md`, "The funding sliders".
+Plan and outcome: [`docs/plans/gift-casus-belli.md`](docs/plans/gift-casus-belli.md);
+the rule is in `diplomacy.md` ("A gift, read") and "Lasting goodwill".
 
-* Moving a slider changes Production, Pollution, Expenses, Ending Bank and
-  Production Points at once, as in the original. A tax rate, the gift box and
-  build orders count in them too (`main_screen::ordered_planet`).
-* The sliders hold AU (`planet_screen/funds.rs`): the drag, the words, the
-  arrows (1% or 1 AU) and a press beside the thumb follow the original.
+* A large gift costs the **taker's** casus belli, at once; the port took it off
+  the giver's, a turn late. Read in the original's program and in its saves.
+* What a planet is worth to an empire counts the lanes to a system it has lost,
+  too, and a given planet's worth is worked out when the gift is read.
+* The goodwill of #554 (`BaseCore` -6 to 3) is confirmed by the original's saves.
+* A port save in which a gift was sent stops at that turn ("another build").
 
 ## Left
 
-* Production Points of Achird I on turn 201: 3778, original 3777.
-* The sliders lowered by another's rise are ordered as the person's own; the
-  original marks them as not.
-* A new tax rate's income shows at once; the original shows it when the screen
-  is opened again.
+* The giver's worth of Voross IV in a message is 160,344 in the port, 79,080 in
+  the original's save: the port adds the owner's bonus (3 times the value,
+  doubled) when it lists the item, the original only when it reads slot 7
+  (`0x5b9960`). A gift does not use it. Not checked for exchanges and demands.
+* Trade agreements' size reads the same star slot 29 through
+  `trade_stars::systems_of`, which leaves lost systems out. Not checked.
+* A given technology's worth is still the one from when it was sent.
+* The Devin's gross product is 258,297 on turn 201, the original's 258,879.
 
 ## For the next QA
 
-* Hold a slider's arrow and its bar in the window: they repeat after 1 s and
-  0.5 s, then every 0.1 s. Only the rules are tested, not the window.
-* Raise a slider past what is left over: the others go down an AU each in turn.
+* KLACKON turn 200, Voross IV to the Devin, Foreign Matrix: the second Casus
+  Belli value goes to -200 on turn 201 and stays, the first stays above 0, and
+  the Devin turn hostile in a few turns. Which turn is dice.
+* The original's saves hold more than the screen shows: `Save::small_sections`
+  gives each relation with both sides and the turn's log of modifiers.
