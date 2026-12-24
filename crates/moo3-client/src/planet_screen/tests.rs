@@ -63,12 +63,23 @@ impl<'a> Desk<'a> {
     }
 
     fn press_at(&mut self, at: [f32; 2], size: [f32; 2]) -> Done {
+        self.press_twice(at, size, false)
+    }
+
+    /// Presses the middle of a rect, `double` as the second of two.
+    fn press_twice(&mut self, at: [f32; 2], size: [f32; 2], double: bool) -> Done {
         let q = [at[0] + size[0] / 2.0, at[1] + size[1] / 2.0];
         let mut screen = self.screen.clone();
-        let done = screen.press(&self.game(), q, false).unwrap();
+        let done = screen.press(&self.game(), q, false, double).unwrap();
         self.screen = screen;
-        if let Done::Order(c) = &done {
-            self.orders.push(c.clone());
+        match &done {
+            Done::Order(c) => self.orders.push(c.clone()),
+            Done::Instead(old, new) => {
+                let at = self.orders.iter().rposition(|c| c == old).unwrap();
+                self.orders.remove(at);
+                self.orders.push(new.clone());
+            }
+            _ => {}
         }
         done
     }
@@ -94,6 +105,21 @@ impl<'a> Desk<'a> {
         let mut spots = layers.iter().rev().flat_map(|l| &l.spots);
         let &(_, at, size) = spots.find(|(act, ..)| of(*act)).unwrap();
         self.press_at(at, size)
+    }
+
+    /// A double click on the build queue's entry `k`: what its two
+    /// presses do.
+    fn double(&mut self, k: u8) -> [Done; 2] {
+        let layers = self.screen.layers(&self.game());
+        let mut spots = layers.iter().rev().flat_map(|l| &l.spots);
+        let &(_, at, size) = spots.find(|(act, ..)| *act == Act::Entry(k)).unwrap();
+        [false, true].map(|second| self.press_twice(at, size, second))
+    }
+
+    /// The names in the open build queue.
+    fn entries(&self) -> [String; 3] {
+        let view = self.view(2);
+        ms::BUILD_ENTRIES.map(|e| view.texts[e].clone())
     }
 
     fn view(&self, layer: usize) -> View {
@@ -323,6 +349,175 @@ fn the_build_list_orders_moves_and_scraps() {
     d.press("CloseRct");
     assert_eq!(d.screen.queue, None);
     assert_eq!(d.screen.panel, Some(Panel::Economics));
+}
+
+/// The player's home planet with `designs` in its military queue.
+fn queue_of_ships(state: &mut GameState, at: (usize, u8), designs: &[u16]) {
+    let items = designs.iter().map(|&d| state.ship_item(ME, d, 1).unwrap());
+    let items: Vec<_> = items.collect();
+    let home = state.galaxy.systems[at.0].as_mut().unwrap();
+    let p = home.planets.iter_mut().find(|p| p.orbit == at.1).unwrap();
+    p.ship_queue = items;
+}
+
+#[test]
+fn a_double_click_takes_an_entry_out() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    queue_of_ships(&mut state, at, &[0, 1, 2]);
+    let mut d = Desk::new(&state, at, &layouts);
+    d.screen.show_queue(0);
+    let [a, b, c] = d.entries();
+    let [first, second] = d.double(1);
+    assert_eq!(first, Done::Stay, "one click only picks");
+    assert!(matches!(
+        second,
+        Done::Order(Command::RemoveBuild {
+            queue: 0,
+            at: 1,
+            ..
+        })
+    ));
+    assert_eq!(d.entries(), [a.clone(), c.clone(), String::new()]);
+    assert_eq!(d.screen.entry, None);
+    play(&state, d.orders.clone());
+
+    // With another entry picked the first click moves that one here; the
+    // second takes the move back, so only the entry clicked on goes.
+    let mut d = Desk::new(&state, at, &layouts);
+    d.screen.show_queue(0);
+    d.row(|a| a == Act::Entry(0));
+    let [first, second] = d.double(2);
+    assert!(matches!(
+        first,
+        Done::Order(Command::MoveBuild { from: 0, to: 2, .. })
+    ));
+    assert!(matches!(second, Done::Instead(..)));
+    assert_eq!(d.orders.len(), 1);
+    assert_eq!(d.entries(), [a, b, String::new()]);
+    play(&state, d.orders);
+
+    // A second press that comes after one elsewhere is only a click.
+    let mut d = Desk::new(&state, at, &layouts);
+    d.screen.show_queue(0);
+    d.press(ms::REPEAT_LOCK);
+    let layers = d.screen.layers(&d.game());
+    let mut spots = layers.iter().flat_map(|l| &l.spots);
+    let &(_, spot, size) = spots.find(|(act, ..)| *act == Act::Entry(0)).unwrap();
+    assert_eq!(d.press_twice(spot, size, true), Done::Stay);
+    assert_eq!(d.screen.entry, Some(0));
+}
+
+#[test]
+fn a_double_click_marks_an_entry_with_points_in_it() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    queue_of_ships(&mut state, at, &[0]);
+    let home = state.galaxy.systems[at.0].as_mut().unwrap();
+    let p = home.planets.iter_mut().find(|p| p.orbit == at.1).unwrap();
+    p.ship_queue[0].progress = 1;
+    let mut d = Desk::new(&state, at, &layouts);
+    d.screen.show_queue(0);
+    for want in [true, false] {
+        d.screen.entry = None;
+        let [_, second] = d.double(0);
+        assert!(matches!(second, Done::Order(Command::ScrapBuild { at: 0, on, .. }) if on == want));
+        assert_eq!(d.view(2).colours.contains_key("BldItem0"), want);
+        assert_eq!(d.screen.entry, Some(0), "it stays picked");
+    }
+}
+
+#[test]
+fn the_build_list_drops_what_the_planet_has_or_builds() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    queue_of_ships(&mut state, at, &[]);
+    let home = state.galaxy.systems[at.0].as_mut().unwrap();
+    let p = home.planets.iter_mut().find(|p| p.orbit == at.1).unwrap();
+    p.planet_queue.clear();
+    let had = p.buildings.clone();
+    let mut d = Desk::new(&state, at, &layouts);
+    let buildings = |d: &Desk| -> Vec<_> {
+        let of = |a| match a {
+            Act::Build(economics::Choice::Building(tag), 1) => Some(tag),
+            _ => None,
+        };
+        d.acts().into_iter().filter_map(of).collect()
+    };
+    d.screen.show_queue(0);
+    let offered = buildings(&d);
+    let first = *offered.first().expect("a homeworld can build something");
+    assert!(offered.iter().all(|b| !had.contains(b)), "{offered:?}");
+    // One ordered is no longer there to order again, nor picked.
+    d.row(|a| matches!(a, Act::Build(economics::Choice::Building(t), 1) if t == first));
+    let done = d.press(ms::BUILD_ITEM);
+    assert!(matches!(done, Done::Order(Command::BuildBuilding { tech, .. }) if tech == first));
+    assert!(!buildings(&d).contains(&first));
+    assert_eq!(d.press(ms::BUILD_ITEM), Done::Stay);
+    // Taken out of the queue it can be ordered again.
+    d.double(0);
+    assert_eq!(buildings(&d), offered);
+    play(&state, d.orders.clone());
+}
+
+#[test]
+fn ground_units_have_the_originals_names_and_words() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    queue_of_ships(&mut state, at, &[]);
+    let install = moo3_data::Install::from_env().unwrap().unwrap();
+    let tree = moo3_data::rules::tech::load(&install.rules().unwrap()).unwrap();
+    let strings = install.strings("English").unwrap();
+    let mut d = Desk::new(&state, at, &layouts);
+    d.names = Names::from_tech(&tree).with_strings(&strings);
+    use moo3_sim::ground::unit;
+    for (kind, name) in [
+        (unit::INFANTRY, "Infantry"),
+        (unit::MARINE, "Marine"),
+        (unit::MOBILE, "Mobile"),
+        (unit::COMMAND_CENTER, "Command Center"),
+        (unit::MAGAZINE, "Magazine"),
+    ] {
+        assert_eq!(ms::unit_name(&d.names, kind).as_deref(), Some(name));
+        let id = moo3_sim::ground::UNIT_TECH[kind].unwrap();
+        assert!(!d.names.tech_texts[id].is_empty(), "{name}");
+    }
+    d.screen.show_queue(0);
+    // In the order of the original's technology map, as its list for
+    // Achird I on the turn-200 save has them.
+    let mut order = [
+        "AutoAssm", "ComCntr", "Infantry", "Magazine", "Mobile", "SpcMarin",
+    ];
+    order.sort_by_key(|id| ms::map_order(id));
+    let seen = [
+        "Mobile", "Magazine", "AutoAssm", "SpcMarin", "ComCntr", "Infantry",
+    ];
+    assert_eq!(order, seen);
+    let ids = moo3_sim::ground::UNIT_TECH;
+    let kinds = d.acts().into_iter().filter_map(|a| match a {
+        Act::Build(economics::Choice::Item(ms::BuildPick::Troop(k)), 1) => ids[usize::from(k)],
+        _ => None,
+    });
+    let listed: Vec<_> = kinds.collect();
+    let original = ["Mobile", "Magazine", "SpcMarin", "ComCntr", "Infantry"];
+    let known = original.iter().filter(|id| listed.contains(id));
+    assert!(
+        known.eq(listed.iter().filter(|id| original.contains(id))),
+        "{listed:?}"
+    );
+    let unit = |a: Act| {
+        matches!(
+            a,
+            Act::Build(economics::Choice::Item(ms::BuildPick::Troop(_)), 1)
+        )
+    };
+    d.row(unit);
+    let view = d.view(2);
+    assert!(!view.texts[TEXT_LIST].is_empty(), "its description");
 }
 
 #[test]

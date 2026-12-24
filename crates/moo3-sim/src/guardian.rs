@@ -133,13 +133,7 @@ pub fn place(
             ..
         }) = antaran_x
         {
-            let k = usize::from(k);
-            if k < crate::antarans::ARTIFACTS
-                && artifacts.claimed[k]
-                && artifacts.holders[k].is_empty()
-            {
-                artifacts.claimed[k] = false;
-            }
+            artifacts.release(usize::from(k));
         }
         planet.specials.clear();
         planet.specials.push(Special {
