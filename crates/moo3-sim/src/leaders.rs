@@ -11,6 +11,7 @@
 // - 0x624120: The military's leader jobs: asks for a leader for each empty one.
 
 use crate::modifiers::Entry;
+use crate::reports::{kind, Report, Value};
 use moo3_core::{EmpireId, Fixed, GameRng, StableHash, StateHasher};
 
 /// Entourage places an empire has (empire `+0x23c`, four leader jobs).
@@ -22,6 +23,13 @@ pub struct EntourageRule {
     pub name: String,
     /// Its description's string id (`LEADDE52`), as saves name it.
     pub description: String,
+    /// Its portrait and its icons with their words' string ids, as
+    /// [`moo3_data::rules::leader::EntourageLeader`] has them.
+    pub picture: String,
+    pub icons: [(String, String); 3],
+    /// The race's family and number its name is drawn for; -1 for none.
+    pub species: i64,
+    pub race: i64,
     pub modifiers: Vec<Entry>,
     pub min_luck: i64,
     pub max_luck: i64,
@@ -58,6 +66,10 @@ impl LeaderRules {
                 .map(|l| EntourageRule {
                     name: l.name.clone(),
                     description: l.description.clone(),
+                    picture: l.picture.clone(),
+                    icons: l.icons.clone(),
+                    species: l.species,
+                    race: l.race,
                     modifiers: l.modifiers.iter().filter_map(Entry::from_data).collect(),
                     min_luck: l.min_luck,
                     max_luck: l.max_luck,
@@ -74,13 +86,17 @@ impl LeaderRules {
 }
 
 /// A leader in an empire's entourage.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entourage {
     /// Its row in [`LeaderRules::entourage`].
     pub leader: u16,
     /// Turns it has left (leader `+0x06`, its "luck"); it leaves when this
     /// drops below 0.
     pub luck: i64,
+    /// Its name (leader `+0x20`), drawn for its race when it is hired
+    /// ([`christen`]). Not hashed: nothing in the rules reads it, and it
+    /// follows from what is.
+    pub name: String,
 }
 
 impl StableHash for Entourage {
@@ -117,58 +133,90 @@ pub fn modifiers(rules: &LeaderRules, entourage: &[Option<Entourage>; PLACES]) -
 
 /// Start of an empire's turn (slot 44): each entourage leader's job
 /// (`0x68f970`) ages it a turn (`0x68e800`), and one whose luck runs out
-/// leaves.
-pub fn age(entourage: &mut [Option<Entourage>; PLACES]) {
+/// leaves. Gives the leaders who left, for [`died`].
+pub fn age(entourage: &mut [Option<Entourage>; PLACES]) -> Vec<Entourage> {
+    let mut left = Vec::new();
     for place in entourage.iter_mut().rev() {
         if let Some(e) = place {
             e.luck -= 1;
             if e.luck < 0 {
-                *place = None;
+                left.extend(place.take());
             }
+        }
+    }
+    left
+}
+
+/// Names a leader just hired (`0x691b40`, through `0x640030`): a name of
+/// the race its row gives. The original draws it from the leaders' own
+/// random stream (`0x95f908`), not the game's, so `rng` is one of its own.
+/// With no name lists it goes by its row's name.
+pub fn christen(
+    rules: &LeaderRules,
+    names: &crate::names::NameRules,
+    leader: &mut Entourage,
+    rng: &mut GameRng,
+) {
+    if let Some(r) = rules.entourage.get(usize::from(leader.leader)) {
+        leader.name = names.entourage(r.species, r.race, rng);
+        if leader.name.is_empty() {
+            leader.name = r.name.clone();
         }
     }
 }
 
+/// What an empire is told of a leader who joined it (`0x673340`, whether
+/// its turn's end or an event hired them): the leader, as a link.
+pub fn joined(empire: EmpireId, leader: &Entourage) -> Report {
+    told(empire, kind::ENTOURAGE_LEADER, leader)
+}
+
+/// What an empire is told of a leader whose luck ran out (`0x68e800`).
+pub fn died(empire: EmpireId, leader: &Entourage) -> Report {
+    told(empire, kind::LEADER_DIED, leader)
+}
+
+fn told(empire: EmpireId, kind: &str, leader: &Entourage) -> Report {
+    Report::new(empire, kind).value1(Value::Leader(leader.name.trim().to_owned()))
+}
+
 /// End of an empire's turn (slot 335, `0x673250`): with a free place, a
-/// chance by places taken to hire a leader ([`hire`]).
-pub fn maybe_hire(
+/// chance by places taken to hire a leader ([`hire`]). Gives who joined.
+pub fn maybe_hire<'e>(
     rules: &LeaderRules,
     hired: &mut Hired,
     empire: EmpireId,
-    entourage: &mut [Option<Entourage>; PLACES],
+    entourage: &'e mut [Option<Entourage>; PLACES],
     rng: &mut GameRng,
-) {
+) -> Option<&'e mut Entourage> {
     let taken = entourage.iter().flatten().count();
-    let Some(&chance) = rules.hire_per_mille.get(taken) else {
-        return;
-    };
+    let &chance = rules.hire_per_mille.get(taken)?;
     if rng.range_i64(0, 1000) >= chance {
-        return;
+        return None;
     }
-    hire(rules, hired, empire, entourage, rng);
+    hire(rules, hired, empire, entourage, rng)
 }
 
 /// Hire an entourage leader (slot 342, `0x673340`): one the empire has
-/// not had, into the first free place.
-pub fn hire(
+/// not had, into the first free place. Gives who joined, for [`christen`]
+/// and [`joined`]; with no leader left or no free place the original tells
+/// nothing.
+pub fn hire<'e>(
     rules: &LeaderRules,
     hired: &mut Hired,
     empire: EmpireId,
-    entourage: &mut [Option<Entourage>; PLACES],
+    entourage: &'e mut [Option<Entourage>; PLACES],
     rng: &mut GameRng,
-) {
-    let Some(index) = pick_unhired(rules, hired, empire, rng) else {
-        return;
-    };
+) -> Option<&'e mut Entourage> {
+    let index = pick_unhired(rules, hired, empire, rng)?;
     // The first free place (`0x673340` walks them from the last).
-    let Some(place) = entourage.iter_mut().find(|p| p.is_none()) else {
-        return;
-    };
+    let place = entourage.iter_mut().find(|p| p.is_none())?;
     let r = &rules.entourage[index];
-    *place = Some(Entourage {
+    Some(place.insert(Entourage {
         leader: index as u16,
         luck: rng.range_i64(r.min_luck, r.max_luck),
-    });
+        name: r.name.clone(),
+    }))
 }
 
 /// Pick an entourage leader the empire has not had (`0x691da0`): a roll
@@ -511,6 +559,10 @@ mod tests {
                 .map(|i| EntourageRule {
                     name: format!("L{i}"),
                     description: String::new(),
+                    picture: String::new(),
+                    icons: Default::default(),
+                    species: 0,
+                    race: 0,
                     modifiers: Vec::new(),
                     min_luck: 2,
                     max_luck: 3,
@@ -640,11 +692,24 @@ mod tests {
     fn hires_up_to_the_chances_and_never_twice() {
         let r = rules();
         let mut hired = Hired::default();
-        let mut e = [None; PLACES];
+        let mut e: [Option<Entourage>; PLACES] = Default::default();
         let mut rng = GameRng::new(7);
+        let mut joined_us = Vec::new();
         for _ in 0..5 {
-            maybe_hire(&r, &mut hired, EmpireId(1), &mut e, &mut rng);
+            let who = maybe_hire(&r, &mut hired, EmpireId(1), &mut e, &mut rng);
+            joined_us.extend(who.map(|x| x.clone()));
         }
+        // Everyone who joined is given, once, and the empire is told by
+        // name.
+        let places: Vec<_> = e.iter().flatten().cloned().collect();
+        assert_eq!(joined_us, places);
+        let told = joined(EmpireId(1), &joined_us[0]);
+        assert_eq!(
+            (told.empire, told.kind.as_str()),
+            (EmpireId(1), "EntourageLeader")
+        );
+        let name = r.entourage[usize::from(joined_us[0].leader)].name.clone();
+        assert_eq!(told.value1, Some(Value::Leader(name)));
         // The fourth place has no chance.
         assert_eq!(e.iter().flatten().count(), 3);
         let mut ids: Vec<_> = e.iter().flatten().map(|x| x.leader).collect();
@@ -654,11 +719,15 @@ mod tests {
         assert!(e.iter().flatten().all(|x| x.luck == 2));
         assert_eq!(hired.0.iter().filter(|&&b| b & 2 != 0).count(), 3);
         // Leaders leave once their luck drops below 0.
-        age(&mut e);
-        age(&mut e);
+        assert!(age(&mut e).is_empty());
+        assert!(age(&mut e).is_empty());
         assert_eq!(e.iter().flatten().count(), 3);
-        age(&mut e);
+        let left = age(&mut e);
         assert_eq!(e.iter().flatten().count(), 0);
+        assert_eq!(died(EmpireId(1), &left[0]).kind, "LeaderDied");
+        let mut left: Vec<_> = left.iter().map(|x| x.leader).collect();
+        left.sort_unstable();
+        assert_eq!(left, ids);
         // Only two leaders are left for this empire.
         for _ in 0..5 {
             maybe_hire(&r, &mut hired, EmpireId(1), &mut e, &mut rng);

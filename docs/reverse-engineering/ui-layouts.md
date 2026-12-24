@@ -592,8 +592,12 @@ only by colour. Events are never filtered (original-bugs row 89).
 
 The port keeps the word in the client, all boxes checked at the start as
 in the original's captures; the wheel and the scroll bar move the list a
-report (four by the bar's track). Links in the text (planet names) are
-not underlined or clickable yet.
+report (four by the bar's track). Links in the text are underlined and
+clickable (sitreps.md, Links).
+
+Behind it: opening the SitRep (`0x44b160`) keeps a picture of the star
+display at a quarter of its light (`0x7770a0(8)`), so the stat icons at
+the top show faintly through the title row and never over it.
 
 ### The SitRep of a loaded save (QA v14)
 
@@ -2208,9 +2212,8 @@ port now breaks such a text even when it shares a rect with others.
 On the first turn of a new game the original shows the following.
 
 * LEADERS: "Your High Council is empty." (`LDRSPHCO`). The council
-  holds the leaders an empire hires, not its ruler and deputy. The port
-  hires no leaders yet, so its council stays empty; before this it listed
-  the ruler and deputy.
+  holds the leaders an empire hires, not its ruler and deputy
+  (leaders.md, "The LEADERS tab").
 * ESPIONAGE: AGENTS IN THE FIELD lists only empires the player has met.
   `0x4355a0` uses the same test for the in-box: contact above 0
   (`0x5bdf80`). The sim's contact is right here: a new game starts with
@@ -2649,7 +2652,8 @@ and Assault for the other, Blockade for a side without planets against
 one with them, Hold when neither has planets. So a meeting of fleets in a
 system with no planets of either offers Intercept Fleet and Hold
 Position, and an attack on an enemy home Assault Planet, Intercept Fleet
-and Blockade Planet; the port's rule is the same.
+and Blockade Planet; the port's rule is the same. A button with no mission
+of its own is hidden, radio and words both.
 
 The port: `Hud::resolving`, drawn from the install's `waiting` layout and
 `SCHWAIT0`, for `RESOLVING_SHOWN` (0.8 seconds): after a turn with no

@@ -1978,6 +1978,9 @@ pub fn build_order(star: usize, orbit: u8, pick: Option<BuildPick>) -> Option<Co
 /// name stands in for one in [`SCREENS`].
 pub const SITREP: &str = "sitr_rct";
 
+/// The main screen's star display (`StarDspR`): its corner and size.
+pub const STAR_DISPLAY: ([f32; 2], [f32; 2]) = ([2.0, 22.0], [796.0, 533.0]);
+
 /// Lines of text drawn in columns over a rect of a screen, for the lists
 /// the original builds at run time.
 #[derive(Debug, Clone, PartialEq, Eq)]
