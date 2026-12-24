@@ -216,6 +216,7 @@ fn region(r: &gam::Region) -> Region {
         labourers: working,
         // Region `+0x40`.
         eco_raised: eco(1) - eco(0),
+        eco_new: 0,
         infrastructure: fixed(r.field_38[1]),
         specials: r.specials.iter().filter_map(special).collect(),
         marked,
@@ -366,6 +367,7 @@ fn moon(m: &gam::Moon) -> Body {
             area_buildings: Default::default(),
             labourers: Default::default(),
             eco_raised: 0,
+            eco_new: 0,
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
             marked: Default::default(),
@@ -386,7 +388,11 @@ fn planet(p: &gam::Planet) -> Planet {
         owner: None,
         economy: Ledger::default(),
         tax_rate: Fixed::ZERO,
-        budget: Default::default(),
+        budget: crate::spending::Budget {
+            // Kept with the newest first.
+            yields: p.field_184.iter().rev().copied().map(fixed).collect(),
+            ..Default::default()
+        },
         outpost: (p.field_1a8 != 0xff).then_some(p.field_1a8),
         improvement_queue: Vec::new(),
         ship_queue: Vec::new(),
@@ -511,6 +517,27 @@ pub fn galaxy(g: &gam::Galaxy, orion: Option<StarId>) -> Galaxy {
         }
     }
     out
+}
+
+/// Each lane's enclosed and clear marks (`+0x10`, `+0x14`), by empire
+/// instead of by slot, in the order of [`galaxy`]'s lanes and then its
+/// wormholes.
+pub fn lane_marks(g: &gam::Galaxy, slots: &[u8]) -> (Vec<u32>, Vec<u32>) {
+    let by_empire = |bits: u32| {
+        let held = |slot: u8| bits.checked_shr(u32::from(slot)).unwrap_or(0) & 1;
+        let each = slots.iter().take(32).enumerate();
+        each.fold(0, |m, (id, &slot)| m | held(slot) << id)
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = [Vec::new(), Vec::new()];
+    for l in g.stars.iter().flat_map(|s| s.lanes.iter().flatten()) {
+        let key = (l.kind, l.ends.0.min(l.ends.1), l.ends.0.max(l.ends.1));
+        if l.kind != 'O' && seen.insert(key) {
+            let marks = (by_empire(l.field_08[2]), by_empire(l.field_08[3]));
+            out[usize::from(l.kind == 'H')].push(marks);
+        }
+    }
+    out.into_iter().flatten().unzip()
 }
 
 /// The species family and race number of a race tag (`RACE7002`).
@@ -1181,6 +1208,11 @@ pub fn empires(
             .collect();
         m.government = u8::try_from(e.government).unwrap_or(0);
         m.government_turns = e.government_turns;
+        // What its research ministry settled on last turn.
+        m.research_goal = crate::research_requests::Goal {
+            tag: (e.field_350 != 0).then(|| Tag(e.field_350.to_le_bytes())),
+            weight: e.field_358 as i32,
+        };
         // The development plans (`+0x214`): each class's three slots, a
         // plan's tag or 0 for none.
         m.plans = crate::classes::Plans(
@@ -1258,7 +1290,7 @@ pub fn empires(
         m.systems = held
             .map(|&(_, star, _)| moo3_core::StarId(u32::from(star)))
             .collect();
-        // The first and fifth of the six star sets at `+0x35c`.
+        // The first five of the six star sets at `+0x35c`.
         let stars = |i: usize| {
             let set = e.field_35c.get(i).into_iter().flatten();
             let mut v: Vec<_> = set
@@ -1268,10 +1300,13 @@ pub fn empires(
             v
         };
         m.shared_stars = stars(0);
+        m.threatened_stars = stars(1);
+        m.border_stars = stars(2);
+        m.met_stars = stars(3);
         m.near_stars = stars(4);
         m.research = i64::from(e.field_108[2]);
         // What diplomacy brought, spent with the next turn's points.
-        m.research_carry = i64::from(e.field_13c[0] as i32);
+        m.research_brought = i64::from(e.field_13c[0] as i32);
         m.war_footing = u8::try_from(e.field_13c[4]).unwrap_or(0);
         m.spending_policy = u8::try_from(e.field_13c[5]).unwrap_or(crate::empire::BALANCED);
         m.oppression = i64::from(e.field_1fc[1]);
@@ -1281,6 +1316,7 @@ pub fn empires(
             .unwrap_or(crate::empire::ZONING_NATURAL);
         m.press = u8::try_from(e.field_1fc[4]).unwrap_or(0);
         m.slave_oppression = i64::from(e.field_1fc[2]);
+        m.no_labourers = e.field_1fc[0] != 0;
         out.empires.push(m);
         out.slots.push(p.slot);
     }
@@ -1778,6 +1814,7 @@ pub fn fleets(
                 blocked: false,
                 fresh: false,
                 strike_orbit: None,
+                landings: 0,
             });
             expeditions.push(Expedition {
                 task_force: tf,
@@ -1971,6 +2008,7 @@ fn task_force(
         fresh: false,
         // A New Orions strike force keeps the planet it was sent at.
         strike_orbit: (kind == 5 && owner == crate::empire::NEW_ORIONS).then_some(orbit),
+        landings: 0,
     }
 }
 
@@ -2158,6 +2196,7 @@ mod tests {
             blocked: false,
             fresh: false,
             strike_orbit: None,
+            landings: 0,
         };
         // Each empire's own, then the expeditions it has out.
         let fleets = Fleets {

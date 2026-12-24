@@ -346,9 +346,12 @@ or the empire's (`policy_panel`).
   after the slave oppression (`Empire::field_1fc[3]`). In the port:
   `Empire::zoning`, `Command::SetZoning` (tag 125), queued at the click.
 * **Forced labour's Allowed and Disallowed** is empire setting 3, field
-  `+0x1fc` (0 allowed, 1 not; copy `0x8f448c`, clicks `0x42b830`). It is
-  not in the sim: the radio only shows Allowed. Going to 1 also calls
-  `0x67d320` and keeps its result at `+0x638`, not traced.
+  `+0x1fc` (0 allowed, 1 not; copy `0x8f448c`, clicks `0x42b830`), sent
+  with order 22 as the screen closes (`0x42d9d0`). Going to 1 frees every
+  labourer of the empire ([`forced-labour.md`](forced-labour.md)). In the
+  port (2026-12-24): `Empire::no_labourers`, `Command::SetForcedLabour`
+  (tag 129), queued at the click. FOREIGN INFO shows an empire's own
+  (`SLAVE`, `0x45d679`).
 
 ## Finance ledger
 
@@ -445,13 +448,12 @@ original's other users:
 
 * The system screen's economics figures (`0x576ac0`): short to one place
   from 100,000 up, or from 10,000 for its sums; plain below. Ported
-  (`main_screen::amount`, 9.26). The others are not yet:
+  (`main_screen::amount`, 9.26).
 * The planets list (`0x4c9e70`): food, minerals, industry and research
   short with no decimals from 10,000 up. Its AU line is mode 0, plain
-  digits with no commas.
-* The budget tab's slider amounts and TOTAL SPENT (`0x4220a0`) have
-  commas (ported), as do two figures of the panel with `RPExpecT`
-  (`0x45987c`).
+  digits with no commas. Ported (9.65).
+* The budget tab's slider amounts and TOTAL SPENT (`0x4220a0`, each amount
+  at least 0, `0x422220`) have commas. Ported (9.65). So do the Technology screen's two research points figures (`RPAvailT`, `RPExpecT`, `0x45987c`); ported.
 
 ## Finance budget tab
 
@@ -706,8 +708,7 @@ viewer's own in for Dominant before they run (original-bugs row 142).
 Classification and Military (`PLSSDEBQ`, `SP`, `EC`, `CL`, `MI`).
 
 The port does all this (`planet_sort_key`, `shown_species` and
-`judged_species` in `main_screen.rs`), but for the most population, which
-does not follow VIEW BY yet. The fertility and minerals words are white: their
+`judged_species` in `main_screen.rs`, `GameState::planet_room`). The fertility and minerals words are white: their
 own colours (`0x4c9e20`, `0x4c9dd0`) wait on a hidden flag (`0x958a58`), off
 unless the player types a certain name, and are not ported.
 
@@ -780,7 +781,7 @@ These lines have no "- " in front, unlike the Build Queue's.
   budget under 1000 AU it can be less.
 * Tax Rate: the rate (slot `0x9c`, `0x69da90`, colony `+0x80`) x 1000,
   rounded (`0x6f3b50`), then divided by 10, cut. The planet's own screen
-  rounds, so 18.9% reads 18% here and 19% there (original-bugs row 160).
+  rounds, so 18.9% reads 18% here and 19% there (original-bugs row 166).
 * Econ AI: `PEconAIR`, a check box (`but_checkbox`), ticked by the viceroy
   byte (slot `0x3c4`, `0x6af2d0`, planet `+0x178`), the same as `BuildAIR`.
   Its callback `0x4cb1e0` calls slot `0x3cc` (`0x6a1a40`), which gives order
@@ -1188,9 +1189,15 @@ A route shows only for task forces picked in the open fleet panel (the map's
 the star under the pointer the way a click would send them (`0x44cd60`,
 `0x44d290`). It is a dashed white line a pixel wide between two grey ones
 (`0x7783c0`: 8 drawn, 4 not, moving 10 pixels a second). Ported
-(`fleet_spots`, `scene::Route`); not ported: the turns the original writes by
-the star under the pointer. Under the ship pictures and names in the port,
+(`fleet_spots`, `scene::Route`). Under the ship pictures and names in the port,
 where the original draws it over them.
+
+With it the original writes the turns, 20 pixels right of the star
+(`TFrcsETA`, `TFRCSETA`): "ETA: 5 turn(s)", or "3 - 5" for the soonest and the
+latest of the picked task forces (`0x49d370` for each). With Ctrl held
+(`0x6e4b60`) the way is the one star, straight there off the lanes, and so is
+the order a click gives. Ported (`orders::arrival`, `orders::Way`). Shift,
+which adds to the route already planned, is the port's own.
 
 A click on a picture opens
 `MainUI_Fleets_Panel`: the owner (`CivNameR`), its task forces there as
@@ -1769,14 +1776,21 @@ Set beside the original's with KLACKON's turn-200 save, Achird I
   is the squad of the viewer's species group (`0x90fbe8`). More... shows for a
   unit only (`0x734960` takes it away), Disband Selected for either; there is
   no Move button.
+- **The button under both lists** (`0x57b430` on the SPACE side, words at
+  `0x57ac62`, `0x57b1f9` and `0x5792e6`) works both ways. A force of the
+  player's reads Disband Selected (`PLNTDSBD`) and, once marked, Cancel
+  Disband (`PLTCNDSB`): order 79 for a task force, order 78 for a ground
+  force (`0x59d7c0` on, `0x59d870` off). A system ship or orbital of its own
+  reads Scrap Selected (`PLTSCRAP`), then Cancel Scrap (`PLTUNSCR`), by the
+  scrap order for ships in no task force, and its name turns red (colour 0 of
+  `0x769680`). The lines over the system ships and the stations do nothing.
 - **SPACE** (`0x57b860`) picks the first task force of the star's list as it is
   filled, whoever's it is, as a click would: row lit, figures, picture, and
   Disband Selected active if it is the viewer's (`0x57a6f0`). It picks
   nothing where only orbital stations or system ships are: those rows are
   added without a press. Picked by hand, such a row has a picture and no
-  figures, and the button stays grey. One ship among them, the viewer's,
-  makes the button active, to scrap it or take that back (`PLTSCRAP`,
-  `PLTUNSCR`).
+  figures. The line over them leaves the button grey; one ship among them,
+  the viewer's, makes it active (above).
 - **A click on the picked row** leaves it picked (`0x700430`: a row turns off
   only with `+0x40` set, which `0x700280` clears).
 - **The larger panels' headings**: a panel's foot stays where the small one's
@@ -1828,14 +1842,18 @@ The larger ECONOMICS panel (`0x576ac0`, `0x577470`):
 - The side buttons' picture `but_acdn-lg2_2pb` has five frames of 32, not
   four; the guide column's first mark gives the frame's height.
 
-Where the port differs: a queue's entries move with a click on one and then
-on another where the original drags (`0x575b40`); a slider is set by a click
-on its bar or arrows, not a drag; a ground force formed in the port keeps no
-type or level of its own, so its most common unit's show; a task force shows Full Strength or
-Cadre only, as the port does not keep the strength it was formed at
-(`0x49ad30`); orbital stations show their icon instead of the turning model;
-scrapping a system ship is greyed, as the sim has
-no such order; a disband can not be called back.
+- **A task force's strength** (`TFRCH`, `0x49ad30`) compares its ships with the
+  number at `+0x70`, which is only ever set to 1, as it is made (`0x499d20`,
+  `0x499e90`). So one with ships always reads Full Strength and an empty one
+  Cadre; the port says the same (bug 165 in
+  [`original-bugs.md`](../original-bugs.md)).
+- **Dragging.** A queue's entry is dropped on another to take its place
+  (`0x575b40`), and a spending bar follows the pointer. In the port the bar
+  gives one order as the button is let go (`PlanetScreen::drag`, `drop`); the
+  dragged entry is not drawn under the pointer.
+
+Where the port differs: a ground force formed in the port keeps no type or
+level of its own, so its most common unit's show.
 
 ## Technology screen
 
@@ -1878,16 +1896,13 @@ What the controls do (traced 2026-12-21, panel setup at `0x5766a0`):
   with order 61's move (`0x666c00(i, k, empire, 0)`).
 - A right click on an entry (`0x575a80`) picks it and presses `BQItmBtn`
   (both slot `0x58`, a click; the button's is `0x734ec0`, which calls its
-  callback `0x5750e0`), so in the original it scraps the entry at once. The
-  port's right click only picks.
+  callback `0x5750e0`), so it scraps the entry at once.
 - A second click on an entry or an available item within half a second
   (`0x7336d0`, the wait at `0x93b0a8`) sets the component's byte `+0x21`
   for that click, and `0x5756d0` then presses `BQItmBtn`: on an entry it is
   SCRAP ITEM, points or not, as below; on an available item BUILD ITEM; on a
   ground unit's or ship's own line it opens or folds the branch of numbers
-  instead. The port does this on entries (not yet on available items); its
-  own first click may have moved another entry there, and the second then
-  takes that move back.
+  instead. The port does the same.
 - Picking an entry or an available item (`0x5756d0`) fills
   SELECTED ITEM DETAILS (`0x5754b0`: name, description, picture,
   `PLTBQCST` cost and turns) and names the button: BUILD ITEM
@@ -1916,13 +1931,12 @@ neither deleted nor obsolete, then the ground units it can recruit (it
 knows the unit's technology and the technology has a cost, so not
 militia), priced with the empire's `mBuildAU`. A click picks one, and
 BUILD ITEM orders one ship of it (`BuildShips`) or one unit
-(`RecruitTroops`), both order 61. A click on an entry picks it ("> "),
-a second click on it drops the pick, and a click on another entry moves
-the picked one there (`MoveBuild`, the same move as the original's
-drop); with an entry picked the button reads SCRAP ITEM and takes it out
+(`RecruitTroops`), both order 61. A click on an entry picks it, and
+one dragged onto another takes its place (`MoveBuild`, the same move as the
+original's drop); with an entry picked the button reads SCRAP ITEM and takes it out
 (`RemoveBuild`), or marks it (`ScrapBuild`, tag 124: `BuildItem::scrap`,
 which `zoning::drop_scrapped` acts on once the empire's orders are done).
-A right click only picks. The lock sends `SetRepeat` and shows the planet's
+A right click on an entry scraps it at once. The lock sends `SetRepeat` and shows the planet's
 repeat as this turn's orders leave it. The list shows this turn's moves
 and removals at once.
 
@@ -2514,7 +2528,11 @@ grey until something is (`0x44a480`, `0x44a620`); SAVE greys once its name is
 rubbed out (`0x44a050`). A click only lights a row; a double click loads it, or
 puts its name in the name box. The whole
 screen behind, the bars at the top and the bottom too, shows at a quarter of its
-light (`0x7092d0`); the question about deleting darkens everything once more. The port also keeps DELETE grey on the original's own saves, and marks
+light (`0x7092d0` with 12: bit 4 is `0x7770a0(8)`, 8 parts of 32); the
+question about deleting darkens everything once more. The same call is made
+for the hot key list, the questions to quit and to start another game, the
+alarm clock's two boxes and the lost connection's; Options and the race picks
+pass 9, whose bit 1 draws nothing. The port also keeps DELETE grey on the original's own saves, and marks
 one "(original)" when a save of the port's has the same name.
  The development plans'
 panels are the same with `Empire_SavePlanEntry`, a name only. In the port:
@@ -2752,6 +2770,14 @@ So the colour is about sharing, not about need: Achird III makes 3 food,
 far under its need, and is yellow because others feed it; its 905 minerals
 are white because none moved. The figures are rounded (`0x6f3b50`).
 
+Ported as `main_screen::goods_colour`.
+
+Classification (`0x4cb8f0`) is `PLSDCLA1` and `PLSDCLA2` with the planet's two
+classes. Military (`0x4cb5b0`) is the kinds of bases the planet has
+(`PLSDMMIS`, `PLSDMBEA`, `PLSDMFIG` with ", " between, else `PLSDMNOB`), its
+orbital ships (`PLSDMORB`, planet slot `0x274`) and the viewer's ground units
+(`PLSDMGRU`). None has a dash before it. Ported (9.65).
+
 ### The AU, Unrest and Build Queue lines (plan 9.65)
 
 * **AU** (`0x4c9e70`) is planet slot 33 (`0x420c30`), planet `+0x30`: the
@@ -2806,8 +2832,8 @@ same terms.
 * **School lines.** One copy of `SchlFndR` (284 by 25) per school, stacked
   in `SchoolsR` 3 apart (`AUTOSTCK` 0,0,3), in the order of the empire's
   school map, the same map order the sim keeps
-  (`research::map_key`: Biological Sciences, Economics & Business, Energy,
-  Mathematics & Computers, Physical Sciences, Social Arts & Science). Each
+  (`research::map_key`: Economics & Business, Mathematics & Computers,
+  Energy, Biological Sciences, Physical Sciences, Social Arts & Science). Each
   line has the name (`SchlNmeT` in `SchlNmeR@0,0`), the funding slider
   (`FndLvThm`, the `pic_percentarrow` marker over a green bar, with
   `AdjustDn` / `AdjustUp` arrows calling `0x458440`; see "Slider bars"),
@@ -2858,8 +2884,8 @@ presses the first, whose press (`0x458680`) puts its big picture
 information pane; with none the pane is cleared. The port lists the
 lines in that order (`main_screen::school_order`), picks the first line
 when the screen opens, and shows a school's first possibility until
-another is picked. The sim's own `research::map_key` puts BS before EB,
-which the saves' order does not bear out; see the plan's row 7.11.
+another is picked. The rules keep the same order
+(`research::map_key`).
 
 **What the list holds (7.14).** The school press asks `0x55be80` for the
 technologies at status 1 with an allowance of 5. It walks the technology map
@@ -2877,8 +2903,8 @@ and stops after **two** (`0x457ebe`), though it clears three boxes
 (`0x457b5c`). `0x55b800` also gives 2 (open) for a technology on the empire's
 list at `+0x34` (`0x55d5a0` puts it there when an artifact gives it); its
 project is then at 2 as well, so the port needs no list of its own.
-The port took the first three in the sim's `research::map_key` order, which
-puts the last four letters first but reads them forwards, and looked for
+The port took the first three in an order that put the last four letters
+first but read them forwards (mended since), and looked for
 `HIDETHIS` in the id. On the turn-200 KLACKON save the original's rules give
 all six lists as its screen shows them (`main_screen::upcoming`).
 
@@ -3857,7 +3883,10 @@ A task force shows its race's formation (`HumCircleCombat` under size
 are Hum, Eth, Geo, Cyb, Ith (`Ich` for the system ship), Har, Ins, Sau;
 the New Orions and monsters use `Ori`. Marks over an entry: a task force
 to break up `pic_tfdisbanded` (`TFDSBNDD`), one sent to settle
-`System_Forc_colon` (`TFCOLNZE`). The details (`0x589460`) are
+`System_Forc_colon` (`TFCOLNZE`), a ship to be scrapped the first picture
+again (`TFSCRAPD`). The button works both ways (`0x58a8ae`): pressed again it
+takes the mark off, and a system ship is marked to be scrapped with it. The
+details (`0x589460`) are
 `SYSTFDET` "Name: %name% /pMission: %mission% /pCore: %numCore%,
 Escort: %numEscort%, Picket: %numPicket% /pBelongs to: %empireName%
 /pDestination: %dest%" (missions from `TFRCM`) or `SYSSSDET` for a ship
@@ -3877,9 +3906,23 @@ does not draw them. Nothing in `moo3.exe` opens
 `SystemOperational_SelectPlanet_Message_BS`,
 `SystemOperational_TaskForce_List` or the `SystemSurvey_BuildQueue_Panel`,
 and `SystemOperational_SelectPlanet_Message` and
-`SystemOperational_TFList_Template` are named but never used. Still to
-read: `SystemOperational_PlanetInformation_Panel` (`0x495027`) and FORCES'
-prompt `SystemForces_SelectionPrompt_Text` (`0x58aef3`, `SYSSLCT0` to `3`).
+`SystemOperational_TFList_Template` are named but never used.
+`SystemOperational_PlanetInformation_Panel` (`0x494f20`: the planet's name
+and a target ring) is opened by a click on a planet of a second system view
+(`0x4951d0`, vtable `0x8ff870`). The star display and the galaxy map each
+make one (`+0xbc`, `+0xe4`) beside the survey view, and neither ever puts it
+on the screen, so the panel is never seen.
+
+**The FORCES buttons with no planet picked (`0x58a7f0`).** SEND COLONY,
+SEND OUTPOST and SET MIGRATION stay enabled (`0x589100` leaves them alone
+without a picked planet), and a press puts
+`SystemForces_SelectionPrompt_Text` (`TFrcMsgR` at 176,60, 407 by 19) over
+the map: `SYSSLCT0` "SELECT A PLANET TO COLONIZE", `SYSSLCT1` "...TO CREATE
+AN OUTPOST ON", `SYSSLCT3` "...FOR MIGRATION ON/OFF" (`SYSSLCT2`, to assault,
+has no button in the layouts). The button waits in `0x9e361c`; the next
+planet clicked (`0x48fa96`) takes the prompt off and presses it again. A
+click on the star (`0x490ed0`) and a change of mode (`0x588f20`) drop it. In the port:
+`SystemView::press_force_button`, `answer` and `prompt`.
 
 ## Not done
 
@@ -4081,8 +4124,6 @@ layout) follows the worst region's state as the top bar's does.
   one line, reading "/p" as a space.
 - A rect's `SMSTTILE`/`TRISTILE` goes under its other hooks: the forced
   labour radio group lists its buttons before its tile.
-- Forced labour's Allowed/Disallowed is not in the sim; its panel shows the
-  original's start (Allowed).
 
 ### Screenshot audit F part 2 (Personnel, Foreign Matrix)
 
@@ -4217,8 +4258,12 @@ has that list, so in NEW DESIGN it returns at once.
 
 `0x518140` flips the picked design's obsolete flag through `0x50a760`:
 an AI command of type `0x51` (design index, on or off), which drops any
-earlier one for the same design this turn. With Shift held it also calls
-the empire's `+0x114` with the design (not traced). The list is then
+earlier one for the same design this turn. With Shift held, setting the
+mark also calls the empire's slot 69 (`+0x114`, `0x6b5970`, each planet's
+`0x6a9430`): of the first three items of every military queue, the design's
+ships nothing was put into go, and those begun are marked to be scrapped.
+CLEAR QUEUED (`ClrQuedB`, `0x516ac0`) does the same without the mark, the
+begun ones only with Shift (`Command::ClearDesignBuilds`). The list is then
 built again (`0x517cd0`). Hide Obsolete (`0x518110`) sets `0x90b088` and
 builds the list again. The list marks obsolete designs with `SDSCSLOB`.
 
@@ -4559,7 +4604,7 @@ cursor file at the system's size, so the edge arrows, 64 pixels in their files, 
 | The pointer at the screen's edge on the galaxy map (`0x4516b0`) | 10 to 17 | (no change) |
 | Over a text box (`0x72f940`), both ways of the option | | text beam |
 | A movie plays (`0x4c3cb0`) | hidden | hidden |
-| Picking a planet to attack in the system view (`0x48fb00`, on while `0x9eb9d5`) | 3 enemy, 7 invalid | cross, no |
+| Picking a planet to attack in the system view (`0x48fb00`, on while `0x9eb9d5`, which only the combat scheduler sets, `0x47f0d0`) | 3 enemy, 7 invalid | cross, no |
 | Space combat (`0x4d6d50`, `0x4d9070`, `0x533380`) | 1 to 3, 5 to 17 | arrow, cross, size, up |
 
 **The edges scroll the map.** `MainUI_Screen` has eight rects 2 pixels wide round the
@@ -4576,8 +4621,8 @@ opening view was measured at 6.0. At that zoom the map moves 78 parsecs, or 470
 pixels, a second. The arrow keys use the same two functions.
 
 **The port** (`cursors.rs`, `App::show_pointer`, `App::scroll_at_edge`) does all of
-the table but its last two rows, whose cursors come with the screens they belong to
-(9.26 and 8.1). The zone is the window's own edge. Cursors grow with the window in
+the table but its last two rows, whose cursors come with the battles they belong to
+(8.1). The zone is the window's own edge. Cursors grow with the window in
 whole steps. Both settings are read from `Settings.ini` under the original's names.
 
 ## Personnel: leaders and spies (9.31)

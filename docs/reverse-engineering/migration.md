@@ -249,8 +249,6 @@ migration from `ECONOMY, 7`.
 Left out, each said in the code:
 
 - **Blockades** stop the walk as in the original (plan 9.2, `economy-turn.md`).
-- **Species 5's hosts** (`0x6cadb0`) in the planet pull's count of like
-  regions.
 - **`PushPullRegion` rows 11 and 12**, 0 as shipped.
 - **Wormholes.** The walk follows the port's star lanes. Whether the
   original's list of a star's lanes also holds its wormhole was not

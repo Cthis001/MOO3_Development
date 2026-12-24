@@ -94,6 +94,20 @@ pub fn get(planet: &Planet, i: usize) -> Zone {
     planet.zones.get(i).copied().unwrap_or_default()
 }
 
+/// The area kinds, by code, the owner asked for in places still open: the
+/// governor's goals favour them (`0x644c70`).
+pub fn asked(planet: &Planet) -> [bool; 9] {
+    let mut out = [false; 9];
+    for z in &planet.zones {
+        if z.asked && z.state == OPEN && z.kind != 0 {
+            if let Some(o) = out.get_mut(usize::from(z.kind)) {
+                *o = true;
+            }
+        }
+    }
+    out
+}
+
 /// Order 62, action 0 (planet slot `0x34c`, `0x6adb80`): plan an area of
 /// `kind` for `region` at open place `place`. Refused for a kind past 7,
 /// a place or region past twice the regions (the original checks the
@@ -467,6 +481,7 @@ pub(crate) mod tests {
             area_buildings: Default::default(),
             labourers: Default::default(),
             eco_raised: 0,
+            eco_new: 0,
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
             marked: Default::default(),

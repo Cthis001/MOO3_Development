@@ -112,7 +112,8 @@ pub struct DiplomacyRules {
     pub moral_outrage: Vec<[Vec<Modifier>; 3]>,
     /// `DeclareWarChecks`: `Goaded` to `MeansWarCount`.
     pub war_checks: Vec<WarCheck>,
-    /// `EmphasisModifiers` `BaseValue`: `Beg` to `Demand`.
+    /// `EmphasisModifiers` `BaseValue`: `Beg` to `Demand`. All 0 with
+    /// the shipped file, whose table has no column.
     pub emphasis: [i64; 7],
     /// `MinTradeAmt`: what a computer empire gives in an exchange, in
     /// percent of what it asks for, by the relation's band.

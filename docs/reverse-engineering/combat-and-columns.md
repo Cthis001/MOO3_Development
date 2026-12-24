@@ -969,7 +969,7 @@ These are the port's own, not traced:
 * the way fighters fly: straight to their first target, then round
   whatever they fire at (shots are drawn from the weapons' own rows, see
   "Weapons' pictures" below, and a shot with none as a 0.3-second line);
-* every missile is drawn as `mis01`, with a short trail behind it;
+* every missile is drawn as `mis01`, one for a launch;
 * a planet without a picture of its own gets the row of `TerrainFiles` its
   number picks ("When a planet's pictures change" in `ui-layouts.md`);
 * every enemy's health bar shows, as the port's battles have no detection;
@@ -1078,11 +1078,19 @@ code found fills, so the original does not show it, and the port has none.
 
 **In the port** `moo3_client::wrecks` works each one out from the ship and
 the moment it was lost, so a battle looks the same each time it is watched.
-The effects option is taken at its middle setting. The Guardian and the New
+The effects option is the options screen's space combat detail
+(`spaceCombatGraphicDetail`, `0x97a06c`, 0 to 2). The Guardian and the New
 Orions now have their own models (`guard`, `shp0`, `shp1`, `fit1`, `mis1`).
 The original's own ship size (`+0x34`) is taken as the 0.3 it is made with
-(`0x52ed4d`); whether anything changes it later is not traced. Ship trails
-(`tSCD_ShipTrail`, `0x529b30`) are not drawn.
+(`0x52ed4d`); whether anything changes it later is not traced.
+
+**Trails** (`tSCD_ShipTrail`, `0x529b30`) belong to missiles only, whatever
+the name says (`0x530280`): the first five of a group have one, then every
+third to the fifteenth, then every fifth. A missile keeps where it was every
+0.1, 0.07 or 0.05 seconds by the effects option, each for 0.5, 0.75 or 1
+second, and a line a pixel wide runs back through those points, its grey
+going from 20 of 31 to nothing. In the port `View::trail`; it draws one
+missile for a launch, so each has one.
 
 ## Orders in a battle (pass 204)
 

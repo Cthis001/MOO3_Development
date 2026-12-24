@@ -200,7 +200,7 @@ const UPCOMING_SHOWN: usize = 2;
 /// The technologies the RESEARCH tab offers as upcoming possibilities for
 /// `school` (`0x457a00`): those shown but not yet open to research that need
 /// a field of the school, less the hidden ones; the first two in the
-/// original's map order ([`map_order`]).
+/// original's map order ([`map_key`]).
 pub fn upcoming(state: &GameState, e: &moo3_sim::Empire, school: usize) -> Vec<usize> {
     match &state.races {
         Some(r) => possibilities(&r.research, &e.tech, school),
@@ -231,7 +231,7 @@ fn possibilities(
         })
         .map(|(i, _)| i)
         .collect();
-    found.sort_by_key(|&i| map_order(&rules.applications[i].id));
+    found.sort_by_key(|&i| map_key(&rules.applications[i].id));
     found.truncate(UPCOMING_SHOWN);
     found
 }
@@ -262,7 +262,7 @@ pub fn school_order(state: &GameState) -> Vec<usize> {
     rules.school_order()
 }
 
-pub(crate) use moo3_sim::research::map_order;
+pub(crate) use moo3_sim::research::map_key;
 
 /// The RESEARCH tab's school lines as the original fills them
 /// (`0x458de7`), in [`school_order`]: the school's name, its funding
@@ -4543,7 +4543,7 @@ pub fn ship_button_order(rows: &[ShipRow], pick: usize, button: usize) -> Option
 }
 
 /// The ships this turn's `queued` orders mark to be scrapped.
-fn scrap_marks(queued: &[Command]) -> std::collections::BTreeSet<moo3_core::ShipId> {
+pub(crate) fn scrap_marks(queued: &[Command]) -> std::collections::BTreeSet<moo3_core::ShipId> {
     let mut out = std::collections::BTreeSet::new();
     for c in queued {
         match c {
@@ -5254,9 +5254,6 @@ pub fn seed_new_design(state: &GameState, player: Option<EmpireId>, nd: &mut New
     nd.draft = Some(d);
 }
 
-/// The class that makes a design an orbital base (`0x517720`).
-const ORBITAL_CLASS: &str = "Orbital";
-
 /// The NEW DESIGN tab's boxes and the design being made: its name in the
 /// NAME box, its details, capacity and parts, and what an open item panel
 /// greys. Before the tab is opened it shows what it opens on
@@ -5300,24 +5297,22 @@ pub fn new_design_view(
         .and_then(|r| r.race_for(e.id, e.race))
         .map_or(0, |i| i.race.species);
     let hull = nd.draft.as_ref().and_then(|d| d.hull).unwrap_or(nd.hull);
+    let style = nd.draft.as_ref().and_then(|d| d.style).unwrap_or(nd.style);
     let orbital = catalog
         .styles
-        .get(nd.draft.as_ref().and_then(|d| d.style).unwrap_or(nd.style))
+        .get(style)
         .and_then(|c| moo3_sim::designer::base_of(&c.item))
-        .is_some_and(|b| b.code.as_str() == ORBITAL_CLASS);
-    if orbital {
-        let file = moo3_data::mesh::base_file(species, hull).to_owned();
-        let least = crate::base_model::least_light(species);
-        v.bases.insert(DESIGN_MODEL.into(), (file, least));
+        .is_some_and(|b| b.application.0 == *b"TAORBITL");
+    let model = if orbital {
+        // A station, not a ship (`0x517720`).
+        (moo3_data::qsm::orbital_file(species, hull), String::new())
     } else {
-        v.models.insert(
-            DESIGN_MODEL.into(),
-            (
-                moo3_data::model::ships_file(species, true),
-                moo3_data::model::ship_object(hull),
-            ),
-        );
-    }
+        (
+            moo3_data::model::ships_file(species, true),
+            moo3_data::model::ship_object(hull),
+        )
+    };
+    v.models.insert(DESIGN_MODEL.into(), model);
     let mut parts = Table::new("SDBucket", &[0], &[]);
     // CONFIRM DESIGN is greyed while the design may not be built.
     if !nd
@@ -5498,14 +5493,38 @@ pub fn mark_obsolete_order(
     player: Option<EmpireId>,
     picks: CurrentPicks,
 ) -> Option<Command> {
+    let (design, d) = picked_design(state, player, picks)?;
+    Some(Command::SetDesignObsolete {
+        design,
+        obsolete: !d.obsolete,
+    })
+}
+
+/// The design picked on CURRENT DESIGNS, with its place in the empire's
+/// list.
+fn picked_design(
+    state: &GameState,
+    player: Option<EmpireId>,
+    picks: CurrentPicks,
+) -> Option<(u16, &moo3_sim::fleet::Design)> {
     let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
     let shown = current_designs(state, e, picks);
     let i = *shown.get(picks.design.min(shown.len().checked_sub(1)?))?;
-    let d = e.designs.get(i)?;
-    Some(Command::SetDesignObsolete {
-        design: u16::try_from(i).ok()?,
-        obsolete: !d.obsolete,
-    })
+    Some((u16::try_from(i).ok()?, e.designs.get(i)?))
+}
+
+/// CLEAR QUEUED (`0x516ac0`): the order that takes the picked design's
+/// ships out of every planet's queue, those already begun too with Shift
+/// held. MARK OBSOLETE with Shift gives it as well (`started`), when it
+/// sets the mark (`0x51819c`).
+pub fn clear_queued_order(
+    state: &GameState,
+    player: Option<EmpireId>,
+    picks: CurrentPicks,
+    started: bool,
+) -> Option<Command> {
+    let (design, _) = picked_design(state, player, picks)?;
+    Some(Command::ClearDesignBuilds { design, started })
 }
 
 /// The CURRENT DESIGNS tab for `picks` (the last design when its line is
@@ -6317,11 +6336,12 @@ fn victory_overview(
         let gov = t.government as usize;
         let gov = listed(names, "GVTYP", gov, &moo3_sim::government::NAMES);
         texts.push(("GovTypeR#2", gov));
-        // Forced labour is not in the sim: the original's start, Allowed.
         let footing = usize::from(t.war_footing);
         let footing = listed(names, "MECNP", footing, &WAR_FOOTINGS);
         texts.push(("M-PEconR#2", footing));
-        texts.push(("FLUPolcR#2", listed(names, "SLAVE", 0, &["Allowed"])));
+        let labour = usize::from(t.no_labourers);
+        let labour = listed(names, "SLAVE", labour, &["Allowed", "Disallowed"]);
+        texts.push(("FLUPolcR#2", labour));
         texts.push(("HFOGLvlR#2", format!("{:.1}", t.heavy_foot.to_f64())));
         let (allies, enemies) = friends_and_foes(state, them);
         // The layout's three name texts share one place, so the first
@@ -7308,6 +7328,23 @@ const RED: [u8; 3] = [255, 0, 0];
 const CYAN: [u8; 3] = [0, 255, 255];
 const WHITE: [u8; 3] = [255; 3];
 
+/// The colour of a planet's food or minerals in the planets list (planet
+/// slots `0x400` to `0x414`, `0x6a2320` to `0x6a2680`): green when it sent
+/// some of what it made elsewhere, yellow when it got some from elsewhere,
+/// else white with enough for its people and industry and red without.
+fn goods_colour(
+    made: moo3_core::Fixed,
+    wanted: moo3_core::Fixed,
+    balance: moo3_core::Fixed,
+) -> [u8; 3] {
+    match (balance + wanted).cmp(&made) {
+        std::cmp::Ordering::Less => GREEN,
+        std::cmp::Ordering::Greater => YELLOW,
+        _ if balance >= moo3_core::Fixed::ZERO => WHITE,
+        _ => RED,
+    }
+}
+
 /// A species family's name (`0x6caeb0`): the list `SPECS` for the eight one
 /// may play, a string for each of the others (`SPECS013`: Elder
 /// Civilization).
@@ -7381,7 +7418,8 @@ pub fn planet_line(
     let shown = shown_species(state, me, p, view);
     let class = shown.and_then(|s| crate::system_screen::class_for(state, p, s));
     let people: f64 = b.regions.iter().map(|r| r.population.to_f64()).sum();
-    let most = state.planet_room(p, me).to_f64();
+    let asked = shown.and_then(|s| u8::try_from(s).ok());
+    let most = state.planet_room(p, me, asked).to_f64();
     let mut line = PlanetLine {
         star,
         orbit,
@@ -7453,36 +7491,25 @@ pub fn planet_line(
     if status == 0 {
         line.middle = "PlStInha";
         let e = &p.economy;
-        let n = |f: moo3_core::Fixed| (f.to_f64().round() as i64).to_string();
+        let words = |n: i64| match n {
+            10_000.. => crate::amounts::short(n, 0),
+            n => n.to_string(),
+        };
+        let n = |f: moo3_core::Fixed| words(f.round());
         // Industry and test tubes are cut down (`0x4c9f3e`, `0x4c9f6b`).
-        let whole = |f: moo3_core::Fixed| f.trunc().to_string();
+        let whole = |f: moo3_core::Fixed| words(f.trunc());
         let item = "plstRItm";
         // The icon beside it, then the figure (`0x5641b0`).
         m.texts.insert(
             format!("{item}/@44,51"),
             word("BUDGXXAU", "%value% AU").replace("%value%", &p.budget.income.to_string()),
         );
-        // Planet slots `0x400` to `0x414` (`0x6a2320` to `0x6a2680`): the
-        // balance with the needs put back is what the planet made and what
-        // it was given, less what it gave away.
-        let colour = |made: moo3_core::Fixed, wants: moo3_core::Fixed, balance| {
-            let kept = balance + wants;
-            if kept < made {
-                GREEN
-            } else if kept > made {
-                YELLOW
-            } else if balance >= moo3_core::Fixed::ZERO {
-                WHITE
-            } else {
-                RED
-            }
-        };
-        let food = colour(
+        let food = goods_colour(
             e.bio,
             e.bio_food_needed + e.industry_bio_wanted,
             e.bio_balance,
         );
-        let minerals = colour(
+        let minerals = goods_colour(
             e.minerals,
             e.mineral_food_needed + e.industry_minerals_wanted,
             e.mineral_balance,
@@ -7913,6 +7940,7 @@ pub(crate) mod tests {
             area_buildings: Default::default(),
             labourers: Default::default(),
             eco_raised: 0,
+            eco_new: 0,
             infrastructure: moo3_core::Fixed::ONE,
             specials: Vec::new(),
             marked: Default::default(),
@@ -9596,31 +9624,26 @@ pub(crate) mod tests {
         for key in PART_BUTTONS {
             assert_eq!(v.buttons.get(key), Some(&3));
         }
-        // It opens with a model: here the last design is an orbital base.
-        assert!(v.bases.contains_key(DESIGN_MODEL));
+        // That design is a starbase, so a station is shown; a starship
+        // follows the size picked.
+        assert_eq!(
+            v.models[DESIGN_MODEL],
+            (moo3_data::qsm::orbital_file(0, nd.hull), String::new())
+        );
         nd.started = true;
+        let (catalog, _) = design_catalog(&state, e).unwrap();
+        nd.style = catalog
+            .styles
+            .iter()
+            .position(|c| {
+                moo3_sim::designer::base_of(&c.item)
+                    .is_some_and(|b| b.application.0 != *b"TAORBITL")
+            })
+            .unwrap();
         nd.hull = 4;
-        let (catalog, _) = design_catalog(&state, state.empire(EmpireId(1)).unwrap()).unwrap();
-        let mut orbitals = 0;
-        for (i, style) in catalog.styles.iter().enumerate() {
-            nd.style = i;
-            let (v, _) = new_design_view(&state, me, &names, &nd).unwrap();
-            let code = moo3_sim::designer::base_of(&style.item).unwrap().code;
-            if code.as_str() == "Orbital" {
-                // An orbital base has its own kind of model.
-                orbitals += 1;
-                assert!(v.bases[DESIGN_MODEL].0.ends_with("Sta1.QSM"));
-                assert!(!v.models.contains_key(DESIGN_MODEL));
-            } else {
-                // The ship shown follows the size picked.
-                assert_eq!(v.models[DESIGN_MODEL].1, "shp03");
-                assert!(v.models[DESIGN_MODEL].0.ends_with("_all50.vsx"));
-                assert!(v.bases.is_empty());
-            }
-        }
-        assert_eq!(orbitals, 1);
-        assert!(catalog.styles.len() > 1);
-        nd.style = 0;
+        let (v, _) = new_design_view(&state, me, &names, &nd).unwrap();
+        assert!(v.models[DESIGN_MODEL].0.ends_with("_all50.vsx"));
+        assert_eq!(v.models[DESIGN_MODEL].1, "shp03");
         nd.hull = 0;
         // Its boxes' lists hold every choice, and a line picked shows.
         for which in 0..3 {
@@ -11195,6 +11218,19 @@ pub(crate) mod tests {
         );
         assert_eq!(arrow(4, mine as usize + 1), at(4, mine));
         assert_ne!(arrow(4, mine as usize + 1), arrow(4, 0));
+        // The most people: each species its own on an empty planet; on a4
+        // the region with people keeps theirs, whoever is asked for.
+        let room = |orbit, view: usize| {
+            let p = planet_at(&state, 1, orbit).unwrap();
+            let asked = shown_species(&state, me, p, view).map(|s| s as u8);
+            state.planet_room(p, me, asked)
+        };
+        let own_view = mine as usize + 1;
+        assert_eq!(room(3, 0), room(3, own_view));
+        assert!(room(3, own_view) > room(3, view));
+        assert_eq!(room(4, 0), room(4, view));
+        assert!(room(4, 0) > room(4, own_view));
+        assert!(room(4, own_view) > Fixed::ZERO);
         // The gravity's colour goes by the species' own.
         let likes = &rules.population.preferred_gravity;
         let heavy = (0..VIEWED_SPECIES).find(|s| likes[*s as usize] != likes[mine as usize]);
@@ -11395,7 +11431,7 @@ pub(crate) mod tests {
         tech.apps[2].project = None;
         assert_eq!(possibilities(&rules, &tech, 0), [3, 0]);
         // The maps' keys hold eight letters; a ninth does not count.
-        assert_eq!(map_order("CloneCplx"), map_order("CloneCpl"));
+        assert_eq!(map_key("CloneCplx"), map_key("CloneCpl"));
     }
 
     /// The turn-200 KLACKON save lists what the original's screen lists.
@@ -11455,7 +11491,7 @@ pub(crate) mod tests {
         names.tech_texts.insert(id, "words".into());
         let mut c = screen_content(TECH_SCREEN, &state, Some(me), &names, &[]);
         let picks = ResearchPicks {
-            school: 1,
+            school: 0,
             upcoming: None,
             item: Some(first),
             info_scroll: 0,
@@ -11480,7 +11516,7 @@ pub(crate) mod tests {
             assert_eq!(c.view.texts["ItemNmeR"], want);
         }
         // The schools are listed in the original's map order, Economics
-        // first (the saves keep EB, MC, EN, BS, PS, SS); school 1 is EB.
+        // first (the saves keep EB, MC, EN, BS, PS, SS); school 0 is EB.
         let order = school_order(&state);
         let rules = &state.races.as_ref().unwrap().research;
         let ids: Vec<&str> = order.iter().map(|&k| rules.schools[k].id.trim()).collect();
@@ -11802,6 +11838,19 @@ fn queued_colonization(queued: &[Command], now: bool) -> bool {
 pub const COLONIZATION_GROUP: &str = "Choices";
 pub const COLONIZATION_BUTTONS: [&str; 2] = ["RBtnR001", "RBtnR002"];
 
+/// The labour panel's radio group; its buttons, Allowed and Disallowed, are
+/// called as the colonization panel's.
+pub const LABOUR_GROUP: &str = "FLUChces";
+
+/// Whether forced labour is forbidden, by the player's last order or now.
+fn queued_labour(queued: &[Command], now: bool) -> bool {
+    let order = queued.iter().rev().find_map(|c| match c {
+        Command::SetForcedLabour { allowed } => Some(!allowed),
+        _ => None,
+    });
+    order.unwrap_or(now)
+}
+
 /// The regional zoning policy the player last queued, or the empire's.
 fn queued_zoning(queued: &[Command], now: u8) -> usize {
     let policy = queued.iter().rev().find_map(|c| match c {
@@ -11948,10 +11997,9 @@ pub fn policy_panel(
                 moo3_sim::government::slave_oppression(t, species, e.government)
             });
             let [low, high] = slider(&mut view, level, expected);
-            // Forced labour's own Allowed or Disallowed is not in the sim:
-            // the panel shows the original's start, Allowed (cthis's
-            // screenshot).
-            view.radio.insert("FLUChces".into(), 0);
+            let forbidden = queued_labour(queued, e.no_labourers);
+            view.radio
+                .insert(LABOUR_GROUP.into(), usize::from(forbidden));
             level_words(&mut view, strings, "EUINRect@447,91", "EMPL5", [low, high]);
         }
         Some("Emp_Policies_RegionalZoning_Panel") => {
@@ -11989,8 +12037,9 @@ pub fn government_list(
 /// slider by one (order 48 or 49), Change orders the government shown
 /// (order 47; its box opens [`government_choices`]' list), and
 /// the colonization panel's On and Off order the policy (order 80), as do
-/// the zoning panel's three buttons (the original sends both when the
-/// screen closes, `0x42d9d0`).
+/// the zoning panel's three buttons and the labour panel's Allowed and
+/// Disallowed (order 22 with setting 3; the original sends all three when
+/// the screen closes, `0x42d9d0`).
 /// Returns the order and the government now shown.
 pub fn policy_click(
     panel: usize,
@@ -12025,6 +12074,11 @@ pub fn policy_click(
         Some("Emp_Policies_Labor_Panel") if step != 0 => {
             let level = (queued_level(queued, true, e.slave_oppression) + step).clamp(0, 10) as u8;
             (Some(Command::SetSlaveOppression { level }), pick)
+        }
+        Some("Emp_Policies_Labor_Panel") => {
+            let button = COLONIZATION_BUTTONS.iter().position(|b| *b == rect);
+            let order = button.map(|i| Command::SetForcedLabour { allowed: i == 0 });
+            (order, pick)
         }
         Some("Emp_Policies_GovernmentType_Panel") => {
             let now = pick.unwrap_or_else(|| queued_government(queued, e.government));
@@ -12261,7 +12315,7 @@ pub fn budget_tab(
     let (shares, items) = budget_items(state, e, queued);
     v.values.insert(
         "TOTAL SPENT:  %value% AU".into(),
-        crate::amounts::grouped(items.iter().sum()),
+        crate::amounts::grouped(items.iter().map(|&i| i.max(0)).sum()),
     );
     // The first slider row is the layout's own; three copies go under it.
     let names = strings.and_then(|s| s.list("BFSLI"));
@@ -12271,9 +12325,10 @@ pub fn budget_tab(
             r.texts.insert("budSlidR/@7,0".into(), n.clone());
         }
         let item = SLIDER_ITEMS[i];
-        // With commas (`0x4220a0`, mode 2 of `0x5641b0`).
-        r.values
-            .insert("%value% AU".into(), crate::amounts::grouped(items[item]));
+        r.values.insert(
+            "%value% AU".into(),
+            crate::amounts::grouped(items[item].max(0)),
+        );
         // The thumb centred on the share; the unrest slider's cost marks
         // (`0x679950`) are not drawn.
         let x = f32::from(shares[item]) / 1000.0 * SLIDER_WIDTH;
@@ -12294,6 +12349,23 @@ pub fn budget_tab(
 #[cfg(test)]
 mod policy_tests {
     use super::*;
+
+    #[test]
+    fn food_and_minerals_are_coloured_by_what_came_and_went() {
+        let c = |made, wanted, balance| {
+            let f = moo3_core::Fixed::from_int;
+            goods_colour(f(made), f(wanted), f(balance))
+        };
+        // Nothing moved: enough, just enough, too little.
+        assert_eq!(c(10, 4, 6), [255, 255, 255]);
+        assert_eq!(c(10, 10, 0), [255, 255, 255]);
+        assert_eq!(c(10, 12, -2), RED);
+        // Two sent away; two brought in, enough or not.
+        assert_eq!(c(10, 4, 4), GREEN);
+        assert_eq!(c(10, 12, 0), YELLOW);
+        assert_eq!(c(10, 15, -3), YELLOW);
+    }
+
     use moo3_sim::{Controller, EmpireSetup, GalaxyConfig};
 
     fn state() -> GameState {
@@ -12419,6 +12491,29 @@ mod policy_tests {
         let id = shown_empire(&s, None).unwrap();
         s.empires.iter_mut().find(|e| e.id == id).unwrap().zoning = 0;
         assert_eq!(shown(&s, &[]), (0, "EMPL3DE1".to_owned()));
+    }
+
+    #[test]
+    fn the_labour_panel_allows_and_forbids() {
+        let mut s = state();
+        let at = POLICIES
+            .iter()
+            .position(|p| p.1 == "Emp_Policies_Labor_Panel")
+            .unwrap();
+        let shown = |s: &GameState, queued: &[Command]| {
+            policy_panel(at, s, None, queued, None, None).radio[LABOUR_GROUP]
+        };
+        assert_eq!(shown(&s, &[]), 0);
+        for (i, button) in COLONIZATION_BUTTONS.iter().enumerate() {
+            let order = policy_click(at, button, &s, None, &[], None).0;
+            let allowed = i == 0;
+            assert_eq!(order, Some(Command::SetForcedLabour { allowed }));
+            assert_eq!(shown(&s, &[order.unwrap()]), i);
+        }
+        let id = shown_empire(&s, None).unwrap();
+        let e = s.empires.iter_mut().find(|e| e.id == id).unwrap();
+        e.no_labourers = true;
+        assert_eq!(shown(&s, &[]), 1);
     }
 
     #[test]

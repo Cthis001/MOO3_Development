@@ -181,6 +181,9 @@ fn outpost_there(owner: EmpireId, whose: Option<EmpireId>) -> crate::reports::Re
 pub struct EmpireView<'a> {
     pub race: u8,
     pub designs: &'a [Design],
+    /// Its ministry sends its colony ships: a computer empire, or a person
+    /// with the Colonization policy on.
+    pub settles: bool,
 }
 
 /// The empires whose ships are at a star and can keep others from
@@ -306,6 +309,10 @@ pub fn land_colonies(
             continue;
         };
         let here = Value::Planet { star, orbit };
+        if empire.settles {
+            let tf = &mut fleets.task_forces[i];
+            tf.landings = tf.landings.saturating_add(1);
+        }
         let mission = fleets.task_forces[i].mission;
         let note = |over, leaves| Landed {
             owner,
@@ -708,7 +715,11 @@ mod tests {
             combat: Default::default(),
         };
         let none: [Design; 0] = [];
-        let view = |designs| EmpireView { race: 0, designs };
+        let view = |designs| EmpireView {
+            race: 0,
+            designs,
+            settles: false,
+        };
         let empires = [
             view(&none[..]),
             view(&none),

@@ -75,6 +75,10 @@ pub struct Region {
     /// `+0x2c`), from its ecology buildings. Set by
     /// [`crate::planet_buildings::refresh_ecosystem`].
     pub eco_raised: i8,
+    /// How much of that came this turn, after the turn's modifier lists
+    /// were built: what the region holds goes by the ecosystem without it
+    /// ([`Region::listed_ecosystem`]) until the next turn.
+    pub eco_new: i8,
     /// How many people live here: the planet owner's own, unless
     /// [`Region::people`] names another.
     pub population: Fixed,
@@ -463,6 +467,7 @@ fn roll_regions(sheet: &StarSheet, rng: &mut GameRng, body: &mut Body) {
                 area_buildings: Default::default(),
                 labourers: Default::default(),
                 eco_raised: 0,
+                eco_new: 0,
                 infrastructure: Fixed::ONE,
                 specials: Vec::new(),
                 marked: Default::default(),
@@ -709,6 +714,13 @@ impl Region {
         self.people.filter(|_| self.population > Fixed::ZERO)
     }
 
+    /// The ecosystem on the region's modifier list, which what it holds
+    /// goes by: as it was when the turn's lists were built (region slot
+    /// 85, `0x6c0040`).
+    pub fn listed_ecosystem(&self) -> i8 {
+        self.ecosystem - self.eco_new
+    }
+
     /// Whether the region is `owner`'s, who owns the planet: not one an
     /// invader took (region slot 100 against the planet's `+0x14`).
     pub fn held_by(&self, owner: Option<EmpireId>) -> bool {
@@ -746,6 +758,10 @@ impl StableHash for Region {
         if self.eco_raised != 0 {
             h.u8(0x73);
             h.u8(self.eco_raised as u8);
+        }
+        if self.eco_new != 0 {
+            h.u8(0x74);
+            h.u8(self.eco_new as u8);
         }
         for (slot, m) in self.marked.iter().enumerate() {
             if let Some(kind) = m {
@@ -1001,6 +1017,7 @@ impl Planet {
                         area_buildings,
                         labourers: Default::default(),
                         eco_raised: 0,
+                        eco_new: 0,
                         infrastructure: Fixed::ONE,
                         specials: Vec::new(),
                         marked: Default::default(),
@@ -1045,6 +1062,7 @@ impl Planet {
                         area_buildings: Default::default(),
                         labourers: Default::default(),
                         eco_raised: 0,
+                        eco_new: 0,
                         infrastructure: Fixed::ONE,
                         specials: Vec::new(),
                         marked: Default::default(),

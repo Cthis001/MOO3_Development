@@ -89,7 +89,7 @@ this page said when it has no owner, which is `0xff`.)
 slot `0x2ac` for the species VIEW BY names; at its first entry, Dominant,
 for the planet's main people, and where nobody lives for the viewer's own.
 Each region holds at least 1. In the port: `migration::room`, through
-`GameState::planet_room`; the list's VIEW BY has only Dominant so far.
+`GameState::planet_room`, which takes VIEW BY's species.
 Other askers (`PlanetLists::new`) still add the asking empire's `MaxPop`
 on planets nobody owns.
 
@@ -309,8 +309,5 @@ from turn 31 to 98.
 - The port reads the modifiers from one list for the planet's figure
   and its moons' (the original reads the moons' `MaxPop` from the
   empire's own lists only).
-- A region's limit uses the ecosystem as it is now. The original puts the
-  ecosystem's share on the region's list at the start of the turn, so
-  there a new ecology building raises the limit one turn later.
 - Migration and its target planets are ported
   ([`migration.md`](migration.md)).

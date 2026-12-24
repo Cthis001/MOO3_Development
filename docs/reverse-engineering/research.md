@@ -50,15 +50,14 @@ multiplier at `+0x48`, exponent base at `+0x50`, school at `+0x30`,
 dependencies at `+0x3c`/`+0x40`), applications at `+0x3fc`.
 
 All these maps are keyed by the 8-byte id, right-aligned with spaces
-(`"   Antar"`), and compare the last four bytes first, then the first four
-(`0x45bf70`). So the schools run BS, EB, EN, MC, PS, SS and the fields
-Ecnmy, BioSc, Energ, Antar, SocSc, Const, MthCm. That order decides who
-gets the spare points of a split and who fills first.
-**Not so within the four bytes:** they compare as one little-endian number,
-so the last letter counts most (the classes `0x666720` tests, `"Plan"` and
-`"Secu"`, are stored in memory order; the saves and the build list's order
-agree, see `ui-layouts.md`, "Order and first pick"). `research::map_key`
-still compares them from the first letter; mending it changes turns.
+(`"   Antar"`), and compare as one little-endian number (`0x45bf70`), so the
+last letter counts most. The schools run EB, MC, EN, BS, PS, SS and the
+fields SocSc, BioSc, Energ, MthCm, Antar, Const, Ecnmy. That order decides
+who gets the spare points of a split, who fills first, and the order of
+every walk over the technologies. A save of turn 1 holds all 516
+technologies in it, and `BscSysMd` before `SWLEMMod` on all ten homeworlds.
+`research::map_key` is this order (until 2026-12-24 the rules compared each
+half from its first letter, which put the schools at BS, EB, EN, MC).
 
 School item: `+00` id, `+08` locked (bit 0), `+09` slider, `+0c` points a
 turn.
@@ -144,6 +143,18 @@ runs the AI):
 4. Antaran techs `AntarX01` to `AntarX05` all known wins the game
    (`0x464dd0`); then new fields and projects open (`0x55b6a0`,
    `0x55ba30`).
+
+**When (plan 9.65).** The points are last turn's: slot 77 (`0x673a20`) sets
+them in the ageing, the diplomacy step adds to them, and this step spends
+them before anything else in the empire's update (`0x4ac530`, just before
+slot 78), after the modifier lists are filled again. The ageing comes
+later, so a technology finished here already counts in the same turn's
+production. The port ran the step after production, on that turn's own
+points, until 2026-12-24; now `GameState::spend_research` does it here.
+One turn on from the saves the fields' points add up to exactly the
+original's on 42 of 44 empire turns (turns 196 to 200 of the KLACKON game)
+and 115 of 142 (turns 66 to 79 of the long game, one pair of which is not a
+turn apart); the rest are the dice of overruns and their bonus.
 
 ## Each empire's tech tree (`0x55a720`, at game start)
 
