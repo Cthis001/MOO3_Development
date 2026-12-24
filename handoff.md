@@ -1,42 +1,35 @@
-# Handoff: new games' seeds and treasury, autosaves, the empty SitRep, 2026-12-24
+# Handoff: the planet build list, 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before is
-`git show f0f155c:handoff.md` (the galaxy map's drawing, 9.27). What it and the ones it
+`git show f0c4a69:handoff.md` (new games' seeds and autosaves, 8.12). What it and the ones it
 names list as left, next or for the next QA still stands.
 
 ## What this thread did
 
-Plan and outcome:
-[`docs/plans/new-game-seeds-autosave.md`](docs/plans/new-game-seeds-autosave.md).
+Row 9.24, plan [`docs/plans/planet-build-list.md`](docs/plans/planet-build-list.md), from QA
+copy B's round 5 (`VERIFICATION_B-20261224T065400.md`, section 25).
 
-* Every new game has its own galaxy: menu, QUICK GAME, New Game, hosted
-  (`moo3_client::seeds`). `--seed N` gives N each time.
-* A homeworld never has a special: the specials go down before the homeworlds,
-  as the original's do. The finds in the home system are no longer in the
-  first SitRep. One seed now makes another game than before.
-* Autosaves (`0x4b1390`, row 8.12's Gap): `AutoSaveHistory` in the saves
-  folder, every turn, the last five, listed by LOAD GAME and RESUME GAME.
-* The SitRep opens by itself only with something to show.
+* The build list no longer offers what the planet has. `planet_buildings::takes` is the
+  original's filter `0x666020`; the build list, the governor and the local defence share it.
+  Turn hashes were the same as before in four games of 50 to 150 turns.
+* The list is in the order of the original's technology map.
+* The two arrows in the Planets list's Build Queue lines open the planet's military and
+  planetary build lists. They do not move queue items in the original.
+* A double click on a queue entry does what SCRAP ITEM does.
+* Ground units go by the game's own names ("Marine", "Mobile") in lists and queues.
 
-## What is left
+Checked on the turn-200 KLACKON save: Achird I's two lists equal the original's.
 
-* A turn 1 treasury of thousands can still come up, more rarely: an abandoned
-  colony on another planet of the home system pays at once. The original's code
-  does that too, but no save of it shows one.
-* After a load the original opens the SitRep when the save has reports; the port
-  waits for its button.
-* Nine tests of `moo3-sim/tests/original.rs` fail with `MOO3_INSTALL_DIR` set,
-  before this work and after: the install's autosaves are now turns 196 to 200 of
-  another game. CI has no install, so it does not see them.
+## Left
 
-## For the next QA
-
-* Start several games in one run (QUICK GAME, New Game, a hosted lobby): other
-  maps each time.
-* Note any opening treasury over 1,000 AU, with the seed from the turn 1
-  autosave, in the port **and** in the original.
-* Play ten turns: five autosaves, LOAD GAME lists and loads them; a new game
-  clears them. Over the network each machine has its own.
-* Turns without news stay on the map, with Master's Notes on and off.
+* In the original a double click on an available item builds it, and a right click on a queue
+  entry scraps it. The port does neither.
+* The empty ground unit descriptions QA saw could not be reproduced; QA should look again.
+* The ground battle window still says "Space Marines"; the original's word there was not checked.
+* The turn rules sort technologies in a slightly different order from the original's map
+  (`research::map_key`, noted in `docs/reverse-engineering/research.md`). Correcting it changes
+  how games play out.
+* Nine tests in `crates/moo3-sim/tests/original.rs` that read the autosave history (turns 196 to
+  198) fail on the PC with and without this change. CI skips them, as it has no game files.

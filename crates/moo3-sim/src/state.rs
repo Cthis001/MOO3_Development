@@ -3549,6 +3549,49 @@ impl GameState {
         Ok((item, queue))
     }
 
+    /// The buildings the queue `queue` of `id`'s planet `p` of `star` can
+    /// still take, in map order (`0x666020`): those the empire knows that
+    /// [`crate::planet_buildings::takes`] lets in. `p` is the planet with
+    /// its queues as the asker sees them, such as after this turn's orders.
+    pub fn building_offers(
+        &self,
+        id: EmpireId,
+        star: usize,
+        p: &crate::system::Planet,
+        queue: crate::planet_buildings::Queue,
+    ) -> Vec<crate::modifiers::Tag> {
+        let (Some(rules), Some(e)) = (self.races.as_deref(), self.empire(id)) else {
+            return Vec::new();
+        };
+        let known = e.tech.known_ids(&rules.research);
+        self.offers_among(id, &rules.research, &known, star, p, queue)
+            .iter()
+            .map(|a| crate::modifiers::Tag::new(&a.id))
+            .collect()
+    }
+
+    /// [`GameState::building_offers`] for the technologies in `known`.
+    pub(crate) fn offers_among<'a>(
+        &self,
+        id: EmpireId,
+        research: &'a crate::research::ResearchRules,
+        known: &std::collections::BTreeSet<&str>,
+        star: usize,
+        p: &crate::system::Planet,
+        queue: crate::planet_buildings::Queue,
+    ) -> Vec<&'a crate::projects::AppRule> {
+        let rank = crate::planet_buildings::Rank::of(self, id, star, p.orbit);
+        let at = moo3_core::StarId(star as u32);
+        let placed = |a: &crate::projects::AppRule| {
+            let tag = crate::modifiers::Tag::new(&a.id);
+            self.building_item(id, at, p.orbit, tag).is_ok()
+        };
+        let apps = research.applications.iter();
+        apps.filter(|a| known.contains(a.id.as_str()))
+            .filter(|a| crate::planet_buildings::takes(research, p, queue, rank, a, placed))
+            .collect()
+    }
+
     /// What an empire can put into the budget tab's items (slot 349):
     /// last turn's taxes and its planets' gross product, the treasury,
     /// and the intelligence budget.
