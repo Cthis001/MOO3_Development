@@ -1140,7 +1140,7 @@ a load (`0x450220`), and an election runs in which the player sits as a
 member (seat exactly 1) and has cast no ballot, the game sets the foreign
 office's remembered tab to the senate and presses its button (`0x4516b0`).
 The SitRep does not open that turn, whatever its setting. If it would have
-(it has reports and the option `checkSitrepEveryTurn` is on), its button blinks: it
+(it has reports its filters let through and the option `checkSitrepEveryTurn` is on), its button blinks: it
 changes between its normal and its lit frame once a second, the normal one
 first (`0x734c60`), until it is pressed (`0x44dd80`) or the next turn comes.
 
