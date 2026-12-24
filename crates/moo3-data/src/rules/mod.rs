@@ -407,6 +407,11 @@ pub struct PlanetPictures {
     kinds: Vec<Vec<String>>,
     columns: Vec<String>,
     files: Vec<Vec<String>>,
+    /// The clouds over them, as `kinds`, `columns` and `files`
+    /// (`AtmosphereMaps`, `AtmosphereFiles`).
+    cloud_kinds: Vec<Vec<String>>,
+    cloud_columns: Vec<String>,
+    cloud_files: Vec<Vec<String>>,
     /// `PlanetType`: its own steps, and the type (an entry of the string
     /// list `PLTYP`) by `[air][warmth]`.
     type_warmth: Vec<i64>,
@@ -419,6 +424,11 @@ impl PlanetPictures {
         let sheet = rules.sheet("terrainmaps")?;
         let (maps, files) = (sheet.table("TerrainMaps")?, sheet.table("TerrainFiles")?);
         let types = sheet.table("PlanetType");
+        let cells = |name: &str| {
+            let rows = sheet.table(name).map(|t| t.rows.as_slice());
+            let rows = rows.unwrap_or_default().iter();
+            rows.map(|r| r.cells.clone()).collect()
+        };
         let number = |s: &String| s.trim().parse::<i64>().unwrap_or(i64::MAX);
         Some(PlanetPictures {
             type_warmth: types.map_or_else(Vec::new, |t| t.columns.iter().map(number).collect()),
@@ -433,17 +443,36 @@ impl PlanetPictures {
             kinds: maps.rows.iter().map(|r| r.cells.clone()).collect(),
             columns: files.columns.clone(),
             files: files.rows.iter().map(|r| r.cells.clone()).collect(),
+            cloud_kinds: cells("AtmosphereMaps"),
+            cloud_columns: sheet
+                .table("AtmosphereFiles")
+                .map_or_else(Vec::new, |t| t.columns.clone()),
+            cloud_files: cells("AtmosphereFiles"),
         })
     }
 
     /// The picture for a climate (`0x6b1040`: the first step that is not
     /// below it, else the last) and the planet's own number.
     pub fn pick(&self, warmth: i64, air: i64, variant: usize) -> Option<&str> {
-        let row = self.kinds.get(climate_step(&self.air, air))?;
-        let kind = row.get(climate_step(&self.warmth, warmth))?.trim();
-        let column = self.columns.iter().position(|c| c.trim() == kind)?;
-        let row = self.files.get(variant % self.files.len().max(1))?;
-        row.get(column).map(|s| s.trim())
+        let tables = (&*self.kinds, &*self.columns, &*self.files);
+        pick_from(tables, self.steps(warmth, air), variant)
+    }
+
+    /// The clouds over [`PlanetPictures::pick`]'s picture, if it has any
+    /// (`0x6b0d50`; the sheet writes `x` for none). The original draws
+    /// lots for both when a planet's climate changes.
+    pub fn clouds(&self, warmth: i64, air: i64, variant: usize) -> Option<&str> {
+        let tables = (&*self.cloud_kinds, &*self.cloud_columns, &*self.cloud_files);
+        pick_from(tables, self.steps(warmth, air), variant)
+            .filter(|name| !name.is_empty() && *name != "x")
+    }
+
+    /// Which row and column of the kinds a climate has.
+    fn steps(&self, warmth: i64, air: i64) -> [usize; 2] {
+        [
+            climate_step(&self.air, air),
+            climate_step(&self.warmth, warmth),
+        ]
     }
 
     /// The type of a climate (body slot 5, `0x6b1040`), as an entry of
@@ -453,6 +482,19 @@ impl PlanetPictures {
         let cell = row.get(climate_step(&self.type_warmth, warmth))?;
         cell.trim().parse().ok()
     }
+}
+
+/// The file a step of the climate has: its kind (`kinds`), whose column of
+/// `files` has a picture for each `variant`.
+fn pick_from<'a>(
+    (kinds, columns, files): (&[Vec<String>], &[String], &'a [Vec<String>]),
+    [air, warmth]: [usize; 2],
+    variant: usize,
+) -> Option<&'a str> {
+    let kind = kinds.get(air)?.get(warmth)?.trim();
+    let column = columns.iter().position(|c| c.trim() == kind)?;
+    let row = files.get(variant % files.len().max(1))?;
+    row.get(column).map(|s| s.trim())
 }
 
 /// The first of `steps` that is not below `v`, else the last.
