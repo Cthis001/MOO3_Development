@@ -34,9 +34,8 @@ pub const SYSTEM_SEAT: Tag = Tag::new("SystSeat");
 
 /// The technology `id` names, found the way the original's map finds it.
 pub fn rule(rules: &ResearchRules, id: Tag) -> Option<&AppRule> {
-    let mut key = [0u8; 8];
-    key[..4].copy_from_slice(&id.0[4..]);
-    key[4..].copy_from_slice(&id.0[..4]);
+    let mut key = id.0;
+    key.reverse();
     rules.application(key)
 }
 

@@ -466,7 +466,7 @@ fn offers(g: &Game, p: &Planet, which: u8) -> Vec<Choice> {
         taken.contains(&tag).then_some(Choice::Building(tag))
     };
     let mut apps: Vec<_> = rules.research.applications.iter().collect();
-    apps.sort_by_cached_key(|a| ms::map_order(&a.id));
+    apps.sort_by_cached_key(|a| ms::map_key(&a.id));
     let known = apps
         .into_iter()
         .filter_map(|a| unit(&a.id).or_else(|| building(a)));

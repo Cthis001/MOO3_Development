@@ -492,7 +492,7 @@ fn ground_units_have_the_originals_names_and_words() {
     let mut order = [
         "AutoAssm", "ComCntr", "Infantry", "Magazine", "Mobile", "SpcMarin",
     ];
-    order.sort_by_key(|id| ms::map_order(id));
+    order.sort_by_key(|id| ms::map_key(id));
     let seen = [
         "Mobile", "Magazine", "AutoAssm", "SpcMarin", "ComCntr", "Infantry",
     ];

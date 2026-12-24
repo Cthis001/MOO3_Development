@@ -2768,8 +2768,8 @@ same terms.
 * **School lines.** One copy of `SchlFndR` (284 by 25) per school, stacked
   in `SchoolsR` 3 apart (`AUTOSTCK` 0,0,3), in the order of the empire's
   school map, the same map order the sim keeps
-  (`research::map_key`: Biological Sciences, Economics & Business, Energy,
-  Mathematics & Computers, Physical Sciences, Social Arts & Science). Each
+  (`research::map_key`: Economics & Business, Mathematics & Computers,
+  Energy, Biological Sciences, Physical Sciences, Social Arts & Science). Each
   line has the name (`SchlNmeT` in `SchlNmeR@0,0`), the funding slider
   (`FndLvThm`, the `pic_percentarrow` thumb, its middle on the
   share of the 74-wide track, with `AdjustDn` / `AdjustUp` arrows calling `0x458440`), the lock
@@ -2819,8 +2819,8 @@ presses the first, whose press (`0x458680`) puts its big picture
 information pane; with none the pane is cleared. The port lists the
 lines in that order (`main_screen::school_order`), picks the first line
 when the screen opens, and shows a school's first possibility until
-another is picked. The sim's own `research::map_key` puts BS before EB,
-which the saves' order does not bear out; see the plan's row 7.11.
+another is picked. The rules keep the same order
+(`research::map_key`).
 
 **What the list holds (7.14).** The school press asks `0x55be80` for the
 technologies at status 1 with an allowance of 5. It walks the technology map
@@ -2838,8 +2838,8 @@ and stops after **two** (`0x457ebe`), though it clears three boxes
 (`0x457b5c`). `0x55b800` also gives 2 (open) for a technology on the empire's
 list at `+0x34` (`0x55d5a0` puts it there when an artifact gives it); its
 project is then at 2 as well, so the port needs no list of its own.
-The port took the first three in the sim's `research::map_key` order, which
-puts the last four letters first but reads them forwards, and looked for
+The port took the first three in an order that put the last four letters
+first but read them forwards (mended since), and looked for
 `HIDETHIS` in the id. On the turn-200 KLACKON save the original's rules give
 all six lists as its screen shows them (`main_screen::upcoming`).
 

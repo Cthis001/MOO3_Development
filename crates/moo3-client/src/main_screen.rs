@@ -200,7 +200,7 @@ const UPCOMING_SHOWN: usize = 2;
 /// The technologies the RESEARCH tab offers as upcoming possibilities for
 /// `school` (`0x457a00`): those shown but not yet open to research that need
 /// a field of the school, less the hidden ones; the first two in the
-/// original's map order ([`map_order`]).
+/// original's map order ([`map_key`]).
 pub fn upcoming(state: &GameState, e: &moo3_sim::Empire, school: usize) -> Vec<usize> {
     match &state.races {
         Some(r) => possibilities(&r.research, &e.tech, school),
@@ -231,7 +231,7 @@ fn possibilities(
         })
         .map(|(i, _)| i)
         .collect();
-    found.sort_by_key(|&i| map_order(&rules.applications[i].id));
+    found.sort_by_key(|&i| map_key(&rules.applications[i].id));
     found.truncate(UPCOMING_SHOWN);
     found
 }
@@ -262,7 +262,7 @@ pub fn school_order(state: &GameState) -> Vec<usize> {
     rules.school_order()
 }
 
-pub(crate) use moo3_sim::research::map_order;
+pub(crate) use moo3_sim::research::map_key;
 
 /// The RESEARCH tab's school lines as the original fills them
 /// (`0x458de7`), in [`school_order`]: the school's name, its funding
@@ -11098,7 +11098,7 @@ pub(crate) mod tests {
         tech.apps[2].project = None;
         assert_eq!(possibilities(&rules, &tech, 0), [3, 0]);
         // The maps' keys hold eight letters; a ninth does not count.
-        assert_eq!(map_order("CloneCplx"), map_order("CloneCpl"));
+        assert_eq!(map_key("CloneCplx"), map_key("CloneCpl"));
     }
 
     /// The turn-200 KLACKON save lists what the original's screen lists.
@@ -11158,7 +11158,7 @@ pub(crate) mod tests {
         names.tech_texts.insert(id, "words".into());
         let mut c = screen_content(TECH_SCREEN, &state, Some(me), &names, &[]);
         let picks = ResearchPicks {
-            school: 1,
+            school: 0,
             upcoming: None,
             item: Some(first),
             info_scroll: 0,
@@ -11183,7 +11183,7 @@ pub(crate) mod tests {
             assert_eq!(c.view.texts["ItemNmeR"], want);
         }
         // The schools are listed in the original's map order, Economics
-        // first (the saves keep EB, MC, EN, BS, PS, SS); school 1 is EB.
+        // first (the saves keep EB, MC, EN, BS, PS, SS); school 0 is EB.
         let order = school_order(&state);
         let rules = &state.races.as_ref().unwrap().research;
         let ids: Vec<&str> = order.iter().map(|&k| rules.schools[k].id.trim()).collect();

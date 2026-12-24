@@ -702,17 +702,18 @@ fn real_research_rules() {
     let ids = |v: Vec<&str>| v.into_iter().map(str::to_owned).collect::<Vec<_>>();
     assert_eq!(
         r.schools.iter().map(|s| s.id.clone()).collect::<Vec<_>>(),
-        ids(vec!["BS", "EB", "EN", "MC", "PS", "SS"])
+        ids(vec!["EB", "MC", "EN", "BS", "PS", "SS"])
     );
     assert_eq!(
         r.fields.iter().map(|f| f.id.clone()).collect::<Vec<_>>(),
         ids(vec![
-            "Ecnmy", "BioSc", "Energ", "Antar", "SocSc", "Const", "MthCm"
+            "SocSc", "BioSc", "Energ", "MthCm", "Antar", "Const", "Ecnmy"
         ])
     );
     assert!(r.fields.iter().all(|f| f.school.is_some()));
     // 81.30081301 x 1.318^2, each product floored: 141.23.
-    assert_eq!(moo3_sim::research::level_cost(&r.fields[0], 2), 141);
+    let economy = r.fields.iter().find(|f| f.id == "Ecnmy").unwrap();
+    assert_eq!(moo3_sim::research::level_cost(economy, 2), 141);
     assert_eq!(r.applications.len(), g.tech.applications.len());
     assert!(r.applications.iter().filter(|a| a.keep).count() > 50);
     // Humans pick Normal creativity: TechKnow += 8 on top of Techs 66.
@@ -6651,7 +6652,9 @@ fn real_computer_empires_redesign_their_ships() {
         .collect();
     let mut s = GameState::with_empires(5, &config, &setups);
     let e = &s.empires[1];
-    assert!(e.tech.refits.is_empty());
+    // Every kind of part it starts with still waits for the redesign, in
+    // the order the original's save of turn 1 has.
+    assert_eq!(e.tech.refits, [4, 3, 1, 2, 0]);
     assert!(e.designs.iter().all(|d| !d.obsolete && !d.deleted));
     // Its own come first, by mission, then those of its first ships.
     let missions: Vec<u32> = e.designs.iter().map(|d| d.mission).collect();
@@ -6669,9 +6672,10 @@ fn real_computer_empires_redesign_their_ships() {
         s.advance(&[]);
         assert_eq!(s.empires[1].designs.len(), before);
     }
-    // Something was learned for every mission.
-    s.empires[1].tech.refits = (0..6).collect();
+    // On turn 16 it redesigns for every mission, first those of the parts
+    // it learned first.
     s.advance(&[]);
+    assert_eq!(s.empires[1].designs[before].mission, 4);
     let e = &s.empires[1];
     // Only what it learned at the end of this turn may wait.
     assert!(e.tech.refits.len() <= 1, "{:?}", e.tech.refits);
@@ -7272,10 +7276,10 @@ fn real_homeworlds_start_with_buildings() {
             // field levels allow.
             assert!(p.buildings.len() >= 2, "{:?}", p.buildings);
         } else {
-            // In the original's map order (the last four letters first).
+            // In the original's map order, as in its save of turn 1.
             assert_eq!(
                 p.buildings,
-                vec![Tag::new("SWLEMMod"), Tag::new("BscSysMd")]
+                vec![Tag::new("BscSysMd"), Tag::new("SWLEMMod")]
             );
             assert!(p.body.regions.iter().all(|r| r.buildings.is_empty()));
         }

@@ -858,14 +858,14 @@ impl GameState {
                 let race = info.map(|i| i.race.race);
                 // A computer designs its ships from what it knows before it
                 // gets its first ones: in every save of turn 1 its own
-                // designs come first and none is marked (plan 9.36).
+                // designs come first and none is marked (plan 9.36). It
+                // goes by mission (`0x672d40`), not by what it learned,
+                // which stays for the redesign of turn 16.
                 let designer = (e.controller == Controller::Ai)
                     .then_some(rules.design.as_deref())
                     .flatten();
                 if let (Some(design), Some(races)) = (designer, &config.races) {
-                    let missions = crate::designer::refit_missions(&e.tech.refits);
-                    e.tech.refits.clear();
-                    for mission in missions {
+                    for mission in 0..10 {
                         crate::designer::redesign(
                             design,
                             &rules.task_forces.ships,
