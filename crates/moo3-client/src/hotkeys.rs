@@ -33,12 +33,48 @@ pub enum HotKey {
     Colony,
     /// Closes every screen over the galaxy map (`0x49`).
     Map,
-    /// The map zooms in or out (`8`, `9`).
-    Zoom { out: bool },
+    /// The map moves for as long as the key is down.
+    Hold(MapMove),
+    /// The map back to how it opens, seen straight from above (`0x5678c0`).
+    Level,
     /// The empires' borders on the map, on or off (`0x2e`).
     Borders,
-    /// The map scrolls, by steps right and down (`4` to `7`).
+}
+
+/// What the map does while a key is held (`0x567c00`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MapMove {
+    /// It zooms in or out (`8`, `9`).
+    Zoom { out: bool },
+    /// It scrolls, right and down (`4` to `7`).
     Scroll([i8; 2]),
+    /// It turns, clockwise or back.
+    Turn { back: bool },
+    /// It tilts, its foot towards the player or away.
+    Tilt { back: bool },
+}
+
+/// How fast the map turns and tilts: 1000 of 8192 parts of a circle a
+/// second.
+pub const TURN_RATE: f32 = 1000.0 / 8192.0;
+
+/// How much the zoom changes in `seconds` of a held key: twice itself a
+/// second.
+pub fn zoom_step(out: bool, seconds: f32) -> f32 {
+    let by = 2.0 * seconds;
+    if out {
+        (1.0 - by).max(0.1)
+    } else {
+        1.0 + by
+    }
+}
+
+/// How much one notch of the wheel changes the zoom. The original takes
+/// the frame it falls in as a held key's time, times the setting
+/// `MouseWheelSensitivity` (4) and two thirds, whatever the notches; this
+/// is a sixtieth of a second's.
+pub fn wheel_step(out: bool) -> f32 {
+    zoom_step(out, 4.0 * 2.0 / 3.0 / 60.0)
 }
 
 /// A key that is not a character.
@@ -53,6 +89,10 @@ pub enum Named {
     Right,
     Up,
     Down,
+    Home,
+    End,
+    PageUp,
+    Insert,
 }
 
 /// What a named key does.
@@ -62,14 +102,17 @@ pub fn named(key: Named, shift: bool) -> Option<HotKey> {
         Named::Function(f @ 2..=9) => HotKey::Department(usize::from(f) - 2),
         Named::Function(_) => return None,
         Named::Space => HotKey::SitRep,
-        // Without Shift, Enter turns the map back (`0x5678c0`); the port's
-        // map does not turn.
-        Named::Enter => return shift.then_some(HotKey::EndTurn),
+        Named::Enter if shift => HotKey::EndTurn,
+        Named::Enter => HotKey::Level,
         Named::Tab => HotKey::Tab { back: shift },
-        Named::Left => HotKey::Scroll([-1, 0]),
-        Named::Right => HotKey::Scroll([1, 0]),
-        Named::Up => HotKey::Scroll([0, -1]),
-        Named::Down => HotKey::Scroll([0, 1]),
+        Named::Left => HotKey::Hold(MapMove::Scroll([-1, 0])),
+        Named::Right => HotKey::Hold(MapMove::Scroll([1, 0])),
+        Named::Up => HotKey::Hold(MapMove::Scroll([0, -1])),
+        Named::Down => HotKey::Hold(MapMove::Scroll([0, 1])),
+        Named::Home => HotKey::Hold(MapMove::Tilt { back: false }),
+        Named::End => HotKey::Hold(MapMove::Tilt { back: true }),
+        Named::PageUp => HotKey::Hold(MapMove::Turn { back: false }),
+        Named::Insert => HotKey::Hold(MapMove::Turn { back: true }),
     })
 }
 
@@ -85,8 +128,12 @@ pub fn character(c: char) -> Option<HotKey> {
         'c' | 'C' => HotKey::Colony,
         'g' | 'G' => HotKey::Map,
         'b' => HotKey::Borders,
-        '=' => HotKey::Zoom { out: false },
-        '-' => HotKey::Zoom { out: true },
+        '=' => HotKey::Hold(MapMove::Zoom { out: false }),
+        '-' => HotKey::Hold(MapMove::Zoom { out: true }),
+        ';' => HotKey::Hold(MapMove::Tilt { back: false }),
+        '\'' => HotKey::Hold(MapMove::Tilt { back: true }),
+        ']' => HotKey::Hold(MapMove::Turn { back: false }),
+        '[' => HotKey::Hold(MapMove::Turn { back: true }),
         _ => return None,
     })
 }
@@ -126,12 +173,14 @@ mod tests {
         assert_eq!(named(Named::Function(10), false), None);
         // Space is the situation report; only Shift and Enter end a turn.
         assert_eq!(named(Named::Space, false), Some(HotKey::SitRep));
-        assert_eq!(named(Named::Enter, false), None);
+        assert_eq!(named(Named::Enter, false), Some(HotKey::Level));
         assert_eq!(named(Named::Enter, true), Some(HotKey::EndTurn));
         assert_eq!(character('>'), character('.'));
         assert_eq!(character('S'), Some(HotKey::System { back: true }));
         assert_eq!(character('b'), Some(HotKey::Borders));
         assert_eq!(character('q'), None);
+        assert_eq!(character(']'), named(Named::PageUp, false));
+        assert_eq!(character(';'), named(Named::Home, false));
     }
 
     #[test]
