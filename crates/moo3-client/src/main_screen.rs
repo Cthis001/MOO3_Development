@@ -2868,12 +2868,9 @@ pub fn planet_info_content(
     }
     // Fertility for the viewer's race, shipyard capacity and specials as
     // the system panel's SURVEY words them (`0x572b30`).
-    let class = rules
-        .zip(info.as_ref())
-        .map(|(r, i)| moo3_sim::population::climate_class(&r.population, b, i.habitability));
-    let fertility = rules
-        .zip(class)
-        .and_then(|(r, cl)| crate::system_screen::fertility_word(r, p, cl, names));
+    let fertility = info
+        .as_ref()
+        .and_then(|i| crate::system_screen::fertility_word(state, p, i.race.species, names));
     t.insert("AvgFertR#2".into(), fertility.unwrap_or_else(|| "-".into()));
     if let (Some(r), Some(i)) = (rules, info.as_ref()) {
         let colour = crate::system_screen::gravity_colour(r, b.gravity, i.gravity);
@@ -6664,14 +6661,6 @@ fn judged_species(state: &GameState, me: EmpireId, view: usize) -> Option<i64> {
     viewed_species(view).or_else(|| own_species(state, me))
 }
 
-/// A planet's climate class for `species`, 0 (Paradise) to 7.
-fn class_for(state: &GameState, p: &moo3_sim::system::Planet, species: i64) -> Option<u8> {
-    let rules = state.races.as_deref()?;
-    let ideal = rules.habitability.iter().find(|h| h.species == species)?;
-    let class = moo3_sim::population::climate_class(&rules.population, &p.body, ideal);
-    Some(class)
-}
-
 /// What a planet is sorted on by line `by` of [`PLANET_SORTS`], lowest
 /// first (`0x4cd940`). Star names run A to Z, and terraform zones,
 /// races and empires up from the lowest number; every other figure runs
@@ -6696,16 +6685,13 @@ fn planet_sort_key(
             return (name.unwrap_or_default(), 0);
         }
         2 => judged_species(state, me, view)
-            .and_then(|s| class_for(state, p, s))
+            .and_then(|s| crate::system_screen::class_for(state, p, s))
             .map_or(0, i64::from),
         3 => -i64::from(b.size),
         4 => -i64::from(b.gravity),
-        5 => {
-            let class = shown_species(state, me, p, view).and_then(|s| class_for(state, p, s));
-            state.races.as_deref().zip(class).map_or(0, |(rules, c)| {
-                -(crate::system_screen::average_fertility(rules, p, c) as i64)
-            })
-        }
+        5 => shown_species(state, me, p, view)
+            .and_then(|s| crate::system_screen::average_fertility(state, p, s))
+            .map_or(0, |level| -(level as i64)),
         6 => -i64::from(b.minerals),
         7 => colony(moo3_sim::government::planet_unrest(&b.regions).round()),
         8 => colony(e.bio.round()),
@@ -6831,7 +6817,7 @@ fn planet_passes(state: &GameState, me: EmpireId, r: &PlanetRow, filters: u8, vi
     let similar = || {
         judged_species(state, me, view)
             .zip(planet_at(state, r.star, r.orbit))
-            .and_then(|(species, p)| class_for(state, p, species))
+            .and_then(|(species, p)| crate::system_screen::class_for(state, p, species))
             .is_some_and(|class| class <= 3)
     };
     // The planet as it is now, whatever the viewer's scan shows.
@@ -7232,7 +7218,7 @@ pub fn planet_line(
     let rules = state.races.as_deref();
     let empire = state.empire(me);
     let shown = shown_species(state, me, p, view);
-    let class = shown.and_then(|s| class_for(state, p, s));
+    let class = shown.and_then(|s| crate::system_screen::class_for(state, p, s));
     let people: f64 = b.regions.iter().map(|r| r.population.to_f64()).sum();
     let most = state.planet_room(p, me).to_f64();
     let mut line = PlanetLine {
@@ -7365,9 +7351,7 @@ pub fn planet_line(
         m.placed.push("EUINRect".into());
     } else {
         line.middle = "PlStUnin";
-        let fertility = rules
-            .zip(class)
-            .map(|(r, c)| crate::system_screen::average_fertility(r, p, c));
+        let fertility = shown.and_then(|s| crate::system_screen::average_fertility(state, p, s));
         let fertility_words = names.strings.list("PLFRT").unwrap_or_default();
         let gravity_colour = rules.zip(shown).and_then(|(r, s)| {
             let likes = &r.population.preferred_gravity;
@@ -7399,7 +7383,11 @@ pub fn planet_line(
             (
                 "plstRInM",
                 word("PLSRINMI", "Minerals"),
-                rating(&names.mineral_ratings, b.minerals),
+                // Not the bare rating the Minerals sort goes by.
+                rating(
+                    &names.mineral_ratings,
+                    crate::system_screen::average_minerals(state, p) as u8,
+                ),
                 None,
             ),
         ];
@@ -7454,23 +7442,18 @@ pub fn planet_line(
             vec![military, planetary]
         }
         1 => {
-            let mut specials: Vec<String> = Vec::new();
-            let all = p
-                .specials
-                .iter()
-                .chain(b.regions.iter().flat_map(|r| r.specials.iter()));
-            for s in all {
-                // The id is eight bytes, padded with nothing or spaces;
-                // its words are in wsSpecials ("spVolc": Active Volcanoes).
-                let key = s.name.to_string();
-                let key = key.trim_matches(|c: char| c == '\0' || c == ' ');
-                let name = names.strings.get(key).unwrap_or(key).to_owned();
-                if !specials.contains(&name) {
-                    specials.push(name);
-                }
-            }
-            specials.truncate(2);
-            specials.into_iter().map(item).collect()
+            // The planet's two name slots (`0x4ca660`): its regions' come
+            // first, and two alike are named twice.
+            let named = crate::system_screen::named_specials(p).take(2);
+            named
+                .map(|s| {
+                    // The id is eight bytes, padded with nothing or spaces;
+                    // its words are in wsSpecials ("spVolc": Active Volcanoes).
+                    let key = s.name.to_string();
+                    let key = key.trim_matches(|c: char| c == '\0' || c == ' ');
+                    item(names.strings.get(key).unwrap_or(key).to_owned())
+                })
+                .collect()
         }
         2 => {
             use moo3_sim::spending::{IMPROVEMENTS, MILITARY, PLANETARY, RESEARCH, TERRAFORMING};
@@ -7882,18 +7865,82 @@ pub(crate) mod tests {
         assert_eq!(on(&state, 3), [true, true, false]);
     }
 
-    /// What QA read off the original's Planets screen on the turn-200
-    /// KLACKON save, and the buttons its rules give there.
+    /// QA saw these in the original on the same save (row 7.14).
     #[test]
-    fn details_and_buttons_match_the_original_on_the_turn_200_save() {
+    fn ratings_match_the_original_on_the_turn_200_save() {
+        let Some((state, me, names)) = turn_200() else {
+            return;
+        };
+        let everything = PlanetPicks::default();
+        let mut seen = Vec::new();
+        for (star, orbit) in planets_list(&state, me, &names, everything).2 {
+            let line = planet_line(&state, me, &names, (star, orbit), [0, 0]).unwrap();
+            let text = |k: &str| line.middle_view.texts.get(k).cloned().unwrap_or_default();
+            let d = &line.details_view.texts;
+            seen.push((
+                line.view.texts["plstRPNa"].clone(),
+                text("plstRInF/@119,3"),
+                text("plstRInM/@119,3"),
+                [d["@7,22"].clone(), d["@7,36"].clone()],
+            ));
+        }
+        let find = |name: &str| seen.iter().find(|s| s.0 == name).expect(name);
+        assert_eq!(find("Alsafi II").2, "Poor");
+        assert_eq!(find("Alula I").2, "Poor");
+        for (name, fertility, minerals) in [
+            ("Chi Caneri III", "Barren", "Rich"),
+            ("Klystron II", "Subsistence", "Very Poor"),
+            ("Klystron III", "Toxic", "Average"),
+            ("Klystron IV", "Barren", "Average"),
+        ] {
+            let s = find(name);
+            assert_eq!(
+                (s.1.as_str(), s.2.as_str()),
+                (fertility, minerals),
+                "{name}"
+            );
+        }
+        assert_eq!(
+            find("Klystron III").3,
+            ["- Active Volcanoes", "- Ancient Battle Damage"]
+        );
+        // Size, then Fertility, for the Humanoid.
+        let picks = PlanetPicks {
+            sort: [3, 5],
+            view: 1,
+            filters: 0,
+        };
+        let rows = planets_list(&state, me, &names, picks).2;
+        let first: Vec<String> = rows[..4]
+            .iter()
+            .map(|&at| {
+                let line = planet_line(&state, me, &names, at, [0, 1]).unwrap();
+                let word = &line.middle_view.texts["plstRInF/@119,3"];
+                format!("{} {word}", line.view.texts["plstRPNa"])
+            })
+            .collect();
+        assert_eq!(
+            first,
+            [
+                "Awenn III Fertile",
+                "Shedir IV Subsistence",
+                "Urna VI Barren",
+                "Dolz II Hostile"
+            ]
+        );
+    }
+
+    /// The KLACKON turn-200 save in the install, its person and the names;
+    /// none without them.
+    fn turn_200() -> Option<(GameState, EmpireId, Names)> {
         let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
-            return;
+            return None;
         };
         let path = install.root().join("SaveGameFiles/KLACKON  Turn 0200.gam");
         let Ok(data) = std::fs::read(path) else {
             eprintln!("skipped: no turn-200 KLACKON save in the install");
-            return;
+            return None;
         };
         let g = install.rules().unwrap().game_rules().unwrap();
         let designs = install.ship_designs().unwrap();
@@ -7912,6 +7959,16 @@ pub(crate) mod tests {
         let names = Names {
             strings: install.strings("English").unwrap(),
             ..Names::default()
+        };
+        Some((state, me, names))
+    }
+
+    /// What QA read off the original's Planets screen on the turn-200
+    /// KLACKON save, and the buttons its rules give there.
+    #[test]
+    fn details_and_buttons_match_the_original_on_the_turn_200_save() {
+        let Some((state, me, names)) = turn_200() else {
+            return;
         };
         let find = |name: &str| {
             let systems = state.galaxy.systems.iter().enumerate();
@@ -10566,7 +10623,7 @@ pub(crate) mod tests {
         let class = |body: &moo3_sim::system::Body, s: i64| {
             let mut p = probe.clone();
             p.body = body.clone();
-            class_for(&state, &p, s).unwrap()
+            crate::system_screen::class_for(&state, &p, s).unwrap()
         };
         let mine = own_species(&state, me).unwrap();
         let (good, bad, other) = (0..VIEWED_SPECIES)
@@ -10605,7 +10662,7 @@ pub(crate) mod tests {
         };
         let at = |orbit, s| {
             let p = planet_at(&state, 1, orbit).unwrap();
-            habitability_arrow(class_for(&state, p, s).unwrap())
+            habitability_arrow(crate::system_screen::class_for(&state, p, s).unwrap())
         };
         assert_eq!((arrow(3, 0), arrow(4, 0)), (at(3, mine), at(4, other)));
         assert_eq!(
@@ -10648,8 +10705,7 @@ pub(crate) mod tests {
             let level = |orbit: &u8| {
                 let p = planet_at(&state, 1, *orbit).unwrap();
                 let s = shown_species(&state, me, p, view).unwrap();
-                let c = class_for(&state, p, s).unwrap();
-                crate::system_screen::average_fertility(&rules, p, c)
+                crate::system_screen::average_fertility(&state, p, s).unwrap()
             };
             let levels: Vec<_> = list(5, 0, view).iter().map(level).collect();
             assert!(levels.windows(2).all(|w| w[0] >= w[1]), "{levels:?}");
