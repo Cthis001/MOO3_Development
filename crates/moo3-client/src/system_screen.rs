@@ -926,7 +926,13 @@ pub fn force_details(
         Force::TaskForce(id) => {
             let t = state.fleets.task_forces.iter().find(|t| t.id == id)?;
             let mission = list_word(names, "TFRCM", usize::from(t.mission)).unwrap_or_default();
-            let to = t.route.last().copied().or(t.colonize.map(|c| c.0));
+            // On its last lane the route is empty: the lane's end counts.
+            let to = t
+                .route
+                .last()
+                .copied()
+                .or(t.travel.as_ref().map(|l| l.to))
+                .or(t.colonize.map(|c| c.0));
             let text = word(
                 names,
                 "SYSTFDET",
@@ -1435,6 +1441,28 @@ mod tests {
         let (layout, c) = survey_content(&s, Some(me), &names, &sun, &[], false).unwrap();
         assert_eq!(layout, SUN_INFO);
         assert!(c.view.texts["SunTempR#2"].ends_with(" K"));
+    }
+
+    #[test]
+    fn a_force_on_its_last_lane_names_the_lanes_end() {
+        let mut s = crate::orders::tests::game();
+        let me = EmpireId(1);
+        let mut t = crate::orders::tests::force(me, StarId(0));
+        t.travel = Some(moo3_sim::travel::Leg {
+            to: StarId(1),
+            progress: moo3_core::Fixed::from_int(2),
+            total: moo3_core::Fixed::from_int(4),
+        });
+        s.fleets.task_forces = vec![t];
+        s.galaxy.names = ["Drakka", "Keoan", "Pinell"].map(String::from).to_vec();
+        let force = Force::TaskForce(moo3_core::TaskForceId(0));
+        let details =
+            |s: &GameState, who| force_details(s, Some(who), &Names::default(), force).unwrap();
+        assert!(details(&s, me).ends_with(&s.galaxy.names[1]));
+        // Another's is not known, and a route goes on to its last star.
+        assert!(details(&s, EmpireId(0)).ends_with("Unknown"));
+        s.fleets.task_forces[0].route = vec![StarId(2)];
+        assert!(details(&s, me).ends_with(&s.galaxy.names[2]));
     }
 
     #[test]
