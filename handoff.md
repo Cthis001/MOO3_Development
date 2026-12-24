@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before is
-`git show 7375793:handoff.md` (section 9); its open points still stand.
+`git show a80fba9:handoff.md` (the galaxy map's drawing); its "For the next QA" and
+"Left" still stand, as do the older ones it names.
 
 ## What this thread did
 
