@@ -1,6 +1,7 @@
 //! An open drop-down's list. The original's drop-downs (`DDMENUTX`,
 //! `tDropDownMenuText`) open a list under their box, or above it where it
-//! would run off the foot of the screen (`0x6feb60`); a click on a line
+//! would reach the foot of the screen (`0x6feb60`); the planets screen's
+//! open above wherever there is room. A click on a line
 //! picks it and a click anywhere else closes the list.
 //!
 //! The list (`0x6fedc0`) is made of the box's own picture, whose seven rows
@@ -172,6 +173,17 @@ pub fn press(p: [f32; 2]) -> bool {
     })
 }
 
+/// Whether `p` is on the open list or its box, where a right press does
+/// nothing (`0x6fde90`: it closes the list only from off both).
+pub fn holds(p: [f32; 2]) -> bool {
+    let within =
+        |at: [f32; 2], size: [f32; 2]| (0..2).all(|i| (at[i]..at[i] + size[i]).contains(&p[i]));
+    LIVE.with(|l| {
+        let live = l.borrow().filter(|_| up());
+        live.is_some_and(|l| within(l.of, l.size) || within(l.at, [l.size[0], l.tall()]))
+    })
+}
+
 /// The pointer moved to `p` with the button down: a held thumb follows it.
 /// Whether one is held.
 pub fn drag(p: [f32; 2]) -> bool {
@@ -212,14 +224,34 @@ pub fn wheel(by: isize) -> bool {
 impl Dropdown {
     /// The list of the box at `at` of `size`.
     pub fn open(at: [f32; 2], size: [f32; 2], items: Vec<Item>, picked: usize) -> Dropdown {
+        Dropdown::place(at, size, items, picked, false)
+    }
+
+    /// [`Dropdown::open`] for a box with the original's flag to open its
+    /// list above it (`+0xbc`). Only the planets screen's four have it
+    /// (`0x4cd1e0` to `0x4cd2d0`).
+    pub fn open_above(at: [f32; 2], size: [f32; 2], items: Vec<Item>, picked: usize) -> Dropdown {
+        Dropdown::place(at, size, items, picked, true)
+    }
+
+    /// Where a box's list goes (`0x6feb60`): `above` is its flag. A list
+    /// that touches the screen's foot counts as over it, and one as high
+    /// as the room above the box as too high for it.
+    fn place(
+        at: [f32; 2],
+        size: [f32; 2],
+        items: Vec<Item>,
+        picked: usize,
+        above: bool,
+    ) -> Dropdown {
         let tall = size[1] * items.len().min(SHOWN) as f32;
-        // Above only where it fits there and not below (`0x6feb60`).
+        // One with a scroll bar is two pixels higher (`0x6fedc0`).
+        let frame = if items.len() > SHOWN { 2.0 } else { 0.0 };
         let below = at[1] + size[1];
-        let y = if below + tall > SCREEN_HIGH && tall <= at[1] {
-            at[1] - tall
-        } else {
-            below
-        };
+        let over = below + tall + frame >= SCREEN_HIGH;
+        let fits = tall + frame < at[1];
+        let up = if above { fits || over } else { fits && over };
+        let y = if up { at[1] - tall } else { below };
         let first = LIVE
             .with(|l| *l.borrow())
             .filter(|l| same(l.of, at) && l.total == items.len())
@@ -435,6 +467,41 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_box_with_the_flag_opens_its_list_above_wherever_it_fits() {
+        let top = |y: f32, n: usize, above: bool| {
+            let items = (0..n).map(|i| Item::from(i.to_string())).collect();
+            let (at, size) = ([10.0, y], [50.0, 20.0]);
+            let list = if above {
+                Dropdown::open_above(at, size, items, 0)
+            } else {
+                Dropdown::open(at, size, items, 0)
+            };
+            list.at[1]
+        };
+        // Room both ways: the flag decides.
+        assert_eq!((top(300.0, 5, false), top(300.0, 5, true)), (320.0, 200.0));
+        // Too little above: both open below; exactly enough is too little.
+        assert_eq!((top(100.0, 5, false), top(100.0, 5, true)), (120.0, 120.0));
+        assert_eq!(top(101.0, 5, true), 1.0);
+        // Below, a list that touches the foot is over it.
+        assert_eq!((top(479.0, 5, false), top(480.0, 5, false)), (499.0, 380.0));
+        // Ten lines and a scroll bar are two pixels higher than ten lines.
+        assert_eq!((top(201.0, 10, true), top(201.0, 11, true)), (1.0, 221.0));
+        assert_eq!(top(203.0, 11, true), 3.0);
+        assert_eq!(
+            (top(379.0, 10, false), top(379.0, 11, false)),
+            (399.0, 179.0)
+        );
+        // Room neither way (never so on the game's screens): only the flag's
+        // box still opens above.
+        let tall = |above| {
+            let items = (0..4).map(|i| Item::from(i.to_string())).collect();
+            Dropdown::place([0.0, 200.0], [50.0, 100.0], items, 0, above).at[1]
+        };
+        assert_eq!((tall(false), tall(true)), (300.0, -200.0));
+    }
+
+    #[test]
     fn a_long_list_shows_ten_lines_beside_a_scroll_bar() {
         // Ten lines fit without a bar.
         assert!(!list_of(100.0, 10, 0).scrolls());
@@ -487,6 +554,23 @@ pub(crate) mod tests {
         assert!(!press([50.0, 125.0]) && !wheel(1));
         begin();
         assert_eq!(first(), 0);
+    }
+
+    #[test]
+    fn an_open_list_and_its_box_hold_the_right_button() {
+        begin();
+        begin();
+        assert!(!holds([15.0, 125.0]), "no list is open");
+        list(100.0).pictures(&mut Fake);
+        for on in [[15.0, 105.0], [15.0, 125.0], [59.0, 179.0]] {
+            assert!(holds(on), "{on:?}");
+        }
+        for off in [[15.0, 99.0], [15.0, 181.0], [61.0, 125.0], [9.0, 125.0]] {
+            assert!(!holds(off), "{off:?}");
+        }
+        begin();
+        assert!(!holds([15.0, 125.0]), "drawn without it");
+        begin();
     }
 
     #[test]
