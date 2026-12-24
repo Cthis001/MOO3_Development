@@ -32,6 +32,7 @@ fn desk() -> Option<(GameState, (usize, u8), Layouts)> {
 struct Desk<'a> {
     screen: PlanetScreen,
     state: &'a GameState,
+    me: EmpireId,
     at: (usize, u8),
     layouts: &'a Layouts,
     names: Names,
@@ -44,6 +45,7 @@ impl<'a> Desk<'a> {
         Desk {
             screen: PlanetScreen::open(Opener::List),
             state,
+            me: ME,
             at,
             layouts,
             names: Names::default(),
@@ -56,7 +58,7 @@ impl<'a> Desk<'a> {
         Game {
             state: self.state,
             names: &self.names,
-            player: Some(ME),
+            player: Some(self.me),
             star: self.at.0,
             orbit: self.at.1,
             queued: &self.orders,
@@ -85,13 +87,11 @@ impl<'a> Desk<'a> {
         match done {
             Done::Order(c) => self.orders.push(c.clone()),
             Done::Instead(old, new) => {
-                let at = self.orders.iter().rposition(|c| c == old).unwrap();
-                self.orders.remove(at);
-                self.orders.push(new.clone());
-            }
-            Done::Not(old) => {
-                let at = self.orders.iter().rposition(|c| c == old).unwrap();
-                self.orders.remove(at);
+                for old in old {
+                    let at = self.orders.iter().rposition(|c| c == old).unwrap();
+                    self.orders.remove(at);
+                }
+                self.orders.extend(new.iter().cloned());
             }
             _ => {}
         }
@@ -106,6 +106,31 @@ impl<'a> Desk<'a> {
         let q = [at[0] + size[0] / 2.0, at[1] + size[1] / 2.0];
         let mut screen = self.screen.clone();
         let done = screen.drop(&self.game(), q).unwrap();
+        self.screen = screen;
+        self.give(&done);
+        done
+    }
+
+    /// Presses the slider of `category` on its thumb and lets go `by`
+    /// pixels across.
+    fn slide(&mut self, category: usize, by: f32) -> Done {
+        let g = self.game();
+        let layers = self.screen.layers(&g);
+        let (name, ..) = ms::FUNDING.iter().find(|f| f.1 == category).unwrap();
+        let bar = layers[1].area(name).unwrap();
+        let p = g.planet().unwrap();
+        let share = ms::spending_share(p, g.star, category, g.queued);
+        // The arrows at its ends lie over the thumb.
+        let along = (bar.size[0] * f32::from(share) / 1000.0).round();
+        let x = bar.at[0] + along.clamp(2.0, bar.size[0] - 2.0);
+        let y = bar.at[1] + 10.0;
+        let mut screen = self.screen.clone();
+        let done = screen.press(&g, [x, y], false, false).unwrap();
+        self.screen = screen;
+        self.give(&done);
+        let mut screen = self.screen.clone();
+        screen.drag(&self.game(), [x + by, y]);
+        let done = screen.drop(&self.game(), [x + by, y]).unwrap();
         self.screen = screen;
         self.give(&done);
         done
@@ -646,29 +671,24 @@ fn the_economics_panel_sets_funding_and_the_gift() {
     let on = d.view(1).checks["GiftEmpR"];
     d.press("GiftEmpR");
     assert_eq!(d.view(1).checks["GiftEmpR"], !on);
-    // The research bar's right end is all of the budget.
-    let research = moo3_sim::spending::RESEARCH as u8;
-    d.row(|a| a == Act::Share(research, 1000));
-    assert_eq!(d.view(1).texts["RschFndR"], "100%");
-    // Dragged on, the bar gives one order, the last; back where it was,
-    // none.
+    // The bar's right end is all of the budget, and the others give what
+    // is not left over. Taken further it gives nothing new.
+    let research = moo3_sim::spending::RESEARCH;
     let given = d.orders.len();
-    let shares = d.acts().into_iter().filter_map(|a| match a {
-        Act::Share(k, share) if k == research && (100..900).contains(&share) => Some(share),
-        _ => None,
-    });
-    let shares: Vec<u16> = shares.collect();
-    let (first, last) = (shares[0], shares[shares.len() - 1]);
-    let on = |share| move |a| a == Act::Share(research, share);
-    let done = d.drag(on(first), on(last));
-    let to = |c: &Command| matches!(c, Command::SetSpendingShare { share, .. } if *share == last);
-    assert!(matches!(&done, Done::Instead(_, c) if to(c)), "{done:?}");
-    assert_eq!(d.orders.len(), given + 1);
-    assert!(matches!(d.drag(on(first), on(last)), Done::Not(_)));
-    assert_eq!(d.orders.len(), given + 1);
-    d.orders.truncate(given);
+    d.slide(research, 80.0);
+    assert_eq!(d.view(1).texts["RschFndR"], "100%");
+    assert_eq!(d.view(1).texts["MiltFndR"], "0%");
+    let of = |c: &&Command| matches!(c, Command::SetSpendingShare { category: 5, .. });
+    assert_eq!(d.orders.iter().filter(of).count(), 1);
+    d.slide(research, 5.0);
+    assert_eq!(d.orders.iter().filter(of).count(), 1);
+    // Dragged again, the bar's order takes the place of the last.
+    d.slide(research, -30.0);
+    assert_eq!(d.view(1).texts["RschFndR"], "60%");
+    assert_eq!(d.orders.iter().filter(of).count(), 1);
+    assert!(d.orders.len() > given);
     d.row(|a| a == Act::Funding(2, false));
-    assert_eq!(d.view(1).texts["RschFndR"], "95%");
+    assert_eq!(d.view(1).texts["RschFndR"], "59%");
     d.press("RBtnR002");
     assert!(!d.view(1).texts["RschFndR"].contains('%'));
     play(&state, d.orders);
@@ -1061,4 +1081,176 @@ fn space_matches_the_original_on_the_turn_200_save() {
         press(&mut screen, ms::DISBAND_SELECTED),
         Some(Done::Stay)
     ));
+}
+
+/// Achird I on the turn-200 KLACKON save, on its larger ECONOMICS panel;
+/// `None` without the save.
+fn achird(run: impl FnOnce(&mut Desk)) {
+    let (Some((state, me, names)), Some((_, _, layouts))) = (ms::tests::turn_200(), desk()) else {
+        return;
+    };
+    let star = (0..state.galaxy.systems.len())
+        .find(|s| ms::planet_name(&state, *s, 0).starts_with("Achird "))
+        .unwrap();
+    let orbit = state.galaxy.systems[star].as_ref().unwrap().planets[0].orbit;
+    let mut d = Desk::new(&state, (star, orbit), &layouts);
+    d.me = me;
+    d.names = names;
+    d.press("ToPF2Btn");
+    run(&mut d);
+}
+
+/// Production, Pollution, Expenses, Ending Bank and the planet's
+/// Production Points.
+fn money(d: &Desk) -> [String; 5] {
+    let g = d.game();
+    let info =
+        ms::planet_info_content(g.state, g.player, g.names, g.star, g.orbit, g.queued).unwrap();
+    let panel = d.view(1).texts;
+    let said = |at: &str| panel[&format!("RevnuRct/@{at}#2")].clone();
+    let points = info.view.texts["ProdPtsR/EUINRect@121,0"].clone();
+    [
+        said("17,108"),
+        said("17,136"),
+        said("39,171"),
+        said("16,210"),
+        points,
+    ]
+}
+
+/// The shares the orders set.
+fn shares_of(orders: &[Command]) -> Vec<(u8, u16)> {
+    let share = |c: &Command| match c {
+        Command::SetSpendingShare {
+            category, share, ..
+        } => Some((*category, *share)),
+        _ => None,
+    };
+    orders.iter().filter_map(share).collect()
+}
+
+/// The figures of Achird I in QA's pictures of the original on turn 200:
+/// as the save has it, and with the military slider in the middle.
+const BEFORE: [&str; 5] = ["2681 AU", "3034 AU", "6870 AU", "108.4k AU", "1583"];
+const AFTER: [&str; 5] = ["26959 AU", "32125 AU", "60.2k AU", "55.0k AU", "4421"];
+
+/// An ordered share counts in the planet's figures before the turn is
+/// played, in both panels and on the star system screen.
+#[test]
+fn an_ordered_share_changes_the_figures_on_turn_200() {
+    achird(|d| {
+        assert_eq!(money(d), BEFORE);
+        let (star, orbit) = (d.game().star_id(), d.at.1);
+        d.orders.push(Command::SetSpendingShare {
+            star,
+            orbit,
+            category: 1,
+            share: 512,
+        });
+        assert_eq!(money(d), AFTER);
+        let g = d.game();
+        let panel = system_panel(&g, crate::system_screen::ECONOMICS, [0.0; 2]).unwrap();
+        assert_eq!(panel.words()["EndBankR#2"], AFTER[3]);
+    });
+}
+
+/// QA's figures of the original, before and after the military slider is
+/// dragged to the middle: 35 pixels.
+#[test]
+fn a_dragged_slider_changes_the_figures_as_the_originals_on_turn_200() {
+    achird(|d| {
+        assert_eq!(money(d), BEFORE);
+        // 45 thousandths, which the original writes as 4%.
+        assert_eq!(d.view(1).texts["MiltFndR"], "4%");
+        d.slide(1, 35.0);
+        assert_eq!(shares_of(&d.orders), [(1, 512)]);
+        assert_eq!(d.view(1).texts["MiltFndR"], "51%");
+        assert_eq!(money(d), AFTER);
+        // Back again, the first figures; within a thousandth nothing is
+        // left to order.
+        d.slide(1, -35.0);
+        assert_eq!(money(d), BEFORE);
+        assert!(d.orders.is_empty(), "{:?}", d.orders);
+    });
+}
+
+/// The slider's arrows go a hundredth of the budget (`0x577bf0`), or an
+/// AU while the panel shows AU.
+#[test]
+fn the_sliders_arrows_step_a_percent_or_an_au_on_turn_200() {
+    achird(|d| {
+        for percent in [5, 6, 7, 6, 5, 4] {
+            let now: i32 = d.view(1).texts["MiltFndR"]
+                .trim_end_matches('%')
+                .parse()
+                .unwrap();
+            d.row(|a| a == Act::Funding(3, percent > now));
+            assert_eq!(d.view(1).texts["MiltFndR"], format!("{percent}%"));
+        }
+        d.press("RBtnR002");
+        let now: i64 = d.view(1).texts["MiltFndR"].parse().unwrap();
+        for n in 1..=3 {
+            d.row(|a| a == Act::Funding(3, true));
+            assert_eq!(d.view(1).texts["MiltFndR"], (now + n).to_string());
+        }
+    });
+}
+
+/// A share ordered on the sliders is the planet's own once the turn is
+/// played, and the turn spends by it.
+#[test]
+fn an_ordered_share_is_spent_and_kept_when_the_turn_is_played() {
+    achird(|d| {
+        let played = |commands: Vec<Command>| {
+            let mut state = d.state.clone();
+            let r = state.advance(&[CommandBuffer {
+                issuer: Issuer::Empire(d.me),
+                turn: state.turn,
+                commands,
+            }]);
+            assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+            state
+        };
+        let share = |s: &GameState| ms::planet_at(s, d.at.0, d.at.1).unwrap().budget.shares[1];
+        let military = |s: &GameState| {
+            let p = ms::planet_at(s, d.at.0, d.at.1).unwrap();
+            moo3_sim::spending::funding(s, p, &p.budget.shares).money[1]
+        };
+        let without = played(Vec::new());
+        let mut desk = Desk::new(d.state, d.at, d.layouts);
+        desk.me = d.me;
+        desk.press("ToPF2Btn");
+        desk.slide(moo3_sim::spending::MILITARY, 35.0);
+        let with = played(desk.orders);
+        assert_eq!(share(&with), 512);
+        assert!(share(&without) < 100);
+        assert!(military(&with) > 5 * military(&without));
+        // The original opens turn 201 with 55.5k in the bank and 3777
+        // Production Points.
+        let mut after = Desk::new(&with, d.at, d.layouts);
+        after.me = d.me;
+        after.press("ToPF2Btn");
+        assert_eq!(after.view(1).texts["RevnuRct/@16,194#2"], "55.5k AU");
+        assert_eq!(money(&after)[4], "3778");
+    });
+}
+
+/// The Planets list's turns left go by the shares ordered.
+#[test]
+fn the_planets_list_counts_turns_by_an_ordered_share() {
+    achird(|d| {
+        let first = |d: &Desk, queued: &[Command]| {
+            let mut line = ms::planet_line(d.state, d.me, &d.names, d.at, [0, 0]).unwrap();
+            ms::order_planet_line(&mut line, d.state, &d.names, queued);
+            line.details_view.texts["@7,22"].clone()
+        };
+        let turns = |words: String| {
+            let n = words.rsplit(", ").next().unwrap().split(' ').next();
+            n.unwrap().parse::<i64>().unwrap()
+        };
+        let before = turns(first(d, &[]));
+        d.slide(moo3_sim::spending::MILITARY, 35.0);
+        let after = turns(first(d, &d.orders));
+        assert!(after < before, "{before} then {after}");
+    });
 }

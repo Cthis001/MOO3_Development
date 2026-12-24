@@ -3336,6 +3336,58 @@ fn a_planet_builds_ordered_ships() {
         .all(|x| x.owner == me && x.star == home && x.design == 0 && x.task_force.is_none()));
 }
 
+/// A unit trains once on the turn it is made, with the pool (`0x6736f0`):
+/// the original's saves show new units with 5 points, still recruits, who
+/// are regulars a turn later.
+#[test]
+fn a_new_unit_trains_once_the_turn_it_is_made() {
+    use moo3_sim::ground::unit;
+    use moo3_sim::{Controller, EmpireSetup, GameState};
+    let setups = [EmpireSetup {
+        name: "E0".into(),
+        controller: Controller::Human,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    }];
+    let mut s = GameState::with_empires(5, &fleet_config(), &setups);
+    let me = s.empires[1].id;
+    let home = s.empires[1].home.unwrap().0 as usize;
+    s.empires[1].troop_pool.clear();
+    let planets = &mut s.galaxy.systems[home].as_mut().unwrap().planets;
+    let planet = planets.iter_mut().find(|p| p.owner == Some(me)).unwrap();
+    // Two infantry, all but paid for.
+    planet.ship_queue = vec![moo3_sim::shipyard::BuildItem {
+        design: unit::INFANTRY as u16,
+        count: 2,
+        cost: 1,
+        min_turns: 1,
+        turns: 0,
+        progress: 0,
+        building: None,
+        troop: true,
+        governor: false,
+        region: None,
+        scrap: false,
+    }];
+    let infantry = |s: &GameState| -> Vec<(i64, usize)> {
+        let pool = s.empires[1].troop_pool.iter().flatten();
+        pool.filter(|u| u.rows.kind == unit::INFANTRY)
+            .map(|u| (u.experience, u.rows.level))
+            .collect()
+    };
+    for _ in 0..10 {
+        s.advance_turn();
+        if !infantry(&s).is_empty() {
+            break;
+        }
+    }
+    assert_eq!(infantry(&s), [(5, 0); 2], "points and level as made");
+    s.advance_turn();
+    assert_eq!(infantry(&s), [(10, 1); 2], "a turn later");
+}
+
 /// Real tables: a homeworld recruits infantry through its ground unit
 /// queue; the units join the empire's pool, ready to form forces. (The
 /// person's governor queues ships and troops of its own as well.)

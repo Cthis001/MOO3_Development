@@ -776,7 +776,10 @@ back to the pool with a regroup count of 5 (`0x59f8d0`) and reports
 `0x6736f0`) takes one off every pool unit's wait near its start
 (`0x59f8b0`) and one more near its end, where the units train
 (`0x59e560`). So the wait goes 5, 3, 1, 0 (original bug 146), and a unit
-recruited by that turn's planets (`0x6b5010`) trains on the same turn. Nothing ties a
+recruited by that turn's planets (`0x6b5010`) trains on the same turn, once:
+the pool's loop near the turn's end (`0x6738fb`) is the only call that
+trains pool units, so a new unit is a recruit with 5 points until the next
+turn makes it a regular. Nothing ties a
 pool unit to a place: a unit can join a force anywhere.
 
 Ported: `Empire::troop_pool`, `Trooper::regroup`,
@@ -882,7 +885,9 @@ points at the end of each turn, and its level follows from them (0, 10,
 | In a force that fought (`+0x44`, set after a battle by `0x59ddd0`) | 9 | 9 | 9 |
 
 Units are paid for and made before the empires' turns, so a new one learns
-at once: every new unit in the original's saves has 5 points.
+at once: every new unit in the original's saves has 5 points. (From PR 549 to
+2026-12-24 the port trained them twice, so no recruits were ever seen
+waiting; `original.rs` checks new units in every pair of saves now.)
 
 **Healing.** `0x59e560` also takes a turn off the wait and clears the
 unit's wounds. It would heal one wound only for a force on a planet whose
