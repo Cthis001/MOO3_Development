@@ -2717,6 +2717,7 @@ fn military_item(
 /// industry runs and it raises taxes for itself and the empire. Returns each
 /// empire's income, by slot. The modifiers so far are the race's own, its
 /// known technologies' effects, unrest and the unrest states' effects.
+/// Unrest rolls on the turn's shared dice (`0x6864d0`), the rest on `rng`.
 pub(crate) fn produce(
     rules: &RaceRules,
     systems: &mut [Option<StarSystem>],
@@ -2724,7 +2725,7 @@ pub(crate) fn produce(
     empires: &[EmpireEconomy<'_>],
     calmed: &[(moo3_core::StarId, u8, Fixed)],
     turn: &TurnFacts<'_>,
-    rng: &mut GameRng,
+    (rng, shared): (&mut GameRng, &mut GameRng),
 ) -> Vec<EmpireIncome> {
     let tables = &rules.population;
     let mut income = vec![EmpireIncome::default(); empires.len()];
@@ -2911,7 +2912,7 @@ pub(crate) fn produce(
                     causes.add("OppBad", raises.raising(unrest_tags::UNREST));
                 }
             }
-            update_unrest(gov, region, &m, rng);
+            update_unrest(gov, region, &m, shared);
             // A region in revolt wrecks what is around it (`0x6be950`),
             // before the next region's unrest is worked out.
             if region.population > Fixed::ZERO && region.unrest_state == crate::government::REVOLT {
@@ -2919,7 +2920,7 @@ pub(crate) fn produce(
                     .get(i)
                     .copied()
                     .unwrap_or(Fixed::ONE);
-                wrecked += crate::government::revolt(&rules.research, planet, i, max, rng);
+                wrecked += crate::government::revolt(&rules.research, planet, i, max, shared);
             }
         }
         planet.unrest_causes = causes.sorted();
