@@ -1612,6 +1612,25 @@ fn thumb_in(layout: &Layout, rect: &Node) -> Option<String> {
         .find_map(|c| hook_tag(layout, c, "SCRLTHMB").or_else(|| thumb_in(layout, c)))
 }
 
+/// The first `SDYNTHMB` name inside `rect`: the thumb of a list that moves
+/// by whole lines.
+fn line_thumb_in(layout: &Layout, rect: &Node) -> Option<String> {
+    layout
+        .children(rect)
+        .into_iter()
+        .find_map(|c| hook_tag(layout, c, "SDYNTHMB").or_else(|| line_thumb_in(layout, c)))
+}
+
+/// As [`bar_name`], for a list that moves by whole lines in the box `name`,
+/// which holds the list and the bar beside it.
+pub fn line_bar_name(layout: &Layout, name: &str) -> Option<String> {
+    let rect = layout
+        .nodes
+        .iter()
+        .find(|n| n.kind == moo3_data::layout::Kind::Rect && n.name.text() == name)?;
+    line_thumb_in(layout, rect).or_else(|| thumb_in(layout, rect))
+}
+
 /// The name of the scroll bar thumb in the box `name`, by which
 /// [`View::thumbs`] and [`View::still`] place it, for a list whose rows
 /// are laid out elsewhere.

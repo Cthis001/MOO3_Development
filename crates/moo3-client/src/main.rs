@@ -4450,7 +4450,8 @@ impl Hud {
                 if let Some(list) = list.iter().find(|a| a.name == main_screen::PLANET_LIST) {
                     let fit = main_screen::planet_fit(lines, list);
                     table.rows.drain(..self.planet_bar.first(fit));
-                    self.planet_bar.show(screen, &list.name, fit, &mut view);
+                    self.planet_bar
+                        .show(screen, main_screen::PLANET_SCROLL, fit, &mut view);
                 }
                 // The order buttons show (the original's
                 // `but_radio02_2pb`), each greyed by its own test, and all
@@ -7002,16 +7003,17 @@ impl Hud {
                 // A planet's line opens its information screen; a right
                 // click picks its star on the map and closes the screen,
                 // so the system panel shows it.
-                let list = tables
-                    .iter()
-                    .find(|a| a.name == main_screen::PLANET_LIST && a.contains(q));
+                let list = tables.iter().find(|a| {
+                    a.name == main_screen::PLANET_LIST
+                        && (a.contains(q) || main_screen::on_planet_bar(a, q))
+                });
                 let id = main_screen::shown_empire(state, player);
                 if let (Some(list), Some(id)) = (list, id) {
                     let (_, _, spots) =
                         main_screen::planets_list(state, id, &self.names, self.planet_picks());
                     let fit = main_screen::planet_fit(spots.len(), list);
                     let y = q[1] - list.at[1];
-                    if scroll_bar::over(list, q) {
+                    if main_screen::on_planet_bar(list, q) {
                         self.planet_bar = self.planet_bar.press(y, fit);
                         return (true, None);
                     }

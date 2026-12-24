@@ -18,7 +18,9 @@ lists" and "Lists that scroll by pixels".
   SELECTED is pressed (original's fault, `original-bugs.md` row 158).
 * A new or loaded game opens on its own map.
 
-CHECKED
+Checked with the real files on the KLACKON turn 200 save, at 800 by 600: the
+panels, Planets, Exchange Items, ESPIONAGE, Victory and Achird I. All of the
+client's tests pass with the install.
 
 ## False alarms
 
@@ -33,5 +35,9 @@ CHECKED
 * Page Up, Page Down, Up and Down over the Planets list do nothing yet
   (`0x7075a0`). Ship Design, End Game and the Combat Scheduler round a dragged
   thumb to the nearest line where the original rounds down.
+* Seen in passing, cause not looked for: LOAD GAME and LOAD DEV PLAN show a black
+  tick at the foot of the list's left edge (x 107 to 115, y 389 at 800 by 600);
+  the slanted edges of the planet screen's UNREST and POPULATION CHANGES tabs
+  start 10 and 25 pixels too far left and cut through the S of CHANGES.
 * Opening ESPIONAGE from the LEADERS tab may grey RECRUIT at once in the
   original (read from the code); QA saw it lit, so the port lights it.
