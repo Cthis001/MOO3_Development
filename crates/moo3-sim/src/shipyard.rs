@@ -153,12 +153,31 @@ pub fn progress(queue: &mut Vec<BuildItem>, points: i64) -> Vec<BuildItem> {
     progress_checked(queue, points, |_| true).0
 }
 
+/// [`progress`] with points the empire's military grants bought
+/// (`0x665470` with its last argument 0): it does not count as a turn of
+/// building, except for an item that costs nothing.
+pub(crate) fn progress_granted(queue: &mut Vec<BuildItem>, points: i64) -> Vec<BuildItem> {
+    // The points are read unsigned, so a negative count is no limit.
+    let points = if points < 0 { i64::MAX } else { points };
+    put_points(queue, points, 0, |_| true).0
+}
+
 /// [`progress`], with `check` asked first about each item reached (the
 /// improvement queue's areas, `0x64b7a0`): an item it refuses leaves the
 /// queue unbuilt, and is returned second.
 pub fn progress_checked(
     queue: &mut Vec<BuildItem>,
     points: i64,
+    check: impl FnMut(&mut BuildItem) -> bool,
+) -> (Vec<BuildItem>, Vec<BuildItem>) {
+    put_points(queue, points, 1, check)
+}
+
+/// `0x665470`: each item that takes points has had `turn` turns more.
+fn put_points(
+    queue: &mut Vec<BuildItem>,
+    points: i64,
+    turn: i64,
     mut check: impl FnMut(&mut BuildItem) -> bool,
 ) -> (Vec<BuildItem>, Vec<BuildItem>) {
     let mut left = points.min(i64::from(i32::MAX));
@@ -174,7 +193,7 @@ pub fn progress_checked(
         if item.cost == 0 {
             item.turns += 1;
         } else if item.progress < item.cost {
-            item.turns += 1;
+            item.turns += turn;
             let mut want = (item.cost - item.progress).max(1);
             want = (want - (item.min_turns - item.turns).max(0)).max(0);
             let given = left.min(want).max(0);

@@ -10829,6 +10829,48 @@ fn grants_reach_the_planets_that_asked() {
     assert_eq!(money(&mut with, far).1, 0);
 }
 
+/// Military grants (budget item 1) buy build points for the military
+/// queues on top of the planets' own money, and what finds nothing to
+/// build comes back. A person's empire spends them too (a computer's
+/// finance ministry would set the item afresh here).
+#[test]
+fn military_grants_speed_up_the_military_queues() {
+    use moo3_sim::empire::{Controller, MILITARY_GRANTS};
+    use moo3_sim::shipyard::BuildItem;
+    let mut s = calm_world(|_| {});
+    let (star, orbit) = home_planet(&s, 1);
+    let ship = |cost| BuildItem {
+        design: 0,
+        count: 1,
+        cost,
+        min_turns: 1,
+        turns: 1,
+        progress: 0,
+        building: None,
+        troop: false,
+        governor: false,
+        region: None,
+    };
+    s.empires[1].controller = Controller::Human;
+    let turn = |cost: Option<i64>, money| {
+        let mut s = s.clone();
+        s.empires[1].budget_items[MILITARY_GRANTS] = money;
+        let p = planet_at(&mut s, star, orbit);
+        assert!(p.economy.industry > Fixed::ZERO);
+        p.ship_queue = cost.map(ship).into_iter().collect();
+        s.advance(&[]);
+        let treasury = s.empires[1].treasury;
+        let q = &planet_at(&mut s, star, orbit).ship_queue;
+        (q.first().map_or(0, |i| i.progress), treasury)
+    };
+    let (own, before) = turn(Some(1_000_000), 0);
+    let (helped, after) = turn(Some(1_000_000), 40);
+    assert!(helped > own, "{helped} after {own}");
+    assert_eq!(after, before - 40);
+    // Nothing to build: all of it comes back.
+    assert_eq!(turn(None, 40).1, turn(None, 0).1);
+}
+
 /// The system's tax goes to one of the empire's planets there: the first
 /// it had, until it loses it.
 #[test]

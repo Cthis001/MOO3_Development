@@ -1,51 +1,43 @@
-# Handoff: the Victory screen (row 8.6), 2026-12-23
+# Handoff: military grants build (row 5.8), 2026-12-23
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs
-before are `git show 201aa30:handoff.md` (the ORION SENATE tab),
-`git show 8a1ec29:handoff.md` (QA round 15 screens) and
-`git show 6dbbf4b:handoff.md` (SHIP TASK FORCE finished, the star panel):
-their "Left" and "For the next QA" still stand, as do the older ones they
-name.
+before are `git show 65d445e:handoff.md` (the Victory screen),
+`git show 201aa30:handoff.md` (the ORION SENATE tab) and
+`git show 8a1ec29:handoff.md` (QA round 15 screens): their "Left" and "For
+the next QA" still stand, as do the older ones they name.
 
 ## What this thread did
 
-Plan: [`docs/plans/8.6-victory-screen.md`](docs/plans/8.6-victory-screen.md);
-write-up: `docs/reverse-engineering/ui-layouts.md`, "The Victory screen's
-figures" and "Victory screen's HISTORY list".
+The question was why the original finished a `SystemColony` ship on turn 27
+of a save where the port had none by turn 51. Plan:
+[`docs/plans/5.8-system-colony-ship.md`](docs/plans/5.8-system-colony-ship.md).
 
-* OVERVIEW opens on the first empire of its list, the New Orions once met.
-  Its figures, the unrest mean, the ship counts, the allies and enemies and
-  the relation lines follow the original's rules. The empire and Rules of
-  Engagement boxes are drop-downs that open a list.
-* A person can set the Rules of Engagement (`Command::SetBorderPolicy`). The
-  sim already kept, hashed, imported and read the policy (computer players'
-  ground units, battle retreats and missions, war losses, spies); no reader
-  is missing.
-* HISTORY lists the power graph's empires in order of appearance, those lost
-  since too, and shows race names.
-* STATUS counts the New Orions, shows the last Senate share, the score and
-  the place, and one line an expedition. The X's tell only the player's part.
-* DEPLOY uses the computer players' builder. A second DEPLOY in one turn no
-  longer picks the ships of the first.
-* The Senate keeps the last count's shares (`Senate::shares`, read from a
-  save). They are not hashed, since no rule reads them; no golden hash moved.
-* Bugs 121 and 122 recorded.
+* The order rule was right. Military queues were about a tenth too slow:
+  the port paid the military grants (budget item 1) and bought nothing.
+* `0x633990` is ported (`crates/moo3-sim/src/military_grants.rs`), for a
+  person's empire too. Money it cannot use goes back into the treasury.
+  Write-up: `economy-turn.md`, "Military grants"; the ship counts before and
+  after are in `ai.md`, "How often system colony ships come".
+* Build points against the autosaves went from 0.79 to 0.92 of the
+  original's to 0.99 to 1.04. `driver.sh compare` moved by a few matches
+  only (gross 120 to 123, taxes in 137 to 138 of 654; none fell overall).
+* Bugs 123 and 124 recorded. No golden hash moved: those games have no
+  rules loaded. Games with the install's rules do play out differently.
 
 ## Left
 
-* Whether the original's ship counts include task forces in flight is not
-  settled. The port counts them.
-* The Senate's and the X's headings go grey when that victory is off: not
-  ported. "Graph Empire History By" still steps on a click instead of opening
-  a list, and the graph's scroll bars do not work. Forced labour always shows
-  Allowed (not in the sim).
-* `tests/original.rs`: nine tests fail with the install as it is, on main too.
-  They expect the turn-1 game's autosaves, and `AutoSaveHistory` now holds a
-  KLACKON game at turns 196 to 200.
+* The person's empire builds 2 to 4% more than the original in the long
+  autosave run. Not looked into; its queues there also hold the person's own
+  orders, which the compare does not replay.
+* In the other pair of saves (`qa_saves_v13`, turn 1) the original put 13
+  and 6 points into the person's Colony Ship and the port 5 and 5.
+* The original's turn 27 is one game. The port now does that in 20 of 300.
+* `tests/original.rs`: the same nine tests fail with the install as it is,
+  on main too (the handoff before says why).
 
 ## For the next QA
 
-Compare OVERVIEW in both games for an empire in debt and one with several
-enemies.
+From the turn-2 save, END TURN only: the first colony ship should come on
+turn 13 or 14 and the second mostly by turn 19, as in the original.
