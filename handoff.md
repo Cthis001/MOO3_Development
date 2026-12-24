@@ -4,9 +4,9 @@ This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md).
 
-The handoff before is `git show acfa810:handoff.md` (the FLEETS tab). Its "Next"
-(Pinell's Enemy Strength, row 8.1) and "Left" still stand, as do the older ones
-it names, among them PR #508's (`git show 7375793:handoff.md`).
+The handoff before is `git show a83be52:handoff.md` (Race Picks and the save
+lists). What it and the ones it names list as left, next or for the next QA
+still stands.
 
 ## What this thread did
 
