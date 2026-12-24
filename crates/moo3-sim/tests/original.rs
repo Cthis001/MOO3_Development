@@ -1810,3 +1810,24 @@ fn saved_infrastructure_goes_by_last_turns_labourers() {
     println!("{near} of {all} regions");
     assert!(near * 100 >= all * 92, "{near} of {all}");
 }
+
+/// The spending figures clean pollution up at the planet's own modifiers
+/// (its buildings, events and specials too), as the turn does
+/// (`0x6a0570`, `0x6a02c0`).
+#[test]
+fn saved_planets_clean_up_at_their_own_price() {
+    let (mut same, mut all) = (0, 0);
+    for (played, _) in played_pairs() {
+        let planets = played.galaxy.systems.iter().flatten();
+        for p in planets.flat_map(|s| &s.planets) {
+            if p.owner.is_none() || p.economy.industry.trunc() == 0 {
+                continue;
+            }
+            let (spent, _) = moo3_sim::spending::planet_spending(&played, p);
+            all += 1;
+            same += u32::from(spent.pollution == p.budget.pollution.cost(spent.production));
+        }
+    }
+    println!("{same} of {all} planets");
+    assert!(same * 100 >= all * 95, "{same} of {all}");
+}

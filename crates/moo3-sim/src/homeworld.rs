@@ -1401,6 +1401,20 @@ fn planet_modifiers(
     mods
 }
 
+/// An owned planet's modifiers as they stand, for what reads them outside
+/// the economy turn; none without rules or an owner. The government areas'
+/// pushes, which only the turn works out, are not among them.
+pub fn own_modifiers(state: &crate::GameState, planet: &Planet) -> Modifiers {
+    let owner = planet.owner.and_then(|o| state.empire(o));
+    let (Some(rules), Some(e)) = (state.races.as_deref(), owner) else {
+        return Modifiers::default();
+    };
+    rules
+        .race_for(e.id, e.race)
+        .map(|info| planet_modifiers(&info, rules, &e.effects(), planet))
+        .unwrap_or_default()
+}
+
 /// What a planet of `empire` adds up for one tag, over the race, the
 /// empire, the planet's events and specials and its buildings.
 pub(crate) fn planet_tag(

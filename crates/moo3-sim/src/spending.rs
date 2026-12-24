@@ -575,7 +575,7 @@ pub fn funding(
     let (Some(rules), Some(owner)) = (state.races.as_deref(), planet.owner) else {
         return out;
     };
-    let mods = state.empire_modifiers(owner);
+    let mods = crate::homeworld::own_modifiers(state, planet);
     let level =
         |tag: &str| usize::try_from(mods.add(crate::modifiers::Tag::new(tag)).round()).unwrap_or(0);
     let (b, l) = (&planet.budget, &planet.economy);
@@ -674,10 +674,10 @@ fn planned_money(
 /// its part of what the three queues' planned money buys together. A queue
 /// with nothing left to pay for gets none.
 pub fn military_points(state: &crate::state::GameState, planet: &crate::system::Planet) -> i64 {
-    let (Some(rules), Some(owner)) = (state.races.as_ref(), planet.owner) else {
+    let (Some(rules), Some(_)) = (state.races.as_ref(), planet.owner) else {
         return 0;
     };
-    let mods = state.empire_modifiers(owner);
+    let mods = crate::homeworld::own_modifiers(state, planet);
     let level =
         usize::try_from(mods.add(crate::modifiers::Tag::new("OverProd")).round()).unwrap_or(0);
     let prices = &rules.dea.overdrive_production;
@@ -732,10 +732,10 @@ pub fn planet_spending(
     state: &crate::state::GameState,
     planet: &crate::system::Planet,
 ) -> (Expenses, i64) {
-    let (Some(rules), Some(owner)) = (state.races.as_ref(), planet.owner) else {
+    let (Some(rules), Some(_)) = (state.races.as_ref(), planet.owner) else {
         return (Expenses::default(), 0);
     };
-    let mods = state.empire_modifiers(owner);
+    let mods = crate::homeworld::own_modifiers(state, planet);
     let level =
         usize::try_from(mods.add(crate::modifiers::Tag::new("OverProd")).round()).unwrap_or(0);
     let prices = &rules.dea.overdrive_production;
