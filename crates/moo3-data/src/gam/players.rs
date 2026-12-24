@@ -122,18 +122,23 @@ pub struct Target {
     pub field_18: u32,
 }
 
-/// A mark the AI's military keeps (`0x5ce630`, `0x5ce690`).
+/// A planet the empire wants a colony or an outpost on, which its military
+/// keeps (`0x5ce630`, `0x5ce690`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Mark {
-    pub field_04: [u8; 3],
-    pub field_07: u8,
+    /// The planet: its star, its orbit and a third byte.
+    pub planet: [u8; 3],
+    /// For a colony, how much of the settlers wanted is there or on its
+    /// way, in percent; below 100 more are sent. For an outpost, 0 while a
+    /// ship is wanted and 1 once one goes.
+    pub sent: u8,
 }
 
 fn mark(r: &mut Reader) -> Result<Mark> {
     r.version()?;
     Ok(Mark {
-        field_04: r.array(|r| r.u8())?,
-        field_07: r.u8()?,
+        planet: r.array(|r| r.u8())?,
+        sent: r.u8()?,
     })
 }
 
@@ -146,6 +151,7 @@ pub struct AiMilitary {
     /// A list of numbers for each of the 32 empire slots.
     pub by_empire: Vec<Vec<u32>>,
     pub targets: Indexed<Target>,
+    /// The colony targets (`+0x1dc`), then the outpost targets (`+0x1e8`).
     pub marks: [Vec<Mark>; 2],
     pub field_b: [u32; 32],
     pub tags: Vec<u64>,

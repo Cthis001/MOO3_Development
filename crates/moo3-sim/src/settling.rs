@@ -383,9 +383,16 @@ impl Map<'_> {
 /// The report's factor on a planet's worth (`0x6a81e0`, the AI branch),
 /// before it is squared. 0 when no colony of the empire is in reach.
 pub(crate) fn situation(r: &Report) -> Fixed {
-    if !r.reach {
-        return Fixed::ZERO;
+    if r.reach {
+        listed_situation(r)
+    } else {
+        Fixed::ZERO
     }
+}
+
+/// The same for a planet on one of the empire's own lists (mode 1), which
+/// need not be in reach of a colony.
+pub(crate) fn listed_situation(r: &Report) -> Fixed {
     let mut f = Fixed::ONE;
     if r.enemy_near {
         f = f * dec("0.6");
@@ -471,6 +478,12 @@ pub(crate) fn target_value(base: Fixed, class: i64, terraform: i64, f: Fixed) ->
         v = if c < 6 { v.div_int(4) } else { v.div_int(8) };
     }
     crate::projects::ceil(v * (f * f))
+}
+
+/// A listed planet's worth (`0x6a81e0` in mode 1): the climate does not
+/// count.
+pub(crate) fn listed_value(base: Fixed, f: Fixed) -> i64 {
+    crate::projects::ceil(base * (f * f))
 }
 
 /// The original's weighted list in its plain mode (`0x420090(0)`): each
