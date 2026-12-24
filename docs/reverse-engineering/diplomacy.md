@@ -348,7 +348,23 @@ message's emphasis picks a `MissedByModifier` row that scales the
 emphasis's `EmphasisModifiers` value; a roll of 1 to 100 plus that plus
 slot 5 is compared with `MaxRefuse` (refuse, 0), `MaxNoAns` (no answer,
 1), `MaxStall` (stall, 2) and `MaxCounter` (counter, 3), and above that
-the offer is accepted (4). The AI's turn `0x6210b0` builds its possible
+the offer is accepted (4).
+
+**The emphasis never counts (8.4).** `ForeignRelations.txt` has the headings
+of these two tables (`BaseValue`, `CRmult`) on the `RowHeadingsStart` line and
+nothing on the `ColumnHeadingsStart` line. The reader counts a table's columns
+from the second line only (`0x6f5670`), so both have none, and looking up a
+cell (`0x6f63b0`) of column 0 finds nothing. The loader (`0x5bf110`, at
+`0x5bfce3` and `0x5bfd3d`) then stores nothing: the seven multipliers at
+`+0xb50` stay 0 as they were made (`0x6f3af0`), and the emphasis's part of the
+roll is always 0. This is not the shift of `SpyNames.txt`
+([`spies.md`](spies.md)), whose table has a column: the text after
+`RowHeadingsStart` is a row 0 here as well, but no row is ever read. No other
+shipped table lacks its column headings. The port read them until 8.4, so its
+computer empires minded how an offer was worded. The reply's own emphasis
+still goes by how far the two rolls were from the message's.
+
+The AI's turn `0x6210b0` builds its possible
 messages (`0x5b6070`) and picks one by lottery.
 
 ### What the port does
@@ -1024,8 +1040,39 @@ technologies (59).
 `planet_value::worth_to` and `GameState::hand_over`. The worth to the
 receiver is worked out when the message is sent, not when it is read. The
 computer empires' own draws (which the shipped rules never reach) leave
-planets out. On the diplomacy screen the other empire's planets are listed
-once the player has seen their surface.
+planets out. On the diplomacy screen all of the other empire's planets but
+its capital are listed, seen or not ("The order of the lists").
+
+### The order of the lists (8.4)
+
+The trade pane (`0x430850`, called by `0x432480` for a new exchange and
+`0x434370` for an incoming one) walks the four lists of `0x5bcd40` one after
+the other and adds a row for each item. It sorts nothing and leaves nothing
+out, so the lists' own order is what shows, and what a player has not seen
+shows too.
+
+* **Planets** (`0x5b9630`) come from the giver's list (empire slot 181,
+  `0x6763b0`, then `0x6b5080` for the empire, its sectors and their systems):
+  each system in the order the empire came to have it, each planet in the
+  order the system got it. The save keeps this order; the port has it in
+  `Empire::holdings` and, for systems lost and won back, `Empire::systems`
+  (`GameState::planet_order`). Planets gained in one turn join in map order,
+  which is the port's own choice ("The order (7.4)" in
+  [`economy-turn.md`](economy-turn.md)).
+* **Technologies** (`0x5b9cb0`) come from `0x55bfe0`, which walks the map of
+  technologies (`+0x3fc`) from its first key to its last (`0x415910`) and
+  puts each at the end of its list (`0x5632c0`). The keys compare from the
+  id's last letter back (`research::map_order`): `Beam_10`, `AFBeam10`,
+  `APBeam10`, `CnBeam10`, `AFMass10` come before `Beam10M1`, a
+  miniaturization. Miniaturizations are not left out, only later. `0x55bfe0`
+  also passes over a known technology still funded at level 2 or more; none
+  is, for a project's funding is set to 0 when it completes.
+
+Checked on the original's turn 200 save: both sides begin as its screen does.
+
+A computer empire draws its items by weight from these same lists
+(`0x6207e0`, `0x6209b0`), so their order also decides which item a die lands
+on, and the port's draws go by it too.
 
 ### Promises as items (pass 184)
 
