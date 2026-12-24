@@ -26,3 +26,19 @@ each game.
    (`0x69c8b0`), and the average fill of Tarsin II, on turn 200.
 5. Original-save tests on the PC, write-up, handoff, PR, merge on green
    Windows and Linux.
+
+## Outcome (2026-12-24)
+
+* **Growth (135): luck, no rule changed.** The extra people are migrants. In 20
+  of 32 games of the port with other dice nobody comes and the colony grows as
+  the original's; small planets take people about as often in both games
+  (151 and 144 of 246 planet turns). Figures and the reason:
+  `docs/reverse-engineering/migration.md`, "A new colony's first turns are
+  luck". QA's own run is a rare one (one of the 32 has arrivals on all three
+  turns), so luck is the reading that fits, not a proof.
+* **Report (134): fixed.** Three ships land in both games, a third of a unit of
+  people each. The original does not list a report again when one of the same
+  name reads the same (`0x5879a0`); the port does so now, for a turn's reports
+  and a loaded save's.
+* **Mark (134b): luck.** Tarsin II stands at 0.7492 of its room, just under the
+  line of 0.75; the arrivals of the turn decide.
