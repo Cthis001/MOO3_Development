@@ -2813,13 +2813,20 @@ pub(crate) fn produce(
     let mut ports = Vec::new();
     let trade_rates = crate::spaceports::Rates::new(&rules.dea);
     let before = all_areas(systems);
+    let unguarded = crate::piracy::planet_guards(&rules.research, systems);
     spend_budgets(rules, systems, links, empires, turn, &mut income, rng);
     let fresh: FreshAreas = all_areas(systems)
         .difference(&before)
         .map(|&(star, i, r, slot, _)| (star, i, r, slot))
         .collect();
-    // Ships just finished guard their systems against piracy already.
+    // Ships just finished guard their systems against piracy already, and
+    // so do shields and bases.
     let mut piracy = turn.piracy.to_vec();
+    let guarded = crate::piracy::planet_guards(&rules.research, systems);
+    for (who, star, left) in &mut piracy {
+        let of = |g: &crate::piracy::Guards| g.get(&(*who, *star)).copied().unwrap_or_default();
+        *left -= of(&guarded) - of(&unguarded);
+    }
     for (e, got) in empires.iter().zip(&income) {
         for (star, _, item, _) in &got.built {
             let guard = (turn.built_guard)(e.id, item);

@@ -394,7 +394,8 @@ impl PlanetScreen {
         // The port has no robotic workers.
         l.text("RbtsCntR#2", "0");
         let employed = share(planet.economy.employed, total) * 100.0;
-        let idle = share(planet.economy.idle, total) * 100.0;
+        // Planet `+0x48` is already a share of the people.
+        let idle = share(planet.economy.idle, Fixed::ONE) * 100.0;
         l.text("Unemploy/@20,8#2", format!("{idle:.0}%"));
         l.text("Unemploy/@180,8#2", format!("{employed:.0}%"));
         l.hide(&["PopuChng"]);
@@ -406,14 +407,13 @@ impl PlanetScreen {
         l.view.open = Some(name.into());
         let mut tab = Layer::seated(g, name, l.area("DemogDst")?.at)?;
         if self.unrest {
-            let points = planet.unrest_causes.iter();
-            let points = points.fold(0.0, |a, (_, v)| a + v.to_f64());
+            let (points, peopled) = moo3_sim::government::unrest_count(regions);
             let count = g.fill(
                 "URSTCNTF",
                 "%unrestCount% across %numRegions% regions",
                 &[
-                    ("unrestCount", format!("{points:.1}")),
-                    ("numRegions", regions.len().to_string()),
+                    ("unrestCount", format!("{:.1}", points.to_f64())),
+                    ("numRegions", peopled.to_string()),
                 ],
             );
             tab.text("UnrstCtR/EUINRect@76,0", count);

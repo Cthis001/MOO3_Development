@@ -24,7 +24,9 @@
 //!
 //! Ships finished this turn already guard: the original spends and
 //! finishes what was paid for in the step after the orders (`0x4ac530`),
-//! before the ageing step's production and unrest.
+//! before the ageing step's production and unrest. So do shields and bases
+//! finished this turn ([`planet_guards`]): Tarsin's fighter base in the
+//! KLACKON game's turn 200 takes its 3 unrest off at once.
 
 use moo3_core::{EmpireId, Fixed};
 
@@ -117,6 +119,27 @@ fn ships(state: &GameState, owner: EmpireId, star: usize) -> Fixed {
         })
         .sum();
     Fixed::from_int(sizes)
+}
+
+/// What every owned planet's shields and bases guard its system with, by
+/// owner and star.
+pub type Guards = std::collections::BTreeMap<(EmpireId, usize), Fixed>;
+
+/// [`Guards`] as the planets stand, to weigh what a turn's building
+/// changes.
+pub fn planet_guards(
+    research: &crate::research::ResearchRules,
+    systems: &[Option<crate::system::StarSystem>],
+) -> Guards {
+    let mut out = Guards::new();
+    for (star, system) in systems.iter().enumerate() {
+        for planet in system.iter().flat_map(|s| &s.planets) {
+            if let Some(owner) = planet.owner {
+                *out.entry((owner, star)).or_default() += planet_security(research, planet);
+            }
+        }
+    }
+    out
 }
 
 /// A planet's own guard (planet slot 18, less its orbiting ships): its
