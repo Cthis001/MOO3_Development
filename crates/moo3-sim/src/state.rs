@@ -1872,11 +1872,10 @@ impl GameState {
                     let done = crate::reports::built(e.id, planet, &item, military, &e.designs);
                     self.reports.push(done);
                 }
-                // New ground units join the pool (empire slot 231). The
-                // original pays for them before the empires' turns, so
-                // they train with the pool the turn they are made.
-                for mut unit in i.recruits {
-                    unit.train(crate::ground::Duty::Pool);
+                // New ground units join the pool (empire slot 231), where
+                // they train once with the rest of it, further on this turn
+                // (`train_pool`).
+                for unit in i.recruits {
                     crate::ground::return_to_pool(&mut e.troop_pool, unit);
                 }
                 // What its planets could not keep up.

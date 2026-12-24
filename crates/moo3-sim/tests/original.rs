@@ -1461,6 +1461,7 @@ fn saved_events_rates_and_labourers_carry_on() {
         regions.fold(Fixed::ZERO, |a, r| a + r.population)
     };
     let (mut first, mut events, mut rates, mut factors, mut units) = (0, 0, 0, 0, 0);
+    let mut recruits = 0;
     let (mut same_factors, mut mines, mut same_mines) = (0, 0, 0);
     let mut before: Option<(&std::path::PathBuf, moo3_sim::GameState)> = None;
     for path in &saves {
@@ -1523,6 +1524,27 @@ fn saved_events_rates_and_labourers_carry_on() {
             for e in state.events.active.iter().filter(|e| !e.first) {
                 assert!(played.events.active.contains(e), "{file}: {e:?}");
                 events += 1;
+            }
+            // A unit made this turn, in a place that was empty, trained once
+            // in the save and in ours (one back from a force waits).
+            for ((was, o), t) in earlier
+                .empires
+                .iter()
+                .zip(&played.empires)
+                .zip(&state.empires)
+            {
+                for (whose, pool) in [("port", &o.troop_pool), ("save", &t.troop_pool)] {
+                    for (i, u) in pool.iter().enumerate() {
+                        let Some(u) = u.filter(|u| u.regroup == 0) else {
+                            continue;
+                        };
+                        if was.troop_pool.get(i).is_none_or(|w| w.is_none()) {
+                            let got = (u.experience, u.rows.level);
+                            assert_eq!(got, (5, 0), "{file}: {whose}, {}, {i}", t.name);
+                            recruits += 1;
+                        }
+                    }
+                }
             }
             // Units waiting in both saves learned what ours did. A place
             // left by one unit may go to another, which has learned less
@@ -1623,7 +1645,7 @@ fn saved_events_rates_and_labourers_carry_on() {
         before = Some((path, state));
     }
     println!(
-        "{first} first rates, {events} events, {rates} rates, {units} ground units, \
+        "{first} first rates, {events} events, {rates} rates, {units} ground units, {recruits} new ones, \
          {same_factors} of {factors} factors, {same_mines} of {mines} minerals"
     );
     // The long games miss two of each, not explained yet.
