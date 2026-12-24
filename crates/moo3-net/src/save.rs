@@ -50,6 +50,8 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// Version 18 added the orders for colony and outpost targets (126, 127).
 /// Version 19 added the order that takes a design's ships out of the build
 /// queues (128) and the one that forbids forced labour (129).
+/// Later builds also count the goodwill of a given planet in the state's
+/// hash, so older saves stop at their first turn as version 14's do.
 pub(crate) const VERSION: u16 = 19;
 
 /// A game as its start and its orders.
