@@ -3,7 +3,9 @@
 //! the orders again from the start rebuilds the exact state, so a save is
 //! small and needs no encoding of the state itself. The hash after each
 //! turn is kept, so a load with another build or other rules stops at the
-//! first turn that comes out different instead of going on wrong.
+//! first turn that comes out different instead of going on wrong. Before it
+//! stops, it tries that turn by the rules of the earlier builds the sim
+//! still knows ([`PastRules`]).
 //!
 //! The host sends this to clients to resume a game, and to a machine that
 //! desynced to repair it (`Resync`). Snapshot saves, which load without
@@ -12,7 +14,7 @@
 use crate::lobby::{get_start_game_of, put_start_game, StartGame};
 use crate::message::Digest;
 use crate::wire::{Reader, WireError, Writer};
-use moo3_sim::{CommandBuffer, GameState};
+use moo3_sim::{CommandBuffer, GameState, PastRules};
 
 const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// Version 2 added the events, victories and combat timer to the
@@ -93,8 +95,9 @@ pub struct LastTurn {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LoadError {
     Wire(WireError),
-    /// Turn `turn` gave another hash than the one saved: another build,
-    /// other rules, or a damaged save.
+    /// Turn `turn` gave another hash than the one saved, by today's rules
+    /// and by every one of [`PastRules::ALL`]: a build older than those,
+    /// other rule files, or a damaged save. `got` is by today's rules.
     Diverged {
         turn: u32,
         saved: u64,
@@ -160,17 +163,34 @@ impl SaveGame {
     ) -> Result<(GameState, Option<LastTurn>), LoadError> {
         let mut state = build(&self.start);
         let mut last = None;
-        for (i, t) in self.turns.iter().enumerate() {
-            let before = (i + 1 == self.turns.len()).then(|| state.clone());
-            let report = state.advance(&t.orders);
+        // The rules the last turn came out by. The next one was mostly
+        // played by the same build, so they are tried first.
+        let mut by = PastRules::default();
+        for t in &self.turns {
+            let before = state.clone();
+            let mut report = state.advance_by(&t.orders, by);
             if report.hash.full != t.hash {
-                return Err(LoadError::Diverged {
-                    turn: report.turn,
-                    saved: t.hash,
-                    got: report.hash.full,
+                let mut now = (by == PastRules::default()).then_some(report.hash.full);
+                let tried = by;
+                let others = std::iter::once(PastRules::default()).chain(PastRules::ALL);
+                let found = others.filter(|r| *r != tried).find_map(|rules| {
+                    let mut again = before.clone();
+                    let report = again.advance_by(&t.orders, rules);
+                    if rules == PastRules::default() {
+                        now = Some(report.hash.full);
+                    }
+                    (report.hash.full == t.hash).then_some((rules, again, report))
                 });
+                let Some(found) = found else {
+                    return Err(LoadError::Diverged {
+                        turn: report.turn,
+                        saved: t.hash,
+                        got: now.unwrap_or(report.hash.full),
+                    });
+                };
+                (by, state, report) = found;
             }
-            last = before.map(|before| LastTurn { before, report });
+            last = Some(LastTurn { before, report });
         }
         Ok((state, last))
     }

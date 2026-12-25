@@ -38,7 +38,9 @@ pub use turn::{
     host_turn_heard, host_turn_played, Heard, News, Played, TurnError,
 };
 
-/// Wire format version; both ends must match. 2 added the events,
+/// Wire format version; both ends must match. It also goes up when the turn's
+/// rules change, as [`build_id`] does not tell builds apart: see "When a rule
+/// changes" in `docs/decisions/save-format.md`. 2 added the events,
 /// victories and combat timer to the game settings; 3 each empire's flag
 /// and colour to the game start; 4 to the lobby's seats and choices; 5
 /// each empire's race picks to the game start; 6 to the lobby's seats
