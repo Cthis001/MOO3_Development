@@ -636,7 +636,8 @@ technology's name. Until a design is made the parts list shows the
 current designs. CONFIRM DESIGN sends the design as `AddDesign` when it
 passes the designer's checks. Adding parts by hand (the WEAPONS, ENGINES,
 DEFENSE and SPECIALS panels), the counts, the name box, the Stealth
-option and the CURRENT DESIGNS tab are not wired.
+option and the CURRENT DESIGNS tab came later ("Shipyards: the design tabs
+and FLEETS, traced again" and the three Ship Design sections after it).
 
 ## Planets screen
 
@@ -4551,7 +4552,8 @@ every count on 1. The lists are the catalog's (`+0x530` on), in its order.
   cleared, neither by a technology nor by opening the panel again, whose
   boxes come up unticked (`original-bugs.md`).
 - **Counts** (`0x51aab0`, `0x51ab00`, `0x51ab50`, `0x51aba0`): 1 to 999. A
-  held arrow repeats every 0.04 s (`0x90b4ec`). HOW MANY? is the weapon's
+  held arrow repeats ("Ship Design: stealth, held buttons and the wheel").
+  HOW MANY? is the weapon's
   count; MISSILES PER RACK `+0x16c`, RACK COUNT `+0x170`.
 
 ### The figures
@@ -4938,8 +4940,7 @@ is the game with the waiting design orders done, and the screens draw from it.
 - With Shift held (`0x6e4b80`) its ships leave the queues at once too: a
   destroyer nothing was put into left Achird I's queue (seen).
 - An empty list has one line, NONE (`CMNNONE`), and no CLEAR QUEUED. The
-  details and parts of the design shown before stay (seen); the port shows
-  none.
+  details and parts of the design shown before stay (seen).
 
 ### The NAME box
 
@@ -4988,9 +4989,86 @@ class, mission or name. While it is set (all seen):
 | FLEETS, a bottom tab, Escape | no | |
 
 Back from FLEETS, NEW DESIGN starts again from the last design (seen). NO
-leaves everything as it was. YES for AUTO-BUILD and CLOSE is from the code.
+leaves everything as it was. YES for AUTO-BUILD was seen too; for CLOSE it is
+from the code.
 
 The box (`0x7294d0`, `question.rs`) writes its words at 16 and its buttons at 10,
 both in font 2, the bold extended one (byte `+0x90` of the text); a button's
 words are in a rect 10 high, 5 under its top. The same box serves the combat
 scheduler and SHIP TASK FORCE.
+
+## Ship Design: stealth, held buttons and the wheel (8.7)
+
+Plan `docs/plans/ship-design-leftovers.md`. Watched in a running copy of the
+original (KLACKON turn 200 and a new game) where marked (seen).
+
+### The Stealth filter
+
+CURRENT DESIGNS' third box: ALL, ON, OFF (`0x5182b0`). Its callback `0x517970`
+keeps the line less one (`0x90b094`), and `0x5092b0` reads the design's
+`DefTgtRg` total (`0x49ec80`, 1 when no part has one): above 1 for ON, the rest
+for OFF. It is the test of SHIP TASK FORCE's Stealth box
+(`Design::stealthy()`), and any ECM part passes it. On turn 200 ON shows NONE,
+and one design once a design with ECM II is confirmed (seen). Opening the tab
+sets all three boxes back to ALL.
+
+### The Stealth box
+
+NEW DESIGN's `SDButn10`. The click (`0x517890`, `0x504460`) sets the
+designer's `+0x4c0`; first, with no design to work on, it starts from the last
+one (`0x517320`). It changes nothing in the design, does not mark it changed,
+and is in no order.
+
+Only AUTO-BUILD (`0x504480`) reads it. After the engine, the armour and the
+shields, and before any weapon, it puts in the special with the largest
+`DefTgtRg` that fits in all the free space (`0x50b900`). ECM II went in on turn
+200 and ECM I in a new game (seen). With none that fits AUTO-BUILD stops there,
+and `0x5179a0` does not look at its answer: the design shows with its engine,
+armour and shields and no weapon (from the code; the port does it for a ticked
+box only). The computers' designs pass 0.
+
+| | The setting | The box |
+|---|---|---|
+| Opening NEW DESIGN | off (`0x508d60`) | drawn, unticked (seen) |
+| AUTO-BUILD, +, -, REMOVE ITEM, a panel's CONFIRM | stays | drawn from the setting (seen) |
+| Size, class, mission | stays | not drawn (seen) |
+| CONFIRM DESIGN | off | not drawn: a tick stays (seen) |
+| Size, class, mission after CONFIRM | off | not drawn: a tick stays (seen) |
+| A click | what the box then shows | the other way (seen) |
+
+So after CONFIRM a box can show a tick that AUTO-BUILD does not heed (seen;
+`original-bugs.md`).
+
+### Buttons held down
+
+- **+ and -** of the parts list (`tCallBackButtonInt32`) do not repeat: their
+  held slot `0x7345a0` does nothing. Holding - for 2.5 s took one away, as it
+  was let go (seen).
+- **The arrows of the WEAPONS counts** (`tValueSpinnerButton`, all three tabs)
+  do. The press (`0x6fff50`) only keeps the time. Held (`0x6fff80`), the first
+  step comes after 1.0 s (`+0x70`) and the others each 0.04 s (`0x90b4ec`), with
+  any a slow frame missed. Off the arrow it stands still, and back on it the
+  second starts again. Letting go on it makes one step (`0x6fff20`), off it
+  none. Seen: 1 step for 0.6 s, 13 for 1.5 s, 25 for 2.0 s.
+
+The port acts at the press, as all its buttons do, and not at the release: the
+sum is the same when it is let go on the arrow.
+
+### The wheel
+
+`0x706c10` and `0x7075a0`: every bar looks each frame whether the pointer is
+inside its own box, not whether something covers it, and the first one asked
+takes the wheel, even with nothing to scroll. Here SELECTED ITEM INFORMATION is
+asked first, then an open panel, then the parts list (seen). So with SPECIALS
+open:
+
+| Pointer on | Scrolls |
+|---|---|
+| the list | the list |
+| the description, its left fifth | the description |
+| the rest of the description, which lies over SELECTED ITEM INFORMATION | that, covered; the description never |
+| elsewhere on the panel | the list it covers, parts or item information |
+
+The other three panels have no bars, so the covered lists take it everywhere.
+Beside every box nothing scrolls. The port's SPECIALS list and SELECTED ITEM
+INFORMATION move by whole lines, one a notch.

@@ -7347,6 +7347,7 @@ impl Hud {
                     }
                     let on = |name: &str| parts.iter().any(|a| a.name == name && a.contains(q));
                     if on(main_screen::HIDE_OBSOLETE) {
+                        main_screen::keep_shown(state, player, &mut self.current_picks);
                         self.current_picks.hide_obsolete = !self.current_picks.hide_obsolete;
                         self.designs_bar = Bar::default();
                         self.current_picks.design = 0;
@@ -7423,6 +7424,11 @@ impl Hud {
                 } else {
                     part_row.map(main_screen::PartClick::Line)
                 };
+                let stealth = |a: &moo3_client::screen::Area| a.name == main_screen::STEALTH_BOX;
+                if tables.iter().any(|a| stealth(a) && a.contains(q)) {
+                    main_screen::press_stealth(state, player, &mut self.new_design);
+                    return (true, None);
+                }
                 if let Some(click) = part {
                     main_screen::new_design_parts(click, state, player, &mut self.new_design);
                     return (true, None);
@@ -9415,9 +9421,29 @@ impl Hud {
     fn open_current_designs(&mut self) {
         self.design_current = true;
         self.designs_bar = Bar::default();
-        self.current_picks.design = 0;
-        self.current_picks.part = 0;
+        // The three filters go back to ALL; Hide Obsolete stays.
+        self.current_picks = main_screen::CurrentPicks {
+            hide_obsolete: self.current_picks.hide_obsolete,
+            ..main_screen::CurrentPicks::default()
+        };
         self.current_name = None;
+    }
+
+    /// Whether the count arrow held down in WEAPONS has the pointer at `p`
+    /// (in the window) on it.
+    fn on_held_count(
+        &self,
+        p: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> bool {
+        let (scale, at) = self.fit;
+        let q = [0, 1].map(|i| (p[i] - at[i]) / scale);
+        let open = self.open_content(state, player, queued);
+        open.is_some_and(|(screen, origin, _)| {
+            design_panels::on_held(q, &self.all, (screen, origin), &self.new_design)
+        })
     }
 
     /// From FLEETS back to SHIP DESIGN. The design being made was left
@@ -9687,9 +9713,11 @@ impl Hud {
         list.drawn(row, &area, words, picked, self.parts_bar, painter)
     }
 
-    /// Turns the wheel `by` notches over SHIP DESIGN at `q`: the designs or
-    /// the parts scroll with the pointer on them, else SELECTED ITEM
-    /// INFORMATION.
+    /// Turns the wheel `by` notches over SHIP DESIGN at `q`. Each list looks
+    /// only at whether the pointer is in its box, not at what covers it, and
+    /// the first one asked takes the wheel, scrolling or not (`0x706c10`):
+    /// SELECTED ITEM INFORMATION, then an open item panel's, then the designs
+    /// and the parts (`original-bugs.md`).
     fn design_wheel(
         &mut self,
         q: [f32; 2],
@@ -9698,26 +9726,43 @@ impl Hud {
         player: Option<EmpireId>,
         queued: &[Command],
     ) {
-        if let Some((screen, origin, content)) = self.open_content(state, player, queued) {
-            let parts = design_lists::PARTS;
-            let areas = moo3_client::screen::areas(screen, origin, &View::default());
-            let area = areas.iter().find(|a| a.name == parts.rect);
-            let table = content.tables.iter().find(|t| t.rect == parts.rect);
-            if let (Some(t), true) = (table, area.is_some_and(|a| parts.over(a, q))) {
-                self.parts_bar = self.parts_bar.step(by, parts.fit(t.rows.len()));
-                return;
-            }
-            let designs = design_lists::DESIGNS;
-            let list = self
-                .design_current
-                .then(|| self.current_designs_list(state, player, origin))
-                .flatten();
-            if let Some((_, t)) = list.filter(|(a, _)| designs.over(a, q)) {
-                self.designs_bar = self.designs_bar.step(by, designs.fit(t.rows.len()));
+        let Some((screen, origin, content)) = self.open_content(state, player, queued) else {
+            return;
+        };
+        let areas = moo3_client::screen::areas(screen, origin, &View::default());
+        let find = |name: &str| areas.iter().find(|a| a.name == name);
+        let info = find(main_screen::ITEM_INFO_LIST).is_some_and(|a| {
+            let mut a = a.clone();
+            a.size = main_screen::ITEM_INFO_BOX;
+            a.contains(q)
+        });
+        if info {
+            self.item_info_step(state, player, by);
+            return;
+        }
+        if self.new_design_open() {
+            let mut nd = self.new_design.clone();
+            if design_panels::wheel(q, by, (screen, origin), state, player, &mut nd) {
+                self.new_design = nd;
                 return;
             }
         }
-        self.item_info_step(state, player, by);
+        let parts = design_lists::PARTS;
+        let table = content.tables.iter().find(|t| t.rect == parts.rect);
+        if let (Some(t), Some(area)) = (table, find(parts.rect)) {
+            if parts.over(area, q) {
+                self.parts_bar = self.parts_bar.step(by, parts.fit(t.rows.len()));
+                return;
+            }
+        }
+        let designs = design_lists::DESIGNS;
+        let list = self
+            .design_current
+            .then(|| self.current_designs_list(state, player, origin))
+            .flatten();
+        if let Some((_, t)) = list.filter(|(a, _)| designs.over(a, q)) {
+            self.designs_bar = self.designs_bar.step(by, designs.fit(t.rows.len()));
+        }
     }
 
     /// CURRENT DESIGNS' list: its box and its table.
@@ -11780,6 +11825,8 @@ struct App {
     arrow_step: Option<std::time::Instant>,
     /// When the held arrow or bar of a funding slider does.
     funds_step: Option<std::time::Instant>,
+    /// When the held arrow of a WEAPONS count does.
+    count_step: Option<std::time::Instant>,
     /// When the last mouse button went down.
     pressed_when: Option<std::time::Instant>,
     /// When the 3D models on the screen last turned a step.
@@ -12228,6 +12275,36 @@ impl App {
             self.funds_step = Some(next);
         }
         next
+    }
+
+    /// Makes the steps that a held arrow of a WEAPONS count is due, and
+    /// gives when the next one is. Off the arrow it makes none, and back on
+    /// it the first wait starts again (`0x6fff80`).
+    fn move_count(&mut self) -> Option<std::time::Instant> {
+        if !self.front_held || !design_panels::holding(&self.hud.new_design) {
+            self.count_step = None;
+            return None;
+        }
+        let (state, queued) = (self.session.view(), self.session.queued());
+        let player = self.session.player;
+        if !self.hud.on_held_count(self.cursor, state, player, queued) {
+            self.count_step = None;
+            self.pressed_when = None;
+            return None;
+        }
+        let now = std::time::Instant::now();
+        let pressed = self.pressed_when.unwrap_or(now);
+        let [first, step] = design_panels::HELD_WAITS;
+        let next = *self.count_step.get_or_insert(pressed + first);
+        let (due, next) = moo3_client::planet_screen::steps_due(next, now, step);
+        for _ in 0..due {
+            design_panels::held_step(&mut self.hud.new_design);
+        }
+        if due > 0 {
+            self.refresh();
+            self.count_step = Some(next);
+        }
+        Some(next)
     }
 
     /// Scrolls the map while the pointer is at the window's edge.
@@ -14222,6 +14299,9 @@ impl ApplicationHandler for App {
         self.hold_keys(event_loop);
         self.hold_arrow(event_loop);
         self.hold_funds(event_loop);
+        if let Some(next) = self.move_count() {
+            wake_by(event_loop, next);
+        }
         self.show_pointer(event_loop);
     }
 
@@ -14417,12 +14497,17 @@ impl ApplicationHandler for App {
                 if let (false, Some([first, step])) = (pressed, self.funds_waits()) {
                     self.move_funds(first, step);
                 }
+                if !pressed {
+                    self.move_count();
+                    design_panels::let_go(&mut self.hud.new_design);
+                }
                 self.front_held = pressed && button == MouseButton::Left;
                 if pressed {
                     self.hud.tech_held = None;
                 }
                 self.arrow_step = None;
                 self.funds_step = None;
+                self.count_step = None;
                 moo3_client::screen::take_pressed();
                 if pressed {
                     let now = std::time::Instant::now();
@@ -15761,6 +15846,7 @@ fn main() -> ExitCode {
         held_step: None,
         arrow_step: None,
         funds_step: None,
+        count_step: None,
         pressed_when: None,
         cursor: [0.0; 2],
         front_held: false,
@@ -16934,6 +17020,73 @@ mod tests {
         hud.click(arrow, false, &state, me, &[]);
         assert_ne!(hud.designs_bar, bar);
         assert_eq!(hud.current_picks.design, designs.rows.len() - 1);
+    }
+
+    /// The wheel over an open item panel, as the original was seen to take
+    /// it: SELECTED ITEM INFORMATION first, covered or not, then the panel's
+    /// own lists, then the parts; and the Stealth box and filter by clicks.
+    #[test]
+    fn the_wheel_over_an_item_panel_and_the_stealth_controls() {
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let originals = moo3_client::saves::list_originals(&install.root().join("SaveGameFiles"));
+        let games = originals.iter().map(|o| o.path.to_string_lossy());
+        let mut games = games.filter_map(|p| load_game(&p, None, None).ok());
+        // A game with more specials than the list shows at once.
+        let Some((state, me, _, _)) = games.find(|(state, me, _, _)| {
+            let e = me.and_then(|me| state.empire(me));
+            let c = e.and_then(|e| main_screen::design_catalog(state, e));
+            c.is_some_and(|(c, _)| c.specials.len() > 7)
+        }) else {
+            eprintln!("skipped: no .gam file with enough specials in the install");
+            return;
+        };
+        let mut hud = Hud::load(Some(&install), 1, None);
+        hud.main = true;
+        hud.settings.masters_notes = false;
+        hud.fit = (1.0, [0.0, 0.0]);
+        hud.press_department(main_screen::SHIPYARDS_FRAME, &state);
+        let press = |hud: &mut Hud, q: [f32; 2]| hud.click(q, false, &state, me, &[]);
+        let wheel = |hud: &mut Hud, q: [f32; 2], by| hud.design_wheel(q, by, &state, me, &[]);
+
+        // The Stealth box.
+        press(&mut hud, [51.0, 228.0]);
+        assert!(hud.new_design.stealth && hud.new_design.stealth_box);
+        press(&mut hud, [51.0, 228.0]);
+        assert!(!hud.new_design.stealth && !hud.new_design.stealth_box);
+
+        // Enough parts for their list to scroll.
+        for _ in 0..12 {
+            press(&mut hud, [112.0, 414.0]);
+            press(&mut hud, [643.0, 463.0]);
+            assert!(hud.new_design.panel.is_none());
+        }
+        press(&mut hud, [112.0, 414.0]);
+        let was = |hud: &Hud| {
+            let info = hud.item_info(&state, me).1;
+            (hud.new_design.panel.clone(), hud.parts_bar, info)
+        };
+        let start = was(&hud);
+        assert!(start.0.is_some());
+        // The list takes it, and no other.
+        wheel(&mut hud, [300.0, 350.0], 1);
+        let list = was(&hud);
+        assert!(list.0 != start.0 && (list.1, list.2) == (start.1, start.2));
+        wheel(&mut hud, [300.0, 350.0], -1);
+        assert_eq!(was(&hud), start);
+        // The description's right side is over the item information, which
+        // has nothing to scroll and still takes it.
+        wheel(&mut hud, [550.0, 360.0], 1);
+        assert_eq!(was(&hud), start);
+        // Under the list, the covered parts.
+        wheel(&mut hud, [300.0, 450.0], 1);
+        let parts = was(&hud);
+        assert!(parts.1 != start.1 && parts.0 == start.0);
+        // Beside every list, nothing.
+        wheel(&mut hud, [100.0, 300.0], -1);
+        assert_eq!(was(&hud), parts);
     }
 
     /// SHIP DESIGN by clicks and keys alone, as the original was seen to

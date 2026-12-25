@@ -1,42 +1,32 @@
-# Handoff: SHIP DESIGN usable from the client (row 8.7), 2026-12-25
+# Handoff: SHIP DESIGN's last controls (row 8.7), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
-missing rules outside battles) is `git show e87f237:handoff.md`: its "Left"
-still stands, and so do the older handoffs it names. The new task forces' is
-[`docs/handoffs/new-task-force-same-turn/handoff.md`](docs/handoffs/new-task-force-same-turn/handoff.md).
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (SHIP DESIGN
+usable from the client) is `git show 66cc272:handoff.md`: its "Left" still
+stands but for its first line, and so do the older handoffs it names.
 
 ## What this thread did
 
-Plan: [`docs/plans/ship-design-usable.md`](docs/plans/ship-design-usable.md).
+Plan: [`docs/plans/ship-design-leftovers.md`](docs/plans/ship-design-leftovers.md).
 What the original does: `docs/reverse-engineering/ui-layouts.md`, "Ship Design:
-naming, confirming and marking (8.7)".
+stealth, held buttons and the wheel (8.7)".
 
-* The original does an order at once on the player's own game; the port keeps
-  it for the turn. `Session::view()` is the game with some of this turn's orders
-  done (those that form forces, and those about ship designs), and every screen
-  and click reads it. `Session::state` is the true game: only it is saved,
-  hashed, sent or played.
-* To make another order show at once, add it to `Command::shows_at_once`. Planet
-  queues do not go through it: `main_screen::ordered_planet` applies this turn's
-  orders to one planet, in order.
-* NAME, CONFIRM DESIGN, MARK OBSOLETE, CLEAR QUEUED and DISCARD CHANGES? work
-  as the original's. No order changed its form or its effect, so the protocol
-  number stays.
+* The Stealth filter lists what `Design::stealthy()` says. The Stealth box is
+  `NewDesign::stealth` (the setting) and `stealth_box` (what is drawn): the
+  original lets the two differ after CONFIRM DESIGN.
+* `designer::stealth_design` is a person's AUTO-BUILD with the box ticked. It
+  gives the design as far as it got. `auto_design`, the computers', is the same
+  steps without stealth.
+* The WEAPONS counts' arrows repeat while held (`App::move_count`). + and - of
+  the parts list do not, in the original either.
+* `Hud::design_wheel` asks the boxes in the original's order, covered or not.
+* No order changed its form, so the protocol number and the saves stay.
 
 ## Left
 
-* The Stealth box and filter; + and - held down.
-* The letters marked with a drag in a text box, in every text box of the port.
-* A game saved in the middle of a turn keeps none of that turn's orders, new
-  designs among them. That is so for every order: the save holds the orders of
-  the turns played.
-* The names `Shostakovich` and `Tannenbaum` (`0x517900`).
-
-## To run the original beside it
-
-A copy of the install in its own folder, without the saves, runs in a window
-and takes posted mouse and key messages; its saves go to that copy. Shift has
-to be set in its thread's key state (`AttachThreadInput`,
-`SetKeyboardState`) while the click is taken.
+* With the Stealth box off, an AUTO-BUILD that cannot finish says "No design
+  fits these choices", or takes a smaller hull. The original shows the
+  half-made design (`0x5179a0`).
+* The rest of the last handoff's list: a drag in a text box, saves in the middle
+  of a turn, the names `Shostakovich` and `Tannenbaum`.
