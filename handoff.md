@@ -1,28 +1,29 @@
-# Handoff: Ctrl+2 takes the computer's duties off task forces (row 9.100), 2026-12-25
+# Handoff: no ships lost on the turn auto-run is stopped (row 9.100), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before
-(Master's notes and stopping auto-run) is in
-[`docs/handoffs/notes-and-auto-run-stop/`](docs/handoffs/notes-and-auto-run-stop/handoff.md):
-its "Left" still stands but for its first point, settled here, and so do the older
-handoffs it names.
+(Ctrl+2 and the task forces' duties) is in
+[`docs/handoffs/auto-run-stop-duties/`](docs/handoffs/auto-run-stop-duties/handoff.md):
+its "Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did
 
-Plan, and what the original does:
-[`docs/plans/auto-run-stop-duties.md`](docs/plans/auto-run-stop-duties.md).
+Plan, cause, and what the original does:
+[`docs/plans/auto-run-stop-losses.md`](docs/plans/auto-run-stop-losses.md).
 
-* After Ctrl+2 the player's task forces have none of the computer's duties, at once.
-  Their routes stay, and those sent to settle go on.
-* New order `Command::EndDuties`, the first of the turn that opens after the stop.
-  `PROTOCOL` is 33, with a kept save; older saves need no `PastRules` entry.
+* An empire that is a person's again by `SetController` has its advisers' orders that
+  turn, so the maintenance budget is set and no forces are scrapped for want of it.
+  This covers Ctrl+2, a loaded save made during auto-run, and a player who comes back
+  to a network game.
+* The player sees those orders before ending the turn (`Session::view`,
+  `GameState::opened_for`). Read `view`, not `Session::state`, for anything shown.
+* `PROTOCOL` is 34, with a kept save. `PastRules::back_without_advisers` keeps older
+  saves loading.
 
 ## Left
 
-* A save made during auto-run keeps the duties once loaded, as the original's code
-  says; CLEAR AI ORDERS takes them off one by one.
-* Clicks made while auto-run runs are dropped; the original carries them out.
-* On turn 1 and on the auto-run turn the original's computer gives its full orders
-  beside the person's; in the port only the person's advisers do
-  ([`docs/handoffs/auto-run-orders/`](docs/handoffs/auto-run-orders/handoff.md)).
+* Read from the original's code, not watched in a running game.
+* When a cut does come it takes far more than the shortfall (3 owed, 12 cut in the
+  save this was found in). That is the original's own rule, in
+  [`docs/original-bugs.md`](docs/original-bugs.md), and is kept.

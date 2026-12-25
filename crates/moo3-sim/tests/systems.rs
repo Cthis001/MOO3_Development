@@ -9172,7 +9172,7 @@ fn a_planet_taken_on_the_ground_loses_its_queues_and_orbitals() {
     }];
     // Played by the rules of the build before, all of it stays.
     let mut past = s.clone();
-    let rules = moo3_sim::PastRules::ALL[0];
+    let rules = moo3_sim::PastRules::ALL[1];
     assert!(rules.before_lost_orbitals && !rules.lost_queue_keeps_places);
     assert_eq!(past.advance_by(&[], rules).ground[0].result, CONQUERED);
     assert_eq!(planet_at(&mut past, star, orbit).owner, Some(me));

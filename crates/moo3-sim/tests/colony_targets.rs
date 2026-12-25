@@ -656,3 +656,142 @@ fn a_task_force_without_ships_leaves_the_list_and_its_place() {
     let next = g.s.fleets.task_forces.last().unwrap();
     assert_eq!(next.name, format!("{places}  Col Det"));
 }
+
+/// The computer has both empires as the turn opens, and I end it: auto-run was
+/// stopped, a save made during one was loaded, or I am back in a network game.
+fn opened_by_the_computer() -> Game {
+    let mut g = Game::new(Fixed::ONE);
+    let ids = [g.me, g.s.empires[2].id];
+    let away = ids.map(|empire| Command::HandOver {
+        empire,
+        controller: Controller::Ai,
+    });
+    g.s.advance(&[system(&g.s, away.to_vec())]);
+    assert_eq!(g.s.empires[1].controller, Controller::Ai);
+    g
+}
+
+fn system(s: &GameState, commands: Vec<Command>) -> CommandBuffer {
+    CommandBuffer {
+        issuer: Issuer::System,
+        turn: s.turn,
+        commands,
+    }
+}
+
+fn hand(empire: EmpireId, controller: Controller) -> Command {
+    Command::SetController { empire, controller }
+}
+
+/// My advisers still set that turn's budgets, so no ships go for want of
+/// maintenance, and I saw it before I ended the turn.
+#[test]
+fn ships_are_paid_for_on_the_turn_the_empire_is_mine_again() {
+    let mut g = opened_by_the_computer();
+    let me = g.me;
+    for _ in 0..10 {
+        g.ship(COLONY);
+    }
+    let rules = std::sync::Arc::make_mut(g.s.fleet_rules.as_mut().unwrap());
+    rules.maintenance = [Fixed::ONE; 10];
+    let owed = g.s.unit_upkeep(me);
+    g.s.empires[1].maintenance = 0;
+    assert!(owed > 1, "{owed}");
+    let ships = |s: &GameState| {
+        let all = s.fleets.ships.iter();
+        all.filter(|x| x.owner == me && !x.gone).count()
+    };
+    let told = |r: &TurnReport| {
+        let scrap = moo3_sim::reports::kind::MILITARY_MAINT_RESERVE_SCRAP;
+        let mut all = r.reports.iter();
+        all.any(|r| r.empire == me && r.kind == scrap)
+    };
+    let had = ships(&g.s);
+    let back = [system(&g.s, vec![hand(me, Controller::Human)])];
+
+    let shown = g.s.opened_for(me);
+    assert_eq!(shown.empires[1].controller, Controller::Human);
+    assert_eq!(shown.empires[1].maintenance, owed);
+
+    let mut now = g.s.clone();
+    let report = now.advance(&back);
+    assert!(!told(&report));
+    assert_eq!(ships(&now), had);
+
+    // Saves from before play as they did.
+    let past = moo3_sim::PastRules::ALL[0];
+    assert!(past.back_without_advisers);
+    let mut then = g.s.clone();
+    assert!(told(&then.advance_by(&back, past)));
+    assert!(ships(&then) < had);
+}
+
+/// Gone and back in one turn that opened as mine: my advisers had their say.
+#[test]
+fn advisers_give_a_turn_their_orders_once() {
+    let mut g = Game::new(Fixed::ONE);
+    let me = g.me;
+    let mut plain = g.s.clone();
+    let both = vec![hand(me, Controller::Ai), hand(me, Controller::Human)];
+    let hash = g.s.advance(&[system(&g.s, both)]).hash;
+    assert_eq!(hash, plain.advance(&[]).hash);
+}
+
+/// The advisers may form a task force as the turn opens for me. Orders still
+/// name mine by the numbers I saw, whoever else is back the same turn.
+#[test]
+fn a_new_task_force_goes_by_the_number_seen_beside_the_advisers() {
+    let mut g = opened_by_the_computer();
+    let me = g.me;
+    let at = g.far();
+    let settler = g.ship(COLONY);
+    let mine = g.ship(OUTPOST);
+    g.s.empires[1].colony_targets = vec![target(at, 0)];
+    // So do those of another player who is back, played before mine.
+    let designs = g.s.empires[1].designs.clone();
+    let other = &mut g.s.empires[2];
+    let (them, their_home) = (other.id, other.home.unwrap());
+    other.designs = designs;
+    let theirs = g.ship(COLONY);
+    let ship = &mut g.s.fleets.ships[theirs.0 as usize];
+    (ship.owner, ship.star) = (them, their_home);
+    let near = g.free_planets(their_home)[0];
+    g.s.empires[2].colony_targets = vec![target((their_home, near), 0)];
+    let first = g.s.fleets.task_forces.len();
+    let shown = g.s.opened_for(me);
+    let formed = shown.fleets.task_forces.len();
+    assert_eq!(formed, first + 1, "the advisers send the settler");
+
+    let orders = vec![
+        Command::FormColonyTaskForce {
+            ship: mine,
+            star: None,
+            target: None,
+            route: Vec::new(),
+        },
+        Command::AddWaypoint {
+            task_force: moo3_core::TaskForceId(formed as u32),
+            star: Some(at.0),
+        },
+    ];
+    let seen = shown.with_orders_shown(me, &orders);
+    let number = |s: &GameState, ship: ShipId| s.fleets.ships[ship.0 as usize].task_force;
+    let known = Some(moo3_core::TaskForceId(formed as u32));
+    assert_eq!(number(&seen, mine), known);
+    let buffer = CommandBuffer {
+        issuer: Issuer::Empire(me),
+        turn: g.s.turn,
+        commands: orders,
+    };
+    let hands = [them, me].map(|e| hand(e, Controller::Human));
+    let back = system(&g.s, hands.to_vec());
+    let report = g.s.advance(&[back, buffer]);
+    assert_eq!(report.rejected, []);
+    assert_ne!(number(&g.s, mine), known);
+    let of = |ship: ShipId| {
+        let id = g.s.fleets.ships[ship.0 as usize].task_force.unwrap();
+        &g.s.fleets.task_forces[id.0 as usize]
+    };
+    assert!(of(mine).travel.is_some() || of(mine).star != g.home);
+    assert!(of(settler).colonize.is_some());
+}

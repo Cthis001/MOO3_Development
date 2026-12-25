@@ -249,12 +249,26 @@ pub struct PastRules {
     /// the pool and again with it, as until 7297120 (#557). The rules
     /// before that are those of 40ec0b2 (#553), the oldest kept.
     pub recruits_train_twice: bool,
+    /// An empire that is a person's again by [`Command::SetController`] goes
+    /// that turn without its advisers, as until network protocol 33.
+    pub back_without_advisers: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 8] = [
+    pub const ALL: [PastRules; 9] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -264,6 +278,7 @@ impl PastRules {
             before_old_claims: false,
             gifts_cost_giver: false,
             recruits_train_twice: false,
+            back_without_advisers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -274,6 +289,7 @@ impl PastRules {
             before_old_claims: false,
             gifts_cost_giver: false,
             recruits_train_twice: false,
+            back_without_advisers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -284,6 +300,7 @@ impl PastRules {
             before_old_claims: false,
             gifts_cost_giver: false,
             recruits_train_twice: false,
+            back_without_advisers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -294,6 +311,7 @@ impl PastRules {
             before_old_claims: false,
             gifts_cost_giver: false,
             recruits_train_twice: false,
+            back_without_advisers: true,
         },
         PastRules {
             migration_by_star: true,
@@ -304,6 +322,7 @@ impl PastRules {
             before_old_claims: false,
             gifts_cost_giver: false,
             recruits_train_twice: false,
+            back_without_advisers: true,
         },
         PastRules {
             migration_by_star: true,
@@ -314,6 +333,7 @@ impl PastRules {
             before_old_claims: true,
             gifts_cost_giver: false,
             recruits_train_twice: false,
+            back_without_advisers: true,
         },
         PastRules {
             migration_by_star: true,
@@ -324,6 +344,7 @@ impl PastRules {
             before_old_claims: true,
             gifts_cost_giver: true,
             recruits_train_twice: false,
+            back_without_advisers: true,
         },
         PastRules {
             migration_by_star: true,
@@ -334,6 +355,7 @@ impl PastRules {
             before_old_claims: true,
             gifts_cost_giver: true,
             recruits_train_twice: true,
+            back_without_advisers: true,
         },
     ];
 }
@@ -343,7 +365,9 @@ impl PastRules {
 /// know the number it will get: the turn plays the empires' orders one empire
 /// after another. So in orders a number from the count the turn starts with
 /// stands for one of the issuer's own: the first of them is what the first
-/// order that forms a task force makes, and so on.
+/// order that forms a task force makes, and so on. Those a returning person's
+/// advisers form as the turn opens for them come before these
+/// ([`GameState::open_turn_for`]).
 struct Made {
     /// How many task forces there were before anyone's orders.
     first: usize,
@@ -1225,23 +1249,65 @@ impl GameState {
             }
         }
         for id in people {
-            let orders = ai::advisers(self, id);
-            self.advising = true;
-            for c in orders {
-                // The advisers' orders are checked like a person's; one
-                // that does not fit is dropped.
-                let _ = self.apply(Issuer::Empire(id), &c);
-            }
-            self.advising = false;
-            self.check_treasury(id);
-            // Their planets' viceroys are part of the same run, and make
-            // no kept order.
-            if let Some(rules) = self.races.clone() {
-                if let Some(e) = self.empires.iter().find(|e| e.id == id) {
-                    crate::homeworld::run_viceroys(&rules, &mut self.galaxy.systems, e);
-                }
+            self.advise(id);
+        }
+    }
+
+    /// The person's own AI player gives its orders for the turn that opens.
+    fn advise(&mut self, id: EmpireId) {
+        let orders = ai::advisers(self, id);
+        self.advising = true;
+        for c in orders {
+            // The advisers' orders are checked like a person's; one
+            // that does not fit is dropped.
+            let _ = self.apply(Issuer::Empire(id), &c);
+        }
+        self.advising = false;
+        self.check_treasury(id);
+        // Their planets' viceroys are part of the same run, and make
+        // no kept order.
+        if let Some(rules) = self.races.clone() {
+            if let Some(e) = self.empires.iter().find(|e| e.id == id) {
+                crate::homeworld::run_viceroys(&rules, &mut self.galaxy.systems, e);
             }
         }
+    }
+
+    /// The turn opens for a person whose empire the computer had as it did
+    /// for everyone else ([`Command::SetController`]): auto-run was stopped,
+    /// a save made during one was loaded, or a network player is back. The
+    /// original has an AI player's orders in every one of these
+    /// (`docs/plans/auto-run-stop-losses.md`). Without them the budget of the
+    /// turn before stands, and the military scraps what that does not pay for.
+    /// Nothing happens where the turn opened as a person's. Returns the task
+    /// forces the advisers formed.
+    fn open_turn_for(&mut self, id: EmpireId) -> Vec<Option<moo3_core::TaskForceId>> {
+        let person = |e: &Empire| e.alive && e.controller == Controller::Human;
+        if !self.empire(id).is_some_and(person) || self.kept_upkeep.iter().any(|k| k.0 == id) {
+            return Vec::new();
+        }
+        let first = self.fleets.task_forces.len();
+        self.kept_upkeep.push((id, self.unit_upkeep(id)));
+        // As between turns, so that it comes out the same in
+        // [`Self::opened_for`].
+        let dice = self.dice.take();
+        self.advise(id);
+        self.dice = dice;
+        let formed = self.fleets.task_forces.iter().skip(first);
+        formed.map(|t| Some(t.id)).collect()
+    }
+
+    /// The game as it will be for a person whose empire is theirs again by
+    /// the [`Command::SetController`] this turn ends with, before any orders of
+    /// theirs. For looking at only, as [`Self::with_orders_shown`].
+    pub fn opened_for(&self, id: EmpireId) -> GameState {
+        let mut seen = self.clone();
+        if let Some(e) = seen.empire_mut(id) {
+            e.controller = Controller::Human;
+        }
+        seen.open_turn_for(id);
+        seen.reports.clone_from(&self.reports);
+        seen
     }
 
     /// A copy on which orders are carried out as the advisers' own, to see
@@ -4642,14 +4708,19 @@ impl GameState {
         // Who plays each empire this turn comes first: the computer orders
         // for a player who left in the turn they leave, as the original's
         // does (`0x4c6ac0`), and one who is back has their orders taken.
+        let first_new = self.fleets.task_forces.len();
+        let mut opened = Vec::new();
         for b in orders {
             if b.issuer != Issuer::System || b.turn != self.turn {
                 continue;
             }
             for c in &b.commands {
-                if matches!(c, Command::SetController { .. }) {
+                if let Command::SetController { empire, .. } = c {
                     // Refusals are reported with the turn's other orders.
                     let _ = self.apply(b.issuer, c);
+                    if !self.past.back_without_advisers {
+                        opened.push((*empire, self.open_turn_for(*empire)));
+                    }
                 }
             }
         }
@@ -4753,7 +4824,6 @@ impl GameState {
         }
         buffers.sort_by_key(|b| b.issuer);
 
-        let first_new = self.fleets.task_forces.len();
         for b in buffers {
             let scraps = |c: &Command| {
                 matches!(
@@ -4765,6 +4835,11 @@ impl GameState {
             let forbids = |c: &Command| matches!(c, Command::SetForcedLabour { allowed: false });
             let forbids = b.commands.iter().any(forbids);
             let mut made = Made::new(first_new);
+            for (id, forces) in &opened {
+                if b.issuer == Issuer::Empire(*id) {
+                    made.forces.extend(forces);
+                }
+            }
             for (i, mut c) in b.commands.into_iter().enumerate() {
                 match self.carry_out(b.issuer, &mut c, &mut made) {
                     Ok(()) => report.applied.push((b.issuer, c)),

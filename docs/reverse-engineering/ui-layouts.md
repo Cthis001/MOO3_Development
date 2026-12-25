@@ -3021,6 +3021,11 @@ every slot in use (`0x4a6480`). So:
   first order of that turn (`Command::EndDuties`), which shows at once. A save made
   during auto-run keeps them, as the original's does: nothing calls `0x624460` on a
   load.
+* **The budget of the turn the person is back for** is set in every case: the
+  opening runs the AI player before order 100, and after a load the type is a
+  person's before the opening. The port opens the turn for the person as
+  `SetController` is carried out (`GameState::open_turn_for`; see
+  [`auto-run-stop-losses.md`](../plans/auto-run-stop-losses.md)).
 
 The port (`Session::auto_run_order`) hands the empire over with the system order
 `Command::HandOver` as turn 1 ends, and back as the turn before the auto-run
