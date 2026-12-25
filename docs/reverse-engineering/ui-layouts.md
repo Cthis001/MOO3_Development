@@ -1504,7 +1504,8 @@ game's playing state opens: after each turn and a load) and on the `b` key
 PLANETS screen. Zooming, other screens and ACCEPT on SHIP TASK FORCE do not
 call it. `0x570150`, also run after a route is given on the map (`0x44d83a`),
 only groups what is listed already. So a task force put together this turn is
-in the sector's list at once, and on every screen that reads that, but has no
+in the sector's list at once, and on every screen that reads that (a star's
+panel that is up already keeps its count, "The selected star's panel"), but has no
 picture on the map, no line in the fleet panel and no stop of the `f` key
 until END TURN or `b`. As only the map gives a player's route (order 64,
 `0x49dea0`, from `0x44d290`, and `0x49de40` for a picture dragged to a star),
@@ -4905,6 +4906,21 @@ left press on it and hides the stars under it from the pointer. Ported
   * Ships are the empire's system ships there (`0x6dadb0`) and the ships of
     its task forces at the star (`0x49ca90`); star ships in the reserve are
     not counted.
+  * **The lines are written as the panel is made, and not again while it is
+    up.** `0x56edc0` returns at once for the star it already shows (`+0x34`),
+    so a click on that star changes nothing, and neither does the `b` key
+    (`0x566fd0` does not touch the panel). It reads the star's own list of
+    task forces (star slot 57, `0x6b8830`, `+0x138`), which is live: ACCEPT on
+    SHIP TASK FORCE puts the force there (`0x49bc30`, star slot 55
+    `0x6d7a40`) and its ships in it (order 55, `0x5a27d0`) at once. That order
+    could only wait if `0x9eba46` were set (`0x5ffaf0`); nothing found writes
+    it. So with Achird's panel up (KLACKON, turn 200, "Ships: 14") a force
+    formed there leaves it at 14; closed, or another star picked, and opened
+    again it says 15. A new turn and a load make the map anew (`0x450220`).
+    QA saw the 14; that a panel closed first says 15 is read from the code.
+    Every empire's line is of that moment, so foreign ships too. The ship
+    pictures on the map are another list ("The map's list of ship pictures is
+    kept"). Ported (`Hud::pick_star`, `star_civs`).
   * Up to three empires with the most planets come first, then those with
     only regions, then those with only ships.
   * Nothing asks what the viewer knows (original bug 118). Orion, Solocka,

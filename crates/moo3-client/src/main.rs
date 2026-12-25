@@ -1062,6 +1062,9 @@ const FLEET_LEAVES: [f32; 2] = [-25.0, -25.0];
 /// in the original's pixels (`0x567c00`).
 const MAP_REACH: f32 = 16.0;
 
+/// A star, the turn and the empires its panel lists.
+type PanelCivs = (moo3_core::StarId, u32, Vec<main_screen::CivLine>);
+
 /// The ship pictures `player` sees on the map, inside the window's
 /// `lo`..`hi` (`0x566fd0`, `0x570150`): at a star one for each empire,
 /// in the empires' order round it, the player's own with a route in
@@ -1288,6 +1291,11 @@ struct Hud {
     /// Where the selected star's panel was last laid out (its origin), so
     /// that clicks find its parts.
     panel_at: std::cell::Cell<Option<[f32; 2]>>,
+    /// The empires that panel lists, as they were when it opened: its star,
+    /// the turn and the lines. The original writes them as it makes the panel
+    /// (`0x56edc0`) and not again while it is up, so ships put in a task force
+    /// meanwhile are not counted.
+    panel_civs: std::cell::RefCell<Option<PanelCivs>>,
     /// Set when the TURN button was clicked; the app ends the turn.
     end_turn: bool,
     /// Interface sounds a click made besides its press (a panel opening).
@@ -2327,7 +2335,7 @@ impl Hud {
             return false;
         };
         // The press found no star, so the picked one is let go (`0x567c00`).
-        self.selected = None;
+        self.pick_star(state, None);
         self.show_fleet(spot, player);
         true
     }
@@ -2741,6 +2749,7 @@ impl Hud {
             map_fleet: None,
             map_star: None,
             panel_at: Default::default(),
+            panel_civs: Default::default(),
             end_turn: false,
             sounds: Vec::new(),
             time_way: 0,
@@ -4812,6 +4821,29 @@ impl Hud {
         self.turn_done(session, &report);
     }
 
+    /// Picks `star` on the map, or lets the picked one go. Another star's
+    /// panel is made anew; for the one picked already nothing happens.
+    fn pick_star(&mut self, state: &GameState, star: Option<moo3_core::StarId>) {
+        if self.selected != star {
+            self.selected = star;
+            *self.panel_civs.get_mut() = None;
+            star.map(|s| self.star_civs(state, s));
+        }
+    }
+
+    /// The empires the panel of `star`, the picked one, lists.
+    fn star_civs(&self, state: &GameState, star: moo3_core::StarId) -> Vec<main_screen::CivLine> {
+        let mut kept = self.panel_civs.borrow_mut();
+        match &*kept {
+            Some((s, turn, civs)) if (*s, *turn) == (star, state.turn) => civs.clone(),
+            _ => {
+                let civs = main_screen::system_civs(state, star.0 as usize);
+                *kept = Some((star, state.turn, civs.clone()));
+                civs
+            }
+        }
+    }
+
     /// The map lists the task forces of `state` for its ship pictures. The
     /// original does so (`0x566fd0`) when the main screen is made, for a turn
     /// or a loaded game, and on the `b` key, not when a task force is put
@@ -4961,6 +4993,7 @@ impl Hud {
         self.open = None;
         self.list_open = None;
         self.selected = None;
+        *self.panel_civs.get_mut() = None;
         self.system_view = None;
         self.fleet_panel = None;
         self.panel_held = None;
@@ -6847,7 +6880,7 @@ impl Hud {
                 return;
             }
             Link::System(star) => {
-                self.selected = Some(star_id(star));
+                self.pick_star(state, Some(star_id(star)));
                 self.open = None;
                 return;
             }
@@ -8916,7 +8949,7 @@ impl Hud {
                 HotKey::Fleet { back } => {
                     self.next_fleet(state, me, queued, camera, back).map(|s| {
                         self.hot_fleet = s.forces.first().copied();
-                        self.selected = None;
+                        self.pick_star(state, None);
                         [s.point[0], s.point[1]]
                     })
                 }
@@ -8925,7 +8958,7 @@ impl Hud {
                     let star = star.filter(|&s| self.selected != Some(s));
                     star.and_then(|s| Some((s, star_point(state, s)?)))
                         .map(|(s, at)| {
-                            self.selected = Some(s);
+                            self.pick_star(state, Some(s));
                             [at[0], at[1]]
                         })
                 }
@@ -9013,7 +9046,7 @@ impl Hud {
                 let Some(spot) = self.next_fleet(state, me, queued, camera, back) else {
                     return KeyDone::Nothing;
                 };
-                self.selected = None;
+                self.pick_star(state, None);
                 camera.look_at([spot.point[0], spot.point[1]]);
                 self.show_fleet(spot, me);
             }
@@ -9057,7 +9090,7 @@ impl Hud {
         let look = look.filter(|&s| self.selected != Some(s));
         if let Some((star, at)) = look.and_then(|s| Some((s, star_point(state, s)?))) {
             self.fleet_panel = None;
-            self.selected = Some(star);
+            self.pick_star(state, Some(star));
             camera.look_at([at[0], at[1]]);
         }
         KeyDone::Shown(None)
@@ -11798,6 +11831,8 @@ impl Hud {
     ) {
         use moo3_client::system_screen::SystemView;
         self.selected = Some(star);
+        // Its panel is made anew on the way back (`0x56e630`).
+        *self.panel_civs.get_mut() = None;
         self.open = None;
         self.system_view = Some(SystemView::open(state, star.0 as usize, player));
         self.sounds.push(moo3_client::screen::PANEL_OPENS);
@@ -12760,7 +12795,7 @@ impl Hud {
         self.panel_at.set(Some(origin));
         let content = main_screen::system_content(state, star.0 as usize, player);
         let mut out = content_pictures(layout, origin, &content, painter);
-        let civs = main_screen::system_civs(state, star.0 as usize);
+        let civs = self.star_civs(state, star);
         // The ring round the star, in its holders' colours.
         let parts = moo3_client::screen::areas(layout, origin, &View::default());
         let ring = parts.iter().find(|a| a.name == main_screen::RING);
@@ -16460,7 +16495,7 @@ impl ApplicationHandler for App {
                         self.refresh();
                     } else if click.is_some() && self.dragging {
                         self.hud.fleet_panel = None;
-                        self.hud.selected = at;
+                        self.hud.pick_star(self.session.view(), at);
                         // A second click on the same star soon after
                         // the first opens its system screen
                         // (`0x4897b0`, case 2).
@@ -17514,7 +17549,7 @@ fn main() -> ExitCode {
                 }
             } else if !used && !right && !fleet {
                 hud.fleet_panel = None;
-                hud.selected = star;
+                hud.pick_star(session.view(), star);
                 let enters = |s: &moo3_core::StarId| {
                     moo3_client::system_screen::enters(session.view(), *s, player)
                 };
@@ -18824,6 +18859,57 @@ mod tests {
         hud.fit = (1.0, [0.0; 2]);
         assert!(hud.on_panel([110.0, 45.0]));
         assert!(hud.click([110.0, 45.0], false, &state, me, &[]).0);
+    }
+
+    /// The picked star's panel keeps the count of ships it opened with: a
+    /// task force formed since is counted once the star is picked again, not
+    /// on a click on the same star or the `b` key (`0x56edc0`), and at the
+    /// next turn.
+    #[test]
+    fn the_stars_box_counts_ships_as_it_opens() {
+        let (mut state, me, _) = a_game(7);
+        let me = me.unwrap();
+        let star = moo3_core::StarId(0);
+        // A task force of one ship there.
+        let form = |state: &mut GameState| {
+            let task_force = Some(force(state, me.0, star.0));
+            state.fleets.ships.push(moo3_sim::fleet::Ship {
+                id: moo3_core::ShipId(state.fleets.ships.len() as u32),
+                owner: me,
+                design: 0,
+                star,
+                task_force,
+                gone: false,
+                regroup: 0,
+                settle: None,
+                orbit: None,
+                people: None,
+            });
+        };
+        let at = star.0 as usize;
+        let ships = |civs: &[main_screen::CivLine]| {
+            civs.iter().find(|c| c.owner == me).map_or(0, |c| c.ships)
+        };
+        let mut hud = Hud::load(None, 1, None);
+        hud.pick_star(&state, Some(star));
+        let before = ships(&hud.star_civs(&state, star));
+        assert_eq!(before, ships(&main_screen::system_civs(&state, at)));
+        form(&mut state);
+        let after = ships(&main_screen::system_civs(&state, at));
+        assert_eq!(after, before + 1);
+
+        let shown = |hud: &Hud, state: &GameState| ships(&hud.star_civs(state, star));
+        assert_eq!(shown(&hud, &state), before, "the panel is up");
+        hud.pick_star(&state, Some(star));
+        hud.list_fleets(&state);
+        assert_eq!(shown(&hud, &state), before, "the same star, and `b`");
+        hud.pick_star(&state, None);
+        hud.pick_star(&state, Some(star));
+        assert_eq!(shown(&hud, &state), after, "picked again");
+        form(&mut state);
+        assert_eq!(shown(&hud, &state), after);
+        state.turn += 1;
+        assert_eq!(shown(&hud, &state), after + 1, "a new turn");
     }
 
     /// Escape leaves the picked star, the fleet panel and GAME MENU as they

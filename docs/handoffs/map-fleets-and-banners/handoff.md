@@ -18,6 +18,10 @@ the star map) is this file in commit `121d29bb`; what it left open is below.
   it can be picked or sent to (Achird and Tegmine). A click on a ship picture lets the
   star go. The right button drags the map from anywhere. Rule: `ui-layouts.md`, "What
   takes a press on it".
+* **That panel's "Ships" is counted as the panel is made**, not while it is up: Achird stays
+  at 14 as a force is formed there, also on a click on Achird or `b`, and says 15 once
+  closed and opened again, or at the next turn. Rule: `ui-layouts.md`, "The selected
+  star's panel".
 
 * **The extra icon at Pinell III** was `ico_sys_colshipSent`. The original draws it for a
   planet on the viewer's list of colony targets and asks nothing about ships; the port
@@ -38,6 +42,8 @@ the star map) is this file in commit `121d29bb`; what it left open is below.
 
 ## Left
 
+* For QA in the original: form a force at Achird, click an empty spot, then Achird. By the
+  code it says 15 then; only the 14 with the panel up has been seen.
 * The star panel's list has no bar in the port: lines past the box's foot are left out.
 
 * The shipyards' FLEETS lists go by whole lines, as the original's; only where a dragged
