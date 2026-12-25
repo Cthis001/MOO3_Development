@@ -34,3 +34,15 @@ Plan and outcome:
 * In a one-player game with a turn time limit, the next turn's clock runs while
   the scheduler is up. In a network game it no longer does.
 * For QA: repeat sections 176 to 178 of copy B on this build.
+
+## Follow-up: a scheduler that took no clicks
+
+QA, on the merged build: in a game resumed from an older save the scheduler
+stayed open but its buttons did nothing. A Master's note (screens 24 to 26 ask
+for one) opened over the battle phase but was not drawn there, because `menus`
+returned the phase's pictures without the panels, while `panel_click` still
+gave it every click. An open chat panel and its tab did the same in their own
+places. `Hud::phase_shown` now decides both what is drawn and what takes the
+clicks: notes, panels and the lost game's word lie over all three phases, the
+chat panel and tab under them. One-player games had it too. No protocol or save
+change.
