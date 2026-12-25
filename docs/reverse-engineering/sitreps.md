@@ -123,6 +123,25 @@ planet's specials) are dropped. They are not part of the state hash.
   only: the owner's allies hear nothing. The value of a ship is its
   design's hull points; the casualties are the empire's own
   (`BattleRecord::casualties`).
+  * **The result** (`0x46e320`, one for each side): a side is the attacker when
+    its mission is Assault Planet, else the defender (`+0xe`); it won, lost or
+    neither (`+0xf`); the planet had nothing to defend it (`+0xc`, the
+    battle's `+0x183`); time ran out (`+0xd`). Without a planet (`+0x11`) it is
+    a system report.
+  * **Who is told:** every empire of the side (`+0x30`): the two that are
+    hostile and the allies who joined, also one that had nothing in the
+    fight, such as an owner of planets there when its ally's ships met the
+    enemy away from them.
+  * **The figure:** what is left of each side is counted per design
+    (`0x526140`), ships that got away included. Lost over total is cut to
+    1/65536, times 100, rounded. With no ships, or none lost, it is 0; a
+    planet's own bases do not count. So a colony ship that gets away from a
+    planet under attack gives "terrible defeat", 0 percent
+    ([original-bugs.md](../original-bugs.md), 179).
+  * A battle cut short because a player dropped out (`0x475d00`) tells nobody.
+* **Ground battles:** no line for how one ends. None of the 291 rows is about
+  one and none of the calls comes from its end; the calls near it are
+  `GCTechCaptured` (`0x595cd0`), `GroundForceFormed` and `GroundForceDisband`.
 * **Antaran expeditions** (`0x464160`): each turn's outcome but nothing
   (`AntaranExp1` to `AntaranExp9`).
 * **Contact** (`0x5bd720`): a new record gives `FirstContact`, contact
