@@ -1,38 +1,34 @@
-# Handoff: hand-set taxes and spending are kept as the original keeps them (row 9.8), 2026-12-25
+# Handoff: keys behind questions, panels and notes (row 9.22), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before
-(ships and banners on the star map) is in
-[`docs/handoffs/map-fleets-and-banners/`](docs/handoffs/map-fleets-and-banners/handoff.md):
-its "Left" still stands. That of
-[`docs/handoffs/early-unrest/`](docs/handoffs/early-unrest/handoff.md) is done here. The
-older handoffs they name still stand.
+(hand-set taxes and spending) is in
+[`docs/handoffs/kept-orders/`](docs/handoffs/kept-orders/handoff.md): its "Left"
+still stands, as do the older handoffs it names.
 
 ## What this thread did
 
-Plan, trace and figures: [`docs/plans/kept-orders.md`](docs/plans/kept-orders.md).
+Plan: [`docs/plans/keys-behind-questions.md`](docs/plans/keys-behind-questions.md). The
+table of every key behind every kind of panel is in
+[`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md), "Keys behind panels, notes and
+questions".
 
-* An original save's kept tax and spending orders are read (`original::kept_orders`).
-* Only the slider the person moved is their order; the ones it pushed go out as
-  `PushSpendingShare`. A tax rate put back gives no order.
-* Kept orders age after the turn's orders, before the next turn opens. Before, a
-  hand-set tax held the viceroy one turn too long.
-* `PROTOCOL` is 35, with a kept save. `PastRules::before_kept_orders` keeps older saves
-  loading; for a game begun from an original save, load through
-  `SaveGame::replay_started`, which can also start it as the older builds did.
-* A planet's screen opened again the same turn forgets which sliders were moved, as in the
-  original (QA saw it there): `Hud::planet_loads` and `Session::planet_loaded`. The tax is
-  not forgotten; no other order is, but for the Technology screen's, which nothing reads.
-* `crates/moo3-sim/tests/kept_orders.rs` prints a save's kept orders and the bank.
-* QA's lower food and tax on KLACKON turn 202 is the dice, not these orders: over 400
-  seeds the original's figures lie inside the port's spread
-  ([`docs/plans/food-turn-202.md`](docs/plans/food-turn-202.md)).
+* Panels lie over each other: the one on top keeps its field in `Hud`, those it covers
+  wait in `Hud::under`. Open a panel with `Hud::cover` first; `Hud::settle` brings the
+  one below back.
+* Ctrl+S and Ctrl+O open over anything in the game. `b` and the keys that move the map
+  work behind a Master's note.
+* No key ends the program: Escape on the main menu does nothing.
+* Escape follows the original's order, with its dead cases
+  ([`docs/original-bugs.md`](docs/original-bugs.md)).
+* Client only: no turn rule, state hash or `PROTOCOL` changed.
 
 ## Left
 
-* The spending shares after the turn 5 save were not held against later saves of the
-  original; the tax rates were, and match on six turns.
-* For QA: on KLACKON turn 200 move Achird I's military slider, close the planet, open it
-  again, close it, END TURN. Both games should be back at 4% on turn 201, and stay at the
-  new share without the second visit.
+* Only QA's three points were watched in the original; the rest of the table is read.
+  Worth a look there: Escape with SAVE GAME over LOAD GAME, `c` behind a question, and
+  Escape on Race Picks from GAME MENU.
+* Not traced: Enter on the question about saving over a save, and which keys act behind
+  the questions of SHIP DESIGN and the task force screen.
+* Space combat's own key table (row 9.22).

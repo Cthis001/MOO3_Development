@@ -154,8 +154,11 @@ The 34th is CLOSE's own call (`0x4ee8ff`).
   it opens and on its SURVEY and FORCES buttons (2, 3), and picking a star
   on the map no longer does. The port's ground force screen asks as army creation
   (31).
-* The box takes every click while it is up, and Escape does nothing
-  (`0x4ee240`). The screen behind, its bars too, shows at half its light: the
+* The box takes every click while it is up. Of the hot keys only Space and `m`
+  get through, its button (`0x4ee240`): Escape does nothing. The map behind goes on,
+  though, so `b` and the keys that move it work, and Ctrl+S and Ctrl+O come before
+  the gate ([ui-layouts.md](ui-layouts.md#keys-behind-panels-notes-and-questions-922)).
+  The screen behind, its bars too, shows at half its light: the
   layout's whole-screen rect `MstrNote` holds `c4white_semi` (white, alpha 128)
   with brightness 0 (`+0x3c`) and opacity 1 (`+0x40`), so it is drawn black
   (`0x7151c0`, `0x747280`). QA saw it on the map and on Finance (2026-12-25);
