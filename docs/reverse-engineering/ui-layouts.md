@@ -2840,8 +2840,8 @@ phases' state (`0x4b63c0`) starts a countdown at that many seconds
 presses CEDE CONTROL AND COMMIT ALL REMAINING BATTLES (`CedeAllB`) on
 the scheduler, or the ground phase's unload and done buttons. With no
 limit `TimerT` is left empty. In a network game the host's setting
-travels in the game's settings (`0x4eadb0`); the port uses each
-player's own.
+travels in the game's settings (`0x4eadb0`), in the port too
+(`Settings::scheduler`).
 
 SET ALARM FOR is two spinners (`AlrmHUpR`, `AlrmHDnR`, `AlrmMUpR`,
 `AlrmMDnR`, handler `0x4559f0`) round the time `%d:%02d`: the hour runs
@@ -4285,9 +4285,8 @@ battle done, or CEDE ALL). The bombardment and ground combat phases end with the
 own words (`SCHWAIT1`, `SCHWAIT2`). COMMIT and the `CEDEALL` question are in
 [combat-and-columns.md](combat-and-columns.md), "The combat scheduler". The
 text's opacity is read for every text (`screen::text_opacity`). Not ported:
-the sound, the twinkle movies, the bombardment and ground versions. A
-network game's player in no battle still sees the plainer "waiting for the
-other players".
+the sound and the twinkle movies. In a network game the panel stays, with the
+phase's words, until everyone is done with the phase.
 
 ## Main screens filled out (6.9, 6.10)
 
