@@ -1,34 +1,35 @@
-# Handoff: orders of the turn auto-run starts in (row 9.100), 2026-12-25
+# Handoff: gaps from QA copy B's controls pass (row 7.14), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (panels
-that can be dragged) is in
-[`docs/handoffs/panel-dragging/`](docs/handoffs/panel-dragging/handoff.md): its
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (orders of
+the turn auto-run starts in) is in
+[`docs/handoffs/auto-run-orders/`](docs/handoffs/auto-run-orders/handoff.md): its
 "Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did
 
-Plan, cause and outcome: [`docs/plans/auto-run-orders.md`](docs/plans/auto-run-orders.md).
-The original: "Auto-run's turns" in
-[`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md).
+Plan, causes and how each was checked:
+[`docs/plans/controls-pass-b.md`](docs/plans/controls-pass-b.md). Client only: no
+turn rule, order, protocol or save change.
 
-* Orders given on turn 1 of a game with auto-run on were refused (`IssuerIsAi`),
-  since #537. They count now, as in the original.
-* The turn before the auto-run turn was played by nobody; the computer plays it now,
-  and the player gets the task forces back without the computer's duties.
-* A save made during auto-run left the player's orders without effect for good once
-  loaded; the empire is the player's now. That mends such saves already made too.
-* New system order `Command::HandOver` (hands over as the turn ends). Network
-  games keep `SetController` (before the orders). `PROTOCOL` is 32; `PastRules` needs
-  no entry, as old orders play as they did.
+* All twenty items are fixed, but the second half of item 17 was left as it is.
+* The right button only shows help, but where the original uses it ("What the
+  right button does" in
+  [`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md)). The port's own right
+  clicks are gone: closing the Planets list on a star, migration and bombardment
+  on the star system screen, sending task forces on the map.
+* Department screens moved 1 to 2 pixels left and up, to where cthis's
+  screenshots have them.
 
 ## Left
 
-* On turn 1 and on the auto-run turn the original's computer gives its full orders
-  beside the person's; in the port only the person's advisers do. To do it, the
-  computer's orders must be in before the person sees the turn, as the design and
-  queue numbers in the person's orders would move otherwise.
-* Clicks made while auto-run runs are dropped; the original carries them out.
-* Ctrl+2 while a turn is processed ends auto-run in the original (`0x4d22e0`); the
-  port has no way to stop it.
+* Does a load in the same run set Finance, Empire and Victory to their first tabs
+  in the original? QA saw it; the code does not show it. In the original: open
+  Finance's LEDGER, load a game, open Finance.
+* Do BACK and the arrows take clicks over an open side panel in the original? They
+  do in the port.
+* Ctrl+A in a name field has a test, but was not tried in the window.
+* ENVIRONMENT's "View Specific to" lists 20 species in the original, 8 in the
+  port. A fleet dragged with the left button onto a star is sent there in the
+  original (`0x49de40`), not in the port.
