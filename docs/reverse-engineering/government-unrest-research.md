@@ -167,10 +167,14 @@ Two things follow:
 
 - **Unrest from taxes counts twice.** It goes on a list of the colony's
   own (`+0x258`), which planet slot 49 does not clear, so both fills stay.
-  Both use the viceroy's new rate. Where the list is emptied between turns
-  was not found (no code was found that adds `+0x258` and clears it), but
-  the saves show it does not build up: two entries fit, three do not.
-  The oppression entries go on the region's list and count once.
+  Both use the viceroy's new rate, or a person's: orders are carried out
+  first (`0x4a66e0`). It does not build up over the turns, as nothing
+  empties the list but a turn's opening makes the colony's record afresh from
+  the snapshot (`0x60a730` calls `0x6923c0`) and does not read the list back.
+  The oppression entries go on the region's list and count once. A person's
+  higher tax shows the same two entries in the original's own save (home tax
+  21% raised to 25%, turn 5: 33.33 in every region, two of 30 over -26.67;
+  [plan](../plans/early-unrest.md)).
 - **The budget's unrest item works.** Its entries on planet `+0x50` are
   cleared, but it also keeps each on the empire (`+0x8d8`, `+0x8dc`,
   `+0x8e0`: records of 16 bytes, a planet and an amount), and slot 47 puts
