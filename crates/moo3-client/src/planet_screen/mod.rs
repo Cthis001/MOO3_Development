@@ -952,7 +952,7 @@ impl PlanetScreen {
         })
     }
 
-    /// The wheel over a scrolling box, `by` notches down.
+    /// The wheel over a scrolling box, as `by` presses of its down arrow.
     pub fn wheel(&mut self, g: &Game, q: [f32; 2], by: isize) -> bool {
         for l in self.layers(g).iter().rev() {
             if let Some(s) = l.scrollers.iter().find(|s| inside(q, s.at, s.size)) {

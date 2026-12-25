@@ -52,6 +52,11 @@ pub struct Options {
     /// sets them, in the original either.
     pub map_scroll_speed: u32,
     pub edge_scroll_off: bool,
+    /// How far a notch of the wheel goes (`MouseWheelSensitivity`): so many
+    /// times as far as a click on a scroll bar's arrow (`0x706c10`), and the
+    /// map's zoom with it. No screen sets it. The original's readme says 1
+    /// to 10; it takes any byte (`0x6ed920`).
+    pub wheel: u8,
     /// The race the person last played, numbered as the main menu's
     /// pictures are ([`crate::menu::RACES`]); -1 for none, as in a fresh
     /// `Moo3Prefs.ini` (`lastRacePlayed`, read by `0x41dc40` with -1 for
@@ -155,6 +160,7 @@ impl Default for Options {
             alarm_am_pm: ALARM_OFF,
             map_scroll_speed: 50,
             edge_scroll_off: false,
+            wheel: 4,
             last_race_played: -1,
             last_ip_address: "...".to_owned(),
             relay: String::new(),
@@ -192,6 +198,7 @@ const ALARM_MINUTE: &str = "alarmTimeMinute";
 const ALARM_AM_PM: &str = "alarmTimeAmPm";
 const SCROLL_SPEED: &str = "MapScrollingSpeed";
 const SCROLL_OFF: &str = "galaxyPushScrollingDisabled";
+const WHEEL: &str = "MouseWheelSensitivity";
 const LAST_RACE: &str = "lastRacePlayed";
 const LAST_IP: &str = "lastIPAddress";
 const RELAY: &str = "relayAddress";
@@ -249,6 +256,7 @@ impl Options {
                 DAMAGE => o.damage_text = on,
                 SCROLL_SPEED => o.map_scroll_speed = n,
                 SCROLL_OFF => o.edge_scroll_off = on,
+                WHEEL => o.wheel = n as u8,
                 ALARM_HOUR => o.alarm_hour = u8::try_from(n).unwrap_or(12),
                 ALARM_MINUTE => o.alarm_minute = u8::try_from(n).unwrap_or(0),
                 ALARM_AM_PM => o.alarm_am_pm = u8::try_from(n).unwrap_or(ALARM_OFF).min(ALARM_OFF),
@@ -279,6 +287,7 @@ impl Options {
             (DAMAGE, b(self.damage_text)),
             (SCROLL_SPEED, self.map_scroll_speed),
             (SCROLL_OFF, b(self.edge_scroll_off)),
+            (WHEEL, u32::from(self.wheel)),
             (ALARM_HOUR, u32::from(self.alarm_hour)),
             (ALARM_MINUTE, u32::from(self.alarm_minute)),
             (ALARM_AM_PM, u32::from(self.alarm_am_pm)),
@@ -687,7 +696,9 @@ mod tests {
         // the port writes reads back in the original as the same bars.
         let original = "MusicVolume=50\nSpaceCombatSoundEffectsVolume=100\nUISoundEffects=75\ncheckSitrepEveryTurn=1\n";
         assert_eq!(Options::parse(original), Options::default());
+        assert_eq!(Options::parse("MouseWheelSensitivity=9\n").wheel, 9);
         let written = Options::default().text();
+        assert!(written.contains("MouseWheelSensitivity=4\n"));
         assert!(written.contains("MusicVolume=45\n") && written.contains("UISoundEffects=72\n"));
         assert!(written.contains("SpaceCombatSoundEffectsVolume=99\n"));
         assert_eq!(gain(0), 0.0);

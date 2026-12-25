@@ -6484,7 +6484,7 @@ impl HistoryView {
         }
     }
 
-    /// The list of `rows` empires after `by` notches of the wheel.
+    /// The list of `rows` empires after `by` presses of its arrow.
     pub fn scroll(&mut self, rows: usize, by: isize) {
         self.list = self.list.step(by, history_fit(rows));
     }

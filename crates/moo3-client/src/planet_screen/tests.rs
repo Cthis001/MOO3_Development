@@ -30,10 +30,10 @@ fn desk() -> Option<(GameState, (usize, u8), Layouts)> {
 }
 
 /// PLANETARY INFRASTRUCTURE's list on Voross III (KLACKON, turn 200): 2263
-/// pixels of rows in a box of 276. Six notches of the wheel move it about
-/// eight rows and fourteen presses of the arrow end in Region 2, as in the
-/// original: each moves the thumb five pixels and the list by the same part
-/// of its way, so the rows at the box's edges are cut.
+/// pixels of rows in a box of 276. Fourteen presses of the arrow end in
+/// Region 2, as in the original: each moves the thumb five pixels and the
+/// list by the same part of its way, so the rows at the box's edges are cut.
+/// A notch of the wheel is four presses: about six rows, three about 18.
 #[test]
 fn a_long_list_goes_by_the_pixels_of_its_thumb() {
     use crate::screen::tests::{hook, rect, tag};
@@ -63,9 +63,13 @@ fn a_long_list_goes_by_the_pixels_of_its_thumb() {
     let top = lay(Bar::default());
     let s = &top.scrollers[0];
     assert_eq!(s.fit.tall, 2263.0);
-    // The six notches: 30 of the 216 pixels the thumb goes.
-    let wheel = s.bar.step(6, s.fit).above(s.fit);
-    assert_eq!(wheel, 276.0);
+    // Notches of 20 of the 216 pixels the thumb goes.
+    let notch = |n: isize| {
+        let far = crate::scroll_bar::notch(1, 4);
+        let bar = (0..n).fold(s.bar, |b, _| b.step(far, s.fit));
+        bar.above(s.fit)
+    };
+    assert_eq!([1, 3, 6].map(notch), [184.0, 552.0, 1104.0]);
     // The fourteen presses, each found on the list as the last left it.
     let mut bar = Bar::default();
     for _ in 0..14 {
