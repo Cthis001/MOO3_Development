@@ -1306,14 +1306,43 @@ pub(crate) struct Map<'a> {
     pub lanes: &'a [Lane],
     pub fog: &'a Fog,
     pub fleets: &'a Fleets,
+    /// Each empire's systems and its planets there, by slot, in the order
+    /// it gained them ([`walk_order`]).
+    pub orders: &'a [Vec<(StarId, Vec<u8>)>],
+}
+
+/// The order the original goes through an empire's systems (empire slot
+/// 182, `0x6763d0`) and its planets in each (`0x6b5080`): its own lists,
+/// so the order it gained them. `systems` is every system it has or had
+/// planets in ([`crate::Empire::systems`]) and `held` those with planets
+/// now ([`crate::GameState::planet_order`]). A system without planets
+/// stays, for the regions the empire may hold on planets nobody owns.
+pub(crate) fn walk_order(
+    systems: &[StarId],
+    held: Vec<(StarId, Vec<u8>)>,
+) -> Vec<(StarId, Vec<u8>)> {
+    let lost = |s: &&StarId| !held.iter().any(|(star, _)| star == *s);
+    let mut out: Vec<_> = systems
+        .iter()
+        .filter(lost)
+        .map(|&star| (star, Vec::new()))
+        .collect();
+    out.extend(held);
+    // Stable: systems newer than the list stay last, as they were gained.
+    out.sort_by_key(|(star, _)| systems.iter().position(|s| s == star).unwrap_or(usize::MAX));
+    out
 }
 
 /// One turn of migration (`0x6b7000`, after every star's turn).
 ///
-/// Empire by empire in slot order, system by system, every region of
-/// the empire's planets there rolls 1 to 100 against its
+/// Empire by empire in slot order, system by system and planet by planet
+/// in the order the empire gained them ([`walk_order`]), every region of
+/// the empire's planets rolls 1 to 100 against its
 /// [`push_score`]. When the score is higher, the [`eligible`] share of
-/// its people leave as one lot ([`place`]).
+/// its people leave as one lot ([`place`]). The order matters: a planet
+/// takes only so many people a turn ([`arrival_cap`]), so the oldest
+/// systems fill the best planets and the lots of the newest colonies
+/// mostly find them full and stay home.
 ///
 /// In each system the regions it holds on planets nobody owns come after
 /// those of its own planets (`0x6b7100`).
@@ -1358,13 +1387,27 @@ pub(crate) fn migrate(
             continue;
         }
         let targets = planets().filter(|p| targeted(p, owner)).count() as i64;
-        for s in 0..systems.len() {
+        let known = map.orders.get(e).map_or(&[][..], Vec::as_slice);
+        let newer = (0..systems.len()).filter(|&s| !known.iter().any(|(k, _)| k.0 as usize == s));
+        let walk = known
+            .iter()
+            .map(|(star, orbits)| (star.0 as usize, orbits.as_slice()))
+            .chain(newer.map(|s| (s, &[][..])));
+        for (s, orbits) in walk {
+            if s >= systems.len() {
+                continue;
+            }
             let of = |mine: fn(&Planet, EmpireId) -> bool| {
                 let system = systems[s].iter();
                 let planets = system.flat_map(|sys| sys.planets.iter().enumerate());
                 planets.filter(move |(_, p)| mine(p, owner)).map(|(i, _)| i)
             };
             let mut held: Vec<usize> = of(|p, e| p.owner == Some(e)).collect();
+            held.sort_by_key(|&i| {
+                let orbit = systems[s].as_ref().map(|sys| sys.planets[i].orbit);
+                let at = orbits.iter().position(|o| Some(*o) == orbit);
+                at.unwrap_or(usize::MAX)
+            });
             held.extend(of(|p, e| p.owner.is_none() && holds_region(p, e)));
             if held.is_empty() {
                 continue;
@@ -1463,6 +1506,35 @@ mod tests {
         // The first met wins a draw.
         let draw = [region(Some(3), 200), region(Some(2), 200)];
         assert_eq!(claimant(&draw), Some(EmpireId(3)));
+    }
+
+    #[test]
+    fn migrants_leave_the_oldest_systems_first() {
+        use super::{walk_order, StarId};
+        // Star 21 was gained first, then 25, 10 and 2; 25 has no planet
+        // of the empire any more, and 7 and 4 are too new for the list.
+        let systems = [21, 25, 10, 2].map(StarId);
+        let held = [
+            (10, vec![6, 4, 5, 2]),
+            (7, vec![1]),
+            (21, vec![3, 1]),
+            (2, vec![4]),
+            (4, vec![2]),
+        ];
+        let held = held.map(|(s, o)| (StarId(s), o)).to_vec();
+        let order: Vec<_> = walk_order(&systems, held)
+            .into_iter()
+            .map(|(s, orbits)| (s.0, orbits))
+            .collect();
+        let expected = [
+            (21, vec![3, 1]),
+            (25, vec![]),
+            (10, vec![6, 4, 5, 2]),
+            (2, vec![4]),
+            (7, vec![1]),
+            (4, vec![2]),
+        ];
+        assert_eq!(order, expected);
     }
 
     #[test]

@@ -2386,7 +2386,13 @@ impl GameState {
             GameRng::stream(seed, &[key, streams::ECONOMY, 6, u64::from(star.0)])
         });
         let mut rng = GameRng::stream(seed, &[key, streams::ECONOMY, 7]);
+        let orders: Vec<_> = self
+            .empires
+            .iter()
+            .map(|e| crate::migration::walk_order(&e.systems, self.planet_order(e.id)))
+            .collect();
         let map = crate::migration::Map {
+            orders: &orders,
             lanes: &self.galaxy.lanes,
             fog: &self.fog,
             fleets: &self.fleets,
