@@ -1,31 +1,36 @@
-# Handoff: first contact as the original makes it (row 9.101), 2026-12-25
+# Handoff: battles the computer would call off (rows 4.8, 8.1), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before
-(the combat scheduler in a network game) is in
-[`docs/handoffs/combat-scheduler-network/`](docs/handoffs/combat-scheduler-network/handoff.md):
+(first contact) is in
+[`docs/handoffs/first-contact/`](docs/handoffs/first-contact/handoff.md):
 its "Left" still stands, as do the older handoffs it names.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/first-contact.md`](docs/plans/first-contact.md).
+Plan and outcome:
+[`docs/plans/called-off-battles-network.md`](docs/plans/called-off-battles-network.md).
 
-* An attack by an empire you never met is right: nothing in battle makes
-  contact in the original, and an empire without a record is an enemy.
-* Empires now meet through wormholes as through lanes, two links at most.
-  Off-road links still do not count.
-* Contact is made after the colony ships land and before migration and the
-  ownership check, so a new colony brings contact the turn after.
-* Whom an empire sees is worked out afresh each turn: two empires that stop
-  being near each other, and do not both sit in the Senate, lose contact.
-* `PROTOCOL` is 38. The rule before is `PastRules::contact_by_lanes`.
+* QA (copy B, section 195): after a draw at an enemy home, no Combat Scheduler
+  opened there for 51 turns. The draw had nothing to do with it. A network turn
+  stopped for its battles only when one had a film, so when the computer's own
+  missions called the only battle off (Blockade against Defend), nobody was
+  asked. One-player games were right.
+* Now it stops for every battle with a person in it, as the original does
+  (`moo3_net::battles::needed`).
+* `PROTOCOL` is 40. No turn rule changed: older saves load, `PastRules` has
+  nothing new.
+* QA's section 196: the war ended by the original's own rule (a war lapses by
+  chance once nothing has happened in it for some turns), with a SitRep line.
 
 ## Left
 
-* Losing contact by distance rests on the program's code alone. No pair in the
-  original's saves 30 to 100 lost contact.
-* Tests that need an earlier build's rules should find the entry of
-  `PastRules::ALL` by its field, not by its place, which moves with each rule.
-* `git status` can hide a new `rules-N.moo3save` (cthis's PC ignores `Saves/` in
-  any case of letters): add it with `git add -f`.
+* The scheduler now comes up every turn that hostile empires share a star, in
+  network games as in one-player ones. The original's code does the same.
+* Not tried with two real clients. For QA, both copies on this build: load the
+  turn-105 save of round 62, end the turn, and at Amoenta choose Assault Planet;
+  then the bombardment, the landing and the captured planet's build queue, which
+  section 195 could not reach.
+* QA's section 198 (a gift is worded as an exchange, and has no accept or
+  refuse) was not looked at.

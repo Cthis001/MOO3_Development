@@ -245,13 +245,15 @@ pub(crate) struct Round {
     pub report: TurnReport,
 }
 
-/// Whether a turn that came out as `report` has a battle a person is in
-/// (one with a film), a planet one attacks from orbit or a ground battle
-/// of theirs: then it is fought before the hash check.
+/// Whether a turn that came out as `report` has a battle a person is in, a
+/// planet one attacks from orbit or a ground battle of theirs: then it is
+/// fought before the hash check. A battle counts too when the computer's
+/// missions would call it off: the scheduler asks the people in it first, and
+/// only once they have committed are the missions paired (`0x467680`).
 pub fn needed(report: &TurnReport) -> bool {
     report.attacks.iter().any(|a| a.person)
         || report.ground.iter().any(|g| g.person)
-        || report.battles.iter().any(|b| b.film.is_some())
+        || !report.schedule.is_empty()
 }
 
 impl Round {

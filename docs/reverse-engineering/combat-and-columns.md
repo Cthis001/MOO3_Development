@@ -1454,6 +1454,13 @@ Read from the program, not watched in a live game of two people.
   the start (`0x4d0a50`); when all have, it sends kind 1 to those who watch or
   control, which starts the battle. There is no other start and no time limit:
   the scheduler waits as long as its people take.
+* **Every battle is asked about.** Missions are paired, which can call a
+  battle off, only after the commits (kind 1), and the phase goes on only when
+  every battle in the list has come to state 7 (`0x4b63c0`). So the scheduler
+  also comes up when the computer's missions would mean no fight, such as
+  Blockade Planet against Defend Planet, and does so each turn the two meet. The
+  port left such a turn out in a network game until 2026-12-25
+  ([plan](../plans/called-off-battles-network.md)).
 * **The time limit** is SCHEDULER TIME LENGTH (`0x97a034`), none by default
   and apart from the space combat timer (`0x97a030`). The host's goes to
   everyone in a new game (`0x4eadb0`, `0x4aa9a0`). A resumed one goes by the
