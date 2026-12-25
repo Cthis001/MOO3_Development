@@ -276,6 +276,11 @@ These original faults are corrected:
   banner frame is a shade darker than its inside, though both have the same colour. The port does the
   same ([ui-layouts.md](reverse-engineering/ui-layouts.md), "What the map draws over what").
 
+* **The rings of the star system screen give away who holds a planet** (`0x492190`): a planet's ring
+  and name take its holder's colour, or its only settler's, without asking whether the player has
+  scanned the planet or met the empire. The port does the same ([ui-layouts.md](reverse-engineering/ui-layouts.md),
+  "The view").
+
 ## Dead code, not a fault
 
 Code the game never runs is noted where it was found, and is not listed

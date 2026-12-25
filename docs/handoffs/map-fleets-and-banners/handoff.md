@@ -22,10 +22,24 @@ over what, and pictures in a colour". Client only.
 * `scene::star_mark`: a capital counts as having a Mobilization Center, so capitals have
   the `_baseseat` frame, grey for other empires'.
 
+## Follow-up the same day: every other coloured picture
+
+* `tinted` is gone. The original draws all of them with `0x747280`; `system_screen::in_colour`
+  and `View::tints` now do too. The table of places is in `ui-layouts.md`, same section.
+* The mark once noted here as the PLANETS list's is the planet screen's row of planets. It
+  rings every empire's planets now, not only the player's.
+* The star system screen's rings go by the true holder or settler, scanned or not, as the
+  original's; the Guardian's is white.
+* A colour under a rect's own name in `View::tints` is for its `BINFODSP` picture only, so
+  the frames round the flags stay white.
+
 ## Left
 
-* `tinted`, a plain multiply, is still used for the star system screen's rings and marks,
-  the picked star's panel flags and the PLANETS list. Whether the original draws those
-  with `0x747280` too was not read.
+* The ballot's flags and the ring of a planet with only a settler were not seen in the
+  running client. The planet screen's row and the Guardian's white ring were seen only with
+  Voross's planets given to others in a scratch build: on the turn 200 KLACKON save the
+  player shares no system. There is no picture of the original for those.
+* The black over HISTORY's rows that are not picked is the port's own; how the original
+  dims them, if it does, was not found.
 * The turns written beside a star (ETA) and the picked star's marker lie over everything
   in the port; their place in the original's order was not read.
