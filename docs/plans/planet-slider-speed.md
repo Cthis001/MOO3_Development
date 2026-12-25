@@ -57,7 +57,9 @@ Fixed in the client; no rule of `moo3-sim` changed. The original's rules are in
 
 **Cause of the pace**: the next step was counted from a slow pass, and each pass
 made one. Steps now count from when they were due (`planet_screen::steps_due`).
-This is not the original's own sum, but gives its pace on any machine.
+This is not the original's own sum, but gives its pace on any machine. The
+window showed two more losses: the first wait began only after the press had
+been drawn, and steps due since the last pass were dropped at the release.
 
 | | Original | Before | After, passes 200 ms apart |
 |---|---|---|---|
@@ -69,6 +71,19 @@ This is not the original's own sum, but gives its pace on any machine.
 
 Each fix had a test that failed first, but for the bar's figures, which came
 once the pace was fixed.
-WINDOW
-**Difference left**: steps due between the last pass and the button's release
-are not made, so at 200 ms a pass a hold can end a step or two short.
+
+**In a real window** (release build, 1920 by 1200, clicks posted to it; a pass
+took about 130 to 160 ms there), Achird I on turn 200:
+
+| | Expected | As it is | Program stopped half the time |
+|---|---|---|---|
+| Arrow held 0.5, 1, 2, 4 s | +1, +1, +11, +31 | +1, +2, +12, +31 | +1, +1, +10, +31 |
+| Bar held 1, 1.5 s | 44, 71% | 38, 71% | not tried |
+
+With the slider moved, Production Points stayed 1583 and Research Points 234;
+folded, Production Points were 4275 at 44%. The AU view read `51k AU`, `0 AU`,
+`342 AU`, and was still on for Achird II. That it stays after a load is only
+tested (`the_au_view_outlives_the_planet_and_the_game`).
+
+**Difference left**: a press or release is known only when the program comes
+round to it, so a hold can end a step off either way.

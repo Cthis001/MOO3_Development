@@ -20,8 +20,10 @@ original's rules are in `ui-layouts.md`, "The funding sliders".
 
 ## Left
 
-* Steps due between the last pass and the button's release are not made: a hold
-  can end a step or two short on a very slow redraw.
+* A hold can end a step off either way: a press or release is known only when
+  the program comes round to it.
+* A full layout of the planet screen takes about 100 ms in a release build at
+  1920 by 1200 (`App::lay_out`). Not looked into.
 * A held research slider (`App::hold_arrow`) still makes one step a pass. Its
   layout's gap is 0, so the original's pace is its passes' too. Not looked at.
 
