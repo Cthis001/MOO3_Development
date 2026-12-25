@@ -229,6 +229,36 @@ impl PastRules {
     }];
 }
 
+/// The task forces one issuer's orders have formed so far this turn. A
+/// player gives a new task force orders before the turn makes it, and cannot
+/// know the number it will get: the turn plays the empires' orders one empire
+/// after another. So in orders a number from the count the turn starts with
+/// stands for one of the issuer's own: the first of them is what the first
+/// order that forms a task force makes, and so on.
+struct Made {
+    /// How many task forces there were before anyone's orders.
+    first: usize,
+    /// What each order that forms one made; `None` when it was refused.
+    forces: Vec<Option<moo3_core::TaskForceId>>,
+}
+
+impl Made {
+    fn new(first: usize) -> Made {
+        Made {
+            first,
+            forces: Vec::new(),
+        }
+    }
+
+    /// The real number of the task force an order names.
+    fn real(&self, id: moo3_core::TaskForceId) -> Option<moo3_core::TaskForceId> {
+        match (id.0 as usize).checked_sub(self.first) {
+            None => Some(id),
+            Some(n) => self.forces.get(n).copied().flatten(),
+        }
+    }
+}
+
 /// The complete state of one game. Owning everything in one place, with
 /// cross-references done by id, keeps lifetimes simple and makes the whole
 /// game easy to save, load and replay.
@@ -4519,6 +4549,7 @@ impl GameState {
         }
         buffers.sort_by_key(|b| b.issuer);
 
+        let first_new = self.fleets.task_forces.len();
         for b in buffers {
             let scraps = |c: &Command| {
                 matches!(
@@ -4529,8 +4560,9 @@ impl GameState {
             let scraps = b.commands.iter().any(scraps);
             let forbids = |c: &Command| matches!(c, Command::SetForcedLabour { allowed: false });
             let forbids = b.commands.iter().any(forbids);
-            for (i, c) in b.commands.into_iter().enumerate() {
-                match self.apply(b.issuer, &c) {
+            let mut made = Made::new(first_new);
+            for (i, mut c) in b.commands.into_iter().enumerate() {
+                match self.carry_out(b.issuer, &mut c, &mut made) {
                     Ok(()) => report.applied.push((b.issuer, c)),
                     Err(reason) => report.rejected.push(Rejected {
                         issuer: b.issuer,
@@ -4695,6 +4727,59 @@ impl GameState {
             }
         }
         self.keep_dice(research_rng);
+    }
+
+    /// Carry out one of an issuer's orders ([`Self::apply`]), one that names
+    /// a task force the same orders form this turn included ([`Made`]).
+    /// `command` then names it by its real number.
+    fn carry_out(
+        &mut self,
+        issuer: Issuer,
+        command: &mut Command,
+        made: &mut Made,
+    ) -> Result<(), Rejection> {
+        if let Some(id) = command.task_force_mut() {
+            *id = made
+                .real(*id)
+                .ok_or_else(|| Rejection::Invalid(format!("task force {} was not formed", id.0)))?;
+        }
+        let before = self.fleets.task_forces.len();
+        let done = self.apply(issuer, command);
+        if command.forms_task_force() {
+            let new = self.fleets.task_forces.get(before).map(|t| t.id);
+            made.forces.push(new);
+        }
+        done
+    }
+
+    /// The game as `me` sees it with `orders` given and the turn not ended:
+    /// the task forces and ground forces they form are there, as in the
+    /// original, which makes them as the player accepts them. The turn's own
+    /// rules make them, and each has the number an order names it by this
+    /// turn ([`Made`]). Other orders are left to the screens, which show them
+    /// as waiting. This is for looking at only: the turn is played from the
+    /// game itself.
+    pub fn with_forces_formed(&self, me: EmpireId, orders: &[Command]) -> GameState {
+        let mut seen = self.clone();
+        let mut made = Made::new(self.fleets.task_forces.len());
+        for c in orders {
+            let ground = matches!(
+                c,
+                Command::LoadTroops { .. } | Command::GarrisonTroops { .. }
+            );
+            if !ground && !c.forms_task_force() {
+                continue;
+            }
+            let count = seen.fleets.task_forces.len();
+            // The turn refuses what is refused here, and says so then.
+            let _ = seen.carry_out(Issuer::Empire(me), &mut c.clone(), &mut made);
+            if c.forms_task_force() && seen.fleets.task_forces.len() == count {
+                // It keeps its number all the same.
+                seen.fleets.push_none(me);
+            }
+        }
+        seen.reports.clone_from(&self.reports);
+        seen
     }
 
     /// Check and apply one command.

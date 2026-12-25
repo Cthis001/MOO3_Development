@@ -270,8 +270,11 @@ pub struct Window {
 /// What the screen reads of the game.
 #[derive(Clone, Copy)]
 pub struct Game<'a> {
+    /// With the forces this turn's orders form
+    /// ([`crate::session::Session::view`]).
     pub state: &'a GameState,
     pub viewer: EmpireId,
+    /// Orders given that `state` does not show yet.
     pub queued: &'a [Command],
     pub strings: &'a Strings,
 }

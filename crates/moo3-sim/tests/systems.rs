@@ -14168,3 +14168,134 @@ fn a_task_force_put_together_by_hand() {
     assert!(s.fleets.ships[c.0 as usize].task_force.is_none());
     assert!(s.fleets.ships[foreign.0 as usize].task_force.is_none());
 }
+
+/// A player sends a task force the turn it is made, by the number it has on
+/// their screen, whatever the turn's own number for it is: another player's
+/// orders, played before theirs, form some too.
+#[test]
+fn a_new_task_force_goes_the_turn_it_is_made() {
+    use moo3_core::{EmpireId, ShipId, StarId, TaskForceId};
+    use moo3_sim::fleet::Rings;
+    use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer};
+    let setups: Vec<EmpireSetup> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &fleet_config(), &setups);
+    let (them, me) = (s.empires[1].id, s.empires[2].id);
+    let homes = [s.empires[1].home.unwrap(), s.empires[2].home.unwrap()];
+    let mut wait = |owner: EmpireId, star: StarId| {
+        let mut ship = s.fleets.ships[0].clone();
+        ship.id = ShipId(s.fleets.ships.len() as u32);
+        (ship.owner, ship.design, ship.star) = (owner, 1, star);
+        (ship.task_force, ship.gone, ship.regroup) = (None, false, 0);
+        s.fleets.ships.push(ship);
+        ShipId(s.fleets.ships.len() as u32 - 1)
+    };
+    let theirs = [wait(them, homes[0]), wait(them, homes[0])];
+    let mine = [wait(me, homes[1]), wait(me, homes[1])];
+    let form = |star: StarId, ship: ShipId| Command::FormChosenTaskForce {
+        star,
+        mission: 1,
+        size: 0,
+        name: format!("Of {}", ship.0),
+        rings: Rings {
+            pickets: vec![ship],
+            ..Default::default()
+        },
+        army: None,
+    };
+    let count = s.fleets.task_forces.len() as u32;
+    let to = |star: StarId| {
+        let next = |l: &&moo3_sim::lanes::Lane| l.from == star || l.to == star;
+        let l = s.galaxy.lanes.iter().find(next).unwrap();
+        if l.from == star {
+            l.to
+        } else {
+            l.from
+        }
+    };
+    let go = |n: u32, star: StarId| Command::AddWaypoint {
+        task_force: TaskForceId(count + n),
+        star: Some(star),
+    };
+    let away = [to(homes[0]), to(homes[1])];
+    let their_orders = vec![
+        form(homes[0], theirs[0]),
+        form(homes[0], theirs[1]),
+        go(1, away[0]),
+    ];
+    // My second is refused (its ship is taken) and keeps its number.
+    let my_orders = vec![
+        form(homes[1], mine[0]),
+        form(homes[1], mine[0]),
+        form(homes[1], mine[1]),
+        go(2, away[1]),
+        go(1, away[1]),
+        go(9, away[1]),
+    ];
+
+    // What I see before the turn: mine, by those numbers; nothing else.
+    let hash = s.state_hash();
+    let seen = s.with_forces_formed(me, &my_orders);
+    assert_eq!(s.state_hash(), hash);
+    let new = &seen.fleets.task_forces[count as usize..];
+    let shown: Vec<_> = new.iter().map(|t| (t.id.0 - count, t.active())).collect();
+    assert_eq!(shown, [(0, true), (1, false), (2, true)]);
+    assert_eq!(new[2].rings.pickets, [mine[1]]);
+    assert_eq!(new[2].star, homes[1]);
+    assert!(new[2].route.is_empty());
+
+    let buffer = |id, commands| CommandBuffer {
+        issuer: Issuer::Empire(id),
+        turn: s.turn,
+        commands,
+    };
+    let orders = [buffer(me, my_orders), buffer(them, their_orders)];
+    let mut twin = s.clone();
+    let r = s.advance(&orders);
+    assert_eq!(r.rejected.len(), 3, "{:?}", r.rejected);
+    assert!(r.rejected.iter().all(|r| r.issuer == Issuer::Empire(me)));
+    let of = |ship: ShipId| {
+        let id = s.fleets.ships[ship.0 as usize].task_force.unwrap();
+        &s.fleets.task_forces[id.0 as usize]
+    };
+    let moved = |ship, home| of(ship).travel.is_some() || of(ship).star != home;
+    assert!(moved(theirs[1], homes[0]) && !moved(theirs[0], homes[0]));
+    assert!(moved(mine[1], homes[1]) && !moved(mine[0], homes[1]));
+    // Not the number I knew it by.
+    assert_ne!(of(mine[1]).id, TaskForceId(count + 2));
+
+    // Every machine, whoever's orders came in first.
+    let [a, b] = orders;
+    assert_eq!(twin.advance(&[b, a]).hash, r.hash);
+}
+
+/// Taking back an order that formed a task force takes its orders too, and
+/// the later ones' orders stay theirs.
+#[test]
+fn an_order_that_formed_a_task_force_is_taken_back() {
+    use moo3_core::{ShipId, StarId, TaskForceId};
+    use moo3_sim::Command;
+    let form = |ship: u32| Command::FormColonyTaskForce {
+        ship: ShipId(ship),
+        star: None,
+        target: None,
+        route: Vec::new(),
+    };
+    let go = |n: u32| Command::AddWaypoint {
+        task_force: TaskForceId(n),
+        star: Some(StarId(1)),
+    };
+    let mut orders = vec![form(1), go(10), form(2), go(11), go(3), form(3), go(12)];
+    Command::take_back(&mut orders, 2, 10);
+    assert_eq!(orders, [form(1), go(10), go(3), form(3), go(11)]);
+    Command::take_back(&mut orders, 1, 10);
+    assert_eq!(orders, [form(1), go(3), form(3), go(11)]);
+}

@@ -54,7 +54,9 @@ byte for byte. When it fails after a change you meant to make:
    `VERSION` (`save.rs`) as well when the bytes of a save changed.
 2. Keep the rule as it was behind a new field of `PastRules`, and put it first in
    `PastRules::ALL`. An entry there is a whole build's rules: the entries of
-   older builds need the new field set too.
+   older builds need the new field set too. Not needed when every order an
+   earlier build's screens could give still plays the same, as with protocol 24
+   (orders to a task force formed the same turn).
 3. `cargo test -p moo3-net --test saves -- --ignored` writes the new
    `rules-N.moo3save`. Never write over a kept one: it stands for saves
    players have.
