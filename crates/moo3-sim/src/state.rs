@@ -231,35 +231,50 @@ pub struct PastRules {
     /// The places of the areas queued on a planet that leaves its owner stay
     /// queued, as until network protocol 28.
     pub lost_queue_keeps_places: bool,
+    /// The orbitals at a planet that leaves its owner stay the old owner's,
+    /// and a planet taken in a ground battle keeps its queues, as until
+    /// network protocol 30.
+    pub before_lost_orbitals: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 4] = [
+    pub const ALL: [PastRules; 5] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
             bills_lapse_in_elections: false,
             lost_queue_keeps_places: true,
+            before_lost_orbitals: true,
         },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
             bills_lapse_in_elections: true,
             lost_queue_keeps_places: true,
+            before_lost_orbitals: true,
         },
         PastRules {
             migration_by_star: false,
             before_lost_seats: true,
             bills_lapse_in_elections: true,
             lost_queue_keeps_places: true,
+            before_lost_orbitals: true,
         },
         PastRules {
             migration_by_star: true,
             before_lost_seats: true,
             bills_lapse_in_elections: true,
             lost_queue_keeps_places: true,
+            before_lost_orbitals: true,
         },
     ];
 }

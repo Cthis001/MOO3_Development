@@ -64,8 +64,10 @@ pub use turn::{
 /// the other rules of `moo3_sim::PastRules::before_lost_seats`; 27 a senate
 /// bill no one seconded outlives an election's count; 29 a planet that leaves
 /// its owner has the places of its queued areas opened (28 belongs to a change
-/// made beside it).
-pub const PROTOCOL: u16 = 29;
+/// made beside it); 31 a planet that leaves its owner loses its orbitals, and
+/// one taken in a ground battle its queues (30 belongs to a change made beside
+/// it).
+pub const PROTOCOL: u16 = 31;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
