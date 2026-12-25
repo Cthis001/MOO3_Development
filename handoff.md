@@ -2,10 +2,11 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (queued
-areas on a planet that changes hands) is in
-[`docs/handoffs/queued-areas-planet-changes-hands/`](docs/handoffs/queued-areas-planet-changes-hands/handoff.md):
-its one "Left" is settled here, and the older handoffs it names still stand.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (a save
+made before END TURN) is in
+[`docs/handoffs/waiting-orders-in-saves/`](docs/handoffs/waiting-orders-in-saves/handoff.md):
+its "Left" still stands, and so do the older handoffs it names. The one "Left" of
+the queued areas (row 9.96) is settled here.
 
 ## What this thread did
 
@@ -17,7 +18,7 @@ Plan and outcome: [`docs/plans/dead-planets.md`](docs/plans/dead-planets.md).
 * Two gaps found in the same function (`0x6a2c40`), now closed: a planet that
   leaves its owner for any reason loses its orbitals, and one taken in a ground
   battle has its queues emptied.
-* `PROTOCOL` is 31 (30 is #576's); `PastRules::before_lost_orbitals` keeps the old
+* `PROTOCOL` is 31; `PastRules::before_lost_orbitals` keeps the old
   way for turns of older saves.
 
 ## Left

@@ -14,7 +14,8 @@
 use crate::lobby::{get_start_game_of, put_start_game, StartGame};
 use crate::message::Digest;
 use crate::wire::{Reader, WireError, Writer};
-use moo3_sim::{CommandBuffer, GameState, PastRules};
+use moo3_core::EmpireId;
+use moo3_sim::{CommandBuffer, GameState, Issuer, PastRules};
 
 const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// Version 2 added the events, victories and combat timer to the
@@ -56,7 +57,9 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// hash, so older saves stop at their first turn as version 14's do.
 /// A gift takes its `CRLarges` off the receiver since, so an older save in
 /// which one was sent stops at that turn.
-pub(crate) const VERSION: u16 = 19;
+/// Version 20 added the orders given in the turn not ended yet
+/// ([`SaveGame::waiting`]); older saves have none.
+pub(crate) const VERSION: u16 = 20;
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,6 +79,11 @@ pub struct SaveGame {
     /// note's number and whether this machine's player has seen it. They
     /// change nothing in the game.
     pub notes: Vec<(u32, bool)>,
+    /// The orders the player had given in the turn after the last one played
+    /// when the game was saved, as END TURN would have sent them. Its issuer
+    /// is whose game was saved: in a network game a machine knows no other
+    /// player's orders before the turn. [`Self::replay`] leaves them be.
+    pub waiting: Option<CommandBuffer>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,15 +142,36 @@ impl SaveGame {
             original: None,
             turns: Vec::new(),
             notes: Vec::new(),
+            waiting: None,
         }
     }
 
     /// Record a turn just played: its orders and the hash it ended with.
+    /// Nothing waits any more.
     pub fn record(&mut self, orders: &[CommandBuffer], hash: u64) {
         self.turns.push(SavedTurn {
             orders: orders.to_vec(),
             hash,
         });
+        self.waiting = None;
+    }
+
+    /// The empire whose player saved the game, where the save tells.
+    pub fn saved_by(&self) -> Option<EmpireId> {
+        match self.waiting.as_ref()?.issuer {
+            Issuer::Empire(e) => Some(e),
+            Issuer::System => None,
+        }
+    }
+
+    /// The save as the player of `empire` gets it: the waiting orders are
+    /// secret until the turn, so only their own player has them.
+    pub fn for_empire(&self, empire: EmpireId) -> SaveGame {
+        let mut save = self.clone();
+        if self.saved_by() != Some(empire) {
+            save.waiting = None;
+        }
+        save
     }
 
     /// Rebuild the game: `build` turns the start message into the first
@@ -222,6 +251,13 @@ impl SaveGame {
             w.u32(number);
             w.u8(u8::from(seen));
         }
+        match &self.waiting {
+            Some(b) => {
+                w.u8(1);
+                w.bytes(&b.encode());
+            }
+            None => w.u8(0),
+        }
         w.0
     }
 
@@ -260,6 +296,13 @@ impl SaveGame {
                 notes.push((r.u32()?, r.u8()? != 0));
             }
         }
+        let waiting = match version >= 20 {
+            true if r.u8()? != 0 => {
+                let b = r.bytes()?;
+                Some(CommandBuffer::decode(b).map_err(|e| r.err(format!("orders: {e}")))?)
+            }
+            _ => None,
+        };
         r.end()?;
         Ok(Self {
             build,
@@ -268,6 +311,7 @@ impl SaveGame {
             original,
             turns,
             notes,
+            waiting,
         })
     }
 }
@@ -276,8 +320,7 @@ impl SaveGame {
 mod tests {
     use super::*;
     use crate::lobby::Settings;
-    use moo3_core::EmpireId;
-    use moo3_sim::{Command, Controller, EmpireSetup, GalaxyConfig, Issuer, StartPreference};
+    use moo3_sim::{Command, Controller, EmpireSetup, GalaxyConfig, StartPreference};
 
     fn start() -> StartGame {
         StartGame {
@@ -326,6 +369,40 @@ mod tests {
         save.notes = vec![(1, true), (2, false)];
         let back = SaveGame::decode(&save.encode()).unwrap();
         assert_eq!(back, save);
+    }
+
+    #[test]
+    fn orders_waiting_for_the_turn_are_kept() {
+        let mut state = build(&start());
+        let mut save = SaveGame::new([1; 32], [2; 32], start());
+        let r = state.advance(&[]);
+        save.record(&[], r.hash.full);
+        assert_eq!(save.saved_by(), None);
+        let without = save.encode();
+        let mut b = CommandBuffer::new(Issuer::Empire(EmpireId(2)), state.turn);
+        b.push(Command::SetName {
+            name: "Waiting".into(),
+        });
+        save.waiting = Some(b.clone());
+        let back = SaveGame::decode(&save.encode()).unwrap();
+        assert_eq!(back, save);
+        assert_eq!(back.saved_by(), Some(EmpireId(2)));
+        // They are not played: the game is where it was saved.
+        let loaded = back.replay(build).unwrap();
+        assert_eq!(loaded.state_hash(), state.state_hash());
+        // Only their own player is given them.
+        assert_eq!(back.for_empire(EmpireId(2)), save);
+        assert_eq!(back.for_empire(EmpireId(1)).waiting, None);
+        assert_eq!(back.for_empire(EmpireId(1)).turns, save.turns);
+        // The turn played, nothing waits.
+        let r = state.advance(std::slice::from_ref(&b));
+        save.record(&[b], r.hash.full);
+        assert_eq!(save.waiting, None);
+        // Version 19 was the same but for these.
+        let mut old = without[..without.len() - 1].to_vec();
+        old[8..10].copy_from_slice(&19u16.to_le_bytes());
+        let old = SaveGame::decode(&old).unwrap();
+        assert_eq!((old.waiting, old.turns.len()), (None, 1));
     }
 
     #[test]
@@ -453,8 +530,9 @@ mod tests {
         old.extend_from_slice(old_settings);
         old.extend_from_slice(&plain.0[settings.0.len()..]);
         // Nor the original's save (version 4): skip its flag byte. Nor the
-        // Master's notes (version 8): leave off their empty list's count.
-        old.extend_from_slice(&bytes[at + full.0.len() + 1..bytes.len() - 4]);
+        // Master's notes (version 8): leave off their empty list's count. Nor
+        // orders waiting (version 20): leave off their flag.
+        old.extend_from_slice(&bytes[at + full.0.len() + 1..bytes.len() - 5]);
         let back = SaveGame::decode(&old).unwrap();
         assert_eq!(back.start.settings.events, Settings::EVENTS);
         assert_eq!(back.start.settings.victories, Settings::VICTORIES);

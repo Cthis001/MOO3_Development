@@ -63,10 +63,10 @@ pub use turn::{
 /// force sent to settle; 26 lost regions lose their seats of government, and
 /// the other rules of `moo3_sim::PastRules::before_lost_seats`; 27 a senate
 /// bill no one seconded outlives an election's count; 29 a planet that leaves
-/// its owner has the places of its queued areas opened (28 belongs to a change
-/// made beside it); 31 a planet that leaves its owner loses its orbitals, and
-/// one taken in a ground battle its queues (30 belongs to a change made beside
-/// it).
+/// its owner has the places of its queued areas opened; 30 the orders waiting
+/// for the turn in a save, which `Resync` sends (28 was never on main); 31 a
+/// planet that leaves its owner loses its orbitals, and one taken in a ground
+/// battle its queues.
 pub const PROTOCOL: u16 = 31;
 
 /// The original game's port, so existing firewall rules keep working.
