@@ -2305,7 +2305,7 @@ fn a_landing_makes_contact_the_turn_after() {
         assert!(met(&s));
         assert_eq!(firsts(&told), 2);
         // Saves from before play as they did.
-        old.advance_by(&[], moo3_sim::PastRules::ALL[0]);
+        old.advance_by(&[], by_lanes());
         assert!(met(&old));
     }
 }
@@ -2324,6 +2324,12 @@ fn a_battle_makes_no_contact() {
         assert!(s.diplomacy.relation(a, b).is_none());
     }
     assert!(fights > 0, "they fought");
+}
+
+/// The newest earlier rules by which wormholes make no contact.
+fn by_lanes() -> moo3_sim::PastRules {
+    let mut builds = moo3_sim::PastRules::ALL.into_iter();
+    builds.find(|p| p.contact_by_lanes).unwrap()
 }
 
 /// Whom an empire sees is worked out afresh each turn (slot 9, `0x672960`,
@@ -2346,7 +2352,7 @@ fn empires_that_draw_apart_lose_contact() {
     assert_eq!(contact(&s), 0);
     let lost = moo3_sim::reports::kind::LOSE_CONTACT;
     assert_eq!(turn.reports.iter().filter(|r| r.kind == lost).count(), 2);
-    old.advance_by(&[], moo3_sim::PastRules::ALL[0]);
+    old.advance_by(&[], by_lanes());
     assert_eq!(contact(&old), 1);
 }
 
