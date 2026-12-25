@@ -2071,7 +2071,8 @@ where the small panel's was.
   `ring_20`, a twentieth for each 50 points of the planet's value.
 - **Statistics** (`0x572b30`): Planet Size is the size, then its moons
   ("6 / 3"), not regions over size. Population is people over the planet's
-  limit, each region by its own people's limit (slot 174, `0x695b60`).
+  limit, each region by its own people's limit and the empty ones by the
+  player's own species' (slot `0x2ac`, `0x573274`).
   What opened the screen (`0x5714e0`, second argument) says what shows:
   previous and next for the planets list (1, 2) and the hot key (6,
   `0x571d80`) alone (`0x573ea8`); Back for all but the star system screen,
@@ -4457,8 +4458,10 @@ with `CtrldByR` in place of income and shipyard), root `PlntInfo` at
 | `SYrdCapR` | the player's own planets: `TAHULL%02d` of the shipyard's capacity less one (`TAHULL00` Lancer to `TAHULL09` Dreadnought) |
 | `SpecialR` | up to two specials, or `CMNNONE2` |
 
-The most people is the sum of the regions' limits with the empire's
-modifiers; income is gross product plus trade. The words are black. `PlGrv`'s
+The most people is planet slot `0x2ac` asked for the player's species (on
+the player's own planets, for the people most of it are) and for the
+planet's owner. So on a planet nobody owns the player's technologies do not
+count, unlike in the Planets list ([population.md](population.md)). Income is gross product plus trade. The words are black. `PlGrv`'s
 green is the darker one, (0, 123, 0).
 
 The player's own planet also has `SystemSurvey_PlanetEcon_Panel` (root

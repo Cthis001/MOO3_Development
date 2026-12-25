@@ -2198,6 +2198,43 @@ fn played_turns() -> Vec<(
         .collect()
 }
 
+/// People of a region an empire holds on a planet nobody owns grow and move
+/// by a limit that counts the empire's `MaxPop` technologies on the moons
+/// alone (`0x6bc420`, `0x6b1e30`). Migrants come by dice, so not every
+/// region can agree; by the rule until network protocol 35 far fewer do.
+#[test]
+fn saved_held_regions_leave_the_holders_technologies_out() {
+    let people = |s: &moo3_sim::GameState, (star, planet, region): (usize, usize, usize)| {
+        let system = s.galaxy.systems[star].as_ref().unwrap();
+        system.planets[planet].body.regions[region].population
+    };
+    let (mut differ, mut now, mut before) = (0, 0, 0);
+    for (a, played, b) in played_turns() {
+        let mut past = a.clone();
+        past.advance_by(&[], moo3_sim::PastRules::ALL[0]);
+        for (si, system) in a.galaxy.systems.iter().enumerate() {
+            for (pi, p) in system.iter().flat_map(|s| s.planets.iter().enumerate()) {
+                for (ri, r) in p.body.regions.iter().enumerate() {
+                    let held = p.owner.is_none() && r.holder.is_some();
+                    if !held || r.population <= moo3_core::Fixed::ZERO {
+                        continue;
+                    }
+                    let at = (si, pi, ri);
+                    let [n, o, saved] = [&played, &past, &b].map(|s| people(s, at));
+                    differ += i32::from(n != o);
+                    now += i32::from(n != o && n == saved);
+                    before += i32::from(n != o && o == saved);
+                }
+            }
+        }
+    }
+    println!("{now} of {differ} held regions, {before} by the rule before");
+    assert!(
+        now * 2 >= differ && before * 4 <= now,
+        "{now} {before} of {differ}"
+    );
+}
+
 /// The Heavy Foot of Government counts the systems in an empire's list,
 /// which keeps those it has lost (`0x6745a0`; slot 53 of a system,
 /// `0x6dc530`, adds the system), and takes nothing from the senate's laws.

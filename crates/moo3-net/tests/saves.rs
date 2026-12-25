@@ -260,7 +260,9 @@ fn a_game_begun_without_the_originals_kept_orders_loads() {
         }
         Ok(state)
     };
-    let [today, before] = [moo3_sim::PastRules::default(), moo3_sim::PastRules::ALL[0]];
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.before_kept_orders).unwrap();
+    let today = moo3_sim::PastRules::default();
     for past in [today, before] {
         let mut state = start(past).unwrap();
         let mut save = SaveGame::new([1; 32], [2; 32], self::start());

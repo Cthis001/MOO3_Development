@@ -257,12 +257,29 @@ pub struct PastRules {
     /// those in one of the original's saves are not read
     /// ([`GameState::from_original_by`]), as until network protocol 34.
     pub before_kept_orders: bool,
+    /// On a planet nobody owns, the `MaxPop` and `MnMaxPop` technologies of
+    /// the empire that holds a region count in the planet's own figure of its
+    /// limit, not in the moons' shares alone, as until network protocol 35.
+    pub holders_limits_whole: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 10] = [
+    pub const ALL: [PastRules; 11] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -274,6 +291,7 @@ impl PastRules {
             recruits_train_twice: false,
             back_without_advisers: false,
             before_kept_orders: true,
+            holders_limits_whole: true,
         },
         PastRules {
             migration_by_star: false,
@@ -286,6 +304,7 @@ impl PastRules {
             recruits_train_twice: false,
             back_without_advisers: true,
             before_kept_orders: true,
+            holders_limits_whole: true,
         },
         PastRules {
             migration_by_star: false,
@@ -298,6 +317,7 @@ impl PastRules {
             recruits_train_twice: false,
             back_without_advisers: true,
             before_kept_orders: true,
+            holders_limits_whole: true,
         },
         PastRules {
             migration_by_star: false,
@@ -310,6 +330,7 @@ impl PastRules {
             recruits_train_twice: false,
             back_without_advisers: true,
             before_kept_orders: true,
+            holders_limits_whole: true,
         },
         PastRules {
             migration_by_star: false,
@@ -322,6 +343,7 @@ impl PastRules {
             recruits_train_twice: false,
             back_without_advisers: true,
             before_kept_orders: true,
+            holders_limits_whole: true,
         },
         PastRules {
             migration_by_star: false,
@@ -334,6 +356,7 @@ impl PastRules {
             recruits_train_twice: false,
             back_without_advisers: true,
             before_kept_orders: true,
+            holders_limits_whole: true,
         },
         PastRules {
             migration_by_star: true,
@@ -346,6 +369,7 @@ impl PastRules {
             recruits_train_twice: false,
             back_without_advisers: true,
             before_kept_orders: true,
+            holders_limits_whole: true,
         },
         PastRules {
             migration_by_star: true,
@@ -358,6 +382,7 @@ impl PastRules {
             recruits_train_twice: false,
             back_without_advisers: true,
             before_kept_orders: true,
+            holders_limits_whole: true,
         },
         PastRules {
             migration_by_star: true,
@@ -370,6 +395,7 @@ impl PastRules {
             recruits_train_twice: false,
             back_without_advisers: true,
             before_kept_orders: true,
+            holders_limits_whole: true,
         },
         PastRules {
             migration_by_star: true,
@@ -382,6 +408,7 @@ impl PastRules {
             recruits_train_twice: true,
             back_without_advisers: true,
             before_kept_orders: true,
+            holders_limits_whole: true,
         },
     ];
 }
@@ -2549,7 +2576,14 @@ impl GameState {
             .zip(&effects)
             .map(|(e, fx)| (e.race, fx.as_slice()))
             .collect();
-        let growth = crate::homeworld::grow(&rules, &self.galaxy.systems, &owners, fresh, bare);
+        let growth = crate::homeworld::grow(
+            &rules,
+            &self.galaxy.systems,
+            &owners,
+            fresh,
+            bare,
+            self.past.holders_limits_whole,
+        );
         // Each planet's turn starts by counting this down (`0x699100`).
         for p in self.galaxy.systems.iter_mut().flatten() {
             for p in &mut p.planets {
@@ -2591,7 +2625,34 @@ impl GameState {
         viewer: EmpireId,
         species: Option<u8>,
     ) -> Fixed {
-        let asker = self.empire(planet.owner.unwrap_or(viewer));
+        self.room_for(planet, viewer, species, true)
+    }
+
+    /// The most people a planet holds as SURVEY gives it to `viewer`
+    /// (`0x48ea50`): [`GameState::planet_room`], but asked for the planet's
+    /// owner. So on a planet nobody owns no empire's technologies count, on
+    /// its moons either.
+    pub fn survey_room(
+        &self,
+        planet: &crate::system::Planet,
+        viewer: EmpireId,
+        species: Option<u8>,
+    ) -> Fixed {
+        self.room_for(planet, viewer, species, false)
+    }
+
+    /// [`GameState::planet_room`]; `counts` is whether the viewer's
+    /// technologies are asked for on a planet nobody owns.
+    fn room_for(
+        &self,
+        planet: &crate::system::Planet,
+        viewer: EmpireId,
+        species: Option<u8>,
+        counts: bool,
+    ) -> Fixed {
+        // The Guardian's planets have no empire for an owner either.
+        let owner = planet.owner.filter(|&o| o != crate::guardian::GUARDIAN);
+        let asker = self.empire(owner.unwrap_or(viewer));
         let (Some(rules), Some(e)) = (self.races.as_deref(), asker) else {
             return Fixed::ZERO;
         };
@@ -2599,12 +2660,28 @@ impl GameState {
         // The limit reads the species' race 0 row.
         let asked = species.map(|species| crate::system::People { species, race: 0 });
         rules.race_for(e.id, e.race).map_or(Fixed::ZERO, |info| {
-            let reader = (&info, &effects[..]);
-            if planet.owner.is_some() {
-                crate::migration::crowding_for(rules, planet, reader, false, asked).limit
-            } else {
-                crate::migration::room(rules, planet, reader, asked, !self.loaded)
+            if owner.is_some() {
+                let reader = (&info, &effects[..]);
+                return crate::migration::crowding_for(rules, planet, reader, false, asked).limit;
             }
+            let own = crate::migration::people_of(&info);
+            let who = asked
+                .or_else(|| crate::migration::main_people(&planet.body.regions, None))
+                .unwrap_or(own);
+            let people = if who == own {
+                Some(info)
+            } else {
+                rules.people(who)
+            };
+            let held = |id: EmpireId| {
+                let e = self.empire(id)?;
+                Some((rules.race_for(e.id, e.race)?, e.effects()))
+            };
+            let held: Option<&dyn Fn(EmpireId) -> _> = if self.loaded { None } else { Some(&held) };
+            let asker = if counts { &effects[..] } else { &[] };
+            people.map_or(Fixed::ZERO, |people| {
+                crate::migration::room(rules, planet, (who, people), asker, held)
+            })
         })
     }
 
@@ -2708,6 +2785,7 @@ impl GameState {
             empires: &owners,
             fresh,
             bare,
+            past: self.past.holders_limits_whole,
         };
         let (seed, key) = (self.seed, self.turn_key());
         crate::migration::spill(&cx, &mut self.galaxy.systems, growth, |star| {

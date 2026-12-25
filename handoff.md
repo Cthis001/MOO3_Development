@@ -1,34 +1,34 @@
-# Handoff: keys behind questions, panels and notes (row 9.22), 2026-12-25
+# Handoff: SURVEY's most people on planets nobody owns (rows 7.14, 9.26), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before
-(hand-set taxes and spending) is in
-[`docs/handoffs/kept-orders/`](docs/handoffs/kept-orders/handoff.md): its "Left"
-still stands, as do the older handoffs it names.
+(keys behind questions and panels) is in
+[`docs/handoffs/keys-behind-questions/`](docs/handoffs/keys-behind-questions/handoff.md):
+its "Left" still stands, as do the older handoffs it names.
 
 ## What this thread did
 
-Plan: [`docs/plans/keys-behind-questions.md`](docs/plans/keys-behind-questions.md). The
-table of every key behind every kind of panel is in
-[`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md), "Keys behind panels, notes and
-questions".
+Plan and outcome: [`docs/plans/survey-most-people.md`](docs/plans/survey-most-people.md).
 
-* Panels lie over each other: the one on top keeps its field in `Hud`, those it covers
-  wait in `Hud::under`. Open a panel with `Hud::cover` first; `Hud::settle` brings the
-  one below back.
-* Ctrl+S and Ctrl+O open over anything in the game. `b` and the keys that move the map
-  work behind a Master's note.
-* No key ends the program: Escape on the main menu does nothing.
-* Escape follows the original's order, with its dead cases
-  ([`docs/original-bugs.md`](docs/original-bugs.md)).
-* Client only: no turn rule, state hash or `PROTOCOL` changed.
+* SURVEY asks for the planet's owner, so on a planet nobody owns the player's
+  technologies do not count (`GameState::survey_room`). Drakka I, II and V on the
+  turn-200 save match the original.
+* `PlanetLists::terms` now holds the original's rule for everyone who asks on
+  a planet nobody owns: an empire's `MaxPop` and `MnMaxPop` count in the moons'
+  shares alone. This changed growth and migration of the regions empires hold
+  there. The original's saves prove it
+  ([`population.md`](docs/reverse-engineering/population.md)).
+* `PROTOCOL` is 36, with a kept save and `PastRules::holders_limits_whole`.
+  `PastRules::ALL[0]` is now protocol 35's rules: code that wants an older
+  build's rule should look for its field, not its place in the list.
 
 ## Left
 
-* Only QA's three points were watched in the original; the rest of the table is read.
-  Worth a look there: Escape with SAVE GAME over LOAD GAME, `c` behind a question, and
-  Escape on Race Picks from GAME MENU.
-* Not traced: Enter on the question about saving over a save, and which keys act behind
-  the questions of SHIP DESIGN and the task force screen.
-* Space combat's own key table (row 9.22).
+* Four askers still differ from the program, not proved on the saves
+  ([`population.md`](docs/reverse-engineering/population.md), "Who asks, and what the
+  port does"): the colony value of computer players' targets, an empty region's
+  moons, whose technologies count where migrants look for a place, and damage to
+  a region on a planet nobody owns. A change to any raises `PROTOCOL`.
+* For QA in the original: SURVEY of another empire's planet, and of Alahain-B II
+  just loaded and after one turn.
