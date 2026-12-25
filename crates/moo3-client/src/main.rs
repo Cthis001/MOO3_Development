@@ -11577,31 +11577,10 @@ impl Hud {
         painter: &mut InstallPainter<'_>,
         (lo, hi): ([f32; 2], [f32; 2]),
     ) -> Vec<Placed> {
-        const SPECIES: [&str; 8] = [
-            "HumNavIcon",
-            "EthNavIcon",
-            "GeoNavIcon",
-            "CybNavIcon",
-            "IchNavIcon",
-            "HarNavIcon",
-            "InsNavIcon",
-            "SauNavIcon",
-        ];
         let scale = painter.scale;
         let mut out = Vec::new();
         let icon_for = |owner: EmpireId, painter: &mut InstallPainter<'_>| -> Option<Image> {
-            // By the race's species group (`UISpecies`, as the system
-            // screen's formation pictures go).
-            let choice = state.empire(owner)?.race;
-            let name = if choice == moo3_sim::empire::ELDER_RACE {
-                "OriNavIcon"
-            } else {
-                let group = state.races.as_ref()?.race(choice)?.race.ui_species;
-                match group.and_then(|g| usize::try_from(g).ok()) {
-                    Some(g) if g < SPECIES.len() => SPECIES[g],
-                    _ => "FleetIcon_Bogus",
-                }
-            };
+            let name = moo3_client::system_screen::nav_icon(state, owner)?;
             let mut icons = self.nav_icons.borrow_mut();
             icons
                 .entry(name.to_owned())
@@ -11645,7 +11624,7 @@ impl Hud {
             if let Some(arrow) = arrow.filter(|_| !spot.more) {
                 let c = moo3_client::scene::empire_color(state, spot.owner);
                 let c = [c[0], c[1], c[2]].map(|v| (v * 255.0).round() as u8);
-                let arrow = moo3_client::system_screen::tinted(arrow, c);
+                let arrow = moo3_client::system_screen::coloured(arrow, c);
                 out.push(Placed {
                     at: [at[0] + size[0] - 7.0 * scale, at[1] + size[1] - 7.0 * scale],
                     size: [arrow.width as f32 * scale, arrow.height as f32 * scale],

@@ -305,7 +305,7 @@ impl PlanetScreen {
         list.iter().take(8).cloned().collect()
     }
 
-    /// The species ENVIRONMENT's maps are for, by its group.
+    /// The species ENVIRONMENT's maps are for, by its number.
     pub(super) fn species(&self, g: &Game) -> usize {
         self.species.or_else(|| own_group(g)).unwrap_or(0)
     }
@@ -500,16 +500,12 @@ pub(super) fn own_people(g: &Game) -> Option<People> {
     Some(moo3_sim::migration::people_of(&info))
 }
 
-/// The group of species the viewer's race is of, 0 to 7.
+/// The species the viewer's race is of, 0 to 7.
 fn own_group(g: &Game) -> Option<usize> {
-    let e = g.state.empire(g.me()?)?;
-    let info = g.state.races.as_deref()?.race_for(e.id, e.race)?;
-    usize::try_from(info.race.ui_species?)
-        .ok()
-        .filter(|k| *k < 8)
+    crate::system_screen::species_of(g.state, g.me()?)
 }
 
-/// The climate a species group likes best, or the viewer's own race.
+/// The climate a species likes best, or the viewer's own race.
 fn ideal(g: &Game, group: Option<usize>) -> Option<[f32; 2]> {
     let rules = g.state.races.as_deref()?;
     let e = g.state.empire(g.me()?)?;
@@ -517,7 +513,7 @@ fn ideal(g: &Game, group: Option<usize>) -> Option<[f32; 2]> {
     let h = match group.filter(|k| own_group(g) != Some(*k)) {
         None => own.habitability,
         Some(k) => {
-            let of = |r: &&moo3_data::rules::Race| r.ui_species == i64::try_from(k).ok();
+            let of = |r: &&moo3_data::rules::Race| usize::try_from(r.species) == Ok(k);
             let race = rules.races.iter().find(of)?;
             let who = People {
                 species: u8::try_from(race.species).ok()?,

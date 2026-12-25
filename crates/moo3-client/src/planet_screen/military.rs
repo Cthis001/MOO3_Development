@@ -82,19 +82,15 @@ pub(super) fn orbital_icon(family: usize) -> String {
     format!("{family}OrbitalIcon")
 }
 
-/// The species group of an empire's race; the first for one with none.
+/// The species of an empire's race; the first for one with none of the
+/// eight.
 pub(super) fn family(g: &Game, owner: EmpireId) -> usize {
     family_of(g.state, owner)
 }
 
 /// [`family`] from the game alone.
 pub(crate) fn family_of(state: &moo3_sim::GameState, owner: EmpireId) -> usize {
-    let races = state.races.as_deref();
-    let e = state.empire(owner);
-    let race = races.zip(e).and_then(|(r, e)| r.race_for(e.id, e.race));
-    let group = race.and_then(|i| i.race.ui_species);
-    let group = group.and_then(|s| usize::try_from(s).ok());
-    group.filter(|s| *s < 8).unwrap_or(0)
+    crate::system_screen::species_of(state, owner).unwrap_or(0)
 }
 
 pub(crate) fn unit_icon(species: usize, kind: usize) -> String {
