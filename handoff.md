@@ -21,6 +21,9 @@ Plan, trace and figures: [`docs/plans/kept-orders.md`](docs/plans/kept-orders.md
 * `PROTOCOL` is 35, with a kept save. `PastRules::before_kept_orders` keeps older saves
   loading; for a game begun from an original save, load through
   `SaveGame::replay_started`, which can also start it as the older builds did.
+* A planet's screen opened again the same turn forgets which sliders were moved, as in the
+  original (QA saw it there): `Hud::planet_loads` and `Session::planet_loaded`. The tax is
+  not forgotten; no other order is, but for the Technology screen's, which nothing reads.
 * `crates/moo3-sim/tests/kept_orders.rs` prints a save's kept orders and the bank.
 * QA's lower food and tax on KLACKON turn 202 is the dice, not these orders: over 400
   seeds the original's figures lie inside the port's spread
@@ -30,6 +33,6 @@ Plan, trace and figures: [`docs/plans/kept-orders.md`](docs/plans/kept-orders.md
 
 * The spending shares after the turn 5 save were not held against later saves of the
   original; the tax rates were, and match on six turns.
-* Opening the planet's screen again the same turn makes the original forget which
-  slider was moved ([`docs/original-bugs.md`](docs/original-bugs.md)): read, not watched,
-  and not copied.
+* For QA: on KLACKON turn 200 move Achird I's military slider, close the planet, open it
+  again, close it, END TURN. Both games should be back at 4% on turn 201, and stay at the
+  new share without the second visit.

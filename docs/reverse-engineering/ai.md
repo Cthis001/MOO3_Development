@@ -190,8 +190,9 @@ research index) and the research object (`[0x9d9148 + 0x40]`).
    schools (fixed point, truncated; `0x6575d0`; the map's first word is
    its size). Bands (`0x6583e0`, the slider ± `10 - ministry +0x40`, kept
    within 0 to 100) are made only for the fields and schools this empire
-   has already ordered this turn (orders 58 and 57 in its own buffer,
-   `0x61b6c0`), so a computer empire has none. The goal's fields are
+   has ordered in the last turns (orders 58 and 57 in its kept records,
+   `0x61b6c0`, about 10 turns), so a computer empire has none, and a
+   person's sliders are not sent after turn 1 anyway (`0x6585a0`). The goal's fields are
    pushed up by 10 (`0x658130`, `0x6582c0`). Then each field, and after
    them each school, has a 40% chance (a roll of 1 to 100 above 60) of a
    nudge of `r - 8`, `r - 6` or `r - 3`, with `r` from 1 to 11, as its
