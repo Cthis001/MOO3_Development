@@ -12440,27 +12440,16 @@ impl Hud {
                         let lit = f32::from(u8::from(v.picked == Some(*f)));
                         view.fades.insert(name, lit);
                     }
+                    // The formation and the mission's icon, in the white
+                    // frame the template puts round them.
+                    if let Some((formation, icon)) = sys::force_pictures(state, *f) {
+                        let hook = |h: &str| format!("{}/{h}", sys::FORCE_ICON);
+                        view.pictures.insert(hook("TFrcFrmG"), formation);
+                        view.pictures.insert(hook("TFrcMsnG"), icon.into());
+                    }
                     out.extend(lay_out(t, [at[0] - x, at[1] - y], &view, painter));
                 }
                 let icon_at = [at[0] + 7.0, at[1] + 7.0];
-                if let Some((formation, icon)) = sys::force_pictures(state, *f) {
-                    if let Some(image) = painter.picture(&formation) {
-                        out.push(Placed {
-                            image,
-                            at: icon_at,
-                            size: [64.0, 64.0],
-                        });
-                    }
-                    // The mission's icon in the corner, at its own size.
-                    if let Some(image) = painter.picture(icon) {
-                        let size = [image.width as f32, image.height as f32];
-                        out.push(Placed {
-                            image,
-                            at: [icon_at[0] + 64.0 - size[0], icon_at[1] + 64.0 - size[1]],
-                            size,
-                        });
-                    }
-                }
                 if let Some(mark) = sys::force_mark(state, *f, queued) {
                     if let Some(image) = painter.picture(mark) {
                         out.push(Placed {

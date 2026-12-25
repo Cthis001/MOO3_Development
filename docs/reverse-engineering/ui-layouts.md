@@ -130,6 +130,8 @@ less the x offset (`+0x98`) and `+0xa4`. A line may end after a space or a hyphe
 must be narrower than the room with its last space counted, so a word that would just
 fit without the space goes to the next line. A word too long for a line by itself is
 cut at the letter. CHOOSE PLAYER RACE's Human text breaks before "claim" by this.
+Every line is drawn, past the rect's bottom too (`0x72d240`, `0x72db40`): the
+three PLANETARY BASES texts of MILITARY INFO run over each other.
 
 With both, 13 texts of the original's screenshots come out within 1.75 pixels (a test
 in `main.rs` holds them). Not carried over: letters past ASCII, drawn as `#`
@@ -2260,9 +2262,13 @@ Set beside the original's with KLACKON's turn-200 save, Achird I
   filled, whoever's it is, as a click would: row lit, figures, picture, and
   Disband Selected active if it is the viewer's (`0x57a6f0`). It picks
   nothing where only orbital stations or system ships are: those rows are
-  added without a press. Picked by hand, such a row has a picture and no
+  added without a press. Picked by hand, such a row has a picture and
   figures. The line over them leaves the button grey; one ship among them,
   the viewer's, makes it active (above).
+- **A ship's figures** there (`0x57aca0`): Style is the word for its hull's
+  size (`TAHULL01` on, from the design's `+0x20`; `0x57adc5`), for an orbital
+  or a system ship as for any other. Speed is the one inside a system
+  (`+0x88`), whole (`0x57ae08`). OrbCruIF209 reads Cruiser and 168.
 - **A click on the picked row** leaves it picked (`0x700430`: a row turns off
   only with `+0x40` set, which `0x700280` clears).
 - **The larger panels' headings**: a panel's foot stays where the small one's
@@ -5030,7 +5036,9 @@ layout) follows the worst region's state as the top bar's does.
 - Text flag `0x400` (only the FOREIGN OFFICE title and three others) draws
   one line, reading "/p" as a space.
 - A rect's `SMSTTILE`/`TRISTILE` goes under its other hooks: the forced
-  labour radio group lists its buttons before its tile.
+  labour radio group lists its buttons before its tile. One listed after a
+  `BINFODSP` goes over the pictures, as a frame: `c4white3_1pb` round each
+  ship in the star system's FORCES and in MILITARY INFO's SPACE list.
 
 ### Screenshot audit F part 2 (Personnel, Foreign Matrix)
 
