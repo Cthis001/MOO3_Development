@@ -1,42 +1,31 @@
-# Handoff: SHIP DESIGN usable from the client (row 8.7), 2026-12-25
+# Handoff: seconding senate bills (row 8.5), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
-missing rules outside battles) is `git show e87f237:handoff.md`: its "Left"
-still stands, and so do the older handoffs it names. The new task forces' is
-[`docs/handoffs/new-task-force-same-turn/handoff.md`](docs/handoffs/new-task-force-same-turn/handoff.md).
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (SHIP
+DESIGN) is in
+[`docs/handoffs/ship-design-usable/`](docs/handoffs/ship-design-usable/handoff.md):
+its "Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did
 
-Plan: [`docs/plans/ship-design-usable.md`](docs/plans/ship-design-usable.md).
-What the original does: `docs/reverse-engineering/ui-layouts.md`, "Ship Design:
-naming, confirming and marking (8.7)".
+Plan: [`docs/plans/8.5-senate-seconding.md`](docs/plans/8.5-senate-seconding.md).
+Write-up: [`senate.md`](docs/reverse-engineering/senate.md).
 
-* The original does an order at once on the player's own game; the port keeps
-  it for the turn. `Session::view()` is the game with some of this turn's orders
-  done (those that form forces, and those about ship designs), and every screen
-  and click reads it. `Session::state` is the true game: only it is saved,
-  hashed, sent or played.
-* To make another order show at once, add it to `Command::shows_at_once`. Planet
-  queues do not go through it: `main_screen::ordered_planet` applies this turn's
-  orders to one planet, in order.
-* NAME, CONFIRM DESIGN, MARK OBSOLETE, CLEAR QUEUED and DISCARD CHANGES? work
-  as the original's. No order changed its form or its effect, so the protocol
-  number stays.
+* The port decides who seconds a bill as the original does. The isolation of the
+  Trghugu that passes only in the port (KLACKON turn 200 save) is chance: only
+  the Kinokovi want it, and they second it 1 time in 5.
+* A bill no one seconded now waits one more turn when an election is counted that
+  turn, as in the original. Elections come about every 21 turns.
+* `PROTOCOL` is 27. `PastRules::bills_lapse_in_elections` keeps the earlier rule
+  for turns of older saves.
 
 ## Left
 
-* The Stealth box and filter; + and - held down.
-* The letters marked with a drag in a text box, in every text box of the port.
-* A game saved in the middle of a turn keeps none of that turn's orders, new
-  designs among them. That is so for every order: the save holds the orders of
-  the turns played.
-* The names `Shostakovich` and `Tannenbaum` (`0x517900`).
-
-## To run the original beside it
-
-A copy of the install in its own folder, without the saves, runs in a window
-and takes posted mouse and key messages; its saves go to that copy. Shift has
-to be set in its thread's key state (`AttachThreadInput`,
-`SetKeyboardState`) while the click is taken.
+* The election rule is read from the code; no one has watched it in the original.
+  All 37 real-save tests pass on the five sets, but none of the four election
+  saves on the PC has a bill waiting for a second.
+  To see it: a bill proposed on the turn "the senate convenes to elect" is still
+  waiting for a second the turn after the vote for president.
+* QA's count of how often bills are seconded in both games: expect 1 in 5 for each
+  member that wants a proposal, less often when several bills wait at once.
