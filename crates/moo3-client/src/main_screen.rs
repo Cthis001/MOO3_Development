@@ -3112,6 +3112,12 @@ pub fn ordered_planet<'a>(
                 orbit,
                 category,
                 share,
+            }
+            | Command::PushSpendingShare {
+                star,
+                orbit,
+                category,
+                share,
             } if here(star, orbit) => {
                 if let Some(s) = p.budget.shares.get_mut(usize::from(*category)) {
                     *s = *share;
@@ -3295,6 +3301,12 @@ pub fn spending_share(
         .rev()
         .find_map(|c| match c {
             Command::SetSpendingShare {
+                star: s,
+                orbit,
+                category: k,
+                share,
+            }
+            | Command::PushSpendingShare {
                 star: s,
                 orbit,
                 category: k,

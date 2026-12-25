@@ -34,7 +34,9 @@ and plays the turns again.
   carried on in the next loads too. The rules go
   back to 40ec0b2 (#553): a new game played on it or later loads. A game begun
   from an original save goes back only to 7d02dc3 (#563), which also changed how
-  such a game starts. Before 40ec0b2 a person's tax rates were set at another
+  such a game starts. A game begun from an original save on a build that dropped
+  the person's kept taxes and spending (to protocol 34) is started that way again
+  (`SaveGame::replay_started`). Before 40ec0b2 a person's tax rates were set at another
   point of the turn, so those saves mostly stop. The builds from 40ec0b2 to
   7d02dc3 all have network protocol 22, so the number does not tell them apart.
 * The file has a version number. Version 2 (plan 6.8) added the random

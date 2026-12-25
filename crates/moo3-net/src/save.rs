@@ -224,6 +224,24 @@ impl SaveGame {
         Ok((state, last))
     }
 
+    /// [`Self::replay_to_last`] from what `start` makes: the first state as
+    /// today's build makes it or, for a game begun from one of the original's
+    /// saves on a build that read less of it, as that build did.
+    pub fn replay_started(
+        &self,
+        start: impl Fn(PastRules) -> Result<GameState, String>,
+    ) -> Result<(GameState, Option<LastTurn>), String> {
+        let first = start(PastRules::default())?;
+        let today = self.replay_to_last(|_| first);
+        if today.is_err() && self.original.is_some() {
+            let first = start(PastRules::ALL[0])?;
+            if let Ok(played) = self.replay_to_last(|_| first) {
+                return Ok(played);
+            }
+        }
+        today.map_err(|e| e.to_string())
+    }
+
     pub fn encode(&self) -> Vec<u8> {
         let mut w = Writer::default();
         w.raw(MAGIC);

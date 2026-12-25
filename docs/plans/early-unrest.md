@@ -71,19 +71,10 @@ turn 11 and 7 on turn 12.
 
 **Not seen:** the original's turns 12 to 15 of that game.
 
-## Found on the way, not fixed here
+## Found on the way
 
-1. Loading an original save drops the person's kept orders (tax and spending
-   shares, `tAICommerce` `+0x1c`), so the viceroy moves them at once. QA's turn 5
-   save holds tax 0.250 (weight 8, 6 turns left) and military 149 (weight 8, 8
-   turns left); the port opens it at 0.240 and 21. Any comparison that starts
-   from a save soon after such an order is off. In a record the target's top
-   byte is the star and the high half of its third byte the orbit; the
-   advisers age the records again on load.
-2. A slider moved on the planet screen lowers others once nothing is left over.
-   The port keeps those too as the person's orders; the original keeps only the
-   moved one (order `+0x10` is 0 for it, 1 for the rest: `0x578ba0`,
-   `0x61ce10`).
-3. A slider moved and put back makes a record in the original, none in the port.
-4. What the sliders leave over (category 6, 488 in QA's save) stays 0 in the
-   port. No effect on the split was seen.
+1. Loading an original save dropped the person's kept orders (tax and spending
+   shares), and shares a moved slider pushed down were kept as the person's too.
+   Both fixed since: [`kept-orders.md`](kept-orders.md).
+2. What the sliders leave over (category 6, 488 in QA's save) stays 0 in the
+   port's own orders. No effect on the split was seen.

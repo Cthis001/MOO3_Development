@@ -1777,10 +1777,11 @@ fn planets(
         .add(crate::modifiers::Tag::new("OverRsch"));
     let research_use = governor::research_use(e.research, capacity, over);
     let values = crate::planet_value::Valuer::new(state);
-    // A person's kept orders as this turn finds them. The turn itself ages
-    // them only once it is played, after the advisers have run.
+    // A person's kept orders as this turn finds them.
     let mut kept = e.kept_orders.clone();
-    crate::government::age_kept_orders(&mut kept);
+    if state.past.before_kept_orders {
+        crate::government::age_kept_orders(&mut kept);
+    }
     for (star, system) in state.galaxy.systems.iter().enumerate() {
         let Some(system) = system else {
             continue;

@@ -2105,8 +2105,13 @@ The larger ECONOMICS panel (`0x576ac0`, `0x577470`):
     The port counts from when a step was due and makes all that are
     (`planet_screen::steps_due`), so a slow redraw does not slow it.
   - *Orders*: `0x578ba0`, as the screen closes or changes planet, sends order
-    4 for the tax and order 6 for categories 1 to 6, saying which the person
-    did not move. `0x572060` applies an order to the planet at once
+    4 for the tax, if the rate is not the planet's own, and order 6 for
+    categories 1 to 6, changed or not. An order 6 has `+0x10` 0 when its slider
+    has a bit in `0x958fe8`: set by a drag (`0x577bc0`) or an arrow
+    (`0x577e52`), cleared as the panel is filled (`0x572c26`). So a slider moved
+    and put back, or moved and then pushed by another, is still the person's;
+    one only pushed is not (`PushSpendingShare` in the port), and the empire's
+    AI does not keep it. `0x572060` applies an order to the planet at once
     (`0x6faf70`). The port gives the orders as the button is let go and shows
     the planet as they leave it (`main_screen::ordered_planet`).
 - **Signs**: `ico_nomorespending` when the money has nowhere to go: an empty

@@ -68,8 +68,10 @@ pub use turn::{
 /// planet that leaves its owner loses its orbitals, and one taken in a ground
 /// battle its queues; 32 the order that hands an empire over as the turn ends;
 /// 33 the order that ends the computer's duties of the player's task forces;
-/// 34 the advisers of a person who has their empire back give orders that turn.
-pub const PROTOCOL: u16 = 34;
+/// 34 the advisers of a person who has their empire back give orders that turn;
+/// 35 a person's kept tax and spending orders age as the original's do, and the
+/// order for a share another slider pushed.
+pub const PROTOCOL: u16 = 35;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
