@@ -6,12 +6,6 @@ How it works, network games included:
 [`docs/decisions/save-format.md`](../../decisions/save-format.md), "Orders of a turn not ended".
 PR 576.
 
-This file holds only the last thread's notes; each thread replaces it. The one
-before (queued areas, row 9.96) is in
-[`docs/handoffs/queued-areas-planet-changes-hands/`](../queued-areas-planet-changes-hands/handoff.md):
-its "Left" still stands, and so do the older handoffs it names, but for the
-orders of a turn in a save.
-
 ## What this thread did
 
 * `SaveGame::waiting`: the orders given since the last turn (save version 20,
