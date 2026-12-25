@@ -4578,6 +4578,15 @@ impl GameState {
                 if let Some(e) = self.empire_mut(*empire) {
                     e.controller = *controller;
                 }
+                // The person gets the task forces without the duties the
+                // computer gave them (`0x624460`: order 73 with mission -1 for
+                // every one but those sent to settle; one in retreat takes no
+                // order). Their routes stay.
+                if *controller == Controller::Human {
+                    let tfs = self.fleets.task_forces.iter_mut();
+                    tfs.filter(|t| t.owner == *empire && t.active() && !t.blocked)
+                        .for_each(|t| t.duty = None);
+                }
             }
         }
     }
@@ -8617,6 +8626,27 @@ mod smackdown_tests {
             .unwrap();
         let t = &s.fleets.task_forces[id.0 as usize];
         assert!(t.colonize.is_none() && t.route.is_empty());
+        // Handed back by the computer, it loses the computer's duty alone.
+        let t = &mut s.fleets.task_forces[id.0 as usize];
+        t.route = vec![star(1)];
+        t.colonize = Some((star(1), 2));
+        t.duty = Some(crate::fleet::Duty {
+            kind: 2,
+            target: star(1),
+            against: None,
+        });
+        let mut report = s.clone().advance_turn();
+        for controller in [Controller::Ai, Controller::Human] {
+            let order = Command::HandOver {
+                empire: me,
+                controller,
+            };
+            report.applied = vec![(Issuer::System, order)];
+            s.hand_over_empires(&report);
+            let t = &s.fleets.task_forces[id.0 as usize];
+            assert_eq!(t.duty.is_some(), controller == Controller::Ai);
+            assert!(t.colonize.is_some() && !t.route.is_empty());
+        }
     }
 }
 

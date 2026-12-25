@@ -40,3 +40,12 @@ order and counted on it taking effect from the next turn. So since then:
 * `PROTOCOL` is 32, as an older build refuses the new order. `PastRules` needs no
   entry: `SetController` still does what it did, so older saves with an auto-run
   play again as they were.
+
+## The original (read from the code)
+
+See "Auto-run's turns" in [`ui-layouts.md`](../reverse-engineering/ui-layouts.md).
+Turn 1's orders count there, on top of the computer's; the computer plays every
+turn between; a save loads with the person in control. On the way back the
+computer's task forces lose their duties, which the port did not do and now does.
+Left different on purpose: the port's computer gives no orders on turn 1 and on the
+auto-run turn, where the person's advisers do.

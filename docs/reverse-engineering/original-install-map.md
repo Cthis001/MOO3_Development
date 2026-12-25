@@ -123,8 +123,9 @@ habitability, racemodifiers, shipVisualInfo, terrainmaps, unrest.
   (`+0xdc`) skip those turn steps when 0; `disableFogOfWar` (`+0xf4`) stops
   ship detection inside a space battle and nothing else; `disableMilitaryAI`
   (`+0xe6`) stops the computer's military and `disableMilitaryMaint` (`+0xe5`)
-  military upkeep. Nothing was found that reads `TurnsPerTurn` or
-  `AutoHitDone`.
+  military upkeep. `AutoHitDone` (`0x9d8bf0`) and `TurnsPerTurn`
+  (`0x9e3604`) make turns end by themselves (`0x4d0440`), without giving the
+  empire to the computer.
 
 ## Multiplayer: how the original worked
 
