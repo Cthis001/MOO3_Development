@@ -19221,7 +19221,7 @@ mod tests {
             let g = main_screen::history_graph(&state, EmpireId(1), &hud.history, rect.size);
             (rect, g.size)
         };
-        assert_eq!(rect.size, [518.0, 362.0]);
+        assert_eq!((rect.at[0], rect.size), (227.0, [518.0, 362.0]));
         let across = |hud: &Hud| hud.history.scrolled(size, rect.size)[0];
         let press = |hud: &mut Hud, q: [f32; 2], right| {
             moo3_client::thumb::press(q, || hud.click(q, right, &state, me, &[]));
@@ -19234,6 +19234,20 @@ mod tests {
         assert_eq!(hud.history.turn, None);
         press(&mut hud, on(100.0, 100.0), false);
         assert_eq!(hud.history.turn, Some(((end + 100.0) / 5.0) as u32));
+        // Clicks made in the original on this turn, most on a turn's first
+        // pixel.
+        for (x, turn) in [
+            (300.0, 111),
+            (404.0, 131),
+            (405.0, 132),
+            (420.0, 135),
+            (500.0, 151),
+            (700.0, 191),
+            (741.0, 199),
+        ] {
+            press(&mut hud, [x, 300.0], false);
+            assert_eq!(hud.history.turn, Some(turn), "at {x}");
+        }
         // The bar along the foot: its track, then its thumb dragged past
         // the end.
         let foot = rect.size[1] + 5.0;

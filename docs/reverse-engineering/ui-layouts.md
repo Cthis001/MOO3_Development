@@ -3453,6 +3453,9 @@ list.
   pointer. Holding and moving does nothing more. The graph ends at 5 x this
   turn, so a click never picks this turn; the arrows do. The graph does not
   scroll.
+  Seen on turn 200 with the graph at its far end, its first pixel at x = 227:
+  300 gives turn 111, 404 131, 405 132, 420 135, 500 151, 700 191, and 740
+  and 741, by its right edge, 199. The line stands where its turn is drawn.
 * **Its two bars.** One along the foot (thumb hook `PwGrfThm`), one down the
   side (`PwGrfTh2`), a pixel from the rect and 15 pixels wide. Both thumbs
   carry the tag `PwGrfShk`, so the port places them by their hooks' names.
@@ -3470,8 +3473,8 @@ list.
     asked first and keeps the wheel, also with nothing to scroll.
 * The port: `HistoryView::pick_turn`, `across` and `down`,
   `scroll_bar::Across`, `graph_press` and `Hud::history_wheel`. The end game
-  screen's HISTORY box shares them. Read from the code, not watched in the
-  original.
+  screen's HISTORY box shares them. The clicks were watched in the original;
+  the wheel and the thumbs' drags were only read from its code.
 * Not ported: the arrow and page keys, which in the original scroll the bar
   under the pointer, here and on every other screen.
 
