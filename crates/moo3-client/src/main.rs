@@ -352,9 +352,9 @@ fn network_state(
     record.turns = joined.turns.clone();
     record.original = joined.original.clone();
     record.waiting = joined.waiting.clone();
-    let first = start_state_from(&joined.start, joined.original.as_deref(), install)?;
-    let state = record
-        .replay(|_| first)
+    let start = |past| start_state_by(&joined.start, joined.original.as_deref(), install, past);
+    let (state, _) = record
+        .replay_started(start)
         .map_err(|e| format!("the saved game: {e}"))?;
     Ok((state, EmpireId(u32::from(joined.empire)), record))
 }
@@ -366,12 +366,23 @@ fn start_state_from(
     original: Option<&[u8]>,
     install: Option<&str>,
 ) -> Result<GameState, String> {
+    start_state_by(start, original, install, moo3_sim::PastRules::default())
+}
+
+/// [`start_state_from`] as a build with the rules `past` made it.
+fn start_state_by(
+    start: &moo3_net::StartGame,
+    original: Option<&[u8]>,
+    install: Option<&str>,
+    past: moo3_sim::PastRules,
+) -> Result<GameState, String> {
     let config = game_config(&start.settings, install)?;
     match original {
         // Opening it to play lists every task force again, as the original
         // does (bug 104).
         Some(data) => {
-            let mut state = GameState::from_original(data, "the original's save", &config)?;
+            let mut state =
+                GameState::from_original_by(data, "the original's save", &config, past)?;
             state.fleets.relist();
             Ok(state)
         }
@@ -560,9 +571,9 @@ fn load_game(wanted: &str, install: Option<&str>, slot: Option<u32>) -> Result<L
     if save.start.people.len() <= 1 {
         save.start.settings.turn_timer = None;
     }
-    let first = start_state_from(&save.start, save.original.as_deref(), install)?;
+    let start = |past| start_state_by(&save.start, save.original.as_deref(), install, past);
     let (state, last) = save
-        .replay_to_last(|_| first)
+        .replay_started(start)
         .map_err(|e| format!("{}: {e}", path.display()))?;
     let player = saves::player_slot(&save).map(|slot| EmpireId(u32::from(slot)));
     Ok((state, player, save, last))

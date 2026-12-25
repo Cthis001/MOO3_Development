@@ -182,32 +182,58 @@ impl PlanetScreen {
         Some(p)
     }
 
-    /// Sets a category's AU, and gives the orders that takes: one for each
-    /// share that is not the planet's own, in place of this turn's others.
+    /// Sets a category's AU, and gives the orders that takes, in place of this
+    /// turn's others: the shares of the sliders the person moved, also one put
+    /// back where it was, and those these pushed off the planet's own. Only the
+    /// first are kept as the person's (`0x958fe8` holds a bit for each moved
+    /// slider; `0x578ba0`).
     fn fund(&mut self, g: &Game, category: usize, to: i64) -> Done {
         let (Some(p), Some(mut funds)) = (g.planet(), self.funds_now(g)) else {
             return Done::Stay;
         };
         funds.set(category, to);
+        let own = Funds::new(g.at(), p);
+        let (star, orbit) = (g.star_id(), g.orbit);
         let (mut old, mut new) = (Vec::new(), Vec::new());
         for k in 1..REST {
-            let share = funds.share(k);
-            if share == ms::spending_share(p, g.star, k, g.queued) {
-                continue;
-            }
-            let given = g.queued.iter().filter(|c| {
-                matches!(c, Command::SetSpendingShare { star, orbit, category, .. }
-                    if *star == g.star_id() && *orbit == g.orbit && usize::from(*category) == k)
+            let given = g.queued.iter().filter(|c| match c {
+                Command::SetSpendingShare {
+                    star: s,
+                    orbit: o,
+                    category,
+                    ..
+                }
+                | Command::PushSpendingShare {
+                    star: s,
+                    orbit: o,
+                    category,
+                    ..
+                } => (*s, *o, usize::from(*category)) == (star, orbit, k),
+                _ => false,
             });
-            old.extend(given.cloned());
-            // A share that buys what the planet's own does is no change.
-            if share != Funds::new(g.at(), p).share(k) {
-                new.push(Command::SetSpendingShare {
-                    star: g.star_id(),
-                    orbit: g.orbit,
-                    category: k as u8,
+            let given: Vec<_> = given.cloned().collect();
+            let was_moved = |c: &Command| matches!(c, Command::SetSpendingShare { .. });
+            let share = funds.share(k);
+            let at = k as u8;
+            let order = if k == category || given.iter().any(was_moved) {
+                Some(Command::SetSpendingShare {
+                    star,
+                    orbit,
+                    category: at,
                     share,
-                });
+                })
+            } else {
+                // A share that buys what the planet's own does is no change.
+                (share != own.share(k)).then_some(Command::PushSpendingShare {
+                    star,
+                    orbit,
+                    category: at,
+                    share,
+                })
+            };
+            if !given.iter().eq(order.iter()) {
+                old.extend(given);
+                new.extend(order);
             }
         }
         self.funds = Some(funds);

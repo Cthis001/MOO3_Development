@@ -266,6 +266,12 @@ These original faults are corrected:
   and the star's own lists show it. Pressing `b` lists it (read in the code, not watched). The port
   does the same ([ui-layouts.md](reverse-engineering/ui-layouts.md), "The map's list of ship pictures").
 
+* **Opening a planet's screen again can make its viceroy forget a slider moved the same turn.** Each
+  time the screen closes it sends all six shares again, marked as moved only if moved since it
+  opened (`0x578ba0`), and the new order takes the old one's place (`0x572060`). The share still
+  counts, but the empire's AI does not keep it. Read, not watched. The port does not copy it: a
+  slider moved stays the person's for the turn.
+
 ## Dead code, not a fault
 
 Code the game never runs is noted where it was found, and is not listed
