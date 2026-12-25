@@ -260,3 +260,51 @@ fn an_empire_changes_hands_in_the_same_turn() {
     assert_eq!(report.rejected, []);
     assert_eq!(left.empire(EmpireId(2)).unwrap().name, "Returned");
 }
+
+/// An empire handed over as the turn ends has its turn played by whoever had
+/// it: the person's orders count, or else the computer's.
+#[test]
+fn an_empire_handed_over_changes_hands_as_the_turn_ends() {
+    let hand = |to: Controller| Command::HandOver {
+        empire: EmpireId(1),
+        controller: to,
+    };
+    let name = |n: &str| Command::SetName { name: n.into() };
+    let mut g = game();
+    let mut plain = game();
+    let given = buffer(human(0), 0, vec![name("Mine")]);
+    let report = g.advance(&[
+        buffer(Issuer::System, 0, vec![hand(Controller::Ai)]),
+        given.clone(),
+    ]);
+    assert_eq!(report.rejected, []);
+    plain.advance(&[given]);
+    assert_eq!(g.empires[1].name, "Mine");
+    assert_eq!(g.empires[1].controller, Controller::Ai);
+    // Nothing else of the turn is another.
+    plain.empires[1].controller = Controller::Ai;
+    assert_eq!(g.state_hash().parts, plain.state_hash().parts);
+    // On the way back the computer has the turn, and the person the next.
+    let report = g.advance(&[
+        buffer(Issuer::System, 1, vec![hand(Controller::Human)]),
+        buffer(human(0), 1, vec![name("Too soon")]),
+    ]);
+    assert_eq!(report.rejected.len(), 1);
+    assert_eq!(report.rejected[0].reason, Rejection::IssuerIsAi);
+    let report = g.advance(&[buffer(human(0), 2, vec![name("Back")])]);
+    assert_eq!(report.rejected, []);
+    assert_eq!(g.empires[1].name, "Back");
+    // Only the system hands an empire over, and only one there is.
+    let nobody = Command::HandOver {
+        empire: EmpireId(9),
+        controller: Controller::Ai,
+    };
+    let report = g.advance(&[
+        buffer(Issuer::System, 3, vec![nobody]),
+        buffer(human(0), 3, vec![hand(Controller::Ai)]),
+    ]);
+    let why: Vec<_> = report.rejected.into_iter().map(|r| r.reason).collect();
+    let none = Rejection::NoSuchEmpire(EmpireId(9));
+    assert_eq!(why, [none, Rejection::NotAllowed]);
+    assert_eq!(g.empires[1].controller, Controller::Human);
+}

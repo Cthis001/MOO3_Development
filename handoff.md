@@ -1,34 +1,34 @@
-# Handoff: panels that can be dragged, and the last controls (row 7.14), 2026-12-25
+# Handoff: orders of the turn auto-run starts in (row 9.100), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before
-(Multi-player Setup is LAN and IP Address only) is in
-[`docs/handoffs/multiplayer-setup-lan-only/`](docs/handoffs/multiplayer-setup-lan-only/handoff.md):
-its "Left" still stands, and so do the older handoffs it names.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (panels
+that can be dragged) is in
+[`docs/handoffs/panel-dragging/`](docs/handoffs/panel-dragging/handoff.md): its
+"Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did
 
-Plan and outcome:
-[`docs/plans/panel-dragging-and-last-controls.md`](docs/plans/panel-dragging-and-last-controls.md).
-Client only: no turn rule, order, protocol or save change.
+Plan, cause and outcome: [`docs/plans/auto-run-orders.md`](docs/plans/auto-run-orders.md).
+The original: "Auto-run's turns" in
+[`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md).
 
-* The fleets panel and the star system screen's FORCES and ECONOMICS panels
-  can be dragged (`moo3_client::panel_drag`). Everything on them goes along.
-* The expeditions on Victory's STATUS tab stay in their box, with a working
-  scroll bar and wheel.
-* The top bar's estimate follows an empire tax change at once.
-* The unrest slider on Finance's BUDGET tab has its three cost marks.
+* Orders given on turn 1 of a game with auto-run on were refused (`IssuerIsAi`),
+  since #537. They count now, as in the original.
+* The turn before the auto-run turn was played by nobody; the computer plays it now,
+  and the player gets the task forces back without the computer's duties.
+* A save made during auto-run left the player's orders without effect for good once
+  loaded; the empire is the player's now. That mends such saves already made too.
+* New system order `Command::HandOver` (hands over as the turn ends). Network
+  games keep `SetController` (before the orders). `PROTOCOL` is 32; `PastRules` needs
+  no entry, as old orders play as they did.
 
 ## Left
 
-* The half see-through copy of a held panel shows the panel's own pictures. The
-  original's is taken off the screen, so it also has what shows round the
-  panel's corners.
-* QA could check in the original what was only read in its code: a click on
-  ECONOMICS moves it 3 pixels left; a press on a list's track there both pages
-  the list and picks the panel up; where the unrest marks stand on a save with
-  medium and low unrest.
-* The other small differences in
-  [`docs/parity/controls-audit.md`](docs/parity/controls-audit.md) are as they
-  were.
+* On turn 1 and on the auto-run turn the original's computer gives its full orders
+  beside the person's; in the port only the person's advisers do. To do it, the
+  computer's orders must be in before the person sees the turn, as the design and
+  queue numbers in the person's orders would move otherwise.
+* Clicks made while auto-run runs are dropped; the original carries them out.
+* Ctrl+2 while a turn is processed ends auto-run in the original (`0x4d22e0`); the
+  port has no way to stop it.
