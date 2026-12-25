@@ -775,7 +775,8 @@ impl Setup {
         if rows > GAME_ROWS {
             let first = self.games_first.min(rows - GAME_ROWS);
             let part = [first, GAME_ROWS].map(|n| n as f32 / rows as f32);
-            view.thumbs.insert(GAMES_THUMB.into(), part);
+            // Its own only: the message box's bar has the same name.
+            view.thumbs.insert(format!("{GAMES}/{GAMES_THUMB}"), part);
         } else {
             view.still.push(GAMES_THUMB.into());
         }

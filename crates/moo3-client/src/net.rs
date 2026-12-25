@@ -920,6 +920,8 @@ struct Watcher<'a> {
     /// Lines said meanwhile, to send once the turn is over.
     said: Vec<(Recipients, String)>,
     told: &'a Sender<News>,
+    /// The empires of players who came back meanwhile.
+    back: Vec<u8>,
 }
 
 impl BattleSide for Watcher<'_> {
@@ -929,6 +931,9 @@ impl BattleSide for Watcher<'_> {
     }
 
     fn news(&mut self, news: News) {
+        if let News::Back { empire } = news {
+            self.back.push(empire);
+        }
         let _ = self.told.send(news);
     }
 
@@ -981,7 +986,8 @@ pub struct Successor {
     /// Where a new host answers searches of the local network, for a game
     /// whose host was on it.
     pub listed_at: Option<SocketAddr>,
-    /// The empires of hosts already lost.
+    /// The empires of hosts lost since the last turn, whom `state` still
+    /// counts as playing; one who comes back is taken off.
     gone: Vec<u8>,
     /// The game so far: a new host sends it to players who come back, and
     /// its last turn's orders to one the old host left a turn behind.
@@ -1039,8 +1045,17 @@ impl Successor {
             Role::Host(_) => None,
         };
         let near = host.is_some_and(|a| on_local_network(a.ip())) && joined.room.is_none();
+        let mut roster = moo3_net::Roster::new(&joined.start);
+        // A host does not know its own address, but its players do: they
+        // may have to find it again once it has come back as one of them.
+        let host_empire = roster.host;
+        for p in &mut roster.people {
+            if let Some(a) = host.filter(|_| p.empire == host_empire) {
+                p.address = a.ip().to_string();
+            }
+        }
         Successor {
-            roster: moo3_net::Roster::new(&joined.start),
+            roster,
             port: host.map_or(moo3_net::DEFAULT_PORT, |a| a.port()),
             versions,
             room: joined.room.clone(),
@@ -1152,6 +1167,8 @@ impl Successor {
             }
         };
         let mut host = Host::unlistening(self.versions);
+        // Each one's number on this host's table and where they are.
+        let mut came: Vec<(u8, u8, String)> = vec![(moo3_net::lobby::HOST, me, String::new())];
         let mut latest = mine.clone();
         while seats.len() < others.len() && std::time::Instant::now() < until {
             let Ok(Some(conn)) = entrance.next() else {
@@ -1160,22 +1177,27 @@ impl Successor {
             };
             let back = host
                 .admit(conn)
-                .and_then(|(mut conn, _, _)| match conn.recv()? {
+                .and_then(|(mut conn, client, _)| match conn.recv()? {
                     Message::PlayerJoined { empire } => {
                         let last = hear_last(&mut conn, moo3_net::conn::HELLO_TIMEOUT)?;
-                        Ok((conn, empire, last))
+                        Ok((conn, client, empire, last))
                     }
                     other => Err(NetError::Unexpected(Box::new(other))),
                 });
-            if let Ok((conn, empire, last)) = back {
+            if let Ok((conn, client, empire, last)) = back {
                 if others.contains(&empire) && !seats.iter().any(|s| s.empire == empire) {
                     if last.0 > latest.0 {
                         latest = last;
                     }
+                    came.push((client, empire, address_of(Some(&conn))));
                     seats.push(moo3_net::turn::Seat::new(conn, empire));
                 }
             }
         }
+        // Who comes in later learns from the record who hosts now and where
+        // everyone is, to go on if this host is lost too.
+        let mut record = self.record.clone();
+        renumber(&mut record.start.people, &came);
         let word = last_turn(&latest);
         seats.retain_mut(|s| s.conn.send(&word).is_ok());
         let name = state
@@ -1192,7 +1214,7 @@ impl Successor {
         let door = Door {
             entrance,
             host,
-            record: self.record.clone(),
+            record,
             listing: self.listed_at.map(|at| Listing::open(at, info).0),
         };
         Ok((seats, Some(Box::new(door)), missed(mine, latest)))
@@ -1229,6 +1251,21 @@ impl Successor {
                 Err(e) if std::time::Instant::now() >= until => return Err(net(e)),
                 Err(_) => thread::sleep(Duration::from_millis(100)),
             }
+        }
+    }
+}
+
+/// Gives `people` (client, empire, address) the numbers and addresses that
+/// a new host knows them by (`came`, itself first); the others get numbers
+/// from 255 down, which nobody at its table has.
+fn renumber(people: &mut [(u8, u8, String)], came: &[(u8, u8, String)]) {
+    let mut unused = u8::MAX;
+    for p in people {
+        if let Some(c) = came.iter().find(|c| c.1 == p.1) {
+            p.clone_from(c);
+        } else {
+            p.0 = unused;
+            unused -= 1;
         }
     }
 }
@@ -1347,7 +1384,9 @@ impl NetTurns {
                             shown: &shown,
                             said: Vec::new(),
                             told: &told,
+                            back: Vec::new(),
                         };
+                        let mut caught_up = false;
                         loop {
                             state = start.clone();
                             result = match &mut role {
@@ -1372,6 +1411,10 @@ impl NetTurns {
                             // play it again with a new host.
                             let lost = matches!(role, Role::Guest(_))
                                 && result.as_ref().is_err_and(moo3_net::dropped);
+                            if let Some(s) = &mut successor {
+                                let back = std::mem::take(&mut watcher.back);
+                                s.gone.retain(|e| !back.contains(e));
+                            }
                             match successor.as_mut().filter(|_| lost) {
                                 Some(s) => match s.take_over(empire, &last) {
                                     Ok(t) => {
@@ -1384,6 +1427,7 @@ impl NetTurns {
                                         // The others have played it: so
                                         // does this machine, as they did.
                                         if let Some(orders) = t.missed {
+                                            caught_up = true;
                                             state = start.clone();
                                             let report = state.advance(&orders);
                                             result = Ok(moo3_net::Played { report, orders });
@@ -1411,6 +1455,12 @@ impl NetTurns {
                                 d.record.record(&p.orders, p.report.hash.full);
                             }
                             if let Some(s) = &mut successor {
+                                // The turn gave the empires of those gone to
+                                // the computer, but for a turn of the old
+                                // host's own.
+                                if !caught_up {
+                                    s.gone.clear();
+                                }
                                 s.record.record(&p.orders, p.report.hash.full);
                             }
                         }
@@ -1459,6 +1509,9 @@ impl NetTurns {
                             }
                         };
                         for n in news {
+                            if let (News::Back { empire }, Some(s)) = (n, &mut successor) {
+                                s.gone.retain(|e| *e != empire);
+                            }
                             let _ = told.send(n);
                         }
                         match read {
@@ -1990,7 +2043,16 @@ mod tests {
         }
     }
 
-    fn host_leaves(at: HostAt, way_in: impl FnOnce(&LobbyTask) -> JoinAt) {
+    fn started(t: &LobbyTask) -> Joined {
+        match wait_for(t, |e| matches!(e, LobbyEvent::Started(_))) {
+            LobbyEvent::Started(j) => *j,
+            _ => unreachable!(),
+        }
+    }
+
+    /// Ann hosts a game of three, and Bo and Cy come in: what each starts
+    /// with, and the way in again.
+    fn three_start(at: HostAt, way_in: impl FnOnce(&LobbyTask) -> JoinAt) -> (Vec<Joined>, JoinAt) {
         let copy = |to: &JoinAt| match to {
             JoinAt::Address(a) => JoinAt::Address(a.clone()),
             JoinAt::Room(r) => JoinAt::Room(r.clone()),
@@ -2019,11 +2081,12 @@ mod tests {
             computers: 0,
             races: Vec::new(),
         });
-        let started = |t: &LobbyTask| match wait_for(t, |e| matches!(e, LobbyEvent::Started(_))) {
-            LobbyEvent::Started(j) => *j,
-            _ => unreachable!(),
-        };
-        let players: Vec<Joined> = [&host, &bo, &cy].into_iter().map(started).collect();
+        let players = [&host, &bo, &cy].into_iter().map(started).collect();
+        (players, later)
+    }
+
+    fn host_leaves(at: HostAt, way_in: impl FnOnce(&LobbyTask) -> JoinAt) {
+        let (players, later) = three_start(at, way_in);
         // Every guest knows where the others are.
         assert!(
             players[0]
@@ -2128,7 +2191,9 @@ mod tests {
         let mut theirs = game.replay(build).unwrap();
         assert_eq!(theirs.state_hash(), after.state_hash());
         let who = back.empire;
-        let mut them = NetTurns::spawn(back.role, who, &theirs, None);
+        let mut next = Successor::new(&back, versions());
+        next.listed_at = None;
+        let mut them = NetTurns::spawn_with(back.role, who, &theirs, None, Some(next));
         let begun = std::time::Instant::now();
         while !alone.news().contains(&News::Back { empire: who }) {
             assert!(begun.elapsed().as_secs() < 20, "nobody came back");
@@ -2141,6 +2206,107 @@ mod tests {
         assert_eq!(theirs.state_hash(), after.state_hash());
         let e = after.empire(EmpireId(who.into())).unwrap();
         assert_eq!(e.controller, Controller::Human);
+        // That host goes as well: who came back knows it was the host, and
+        // goes on.
+        drop(alone);
+        them.end_turn(theirs.clone(), empire(who, &theirs));
+        theirs = them.wait().unwrap().unwrap().0;
+        assert_eq!(theirs.turn, after.turn + 1);
+        let control = |e: u8| theirs.empire(EmpireId(e.into())).unwrap().controller;
+        assert_eq!(control(who), Controller::Human);
+        assert_eq!(control(empires[1 + last]), Controller::Ai);
+    }
+
+    /// The first host goes and comes back as a player, then the second one
+    /// goes: the two left find each other and play on alike.
+    #[test]
+    fn an_old_host_who_came_back_goes_on_with_the_others() {
+        for played in [true, false] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap().to_string();
+            let (players, later) = three_start(listener.into(), |_| JoinAt::Address(addr.clone()));
+            let empires: Vec<u8> = players.iter().map(|j| j.empire).collect();
+            let order = |e: u8, s: &GameState| {
+                CommandBuffer::new(Issuer::Empire(EmpireId(e.into())), s.turn)
+            };
+            let run = |j: Joined, s: &GameState| {
+                let mut next = Successor::new(&j, versions());
+                next.listed_at = None;
+                NetTurns::spawn_with(j.role, j.empire, s, j.door, Some(next))
+            };
+            let mut game: Vec<(u8, GameState, NetTurns)> = players
+                .into_iter()
+                .map(|j| {
+                    let s = build(&j.start);
+                    (j.empire, s.clone(), run(j, &s))
+                })
+                .collect();
+            let play = |game: &mut Vec<(u8, GameState, NetTurns)>| {
+                for (e, s, t) in game.iter_mut() {
+                    t.end_turn(s.clone(), order(*e, s));
+                }
+                for (_, s, t) in game.iter_mut() {
+                    *s = t.wait().unwrap().unwrap().0;
+                }
+                let first = game[0].1.state_hash();
+                assert!(game.iter().all(|g| g.1.state_hash() == first));
+            };
+            play(&mut game);
+            drop(game.remove(0));
+            // Ann comes back before or after the turn that gives her empire
+            // to the computer.
+            if played {
+                play(&mut game);
+            }
+            for g in &game {
+                let begun = std::time::Instant::now();
+                while !g
+                    .2
+                    .heard()
+                    .iter()
+                    .any(|h| h.text.contains("hosts the game"))
+                {
+                    assert!(begun.elapsed().as_secs() < 20, "nobody took over");
+                    thread::sleep(Duration::from_millis(5));
+                }
+            }
+            let ann = started(&join_lobby(later, versions(), "Ann".into()));
+            assert_eq!(ann.empire, empires[0]);
+            let mut save = SaveGame::new([0; 32], [0; 32], ann.start.clone());
+            save.turns = ann.turns.clone();
+            let state = save.replay(build).unwrap();
+            game.push((ann.empire, state.clone(), run(ann, &state)));
+            for g in &game[..2] {
+                let back = News::Back { empire: empires[0] };
+                let begun = std::time::Instant::now();
+                while !g.2.news().contains(&back) {
+                    assert!(begun.elapsed().as_secs() < 20, "nobody came back");
+                    thread::sleep(Duration::from_millis(5));
+                }
+            }
+            if played {
+                play(&mut game);
+            }
+            // The second host is the lower empire of the two left.
+            let second = usize::from(empires[2] < empires[1]);
+            drop(game.remove(second));
+            play(&mut game);
+            play(&mut game);
+            for (e, s, _) in &game {
+                let c = s.empire(EmpireId((*e).into())).unwrap().controller;
+                assert_eq!(c, Controller::Human);
+            }
+        }
+    }
+
+    #[test]
+    fn a_new_host_numbers_the_players_again() {
+        let person = |c: u8, e: u8, a: &str| (c, e, a.to_owned());
+        let mut people =
+            [(0, 1, ""), (1, 4, "b"), (2, 6, "c"), (3, 7, "d")].map(|(c, e, a)| person(c, e, a));
+        renumber(&mut people, &[person(0, 4, ""), person(1, 7, "x")]);
+        let now = [(255, 1, ""), (0, 4, ""), (254, 6, "c"), (1, 7, "x")];
+        assert_eq!(people, now.map(|(c, e, a)| person(c, e, a)));
     }
 
     /// A player goes while the host waits in a turn: the one still thinking

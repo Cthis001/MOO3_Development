@@ -945,7 +945,13 @@ fn place(
     if thumb.as_ref().is_some_and(|t| view.still.contains(t)) {
         return;
     }
-    let bar = thumb.as_ref().and_then(|t| view.thumbs.get(t));
+    // By a box it is in first (`box/thumb`), where two bars share a name.
+    let bar = thumb.as_ref().and_then(|t| {
+        path.split('/')
+            .filter_map(|a| a.split('@').next())
+            .find_map(|a| view.thumbs.get(&format!("{a}/{t}")))
+            .or_else(|| view.thumbs.get(t))
+    });
     if thumb.is_some() && bar.is_none() && size.contains(&0.0) {
         // A bar the layout leaves with no thumb (the spy circles' words):
         // the tile's corners alone made a stray square.

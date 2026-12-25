@@ -306,6 +306,9 @@ every battle (each runs the whole turn), as in any lockstep game.
   * A new host opens a door as the first one had, with the game so far,
     so players who drop can still come back. One left alone tries for 3 s
     to open it and plays on either way.
+    Its record numbers the players again (itself 0, the others as they
+    came to it), so one who comes back, the old host too, knows who hosts
+    now and where the others are, and can go on if that host is lost.
   * A guest gives up a host that has said nothing for 60 s
     (`turn::HOST_SILENCE`). The host sends heartbeats while it waits for
     commits and while battles are fought.

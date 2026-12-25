@@ -23,6 +23,9 @@ network game".
 * A resumed or rejoined game keeps the notes this player has seen, by their own saves.
 * The others hear who left while they still wait in the turn. Saves no longer hold the
   players' network addresses; those written before this still do.
+* A game outlives any number of lost hosts, also with an old host back at the table: a new
+  host's record says who hosts now (`net::renumber`), and `Successor` forgets a host it
+  counted as gone once it is back.
 * No turn rule, state hash or `PROTOCOL` changed.
 
 ## Left
@@ -30,5 +33,10 @@ network game".
 * The chat panel does not slide (a fifteenth of a second in the original).
 * RESUME GAME in the original opens the LOAD GAME panel and takes the game's and the
   player's names from the save; the port lists the saves in the games box.
+* The setup screen's message box shows an empty scroll bar; by its flag (`0x40`) the
+  original's goes while everything fits. Not looked at in the original.
+* A player who closes the game keeps the notes read since their last autosave as unread.
+* An old host who comes back and loses the new host before the next turn is played may end
+  up alone: the state both sides share still gives its empire to the computer.
 * A returning player is not told that the computer changed their taxes and spending.
 * Two separate PCs, and the internet, are still to be tried.

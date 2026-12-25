@@ -654,6 +654,44 @@ fn a_player_who_leaves_is_handed_to_the_ai() {
     assert_eq!(a.state_hash().full, state.state_hash().full);
 }
 
+/// A player who goes after ending the turn, their commit read and kept, is
+/// gone at once too, not only when the turn is played.
+#[test]
+fn a_player_who_goes_with_the_turn_ended_is_dropped() {
+    use moo3_net::host_listen;
+    use moo3_net::turn::Seat;
+    use std::time::{Duration, Instant};
+    let mut host = Host::bind("127.0.0.1:0", versions()).unwrap();
+    let addr = host.local_addr().unwrap();
+    let guest = thread::spawn(move || {
+        let mut c = Connection::connect(addr).unwrap();
+        c.hello(&versions(), "p").unwrap();
+        c
+    });
+    let (conn, _, _) = host.accept().unwrap();
+    let mut guest = guest.join().unwrap();
+    let state = GameState::with_empires(1, &GalaxyConfig::default(), &[]);
+    let commit = Message::Commit {
+        turn: state.turn,
+        empire: 1,
+        hash: [0; 32],
+    };
+    guest.send(&commit).unwrap();
+    let mut seats = vec![Seat::new(conn, 1)];
+    let begun = Instant::now();
+    let listen = |seats: &mut Vec<Seat>| {
+        assert!(begun.elapsed().as_secs() < 10);
+        host_listen(seats, &state, Some(0), Duration::from_millis(5)).unwrap();
+    };
+    while seats[0].held.is_empty() {
+        listen(&mut seats);
+    }
+    drop(guest);
+    while !seats.is_empty() {
+        listen(&mut seats);
+    }
+}
+
 /// A player whose machine goes quiet is dropped (plan 4.7), and one that
 /// keeps sending heartbeats while its player thinks is not.
 #[test]

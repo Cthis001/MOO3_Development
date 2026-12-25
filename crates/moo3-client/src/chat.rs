@@ -146,7 +146,7 @@ impl Chat {
             tables: vec![Table {
                 rect: MESSAGES,
                 columns: vec![0],
-                headings: vec![String::new()],
+                headings: Vec::new(),
                 rows: self.lines[start..]
                     .iter()
                     .map(|l| vec![l.clone()])
@@ -253,6 +253,8 @@ mod tests {
         type_in(&mut c, "hi");
         c.to = 3;
         let content = c.content(&others());
+        // No empty heading over them, which pushed the newest line out.
+        assert!(content.tables[0].headings.is_empty());
         assert_eq!(content.tables[0].rows, [["A: 2"], ["A: 3"], ["A: 4"]]);
         assert_eq!(content.view.texts[ENTRY_TEXT], "hi_");
         assert_eq!(content.view.texts[TO_EMPIRE], "Testers");

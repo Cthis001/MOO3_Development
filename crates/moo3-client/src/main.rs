@@ -2589,7 +2589,9 @@ fn table(
     let mut out = Vec::new();
     for (i, row) in rows.enumerate() {
         let y = area.at[1] + f32::from(t.gap) + TOP + LINE * i as f32;
-        if y + LINE > area.at[1] + area.size[1] {
+        // The chat panel's three rows end a pixel under its list.
+        let over = f32::from(u8::from(t.rect == moo3_client::chat::MESSAGES));
+        if y + LINE > area.at[1] + area.size[1] + over {
             break;
         }
         let style = row_style(t.rect, i == 0 && headings.is_some());
@@ -9035,9 +9037,11 @@ impl Hud {
         }
     }
 
-    fn player_back(&mut self, state: &GameState, id: EmpireId) {
-        self.players_back.insert(id);
-        if self.left_said.remove(&id) {
+    /// It says too that they are back, once; not of this machine's own
+    /// player, whom the turn after a rejoin gives their empire.
+    fn player_back(&mut self, state: &GameState, id: EmpireId, me: Option<EmpireId>) {
+        self.left_said.remove(&id);
+        if self.players_back.insert(id) && Some(id) != me {
             let name = empire_name(state, id);
             self.chat.note(&format!("{name} has rejoined the game."));
             self.chat_line();
@@ -15646,8 +15650,9 @@ impl App {
                 for id in left {
                     self.hud.player_left(self.session.view(), id);
                 }
+                let me = self.session.player;
                 for id in back {
-                    self.hud.player_back(self.session.view(), id);
+                    self.hud.player_back(self.session.view(), id, me);
                 }
                 // The turn has given them their empires.
                 self.hud.players_back.clear();
@@ -15705,7 +15710,8 @@ impl App {
                     self.hud.player_left(state, EmpireId(empire.into()));
                 }
                 News::Back { empire } => {
-                    self.hud.player_back(state, EmpireId(empire.into()));
+                    self.hud
+                        .player_back(state, EmpireId(empire.into()), self.session.player);
                 }
             }
         }
@@ -21030,12 +21036,22 @@ mod tests {
         };
         state.empires[2].controller = Controller::Human;
         let gone = computers(&hud, &state);
-        hud.player_back(&state, id);
+        let own = state.empires[1].id;
+        let me = Some(own);
+        hud.player_back(&state, id, me);
+        hud.player_back(&state, id, me);
         state.empires[2].controller = Controller::Ai;
         assert_eq!(computers(&hud, &state), gone - 1);
         assert_eq!(hud.chat.lines.len(), 2);
         assert!(hud.players_back.contains(&id));
         assert!(hud.chat_blink.is_some() && !hud.chat.open);
+        // An old host comes back, whom no line said was gone; this
+        // machine's own player needs none.
+        let host = state.empires[3].id;
+        hud.player_back(&state, host, me);
+        assert_eq!(hud.chat.lines.len(), 3);
+        hud.player_back(&state, own, me);
+        assert_eq!(hud.chat.lines.len(), 3);
         // The tab opens it and shuts it again.
         hud.press_chat();
         assert!(hud.chat.open && hud.chat_blink.is_none());
