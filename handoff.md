@@ -2,9 +2,9 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (orders of
-the turn auto-run starts in) is in
-[`docs/handoffs/auto-run-orders/`](docs/handoffs/auto-run-orders/handoff.md):
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (SitRep
+reports in the original's order) is in
+[`docs/handoffs/sitrep-order/`](docs/handoffs/sitrep-order/handoff.md):
 its "Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did
@@ -23,6 +23,8 @@ new task forces is in
 
 ## Left
 
+* Tried in the running client on the turn-200 KLACKON save, but not with keys: QA
+  could press `b`, `f` and Shift+`f` in the port with a new task force waiting.
 * QA, in the original: ACCEPT a task force, close the screen, press `b`. Its
   picture should appear and it can be sent that turn. This was only read in the
   code.
