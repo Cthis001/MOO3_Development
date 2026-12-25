@@ -3917,6 +3917,13 @@ impl Hud {
         self.scheduling || self.orbital.up || self.invasion.up
     }
 
+    /// One of those phases has the window: what is drawn and what takes the
+    /// clicks go by this alike.
+    fn phase_shown(&self) -> bool {
+        let planets = self.orbital.up || self.invasion.up && self.ground.is_none();
+        self.scheduling || planets && self.resolving.is_none() && !self.waiting
+    }
+
     /// CEDE ALL in the bombardment phase (`0x486980`), or its time running
     /// out: the computer attacks, and the phase is over.
     fn cede_planets(&mut self) {
@@ -9263,7 +9270,8 @@ impl Hud {
     /// or under the top bar. While the other players are waited for the panel
     /// is always up, and the tab does nothing.
     fn chat_tab_at(&self) -> Option<[f32; 2]> {
-        if self.waiting && !self.playing {
+        // A battle phase covers it.
+        if self.phase_shown() || self.waiting && !self.playing {
             None
         } else if self.chat.open {
             Some([0.0, 0.0])
@@ -9278,7 +9286,8 @@ impl Hud {
         if self.waiting && !self.playing && !self.shared {
             Some(main_screen::WAIT_CHAT)
         } else {
-            self.chat.open.then_some([0.0, 0.0])
+            let open = self.chat.open && !self.phase_shown();
+            open.then_some([0.0, 0.0])
         }
     }
 
@@ -10052,11 +10061,18 @@ impl Hud {
         painter: &mut InstallPainter,
     ) -> Vec<Placed> {
         let mut out = Vec::new();
-        if self.scheduling {
-            return self.schedule_pictures(state, painter);
-        }
-        if self.orbital.up && self.resolving.is_none() && !self.waiting {
-            return self.orbital_pictures(state, painter);
+        if self.phase_shown() {
+            // A Master's note and the panels lie over a battle phase too,
+            // and take its clicks (`0x47f94a`, `0x484e5a`, `0x486b0a`).
+            out = if self.scheduling {
+                self.schedule_pictures(state, painter)
+            } else if self.orbital.up {
+                self.orbital_pictures(state, painter)
+            } else {
+                player.map_or_else(Vec::new, |me| self.invasion_pictures(state, me, painter))
+            };
+            out.extend(self.over_all(painter));
+            return out;
         }
         out.extend(self.encyclopedia_pieces(painter));
         if self.menu {
@@ -10075,11 +10091,6 @@ impl Hud {
                 painter,
             );
             out.extend(words);
-        }
-        if self.invasion.up && self.resolving.is_none() && !self.waiting && self.ground.is_none() {
-            if let Some(me) = player {
-                return self.invasion_pictures(state, me, painter);
-            }
         }
         if self.resolving.is_some() && !self.waiting {
             if let Some(screen) = self.all.get(&main_screen::WAITING.to_ascii_lowercase()) {
@@ -10150,7 +10161,14 @@ impl Hud {
             let tab = moo3_client::screen::lay_out_rect(layout, chat::TAB, at, &view, painter);
             out.extend(tab);
         }
-        out.extend(self.panels(painter));
+        out.extend(self.over_all(painter));
+        out
+    }
+
+    /// What lies over every screen and battle phase: the panels, the
+    /// Master's note, and the word that the network game is lost.
+    fn over_all(&self, painter: &mut InstallPainter) -> Vec<Placed> {
+        let mut out = self.panels(painter);
         if self.net_lost {
             if let Some(panel) = self.layout_named(main_screen::NET_LOST) {
                 moo3_client::screen::cover();
@@ -20148,6 +20166,72 @@ mod tests {
         assert_eq!(veils(&mut hud), 1);
     }
 
+    /// A Master's note over a battle phase is drawn there: unseen, it took
+    /// every click of the combat scheduler's.
+    #[test]
+    fn a_note_shows_over_the_battle_phases() {
+        use moo3_client::scheduler::{rows, Mode, LIST_AT, MODE_GROUP};
+        use moo3_sim::battle_missions::{Came, Scheduled};
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let (me, foe) = (EmpireId(1), EmpireId(2));
+        let empires = new_game_empires(Some((0, "Me", Default::default())), 1, &[]);
+        let state = GameState::with_empires(3, &GalaxyConfig::default(), &empires);
+        let battle = Scheduled {
+            person: true,
+            star: moo3_core::StarId(3),
+            empires: [me, foe],
+            sides: [vec![me], vec![foe]],
+            ships: [2, 3],
+            strength: [vec![1], vec![3]],
+            open: [[true, true, false, false, false]; 2],
+            computer: [1, 1],
+            missions: [1, 1],
+            came: Came::CalledOff,
+        };
+        let camera = Camera::new([800.0, 600.0]);
+        let mut hud = Hud::load(Some(&install), 1, None);
+        hud.main = true;
+        hud.new_game_notes(None);
+        hud.schedule = rows(&[battle], me, &[]);
+        hud.phase.me = Some(me);
+        // The original's list has notes for all three (24 to 26).
+        for (screen, phase) in [(24, 0), (25, 1), (26, 2)] {
+            hud.scheduling = phase == 0;
+            hud.orbital.up = phase == 1;
+            hud.invasion.up = phase == 2;
+            let noted = |hud: &mut Hud| {
+                let out = hud.pictures(&state, Some(me), &[], &camera);
+                out.iter().any(|p| p.image.rgba == [0, 0, 0, 128])
+            };
+            hud.settings.masters_notes = false;
+            assert!(!noted(&mut hud), "{phase}");
+            hud.notes_last = screen;
+            hud.notes_again();
+            if hud.notes.showing().is_none() {
+                eprintln!("no note for screen {screen}");
+                continue;
+            }
+            assert!(noted(&mut hud), "{phase}");
+            for _ in 0..20 {
+                let Some(shape) = hud.notes_shape.get() else {
+                    break;
+                };
+                let button = [shape.at[0] + 300.0, shape.at[1] + shape.height - 20.0];
+                hud.click(button, false, &state, Some(me), &[]);
+                noted(&mut hud);
+            }
+            assert!(hud.notes.showing().is_none(), "{phase}");
+        }
+        // The scheduler's own buttons take clicks again.
+        (hud.scheduling, hud.invasion.up) = (true, false);
+        let control = [LIST_AT[0] + MODE_GROUP.0 + 20.0, LIST_AT[1] + 70.0];
+        hud.click(control, false, &state, Some(me), &[]);
+        assert_ne!(hud.schedule[0].mode, Mode::Cede);
+    }
+
     /// The box's button, where the box for a long text puts it.
     fn press_button(hud: &mut Hud) {
         let n = hud.notes.showing().unwrap().clone();
@@ -21414,6 +21498,14 @@ mod tests {
         assert_eq!(hud.chat_tab_at(), None);
         hud.networked = true;
         assert_eq!(hud.chat_tab_at(), Some(moo3_client::chat::SHUT));
+        // A battle phase covers panel and tab, which take no click there.
+        hud.press_chat();
+        assert!(hud.chat_at().is_some());
+        hud.scheduling = true;
+        assert_eq!((hud.chat_at(), hud.chat_tab_at()), (None, None));
+        hud.scheduling = false;
+        hud.orbital.up = true;
+        assert_eq!((hud.chat_at(), hud.chat_tab_at()), (None, None));
     }
 
     #[test]
