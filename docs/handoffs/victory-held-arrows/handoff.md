@@ -33,6 +33,7 @@ In the port, in a real window with the original's files, every repeating control
 went on: Research, Matrix, Finance's Tax Levels, Empire's Labor and Oppressometer, a drop-down's
 track, PLANETS, FLEETS, HISTORY, the planet's economics (large and small panel) and build list, a
 system's FORCES, SitRep, Encyclopedia, Options, Load Game, Race Picks, Choose Race, New Game.
+The WEAPONS counts hold as they did.
 Held and acted once: END TURN, Deploy Expedition, CLOSE, Show Grid.
 Not held in a window: Personnel, Senate, chat and other lists too short to scroll in this save. They
 are drawn and noted by the same code.
