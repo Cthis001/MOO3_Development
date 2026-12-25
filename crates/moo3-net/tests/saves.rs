@@ -151,7 +151,18 @@ fn played() -> SaveGame {
             });
             orders.push(b);
         }
-        if !computers.contains(&turn) {
+        // A network player who left for a turn is back.
+        let gone = 24;
+        let seat = [(gone, Controller::Ai), (gone + 1, Controller::Human)];
+        for (_, to) in seat.into_iter().filter(|s| s.0 == turn) {
+            let mut b = CommandBuffer::new(Issuer::System, state.turn);
+            b.push(Command::SetController {
+                empire: me,
+                controller: to,
+            });
+            orders.push(b);
+        }
+        if !computers.contains(&turn) && turn != gone {
             let mut b = CommandBuffer::new(Issuer::Empire(me), state.turn);
             // Another auto-run would have been stopped here.
             if turn == 20 {

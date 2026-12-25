@@ -13,6 +13,9 @@ pub struct Session {
     /// The game with the queued orders that show at once carried out
     /// ([`Command::shows_at_once`]), while there are any ([`Session::view`]).
     seen: Option<Box<GameState>>,
+    /// The game with this turn opened for the player, where the computer had
+    /// their empire as it opened and they end it ([`GameState::opened_for`]).
+    opened: Option<Box<GameState>>,
     /// The number of the first task force in `seen` that is not made yet.
     first_new: usize,
     /// The game so far: its start and every turn's orders. `None` where it is
@@ -55,11 +58,12 @@ enum Run {
 
 impl Session {
     pub fn new(state: GameState, player: Option<EmpireId>) -> Self {
-        Session {
+        let mut session = Session {
             state,
             player,
             queued: Vec::new(),
             seen: None,
+            opened: None,
             first_new: 0,
             record: None,
             auto_run: None,
@@ -68,7 +72,29 @@ impl Session {
             playing: None,
             sent: Vec::new(),
             stopped: false,
+        };
+        session.open_turn();
+        session
+    }
+
+    /// The computer had the player's empire as the turn opened and no auto-run
+    /// goes on: the player ends the turn, and sees what their advisers order
+    /// in it.
+    fn open_turn(&mut self) {
+        self.opened = None;
+        if !self.auto_running() && self.computer_plays(&self.state) {
+            if let Some(me) = self.player {
+                self.opened = Some(Box::new(self.state.opened_for(me)));
+            }
         }
+    }
+
+    /// The game before the player's orders of this turn.
+    fn before_orders(&self) -> &GameState {
+        let opened = self.opened.as_deref();
+        opened
+            .filter(|s| s.turn == self.state.turn)
+            .unwrap_or(&self.state)
     }
 
     /// Goes on from `record`, whose turns led to the state: the orders that
@@ -143,6 +169,7 @@ impl Session {
     /// orders ends the duties the computer gave the task forces.
     fn end_duties(&mut self) {
         if std::mem::take(&mut self.stopped) {
+            self.open_turn();
             self.queued.insert(0, Command::EndDuties);
             self.look_again();
         }
@@ -244,7 +271,7 @@ impl Session {
     pub fn view(&self) -> &GameState {
         let seen = self.seen.as_deref();
         seen.filter(|s| s.turn == self.state.turn)
-            .unwrap_or(&self.state)
+            .unwrap_or_else(|| self.before_orders())
     }
 
     /// Works [`Session::view`] out again after the queue has changed.
@@ -253,14 +280,15 @@ impl Session {
             .player
             .filter(|_| self.queued.iter().any(Command::shows_at_once));
         self.first_new = self.state.fleets.task_forces.len();
-        self.seen = me.map(|me| Box::new(self.state.with_orders_shown(me, &self.queued)));
+        let seen = me.map(|me| self.before_orders().with_orders_shown(me, &self.queued));
+        self.seen = seen.map(Box::new);
     }
 
     /// Takes back the last order queued this turn that equals `command`,
     /// and with one that formed a task force the orders given to that.
     pub fn withdraw(&mut self, command: &Command) {
         if let Some(at) = self.queued.iter().rposition(|c| c == command) {
-            let first = self.state.fleets.task_forces.len();
+            let first = self.before_orders().fleets.task_forces.len();
             Command::take_back(&mut self.queued, at, first);
             if command.shows_at_once() {
                 self.look_again();
@@ -439,7 +467,8 @@ impl Session {
     /// or is gone already.
     pub fn made_as(&self, id: TaskForceId) -> Option<TaskForceId> {
         let first = |s: &&GameState| s.turn + 1 == self.state.turn;
-        let Some(seen) = self.seen.as_deref().filter(first) else {
+        let shown = [self.seen.as_deref(), self.opened.as_deref()];
+        let Some(seen) = shown.into_iter().flatten().find(first) else {
             return Some(id);
         };
         if (id.0 as usize) < self.first_new {
@@ -1160,6 +1189,53 @@ mod tests {
         let me = back.state.empire(back.player.unwrap()).unwrap();
         assert_eq!((me.oppression, me.controller), (4, Controller::Human));
         assert!(!back.auto_running());
+    }
+
+    /// The turn the player is back for shows what their advisers order in it,
+    /// so the ships are paid for: auto-run stopped, and a game loaded that was
+    /// saved during one.
+    #[test]
+    fn the_turn_after_the_computers_shows_the_advisers_orders() {
+        for loaded in [false, true] {
+            let (mut s, made) = scouts();
+            let me = s.player.unwrap();
+            let rules = std::sync::Arc::make_mut(s.state.fleet_rules.as_mut().unwrap());
+            rules.maintenance = [moo3_core::Fixed::ONE; 10];
+            let away = Command::HandOver {
+                empire: me,
+                controller: Controller::Ai,
+            };
+            let mut b = CommandBuffer::new(Issuer::System, s.state.turn);
+            b.push(away);
+            s.state.advance(&[b]);
+            let mine = s.state.empires.iter_mut().find(|e| e.id == me);
+            mine.unwrap().maintenance = 0;
+            s.auto_run = Some(9);
+            assert!(s.auto_running() && std::ptr::eq(s.view(), &s.state));
+            if loaded {
+                s = Session::new(s.state.clone(), s.player);
+            } else {
+                assert!(s.stop_auto_run());
+            }
+            let owed = s.state.unit_upkeep(me);
+            assert!(owed > 1, "{owed}");
+            let paid = |s: &GameState| s.empire(me).unwrap().maintenance;
+            assert_eq!((paid(&s.state), paid(s.view())), (0, owed));
+            // A new task force shows beside it, and is taken back.
+            let (home, ship) = (made[2].1, made[2].2);
+            let count = s.view().fleets.task_forces.len();
+            s.queue(form(home, ship));
+            assert_eq!(s.view().fleets.task_forces.len(), count + 1);
+            assert_eq!(paid(s.view()), owed);
+            s.withdraw(&form(home, ship));
+            assert_eq!(s.view().fleets.task_forces.len(), count);
+            let report = s.end_turn();
+            assert_eq!(report.rejected, []);
+            let scrap = moo3_sim::reports::kind::MILITARY_MAINT_RESERVE_SCRAP;
+            let mut told = report.reports.iter();
+            assert!(!told.any(|r| r.empire == me && r.kind == scrap));
+            assert!(std::ptr::eq(s.view(), &s.state));
+        }
     }
 
     #[test]
