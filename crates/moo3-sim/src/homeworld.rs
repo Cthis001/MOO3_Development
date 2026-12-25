@@ -2491,6 +2491,9 @@ pub(crate) struct EmpireIncome {
     /// Every queue item finished this turn, for its report: the planet's
     /// star and orbit, the item, and whether the military queue made it.
     pub finished: Vec<(moo3_core::StarId, u8, crate::shipyard::BuildItem, bool)>,
+    /// The same for what the military grants finished, in the order they
+    /// did.
+    pub granted: Vec<(moo3_core::StarId, u8, crate::shipyard::BuildItem, bool)>,
     /// Ground units finished this turn (`0x667110`), for the empire's
     /// pool.
     pub recruits: Vec<crate::ground::Trooper>,
@@ -3026,16 +3029,9 @@ fn spend_budgets(
         // In the order the empire gained its planets (`0x69be90` is called
         // so); planets of one industry keep it.
         sites.sort_by_key(|((star, index), ..)| {
-            let system = empire.holdings.iter().position(|h| h.0 as usize == *star);
-            let orbit = systems[*star]
-                .as_ref()
-                .and_then(|s| s.planets.get(*index))
-                .map(|p| p.orbit);
-            let place = system.and_then(|i| {
-                let held = &empire.holdings[i].1;
-                held.iter().position(|o| Some(*o) == orbit)
-            });
-            (system.unwrap_or(usize::MAX), place.unwrap_or(usize::MAX))
+            let planets = systems[*star].as_ref().map(|s| &s.planets);
+            let orbit = planets.and_then(|p| p.get(*index)).map(|p| p.orbit);
+            crate::sharing::place(empire.holdings, *star as u32, orbit.unwrap_or(u8::MAX))
         });
         let Some(info) = rules.race_for(empire.id, empire.race) else {
             continue;
@@ -3053,14 +3049,18 @@ fn spend_budgets(
                 site.queue = std::mem::take(&mut p.ship_queue);
             }
         }
-        income[slot].grants_left = crate::military_grants::spend(
+        let (left, finishing) = crate::military_grants::spend(
             &rules.dea.overdrive_production,
             usize::try_from(level).unwrap_or(0),
             &mut sites,
             empire.military_grants,
             rng,
         );
+        income[slot].grants_left = left;
+        let own = income[slot].finished.len();
+        let mut told: Vec<std::collections::VecDeque<_>> = Vec::new();
         for ((at, mods), site) in places.into_iter().zip(sites) {
+            told.push(Default::default());
             let Some(planet) = planet_at(systems, at) else {
                 continue;
             };
@@ -3084,7 +3084,13 @@ fn spend_budgets(
                     move_main(rules, empire, &info, pushed, systems, at);
                 }
             }
+            if let Some(told) = told.last_mut() {
+                told.extend(income[slot].finished.drain(own..));
+            }
         }
+        let finishing = finishing.into_iter();
+        let granted = finishing.filter_map(|site| told.get_mut(site)?.pop_front());
+        income[slot].granted.extend(granted);
     }
     for (star, index) in seated {
         if let Some(system) = systems.get_mut(star).and_then(Option::as_mut) {

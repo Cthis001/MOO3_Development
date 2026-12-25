@@ -3,8 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](../../project-plan.md). The handoff before
-(orders of the turn auto-run starts in) is in
-[`docs/handoffs/auto-run-orders/`](../auto-run-orders/handoff.md):
+(SitRep reports in the original's order) is in
+[`docs/handoffs/sitrep-order/`](../sitrep-order/handoff.md):
 its "Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did
