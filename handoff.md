@@ -1,29 +1,32 @@
-# Handoff: unrest in new games is chance (row 9.8), 2026-12-25
+# Handoff: hand-set taxes and spending are kept as the original keeps them (row 9.8), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before
-(no ships lost on the turn auto-run is stopped) is in
-[`docs/handoffs/auto-run-stop-losses/`](docs/handoffs/auto-run-stop-losses/handoff.md):
-its "Left" still stands, and so do the older handoffs it names.
+(unrest in new games is chance) is in
+[`docs/handoffs/early-unrest/`](docs/handoffs/early-unrest/handoff.md); its "Left" is
+done here. The older handoffs it names still stand.
 
 ## What this thread did
 
-Plan, figures and evidence: [`docs/plans/early-unrest.md`](docs/plans/early-unrest.md).
+Plan, trace and figures: [`docs/plans/kept-orders.md`](docs/plans/kept-orders.md).
 
-* New games are calm. The unrest QA saw came from raising the homeworld's tax by
-  4 points on turn 1. The original's own save has the same unrest from it; that
-  most of its regions stayed calm was the dice. How the raised tax comes down again
-  (turns 5 to 11) matches to the last bit. No rule changed.
-* `crates/moo3-sim/tests/early_unrest.rs` measures it again: new games over
-  seeds, with or without the orders, or an original save played on.
-* PR 596: START NEW GAME opens with the original's own defaults (no limit on turns
-  or combats, ten-minute combats, auto-run 0).
-* The missing Master's note was the setting switched off on QA's PC.
+* An original save's kept tax and spending orders are read (`original::kept_orders`).
+* Only the slider the person moved is their order; the ones it pushed go out as
+  `PushSpendingShare`. A tax rate put back gives no order.
+* Kept orders age after the turn's orders, before the next turn opens. Before, a
+  hand-set tax held the viceroy one turn too long.
+* `PROTOCOL` is 35, with a kept save. `PastRules::before_kept_orders` keeps older saves
+  loading; for a game begun from an original save, load through
+  `SaveGame::replay_started`, which can also start it as the older builds did.
+* `crates/moo3-sim/tests/kept_orders.rs` prints a save's kept orders and the bank.
 
 ## Left
 
-* The plan's "Found on the way": original saves lose the person's kept tax and
-  share orders on load, and shares the person did not move are kept as theirs.
-  Both change how turns come out, so read
-  [`docs/decisions/save-format.md`](docs/decisions/save-format.md) first.
+* QA's lower tax revenue on KLACKON turn 200 has another cause: that save holds no
+  kept tax or spending order, and its figures are the same with and without this change.
+* The spending shares after the turn 5 save were not held against later saves of the
+  original; the tax rates were, and match on six turns.
+* Opening the planet's screen again the same turn makes the original forget which
+  slider was moved ([`docs/original-bugs.md`](docs/original-bugs.md)): read, not watched,
+  and not copied.

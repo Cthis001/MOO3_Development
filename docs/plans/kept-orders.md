@@ -25,3 +25,38 @@ Steps:
 Known before the fix: KLACKON's turn 200 save and the original's autosaves of
 turns 201 to 205 hold no record of order 4 or 6 at all (only order 61), so fault
 1 cannot be what lowers the port's tax revenue there.
+
+## Result (2026-12-25)
+
+**In the original's code.** Both faults confirmed, and a third found.
+
+| | Original | Port before |
+|---|---|---|
+| Records in a save | used as saved (`0x5cd8e0`) | dropped |
+| Which sliders are the person's | those with a bit in `0x958fe8`, set by a drag or an arrow, also if put back or pushed later | every share that changed |
+| When the records age | after the turn's orders, before the autosave (`0x6737c4` in `0x4ac190`) | as the next turn was played, so a tax order was read one turn too young |
+
+Details: [`orders-espionage-aging.md`](../reverse-engineering/orders-espionage-aging.md),
+[`government-unrest-research.md`](../reverse-engineering/government-unrest-research.md),
+[`ui-layouts.md`](../reverse-engineering/ui-layouts.md).
+
+**Against the original's saves.** The turn 5 save of `early-unrest.md` played on in the
+port: the home tax after each opening is 248, 246, 244, 242, 231 and 220 thousandths, the
+rates in the original's own saves of turns 6 to 11 exactly. The build before opened it at
+240.
+
+**KLACKON turn 200.** No turn differs with the change, as the save holds no such order, so it
+does not explain QA's lower tax revenue. Played with no orders (`kept_orders.rs`), the
+port's bank and taxes against two runs of the original:
+
+| Turn | Port bank | Original's bank | Port taxes | Original's taxes |
+|---|---|---|---|---|
+| 201 | 1,955,718 | 1,955,852 | 47,192 | 47,306 |
+| 202 | 1,990,813 | 1,988,895 | 47,541 | 46,911 |
+| 203 | 2,029,068 | 2,033,847 and 2,034,227 | 47,785 | 46,127 and 46,500 |
+| 204 | 2,071,695 | 2,099,916 and 2,089,748 | 47,855 | 45,325 and 46,185 |
+| 205 | 2,147,943 | 2,157,779 and 2,142,724 | 48,200 | 45,896 and 46,594 |
+| 206 | 2,195,160 | 2,192,300 | 50,996 | 46,423 |
+| 207 | 2,249,948 | 2,235,714 | 52,677 | 45,753 |
+
+Here the port's taxes are not lower than the original's; from turn 206 they are higher.
