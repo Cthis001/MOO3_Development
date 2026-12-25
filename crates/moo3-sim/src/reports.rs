@@ -602,10 +602,7 @@ mod tests {
             (EmpireId(2), "Unrest2")
         );
         // Nor of a planet conquered this turn.
-        let here = {
-            let sys = systems[0].as_ref().unwrap();
-            (sys.star, sys.planets[0].orbit)
-        };
+        let here = (StarId(0), systems[0].as_ref().unwrap().planets[0].orbit);
         assert!(unrest(&systems, &[here]).is_empty());
         // In revolt, or with no owner, nothing is said.
         {

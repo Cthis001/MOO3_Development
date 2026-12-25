@@ -40,7 +40,8 @@ could confirm it.
   Subjugated, which has no line; then all go to Unrest2. The port handed it over
   in the battle, so the same turn rolled unrest for the winner and told it: in
   QA's game "Unrest2" for Atria I on turn 87, its nine regions at 0, 1 and 2.
-  Now nobody is told that turn, and all are at Unrest2.
+  Now nobody is told that turn, and all are at Unrest2
+  (QA's turn 87 played again by the new rule; its save still opens as saved).
 * **With it:** a planet taken with nobody left on it stays the winner's for that
   turn, who hears next turn that it is lost. The port dropped it at once,
   without a word.
