@@ -1,0 +1,30 @@
+# Handoff: a new task force the turn it is made (controls audit 1), 2026-12-25
+
+Status lives in [`docs/project-plan.md`](../../project-plan.md), row 8.7.
+
+## What this thread did
+
+Plan: [`docs/plans/new-task-force-same-turn.md`](../../plans/new-task-force-same-turn.md).
+PR 569.
+
+* Screens and clicks read `Session::view()`: the game with the waiting orders
+  that form forces carried out (`GameState::with_orders_shown`). The game
+  itself, saves and the network change only at END TURN, by the orders, as before.
+* In an empire's orders a task force number from the count the turn starts with
+  stands for its own first, second, ... new one. The turn swaps in the real
+  number (`GameState::carry_out`, `Made`).
+* `Session::withdraw` of an order that formed a task force takes back that one's
+  orders and renumbers the later ones. `Session::made_as` and
+  `Hud::follow_new_forces` keep what is picked on the same force after the turn.
+* `PROTOCOL` went up, with a kept save.
+
+## For whoever adds to it
+
+* **A new `Command` with a task force in it** goes into `Command::task_force_mut`,
+  and one that forms a task force into `Command::forms_task_force`. Without that
+  it reaches the wrong task force, or shifts the numbers of the ones after it.
+* **An order whose effect should show at once**: carry it out in
+  `with_orders_shown`, in the order the player gave it, and name it in
+  `Command::shows_at_once`. Then no screen may fold the same order in from
+  `queued` again.
+* `BattleOrder` keeps real numbers: it is given after the turn is played.

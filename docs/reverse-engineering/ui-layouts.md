@@ -4976,3 +4976,8 @@ class, mission or name. While it is set (all seen):
 
 Back from FLEETS, NEW DESIGN starts again from the last design (seen). NO
 leaves everything as it was. YES for AUTO-BUILD and CLOSE is from the code.
+
+The box (`0x7294d0`, `question.rs`) writes its words at 16 and its buttons at 10,
+both in font 2, the bold extended one (byte `+0x90` of the text); a button's
+words are in a rect 10 high, 5 under its top. The same box serves the combat
+scheduler and SHIP TASK FORCE.

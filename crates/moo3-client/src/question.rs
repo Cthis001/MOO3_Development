@@ -18,6 +18,11 @@ const BUTTON: [f32; 2] = [83.0, 28.0];
 /// The one button of a message (`0x7294d0` with 1).
 const OK: ([f32; 2], [f32; 2], &str) = ([241.0, 150.0], [76.0, 25.0], "but_action01_1pb");
 
+/// A button's words: this far under its top, in a rect this high.
+const LABEL: [f32; 2] = [5.0, 10.0];
+/// The bold extended face, for the question and the buttons alike.
+const FONT: u8 = 2;
+
 fn on_box(at: [f32; 2]) -> [f32; 2] {
     [BOX.0[0] + at[0], BOX.0[1] + at[1]]
 }
@@ -37,12 +42,12 @@ pub fn closed(q: [f32; 2]) -> bool {
     (0..2).all(|i| (at[i]..at[i] + OK.1[i]).contains(&q[i]))
 }
 
-fn style(size: f32, colour: Option<[u8; 3]>, wrap: bool) -> TextStyle {
+fn style(size: f32, colour: [u8; 3], wrap: bool) -> TextStyle {
     TextStyle {
         words: String::new(),
         key: None,
         size,
-        font: 1,
+        font: FONT,
         align: Align::Centre,
         valign: Align::Centre,
         wrap,
@@ -50,7 +55,7 @@ fn style(size: f32, colour: Option<[u8; 3]>, wrap: bool) -> TextStyle {
         one_line: false,
         inset: 0.0,
         drop: 0.0,
-        colour,
+        colour: Some(colour),
     }
 }
 
@@ -83,7 +88,8 @@ fn button(
     if let Some(image) = paint.picture(picture).map(|p| crate::screen::frame(&p, 0)) {
         out.push(Placed { image, at, size });
     }
-    let text = style(10.0, Some([0, 0, 0]), false);
+    let text = style(10.0, [0, 0, 0], false);
+    let (at, size) = ([at[0], at[1] + LABEL[0]], [size[0], LABEL[1]]);
     crate::screen::place_text(at, size, label, &text, paint, out);
 }
 
@@ -97,7 +103,7 @@ fn plain(words: &str, paint: &mut dyn Painter) -> Vec<Placed> {
             size: BOX.1,
         });
     }
-    let text = style(16.0, None, true);
+    let text = style(16.0, [255, 255, 255], true);
     crate::screen::place_text(on_box(WORDS.0), WORDS.1, words, &text, paint, &mut out);
     out
 }
