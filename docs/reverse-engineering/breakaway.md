@@ -43,6 +43,22 @@ through `0x6a2c40` directly, not through slot 140.)
    (`0x698280`) gives it the planet (the AI's planet records, and the
    scan that explores the system).
 
+### Its seats of government
+
+A seat never changes hands. Planet slot 264 (`0x6a2eb0`) destroys every
+`SystSeat` and `ImpeSeat` in a region's two general areas; the areas and what
+else stands in them stay, and nothing is paid. It runs (plan 9.95,
+`planet_buildings::lose_seats`):
+
+* in `0x6a2c40`, for whatever reason, after the forces break up: the regions
+  the planet's owner holds;
+* in the ownership check (`0x69c8b0`), when a planet has too few people: every
+  region, whoever holds it;
+* in a region's set-owner (`0x6bca90`): a region of the planet's owner taken by
+  another empire in a ground battle. Won back, it has no seat.
+
+The system's main planet and the empire's capital are not touched by it.
+
 ### The forces there
 
 `0x6a2c40(reason, heir)` breaks up the ground forces on the planet, after

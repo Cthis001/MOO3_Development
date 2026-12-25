@@ -67,9 +67,16 @@ screen shows, 4 unreachable. Nothing rated 1 was found.
 | 8 | 3 | A removed special's name is taken out of the planet's two name slots; a ruin's is not, so its mark stays (original bug 136) | The port keeps no name slots and shows the specials still there. Left out on purpose | `0x693ee0` | none |
 | 9 | 3 | The planet AI's spending split gives up when what is left after pollution clean-up is under 1 | It tests the budget alone; differs only for a budget of about 1 AU | `0x69f350` | 9.98 |
 
-Gap 2 is read from the code and was not seen in play. One turn in the original
-would confirm it: queue six areas on one planet and end the turn. Gaps 5 and 6
-are controls, so the thread that checks controls should find them too.
+**Since then** (2026-12-25): gaps 1, 3, 4, 7 and 9 are ported
+([plan](../plans/missing-non-battle-rules.md)), and gaps 5 and 6 (#570). A seat
+pays back half its cost, not all of it (gap 3).
+
+Gap 2 is read from the code and was not seen in play, and half of it cannot be:
+no improvement queue gets a fifth item. The build window takes three, ADD TO
+REGION only zones a place (and is grey when every empty slot is built on or
+zoned already), and the governor stopped at two in all the original saves
+looked at. What is left is a place still marked queued on a planet that changed
+hands, whose queue is empty. A gift in the original would show it.
 
 ## The gaps in battles (on hold with row 8.1)
 

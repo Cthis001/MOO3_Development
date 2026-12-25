@@ -55,6 +55,13 @@ goes at the senate's next turn, as before.
 The port now follows the two branches: an empire holding its capital
 dies only of bankruptcy, one that lost it when it has no planets left.
 
+**Its forces and the regions it holds** (plan 9.97; `0x676df0`, `0x6c4120`,
+`0x6a56f0`, after the artifacts): on each planet not its own where ground forces
+of the dead empire stand, the regions it holds go to the planet's owner, or to
+nobody, at Unrest2. Nobody is told. The forces go with the empire, to no pool. A
+region on a planet where none of them stands stays in the dead empire's name.
+Port: `GameState::end_occupations`.
+
 ## Not ported
 
 Settled since (plan 9.1): `+0x88` holds why the empire's capital left it

@@ -124,6 +124,32 @@ impl Pollution {
         }
     }
 
+    /// How much of `money` the planet can spend with the clean-up of its
+    /// pollution, and of what the spending makes, paid out of it (slot 244,
+    /// `0x69f350`).
+    pub fn spendable(&self, money: i64) -> i64 {
+        let one = Fixed::ONE;
+        if self.cleaning <= Fixed::ZERO {
+            return 0;
+        }
+        let clean = one.checked_div(self.cleaning).unwrap_or(Fixed::ZERO);
+        let price = clean * self.price;
+        let share = one + self.per_unit * price;
+        if clean <= Fixed::ZERO || self.per_unit <= Fixed::ZERO || share <= Fixed::ZERO {
+            return money;
+        }
+        let m = Fixed::from_int(money);
+        let start = self.start();
+        // What it absorbs lets the first AU go free.
+        let (free, owed) = if start >= Fixed::ZERO {
+            (Fixed::ZERO, start * price)
+        } else {
+            (self.free(), Fixed::ZERO)
+        };
+        let rest = (m - owed - free).checked_div(share).unwrap_or(m);
+        money.min((rest + free).trunc())
+    }
+
     /// The AU of building the planet still absorbs (`0x6a02c0`).
     pub fn free(&self) -> Fixed {
         let start = self.start();
@@ -211,6 +237,29 @@ mod tests {
             (dirty.cost(0), dirty.cost(30), dirty.extra(30)),
             (10, 40, 30)
         );
+    }
+
+    #[test]
+    fn what_can_be_spent_leaves_room_for_the_cleaning() {
+        // It absorbs what 20 AU make; each AU after that costs 2.
+        let p = sample();
+        assert_eq!(p.spendable(100), 60);
+        assert_eq!(p.spendable(10), 10);
+        // Its own 20 left over cost 10 first.
+        let dirty = Pollution { unpaid: 60, ..p };
+        assert_eq!(dirty.spendable(100), 45);
+        assert_eq!(dirty.spendable(11), 0);
+        // Nothing is cleaned at all, or spending makes nothing.
+        let never = Pollution {
+            cleaning: Fixed::ZERO,
+            ..p
+        };
+        assert_eq!(never.spendable(100), 0);
+        let clean = Pollution {
+            per_unit: Fixed::ZERO,
+            ..dirty
+        };
+        assert_eq!(clean.spendable(100), 100);
     }
 
     #[test]
