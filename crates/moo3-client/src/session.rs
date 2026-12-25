@@ -588,11 +588,11 @@ mod tests {
         assert_eq!(s.state.state_hash(), hash);
         assert_eq!(task_forces_at(&s.state, me, home).len(), old);
 
-        // Sent as any other from the map, but for the first.
+        // Sent as any other, once the map lists them, but for the first.
         let lane = s.state.galaxy.lanes.iter();
         let mut ends = lane.flat_map(|l| [(l.from, l.to), (l.to, l.from)]);
         let to = ends.find(|e| e.0 == home).unwrap().1;
-        for c in send(s.view(), me, home, to) {
+        for c in send(s.view(), me, home, to, usize::MAX) {
             if !matches!(c, Command::AddWaypoint { task_force, .. } if task_force == new[0]) {
                 s.queue(c);
             }
@@ -848,7 +848,7 @@ mod tests {
         let lane = s.state.galaxy.lanes.iter();
         let mut ends = lane.flat_map(|l| [(l.from, l.to), (l.to, l.from)]);
         let to = ends.find(|e| e.0 == home).unwrap().1;
-        for c in send(s.view(), me, home, to) {
+        for c in send(s.view(), me, home, to, usize::MAX) {
             s.queue(c);
         }
         s.queue(Command::SetOppression { level: 5 });

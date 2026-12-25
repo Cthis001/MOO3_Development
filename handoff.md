@@ -1,34 +1,30 @@
-# Handoff: panels that can be dragged, and the last controls (row 7.14), 2026-12-25
+# Handoff: the star map and a new task force (row 8.7), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before
-(Multi-player Setup is LAN and IP Address only) is in
-[`docs/handoffs/multiplayer-setup-lan-only/`](docs/handoffs/multiplayer-setup-lan-only/handoff.md):
-its "Left" still stands, and so do the older handoffs it names.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (panels that
+can be dragged) is in
+[`docs/handoffs/panel-dragging/`](docs/handoffs/panel-dragging/handoff.md): its
+"Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did
 
-Plan and outcome:
-[`docs/plans/panel-dragging-and-last-controls.md`](docs/plans/panel-dragging-and-last-controls.md).
-Client only: no turn rule, order, protocol or save change.
+Client only: no turn rule, order, protocol or save change. The whole story of
+new task forces is in
+[`docs/handoffs/new-task-force-same-turn/`](docs/handoffs/new-task-force-same-turn/handoff.md).
 
-* The fleets panel and the star system screen's FORCES and ECONOMICS panels
-  can be dragged (`moo3_client::panel_drag`). Everything on them goes along.
-* The expeditions on Victory's STATUS tab stay in their box, with a working
-  scroll bar and wheel.
-* The top bar's estimate follows an empire tax change at once.
-* The unrest slider on Finance's BUDGET tab has its three cost marks.
+* QA found that the original's star map does not show a task force put together
+  this turn. Its map keeps a list of ship pictures, made again only at a new
+  turn, a load and the `b` key (`0x566fd0`). The port's does the same now
+  (`Hud::list_fleets`), for the pictures, the fleet panel, the `f` key and the
+  right click that sends a star's task forces.
+* The fleet panel's picking was right already: it opens with every line picked,
+  and a click on the only one takes the pick off.
 
 ## Left
 
-* The half see-through copy of a held panel shows the panel's own pictures. The
-  original's is taken off the screen, so it also has what shows round the
-  panel's corners.
-* QA could check in the original what was only read in its code: a click on
-  ECONOMICS moves it 3 pixels left; a press on a list's track there both pages
-  the list and picks the panel up; where the unrest marks stand on a save with
-  medium and low unrest.
-* The other small differences in
-  [`docs/parity/controls-audit.md`](docs/parity/controls-audit.md) are as they
-  were.
+* QA, in the original: ACCEPT a task force, close the screen, press `b`. Its
+  picture should appear and it can be sent that turn. This was only read in the
+  code.
+* The original also sends a task force whose ship picture is dragged onto a star
+  (`0x49de40`, from `0x568777`; read, not watched). The port has no such drag.

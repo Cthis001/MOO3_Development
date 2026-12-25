@@ -1228,6 +1228,24 @@ of slot `0x448`).
 
 The pointer is on what is nearest within 16 pixels, star or ship picture.
 
+**The map's list of ship pictures is kept, not worked out each time.**
+`0x566fd0` empties it and asks every empire's sectors for their task forces.
+It is called when the main screen is made (`0x450220`, from `0x4d0280`, as the
+game's playing state opens: after each turn and a load) and on the `b` key
+(`0x567c00`, `0x568136`); the third caller (`0x4cc659`) is the small map of the
+PLANETS screen. Zooming, other screens and ACCEPT on SHIP TASK FORCE do not
+call it. `0x570150`, also run after a route is given on the map (`0x44d83a`),
+only groups what is listed already. So a task force put together this turn is
+in the sector's list at once, and on every screen that reads that, but has no
+picture on the map, no line in the fleet panel and no stop of the `f` key
+until END TURN or `b`. As only the map gives a player's route (order 64,
+`0x49dea0`, from `0x44d290`, and `0x49de40` for a picture dragged to a star),
+**it cannot be sent to another star before that**. COLONY and OUTPOST on the
+system screen, for a planet of its own star, go by the star's list and need no
+map. Seen by QA in the original, but for `b`, which is read from the code.
+Ported (`Hud::list_fleets`); original bug, see
+[`original-bugs.md`](../original-bugs.md).
+
 A route shows only for task forces picked in the open fleet panel (the map's
 `+0xdb`, end of `0x5688c0`): from the ship picture to each star in turn, or to
 the star under the pointer the way a click would send them (`0x44cd60`,

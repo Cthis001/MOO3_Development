@@ -28,6 +28,19 @@ machine of a network game and every replay goes on doing the same.
 5. `PROTOCOL` goes up: an older build refuses such an order. No order an
    older build could give plays differently, so its saves need no `PastRules`.
 
+## The map (corrected 2026-12-25)
+
+QA compared this with the original. There a new task force is in SHIPYARDS and
+in the star's lists at once, but on the star map only from END TURN or a press
+of `b`, so it cannot be sent before that (`0x566fd0`; write-up in
+[`ui-layouts.md`](../reverse-engineering/ui-layouts.md)). The goal above was
+wrong there. The port's map now does the same: `Hud::list_fleets` on a new
+turn, a new or loaded game and `b`; the ship pictures, the `f` key and the
+right click that sends a star's task forces leave out those made since.
+
+The fleet panel was right: it opens with all the player's lines picked, and a
+click on the only picked line takes the pick off (`0x7006c0`), in both games.
+
 ## Checks
 
 * Sim: a force formed and sent in one turn moves that turn, with computer
