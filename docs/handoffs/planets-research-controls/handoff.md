@@ -4,7 +4,8 @@ This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](../../project-plan.md). The handoff before (the
 unchecked rule functions) is `git show 1464029:handoff.md`: its "Left" still
-stands, and so do the older handoffs it names.
+stands, and so do the older handoffs it names. The thread beside this one has
+its own: [new task forces](../../handoffs/new-task-force-same-turn/handoff.md).
 
 ## What this thread did
 
@@ -21,7 +22,7 @@ Items 6 to 9 of the controls audit (PR 568):
   same: it drops the route too.
 * `main_screen::settles_at` says where a force is to settle after the turn's
   waiting orders. Use it rather than looking through the queue again.
-* `PROTOCOL` is 24, for the new orders only: no rule of the turn changed.
+* `PROTOCOL` is 25, for the new orders only: no rule of the turn changed.
 
 Tried in the game's window on the KLACKON turn 200 save and a turn 1 save with a
 colony task force. That found what the tests had not: the slider's track is a
