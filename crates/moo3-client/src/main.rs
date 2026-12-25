@@ -11889,13 +11889,18 @@ impl App {
             return;
         };
         let now = std::time::Instant::now();
-        let mut next = *self.arrow_step.get_or_insert(now + first);
-        if now >= next {
+        // As the planet screen's: from the press, and all that a slow
+        // redraw missed.
+        let pressed = self.pressed_when.unwrap_or(now);
+        let next = *self.arrow_step.get_or_insert(pressed + first);
+        let (due, next) = moo3_client::planet_screen::steps_due(next, now, step);
+        for _ in 0..due {
             let (state, queued) = (&self.session.state, self.session.queued());
             let player = self.session.player;
             self.hud.school_again(self.cursor, state, player, queued);
+        }
+        if due > 0 {
             self.refresh();
-            next = now + step;
             self.arrow_step = Some(next);
         }
         wake_by(event_loop, next);
@@ -17532,6 +17537,32 @@ mod tests {
         hud.open = Some("MainUI_TechPanel_Frame".into());
         hud.move_school(0, |now| now + 1, &state, me, &[]);
         assert_eq!(hud.school_orders(&state, true).len(), schools);
+    }
+
+    /// The thumb is taken where the layout draws it.
+    #[test]
+    fn a_schools_thumb_is_drawn_where_it_is_taken() {
+        use moo3_client::school_slider::{along, Held, HALF};
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let hud = Hud::load(Some(&install), 1, None);
+        let screen = &hud.all[&main_screen::TECH_SCREEN.to_ascii_lowercase()];
+        let line = main_screen::SCHOOL_LINE;
+        let line = moo3_client::screen::child_named(screen, "SchoolsR", line).unwrap();
+        for share in [0, 25, 100] {
+            let mut view = View::default();
+            let to = along(share).round() - HALF;
+            view.shift.insert("Thumb".into(), [to, 0.0]);
+            let parts = moo3_client::screen::node_areas(screen, line, [40.0, 60.0], &view);
+            let part = |name: &str| parts.iter().find(|a| a.name == name).unwrap();
+            let track = part(main_screen::SCHOOL_BAR).at[0] + main_screen::SCHOOL_TRACK_AT;
+            let thumb = part("Thumb").at[0];
+            assert!(Held::on_thumb(track, share, thumb + 1.0), "{share}");
+            assert!(Held::on_thumb(track, share, thumb + 2.0 * HALF - 1.0));
+            assert!(!Held::on_thumb(track, share, thumb - 1.0));
+        }
     }
 
     #[test]

@@ -23,3 +23,12 @@
    KLACKON turn 200 save and a turn 1 save with a colony task force.
 5. **Record:** `research.md`, `ui-layouts.md`, plan row, `handoff.md`; pull
    request, merge on Windows and Linux green.
+
+## Result (2026-12-25)
+
+All four work in the game's window (KLACKON turn 200, HUMAN turn 1). The first
+try there showed presses landing 16 pixels left of the drawn thumb, which the
+unit tests could not see; a test on the install's layout now does. After the
+correction a drag from 25% to 54%, past both ends, and off the line, a held
+track and a held arrow all behaved as traced. The order 57 note was read again:
+its flag is 0 for all six schools, so original-bugs row 144 stands.

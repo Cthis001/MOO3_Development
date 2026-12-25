@@ -1,41 +1,40 @@
-# Handoff: saves from the build before load again (row 7.1), 2026-12-25
+# Handoff: Planets arrows, research sliders, calling a colony ship back (row 7.14), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
-structure chart) is `git show d1347ad:handoff.md`: its "To make it again" and
-"Left" still stand, and so do the older handoffs it names.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (saves from
+the build before) is `git show 081bbff:handoff.md`: its "For every thread that
+changes a rule" and "Left" still stand, and so do the older handoffs it names.
 
 ## What this thread did
 
-Plan and cause: [`docs/plans/saves-across-builds.md`](docs/plans/saves-across-builds.md).
+Plan: [`docs/plans/planets-research-controls.md`](docs/plans/planets-research-controls.md).
+Items 6 to 9 of the controls audit (PR 568):
 
-* QA: c88841e could not load a save of 7d02dc3. The layout had not changed. A
-  save is played again on load, and #566 changed a rule of the turn.
-* `moo3_sim::PastRules` keeps the rule as it was, and a replay tries it on a turn
-  that comes out different. Saves of 7d02dc3 and c88841e load, and games
-  carried on from one build to the next.
-* `crates/moo3-net/tests/saves.rs` with a save written by each of the two
-  builds. It fails when a rule or the layout changes unannounced; run on older
-  builds, its game shows the rule changes of #553, #563 and #566, and no change
-  between the builds in between.
-* Network play: #566 raised `PROTOCOL` to 23, so 7d02dc3 and c88841e refuse each
-  other. That number is the only thing that keeps builds apart, as the build id
-  never changes, and #563 changed rules without raising it: 40ec0b2 to be629e3
-  and 7d02dc3 all say 22 and fall out of step if they play together. Builds from
-  c88841e on refuse all of them.
+* The Planets tab's arrows on Economic, Classification and Military open that
+  panel (`main_screen::PLANET_JUMPS`).
+* Research locks work at once, through the new order `SetSchoolLock` (tag 135).
+  The original sends no order for it, so a network game there would not know.
+* Research thumbs drag and the track steps (`school_slider.rs`).
+* CANCEL COLONY and CANCEL OUTPOST call a task force back, by the new order
+  `CallBackSettlers` (tag 136; order 73 with mission -1). `ClearDuty` is not the
+  same: it drops the route too.
+* `main_screen::settles_at` says where a force is to settle after the turn's
+  waiting orders. Use it rather than looking through the queue again.
+* `PROTOCOL` is 24, for the new orders only: no rule of the turn changed.
 
-## For every thread that changes a rule of the turn
-
-Follow "When a rule changes" in
-[`docs/decisions/save-format.md`](docs/decisions/save-format.md): raise `PROTOCOL`,
-keep the earlier rule in `PastRules`, write a new kept save.
+Tried in the game's window on the KLACKON turn 200 save and a turn 1 save with a
+colony task force. That found what the tests had not: the slider's track is a
+rect without a name inside `FundLvlR`, 16 pixels in, so presses landed beside
+the drawn thumb.
 
 ## Left
 
-* Saves of builds before 7d02dc3 (QA's from 6ca425a, say) still stop, mostly at
-  their first turn: the rules and the start before #563 are not kept.
-* LOAD GAME says only COULD NOT LOAD THAT GAME; that another build made the
-  save is told on the console alone.
-* Loading takes as long as playing the turns again. Snapshots of the state would
-  end both this and the rule trouble, but nothing encodes the state yet.
+* Escape on a planet's screen opened from the Planets list goes to the map, not
+  the list; what the original does was not read.
+* Sending a task force to settle clears its route first in the original (order
+  64 with -1). The port leaves the route.
+* A second click on a picked free planet on the star system screen sends a
+  colony ship there: easy to do by accident, and not checked with the original.
+* Half the thumb lies under the arrow at 0 and 100 per cent; not compared with
+  the original.
