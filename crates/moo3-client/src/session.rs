@@ -10,6 +10,9 @@ pub struct Session {
     /// The player's empire; `None` to watch the computer play.
     pub player: Option<EmpireId>,
     queued: Vec<Command>,
+    /// The planets whose tax order this turn was already sent when their
+    /// screen opened again (see [`Session::planet_loaded`]).
+    sent_taxes: Vec<(moo3_core::StarId, u8)>,
     /// The game with the queued orders that show at once carried out
     /// ([`Command::shows_at_once`]), while there are any ([`Session::view`]).
     seen: Option<Box<GameState>>,
@@ -62,6 +65,7 @@ impl Session {
             state,
             player,
             queued: Vec::new(),
+            sent_taxes: Vec::new(),
             seen: None,
             opened: None,
             first_new: 0,
@@ -245,9 +249,12 @@ impl Session {
             }
             let shows = command.shows_at_once();
             // A planet's tax rate put back as it was gives none either
-            // (`0x578ba0` compares the two).
+            // (`0x578ba0` compares the two), unless the planet has the new
+            // one already.
             let same_rate = match command {
-                Command::SetPlanetTax { star, orbit, rate } => {
+                Command::SetPlanetTax { star, orbit, rate }
+                    if !self.sent_taxes.contains(&(star, orbit)) =>
+                {
                     let star = star.0 as usize;
                     crate::main_screen::planet_at(&self.state, star, orbit)
                         .is_some_and(|p| crate::main_screen::planet_tax(p, star, &[]) == rate)
@@ -260,6 +267,40 @@ impl Session {
             }
             if shows {
                 self.look_again();
+            }
+        }
+    }
+
+    /// A planet's figures came onto a screen: its own, or ECONOMICS of the
+    /// star system's. The original forgets there which sliders were moved
+    /// (`0x572c26`), and as the screen closes it sends every share again
+    /// (`0x578ba0`), in place of the first orders (`0x572060`). So a slider
+    /// moved before keeps its share but is no longer the person's: one of
+    /// the original's bugs. The tax order stays, but as the planet has its
+    /// rate by now, putting the old one back takes an order.
+    pub fn planet_loaded(&mut self, star: moo3_core::StarId, orbit: u8) {
+        let here = (star, orbit);
+        for c in &mut self.queued {
+            match *c {
+                Command::SetSpendingShare {
+                    star,
+                    orbit,
+                    category,
+                    share,
+                } if (star, orbit) == here => {
+                    *c = Command::PushSpendingShare {
+                        star,
+                        orbit,
+                        category,
+                        share,
+                    };
+                }
+                Command::SetPlanetTax { star, orbit, .. }
+                    if (star, orbit) == here && !self.sent_taxes.contains(&here) =>
+                {
+                    self.sent_taxes.push(here);
+                }
+                _ => {}
             }
         }
     }
@@ -507,6 +548,7 @@ impl Session {
     fn take_orders(&mut self) -> Option<CommandBuffer> {
         let me = self.player?;
         let mut b = CommandBuffer::new(Issuer::Empire(me), self.state.turn);
+        self.sent_taxes.clear();
         for c in self.queued.drain(..) {
             b.push(c);
         }
@@ -591,6 +633,46 @@ mod tests {
         assert_eq!(s.queued(), [up]);
         s.queue(back);
         assert!(s.queued().is_empty(), "{:?}", s.queued());
+    }
+
+    /// The original's bug: the planet's screen opened again takes a moved
+    /// slider for one that was pushed. The tax order stays the person's, and
+    /// the old rate put back then is one too.
+    #[test]
+    fn a_planet_loaded_again_forgets_its_moved_sliders_but_not_its_tax() {
+        let (mut s, _) = scouts();
+        let me = s.player.unwrap();
+        let home = s.state.empire(me).unwrap().home.unwrap();
+        let system = s.state.galaxy.systems[home.0 as usize].as_ref().unwrap();
+        let p = system.planets.iter().find(|p| p.owner == Some(me)).unwrap();
+        let own = crate::main_screen::planet_tax(p, home.0 as usize, &[]);
+        let (star, orbit) = (home, p.orbit);
+        let share = 92;
+        let moved = |orbit| Command::SetSpendingShare {
+            star,
+            orbit,
+            category: 2,
+            share,
+        };
+        let tax = |rate| Command::SetPlanetTax { star, orbit, rate };
+        s.queue(moved(orbit));
+        s.queue(moved(orbit + 1));
+        s.queue(tax(own + 10));
+        s.planet_loaded(star, orbit);
+        let pushed = Command::PushSpendingShare {
+            star,
+            orbit,
+            category: 2,
+            share,
+        };
+        let sent = [pushed, moved(orbit + 1)];
+        assert_eq!(s.queued()[..2], sent);
+        assert_eq!(s.queued()[2..], [tax(own + 10)]);
+        s.queue(tax(own));
+        assert_eq!(s.queued()[2..], [tax(own)]);
+        // The next turn begins afresh.
+        s.end_turn();
+        assert!(s.sent_taxes.is_empty());
     }
 
     #[test]
