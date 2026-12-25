@@ -37,6 +37,7 @@ struct Desk<'a> {
     layouts: &'a Layouts,
     names: Names,
     orders: Vec<Command>,
+    shift: bool,
 }
 
 impl<'a> Desk<'a> {
@@ -49,6 +50,7 @@ impl<'a> Desk<'a> {
             layouts,
             names: Names::default(),
             orders: Vec::new(),
+            shift: false,
         }
     }
 
@@ -62,6 +64,7 @@ impl<'a> Desk<'a> {
             queued: &self.orders,
             layouts: self.layouts,
             pictures: None,
+            shift: self.shift,
         }
     }
 
@@ -154,6 +157,10 @@ impl<'a> Desk<'a> {
         let mut spots = layers.iter().rev().flat_map(|l| &l.spots);
         let &(_, at, size) = spots.find(|(act, ..)| of(*act)).unwrap();
         self.press_at(at, size)
+    }
+
+    fn press_group_arrow(&mut self) {
+        self.row(|a| matches!(a, Act::Branch(_)));
     }
 
     /// A double click on the build queue's entry `k`: what its two
@@ -456,13 +463,61 @@ fn a_double_click_takes_an_entry_out() {
     assert_eq!(d.press_twice(spot, size, true), Done::Stay);
     assert_eq!(d.screen.entry, Some(0));
 
-    // A right click takes the entry out at once.
+    // A right click does nothing, not even pick; with Shift down it takes
+    // the entry out at once (`0x575a80`).
     let q = [spot[0] + size[0] / 2.0, spot[1] + size[1] / 2.0];
+    d.screen.entry = None;
     let mut screen = d.screen.clone();
+    assert_eq!(screen.press(&d.game(), q, true, false), Some(Done::Stay));
+    assert_eq!(screen.entry, None);
+    d.shift = true;
     assert!(matches!(
         screen.press(&d.game(), q, true, false),
         Some(Done::Order(Command::RemoveBuild { at: 0, .. }))
     ));
+}
+
+/// A group's own line and the numbers under it are picked apart, though
+/// both a group and its first number build one (`0x575d60`, `0x5756d0`).
+#[test]
+fn a_group_is_picked_apart_from_its_numbers() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    queue_of_ships(&mut state, at, &[]);
+    let mut d = Desk::new(&state, at, &layouts);
+    d.screen.show_queue(0);
+    let lit = |d: &Desk| {
+        let layers = d.screen.layers(&d.game());
+        let rows = layers[2].parts.iter().filter_map(|p| match &p.what {
+            Extra::Row { view, .. } => view.fades.get("BldQItmR"),
+            _ => None,
+        });
+        let lit = rows.enumerate().filter(|(_, f)| **f == 1.0);
+        lit.map(|(i, _)| i).collect::<Vec<_>>()
+    };
+    let group = |a: Act| matches!(a, Act::Build(economics::Choice::Item(_), _));
+    d.row(|a| matches!(a, Act::Build(..)));
+    d.row(group);
+    let at = lit(&d);
+    assert_eq!(at.len(), 1);
+    // Its numbers open under it, and it stays the one that is lit.
+    d.press_group_arrow();
+    assert_eq!(lit(&d), at);
+    d.row(group);
+    assert_eq!(lit(&d), at);
+    d.row(|a| matches!(a, Act::Number(_, 1)));
+    assert_eq!(lit(&d), [at[0] + 1]);
+    // Either builds one.
+    for of in [group as fn(Act) -> bool, |a| matches!(a, Act::Number(_, 1))] {
+        d.row(of);
+        assert!(matches!(
+            d.press(ms::BUILD_ITEM),
+            Done::Order(Command::BuildShips { count: 1, .. })
+                | Done::Order(Command::RecruitTroops { count: 1, .. })
+        ));
+    }
+    play(&state, d.orders);
 }
 
 #[test]
@@ -967,6 +1022,7 @@ fn space_matches_the_original_on_the_turn_200_save() {
         queued: &[],
         layouts: &layouts,
         pictures: None,
+        shift: false,
     };
     assert_eq!(ms::planet_name(&state, star, 0), "Achird I");
     let mut screen = PlanetScreen::open(Opener::List);
