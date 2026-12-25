@@ -14,6 +14,8 @@ use moo3_net::{
     SaveGame, SavedTurn, Settings, StartGame, Versions,
 };
 use moo3_sim::{Command, CommandBuffer, GameState, StartPreference, TurnReport};
+
+use crate::choose_race::{senate_pick, SenatePicks};
 use std::collections::VecDeque;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
@@ -177,12 +179,14 @@ fn net(e: NetError) -> String {
 /// The host's side: wait on `host` for `guests` more players, seat
 /// everyone in the order they came (the host first), and send them the
 /// start. `seed` makes the galaxy. `told` hears each arrival, for a
-/// message on screen or the console.
+/// message on screen or the console. `senate` is
+/// [`Races::senate`](crate::choose_race::Races::senate).
 pub fn host_game(
     host: &mut Host,
     settings: Settings,
     guests: usize,
     seed: u64,
+    senate: &[(u8, StartPreference)],
     told: &mut dyn FnMut(&str),
 ) -> Result<Joined, String> {
     let seat = |i: usize| LobbyChoice {
@@ -203,9 +207,10 @@ pub fn host_game(
         told(&format!("{name} joined ({i} of {guests})"));
         conns.push((conn, client));
     }
-    let start = lobby.start(seed, |c| {
+    let mut start = lobby.start(seed, |c| {
         address_of(conns.iter().find(|g| g.1 == c).map(|g| &g.0))
     })?;
+    moo3_sim::start::by_race(&mut start.empires, |r| senate_pick(senate, r));
     let mut seats = Vec::new();
     for (mut conn, client) in conns {
         conn.send(&Message::StartGame(start.clone())).map_err(net)?;
@@ -284,11 +289,13 @@ pub enum LobbyOrder {
     },
     /// The host set up the game (START NEW GAME): it starts once every
     /// player has chosen a race. `computers` computer players take the
-    /// open seats, the k-th of them on `races[k]` (cycling).
+    /// open seats, the k-th of them on `races[k]` (cycling). `senate` is
+    /// [`Races::senate`](crate::choose_race::Races::senate).
     Start {
         settings: Settings,
         computers: u8,
         races: Vec<u8>,
+        senate: SenatePicks,
     },
     /// A chat line from this machine's player.
     Say(String),
@@ -436,7 +443,7 @@ pub fn host_lobby(
         // set up.
         let mut choosing = false;
         let mut chosen: std::collections::BTreeSet<u8> = Default::default();
-        let mut plan: Option<(Settings, u8, Vec<u8>)> = None;
+        let mut plan: Option<(Settings, u8, Vec<u8>, SenatePicks)> = None;
         let mut waiting_said = false;
         loop {
             if let Some(l) = &mut listing {
@@ -539,7 +546,8 @@ pub fn host_lobby(
                     settings,
                     computers,
                     races,
-                }) => plan = Some((settings, computers, races)),
+                    senate,
+                }) => plan = Some((settings, computers, races, senate)),
                 Ok(LobbyOrder::Say(text)) => lines.push(format!("{name}: {text}")),
                 Ok(LobbyOrder::Empire { player, person }) => {
                     if let Some(k) = assigned.get_mut(player).filter(|_| person < people) {
@@ -558,7 +566,7 @@ pub fn host_lobby(
                 lines.push("Waiting for the other players to choose their races.".into());
             }
             let ready = if all_chosen { plan.take() } else { None };
-            if let Some((settings, computers, races)) = ready {
+            if let Some((settings, computers, races, senate)) = ready {
                 lobby.state.settings = settings;
                 lobby.seat_computers(usize::from(computers), |k| match races.len() {
                     0 => 0,
@@ -568,7 +576,9 @@ pub fn host_lobby(
                     .start(seed, |c| {
                         address_of(guests.iter().find(|g| g.1 == c).map(|g| &g.0))
                     })
-                    .and_then(|start| {
+                    .and_then(|mut start| {
+                        let own = |race| senate_pick(&senate, race);
+                        moo3_sim::start::by_race(&mut start.empires, own);
                         let mut seats = Vec::new();
                         for (mut conn, client, _) in guests.drain(..) {
                             conn.send(&Message::StartGame(start.clone())).map_err(net)?;
@@ -1807,6 +1817,7 @@ mod tests {
             settings: later.clone(),
             computers: 2,
             races: vec![4, 5],
+            senate: vec![(5, StartPreference::Outer), (2, StartPreference::Outer)],
         });
         wait_for(&host, |e| {
             line(e) == Some("Waiting for the other players to choose their races.")
@@ -1948,6 +1959,7 @@ mod tests {
             settings: settings_of(20),
             computers: 0,
             races: Vec::new(),
+            senate: Vec::new(),
         });
         let started = |t: &LobbyTask| match wait_for(t, |e| matches!(e, LobbyEvent::Started(_))) {
             LobbyEvent::Started(j) => *j,
@@ -2147,6 +2159,7 @@ mod tests {
             settings: settings_of(20),
             computers: 0,
             races: Vec::new(),
+            senate: Vec::new(),
         });
         let players = [&host, &bo, &cy].into_iter().map(started).collect();
         (players, later)
@@ -2388,7 +2401,7 @@ mod tests {
                 join_game(conn, &versions(), name).unwrap()
             })
         });
-        let me = host_game(&mut host, settings_of(20), 2, 5, &mut |_| {}).unwrap();
+        let me = host_game(&mut host, settings_of(20), 2, 5, &[], &mut |_| {}).unwrap();
         let [stays, goes] = joining.map(|j| j.join().unwrap());
         let (mine, gone) = (me.empire, goes.empire);
         let state = build(&me.start);
@@ -2429,7 +2442,7 @@ mod tests {
             scheduler: None,
         };
         let mut heard = Vec::new();
-        let me = host_game(&mut host, settings, 1, 77, &mut |m| {
+        let me = host_game(&mut host, settings, 1, 77, &[], &mut |m| {
             heard.push(m.to_owned())
         })
         .unwrap();
