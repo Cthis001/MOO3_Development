@@ -43,6 +43,31 @@ and plays the turns again.
   game was played with (normal events, every victory, five-minute
   combats). The network protocol went to 2 with it.
 
+## Orders of a turn not ended
+
+A save made before END TURN also holds the orders given since the last turn
+(`SaveGame::waiting`, version 20, 2026-12-25), as END TURN would have sent
+them. They are not played on load: they wait again, and the screens show them
+as before (`Session::keep`, `Session::view`). The original does an order at once
+on the player's own game, so its saves hold what the order did.
+
+* `Session::save` makes every save the client writes, and `Session::keep` takes
+  every record a game starts from. A record put in `Session::record` by hand
+  loses the waiting orders.
+* In a network game a machine knows its own player's orders only, until
+  everyone has committed to theirs. So a save holds the orders of the player who
+  made it, and their issuer tells whose game it was: LOAD GAME opens on that
+  empire (an older save opens on the first person's, the host's), and RESUME
+  GAME seats the host there first.
+* RESUME GAME gives the waiting orders to whoever takes that empire. Nobody
+  else is sent them (`SaveGame::for_empire`). The other players give their orders
+  for that turn again, unless they load their own save alone.
+* A player who comes back into a running game (`Door`) gets the turns played; the
+  orders they had not sent are gone with their client.
+* When the host is lost in the middle of a turn, the game goes on alone from
+  before that turn with its orders waiting (`Session::not_played`), so it can
+  be saved whole.
+
 ## When a rule changes
 
 `crates/moo3-net/tests/saves/` keeps a save written by each build's rules,

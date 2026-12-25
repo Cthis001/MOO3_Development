@@ -6,6 +6,7 @@
 //! players, seats them in the order they arrive, and starts. The lobby
 //! screens come later.
 
+use moo3_core::EmpireId;
 use moo3_net::{
     client_listen_news, client_say, client_turn_fought, host_listen_news, host_say,
     host_turn_fought, relay, BattleMove, BattleSide, Connection, Heard, Host, Lobby, LobbyChoice,
@@ -35,6 +36,8 @@ pub struct Joined {
     pub turns: Vec<SavedTurn>,
     /// The original's save the game was loaded from, if it was.
     pub original: Option<Vec<u8>>,
+    /// The orders this machine's player had given when the game was saved.
+    pub waiting: Option<CommandBuffer>,
     pub empire: u8,
     pub role: Role,
     /// The host's way back in for players who drop.
@@ -200,6 +203,7 @@ pub fn host_game(
         start,
         turns: Vec::new(),
         original: None,
+        waiting: None,
         role: Role::Host(seats),
         door: None,
         room: None,
@@ -218,6 +222,7 @@ pub fn join_game(mut conn: Connection, versions: &Versions, name: &str) -> Resul
                     start,
                     turns: Vec::new(),
                     original: None,
+                    waiting: None,
                     role: Role::Guest(conn),
                     door: None,
                     room: None,
@@ -382,9 +387,18 @@ pub fn host_lobby(
         }
         let mut guests: Vec<(Connection, u8, String)> = Vec::new();
         // In a saved game, the person (of its people) each player plays:
-        // the host's first, then the guests' in order.
+        // the host's first (the one who saved it, where the save tells), then
+        // the guests' in order.
         let people = resume.as_ref().map_or(0, |r| r.start.people.len());
-        let mut assigned: Vec<usize> = if people > 0 { vec![0] } else { Vec::new() };
+        let own = resume.as_ref().and_then(|r| {
+            let me = r.saved_by()?;
+            r.start.people.iter().position(|p| u32::from(p.1) == me.0)
+        });
+        let mut assigned: Vec<usize> = if people > 0 {
+            vec![own.unwrap_or(0)]
+        } else {
+            Vec::new()
+        };
         let empires: Vec<String> = resume
             .as_ref()
             .map(|r| (0..people).map(|k| saved_empire(&r.start, k)).collect())
@@ -451,18 +465,20 @@ pub fn host_lobby(
                     let started = save.ok_or_else(String::new).and_then(|save| {
                         let mut seats = Vec::new();
                         for (mut conn, client, _) in guests.drain(..) {
-                            conn.send(&Message::Resync(Box::new(save.clone())))
-                                .map_err(net)?;
-                            seats.push(moo3_net::turn::Seat::new(
-                                conn,
-                                empire_of(&save.start, client)?,
-                            ));
+                            // Each gets no orders but their own.
+                            let empire = empire_of(&save.start, client)?;
+                            let theirs = save.for_empire(EmpireId(empire.into()));
+                            conn.send(&Message::Resync(Box::new(theirs))).map_err(net)?;
+                            seats.push(moo3_net::turn::Seat::new(conn, empire));
                         }
+                        let empire = empire_of(&save.start, moo3_net::lobby::HOST)?;
+                        let save = save.for_empire(EmpireId(empire.into()));
                         Ok(Joined {
-                            empire: empire_of(&save.start, moo3_net::lobby::HOST)?,
+                            empire,
                             start: save.start,
                             turns: save.turns,
                             original: save.original,
+                            waiting: save.waiting,
                             role: Role::Host(seats),
                             door: None,
                             room: room.clone(),
@@ -551,6 +567,7 @@ pub fn host_lobby(
                             start,
                             turns: Vec::new(),
                             original: None,
+                            waiting: None,
                             role: Role::Host(seats),
                             door: None,
                             room: room.clone(),
@@ -725,6 +742,7 @@ pub fn join_lobby(to: impl Into<JoinAt>, versions: Versions, name: String) -> Lo
                         start,
                         turns: Vec::new(),
                         original: None,
+                        waiting: None,
                         role: Role::Guest(conn),
                         door: None,
                         room,
@@ -737,6 +755,7 @@ pub fn join_lobby(to: impl Into<JoinAt>, versions: Versions, name: String) -> Lo
                         start: save.start,
                         turns: save.turns,
                         original: save.original,
+                        waiting: save.waiting,
                         role: Role::Guest(conn),
                         door: None,
                         room,
@@ -783,6 +802,7 @@ fn with_door(
             original: joined.original.clone(),
             notes: Vec::new(),
             turns: joined.turns.clone(),
+            waiting: None,
         },
     }));
     joined
@@ -1007,6 +1027,7 @@ impl Successor {
                 original: joined.original.clone(),
                 turns: joined.turns.clone(),
                 notes: Vec::new(),
+                waiting: None,
             },
         }
     }
@@ -2130,6 +2151,13 @@ mod tests {
             let report = state.advance(&orders);
             save.record(&orders, report.hash.full);
         }
+        // The second person saved it, with an order waiting.
+        let waiting = |e: u32| {
+            let mut b = CommandBuffer::new(Issuer::Empire(EmpireId(e)), state.turn);
+            b.push(Command::SetOppression { level: 5 });
+            Some(b)
+        };
+        save.waiting = waiting(2);
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
         let host = host_lobby(
@@ -2144,7 +2172,7 @@ mod tests {
         // The save had two people: one more must come.
         let guest = join_lobby(addr.clone(), versions(), "Di".into());
         // The players are listed with the saved empires they take: the
-        // host the first, the guest the next nobody has.
+        // host the one it was saved by, the guest the next nobody has.
         let seats = |e: &LobbyEvent| match e {
             LobbyEvent::Seats(s) => Some(
                 s.iter()
@@ -2154,7 +2182,7 @@ mod tests {
             _ => None,
         };
         wait_for(&host, |e| {
-            seats(e) == Some(vec!["Cy P0".into(), "Di P1".into()])
+            seats(e) == Some(vec!["Cy P1".into(), "Di P0".into()])
         });
         // A third is turned away: the saved game had two seats.
         let third = join_lobby(addr, versions(), "Ed".into());
@@ -2162,14 +2190,14 @@ mod tests {
             wait_for(&third, |e| matches!(e, LobbyEvent::Failed(_))),
             LobbyEvent::Failed(_)
         ));
-        // The host takes the second empire: two players have the
+        // The host takes the first empire: two players have the
         // same one, and LAUNCH waits.
         host.order(LobbyOrder::Empire {
             player: 0,
-            person: 1,
+            person: 0,
         });
         wait_for(&host, |e| {
-            seats(e) == Some(vec!["Cy P1".into(), "Di P1".into()])
+            seats(e) == Some(vec!["Cy P0".into(), "Di P0".into()])
         });
         host.order(LobbyOrder::Launch);
         wait_for(&host, |e| {
@@ -2177,10 +2205,10 @@ mod tests {
         });
         host.order(LobbyOrder::Empire {
             player: 1,
-            person: 0,
+            person: 1,
         });
         wait_for(&host, |e| {
-            seats(e) == Some(vec!["Cy P1".into(), "Di P0".into()])
+            seats(e) == Some(vec!["Cy P0".into(), "Di P1".into()])
         });
         host.order(LobbyOrder::Launch);
         let LobbyEvent::Started(me) = wait_for(&host, |e| matches!(e, LobbyEvent::Started(_)))
@@ -2191,9 +2219,11 @@ mod tests {
         else {
             unreachable!()
         };
-        // The host plays the save's second person's empire, the guest the
-        // first's; both have the turns played.
-        assert_eq!((me.empire, them.empire), (2, 1));
+        // The host plays the save's first person's empire, the guest the
+        // second's; both have the turns played. The waiting order is that
+        // one's own, and the host has not kept it.
+        assert_eq!((me.empire, them.empire), (1, 2));
+        assert_eq!((me.waiting, them.waiting), (None, waiting(2)));
         assert_eq!(me.turns.len(), 2);
         assert_eq!(me.start, them.start);
         assert_eq!(me.turns, them.turns);

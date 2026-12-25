@@ -246,9 +246,13 @@ fn original_turns(file: &str, data: &[u8]) -> Option<u32> {
     Some(u32::from(save.turn(file).ok()?.max(1)) - 1)
 }
 
-/// The player's empire slot in a game's start, if a person plays.
+/// The player's empire slot in a saved game, if a person plays: the one who
+/// saved it, or the start's first where the save does not tell.
 pub fn player_slot(save: &SaveGame) -> Option<u8> {
-    save.start.people.first().map(|p| p.1)
+    let people = &save.start.people;
+    let own = save.saved_by();
+    let own = own.and_then(|me| people.iter().find(|p| u32::from(p.1) == me.0));
+    own.or(people.first()).map(|p| p.1)
 }
 
 /// The saves in `dir`, newest first. Files that do not read are left out.

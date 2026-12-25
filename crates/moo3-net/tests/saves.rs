@@ -145,6 +145,11 @@ fn played() -> SaveGame {
         save.record(&orders, report.hash.full);
     }
     save.notes = vec![(1, true), (2, false)];
+    let mut waiting = CommandBuffer::new(Issuer::Empire(me), state.turn);
+    waiting.push(Command::SetName {
+        name: "Waiting".into(),
+    });
+    save.waiting = Some(waiting);
     save
 }
 

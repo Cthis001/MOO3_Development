@@ -139,6 +139,14 @@ fn main() -> ExitCode {
             }
         },
     };
+    // One begun from an original save starts from that save, which only the
+    // client opens: here it would go on in another galaxy.
+    if loaded.as_ref().is_some_and(|s| s.original.is_some()) {
+        eprintln!(
+            "error: the game began from one of the original's saves: open it with moo3-client --load"
+        );
+        return ExitCode::FAILURE;
+    }
     // A saved game brings its own galaxy, seed and empires.
     let settings = match &loaded {
         Some(save) => save.start.settings.clone(),
@@ -258,15 +266,22 @@ fn main() -> ExitCode {
     let mut twin = args.verify.then(|| state.clone());
     // How long each turn took, to find slow ones (plan 7.3).
     let mut times = Vec::new();
+    // The orders a save made in the middle of a turn holds go with that turn.
+    let mut orders: Vec<_> = record
+        .as_ref()
+        .and_then(|r| r.waiting.clone())
+        .filter(|b| b.turn == state.turn)
+        .into_iter()
+        .collect();
     for _ in 0..args.turns {
         let started = std::time::Instant::now();
-        let report = state.advance_turn();
+        let report = state.advance(&orders);
         times.push(started.elapsed());
         if let Some(r) = &mut record {
-            r.record(&[], report.hash.full);
+            r.record(&orders, report.hash.full);
         }
         if let Some(twin) = &mut twin {
-            let other = twin.advance_turn();
+            let other = twin.advance(&orders);
             if let Some(d) = moo3_sim::desync::compare(report.turn, &report.hash, &other.hash) {
                 let r = moo3_sim::desync::DesyncReport {
                     build: env!("CARGO_PKG_VERSION").to_owned(),
@@ -280,6 +295,7 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         }
+        orders.clear();
     }
     if args.verify {
         println!("verified: a second copy matched every turn");

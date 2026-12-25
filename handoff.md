@@ -2,9 +2,9 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (senate
-bills) is in
-[`docs/handoffs/senate-seconding/`](docs/handoffs/senate-seconding/handoff.md):
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before
+(waiting orders in saves) is in
+[`docs/handoffs/waiting-orders-in-saves/`](docs/handoffs/waiting-orders-in-saves/handoff.md):
 its "Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did
@@ -27,5 +27,8 @@ Rules for the next change: [`save-format.md`](docs/decisions/save-format.md).
 * Saves from before 40ec0b2 do not load: #553 moved when a person's tax rates are
   set, and before 17b8b17 (#554) the state's hash was another.
 * The game shows only COULD NOT LOAD THAT GAME; the reason is on the console.
-* Any open pull request that adds a field to `PastRules` must set it in all six
-  entries.
+* Any open pull request that adds a field to `PastRules` must set it in every
+  entry.
+* Not looked into: with auto-run switched on, the orders a person gave that same
+  turn seem to be thrown away. In the player's save the whole turn 1 set is
+  refused with `IssuerIsAi`, as the hand-over to the computer is applied first.
