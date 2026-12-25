@@ -17,10 +17,13 @@ Plan and cause: [`docs/plans/saves-across-builds.md`](docs/plans/saves-across-bu
   carried on from one build to the next.
 * `crates/moo3-net/tests/saves.rs` with a save written by each of the two
   builds. It fails when a rule or the layout changes unannounced; run on older
-  builds, its game also shows the rule change of #553.
-* Network play was safe: #566 raised `PROTOCOL` to 23, so the two builds refuse
-  each other. That number is the only thing that keeps builds apart, as the build
-  id never changes.
+  builds, its game shows the rule changes of #553, #563 and #566, and no change
+  between the builds in between.
+* Network play: #566 raised `PROTOCOL` to 23, so 7d02dc3 and c88841e refuse each
+  other. That number is the only thing that keeps builds apart, as the build id
+  never changes, and #563 changed rules without raising it: 40ec0b2 to be629e3
+  and 7d02dc3 all say 22 and fall out of step if they play together. Builds from
+  c88841e on refuse all of them.
 
 ## For every thread that changes a rule of the turn
 
@@ -30,8 +33,8 @@ keep the earlier rule in `PastRules`, write a new kept save.
 
 ## Left
 
-* Saves of builds before 40ec0b2 (protocol 21 and older) still stop at the first
-  turn an older rule decides.
+* Saves of builds before 7d02dc3 (QA's from 6ca425a, say) still stop, mostly at
+  their first turn: the rules and the start before #563 are not kept.
 * LOAD GAME says only COULD NOT LOAD THAT GAME; that another build made the
   save is told on the console alone.
 * Loading takes as long as playing the turns again. Snapshots of the state would

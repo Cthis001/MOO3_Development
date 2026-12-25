@@ -64,8 +64,8 @@ fn migration() -> MigrationTables {
 }
 
 /// The first state: on moo3-data's made-up rules, each empire with a few
-/// colonies it gained from the farthest star to the nearest, and one
-/// planet marked for migrants.
+/// colonies it gained from the farthest star to the nearest, one planet
+/// marked for migrants, and people on planets nobody owns.
 fn first(s: &StartGame) -> GameState {
     let dir =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../moo3-data/tests/fixtures/spreadsheets");
@@ -108,6 +108,18 @@ fn first(s: &StartGame) -> GameState {
         }
         let mine = state.empires.iter_mut().find(|e| e.id == me).unwrap();
         mine.systems.push(StarId(star as u32));
+        // A planet nobody owns where two empires have people: whoever gets it
+        // settles over the other.
+        if let Some(p) = system
+            .planets
+            .iter_mut()
+            .find(|p| p.owner.is_none() && p.body.regions.len() > 2)
+        {
+            for (i, r) in p.body.regions.iter_mut().enumerate() {
+                r.holder = Some(ids[(next + usize::from(i == 0)) % ids.len()]);
+                r.population = Fixed::ONE;
+            }
+        }
         next += 1;
         if next == 5 * ids.len() {
             break;

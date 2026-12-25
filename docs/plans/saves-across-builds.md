@@ -26,6 +26,8 @@ change to the turn's rules does this to every save made before it.
 3. The guard: the test loads every kept save, and the newest must load by
    today's rules and be named for today's `PROTOCOL`. A change to the turn or
    to the layout fails it until the numbers are raised and a new save is kept.
-4. Network play: check what the handshake compares.
+4. Network play: check what the handshake compares. (Found: `PROTOCOL` alone keeps
+   builds apart. #566 raised it; #563 changed rules and did not, so its build and
+   the ones before it, all 22, would play together and fall out of step.)
 5. Check on real saves with the original's rules; write-up, handoff, PR, merge
    on green Windows and Linux.

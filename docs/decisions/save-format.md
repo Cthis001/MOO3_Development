@@ -31,8 +31,10 @@ and plays the turns again.
   different. Such a save loads only while the simulation can still play by the
   earlier rule (`moo3_sim::PastRules`, since 2026-12-25): a turn that comes
   out different is tried by each of those, so a game begun in one build and
-  carried on in the next loads too. Saves of builds before 40ec0b2 (network
-  protocol 22) stop at the first turn an older rule decides.
+  carried on in the next loads too. Saves of builds before 7d02dc3 (#563) mostly stop
+  at their first turn: that change also made a loaded original save's start
+  another, and its rules are not kept. It left the network protocol at 22, so the
+  number does not tell those saves apart.
 * The file has a version number. Version 2 (plan 6.8) added the random
   events, the victories and the combat timer to the game's settings;
   version 1 files still load, with those at the settings every earlier
