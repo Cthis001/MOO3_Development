@@ -1,40 +1,37 @@
-# Handoff: an orbital station's details (row 7.14), 2026-12-25
+# Handoff: who starts in the Orion Senate (row 8.5), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a lost defence](docs/handoffs/lost-defence-sitrep/handoff.md),
+([an orbital's details](docs/handoffs/orbital-details/handoff.md),
+[a lost defence](docs/handoffs/lost-defence-sitrep/handoff.md),
 [star names](docs/handoffs/star-names-lost-contact/handoff.md),
-[stray marks](docs/handoffs/diplomacy-stray-marks/handoff.md),
-[the gift's message](docs/handoffs/gift-message/handoff.md),
+[stray marks in messages](docs/handoffs/diplomacy-stray-marks/handoff.md),
+[a gift's answer](docs/handoffs/gift-message/handoff.md),
 [battles called off](docs/handoffs/called-off-battles-network/handoff.md),
 [the wheel](docs/handoffs/wheel-distance/handoff.md),
-[first contact](docs/handoffs/first-contact/handoff.md),
-[DEA figures](docs/handoffs/dea-output-figures/handoff.md)) still stand for
-what they list under "Left", as do the older ones they name.
+[first contact](docs/handoffs/first-contact/handoff.md)) still stand for what
+they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome:
-[`docs/plans/orbital-details.md`](docs/plans/orbital-details.md).
+Plan and outcome: [`docs/plans/senate-start.md`](docs/plans/senate-start.md).
 
-* MILITARY INFO's SPACE list shows an orbital's (and any ship's) hull size and
-  its speed inside a system, as the original does: OrbCruIF209 reads Cruiser and
-  168. Only the display was wrong. The design and the battle already had the
-  right class and speed.
-* The PLANETARY BASES paragraphs running over each other is the original's own
-  (bug 180), and the port now does the same. QA should not report it.
-* The white frames round pictures are drawn, in the star system's FORCES, in
-  MILITARY INFO's SPACE list and round FINANCE's Budget picture.
+* Whether the player starts in the Senate is a coin toss in the original, and
+  the port tossed it the same way. QA's port game outside it was chance.
+* The Ithkul never start in it in the original. The port let computer Ithkul
+  in about half the time; now it does not.
+* The number of bills on turns 2 to 12 shows no fault.
+* Only new games change. `PROTOCOL` stays 41: each empire's start is in the
+  save and the network's start message.
 
 ## Left
 
-* How an orbital moves in a battle was not traced against the original. Its
-  speed is kept and used; whether the original lets a station move with it is
-  not known. No battle rule was changed.
-* The two drawing rules (a frame over its pictures, lines past a rect's bottom)
-  hold for every screen. Pictures of 18 screens before and after differ only
-  where meant. Not looked at: the end of the game, a player's colour menu,
-  battle's list of forces, diplomacy's portraits.
-* Ship Design's panel for an orbital was read in the port only, not compared
-  with the original.
+* The original draws the computer empires' races at random, the species used
+  least first (`0x6c9410`). The port gives them out in a fixed order
+  (`menu_game`), so every single-player game with eight computers has the same
+  races. Not looked at further.
+* On Windows a four-machine network game (`moo3-headless --seed 7 --turns 300
+  --players 4`) ends now and then with "Overlapped I/O operation is in progress
+  (os error 997)". Main does it too, in CI and on cthis's PC. Not looked into;
+  a real network game might drop the same way.
