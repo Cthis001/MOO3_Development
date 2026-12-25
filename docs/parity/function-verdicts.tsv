@@ -1198,3 +1198,149 @@ addr	row	verdict	port	note
 0x6fa870	8.1	N/A		Text for the original's log or debug list.
 0x76c1d0	8.1	N/A		Returns a field.
 0x7bc1f0	8.6	Covered	moo3-client/src/sitrep.rs	Leader names as links, and which of a report's texts is shown.
+0x402860	9.94	Covered	moo3-sim/src/travel.rs	Turns left on a warp lane: the distance left over the task force's speed (a speed of 0 counts as 0.0001).
+0x402f20	9.94	Covered	moo3-sim/src/travel.rs	Moves a task force one turn along a straight leg off the lanes at its speed, and puts it at the far end once it has gone the whole way.
+0x4031b0	9.94	Covered	moo3-sim/src/travel.rs	Turns left on a leg off the lanes: the distance left over the task force's speed (a speed of 0 counts as 0.0001).
+0x4033c0	9.94	N/A		Deletes the object (its C++ destructor).
+0x403580	9.94	N/A		Deletes the object (its C++ destructor).
+0x403730	9.94	N/A		Deletes the object (its C++ destructor).
+0x416d00	9.94	N/A		Start-up code that fills a table of constants before the game runs; no rule.
+0x46ef50	9.94	N/A		Deletes the object (its C++ destructor).
+0x47a300	9.94	N/A		Deletes the object (its C++ destructor).
+0x47a520	9.94	N/A		Deletes the object (its C++ destructor).
+0x49e0c0	9.94	Covered	moo3-sim/src/command.rs	A task force's orders: 47 job, mission or name, 64 route, 73 duty, 77 scrap, 79 disband or keep, 86 expedition; the port has each (FormTaskForce, AddWaypoint, SetDuty, ScrapTaskForce, DisbandTaskForce, SendExpedition).
+0x4b6c80	9.94	Covered	moo3-net/src/battles.rs	Combat scheduler, a player who has dropped out of a network game: their undecided battles are ceded and committed, their planets to bombard are left to the computer and their ground battles get the default. In the port a dropped seat sends no orders and the turn plays the computer's choices for it.
+0x4b9a20	9.94	N/A		End-of-game screen: sets up what the screen shows.
+0x4b9bb0	9.94	N/A		End-of-game screen: draws it.
+0x4bc150	9.94	N/A		Race picks screen: the hover text of a pick, from the RacePicks table; the rules of the picks are elsewhere.
+0x4da470	9.94	N/A		Leaving the space battle screen: frees its views and goes back to the music and screen before.
+0x4da560	9.94	N/A		Draws the space battle screen's frame.
+0x4ff720	9.94	N/A		Deletes the object (its C++ destructor).
+0x4ff890	9.94	N/A		Deletes the object (its C++ destructor).
+0x4ff980	9.94	N/A		Deletes the object (its C++ destructor).
+0x4ffb10	9.94	N/A		Deletes the object (its C++ destructor).
+0x4ffc80	9.94	N/A		Deletes the object (its C++ destructor).
+0x4ffd70	9.94	N/A		Deletes the object (its C++ destructor).
+0x4fff00	9.94	N/A		Deletes the object (its C++ destructor).
+0x500090	9.94	N/A		Deletes the object (its C++ destructor).
+0x526aa0	9.94	N/A		Deletes the object (its C++ destructor).
+0x526c60	9.94	N/A		Deletes the object (its C++ destructor).
+0x526e20	9.94	N/A		Deletes the object (its C++ destructor).
+0x53dba0	9.94	Covered	moo3-sim/src/battle.rs	A battle event that adds ships to a task force in the battle, with their design, place and facing.
+0x542120	9.94	Covered	moo3-sim/src/battle.rs	Battle AI: a ship lost from a task force is taken off its list and its own orders are ended; a task force with none left is done.
+0x5430d0	9.94	Covered	moo3-sim/src/battle.rs	Battle AI: asks once whether a task force can do any damage at all; one that cannot is marked as having no attack.
+0x5431f0	9.94	Covered	moo3-sim/src/battle.rs	Battle AI: gives a ship task force its attack and its target chooser, closing in or standing off by its range class.
+0x543f30	9.94	Covered	moo3-sim/src/battle.rs	Battle AI, destroy-everything goal: sorts both sides' task forces by type and compares how many on each side are damaged, to decide whether to press the attack.
+0x544290	9.94	Covered	moo3-sim/src/battle.rs	Battle AI, destroy-everything goal: every so often tells its task forces that can to act on their own.
+0x545ba0	9.94	Covered	moo3-sim/src/battle.rs	Retreat: each ship's place to make for, its place in the formation moved to the retreat point (or kept when already there).
+0x545cf0	9.94	Covered	moo3-sim/src/battle.rs	Retreat: the box around a task force's ships, for moving the formation as one.
+0x545e90	9.94	Covered	moo3-sim/src/battle.rs	Group movement: gives one ship of the task force its move to its place in the formation.
+0x5461c0	9.94	Covered	moo3-sim/src/battle.rs	Retreat: gives one ship of the task force its move to its place at the retreat point.
+0x54a400	9.94	Covered	moo3-sim/src/battle.rs	Battle AI, group attack: drops targets that are dead, picks targets again after a delay with a random part, and ends when none is left.
+0x54b9a0	9.94	Covered	moo3-sim/src/battle.rs	Battle AI, fire at anything in range: ends when its ships are gone or its target dies, else looks for targets again after a delay with a random part.
+0x54fa20	9.94	Covered	moo3-sim/src/battle.rs	Orbital movement: keeps an orbital circling its planet, a step at a time after a delay with a random part.
+0x5505d0	9.94	Covered	moo3-sim/src/battle.rs	Intercept, each think: after a delay with a random part, leads the target and flies at it; ends when either is gone.
+0x550850	9.94	Covered	moo3-sim/src/battle.rs	Missiles: works out the point to fly at, led ahead of the target and kept inside the battle map.
+0x551040	9.94	Covered	moo3-sim/src/battle.rs	Missiles: the hit on the target, at most once in a set time, with the places, facings and distance of both.
+0x551380	9.94	Covered	moo3-sim/src/battle.rs	Missiles, each think: picks a new target when the old one is gone, flies at it, and hits when close enough.
+0x551650	9.94	Covered	moo3-sim/src/battle.rs	Fighters: works out the point to fly at, a little to one side of the target and led ahead of it, kept inside the battle map.
+0x551890	9.94	Covered	moo3-sim/src/battle.rs	Fighters: sets up the flight to the target, the attack on it, and the return to the carrier.
+0x552040	9.94	Covered	moo3-sim/src/battle.rs	Fighters, each think: picks a new target when the old one is gone or out of the fight, flies and fires, and goes home when the carrier or the targets are gone.
+0x55d730	9.94	N/A		Lists a technology's modifiers, with a weapon or ground unit row spelt out as its figures. Its users are a planet sensor nothing calls and a clean-up of a military AI list that nothing fills, so it changes nothing in a game.
+0x563d50	9.94	N/A		Start-up code that fills a table of constants before the game runs; no rule.
+0x57ecb0	9.94	N/A		Screen code: fills the planet class drop-down list on the planet screen.
+0x585500	9.94	N/A		Start-up code for the planet screen: its panel names and the names of the unrest states (Content to Subjugat) as text keys; no rule.
+0x5a0df0	9.94	Covered	moo3-sim/src/bombardment.rs	A bombardment order arriving: seeds a random stream of the planet's own and runs the planet's bombardment with the order's ships, weapon and count.
+0x5b1b90	9.94	N/A		Deletes the object (its C++ destructor).
+0x5b3170	9.94	Covered	moo3-sim/src/command.rs	A relation's orders: 88 reply, 89 counter-offer, 90 message, 91 casus belli; the port has each (ReplyMessage, CounterMessage, SendMessage and SendOffer, AddCasusBelli).
+0x5bd0c0	9.94	Covered	moo3-sim/src/diplomacy.rs	Works out how big a demand is as a share of the receiver's treasury; it adds up what the demand gives, which is nothing, so the size is always 0 (original-bugs row 57).
+0x5bd180	9.94	Covered	moo3-sim/src/diplomacy.rs	A demand read by its receiver costs the relation its size, which is always 0 (original-bugs row 57).
+0x5c4640	9.94	N/A		Builds the text of a senate bill for the screen.
+0x5c4f90	9.94	Covered	moo3-sim/src/senate.rs	A passed bill to cease a punishment: clears that punishment of the empire; lifting the embargo leaves sanctions, lifting a reduction raises its seat one step.
+0x5c6500	9.94	N/A		Library code: inserts copies of a record into the senate's list of records (a vector insert); no rule.
+0x5c9200	9.94	Covered	moo3-sim/src/diplomacy.rs	Pay Tribute, receiver's side: raises its casus belli by half of what is left to 200 and sets its tribute flag.
+0x5c92e0	9.94	Covered	moo3-sim/src/diplomacy.rs	Pay Tribute, kept: warms the receiver's relation with the payer by half of what is left to 200 and sets the payer's tribute flag.
+0x5cacb0	9.94	N/A		Deletes the object (its C++ destructor).
+0x5cad50	9.94	N/A		Builds the words of a diplomatic statement; text only.
+0x5cc760	9.94	N/A		Builds the words of a statement (the end-of-game one); text only.
+0x5ccb90	9.94	N/A		Builds the words of a diplomatic statement; text only.
+0x5cd5b0	9.94	N/A		Builds the words of a diplomatic statement; text only.
+0x5d72c0	9.94	N/A		Writes an exchange message to a save or network stream.
+0x5fa240	9.94	N/A		Writes a weapon mount choice to a save or network stream.
+0x67efd0	9.94	Covered	moo3-sim/src/events.rs	Event effect that changes a leader's figures (EvLdrMod): it asks the empire for the leader and is always told there is none, so nothing changes (original-bugs row 90).
+0x680650	9.94	N/A		Event effect that sends ships to the delay box (EvShADly). No row of the shipped event or spy tables uses this effect.
+0x680920	9.94	N/A		Event effect that destroys ships in reserve (EvShRDes). No row of the shipped event or spy tables uses this effect.
+0x680a10	9.94	N/A		Event effect that sends ground units in the field to the delay box (EvGrADly). No row of the shipped event or spy tables uses this effect.
+0x680bf0	9.94	N/A		Event effect that destroys ground units in the field (EvGrADes). No row of the shipped event or spy tables uses this effect, so a game never reaches it.
+0x680ce0	9.94	N/A		Event effect that destroys ground units in reserve (EvGrRDes). No row of the shipped event or spy tables uses this effect.
+0x68e8e0	9.94	Covered	moo3-sim/src/leaders.rs	A leader's modifiers of one kind, added up for the empire that employs it.
+0x68ed50	9.94	N/A		The ruler's own modifiers of one kind. Its list is only filled by the ruler's slot 25, which nothing reaches, so it is always empty.
+0x68ee60	9.94	N/A		Ruler slot 24: hands the ruler's own modifiers to its empire. The ruler's list is only filled by slot 25, which nothing reaches, so there is never one to hand on.
+0x68f0d0	9.94	N/A		Ruler slot 25: changes the ruler's loyalty, ambition, luck, ability or personality, and keeps any other modifier. Only the EvLdrMod effect calls it, and that effect never finds its leader (original-bugs row 90).
+0x68f250	9.94	N/A		Builds the ruler's description for the screen; text only.
+0x68f3c0	9.94	N/A		Changes a leader's luck or ability from a modifier list. Only the EvLdrMod effect calls it, and that effect never finds its leader, so a game never reaches it.
+0x6920d0	9.94	N/A		Start-up code that fills a table of constants before the game runs; no rule.
+0x6922d0	9.94	Covered	moo3-sim/src/command.rs	Sends the order (6) that sets one of a planet's spending shares; the port's SetSpendingShare.
+0x6933e0	9.94	N/A		Returns the planet's name; a look-up with no rule.
+0x693850	9.94	Covered	moo3-sim/src/command.rs	Sends the order (36) that makes a planet a migration target or not; the port's SetMigrationTarget.
+0x695820	9.94	N/A		Planet slot 166: counts the planet's built areas. Every call found through this slot is on an empire, so nothing reaches it; the port counts built areas where it needs them (zoning.rs).
+0x6964d0	9.94	N/A		Planet slot 207: queues a military building the planet may build, or a military area in the best region. No call through this slot on a planet was found (every one is on an empire, where the slot is its research points).
+0x698500	9.94	N/A		Writes a planet to a save or network stream.
+0x699fa0	9.94	N/A		Planet slot: which of the seven spending shares come to any money. Nothing calls it.
+0x69a150	9.94	N/A		Planet slot 188: what a sum of money comes to after the planet's pollution clean-up. Every call found through this slot is on an empire, so nothing reaches it.
+0x69b660	9.94	N/A		Fills in the planet screen's list of what the spending would buy; only screens read it.
+0x69f350	9.94	Gap		Planet slot 244: how much the planet can spend once the clean-up of its pollution, and of the pollution that spending makes, is paid for. The planet AI's spending split gives up (every share 0) when it is under 1; the port only tests the budget itself, which differs for a budget of about 1 AU. Rating 3.
+0x69fbf0	9.94	Covered	moo3-sim/src/sharing.rs	Planet slot 237: takes in food or minerals shared by another planet, adding to its stock and surplus and lowering its shortage.
+0x69fc70	9.94	Covered	moo3-sim/src/sharing.rs	Planet slot 238: gives away an amount of its food or mineral surplus (or all of a smaller one) to be shared, and notes it as sent.
+0x6a0ee0	9.94	Covered	moo3-sim/src/spending.rs	A planet's spending share of one category, in thousandths.
+0x6a0f60	9.94	Covered	moo3-sim/src/spending.rs	Sets a planet's spending share of one category.
+0x6a1670	9.94	N/A		Planet slot: how many turns and how much money a number of pollution steps would take. Nothing calls it.
+0x6a1810	9.94	N/A		Counts the ground units on a planet, one empire's and everyone else's; only screens read it.
+0x6a1f90	9.94	Covered	moo3-sim/src/improvements.rs	Planet slot 240: adds the modifiers of the planet's own specials to a region's when the region's modifiers are gathered.
+0x6a1fe0	9.94	N/A		Adds up what the planet's regions and specials answer (their guard figures) for the star's total; the port loops over the planets.
+0x6a2740	9.94	N/A		Planet slot 263: when the capital's imperial seat building goes, clears the empire's note of which planet holds it. The port keeps no such note and reads the buildings when asked (gov_areas.rs).
+0x6a2eb0	9.94	Gap		Planet slot 264: a region that is lost (its planet leaves its owner, or an invader takes the region) has the system seat and imperial seat buildings in its government areas destroyed. The port leaves them standing, so whoever takes the planet gets the seats. Rating 2.
+0x6a2f70	9.94	Covered	moo3-sim/src/zoning.rs	Planet slot 266: how many areas are queued on the planet, spaceports apart (or only spaceports); the test for offering another area reads it.
+0x6a2fd0	9.94	N/A		Planet slot 265: how many queued areas are for one region. Every call found through this slot is on an empire, so nothing reaches it.
+0x6a36b0	9.94	N/A		Planet slot 277: counts the planet's buildings whose technology has a given pair of sort tags. Every call found through this slot is on an empire, so nothing reaches it.
+0x6a3930	9.94	N/A		Planet slot 309: a census of the planet's forced labourers by race and kind. Every call found through this slot is on an empire, so nothing reaches it.
+0x6a3fc0	9.94	Covered	moo3-sim/src/labour.rs	Planet slot 294: frees every living forced labourer on the planet and in its regions when the empire frees them (each adds PopulationPerEmancipatedFLU people, read as 0).
+0x6a4230	9.94	Covered	moo3-sim/src/labour.rs	Planet slot 293: counts the planet's forced labourers of one sort, living or robot, by where they work.
+0x6a56f0	9.94	Gap		Planet slot 314: when an empire dies, every region it holds on another empire's planet where its troops stand goes back to the planet's owner (and settles at Unrest2). The port leaves the dead empire's troops and held regions on the planet. Rating 3.
+0x6a64f0	9.94	Covered	moo3-sim/src/classes.rs	Planet slot 335: the test for the New class: not the owner's capital, founded fewer than 15 turns ago, and two colony flags clear.
+0x6a8020	9.94	Covered	moo3-sim/src/labour.rs	Planet slot 307: meant to count forced labour of a kind, but its loop never runs, so it is always 0 (forced-labour.md); the port has it so.
+0x6a8e20	9.94	Covered	moo3-sim/src/command.rs	Sends the order (23 or 24) that sets one of a planet's two classes; the port's SetPlanetClass.
+0x6a8e70	9.94	Covered	moo3-sim/src/command.rs	Carries out orders 23 and 24: sets one of a planet's two classes.
+0x6a9730	9.94	N/A		Planet slot 318: a band from 0 to 8 from two of the planet's figures. The one call through this slot (in the turn's game state) is on empires, so nothing reaches it.
+0x6abad0	9.94	N/A		Planet slot 323: takes one forced labourer of a type off the planet's own list and counts it in the empire's accounts. Its one caller asks for robots, which no shipped game has (forced-labour.md).
+0x6ac640	9.94	Covered	moo3-sim/src/fleet.rs	Adds a new orbital to its planet's list when it is built.
+0x6ac760	9.94	N/A		Takes an orbital off its planet's list and clears its scrap mark. Nothing calls it.
+0x6ac880	9.94	Covered	moo3-sim/src/command.rs	Sends the order (74) that marks or unmarks one of a planet's orbitals for scrapping; the port's ScrapShips.
+0x6ac980	9.94	Covered	moo3-sim/src/command.rs	Carries out order 74: sets or clears the scrap mark of one of a planet's orbitals.
+0x6aca80	9.94	Covered	moo3-sim/src/state.rs	Scraps the planet's orbitals that are marked for it, in the turn's scrapping step.
+0x6adef0	9.94	Covered	moo3-sim/src/command.rs	Sends order 62 with action 1 and no kind: empties one of a planet's zoning places; the port's SetZone.
+0x6ae830	9.94	N/A		Returns the number of a zoning place from its kind and region; only the zoning panel reads it.
+0x6aea70	9.94	Gap		Planet slot 228, at the start of the planet AI's run each turn: every zoning place marked as queued whose area is not among the first four items of the improvement queue is emptied and its area taken out of the queue, so an area queued fifth or later is un-queued and a place whose item is gone is freed. The port has no such step. Rating 2.
+0x6b5860	9.94	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6b5920	9.94	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
+0x6c1990	9.94	N/A		Region slot 43: a number that names the region, its planet's number times 256 plus its place on the planet. It does not read the blockade mark.
+0x6c1a50	9.94	N/A		Region slot 62: builds the words that describe a region (its terrain and fertility) for the screens; text only.
+0x6c64c0	9.94	Covered	moo3-sim/src/specials.rs	A region special found for the first time: marks it found, posts SpecialDiscovered to the finder when that is the person at this computer, and runs the special's own discovery step. The port posts it to the finder in the same case.
+0x6d65c0	9.94	Covered	moo3-sim/src/settling.rs	Star slot 45: how far a star is from an empire's own systems, walking up to nine steps along the lanes; the settling choice reads it as its reach.
+0x6d7410	9.94	N/A		Reads a star from a save or network stream.
+0x6d7560	9.94	N/A		Returns the planet at an orbit and moon number of a star; a look-up with no rule.
+0x6d7d40	9.94	N/A		Star slot 58: the warmest relation among the owners of a star's systems. No call through this slot on a star was found, so nothing in a game reaches it.
+0x6d7df0	9.94	N/A		Star slot 59: whether a star holds no system, only the empire's own, its own and others', or only others' it has met. No call through this slot on a star was found.
+0x6d9c50	9.94	N/A		Clears or counts figures kept on a system between passes; the port works them out when asked.
+0x6da0e0	9.94	N/A		Writes a system to a save or network stream.
+0x6da680	9.94	N/A		Returns the system's warp lane to a given system; a look-up with no rule (its callers are the path and screen code).
+0x6dac60	9.94	N/A		System slot 107: 0.666 times the sizes of the system ships in its build queues. No call through this slot on a system was found.
+0x6daf80	9.94	Covered	moo3-sim/src/command.rs	A system's orders: 65 settle in the system, 75 scrap mark of a system ship, 98 rename the star; the port has each (SettleInSystem, ScrapShips, SetStarName).
+0x6db100	9.94	Covered	moo3-sim/src/economy.rs	System slot 31: jobs filled over jobs, summed over the system's planets (planet slot 31), as the sector's and the empire's slot 31 do.
+0x6db340	9.94	N/A		Removes a system's own marked buildings and returns their scrap value; no order can mark one (economy-turn.md).
+0x6db450	9.94	Covered	moo3-sim/src/fleet.rs	Adds a new system ship to its system's list when it is built.
+0x6db670	9.94	Covered	moo3-sim/src/command.rs	Sends the order (75) that marks or unmarks one of a system's own ships for scrapping; the port's ScrapShips.
+0x6db760	9.94	Covered	moo3-sim/src/command.rs	Carries out order 75: sets or clears the scrap mark of one of a system's own ships.
+0x6dbc50	9.94	Covered	moo3-sim/src/command.rs	Sends the order (65) to settle another planet in the system, or to call that off; the port's SettleInSystem.
+0x6dbd40	9.94	Covered	moo3-sim/src/command.rs	Carries out order 65: marks a planet of the system to be settled from within it, or clears the mark.
+0x73e3f0	9.94	N/A		Builds a test panel of interface parts (a spinner, a slider, a right-click item); no game screen or rule.
