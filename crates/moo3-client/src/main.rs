@@ -7286,7 +7286,7 @@ impl Hud {
                 .map(str::to_owned)
         };
         let words = mb::words(note, button, get);
-        let body = moo3_client::screen::text_height(l, mb::BODY, &words.body, painter);
+        let body = moo3_client::screen::asked_height(l, mb::BODY, &words.body, painter);
         let shape = mb::shape(note, body);
         self.notes_shape.set(Some(shape));
         let view = mb::view(&shape, &words, self.notes.off, self.notes_bar);
@@ -20426,6 +20426,41 @@ mod tests {
         let control = [LIST_AT[0] + MODE_GROUP.0 + 20.0, LIST_AT[1] + 70.0];
         hud.click(control, false, &state, Some(me), &[]);
         assert_ne!(hud.schedule[0].mode, Mode::Cede);
+    }
+
+    /// "Your Home Solar System" is short: its box is as tall as its words ask,
+    /// the blank lines at their end and the line more counted (`0x4ee2f0`), so
+    /// nothing scrolls. "Galaxy Map" is longer than a box gets.
+    #[test]
+    fn a_short_masters_note_has_no_scroll_bar() {
+        use moo3_client::masters_box::BODY;
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let (_, state) = bars_game();
+        let me = state.empires.first().map(|e| e.id);
+        let camera = Camera::new([800.0, 600.0]);
+        let mut hud = Hud::load(Some(&install), 1, None);
+        hud.main = true;
+        hud.new_game_notes(None);
+        let mut fit = |screen| {
+            hud.notes_last = screen;
+            hud.notes_again();
+            hud.pictures(&state, me, &[], &camera);
+            let key = hud.notes.showing().unwrap().key.clone();
+            hud.notes_next();
+            (key, moo3_client::screen::scrolled(BODY).unwrap())
+        };
+        let (key, home) = fit(2);
+        assert_eq!(key, "SysS1");
+        // Eleven lines, blank ones and all, ask for twelve of 14 points: just
+        // the box at its tallest.
+        assert_eq!((home.tall, home.room), (12.0 * 14.0, 168.0));
+        assert!(home.fits());
+        let (key, map) = fit(0);
+        assert_eq!((key.as_str(), map.room), ("GMap1", 168.0));
+        assert!(!map.fits());
     }
 
     /// The box's button, where the box for a long text puts it.

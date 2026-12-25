@@ -1,9 +1,10 @@
-# Handoff: star names after contact is lost (row 7.14), 2026-12-25
+# Handoff: scrolling text panes are as tall as the original's (row 7.14), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([stray marks](docs/handoffs/diplomacy-stray-marks/handoff.md),
+([star names](docs/handoffs/star-names-lost-contact/handoff.md),
+[stray marks](docs/handoffs/diplomacy-stray-marks/handoff.md),
 [the gift's message](docs/handoffs/gift-message/handoff.md),
 [battles called off](docs/handoffs/called-off-battles-network/handoff.md),
 [the wheel](docs/handoffs/wheel-distance/handoff.md),
@@ -13,16 +14,18 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome:
-[`docs/plans/star-names-lost-contact.md`](docs/plans/star-names-lost-contact.md).
+Plan and cause: [`docs/plans/text-pane-heights.md`](docs/plans/text-pane-heights.md).
+Rule: `ui-layouts.md`, "Text heights".
 
-* The port is right and no code changed. The original also takes a star's name
-  off the map when contact with its holder is lost, unless the player has
-  explored the star, and gives it back when contact returns.
-* QA should not report this again. A name that goes from a star the player
-  **has** explored would be a fault.
+* A short Master's note ("Your Home Solar System") fits its box, with no scroll
+  bar. The letters were the right size all along; the box was a line short.
+* Technology's Information list is 392 tall for System Stock Exchange, as the
+  original's (it was 383), so the wheel takes it a little further.
+* The figures under a technology's description are set in by two blanks.
+* Every other scrolling text already went by the original's height.
 
 ## Left
 
-* This is read in the program. Nobody has a picture of the original losing
-  contact.
+* QA read the Information pane as one line short after 3 notches and two after
+  6. This fixes 4 and 9 pixels of it (a line is 12). QA should look again: 6
+  notches reach the end of System Stock Exchange in both games.

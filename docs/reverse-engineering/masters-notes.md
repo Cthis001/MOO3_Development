@@ -100,12 +100,15 @@ while it is up: NEXT fills it again in place.
   next. `DlgTxt03`, the button's words, gets `MNTXT_03` (NEXT, the
   button calls `0x4ee970`) when the note has a next note, else
   `MNTXT_02` (CLOSE, `0x4ee890`).
-* Its height follows the `MT_` text. The text is measured (`h`) and
+* Its height follows the `MT_` text. The text is measured (`h`, its lines and
+  one more, "Text heights" in `ui-layouts.md`) and
   `SR000000` is made that tall. `h` is then held to at most 165
   (`0xa5`): `TxtDspl1` is `h + 3`, `TxtDspl0` `h + 5` and `DlgRect`
   `h + 130` (`0x82`). The layout's own box (264) is for `h` = 134. The
   strip, the check and the button keep their distance from the box's
   bottom by their `AUTOPOS` (38, 9 and 7 pixels).
+  So a note up to 168 tall always fits, and its bar goes (flag `0x40`):
+  "Your Home Solar System" is just that, 11 lines and one more of 14.
 * Its place: `Hpos` 0, 1 or 2 sets both ends of `DlgRect`'s `AUTOPOS`
   across (`+0x24`, `+0x2c`) to 0, 0.5 or 1, and `Vpos` both ends down
   (`+0x28`, `+0x30`). The box goes to the left, centre or right (top,

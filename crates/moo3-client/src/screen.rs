@@ -611,18 +611,28 @@ fn broken_lines(
     } else {
         words
     };
+    // The original keeps the blanks a line starts with: a technology's
+    // figures stand two in from its description.
+    let kept = style.breaks && style.align == Align::Left;
+    let ends = |l| if kept { str::trim_end(l) } else { str::trim(l) };
     // The strings' own line ends, where their files wrap, are no more than
     // the blank between two words.
     let unwrapped;
     let words = if words.contains(['\n', '\r']) {
-        let parts = words.split(['\n', '\r']).map(str::trim);
-        let parts: Vec<&str> = parts.filter(|p| !p.is_empty()).collect();
-        unwrapped = parts.join(" ");
+        let parts = words.split(['\n', '\r']).map(ends);
+        unwrapped = parts
+            .filter(|p| !p.trim().is_empty())
+            .fold(String::new(), |mut all, p| {
+                if !all.is_empty() && !all.ends_with("/p") && !p.starts_with(' ') {
+                    all.push(' ');
+                }
+                all + p
+            });
         unwrapped.as_str()
     } else {
         words
     };
-    for l in words.split("/p").map(str::trim) {
+    for l in words.split("/p").map(ends) {
         let Some(whole) = draw_line(l, style, paint) else {
             continue;
         };
@@ -1948,41 +1958,10 @@ fn cut_to(drawn: Vec<Placed>, top: f32, room: f32) -> impl Iterator<Item = Place
     drawn.into_iter().filter_map(cut)
 }
 
-/// How tall `words` stand in the scrolling text called `name` (the list
-/// inside a `SCRRHOOK` box) once wrapped to its width, in layout pixels:
-/// what the original measures to size a box by its text (`0x4ee2f0`).
-pub fn text_height(layout: &Layout, name: &str, words: &str, paint: &mut dyn Painter) -> f32 {
-    let Some(list) = layout
-        .nodes
-        .iter()
-        .find(|n| n.kind == moo3_data::layout::Kind::Rect && n.name.text() == name)
-    else {
-        return 0.0;
-    };
-    let style = layout
-        .hooks(list)
-        .iter()
-        .find(|h| TEXT_HOOKS.contains(&h.class.text().as_str()))
-        .and_then(|h| TextStyle::of(h));
-    let Some(mut style) = style else {
-        return 0.0;
-    };
-    style.wrap = true;
-    style.valign = Align::Left;
-    let width = list.size().unwrap_or_default()[0];
-    let lines = text_lines([width, f32::MAX], words, &style, paint);
-    let k = paint.scale();
-    let step = paint.line_step(&style);
-    let step = lines
-        .first()
-        .map_or(1.0, |i| step.unwrap_or(i.height as f32 / k))
-        .max(1.0);
-    lines.len() as f32 * step
-}
-
 /// How tall the rect `name`'s text says it is with `words` in it: a line is
 /// as high as the font's points (`0x72d240`), and more than one line asks
-/// for a line more (`0x72bb00`). The original sizes rows and lists by it.
+/// for a line more (`0x72bb00`). The original sizes rows, lists and the
+/// Master's notes box (`0x4ee2f0`) by it.
 pub fn asked_height(layout: &Layout, name: &str, words: &str, paint: &mut dyn Painter) -> f32 {
     if words.trim().is_empty() {
         return 0.0;
@@ -2066,11 +2045,9 @@ fn stack_rows(
         if let (Some(words), Some(mut style)) = (view.texts.get(&rname), style) {
             style.wrap = true;
             let wide = row.size().unwrap_or_default()[0];
-            let lines = text_lines([wide, h], words, &style, paint);
-            let step = paint.line_step(&style);
-            let down = paint.sink(&style);
-            let tall = lines.iter().map(|i| step.unwrap_or(i.height as f32 / k));
-            h = h.max(tall.sum::<f32>() + down.max(0.0));
+            // As tall as its words ask, whatever the layout gave it: a
+            // technology's description (`0x458680`).
+            h = asked(text_lines([wide, h], words, &style, paint).len(), &style);
             sizes.push((format!("{rname}@{},{}", rpos[0], rpos[1]), [wide, h]));
         }
         if flowed {
@@ -3103,6 +3080,61 @@ pub(crate) mod tests {
         // 8 of the ten pixels.
         let (_, moved) = draw(&long, scroll_step("List", Bar::default(), 1));
         assert_eq!(still[1] - moved[1], 8.0);
+    }
+
+    /// A technology's description (`0x458680`): the row is as tall as its own
+    /// words ask, the blank lines at their end and the line more counted, and
+    /// not as the layout has it.
+    #[test]
+    fn a_row_of_words_is_as_tall_as_they_ask() {
+        let mut l = scroll_box_layout("");
+        let named = |mut n: Node, name: &str| {
+            n.name = tag(name);
+            n
+        };
+        l.nodes.retain(|n| ![2, 20].contains(&n.id));
+        l.nodes.extend([
+            named(rect(2, [100, 1, 3, 0, 20], [0.0; 2], [90.0, 70.0]), "List"),
+            hook(20, 2, 0, "AUTOSTCK", Value::U8(1)),
+            named(
+                rect(100, [0, 2, 0, 110, 0], [0.0; 2], [90.0, 30.0]),
+                "Picture",
+            ),
+            named(
+                rect(110, [0, 2, 100, 0, 111], [0.0, 30.0], [90.0, 29.0]),
+                "Words",
+            ),
+            text_hook(111, 110, "", 0x2a4, 3),
+        ]);
+        let tall = |words: &str| {
+            let mut view = View::default();
+            view.scroll.insert("List".into(), Bar::default());
+            view.texts.insert("Words".into(), words.into());
+            lay_out(&l, [0.0, 0.0], &view, &mut Fake);
+            scrolled("List").unwrap().tall
+        };
+        let long = ["wwwwwww"; 4].join(" ");
+        // The size the text hook has, a line.
+        assert_eq!(tall("short"), 30.0 + 16.0);
+        assert_eq!(tall(&long), 30.0 + 3.0 * 16.0);
+        assert_eq!(tall(&format!("{long}/p/p")), 30.0 + 5.0 * 16.0);
+    }
+
+    /// The two blanks before a technology's figures set them in, after the
+    /// line ends of the strings' file; other line ends are a blank.
+    #[test]
+    fn blanks_before_a_line_set_it_in() {
+        let words = "Two\r\nwords. /p/p\r\n\r\n  Cost is 5/p\r\n  Size";
+        let lines = |flags: u16| -> Vec<String> {
+            let style = TextStyle::of(&text_hook(20, 2, "", flags, 3)).unwrap();
+            broken_lines([900.0, 900.0], words, &style, &mut Fake)
+                .into_iter()
+                .map(|(_, l)| l)
+                .collect()
+        };
+        assert_eq!(lines(0x2a4), ["Two words.", "", "  Cost is 5", "  Size"]);
+        // On the right or in the middle they would move the words off.
+        assert_eq!(lines(0x2a2), ["Two words.", "", "Cost is 5", "Size"]);
     }
 
     /// Raised rects go over the others in the order given: the technology
