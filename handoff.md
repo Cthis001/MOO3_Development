@@ -21,6 +21,8 @@ network game".
   Escape does not.
 * The setup screen's messages wrap; the host's names UDP 25711 for the LAN search.
 * A resumed or rejoined game keeps the notes this player has seen, by their own saves.
+* The others hear who left while they still wait in the turn. Saves no longer hold the
+  players' network addresses; those written before this still do.
 * No turn rule, state hash or `PROTOCOL` changed.
 
 ## Left
