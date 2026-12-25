@@ -876,8 +876,15 @@ Both are grey on the viewer's own planet, and SEND OUTPOST where anyone has an
 outpost; another empire's planet does not grey SEND COLONY. With a force picked
 that has the pods, the button reads CREATE COLONY or CREATE OUTPOST and sends
 that force itself, or CANCEL and calls it back. The port does this
-(`settle_button` in `system_screen.rs`). Its marks beside a planet show for
-listed planets, and for ships on their way too.
+(`settle_button` in `system_screen.rs`). The marks beside a planet are for
+listed planets only too: `0x48de80` asks the viewer's list of colony targets
+(`0x625240`, military `+0x1dc`) and of outpost targets (`0x626170`, `+0x1e8`)
+whether the planet is there, and nothing about ships, percent, scan or owner.
+So a colony ship under way to a planet that is not listed shows no mark, though
+the pictures are called "ship sent": Pinell III of the turn-200 KLACKON save,
+which another empire owns and a detachment is bound for. The marks
+are drawn again as either button is pressed (`0x58ac33`, `0x58ac76`). An
+earlier note here, that ships on their way show the mark too, was wrong.
 
 *Calling back* (`0x58a7f0`): a task force gets order 73 with mission -1
 (`0x49be50`), at once; nothing when it got away from a battle (`+0x2c`). Its
@@ -1955,13 +1962,29 @@ minerals and industry produced and needed, production points, test
 tubes, research points, DEA employment and productivity, unrest state),
 and folding panels for economics, environment, classifications, military
 and demographic information, with PLANETARY INFRASTRUCTURE opening
-`Planetary_structures_panel`. A black rect (`BtnMaskR`, 159 by 20 at
-(16, 16)) lies under BACK and the arrows. `0x572b30` removes it only where
-there is no BACK, on the screen opened from the star system screen
-(`0x573fa6`), and hides none of the three for an open side panel, so they show
-on their black strip over the panel. The port draws them last
-(`PlanetScreen::ways`), and they work there; that they take clicks over a panel
-in the original was not settled from the code. A food figure short of the need
+`Planetary_structures_panel`. BACK, the arrows and a black strip over their
+place (`BtnMaskR`, 159 by 20 at (16, 16), `c4black_1pb` half see-through) go
+as follows (2026-12-25):
+
+- `0x572b30` takes the strip away only where there is no BACK, on the screen
+  opened from the star system screen (`0x573fa6`). Nothing else hides it, and
+  nothing asks whether a panel or a build list is open.
+- What lies over what is depth in the tree: each level is drawn 5 nearer
+  (`0x6efba0`, `0x933aa8`), rects of one level in the layout's order. The live
+  buttons are a level deeper than the strip and lie over it.
+- Opening any panel (`0x57801b` ECONOMICS, `0x583fff` the folding ones,
+  `0x583499` PLANETARY INFRASTRUCTURE) calls `0x571f00`, which puts a still
+  picture (`tSnapshotUINodeRect`, `0x709360`) in the place of everything in
+  `PlntView`; `0x571f90` puts it back. BACK, the arrows and RENAME take no
+  click meanwhile, and the strip, now level with their picture and after it,
+  darkens them by half.
+- ECONOMICS is deeper still, and its heading (374 by 24, at (0, 15)) covers the
+  whole strip, with a build list open beside it or not. The other panels lie
+  lower or further right and leave BACK and the arrows showing.
+
+So both of QA's sightings hold: BACK shows beside a side panel and not under
+ECONOMICS. The still picture and the darkening are read from the code, not
+seen in the original's pictures. A food figure short of the need
 is yellow (`0x572b30`). The rating words are string lists in
 `wsEnumsPlanetary.txt`: `MINER` (six words for ratings 0 to 4, so how
 they line up is a guess), `BIODV`, `PlGrv`, `UNRST`, `PLFRT`.
@@ -2043,15 +2066,50 @@ drop-down `0x583270`):
   person's flag set), and a request line is added at once. On a request
   line: its place's kind changes (slots `0x37c`, `0x360`; order 62 action
   1). On a built area of another kind: order 103 (`0x67`) marks it to be
-  pulled down with the new kind zoned in its place. With nothing picked
-  the button is off; the drop-down's callback also turns it off when the
-  region has no room.
+  pulled down with the new kind zoned in its place. The next section has
+  when the button works.
 - REMOVE THIS ITEM switches on the picked line's kind (economy-turn.md,
   "Marking buildings"); the port marks a built area (order 2) or a
   building (orders 25 to 27) to be pulled down, its name in red, or takes
   the mark off, takes a queued improvement out, and clears a zoned
   place (order 62 action 1 with kind 0, which also takes a queued area
   out of the queue).
+
+**The foot of REGIONS AND STRUCTURES** (read, 2026-12-25). Its words, its
+button's words and what the button does (`+0x68`: 0 add, 1 change, 2
+replace) are set together, and only by three kinds of line. The panel opens
+(`0x583430`) with "Add the following DEA to selected region:", ADD TO REGION
+and both buttons grey. Regions have a handler (`0x57f570`), the other lines
+another (`0x5802b0`, by kind, table `0x911a98`); picking one of those lights
+its region without the region's handler touching the words (`0x57f617`).
+
+| Picked | Words and button | ADD or CHANGE works | REMOVE works |
+|---|---|---|---|
+| nothing | Add, ADD TO REGION | no | no |
+| a region, its people | Add, ADD TO REGION | with room for one more area (`0x7c`), and not for Bioharvesting where the owner's farms cannot work (`0x6c04e0`) | no |
+| an area, a spaceport too | Replace, CHANGE TYPE; the box shows the new kind of one marked to be replaced | yes | yes |
+| a zoned place | Change, CHANGE TYPE | but for that Bioharvesting | yes |
+| a structure, by itself or under an area | as they were (`0x580e32`) | no | yes, but not one that goes with its marked area (`+0xd`) |
+| a queued improvement | as they were | no | yes |
+| a special | as they were | no | no |
+
+- A kind picked in the drop-down (`0x583270`) works the button out anew,
+  whatever line is picked: it wakes after a structure too, where the lit
+  region has room. It then does what the words say: with "Add" the area goes
+  to the lit region, which becomes the picked line.
+- A zoned place taken back leaves its words, both buttons grey and no
+  particulars (`pic_techwidget`).
+- Not in the port: a click on the PLANETARY: heading, which only lets the
+  picked line go. Where the drop-down wakes the button and the words do not
+  fit the line (Replace with a structure picked), the original goes on with
+  another line's memory; the port gives no order.
+- **Its colours.** The list's ground is `c4xi_2_1pb`, (168, 188, 213), and a lit
+  block's `c4vii_2pb`, (110, 203, 250); a region's `highlite` is there or not
+  (`0x9100f0`, `0x9100f8`), with no layer over or under it that the port lacks.
+  The original shows (173, 195, 222) and (115, 203, 255) because it keeps
+  pictures in 16-bit colour, each channel at the nearest of 32 steps; the
+  panel's own `c5viii_wb_2pb`, (91, 118, 165) shown as (90, 121, 173), says the
+  same. The port shows pictures in their full colours, here as everywhere.
 
 ### The planet screen as a whole (9.24)
 
@@ -2997,8 +3055,8 @@ sizes it). The box cuts its list at its edges. In the port
 (`moo3_client::screen`) every `TMADJBTN` draws its first frame; a view's
 `thumbs` places a thumb by its own name along its track, and its
 `scroll` makes a box scroll its list: a text (the race description) by
-lines, a stack of rows (`AUTOSTCK`, RACE PICKS' option details) by rows,
-each row as tall as its wrapped texts. What fits is drawn and the
+lines, a stack of rows (`AUTOSTCK`) by rows, each row as tall as its
+wrapped texts; RACE PICKS' option details go by pixels (below). What fits is drawn and the
 thumb set; `screen::scrolled` gives how far the list went, for the
 arrows (a line), the track (a page) and a dragged thumb.
 
@@ -3094,7 +3152,14 @@ costs, in `PcksTotT`; CONFIRM is enabled only while that is not below 0
 and the empire has a name. Clicking a pick in `RPcksLst` (`0x426650`)
 fills `PckOptsR` from `RacePicks_RadioGroup_Rect` (`RBtnR001`-`004`) or
 `RacePicks_Checkboxes_Rect` (`CboxR000`-`004`) and the descriptions in
-`PDescLst` (`OptDtlR%d`: `OptNameT`, `OptDescT`). CONFIRM (`0x426bc0`)
+`PDescLst` (`OptDtlR%d`: `OptNameT`, `OptDescT`). It makes each of those rows
+its name's 18 pixels and what its description asks for, a line more when that
+wraps (slot `0x90`, `0x72bb00`), and the list the sum (`0x42694a`, `0x4269a0`).
+The list's bar shows only when that is more than the box's 195 (`0x40` in the
+thumb's flags, `0x706c10`): Bioharvesting comes to 204 and has one. The port
+counted the lines without the one more and so found that all fitted; it now
+sizes the rows the same (`View::flowed`) and moves them five pixels a step.
+CONFIRM (`0x426bc0`)
 keeps the picks for the player (`0x424280`) and goes on as CHOOSE RACE's
 does. BACK TO CHOOSE RACE is `0x426a20`.
 
@@ -4412,7 +4477,8 @@ in a network game or with none of the player's planets there (slot `0x88`,
   each drawn ball until that system's screen is opened; the port redraws.
 * Moons go on the planet's ring, each past the last (`moon_places`).
 * Left of a planet, from its corner down (`0x48de80`): special, seat of the
-  government, colony or outpost ship sent, migration target (`orbit_marks`).
+  government, listed as a colony target, listed as an outpost target, migration
+  target (`orbit_marks`; "What shows a pick").
   The first is `Icon_PlanSpec`, the small green picture. It and the SURVEY
   panel's `SpecialR` read the planet's two name slots (`0x6b2a00`, planet
   slot `0x1cc`, `+0x138`), not its specials: a special that lost its name (a

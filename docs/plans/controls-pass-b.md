@@ -27,7 +27,7 @@ show again is written down as such, not changed.
 | 12 | Planet screen: a food shortfall (3 of 23) is white | Yellow |
 | 13 | After paging with the arrows, BACK highlights the planet first opened | The one last shown |
 | 14 | SCRAP ITEM leaves opened groups of the build list open | Closes them |
-| 15 | With a side panel open BACK and the arrows are covered | Drawn on top |
+| 15 | With a side panel open BACK and the arrows are covered | They show, but under ECONOMICS (corrected 2026-12-25) |
 | 16 | The enemy fleet list leaves out a half visible fifth row | Drawn cut |
 | 17 | A game loaded in the same session goes back to the start view, and keeps the last tabs of Finance, Empire and Victory and the Planets filters | The map stays where it was; the first tabs show |
 | 18 | Personnel, after going Espionage, Leaders, Espionage: RECRUIT THIS SPY TYPE stays lit | Greyed (on first opening it is lit in both) |
@@ -69,7 +69,7 @@ turn 200 save. The original was read, not run.
 | 12 | `0x572b30` | window; its colour has no test of its own |
 | 13 | `0x4c7c30` | test, window |
 | 14 | The list is made anew when an entry goes (`0x57545a`) | test, window |
-| 15 | Only the system screen's opener takes the strip and BACK away (`0x573fa6`, `0x573ea8`) | test, window. That they take clicks over a panel in the original is not proven |
+| 15 | Corrected 2026-12-25 (QA section 181): the strip is not a layer over the panels. A panel lies over BACK and the arrows where it reaches them, which only ECONOMICS does; under any open panel they are a still picture and take no click (`0x571f00`; `ui-layouts.md`, "Planet information") | test, window |
 | 16 | The list scrolls by pixels (`SCRRHOOK`) | test, window |
 | 17, map | The view is kept as play ends (`0x4514c0`) and put back (`0x450220`) unless a new game cleared `0x9eba0f` (`0x4542f0`) | test of the rule, window |
 | 17, tabs | Nothing to change: neither game sets them back on a load, see below | QA in the running original |

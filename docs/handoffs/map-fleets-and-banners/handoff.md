@@ -1,45 +1,40 @@
-# Handoff: ships and banners on the star map (row 7.14), 2026-12-25
+# Handoff: planet marks, infrastructure foot, BACK under ECONOMICS, race details bar (row 7.14), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](../../project-plan.md). The handoff before
-(unrest in new games) is in
-[`docs/handoffs/early-unrest/`](../early-unrest/handoff.md):
-its "Left" still stands, and so do the older handoffs it names.
+[`docs/project-plan.md`](../../project-plan.md). The handoff before (ships and banners on
+the star map) is this file in commit `121d29bb`; what it left open is below.
 
 ## What this thread did
 
-Plan and causes:
-[`docs/plans/map-fleets-and-banners.md`](../../plans/map-fleets-and-banners.md). The
-rules: [`ui-layouts.md`](../../reverse-engineering/ui-layouts.md), "What the map draws
-over what, and pictures in a colour". Client only.
-
-* Ship pictures, their arrows and the banners go in `Hud::stars`, the layer under the
-  nebulae, so the clouds' light falls on them. Names stay over it. That was the whole
-  difference at Achird and Tania; no state of a task force matters.
-* `system_screen::coloured` follows the original's drawer to the step, and also colours
-  the flags, the grey frames and the stars with Borders on.
-* `scene::star_mark`: a capital counts as having a Mobilization Center, so capitals have
-  the `_baseseat` frame, grey for other empires'.
-
-## Follow-up the same day: every other coloured picture
-
-* `tinted` is gone. The original draws all of them with `0x747280`; `system_screen::in_colour`
-  and `View::tints` now do too. The table of places is in `ui-layouts.md`, same section.
-* The mark once noted here as the PLANETS list's is the planet screen's row of planets. It
-  rings every empire's planets now, not only the player's.
-* The star system screen's rings go by the true holder or settler, scanned or not, as the
-  original's; the Guardian's is white.
-* A colour under a rect's own name in `View::tints` is for its `BINFODSP` picture only, so
-  the frames round the flags stay white.
+* **The extra icon at Pinell III** was `ico_sys_colshipSent`. The original draws it for a
+  planet on the viewer's list of colony targets and asks nothing about ships; the port
+  also drew it for a colony ship under way. `system_screen::orbit_marks` goes by the lists
+  only. No turn rule changed. Rule and addresses: `ui-layouts.md`, "What shows a pick",
+  whose old note was wrong.
+* **PLANETARY INFRASTRUCTURE's foot** (`planet_screen/structures.rs`, `Foot`): the words and
+  the button follow the last region, area or zoned place picked; other lines leave them.
+  When each button works is the original's too. Table: `ui-layouts.md`, "The foot of
+  REGIONS AND STRUCTURES".
+* `homeworld::RegionFigures` has `farms_reach`, a figure for the screen only.
+* A lit block has its tile's own colour.
+* **BACK and the arrows** were drawn over every open panel, hiding ECONOMICS' heading. They
+  now lie under the panels, darkened by half, and do nothing while one is open, nor does
+  RENAME. Rule: `ui-layouts.md`, "Planet information".
+* **RACE PICKS' details** have their bar: a description that wraps asks for a line more, so
+  the list is taller than its box. Rule: `ui-layouts.md`, "Race picks (CUSTOMIZE)".
 
 ## Left
 
-* The ballot's flags and the ring of a planet with only a settler were not seen in the
-  running client. The planet screen's row and the Guardian's white ring were seen only with
-  Voross's planets given to others in a scratch build: on the turn 200 KLACKON save the
-  player shares no system. There is no picture of the original for those.
-* The black over HISTORY's rows that are not picked is the port's own; how the original
-  dims them, if it does, was not found.
-* The turns written beside a star (ETA) and the picked star's marker lie over everything
-  in the port; their place in the original's order was not read.
+* The list's ground is a little lighter in the original only because it keeps pictures in
+  16-bit colour. Matching that would change every picture of the game, so it is a choice
+  to make for the whole look, not done here.
+* The half dark BACK and arrows beside a panel are read from the code; no picture of the
+  original in that state was at hand. The keys `.` and `,` still go to the next planet
+  while a panel is open; what the original does then was not read.
+* A click on the PLANETARY: heading does nothing in the port; the original's lets the
+  picked line go.
+* From the thread before: the ballot's flags and the ring of a planet with only a settler
+  were not seen in the running client; the black over HISTORY's rows that are not picked is
+  the port's own; where the original draws a star's ETA and the picked star's marker, over
+  or under the clouds, was not read.
