@@ -762,6 +762,80 @@ pub enum Command {
 }
 
 impl Command {
+    /// The task force the order is for. Not an order in a battle's
+    /// ([`Command::BattleOrder`]), which is given after the turn is played.
+    pub fn task_force_mut(&mut self) -> Option<&mut TaskForceId> {
+        match self {
+            Command::AddWaypoint { task_force, .. }
+            | Command::Colonize { task_force, .. }
+            | Command::LandTroops { task_force, .. }
+            | Command::Bombard { task_force, .. }
+            | Command::DestroyPlanet { task_force, .. }
+            | Command::LoadTroops { task_force, .. }
+            | Command::SendExpedition { task_force }
+            | Command::SetDuty { task_force, .. }
+            | Command::DisbandTaskForce { task_force }
+            | Command::KeepTaskForce { task_force }
+            | Command::ClearDuty { task_force }
+            | Command::ScrapTaskForce { task_force, .. } => Some(task_force),
+            _ => None,
+        }
+    }
+
+    /// Whether the order forms a task force.
+    pub fn forms_task_force(&self) -> bool {
+        matches!(
+            self,
+            Command::FormTaskForce { .. }
+                | Command::FormTaskForceFor { .. }
+                | Command::FormTransport { .. }
+                | Command::FormChosenTaskForce { .. }
+                | Command::FormExpedition { .. }
+                | Command::FormColonyTaskForce { .. }
+        )
+    }
+
+    /// Whether the player sees what the order does before the turn is played
+    /// ([`crate::GameState::with_orders_shown`]): it puts together a task
+    /// force or a ground force, or changes the empire's ship designs.
+    pub fn shows_at_once(&self) -> bool {
+        self.forms_task_force()
+            || matches!(
+                self,
+                Command::LoadTroops { .. }
+                    | Command::GarrisonTroops { .. }
+                    | Command::AddDesign { .. }
+                    | Command::DeleteDesign { .. }
+                    | Command::SetDesignObsolete { .. }
+            )
+    }
+
+    /// Takes the order at `at` out of a player's `orders` for the turn. When
+    /// it forms a task force, the orders given to that one go too, and
+    /// those to the ones formed after it follow their new numbers: `first` is
+    /// how many task forces there were before the turn's orders.
+    pub fn take_back(orders: &mut Vec<Command>, at: usize, first: usize) {
+        if at >= orders.len() {
+            return;
+        }
+        let forms = |c: &&Command| c.forms_task_force();
+        let gone = first + orders[..at].iter().filter(forms).count();
+        let formed = orders.remove(at).forms_task_force();
+        if !formed {
+            return;
+        }
+        orders.retain_mut(|c| match c.task_force_mut() {
+            Some(id) if id.0 as usize == gone => false,
+            Some(id) => {
+                if id.0 as usize > gone {
+                    id.0 -= 1;
+                }
+                true
+            }
+            None => true,
+        });
+    }
+
     /// Wire tag. Never reuse a retired tag.
     fn tag(&self) -> u16 {
         match self {

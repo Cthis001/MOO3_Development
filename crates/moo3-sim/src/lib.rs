@@ -105,5 +105,5 @@ pub use galaxy::{Galaxy, GalaxyConfig, Star, StarKind};
 pub use homeworld::RaceRules;
 pub use lanes::{Lane, LaneConfig};
 pub use start::{StartPreference, Starts};
-pub use state::{GameState, Phase, Rejected, Rejection, Skip, StateHash, TurnReport};
+pub use state::{GameState, PastRules, Phase, Rejected, Rejection, Skip, StateHash, TurnReport};
 pub use system::{StarMass, StarSystem};

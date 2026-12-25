@@ -1,0 +1,2 @@
+# Saved games, compared byte for byte by crates/moo3-net/tests/saves.rs.
+*.moo3save binary

@@ -1270,6 +1270,8 @@ struct Hud {
     /// The hot key list is up, and the task force the `f` key showed last.
     hot_list: bool,
     hot_fleet: Option<moo3_core::TaskForceId>,
+    /// The turn whose new task forces the picks follow already.
+    followed: Option<u32>,
     /// The panel asking whether to leave the game is up; `quit` is set
     /// when the player confirms it, for the window to close.
     confirm_exit: bool,
@@ -2540,6 +2542,7 @@ impl Hud {
             help: Default::default(),
             hot_list: false,
             hot_fleet: None,
+            followed: None,
             confirm_exit: false,
             confirm_new: false,
             picks_in_game: false,
@@ -4139,8 +4142,47 @@ impl Hud {
         self.turn_done(session, &report);
     }
 
+    /// Keeps what is picked on the same task forces after a turn: one made
+    /// in it had another number on the screens until then
+    /// ([`Session::made_as`]).
+    fn follow_new_forces(&mut self, session: &Session) {
+        // A turn played again has been followed.
+        if self.followed == Some(session.state.turn) {
+            return;
+        }
+        self.followed = Some(session.state.turn);
+        if let Some(panel) = &mut self.fleet_panel {
+            for list in [&mut panel.forces, &mut panel.picked] {
+                *list = list.iter().filter_map(|&t| session.made_as(t)).collect();
+            }
+            if let FleetPlace::Lane(t) = &mut panel.place {
+                *t = session.made_as(*t).unwrap_or(*t);
+            }
+        }
+        self.hot_fleet = self.hot_fleet.and_then(|t| session.made_as(t));
+        // A number no task force has picks nothing.
+        const NONE: moo3_core::TaskForceId = moo3_core::TaskForceId(u32::MAX);
+        let view = self.system_view.as_mut().and_then(|v| v.picked.as_mut());
+        let line = self.fleet_picks.line.as_mut();
+        let picks = [
+            view.and_then(|f| match f {
+                moo3_client::system_screen::Force::TaskForce(id) => Some(id),
+                _ => None,
+            }),
+            line.and_then(|l| match l {
+                main_screen::FleetLine::TaskForce(id) => Some(id),
+                _ => None,
+            }),
+            self.planet.task_force(),
+        ];
+        for id in picks.into_iter().flatten() {
+            *id = session.made_as(*id).unwrap_or(NONE);
+        }
+    }
+
     /// What the player hears after a turn.
     fn turn_done(&mut self, session: &Session, report: &TurnReport) {
+        self.follow_new_forces(session);
         moo3_client::thumb::release();
         self.sitrep_bar = Bar::default();
         self.sitrep = match session.player {
@@ -4238,6 +4280,7 @@ impl Hud {
         self.planet_bar = Default::default();
         self.build_at = None;
         self.hot_fleet = None;
+        self.followed = None;
         self.analysed = None;
         self.history_pick = None;
         self.matrix_empire = None;
@@ -5631,7 +5674,6 @@ impl Hud {
         done: moo3_client::planet_screen::Done,
         state: &GameState,
         player: Option<EmpireId>,
-        queued: &[Command],
     ) -> Option<Command> {
         use moo3_client::planet_screen::Done;
         match done {
@@ -5653,7 +5695,7 @@ impl Hud {
                 use moo3_client::formation_window::Goes;
                 let me = main_screen::shown_empire(state, player);
                 if let (Some((star, orbit)), Some(viewer)) = (self.info_at, me) {
-                    self.form_force(state, viewer, queued, star, Goes::Planet(orbit));
+                    self.form_force(state, viewer, &[], star, Goes::Planet(orbit));
                 }
             }
         }
@@ -5672,7 +5714,7 @@ impl Hud {
         let mut planet = self.planet.clone();
         let done = planet.key(&self.planet_game(state, player, queued)?, key);
         self.planet = planet;
-        self.planet_done(done, state, player, queued)
+        self.planet_done(done, state, player)
     }
 
     /// The wheel over the planet screen, `by` rows down.
@@ -6544,7 +6586,7 @@ impl Hud {
             return (true, None);
         }
         if self.assembling() {
-            let order = self.assembly_click(&layout, q, right, state, player, queued);
+            let order = self.assembly_click(&layout, q, right, state, player);
             return (true, order);
         }
         if let Some(order) = self.personnel_click(q, right, state, player, queued) {
@@ -6566,7 +6608,7 @@ impl Hud {
             let mut planet = self.planet.clone();
             if let Some(done) = planet.press(&g, q, right, self.double) {
                 self.planet = planet;
-                return (true, self.planet_done(done, state, player, queued));
+                return (true, self.planet_done(done, state, player));
             }
         }
         let pressed = self.matrix_game(state, player).and_then(|game| {
@@ -6740,8 +6782,9 @@ impl Hud {
                         }
                         (Some(main_screen::DEPLOY_EXPEDITION), Some(me)) => {
                             let size = u8::try_from(self.expedition_size).unwrap_or(0);
+                            // The state shows those deployed already.
                             let order =
-                                moo3_sim::military_ai::expedition_of_size(state, me, size, queued);
+                                moo3_sim::military_ai::expedition_of_size(state, me, size, &[]);
                             return (true, order);
                         }
                         (Some("CnfrmBtR"), _) => {
@@ -7001,7 +7044,7 @@ impl Hud {
                 let form = self.formation_button(origin).is_some_and(|a| a.contains(q));
                 if let (true, Some(me)) = (form, player) {
                     use moo3_client::formation_window::Goes;
-                    self.form_force(state, me, queued, star, Goes::Planet(orbit));
+                    self.form_force(state, me, &[], star, Goes::Planet(orbit));
                     return (true, None);
                 }
                 let hit = moo3_client::screen::hit(&tables, q).map(|a| a.name.clone());
@@ -7585,7 +7628,6 @@ impl Hud {
         right: bool,
         state: &GameState,
         player: Option<EmpireId>,
-        queued: &[Command],
     ) -> Option<Command> {
         let keeps = self.formation.as_ref().is_some_and(|f| f.list_down())
             || self.task_force.as_ref().is_some_and(|f| f.list_down());
@@ -7606,10 +7648,10 @@ impl Hud {
             return None;
         }
         if self.formation.is_some() {
-            return self.formation_click(q, right, state, player, queued);
+            return self.formation_click(q, right, state, player);
         }
         let act = TaskForceAct::Click(q, right);
-        self.task_force_act(act, state, player, queued)
+        self.task_force_act(act, state, player)
     }
 
     /// A hot key with one of them up. Those that stand for a button do as
@@ -7984,7 +8026,6 @@ impl Hud {
         right: bool,
         state: &GameState,
         player: Option<EmpireId>,
-        queued: &[Command],
     ) -> Option<Command> {
         use moo3_client::formation_window::{Answer, Game, AT, LAYOUT};
         let (Some(window), Some(viewer), Some(l)) = (
@@ -7999,7 +8040,7 @@ impl Hud {
         let game = Game {
             state,
             viewer,
-            queued,
+            queued: &[],
             strings: &self.names.strings,
         };
         let star = window.star;
@@ -8011,7 +8052,7 @@ impl Hud {
         match answer {
             Answer::Order(order) => Some(order),
             Answer::Board(army) => {
-                self.open_task_force(state, viewer, queued, star, Some(army));
+                self.open_task_force(state, viewer, star, Some(army));
                 None
             }
             Answer::Stay | Answer::Close => None,
@@ -8052,7 +8093,7 @@ impl Hud {
         if (deploy || transport) && main_screen::gathers(state, star, me) {
             moo3_client::screen::hit(&parts, q);
             if deploy {
-                self.open_task_force(state, me, queued, star, None);
+                self.open_task_force(state, me, star, None);
             } else {
                 self.form_force(state, me, queued, star, Goes::Transport);
             }
@@ -8094,7 +8135,6 @@ impl Hud {
         &mut self,
         state: &GameState,
         viewer: EmpireId,
-        queued: &[Command],
         star: usize,
         army: Option<moo3_sim::command::Army>,
     ) {
@@ -8102,7 +8142,7 @@ impl Hud {
         let game = Game {
             state,
             viewer,
-            queued,
+            queued: &[],
             strings: &self.names.strings,
         };
         self.task_force = Some(Window::open(game, star, army, self.task_force_last));
@@ -8115,7 +8155,6 @@ impl Hud {
         act: TaskForceAct,
         state: &GameState,
         player: Option<EmpireId>,
-        queued: &[Command],
     ) -> Option<Command> {
         use moo3_client::formation_window::{Game, Goes};
         use moo3_client::task_force_window::{Answer, Held, AT, LAYOUT};
@@ -8130,7 +8169,7 @@ impl Hud {
         let game = Game {
             state,
             viewer,
-            queued,
+            queued: &[],
             strings: &self.names.strings,
         };
         let held = Held {
@@ -8162,15 +8201,11 @@ impl Hud {
             Answer::Order(order) => Some(order),
             Answer::Again(order) => {
                 // The next one starts without the ships this one takes.
-                let mut queued = queued.to_vec();
-                queued.push(order.clone());
+                let queued = std::slice::from_ref(&order);
                 if window.for_army() {
-                    self.form_force(state, viewer, &queued, window.star, Goes::Transport);
+                    self.form_force(state, viewer, queued, window.star, Goes::Transport);
                 } else {
-                    let game = Game {
-                        queued: &queued,
-                        ..game
-                    };
+                    let game = Game { queued, ..game };
                     self.task_force = Some(window.again(game));
                 }
                 Some(order)
@@ -8189,19 +8224,13 @@ impl Hud {
     }
 
     /// The left button let go at `p`: a ship dragged there drops.
-    fn ship_drop(
-        &mut self,
-        p: [f32; 2],
-        state: &GameState,
-        player: Option<EmpireId>,
-        queued: &[Command],
-    ) -> bool {
+    fn ship_drop(&mut self, p: [f32; 2], state: &GameState, player: Option<EmpireId>) -> bool {
         if !self.ship_drag(p) {
             return false;
         }
         let (scale, at) = self.fit;
         let q = [0, 1].map(|i| (p[i] - at[i]) / scale);
-        self.task_force_act(TaskForceAct::Drop(q), state, player, queued);
+        self.task_force_act(TaskForceAct::Drop(q), state, player);
         true
     }
 
@@ -8239,7 +8268,7 @@ impl Hud {
         let done = game.and_then(|g| planet.drop(&g, q));
         self.planet = planet;
         let used = done.is_some();
-        let order = done.and_then(|d| self.planet_done(d, state, player, queued));
+        let order = done.and_then(|d| self.planet_done(d, state, player));
         (used, order)
     }
 
@@ -8257,7 +8286,7 @@ impl Hud {
         let mut planet = self.planet.clone();
         let done = planet.again(&self.planet_game(state, player, queued)?, q);
         self.planet = planet;
-        self.planet_done(done, state, player, queued)
+        self.planet_done(done, state, player)
     }
 
     /// The SHIP TASK FORCE screen, in layout coordinates.
@@ -8265,7 +8294,6 @@ impl Hud {
         &self,
         state: &GameState,
         player: Option<EmpireId>,
-        queued: &[Command],
         painter: &mut InstallPainter,
     ) -> Vec<Placed> {
         use moo3_client::formation_window::Game;
@@ -8280,7 +8308,7 @@ impl Hud {
         let game = Game {
             state,
             viewer,
-            queued,
+            queued: &[],
             strings: &self.names.strings,
         };
         let parts = moo3_client::screen::areas(l, AT, &View::default());
@@ -8338,7 +8366,6 @@ impl Hud {
         &self,
         state: &GameState,
         player: Option<EmpireId>,
-        queued: &[Command],
         painter: &mut InstallPainter,
     ) -> Vec<Placed> {
         use moo3_client::formation_window::{Game, AT, LAYOUT};
@@ -8352,7 +8379,7 @@ impl Hud {
         let game = Game {
             state,
             viewer,
-            queued,
+            queued: &[],
             strings: &self.names.strings,
         };
         let parts = moo3_client::screen::areas(l, AT, &View::default());
@@ -8381,7 +8408,6 @@ impl Hud {
         by: isize,
         state: &GameState,
         player: Option<EmpireId>,
-        queued: &[Command],
     ) {
         use moo3_client::formation_window::{Game, AT, LAYOUT};
         let l = self.all.get(&LAYOUT.to_ascii_lowercase());
@@ -8390,7 +8416,7 @@ impl Hud {
             let game = Game {
                 state,
                 viewer,
-                queued,
+                queued: &[],
                 strings: &self.names.strings,
             };
             window.wheel(game, &parts, q, by);
@@ -10836,7 +10862,7 @@ impl Hud {
             } else if on(&panel, sys::TO_CREATION) {
                 // `0x44d9b0`.
                 if let (true, Some(me)) = (gathers, player) {
-                    self.open_task_force(state, me, queued, v.star, None);
+                    self.open_task_force(state, me, v.star, None);
                 }
                 done = true;
             } else if on(&panel, sys::GROUND_TRANSPORT) {
@@ -11515,8 +11541,8 @@ impl Hud {
                 out.extend(self.fleet_panel_pictures(state, player, queued, &mut painter));
                 out.extend(self.open_screen(state, player, queued, &mut painter));
                 out.extend(self.ground_pictures(state, &mut painter));
-                out.extend(self.formation_pictures(state, player, queued, &mut painter));
-                out.extend(self.task_force_pictures(state, player, queued, &mut painter));
+                out.extend(self.formation_pictures(state, player, &mut painter));
+                out.extend(self.task_force_pictures(state, player, &mut painter));
                 out.extend(self.menus(&layout, state, player, &mut painter));
                 if let Some(list) = self.list(state, player, queued) {
                     out.extend(list.pictures(&mut painter));
@@ -14307,7 +14333,7 @@ impl ApplicationHandler for App {
                     let left = button == MouseButton::Left;
                     let (state, queued) = (self.session.view(), self.session.queued());
                     let player = self.session.player;
-                    let dropped = left && self.hud.ship_drop(self.cursor, state, player, queued);
+                    let dropped = left && self.hud.ship_drop(self.cursor, state, player);
                     if dropped {
                         self.refresh();
                         return;
@@ -14526,7 +14552,6 @@ impl ApplicationHandler for App {
                         (-steps).round() as isize,
                         self.session.view(),
                         self.session.player,
-                        self.session.queued(),
                     );
                     self.refresh_soon();
                     return;
@@ -14773,7 +14798,6 @@ impl ApplicationHandler for App {
                     TaskForceAct::Key(key),
                     self.session.view(),
                     self.session.player,
-                    self.session.queued(),
                 );
                 if let Some(order) = order {
                     self.session.queue(order);
@@ -15295,7 +15319,7 @@ fn main() -> ExitCode {
                     let q = [0, 1].map(|i| (to[i] - hud.fit.1[i]) / hud.fit.0);
                     hud.drag_thumb(q, session.view(), player, session.queued());
                 } else {
-                    hud.ship_drop(*to, session.view(), player, session.queued());
+                    hud.ship_drop(*to, session.view(), player);
                     let (state, queued) = (session.view(), session.queued());
                     let (_, order) = hud.planet_drop(*to, state, player, queued);
                     for old in hud.withdrawn.drain(..) {
@@ -16433,7 +16457,7 @@ mod tests {
         let me = EmpireId(1);
         hud.open = Some(main_screen::PLANET_INFO.to_owned());
         if ships {
-            hud.open_task_force(state, me, &[], 0, None);
+            hud.open_task_force(state, me, 0, None);
         } else {
             let goes = moo3_client::formation_window::Goes::Planet(0);
             hud.form_force(state, me, &[], 0, goes);
@@ -16619,7 +16643,7 @@ mod tests {
         let stars = |hud: &mut Hud, back: bool| {
             let mut out: Vec<String> = Vec::new();
             for _ in 0..12 {
-                hud.planet_done(Done::Next { back }, &state, me, &[]);
+                hud.planet_done(Done::Next { back }, &state, me);
                 let star = hud.info_at.unwrap().0;
                 let name = &state.galaxy.names[star];
                 if out.last() != Some(name) {

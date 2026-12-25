@@ -210,15 +210,53 @@ pub struct Skip {
     pub ground_battles: bool,
 }
 
-/// Whether an order changes its empire's list of ship designs
-/// ([`GameState::show_design_order`]).
-pub fn is_design_order(order: &Command) -> bool {
-    matches!(
-        order,
-        Command::AddDesign { .. }
-            | Command::DeleteDesign { .. }
-            | Command::SetDesignObsolete { .. }
-    )
+/// Rules of earlier builds that a turn can still be played by. A saved game
+/// is its orders, played again on load, so a turn from before a rule changed
+/// comes out as it did only by the rule of its day. The default is today's
+/// rules, by which every new turn is played.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PastRules {
+    /// Migrants leave system by system in star order, as until network
+    /// protocol 22, not in the order the empire gained its systems.
+    pub migration_by_star: bool,
+}
+
+impl PastRules {
+    /// What to try, in this order, on a saved turn that comes out different
+    /// by today's rules: each build's rules, the newest first.
+    pub const ALL: [PastRules; 1] = [PastRules {
+        migration_by_star: true,
+    }];
+}
+
+/// The task forces one issuer's orders have formed so far this turn. A
+/// player gives a new task force orders before the turn makes it, and cannot
+/// know the number it will get: the turn plays the empires' orders one empire
+/// after another. So in orders a number from the count the turn starts with
+/// stands for one of the issuer's own: the first of them is what the first
+/// order that forms a task force makes, and so on.
+struct Made {
+    /// How many task forces there were before anyone's orders.
+    first: usize,
+    /// What each order that forms one made; `None` when it was refused.
+    forces: Vec<Option<moo3_core::TaskForceId>>,
+}
+
+impl Made {
+    fn new(first: usize) -> Made {
+        Made {
+            first,
+            forces: Vec::new(),
+        }
+    }
+
+    /// The real number of the task force an order names.
+    fn real(&self, id: moo3_core::TaskForceId) -> Option<moo3_core::TaskForceId> {
+        match (id.0 as usize).checked_sub(self.first) {
+            None => Some(id),
+            Some(n) => self.forces.get(n).copied().flatten(),
+        }
+    }
 }
 
 /// The complete state of one game. Owning everything in one place, with
@@ -244,6 +282,9 @@ pub struct GameState {
     pub fleet_rules: Option<Arc<crate::fleet::FleetRules>>,
     /// Steps a test leaves out (not hashed or saved: set for a whole run).
     pub skip: Skip,
+    /// The rules of the turn being played ([`GameState::advance_by`]).
+    /// Today's between turns, so neither saved nor hashed.
+    past: PastRules,
     /// What each empire has explored.
     pub fog: crate::fog::Fog,
     /// Which empires have had each entourage leader.
@@ -497,6 +538,7 @@ impl GameState {
             fleets,
             fleet_rules: config.fleet.clone(),
             skip: Skip::default(),
+            past: PastRules::default(),
             fog,
             hired,
             ground: Default::default(),
@@ -948,6 +990,7 @@ impl GameState {
             fleets,
             fleet_rules: config.fleet.clone(),
             skip: Skip::default(),
+            past: PastRules::default(),
             fog,
             hired: Default::default(),
             ground: Default::default(),
@@ -1200,6 +1243,15 @@ impl GameState {
     /// Run one turn with no orders from anyone but the AI.
     pub fn advance_turn(&mut self) -> TurnReport {
         self.advance(&[])
+    }
+
+    /// [`Self::advance`] by an earlier build's rules, for a saved turn that
+    /// was played by them.
+    pub fn advance_by(&mut self, orders: &[CommandBuffer], past: PastRules) -> TurnReport {
+        self.past = past;
+        let report = self.advance(orders);
+        self.past = PastRules::default();
+        report
     }
 
     /// Run one turn. `orders` may come in any order; they are sorted by
@@ -2397,9 +2449,11 @@ impl GameState {
             GameRng::stream(seed, &[key, streams::ECONOMY, 6, u64::from(star.0)])
         });
         let mut rng = GameRng::stream(seed, &[key, streams::ECONOMY, 7]);
+        // Without an order `migrate` goes by star.
         let orders: Vec<_> = self
             .empires
             .iter()
+            .filter(|_| !self.past.migration_by_star)
             .map(|e| crate::migration::walk_order(&e.systems, self.planet_order(e.id)))
             .collect();
         let map = crate::migration::Map {
@@ -4486,6 +4540,7 @@ impl GameState {
         }
         buffers.sort_by_key(|b| b.issuer);
 
+        let first_new = self.fleets.task_forces.len();
         for b in buffers {
             let scraps = |c: &Command| {
                 matches!(
@@ -4496,8 +4551,9 @@ impl GameState {
             let scraps = b.commands.iter().any(scraps);
             let forbids = |c: &Command| matches!(c, Command::SetForcedLabour { allowed: false });
             let forbids = b.commands.iter().any(forbids);
-            for (i, c) in b.commands.into_iter().enumerate() {
-                match self.apply(b.issuer, &c) {
+            let mut made = Made::new(first_new);
+            for (i, mut c) in b.commands.into_iter().enumerate() {
+                match self.carry_out(b.issuer, &mut c, &mut made) {
                     Ok(()) => report.applied.push((b.issuer, c)),
                     Err(reason) => report.rejected.push(Rejected {
                         issuer: b.issuer,
@@ -4664,13 +4720,49 @@ impl GameState {
         self.keep_dice(research_rng);
     }
 
-    /// Do one of empire `id`'s orders about its ship designs (a new one, one
-    /// deleted, or the obsolete mark) now, for a screen that shows them
-    /// before the turn is played: the original does an order at once on the
-    /// player's own game (`0x6faf70`). Other orders are left alone. Whether
-    /// it was done.
-    pub fn show_design_order(&mut self, id: EmpireId, order: &Command) -> bool {
-        is_design_order(order) && self.apply(Issuer::Empire(id), order).is_ok()
+    /// Carry out one of an issuer's orders ([`Self::apply`]), one that names
+    /// a task force the same orders form this turn included ([`Made`]).
+    /// `command` then names it by its real number.
+    fn carry_out(
+        &mut self,
+        issuer: Issuer,
+        command: &mut Command,
+        made: &mut Made,
+    ) -> Result<(), Rejection> {
+        if let Some(id) = command.task_force_mut() {
+            *id = made
+                .real(*id)
+                .ok_or_else(|| Rejection::Invalid(format!("task force {} was not formed", id.0)))?;
+        }
+        let before = self.fleets.task_forces.len();
+        let done = self.apply(issuer, command);
+        if command.forms_task_force() {
+            let new = self.fleets.task_forces.get(before).map(|t| t.id);
+            made.forces.push(new);
+        }
+        done
+    }
+
+    /// The game as `me` sees it with `orders` given and the turn not ended:
+    /// those that show at once ([`Command::shows_at_once`]) are carried out,
+    /// one after another as given, by the turn's own rules. Each task force
+    /// formed has the number an order names it by this turn ([`Made`]). Other
+    /// orders are left to the screens, which show them as waiting. This is for
+    /// looking at only: the turn is played from the game itself.
+    pub fn with_orders_shown(&self, me: EmpireId, orders: &[Command]) -> GameState {
+        let mut seen = self.clone();
+        let mut made = Made::new(self.fleets.task_forces.len());
+        for c in orders.iter().filter(|c| c.shows_at_once()) {
+            let count = seen.fleets.task_forces.len();
+            // The turn refuses what is refused here, and says so then.
+            let _ = seen.carry_out(Issuer::Empire(me), &mut c.clone(), &mut made);
+            if c.forms_task_force() && seen.fleets.task_forces.len() == count {
+                // It keeps its number all the same.
+                seen.fleets.push_none(me);
+            }
+        }
+        seen.reports.clone_from(&self.reports);
+        seen
     }
 
     /// Check and apply one command.

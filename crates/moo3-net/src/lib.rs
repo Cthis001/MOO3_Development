@@ -38,7 +38,9 @@ pub use turn::{
     host_turn_heard, host_turn_played, Heard, News, Played, TurnError,
 };
 
-/// Wire format version; both ends must match. 2 added the events,
+/// Wire format version; both ends must match. It also goes up when the turn's
+/// rules change, as [`build_id`] does not tell builds apart: see "When a rule
+/// changes" in `docs/decisions/save-format.md`. 2 added the events,
 /// victories and combat timer to the game settings; 3 each empire's flag
 /// and colour to the game start; 4 to the lobby's seats and choices; 5
 /// each empire's race picks to the game start; 6 to the lobby's seats
@@ -55,8 +57,9 @@ pub use turn::{
 /// order that takes a design's ships out of the build queues and the one that
 /// forbids forced labour; 22 a person's viceroys set the tax rates as the turn
 /// opens, so an older build falls out of step; 23 migrants leave an
-/// empire's systems in the order it gained them, the same way.
-pub const PROTOCOL: u16 = 23;
+/// empire's systems in the order it gained them, the same way; 24 orders may
+/// name a task force the same orders form, which an older build refuses.
+pub const PROTOCOL: u16 = 24;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
