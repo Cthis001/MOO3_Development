@@ -62,6 +62,20 @@ impl Image {
         })
     }
 
+    /// The picture as a PNG file.
+    pub fn to_png(&self) -> Result<Vec<u8>, String> {
+        let mut out = Vec::new();
+        let mut encoder = png::Encoder::new(&mut out, self.width, self.height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+        writer
+            .write_image_data(&self.rgba)
+            .map_err(|e| e.to_string())?;
+        writer.finish().map_err(|e| e.to_string())?;
+        Ok(out)
+    }
+
     /// The part of the picture from `x`, `y`, `w` by `h` pixels, clipped to
     /// the picture.
     pub fn crop(&self, x: u32, y: u32, w: u32, h: u32) -> Image {
@@ -389,6 +403,16 @@ mod tests {
                 .unwrap_or_else(|e| panic!("{e}"));
         }
         out
+    }
+
+    #[test]
+    fn a_picture_survives_its_png() {
+        let i = Image {
+            width: 2,
+            height: 1,
+            rgba: vec![1, 2, 3, 255, 4, 5, 6, 255],
+        };
+        assert_eq!(Image::from_png(&i.to_png().unwrap()).unwrap(), i);
     }
 
     #[test]
