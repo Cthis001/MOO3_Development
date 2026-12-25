@@ -1,9 +1,10 @@
-# Handoff: a lost defence in the SitRep (row 9.48), 2026-12-25
+# Handoff: an orbital station's details (row 7.14), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([star names](docs/handoffs/star-names-lost-contact/handoff.md),
+([a lost defence](docs/handoffs/lost-defence-sitrep/handoff.md),
+[star names](docs/handoffs/star-names-lost-contact/handoff.md),
 [stray marks](docs/handoffs/diplomacy-stray-marks/handoff.md),
 [the gift's message](docs/handoffs/gift-message/handoff.md),
 [battles called off](docs/handoffs/called-off-battles-network/handoff.md),
@@ -15,23 +16,25 @@ what they list under "Left", as do the older ones they name.
 ## What this thread did
 
 Plan and outcome:
-[`docs/plans/lost-defence-sitrep.md`](docs/plans/lost-defence-sitrep.md).
+[`docs/plans/orbital-details.md`](docs/plans/orbital-details.md).
 
-* "Terrible defeat ... Allied Casualties: 0 percent" when a colony ship is
-  turned back from a planet under attack is the original's own (bug 179). QA
-  should not report it again.
-* The original writes no SitRep line for how a ground battle ends. Nor does the
-  port.
-* Fixed: an empire with planets at the star now hears of a battle its ally's
-  ships fought away from them, and the casualties round as the original's.
+* MILITARY INFO's SPACE list shows an orbital's (and any ship's) hull size and
+  its speed inside a system, as the original does: OrbCruIF209 reads Cruiser and
+  168. Only the display was wrong. The design and the battle already had the
+  right class and speed.
+* The PLANETARY BASES paragraphs running over each other is the original's own
+  (bug 180), and the port now does the same. QA should not report it.
+* The white frames round pictures are drawn, in the star system's FORCES, in
+  MILITARY INFO's SPACE list and round FINANCE's Budget picture.
 
 ## Left
 
-* All of this is read in the program and played in the port. Nobody has a
-  picture of the original showing the line with 0 percent.
-* When two battles of one turn both turn a colony ship back, the port lists the
-  two "blocked" lines first and then both results; the original puts each
-  result after its own (`0x468970`). Not changed.
-* `moo3-headless --load` cannot open a game whose difficulty or specials are not
-  the defaults ("another build or other rules"): it does not read those
-  settings from the save. The client does. This thread worked round it.
+* How an orbital moves in a battle was not traced against the original. Its
+  speed is kept and used; whether the original lets a station move with it is
+  not known. No battle rule was changed.
+* The two drawing rules (a frame over its pictures, lines past a rect's bottom)
+  hold for every screen. Pictures of 18 screens before and after differ only
+  where meant. Not looked at: the end of the game, a player's colour menu,
+  battle's list of forces, diplomacy's portraits.
+* Ship Design's panel for an orbital was read in the port only, not compared
+  with the original.

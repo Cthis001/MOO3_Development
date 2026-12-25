@@ -1460,6 +1460,22 @@ fn space_matches_the_original_on_the_turn_200_save() {
         press(&mut screen, ms::DISBAND_SELECTED),
         Some(Done::Stay)
     ));
+    // An orbital's figures, as QA read them off the original: the hull's
+    // size and the speed inside a system (`0x57adc5`, `0x57ae08`).
+    let ships = &state.fleets.ships;
+    let named = |s: &&moo3_sim::fleet::Ship| {
+        let designs = state.empire(s.owner).map(|e| &e.designs);
+        let d = designs.and_then(|d| d.get(usize::from(s.design)));
+        !s.gone && d.is_some_and(|d| d.name == "OrbCruIF209")
+    };
+    let orbital = ships.iter().find(named).unwrap().id;
+    screen.act(&g, Act::Force(ForcePick::Ship(orbital)), false, None);
+    let layers = screen.layers(&g);
+    let mut views = layers.iter().map(|l| &l.view);
+    let figures = views.find(|v| v.texts.contains_key("ShpStylR/EUINRect@43,0"));
+    let words = ["ShipNmeR", "ShpStylR", "ShpSpedR"]
+        .map(|r| figures.unwrap().texts[&format!("{r}/EUINRect@43,0")].as_str());
+    assert_eq!(words, ["OrbCruIF209", "Cruiser", "168"]);
 }
 
 /// Achird I on the turn-200 KLACKON save, on its larger ECONOMICS panel;
