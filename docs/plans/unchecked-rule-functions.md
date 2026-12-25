@@ -56,3 +56,9 @@ of them are in `function-links.tsv`, so that file settles none.
 2. Changes it in common situations (war, colonising, trade).
 3. Changes it rarely, or only what a screen shows.
 4. Cannot be reached in a shipped game (kept for the record).
+
+## Result (2026-12-25)
+
+All 387 have a verdict: 239 Covered, 125 N/A, 23 Gap. Step 2's list grew from
+132 to 146, since fourteen write-ups said too little. Findings and the ranked
+gaps: [`../parity/unchecked-rule-functions.md`](../parity/unchecked-rule-functions.md).

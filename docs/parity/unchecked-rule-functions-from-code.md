@@ -1,7 +1,8 @@
-# Verdicts for 146 functions nobody had read (plan row 9.94, part 1)
+# Verdicts for 146 functions nobody had read (plan row 9.94, read from the code)
 
-The plan for row 9.94 (`docs/plans/unchecked-rule-functions.md`, on the
-branch `claude/project-thread-rplhnx` when this was written) lists functions
+The summary of row 9.94, with every gap ranked, is
+[`unchecked-rule-functions.md`](unchecked-rule-functions.md). The plan for the row
+([`../plans/unchecked-rule-functions.md`](../plans/unchecked-rule-functions.md)) lists functions
 of the original `moo3.exe` that sit in rule classes and had no verdict. This part reads 146 of them: the 132 of the first cut and 14
 more that were added while the work ran. Each was decompiled with Ghidra,
 its callers were found (by direct reference and by the slot it holds in its
@@ -211,7 +212,8 @@ None.
 
 ## Slips in our own write-ups
 
-Found while reading; not corrected in this branch, which adds verdicts only.
+Found while reading. The four in the write-ups were corrected with row 9.94; the
+`command.rs` comment was left, since the row changes no code.
 
 * [`economy-turn.md`](../reverse-engineering/economy-turn.md), on blockades:
   it says the region reference `0x6c1990` reads the blockade mark. It does
