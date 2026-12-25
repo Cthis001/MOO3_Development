@@ -17729,7 +17729,7 @@ mod tests {
         };
         let (mut hud, state) = notes_game();
         hud.settings.masters_notes = false;
-        hud.settings.masters_notes = false;
+        hud.notes.off = true;
         hud.layout = Some(layout("PlayingGame", nodes));
         for name in [
             moo3_client::formation_window::LAYOUT,
