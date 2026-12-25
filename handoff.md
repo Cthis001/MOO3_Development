@@ -1,34 +1,37 @@
-# Handoff: panels that can be dragged, and the last controls (row 7.14), 2026-12-25
+# Handoff: SHIP DESIGN's last controls (row 8.7), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before
-(Multi-player Setup is LAN and IP Address only) is in
-[`docs/handoffs/multiplayer-setup-lan-only/`](docs/handoffs/multiplayer-setup-lan-only/handoff.md):
-its "Left" still stands, and so do the older handoffs it names.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
+main game's hot keys) is
+[`docs/handoffs/hot-keys/`](docs/handoffs/hot-keys/handoff.md): its "Left" still
+stands, and so do the older handoffs it names. SHIP DESIGN's own before this one is
+[`docs/handoffs/ship-design-usable/`](docs/handoffs/ship-design-usable/handoff.md):
+the first line of its "Left" is done.
 
 ## What this thread did
 
-Plan and outcome:
-[`docs/plans/panel-dragging-and-last-controls.md`](docs/plans/panel-dragging-and-last-controls.md).
-Client only: no turn rule, order, protocol or save change.
+Plan: [`docs/plans/ship-design-leftovers.md`](docs/plans/ship-design-leftovers.md).
+What the original does: `docs/reverse-engineering/ui-layouts.md`, "Ship Design:
+stealth, held buttons and the wheel (8.7)".
 
-* The fleets panel and the star system screen's FORCES and ECONOMICS panels
-  can be dragged (`moo3_client::panel_drag`). Everything on them goes along.
-* The expeditions on Victory's STATUS tab stay in their box, with a working
-  scroll bar and wheel.
-* The top bar's estimate follows an empire tax change at once.
-* The unrest slider on Finance's BUDGET tab has its three cost marks.
+* The Stealth filter lists what `Design::stealthy()` says. The Stealth box is
+  `NewDesign::stealth` (the setting) and `stealth_box` (what is drawn): the
+  original lets the two differ after CONFIRM DESIGN.
+* `designer::stealth_design` is a person's AUTO-BUILD with the box ticked. It
+  gives the design as far as it got. `auto_design`, the computers', is the same
+  steps without stealth.
+* The WEAPONS counts' arrows repeat while held (`App::move_count`). + and - of
+  the parts list do not, in the original either.
+* `Hud::design_wheel` asks the boxes in the original's order, covered or not.
+* After CONFIRM DESIGN the words on WEAPONS, ENGINES, DEFENSE and SPECIALS are
+  grey as their buttons are.
+* No order changed its form, so the protocol number and the saves stay.
 
 ## Left
 
-* The half see-through copy of a held panel shows the panel's own pictures. The
-  original's is taken off the screen, so it also has what shows round the
-  panel's corners.
-* QA could check in the original what was only read in its code: a click on
-  ECONOMICS moves it 3 pixels left; a press on a list's track there both pages
-  the list and picks the panel up; where the unrest marks stand on a save with
-  medium and low unrest.
-* The other small differences in
-  [`docs/parity/controls-audit.md`](docs/parity/controls-audit.md) are as they
-  were.
+* With the Stealth box off, an AUTO-BUILD that cannot finish says "No design
+  fits these choices", or takes a smaller hull. The original shows the
+  half-made design (`0x5179a0`).
+* A drag in a text box, and the names `Shostakovich` and `Tannenbaum`
+  (`0x517900`), as before.

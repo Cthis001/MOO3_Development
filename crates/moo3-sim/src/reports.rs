@@ -292,6 +292,126 @@ pub fn unrest(systems: &[Option<crate::system::StarSystem>]) -> Vec<Report> {
     out
 }
 
+/// The original's steps of a turn that tell something, in its order. A
+/// report goes at the end of its list (`0x5879a0`) and nothing sorts the
+/// lists (`0x5880b0`), so this is the order the SitRep shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Step {
+    /// The orders and the answers to offers (turn step 5, `0x4ac530`).
+    Orders,
+    /// Then each empire's research (`0x55cf00`).
+    Research,
+    /// Its update (slot 78, `0x6777c0`): what the military cannot keep up
+    /// (`0x632850`).
+    ForceCuts,
+    /// Forces marked to disband (sector slot 45, `0x6c34a0`).
+    Disbands,
+    /// Its planets spend and build (planet slot 45, `0x69be90`).
+    Spending,
+    /// The intelligence office trains (`0x68c900`).
+    Training,
+    /// Military grants build (`0x633990`).
+    Grants,
+    /// The spies' phases, the battles, bombardment and ground combat
+    /// (steps 6 to 13).
+    Fighting,
+    /// Ageing the galaxy (step 14, `0x4ac190`): random events (`0x6baba0`).
+    Events,
+    /// Each empire's turn (slot 44, `0x6736f0`): worn out spies and leaders
+    /// who die.
+    Officers,
+    /// Colony and outpost ships of the systems, then of task forces.
+    SystemShips,
+    TaskForceShips,
+    /// Contact made or lost (`0x67b3b0`).
+    Contact,
+    /// A leader hired (`0x673340`).
+    Hired,
+    /// Antaran expeditions (`0x464160`).
+    Expeditions,
+    /// Every star's turn (`0x6d4bf0`), star by star: its planets, then what
+    /// is found there, the whole system last.
+    Stars,
+    /// The planets' ownership check (`0x69c8b0`), star by star.
+    Owners,
+    /// The senate, then the relations (`0x5be770`).
+    Diplomacy,
+    /// Migration targets (`0x67cab0`).
+    Migration,
+    /// The empires' deaths, then the person's own advisers (`0x654780`).
+    After,
+}
+
+/// Which [`Step`] each of a turn's reports belongs to. The port runs some
+/// steps at another time than the original (its planets spend as the galaxy
+/// ages), where nothing but the order of the reports can tell; this puts
+/// them in the original's order.
+#[derive(Debug, Default)]
+pub(crate) struct Steps {
+    /// The index of a step's first report.
+    from: Vec<(usize, Step)>,
+}
+
+impl Steps {
+    /// The reports from here on, after those in `reports`, are `step`'s.
+    pub(crate) fn at(&mut self, step: Step, reports: &[Report]) {
+        self.from.push((reports.len(), step));
+    }
+
+    /// `reports` in the original's order; within a step they stay as they
+    /// were raised.
+    pub(crate) fn sort(self, reports: Vec<Report>) -> Vec<Report> {
+        let mut from = self.from.into_iter().peekable();
+        let mut step = Step::Orders;
+        let mut place = Place::default();
+        let mut keyed = Vec::with_capacity(reports.len());
+        for (i, r) in reports.into_iter().enumerate() {
+            while let Some((_, next)) = from.next_if(|f| f.0 <= i) {
+                step = next;
+                place = Place::default();
+            }
+            if matches!(step, Step::Stars | Step::Owners) {
+                // One that names no place follows from the one before it.
+                place = Place::of(&r).unwrap_or(place);
+            }
+            keyed.push(((step, place), r));
+        }
+        keyed.sort_by_key(|k| k.0);
+        keyed.into_iter().map(|k| k.1).collect()
+    }
+}
+
+/// Where in a pass over the stars a report comes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+struct Place {
+    star: u32,
+    /// 0 for the planets' own turns, 1 for finds, 2 for a system explored.
+    part: u8,
+    orbit: u8,
+}
+
+impl Place {
+    fn of(r: &Report) -> Option<Self> {
+        let found = [kind::SPECIAL_DISCOVERED, kind::SPLINTER_COLONY].contains(&r.kind.as_str());
+        [&r.value1, &r.value2]
+            .into_iter()
+            .flatten()
+            .find_map(|v| match v {
+                Value::Planet { star, orbit } => Some(Self {
+                    star: star.0,
+                    part: u8::from(found),
+                    orbit: *orbit,
+                }),
+                Value::Star(star) => Some(Self {
+                    star: star.0,
+                    part: 2,
+                    orbit: 0,
+                }),
+                _ => None,
+            })
+    }
+}
+
 /// The report kinds the port raises so far.
 pub mod kind {
     /// A special found (`tSpecialImp` slots 2 and 3): value 1 the planet,
@@ -544,6 +664,51 @@ mod tests {
         assert_eq!(kinds(&r, at).len(), 2);
         at.defenceless = None;
         assert_eq!(kinds(&r, at).len(), 3);
+    }
+
+    #[test]
+    fn a_turns_reports_come_in_the_originals_order() {
+        let at = |star, orbit| Value::Planet {
+            star: StarId(star),
+            orbit,
+        };
+        let told = |kind: &str| Report::new(EmpireId(1), kind);
+        let mut all = vec![told("TaskForceFormed")];
+        let mut steps = Steps::default();
+        steps.at(Step::Fighting, &all);
+        all.push(told("SpyPrisonSqueezeE"));
+        all.push(told(kind::SB_DRAW));
+        steps.at(Step::Spending, &all);
+        all.push(told("first"));
+        all.push(told("second"));
+        // A step that told nothing.
+        steps.at(Step::Contact, &all);
+        steps.at(Step::Stars, &all);
+        all.push(told("Unrest1").value1(at(3, 2)));
+        all.push(told("Unrest2").value1(at(4, 1)));
+        all.push(told(kind::EXP_ENTIRE_SYSTEM).value1(Value::Star(StarId(3))));
+        all.push(told(kind::SPECIAL_DISCOVERED).value1(at(3, 1)));
+        // What a find gave has no place of its own.
+        all.push(told(kind::TECH_AVAILABLE));
+        steps.at(Step::Disbands, &all);
+        all.push(told(kind::GROUND_FORCE_DISBAND));
+        let kinds: Vec<String> = steps.sort(all).into_iter().map(|r| r.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                "TaskForceFormed",
+                kind::GROUND_FORCE_DISBAND,
+                "first",
+                "second",
+                "SpyPrisonSqueezeE",
+                kind::SB_DRAW,
+                "Unrest1",
+                kind::SPECIAL_DISCOVERED,
+                kind::TECH_AVAILABLE,
+                kind::EXP_ENTIRE_SYSTEM,
+                "Unrest2",
+            ]
+        );
     }
 
     #[test]

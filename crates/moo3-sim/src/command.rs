@@ -72,8 +72,15 @@ pub struct Army {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
-    /// Hand an empire to a person or to the AI. System only.
+    /// Hand an empire to a person or to the AI, before anyone's orders for the
+    /// turn. System only.
     SetController {
+        empire: EmpireId,
+        controller: Controller,
+    },
+    /// The same, but as the turn ends: whoever has the empire gives its orders
+    /// for this turn, and the other opens the next one. System only.
+    HandOver {
         empire: EmpireId,
         controller: Controller,
     },
@@ -849,6 +856,7 @@ impl Command {
     fn tag(&self) -> u16 {
         match self {
             Self::SetController { .. } => 1,
+            Self::HandOver { .. } => 137,
             Self::SetName { .. } => 2,
             Self::Resign => 3,
             Self::SetResearchFunding { .. } => 4,
@@ -1046,7 +1054,8 @@ impl CommandBuffer {
         for c in &self.commands {
             w.extend(c.tag().to_le_bytes());
             match c {
-                Command::SetController { empire, controller } => {
+                Command::SetController { empire, controller }
+                | Command::HandOver { empire, controller } => {
                     w.extend(empire.0.to_le_bytes());
                     w.push(controller.code());
                 }
@@ -1736,12 +1745,16 @@ impl CommandBuffer {
             let at = r.p;
             let tag = r.u16()?;
             let command = match tag {
-                1 => {
+                1 | 137 => {
                     let empire = EmpireId(r.u32()?);
                     let code = r.u8()?;
                     let controller = Controller::from_code(code)
                         .ok_or_else(|| r.err(format!("unknown controller {code}")))?;
-                    Command::SetController { empire, controller }
+                    if tag == 1 {
+                        Command::SetController { empire, controller }
+                    } else {
+                        Command::HandOver { empire, controller }
+                    }
                 }
                 2 => Command::SetName { name: r.string()? },
                 3 => Command::Resign,
@@ -2569,6 +2582,10 @@ mod tests {
         .push(Command::SetController {
             empire: EmpireId(4),
             controller: Controller::Ai,
+        })
+        .push(Command::HandOver {
+            empire: EmpireId(4),
+            controller: Controller::Human,
         })
         .push(Command::SetResearchFunding {
             technology: "TstLab01".into(),
