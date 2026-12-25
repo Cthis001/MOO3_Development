@@ -6800,8 +6800,6 @@ fn victory_overview(
                 rect.into(),
                 [c[0], c[1], c[2]].map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8),
             );
-            view.tints
-                .insert(format!("{rect}/c4black_wb_1pb"), [255, 255, 255]);
         }
     }
     let na = worded(names, "CMNNOTAP", "N/A");
