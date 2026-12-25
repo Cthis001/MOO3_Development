@@ -40,3 +40,16 @@ scheduler in a network game"):
 5. Two clients on one PC, then a one-player battle.
 
 ## Outcome
+
+Done 2026-12-25. Two release clients on one PC, in new network games (127.0.0.1):
+
+* Left alone for over 100 seconds, the scheduler stayed as it was on both.
+* One on Control: IN PROGRESS on theirs, nothing changed on the other's. The
+  other on Cede: the battle opened for the first only, and both then had the
+  finished row. NEXT PHASE on one showed the panel until the other pressed it.
+* Both on Control: the battle opened on both, clocks in step, and orders of one
+  showed on the other's.
+* The host's limit of 1 minute counted down on both and ceded.
+* One player, turn-200 save, Pinell: as before.
+* Two pictures were wrong and are put right: the tile behind IN PROGRESS was
+  at full strength, and the enemy's name went green.

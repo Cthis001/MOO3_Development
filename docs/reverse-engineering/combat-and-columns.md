@@ -1464,10 +1464,11 @@ Read from the program, not watched in a live game of two people.
 * **What the other sees.** Modes (kind 2) and missions (kind 3) are kept but
   not drawn. A commit turns the player's own name green (`0x4836c0`,
   `0x769330(0, 15, 0)`); once every friendly empire has committed their row
-  goes to `SCHINPRG` "IN PROGRESS" over the tile `c4iii_1pb`, with the radio
-  groups disabled and COMMIT hidden (`0x481750`, `0x484b50`), every name green.
+  goes to `SCHINPRG` "IN PROGRESS" over the tile `c4iii_1pb` at half strength,
+  with the radio groups disabled and COMMIT hidden (`0x481750`, `0x484b50`).
   (The code would turn an ally's name green too, but looks for a node the row
-  does not have.)
+  does not have. A list built anew by `0x481750` has every name green; the
+  port keeps the colours the row had.)
 * **Who sees the battle:** those on Watch or Control. One who ceded stays on
   the scheduler. Both sides' missions count, one a side: the last message of
   two allies wins.

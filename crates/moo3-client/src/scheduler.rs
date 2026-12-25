@@ -523,25 +523,22 @@ pub fn row_content(
 
 /// A row whose battle everyone on the player's side has committed to, until
 /// it is over (`0x481750`): [`row_content`] with the status `words` over a
-/// tile, the choices greyed, COMMIT gone (`0x484b50`) and every name green.
+/// half-strength tile, the choices greyed and COMMIT gone (`0x484b50`).
+/// COMMIT itself leaves the others' names as they are (`0x4836c0`).
 pub fn progress_content(
     state: &GameState,
     row: &Row,
     labels: &[String; 5],
     words: &str,
 ) -> (ScreenContent, Vec<Name>) {
-    let (mut c, mut names) = row_content(state, row, labels);
+    let (mut c, names) = row_content(state, row, labels);
     let v = &mut c.view;
     v.texts.insert("StatusR".into(), words.trim().to_owned());
     v.tiles.insert("StatusR".into(), "c4iii_1pb".into());
+    v.fades.insert("StatusR".into(), 0.5);
     v.hide.push("CommitR".into());
     for group in ["ParModeR", "CmbtActR"] {
         v.buttons.insert(group.into(), 3);
-    }
-    for n in &mut names {
-        for rect in ["FrndEntR", "HstlEntR"] {
-            n.view.colours.insert(rect.into(), COMPUTER);
-        }
     }
     (c, names)
 }
@@ -809,6 +806,7 @@ mod tests {
         assert_eq!(c.view.texts["StatusR"], "IN PROGRESS");
         assert!(c.view.hide.contains(&"CommitR".to_owned()));
         assert_eq!(c.view.buttons["ParModeR"], 3);
+        assert_eq!(c.view.fades["StatusR"], 0.5);
     }
 
     #[test]

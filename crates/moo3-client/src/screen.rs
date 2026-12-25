@@ -371,6 +371,7 @@ pub struct View {
     /// How opaque the game makes a rect's pictures (`BINFODSP`, `+0x40`)
     /// at run time, by its name or as `parent/name`: the highlight of a
     /// list's row, 0 unless it is picked.
+    /// Or a tile changed at run time ([`View::tiles`]).
     pub fades: std::collections::BTreeMap<String, f32>,
 }
 
@@ -1385,11 +1386,16 @@ fn place(
             else {
                 continue;
             };
+            // A tile changed at run time can come with its own opacity.
+            let see_through = tile.and_then(|_| view.fades.get(&name)).copied();
             let tile = !ICONS.contains(&class);
             let mut image = match tint_of(layout, rect, &name, picture_name(hook), tile, view) {
                 Some(c) => crate::system_screen::coloured(image, c),
                 None => image,
             };
+            if let Some(a) = see_through {
+                image.fade(a);
+            }
             if ICONS.contains(&class) && !view.fades.is_empty() {
                 let bare = parent.split('@').next().unwrap_or(parent);
                 let fade = view
