@@ -2,9 +2,9 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (a save
-made before END TURN) is `git show 01c3f0b:handoff.md`: its
-"Left" still stands, and so do the older handoffs it names. SHIP DESIGN's own before this one is
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (panels that
+can be dragged) is `git show cc97d86:handoff.md`: its "Left" still stands, and
+so do the older handoffs it names. SHIP DESIGN's own before this one is
 [`docs/handoffs/ship-design-usable/`](docs/handoffs/ship-design-usable/handoff.md):
 the first line of its "Left" is done.
 
@@ -25,8 +25,6 @@ stealth, held buttons and the wheel (8.7)".
 * `Hud::design_wheel` asks the boxes in the original's order, covered or not.
 * After CONFIRM DESIGN the words on WEAPONS, ENGINES, DEFENSE and SPECIALS are
   grey as their buttons are.
-* `the_planet_information_screen_shows_a_planet` failed on main with the game
-  installed (CI skips it): it still expected the tax arrows from before PR 578.
 * No order changed its form, so the protocol number and the saves stay.
 
 ## Left

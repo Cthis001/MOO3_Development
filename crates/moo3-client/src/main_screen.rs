@@ -1865,10 +1865,38 @@ pub const FIGURES_BAR: &str = "GalShlfR";
 /// The top bar's estimate (empire slot `0x468`, `0x678030`): the ledger's
 /// income less its expenses, without the planets' gifts, which the finance
 /// screen's NET SURPLUS/DEFICIT counts. It follows a budget order at once:
-/// the game's loop writes it anew whenever it changes (`0x4516b0`).
+/// the game's loop writes it anew whenever it changes (`0x4516b0`). An
+/// empire tax order too: its taxes are worked out from the rate as it
+/// stands (`0x678050`), where the ledger's are those of the last turn.
 pub fn balance_estimate(state: &GameState, empire: EmpireId, queued: &[Command]) -> i64 {
-    let (income, expenses) = ledger(state, empire, queued);
+    let (mut income, expenses) = ledger(state, empire, queued);
+    if let Some(e) = state.empire(empire) {
+        income[0] = taxes_now(state, e, queued);
+    }
     net_estimate(&income, &expenses)
+}
+
+/// What the empire rate, as ordered, raises from the planets as they are.
+fn taxes_now(state: &GameState, e: &moo3_sim::Empire, queued: &[Command]) -> i64 {
+    let ordered = queued.iter().rev().find_map(|c| match c {
+        Command::SetEmpireTax { rate } => {
+            Some(moo3_core::Fixed::from_int(i64::from(*rate)).div_int(1000))
+        }
+        _ => None,
+    });
+    let (gross, trade) = owned_planets(state, e.id).fold((0, 0), |(gross, trade), p| {
+        (gross + p.economy.gross_product, trade + p.economy.trade)
+    });
+    moo3_sim::government::empire_taxes(gross, trade, ordered.unwrap_or(e.taxes.empire))
+}
+
+fn owned_planets(
+    state: &GameState,
+    empire: EmpireId,
+) -> impl Iterator<Item = &moo3_sim::system::Planet> {
+    let planets = state.galaxy.systems.iter().flatten();
+    let planets = planets.flat_map(|s| &s.planets);
+    planets.filter(move |p| p.owner == Some(empire))
 }
 
 fn net_estimate(income: &[i64; 7], expenses: &[i64; 9]) -> i64 {
@@ -6269,6 +6297,55 @@ pub fn victory_status(
         y += high;
     }
     c
+}
+
+/// The box the expeditions' table scrolls in, its bar with it.
+pub const EXPEDITION_LIST: &str = "AnExpRct";
+const EXPEDITION_PHASES: [&str; 4] = ["OutbondR", "DstinatR", "ArcheolR", "InbondR"];
+
+/// How the expeditions' table that [`victory_status`] gives fits its box.
+pub fn expedition_fit(layout: &moo3_data::layout::Layout, view: &View) -> Fit {
+    let mut rects = layout.nodes.iter();
+    let list = rects.find(|n| n.name.text() == EXPEDITION_LIST);
+    let rows = EXPEDITION_PHASES.iter().filter_map(|r| view.sizes.get(*r));
+    Fit {
+        room: list.and_then(|n| n.size()).map_or(0.0, |s| s[1]),
+        tall: rows.map(|s| s[1]).sum(),
+    }
+}
+
+/// Scrolls the expeditions' table to where its bar is.
+pub fn scroll_expeditions(layout: &moo3_data::layout::Layout, bar: Bar, view: &mut View) {
+    let fit = expedition_fit(layout, view);
+    let above = bar.above(fit);
+    for row in EXPEDITION_PHASES {
+        if let Some(shift) = view.shift.get_mut(row) {
+            shift[1] -= above;
+        }
+    }
+    bar.show(layout, EXPEDITION_LIST, fit, view);
+}
+
+/// The table's rows, cut at its box, and `view` without them: the words
+/// and lines of a layout are not cut by the box around them.
+pub fn expedition_pieces(
+    layout: &moo3_data::layout::Layout,
+    at: [f32; 2],
+    view: &View,
+    paint: &mut dyn crate::screen::Painter,
+) -> (View, Vec<crate::image::Placed>) {
+    let mut rest = view.clone();
+    rest.hide.extend(EXPEDITION_PHASES.map(String::from));
+    let areas = crate::screen::areas(layout, at, view);
+    let Some(list) = areas.iter().find(|a| a.name == EXPEDITION_LIST) else {
+        return (rest, Vec::new());
+    };
+    let shown = EXPEDITION_PHASES
+        .iter()
+        .filter(|r| view.sizes.contains_key(**r));
+    let rows = shown.flat_map(|r| crate::screen::lay_out_rect(layout, r, at, view, paint));
+    let rows = crate::scroll_bar::within(rows.collect(), list);
+    (rest, rows)
 }
 
 /// What the HISTORY graph plots (`HISTR`, picked in `GraphByR`).
@@ -10863,6 +10940,7 @@ pub(crate) mod tests {
             }
             other => panic!("{other:?}"),
         };
+        // From the whole percent shown, as `0x577010` reads it.
         let shown = (now + 5) / 10 * 10;
         assert_eq!(rate(&up), (shown + TAX_STEP).min(TAX_MOST));
         let down = tax_order(&state, at, false, std::slice::from_ref(&up)).unwrap();
@@ -12911,6 +12989,43 @@ pub fn slider_shares(
     SLIDER_ITEMS.map(|item| shares[item])
 }
 
+/// The unrest slider's marks (`HghUnrsR`, `MedUnrsR`, `LowUnrsR`), where
+/// the layout has their left edges, and half how wide they are.
+const UNREST_MARKS: [(&str, f32); 3] = [("HghUnrsR", 1.0), ("MedUnrsR", 15.0), ("LowUnrsR", 29.0)];
+const UNREST_MARK_MIDDLE: f32 = 10.0;
+/// The slider they are on, of the four.
+const UNREST_SLIDER: usize = 2;
+
+/// The smallest share, in thousandths, that pays `cost` out of
+/// `available` (`0x677c30`). It is past 1000 when nothing would.
+fn share_for(cost: i64, available: i64) -> i64 {
+    if cost <= 0 {
+        return 0;
+    }
+    let available = available.max(1);
+    let mut share = cost.saturating_mul(1000) / available;
+    for _ in 0..6 {
+        if share.saturating_mul(available) / 1000 >= cost {
+            break;
+        }
+        share += 1;
+    }
+    share
+}
+
+/// Where the unrest slider's marks start along its track (`0x421aa0`): the
+/// shares that buy out the unrest of the worst planets, of those and the
+/// middling, and of all (`0x679950`). With no unrest they are at its left
+/// end, not hidden.
+fn unrest_marks(costs: [i64; 3], available: i64) -> [f32; 3] {
+    let mut cost = 0;
+    costs.map(|c| {
+        cost += c;
+        let part = (share_for(cost, available) as f32 * 0.001).min(1.0);
+        part * crate::budget_slider::WIDE - UNREST_MARK_MIDDLE
+    })
+}
+
 /// The orders that leave the sliders at `shares`: one for each whose share
 /// or whose cost now differs. The original gives all four as the tab opens
 /// and closes and one at each move (`0x4220a0`, `0x4228b0`), so an item's
@@ -12997,7 +13112,8 @@ pub enum BudgetClick {
 }
 
 /// The order for a click on the budget tab's policy panel. The original
-/// sends the settings when the screen closes (`0x4228b0`); the port sends
+/// gives both tax rates at each press of a spinner (`0x4222b0`, `0x4226e0`)
+/// and the two policies as the screen closes (`0x4228b0`); the port gives
 /// each as it is made, and the last of each kind wins.
 pub fn budget_click(
     item: usize,
@@ -13069,6 +13185,13 @@ pub fn budget_tab(
     );
     // The first slider row is the layout's own; three copies go under it.
     let names = strings.and_then(|s| s.list("BFSLI"));
+    let planets: Vec<_> = owned_planets(state, e.id)
+        .map(|p| moo3_sim::budget::Planet {
+            unrest: moo3_sim::government::planet_unrest(&p.body.regions),
+            gross_product: p.economy.gross_product,
+        })
+        .collect();
+    let marks = unrest_marks(moo3_sim::budget::unrest_costs(&planets), available);
     let row = |i: usize| {
         let mut r = View::default();
         if let Some(n) = names.and_then(|l| l.get(i)) {
@@ -13076,11 +13199,14 @@ pub fn budget_tab(
         }
         r.values
             .insert("%value% AU".into(), crate::amounts::grouped(costs[i]));
-        // The unrest slider's cost marks (`0x679950`) are not drawn.
         let x = sliders.thumb(i, &shares);
         r.shift.insert("@104,0".into(), [x - 104.0, 0.0]);
-        for m in ["LowUnrsR", "MedUnrsR", "HghUnrsR"] {
-            r.hide.push(m.into());
+        for ((mark, laid), at) in UNREST_MARKS.into_iter().zip(marks) {
+            if i == UNREST_SLIDER {
+                r.shift.insert(mark.into(), [at - laid, 0.0]);
+            } else {
+                r.hide.push(mark.into());
+            }
         }
         r
     };
@@ -13427,6 +13553,48 @@ mod policy_tests {
         // The top bar follows too; it leaves out the planets' gifts.
         assert_eq!(balance_estimate(&s, me, &[]), 9_587);
         assert_eq!(balance_estimate(&s, me, &queued), -29_835);
+        // And an empire tax order, by what the new rate raises; the ledger
+        // keeps the taxes of the last turn (`0x678050`).
+        assert_eq!(taxes_now(&s, e, &[]), e.ledger.taxes);
+        let press = |up, queued: &[Command]| {
+            let click = BudgetClick::Tax { row: 1, up };
+            budget_click(2, click, &s, Some(me), queued).unwrap()
+        };
+        let up = [press(true, &[])];
+        let gross: i64 = owned_planets(&s, me)
+            .map(|p| p.economy.gross_product + p.economy.trade)
+            .sum();
+        let more = balance_estimate(&s, me, &up) - 9_587;
+        println!("one more percent of {gross}: {more}");
+        assert!((more - gross / 100).abs() <= 2);
+        assert_eq!(ledger(&s, me, &up), ledger(&s, me, &[]));
+        let back = [up[0].clone(), press(false, &up)];
+        assert_eq!(balance_estimate(&s, me, &back), 9_587);
+    }
+
+    #[test]
+    fn unrest_marks_are_at_the_shares_that_buy_it_out() {
+        // The share is the least that pays for it.
+        assert_eq!(share_for(0, 5000), 0);
+        assert_eq!(share_for(-4, 5000), 0);
+        assert_eq!(share_for(1, 5000), 1);
+        assert_eq!(share_for(11, 5000), 3);
+        assert_eq!(share_for(2500, 5000), 500);
+        // Nothing to spend counts as one.
+        assert_eq!(share_for(3, 0), 3000);
+        let at = |parts: [f32; 3]| parts.map(|p| p * 243.0 - 10.0);
+        assert_eq!(unrest_marks([0; 3], 5000), at([0.0; 3]));
+        assert_eq!(unrest_marks([500, 0, 1000], 5000), at([0.1, 0.1, 0.3]));
+        assert_eq!(unrest_marks([4000, 4000, 1], 5000), at([0.8, 1.0, 1.0]));
+        // Only the unrest slider has them, unrest or not.
+        let s = state();
+        let (first, rows) = budget_tab(0, &Default::default(), &s, None, &[], None);
+        for (i, r) in std::iter::once(&first).chain(&rows).enumerate() {
+            for (mark, _) in UNREST_MARKS {
+                assert_eq!(r.hide.iter().any(|h| h == mark), i != UNREST_SLIDER);
+                assert_eq!(r.shift.contains_key(mark), i == UNREST_SLIDER);
+            }
+        }
     }
 
     /// QA's reading of the original's DEA Productivity from Population.

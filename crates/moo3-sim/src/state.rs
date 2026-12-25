@@ -231,35 +231,108 @@ pub struct PastRules {
     /// The places of the areas queued on a planet that leaves its owner stay
     /// queued, as until network protocol 28.
     pub lost_queue_keeps_places: bool,
+    /// The orbitals at a planet that leaves its owner stay the old owner's,
+    /// and a planet taken in a ground battle keeps its queues, as until
+    /// network protocol 30.
+    pub before_lost_orbitals: bool,
+    /// Nobody stays listed at a star for people settled over
+    /// ([`crate::system::OldClaim`]), and CLEAR AI ORDERS leaves an order to
+    /// settle a planet, as until 7d02dc3 (#563). That and the two rules below
+    /// changed while the network protocol stayed at 22.
+    pub before_old_claims: bool,
+    /// A gift costs the giver's casus belli, a planet given keeps the worth
+    /// it was sent with, and only a star with a planet of the taker's counts
+    /// as near, as until 3eb3667 (#558).
+    pub gifts_cost_giver: bool,
+    /// New ground units train twice on the turn they are made, as they join
+    /// the pool and again with it, as until 7297120 (#557). The rules
+    /// before that are those of 40ec0b2 (#553), the oldest kept.
+    pub recruits_train_twice: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 4] = [
+    pub const ALL: [PastRules; 8] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: true,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
             bills_lapse_in_elections: false,
             lost_queue_keeps_places: true,
+            before_lost_orbitals: true,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
         },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
             bills_lapse_in_elections: true,
             lost_queue_keeps_places: true,
+            before_lost_orbitals: true,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
         },
         PastRules {
             migration_by_star: false,
             before_lost_seats: true,
             bills_lapse_in_elections: true,
             lost_queue_keeps_places: true,
+            before_lost_orbitals: true,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
         },
         PastRules {
             migration_by_star: true,
             before_lost_seats: true,
             bills_lapse_in_elections: true,
             lost_queue_keeps_places: true,
+            before_lost_orbitals: true,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+        },
+        PastRules {
+            migration_by_star: true,
+            before_lost_seats: true,
+            bills_lapse_in_elections: true,
+            lost_queue_keeps_places: true,
+            before_lost_orbitals: true,
+            before_old_claims: true,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+        },
+        PastRules {
+            migration_by_star: true,
+            before_lost_seats: true,
+            bills_lapse_in_elections: true,
+            lost_queue_keeps_places: true,
+            before_lost_orbitals: true,
+            before_old_claims: true,
+            gifts_cost_giver: true,
+            recruits_train_twice: false,
+        },
+        PastRules {
+            migration_by_star: true,
+            before_lost_seats: true,
+            bills_lapse_in_elections: true,
+            lost_queue_keeps_places: true,
+            before_lost_orbitals: true,
+            before_old_claims: true,
+            gifts_cost_giver: true,
+            recruits_train_twice: true,
         },
     ];
 }
@@ -1975,7 +2048,10 @@ impl GameState {
                 // New ground units join the pool (empire slot 231), where
                 // they train once with the rest of it, further on this turn
                 // (`train_pool`).
-                for unit in i.recruits {
+                for mut unit in i.recruits {
+                    if self.past.recruits_train_twice {
+                        unit.train(crate::ground::Duty::Pool);
+                    }
                     crate::ground::return_to_pool(&mut e.troop_pool, unit);
                 }
                 // What its planets could not keep up.
@@ -3501,7 +3577,9 @@ impl GameState {
         let Some(rules) = self.races.clone() else {
             return;
         };
-        crate::exchange::revalue_gifts(self);
+        if !self.past.gifts_cost_giver {
+            crate::exchange::revalue_gifts(self);
+        }
         crate::exchange::revalue(&mut self.diplomacy, &self.empires, &self.galaxy);
         crate::diplomacy::mark_seen(&mut self.diplomacy, &self.galaxy);
         let parties = self.parties(&rules);
@@ -3578,9 +3656,13 @@ impl GameState {
         let parties = self.parties(&rules);
         let planets = crate::diplomacy::PlanetCounts::of(&self.galaxy);
         let mut rng = self.take_dice();
+        let mut by = std::borrow::Cow::Borrowed(&rules.diplomacy);
+        if self.past.gifts_cost_giver {
+            by.to_mut().gifts_cost_giver = true;
+        }
         let gains = crate::diplomacy::diplomacy_turn(
             &mut self.diplomacy,
-            &rules.diplomacy,
+            &by,
             &parties,
             &planets,
             &mut rng,
@@ -6985,8 +7067,10 @@ impl GameState {
                 tf.duty = None;
                 tf.route.clear();
                 // Settling a planet is such an order too (kind 1).
-                self.end_settling(task_force.0 as usize);
-                self.fleets.task_forces[task_force.0 as usize].colonize = None;
+                if !self.past.before_old_claims {
+                    self.end_settling(task_force.0 as usize);
+                    self.fleets.task_forces[task_force.0 as usize].colonize = None;
+                }
                 Ok(())
             }
             (Issuer::Empire(id), Command::ScrapTaskForce { task_force, on }) => {

@@ -3378,8 +3378,16 @@ fn a_new_unit_trains_once_the_turn_it_is_made() {
             .collect()
     };
     for _ in 0..10 {
+        let mut before = s.clone();
         s.advance_turn();
         if !infantry(&s).is_empty() {
+            // Until #557 they trained twice: a saved turn of that day.
+            let past = moo3_sim::PastRules {
+                recruits_train_twice: true,
+                ..Default::default()
+            };
+            before.advance_by(&[], past);
+            assert_eq!(infantry(&before), [(10, 1); 2], "by the earlier rule");
             break;
         }
     }
@@ -9026,6 +9034,161 @@ fn a_planet_that_leaves_its_owner_opens_its_queued_places() {
     check(&mut free);
     assert!(s.hand_over(star, orbit, owner, other));
     check(&mut s);
+}
+
+/// Two of `owner`'s orbitals at a planet, one at the next orbit, a system ship
+/// at its star and an orbital of `other`'s at the same orbit. What is still
+/// there of them, in that order.
+fn put_in_orbit(
+    s: &mut moo3_sim::GameState,
+    (star, orbit): (moo3_core::StarId, u8),
+    [owner, other]: [moo3_core::EmpireId; 2],
+) -> impl Fn(&moo3_sim::GameState) -> Vec<bool> {
+    let first = s.fleets.ships.len();
+    for (owner, orbit) in [
+        (owner, Some(orbit)),
+        (owner, Some(orbit)),
+        (owner, Some(orbit + 1)),
+        (owner, None),
+        (other, Some(orbit)),
+    ] {
+        s.fleets.ships.push(moo3_sim::fleet::Ship {
+            id: moo3_core::ShipId(s.fleets.ships.len() as u32),
+            owner,
+            design: 0,
+            star,
+            task_force: None,
+            gone: false,
+            regroup: 0,
+            settle: None,
+            people: None,
+            orbit,
+        });
+    }
+    move |s| s.fleets.ships[first..].iter().map(|x| !x.gone).collect()
+}
+
+/// The orbitals of a planet that leaves its owner are gone, whatever the
+/// reason (`0x6a2c40` deletes the planet's own list of ships); its system's
+/// ships and other planets' orbitals stay.
+#[test]
+fn a_planet_that_leaves_its_owner_loses_its_orbitals() {
+    use moo3_sim::breakaway::reason;
+    let mut s = two_races();
+    let (star, orbit) = home_planet(&s, 1);
+    let (other, owner) = (s.empires[0].id, s.empires[1].id);
+    let there = put_in_orbit(&mut s, (star, orbit), [owner, other]);
+    let left = [false, false, true, true, true];
+    for why in [reason::CONQUERED, reason::REVOLT, reason::DEPOPULATED] {
+        let mut empty = s.clone();
+        empty.abandon(star, orbit, why);
+        assert_eq!(there(&empty), left);
+    }
+    let mut free = s.clone();
+    assert!(free.break_away(star, orbit, reason::REVOLT).is_some());
+    assert_eq!(there(&free), left);
+    assert!(s.hand_over(star, orbit, owner, other));
+    assert_eq!(there(&s), left);
+}
+
+/// What stands on a planet stays when its people die out (`0x69c8b0` and
+/// `0x6a2c40` touch no area and no building but the seats): it is the
+/// bombardment before that strips it.
+#[test]
+fn a_planet_whose_people_die_out_keeps_its_areas_and_buildings() {
+    use moo3_sim::economy::AreaKind;
+    use moo3_sim::modifiers::Tag;
+    let mut s = two_races();
+    let (star, orbit) = home_planet(&s, 1);
+    let shop = Tag::new("Shop");
+    let p = planet_at(&mut s, star, orbit);
+    p.buildings = vec![shop];
+    for r in &mut p.body.regions {
+        r.areas.0[0] = Some(AreaKind::Industry);
+        r.area_buildings[0] = vec![shop];
+        r.population = moo3_core::Fixed::ZERO;
+    }
+    let before = p.clone();
+    s.abandon(star, orbit, moo3_sim::breakaway::reason::DEPOPULATED);
+    let p = planet_at(&mut s, star, orbit);
+    assert_eq!(p.owner, None);
+    assert_eq!(p.buildings, before.buildings);
+    for (now, was) in p.body.regions.iter().zip(&before.body.regions) {
+        assert_eq!(now.areas, was.areas);
+        assert_eq!(now.area_buildings, was.area_buildings);
+    }
+}
+
+/// A planet taken in a ground battle leaves its owner the same way: its queues
+/// are emptied, the place of a queued area opens, and its orbitals are gone.
+#[test]
+fn a_planet_taken_on_the_ground_loses_its_queues_and_orbitals() {
+    use moo3_sim::ground::{fight_ground_battles, GroundForce, Siege, Trooper, CONQUERED};
+    use moo3_sim::zoning::{Zone, OPEN, QUEUED};
+    let (mut s, _, _, star, orbit) = invasion_setup(Vec::new());
+    let (me, them) = (s.empires[1].id, s.empires[2].id);
+    let there = put_in_orbit(&mut s, (star, orbit), [them, me]);
+    let item = |design, region| moo3_sim::shipyard::BuildItem {
+        design,
+        count: 1,
+        cost: 100,
+        min_turns: 2,
+        turns: 0,
+        progress: 0,
+        building: None,
+        troop: false,
+        governor: true,
+        region,
+        scrap: false,
+    };
+    let zone = |state| Zone {
+        kind: 2,
+        asked: false,
+        state,
+        region: 0,
+    };
+    let p = planet_at(&mut s, star, orbit);
+    p.zones = vec![zone(QUEUED)];
+    p.improvement_queue = vec![item(2, Some(0))];
+    p.ship_queue = vec![item(0, None)];
+    p.planet_queue = vec![item(0, None)];
+    // Few are left to fight for it.
+    for (i, r) in (0..).zip(&mut p.body.regions) {
+        r.population = moo3_core::Fixed::from_int(i64::from(i == 0));
+    }
+    p.troops = vec![GroundForce {
+        empire: me,
+        units: vec![Trooper::default(); 40],
+        breaking: false,
+        kind: 0,
+        formed: None,
+        fought: false,
+        name: String::new(),
+    }];
+    s.ground.sieges = vec![Siege {
+        star,
+        orbit,
+        turns: 0,
+    }];
+    // Played by the rules of the build before, all of it stays.
+    let mut past = s.clone();
+    let rules = moo3_sim::PastRules::ALL[0];
+    assert!(rules.before_lost_orbitals && !rules.lost_queue_keeps_places);
+    assert_eq!(past.advance_by(&[], rules).ground[0].result, CONQUERED);
+    assert_eq!(planet_at(&mut past, star, orbit).owner, Some(me));
+    assert_eq!(there(&past)[..2], [true; 2]);
+    assert!(!planet_at(&mut past, star, orbit)
+        .improvement_queue
+        .is_empty());
+    let mut now = s.clone();
+    assert_eq!(now.advance(&[]).ground[0].result, CONQUERED);
+    assert_eq!(there(&now)[..2], [false; 2]);
+    assert_eq!(fight_ground_battles(&mut s)[0].result, CONQUERED);
+    assert_eq!(planet_at(&mut s, star, orbit).owner, Some(me));
+    assert_eq!(there(&s), [false, false, true, true, true]);
+    let p = planet_at(&mut s, star, orbit);
+    assert!(p.improvement_queue.is_empty() && p.ship_queue.is_empty() && p.planet_queue.is_empty());
+    assert_eq!(p.zones[0], zone(OPEN));
 }
 
 /// A dead empire's forces on another's planet go with it, and the regions it

@@ -31,10 +31,12 @@ and plays the turns again.
   different. Such a save loads only while the simulation can still play by the
   earlier rule (`moo3_sim::PastRules`, since 2026-12-25): a turn that comes
   out different is tried by each of those, so a game begun in one build and
-  carried on in the next loads too. Saves of builds before 7d02dc3 (#563) mostly stop
-  at their first turn: that change also made a loaded original save's start
-  another, and its rules are not kept. It left the network protocol at 22, so the
-  number does not tell those saves apart.
+  carried on in the next loads too. The rules go
+  back to 40ec0b2 (#553): a new game played on it or later loads. A game begun
+  from an original save goes back only to 7d02dc3 (#563), which also changed how
+  such a game starts. Before 40ec0b2 a person's tax rates were set at another
+  point of the turn, so those saves mostly stop. The builds from 40ec0b2 to
+  7d02dc3 all have network protocol 22, so the number does not tell them apart.
 * The file has a version number. Version 2 (plan 6.8) added the random
   events, the victories and the combat timer to the game's settings;
   version 1 files still load, with those at the settings every earlier
@@ -69,7 +71,8 @@ on the player's own game, so its saves hold what the order did.
 ## When a rule changes
 
 `crates/moo3-net/tests/saves/` keeps a save written by each build's rules,
-`rules-N.moo3save` for network protocol N. `crates/moo3-net/tests/saves.rs`
+`rules-N.moo3save` for network protocol N (`rules-22-40ec0b2.moo3save` is from
+an earlier build with the same number). `crates/moo3-net/tests/saves.rs`
 loads them all, and checks that today's build plays and writes the newest one
 byte for byte. When it fails after a change you meant to make:
 

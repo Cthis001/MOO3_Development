@@ -19,15 +19,11 @@ confirmed design that shows nowhere, MARK OBSOLETE and CLEAR QUEUED.
 
 ## For the fix threads
 
-- Faults 2, 3, 4 and 5 are the Ship Design thread's.
-- Faults 1 and 6 to 9 each went to a fix thread of their own on
-  2026-12-25.
-- Faults 10 (expedition), 11 (history graph) and 12 (`m` key) were found
-  later the same day and have no thread yet.
-- One general fix is worth weighing before five small ones: draw every
-  screen from the game with the player's waiting orders applied
-  (`main_screen::fleets_after` does this for task forces only).
-- Fault 7 needs a new order (no `Command` sets a research lock).
+- All twelve faults were fixed the same day: #569 (1, 10), #570 (6 to 9),
+  #572 (2 to 5), #574 (11, 12). The list carries a status table.
+- Still open: the smaller differences in the list's table, panel dragging
+  first among them.
+- The general fix exists now: `Session::view()` (#569, #572).
 
 ## How to redo or extend it
 

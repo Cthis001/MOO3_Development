@@ -5,7 +5,35 @@ show the original's buttons without doing what they do. This is the list of
 such controls across the client, worst first. It finds and reports only;
 no fix is in it. Plan: [`docs/plans/controls-audit.md`](../plans/controls-audit.md).
 
-Checked against `origin/main` at `d1347ad`.
+Checked against `origin/main` at `d1347ad`. The text below describes the
+port as it was then.
+
+## Status on 2026-12-25: all twelve faults are fixed
+
+| Fault | Fixed by |
+|---|---|
+| 1. New task force only after END TURN | #569 |
+| 2. Confirmed design shows nowhere | #572 |
+| 3. MARK OBSOLETE | #572 |
+| 4. Design name box | #572 |
+| 5. CLEAR QUEUED | #572 |
+| 6. Planets tab jump arrows | #570 |
+| 7. Research locks | #570 |
+| 8. Research slider thumbs | #570 |
+| 9. Calling a colony ship back | #570 |
+| 10. Deploy Expedition | #569 (checked again in #574) |
+| 11. History graph click and scroll bars | #574 |
+| 12. The `m` key | #574 |
+
+The root cause has its general fix too: `Session::view()` (#569, widened
+in #572) is the game with the waiting orders that show at once already
+carried out, and screens draw from it.
+
+Of the table of smaller differences (13): "DISCARD CHANGES?" is done
+(#572). Panels can be dragged about (row 7.14, 2026-12-25,
+[plan](../plans/panel-dragging-and-last-controls.md)). Ship Design's Stealth
+filter and held arrows are still open (said so in #574 and #572). The
+table's other rows were not looked at again after the fixes.
 
 ## How it was done
 

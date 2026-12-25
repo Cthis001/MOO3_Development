@@ -90,8 +90,8 @@ impl GameState {
     /// with no owner. Returns its new owner.
     ///
     /// Leaving (`0x6a2c40`) empties its build queues, the places of the
-    /// areas in them open again, and breaks up the
-    /// ground forces there but the heir's; a capital that leaves is no
+    /// areas in them open again, its orbitals are gone, and the
+    /// ground forces there break up but the heir's; a capital that leaves is no
     /// longer its empire's capital. `why` is kept for the
     /// reports the port does not make yet (only a conquest, which goes
     /// through ground combat, records a war loss).
@@ -125,6 +125,9 @@ impl GameState {
         let own = self.own_people(owner);
         let seats_go = !self.past.before_lost_seats;
         let opens = !self.past.lost_queue_keeps_places;
+        if !self.past.before_lost_orbitals {
+            lose_orbitals(&mut self.fleets, owner, star, orbit);
+        }
         if let Some(p) = self.planet_mut(star, orbit) {
             if seats_go {
                 // Not those on regions another empire holds (`0x6a2eb0`).
@@ -134,17 +137,9 @@ impl GameState {
                     .filter(mine)
                     .for_each(crate::planet_buildings::lose_seats);
             }
-            if opens {
-                // Item by item (`0x667370`): each area's place opens again.
-                for item in std::mem::take(&mut p.improvement_queue) {
-                    crate::zoning::unqueue(p, &item);
-                }
-            }
+            empty_queues(p, opens);
             p.owner = None;
             crate::migration::rename(&mut p.body.regions, own, None);
-            p.ship_queue.clear();
-            p.improvement_queue.clear();
-            p.planet_queue.clear();
             leave_targets(p, why);
         }
         if let Some(e) = self.empire_mut_by_id(owner) {
@@ -482,6 +477,7 @@ impl GameState {
         for (star, orbit, e) in settled {
             let own = self.own_people(e);
             let system = self.galaxy.systems.get_mut(star.0 as usize);
+            let system = system.filter(|_| !self.past.before_old_claims);
             if let Some(system) = system.and_then(Option::as_mut) {
                 system.settle_claims(orbit, e);
             }
@@ -519,6 +515,34 @@ impl GameState {
                 );
             }
             self.break_away(star, orbit, reason::REVOLT);
+        }
+    }
+}
+
+/// A planet leaving its owner has its three queues emptied (`0x6a2c40`), item
+/// by item (`0x667370`): with `opens` each queued area's place opens again.
+pub(crate) fn empty_queues(p: &mut crate::system::Planet, opens: bool) {
+    for item in std::mem::take(&mut p.improvement_queue) {
+        if opens {
+            crate::zoning::unqueue(p, &item);
+        }
+    }
+    p.ship_queue.clear();
+    p.planet_queue.clear();
+}
+
+/// The orbitals `owner` built at a planet go as it leaves, with no word to
+/// anyone: `0x6a2c40` deletes every ship on the planet's own list (`+0x194`).
+/// System ships are on their system's list, and stay.
+pub(crate) fn lose_orbitals(
+    fleets: &mut crate::fleet::Fleets,
+    owner: EmpireId,
+    star: StarId,
+    orbit: u8,
+) {
+    for s in &mut fleets.ships {
+        if s.owner == owner && s.star == star && s.orbit == Some(orbit) {
+            s.gone = true;
         }
     }
 }

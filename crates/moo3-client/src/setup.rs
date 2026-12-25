@@ -26,6 +26,11 @@ pub const GAME_ROW: f32 = 20.0;
 pub const PLAYER_EMPIRE: &str = "PlyrEmpR";
 pub const GAME_ROWS: usize = 10;
 const GAMES_THUMB: &str = "SH000000";
+/// Whether the screen offers room codes, which need a relay. On hold
+/// (cthis, 2026-12-24, plan 9.67): players connect by TCP/IP, so the third
+/// button is hidden as the original's closed service would be.
+pub const ROOM_CODES: bool = false;
+const ROOM_BUTTON: &str = "RBtnR003";
 /// The boxes for a room's code and the relay's address, which the port adds
 /// beside the third button ([`add_room_boxes`]).
 pub const ROOM_BOX: &str = "RoomCode";
@@ -362,6 +367,18 @@ impl Setup {
         self
     }
 
+    /// The game `game` is hosted at `at`: what the host does next, and the
+    /// port players from the internet need open.
+    pub fn hosted(&mut self, game: &str, at: &str, port: u16) {
+        self.hosting = true;
+        // Each line fits the message box, which does not wrap.
+        self.say(format!("Hosting {game} on {at}."));
+        self.say("Press LAUNCH when everyone has joined.");
+        self.say(format!("For internet players, open TCP port {port}"));
+        self.say("on your router and firewall. If you leave,");
+        self.say("the next host needs that port open too.");
+    }
+
     /// The hosted game's room is open: its code goes in the box, to pass on.
     pub fn room_open(&mut self, code: &str) {
         self.room_code = TextField::with(code, ROOM_CODE);
@@ -573,7 +590,7 @@ impl Setup {
                 self.focus = name.parse().ok().map(Field::Octet);
                 None
             }
-            (None, "RBtnR003" | ROOM_BOX | RELAY_BOX) => {
+            (None, ROOM_BUTTON | ROOM_BOX | RELAY_BOX) if ROOM_CODES => {
                 // While a game is hosted or joined the way in stays.
                 if !(self.hosting || self.joining) {
                     self.connect = Connect::Room;
@@ -696,7 +713,11 @@ impl Setup {
         let skip = relay.chars().count().saturating_sub(RELAY_SHOWN);
         view.texts
             .insert(RELAY_BOX.into(), relay.chars().skip(skip).collect());
-        view.texts.insert("RBtnR003".into(), "Room code".into());
+        if ROOM_CODES {
+            view.texts.insert(ROOM_BUTTON.into(), "Room code".into());
+        } else {
+            view.hide.push(ROOM_BUTTON.into());
+        }
         view.radio.insert(
             "CnTypesR".into(),
             match self.connect {
@@ -1115,10 +1136,31 @@ mod tests {
     }
 
     #[test]
+    fn the_screen_offers_lan_and_ip_address_only() {
+        let mut s = Setup::new("Ann");
+        assert!(s.content().view.hide.iter().any(|h| h == ROOM_BUTTON));
+        for name in [ROOM_BUTTON, ROOM_BOX, RELAY_BOX] {
+            assert_eq!(s.click(name, "", None), None);
+            assert_eq!((s.connect, s.panel, s.focus), (Connect::Lan, None, None));
+        }
+    }
+
+    #[test]
+    fn a_host_is_told_which_port_to_open() {
+        let mut s = Setup::new("Ann");
+        s.hosted("Ann's game", "0.0.0.0:25711", PORT);
+        assert!(s.hosting);
+        assert!(s.lines[1].contains("LAUNCH"));
+        assert!(s.lines[2].contains("open TCP port 25711"), "{}", s.lines[2]);
+        assert!(s.lines.len() <= SHOWN_LINES);
+    }
+
+    /// The room codes' own rules, which wait behind [`ROOM_CODES`].
+    #[test]
     fn a_room_is_opened_and_joined_by_its_code() {
         let mut s = Setup::new("Ann");
-        assert_eq!(s.click("RBtnR003", "Room code", None), None);
-        assert_eq!((s.connect, s.panel), (Connect::Room, Some(Panel::Join)));
+        (s.connect, s.panel) = (Connect::Room, Some(Panel::Join));
+        s.focus_on(Field::RoomCode);
         assert_eq!(typed(&mut s, "k7q2mxz"), None);
         assert_eq!(s.room_code.text, "K7Q2MX");
         // It needs the relay's address too.
@@ -1126,7 +1168,8 @@ mod tests {
         assert!(s.lines.last().unwrap().contains("relay"));
         s.click("createR", "CREATE GAME", None);
         assert_eq!(s.click("createR", "CREATE", Some(Panel::Create)), None);
-        assert_eq!(s.click(RELAY_BOX, "", None), None);
+        s.panel = Some(Panel::Join);
+        s.focus_on(Field::Relay);
         typed(&mut s, "relay.example.org");
         assert_eq!(
             s.key(&Key::Enter),
@@ -1149,7 +1192,7 @@ mod tests {
         // Once it is open, the box shows the code and keeps it.
         s.hosting = true;
         s.room_open("ABC234");
-        s.click(ROOM_BOX, "", None);
+        s.focus_on(Field::RoomCode);
         s.key(&Key::Backspace);
         assert_eq!(s.room_code.text, "ABC234");
         assert_eq!(s.panel, Some(Panel::Create));
