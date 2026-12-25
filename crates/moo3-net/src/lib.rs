@@ -70,8 +70,10 @@ pub use turn::{
 /// 33 the order that ends the computer's duties of the player's task forces;
 /// 34 the advisers of a person who has their empire back give orders that turn;
 /// 35 a person's kept tax and spending orders age as the original's do, and the
-/// order for a share another slider pushed.
-pub const PROTOCOL: u16 = 35;
+/// order for a share another slider pushed; 36 people on a planet nobody owns
+/// grow and move by a limit that counts their empire's technologies on its
+/// moons alone.
+pub const PROTOCOL: u16 = 36;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

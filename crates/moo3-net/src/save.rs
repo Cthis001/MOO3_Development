@@ -234,9 +234,12 @@ impl SaveGame {
         let first = start(PastRules::default())?;
         let today = self.replay_to_last(|_| first);
         if today.is_err() && self.original.is_some() {
-            let first = start(PastRules::ALL[0])?;
-            if let Ok(played) = self.replay_to_last(|_| first) {
-                return Ok(played);
+            // The newest build whose start was another.
+            if let Some(past) = PastRules::ALL.into_iter().find(|p| p.before_kept_orders) {
+                let first = start(past)?;
+                if let Ok(played) = self.replay_to_last(|_| first) {
+                    return Ok(played);
+                }
             }
         }
         today.map_err(|e| e.to_string())

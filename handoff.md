@@ -3,8 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before
-(keys behind questions) is in
-[`docs/handoffs/keys-behind-questions/`](docs/handoffs/keys-behind-questions/handoff.md): its
+(SURVEY's most people) is in
+[`docs/handoffs/survey-most-people/`](docs/handoffs/survey-most-people/handoff.md): its
 "Left" still stands, as do the older handoffs it names.
 
 ## What this thread did

@@ -1,7 +1,6 @@
 # Handoff: hand-set taxes and spending are kept as the original keeps them (row 9.8), 2026-12-25
 
-This file holds only the last thread's notes for the next one. Each thread
-replaces it; it is not a log. Status lives in
+Status lives in
 [`docs/project-plan.md`](../../project-plan.md). The handoff before
 (ships and banners on the star map) is in
 [`docs/handoffs/map-fleets-and-banners/`](../map-fleets-and-banners/handoff.md):

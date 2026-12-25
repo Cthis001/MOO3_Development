@@ -461,19 +461,13 @@ impl RaceInfo<'_> {
         planet: &Planet,
         mods: &Modifiers,
     ) -> Fixed {
-        let max_pop = Tag::new("MaxPop");
         region_limit(
             tables,
             &planet.body,
             &planet.moons,
             self.habitability,
             self.lifestyle,
-            CapModifiers {
-                max_pop: mods.add(max_pop),
-                max_pop_mult: mods.mul(max_pop),
-                min_max_pop: mods.add(Tag::new("MnMaxPop")),
-                class_shift: crate::terraform::level(mods),
-            },
+            CapModifiers::of(mods),
         )
     }
 
@@ -494,7 +488,7 @@ impl RaceInfo<'_> {
         self.region_limits_as(
             &rules.population,
             planet,
-            mods,
+            (mods, mods),
             &lists,
             planet.owner.is_some(),
         )
@@ -505,22 +499,19 @@ impl RaceInfo<'_> {
     /// before the turn's colony ships land, so on the turn a planet is
     /// settled its regions still have an unowned planet's lists: no
     /// ecosystem scaling, and its specials twice
-    /// ([`crate::specials::copies`]).
+    /// ([`crate::specials::copies`]). The planet's own figure reads the
+    /// first modifiers, its moons' shares the second
+    /// ([`PlanetLists::terms`]).
     pub fn region_limits_as(
         &self,
         tables: &PopulationTables,
         planet: &Planet,
-        mods: &Modifiers,
+        (mods, moons): (&Modifiers, &Modifiers),
         lists: &[Modifiers],
         owned: bool,
     ) -> Vec<Fixed> {
         let max_pop = Tag::new("MaxPop");
-        let base = CapModifiers {
-            max_pop: mods.add(max_pop),
-            max_pop_mult: mods.mul(max_pop),
-            min_max_pop: mods.add(Tag::new("MnMaxPop")),
-            class_shift: crate::terraform::level(mods),
-        };
+        let (base, moons) = (CapModifiers::of(mods), CapModifiers::of(moons));
         let copies = if owned { 1 } else { 2 };
         let moons = planet.moons.iter().fold(Fixed::ZERO, |a, m| {
             a + moon_share(
@@ -529,7 +520,7 @@ impl RaceInfo<'_> {
                 planet.body.size,
                 self.habitability,
                 self.lifestyle,
-                base,
+                moons,
             )
         });
         planet
@@ -898,7 +889,7 @@ impl GrowthTerms {
         tables: &PopulationTables,
         planet: &Planet,
         info: &RaceInfo<'_>,
-        (mods, growth): (&Modifiers, &Modifiers),
+        (mods, moons, growth): (&Modifiers, &Modifiers, &Modifiers),
         lists: &[Modifiers],
         owned: bool,
     ) -> Self {
@@ -914,7 +905,7 @@ impl GrowthTerms {
             "mPopGrow"
         });
         Self {
-            limits: info.region_limits_as(tables, planet, mods, lists, owned),
+            limits: info.region_limits_as(tables, planet, (mods, moons), lists, owned),
             class: climate_class(tables, &planet.body, info.habitability),
             food,
             tag,
@@ -966,6 +957,9 @@ pub(crate) struct PlanetLists {
     pub(crate) copies: usize,
     /// Whether the lists were built for an owned planet.
     owned: bool,
+    /// Whether the asker's `MaxPop` and `MnMaxPop` count in the planet's own
+    /// figure, not in its moons' shares alone ([`PlanetLists::terms`]).
+    whole: bool,
 }
 
 impl PlanetLists {
@@ -1000,7 +994,15 @@ impl PlanetLists {
             regions: region_lists(rules, planet),
             copies,
             owned,
+            whole: planet.owner.is_some(),
         }
+    }
+
+    /// The lists by the rule until network protocol 35, if `past`
+    /// ([`crate::state::PastRules::holders_limits_whole`]).
+    pub(crate) fn by_past(mut self, past: bool) -> Self {
+        self.whole |= past;
+        self
     }
 
     /// The lists of a planet nobody had settled when they were built: it
@@ -1034,10 +1036,21 @@ impl PlanetLists {
         (0..self.copies).fold(race.mul(tag) * self.chain.mul(tag), |a, _| a * own)
     }
 
+    /// The chain as the planet's own figure reads it.
+    fn own_chain(&self) -> impl Iterator<Item = Entry> + '_ {
+        let left_out = [Tag::new("MaxPop"), Tag::new("MnMaxPop")];
+        let entries = self.chain.0.iter().enumerate();
+        entries
+            .filter(move |(i, e)| self.whole || *i >= self.asker || !left_out.contains(&e.tag))
+            .map(|(_, e)| *e)
+    }
+
     /// What `info`'s people read here. On a planet nobody owns the asking
-    /// empire's technologies count for the limit (`0x6bc420` asks for the
-    /// region's holder) but not for how fast people grow, which only
-    /// reads the planet's own chain.
+    /// empire's technologies count for the moons' shares of the limit
+    /// (`0x6b1e30`), but its `MaxPop` and `MnMaxPop` not for the planet's own
+    /// figure (`0x6bc420` adds them for the Guardian's planets only, and
+    /// `0x698f60` reads the owner's `MnMaxPop`), nor any of them for how
+    /// fast people grow, which only reads the planet's own chain.
     pub(crate) fn terms(
         &self,
         tables: &PopulationTables,
@@ -1046,6 +1059,8 @@ impl PlanetLists {
     ) -> GrowthTerms {
         let mut mods = self.row(info);
         mods.0.extend_from_slice(&self.chain.0);
+        let mut own = self.row(info);
+        own.0.extend(self.own_chain());
         let mut growth = self.row(info);
         let from = if self.owned { 0 } else { self.asker };
         growth.0.extend_from_slice(&self.chain.0[from..]);
@@ -1053,7 +1068,7 @@ impl PlanetLists {
             tables,
             planet,
             info,
-            (&mods, &growth),
+            (&own, &mods, &growth),
             &self.regions,
             self.owned,
         )
@@ -1063,30 +1078,26 @@ impl PlanetLists {
     /// region is ([`crate::population::empty_limit`]), with the same
     /// lists as [`RaceInfo::region_limits_as`].
     pub(crate) fn empty_limits(&self, tables: &PopulationTables, planet: &Planet) -> Vec<Fixed> {
-        let mods = &self.chain;
         let max_pop = Tag::new("MaxPop");
-        let base = CapModifiers {
-            max_pop: mods.add(max_pop),
-            max_pop_mult: mods.mul(max_pop),
-            min_max_pop: mods.add(Tag::new("MnMaxPop")),
-            class_shift: crate::terraform::level(mods),
-        };
+        let whole = CapModifiers::of(&self.chain);
+        let base = CapModifiers::of(&Modifiers(self.own_chain().collect()));
         planet
             .body
             .regions
             .iter()
             .zip(&self.regions)
             .map(|(r, own)| {
-                let mut caps = base;
+                let (mut caps, mut moons) = (base, whole);
                 for _ in 0..self.copies {
                     caps.max_pop += own.add(max_pop);
                     caps.max_pop_mult = caps.max_pop_mult * own.mul(max_pop);
+                    moons.max_pop += own.add(max_pop);
                 }
                 if self.owned {
                     caps.max_pop_mult =
                         caps.max_pop_mult * ecosystem_mult(tables, r.listed_ecosystem());
                 }
-                crate::population::empty_limit(tables, &planet.body, &planet.moons, caps)
+                crate::population::empty_limit(tables, &planet.body, &planet.moons, (caps, moons))
             })
             .collect()
     }
@@ -1118,18 +1129,19 @@ struct Asker<'a> {
 /// settled this turn (`fresh`, by star and orbit): the colony ships land
 /// before growth, after the turn's lists were built
 /// ([`PlanetLists::new`]). There a region's limit counts the technologies
-/// of the empire that holds the region (`+0x8`), its growth rate does not
-/// ([`PlanetLists::terms`]). One where nobody lived either (`bare`) does
+/// of the empire that holds the region (`+0x8`) in the moons' shares, its
+/// growth rate does not ([`PlanetLists::terms`]). One where nobody lived either (`bare`) does
 /// not read its own list ([`PlanetLists::bare`]).
 ///
 /// Returns each region's change, planet by planet in the systems' order,
-/// for [`apply_growth`].
+/// for [`apply_growth`]. `past` is [`PlanetLists::by_past`]'s.
 pub(crate) fn grow(
     rules: &RaceRules,
     systems: &[Option<StarSystem>],
     empires: &[(u8, &[Entry])],
     fresh: &[(moo3_core::StarId, u8)],
     bare: &[(moo3_core::StarId, u8)],
+    past: bool,
 ) -> Vec<Vec<Fixed>> {
     let tables = &rules.population;
     let mut out = Vec::new();
@@ -1162,7 +1174,7 @@ pub(crate) fn grow(
                         .and_then(|o| Some((o, empires.get(o.0 as usize)?)))
                         .and_then(|(o, &(c, fx))| rules.race_for(o, c).map(|i| (i, fx)));
                     let read = who.as_ref().map(|(i, fx)| (i, *fx));
-                    let mut lists = PlanetLists::new(rules, planet, read, fresh);
+                    let mut lists = PlanetLists::new(rules, planet, read, fresh).by_past(past);
                     if bare {
                         lists = lists.bare();
                     }

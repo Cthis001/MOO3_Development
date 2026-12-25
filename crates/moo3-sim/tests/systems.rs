@@ -2631,22 +2631,29 @@ fn a_planets_own_specials_miss_the_landing() {
     assert!(people(&mut slow) < people(&mut plain));
 }
 
-/// On a planet nobody owns the technologies of the empire that holds a
-/// region count for its limit (`0x6bc420`), not for how fast its people
-/// grow.
+/// On a planet nobody owns the `MaxPop` technologies of the empire that
+/// holds a region count for its limit on the planet's moons (`0x6b1e30`),
+/// not on the planet itself (`0x6bc420`), and its growth technologies not
+/// at all. Until network protocol 35 they counted on the planet too.
 #[test]
-fn a_holders_technologies_raise_the_limit_only() {
+fn a_holders_technologies_raise_the_moons_shares_only() {
     use moo3_core::Fixed;
     use moo3_sim::modifiers::{Combine, Entry, Tag};
     let (mut s, me, home, orbit, _) = settlers_at_home();
     let own = moo3_sim::migration::people_of(&s.races.as_ref().unwrap().race(0).unwrap());
     let half = Fixed::from_ratio(1, 2).unwrap();
-    let r = &mut planet_at(&mut s, home, orbit).body.regions[0];
+    let p = planet_at(&mut s, home, orbit);
+    p.moons.clear();
+    let r = &mut p.body.regions[0];
     (r.population, r.people, r.holder) = (half, Some(own), Some(me));
-    let grown = |entry: Option<Entry>| {
+    let mut moon = s.clone();
+    let p = planet_at(&mut moon, home, orbit);
+    p.moons = vec![p.body.clone()];
+    let today = moo3_sim::PastRules::default();
+    let grown = |s: &moo3_sim::GameState, entry: Option<Entry>, rules| {
         let mut s = s.clone();
         s.empires[me.0 as usize].tech.effects.0.extend(entry);
-        s.advance(&[]);
+        s.advance_by(&[], rules);
         let p = planet_at(&mut s, home, orbit);
         assert_eq!(p.owner, None);
         p.body.regions[0].population
@@ -2658,10 +2665,16 @@ fn a_holders_technologies_raise_the_limit_only() {
             value: Fixed::from_int(value),
         })
     };
-    let plain = grown(None);
+    let plain = grown(&s, None, today);
     assert!(plain > half);
-    assert_eq!(grown(entry("mPopGrow", Combine::Mul, 2)), plain);
-    assert!(grown(entry("MaxPop", Combine::Add, 5)) > plain);
+    assert_eq!(grown(&s, entry("mPopGrow", Combine::Mul, 2), today), plain);
+    let more = entry("MaxPop", Combine::Add, 5);
+    assert_eq!(grown(&s, more, today), plain);
+    assert!(grown(&moon, more, today) > grown(&moon, None, today));
+    // Saves from before play as they did.
+    let past = moo3_sim::PastRules::ALL[0];
+    assert!(past.holders_limits_whole && !past.before_kept_orders);
+    assert!(grown(&s, more, past) > plain);
 }
 
 /// A game with two empires and one of the first empire's task forces
@@ -9198,7 +9211,7 @@ fn a_planet_taken_on_the_ground_loses_its_queues_and_orbitals() {
     }];
     // Played by the rules of the build before, all of it stays.
     let mut past = s.clone();
-    let rules = moo3_sim::PastRules::ALL[2];
+    let rules = moo3_sim::PastRules::ALL[3];
     assert!(rules.before_lost_orbitals && !rules.lost_queue_keeps_places);
     assert_eq!(past.advance_by(&[], rules).ground[0].result, CONQUERED);
     assert_eq!(planet_at(&mut past, star, orbit).owner, Some(me));

@@ -2927,7 +2927,9 @@ pub fn planet_info_content(
     let info = rules
         .zip(state.empire(me))
         .and_then(|(r, e)| r.race_for(e.id, e.race));
-    let most = state.planet_limit(p).to_f64();
+    // Empty regions go by the player's own species (`0x573274`).
+    let own = info.as_ref().map(|i| i.race.species as u8);
+    let most = state.planet_room(p, me, own).to_f64();
     t.insert(
         "PopulatR#2".into(),
         format!("{} / {}", people.round() as i64, most.round() as i64),

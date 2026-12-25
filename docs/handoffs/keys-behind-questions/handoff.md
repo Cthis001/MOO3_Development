@@ -1,17 +1,16 @@
 # Handoff: keys behind questions, panels and notes (row 9.22), 2026-12-25
 
-This file holds only the last thread's notes for the next one. Each thread
-replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](../../../docs/project-plan.md). The handoff before
+Status lives in
+[`docs/project-plan.md`](../../project-plan.md). The handoff before
 (hand-set taxes and spending) is in
-[`docs/handoffs/kept-orders/`](../../../docs/handoffs/kept-orders/handoff.md): its "Left"
+[`docs/handoffs/kept-orders/`](../kept-orders/handoff.md): its "Left"
 still stands, as do the older handoffs it names.
 
 ## What this thread did
 
-Plan: [`docs/plans/keys-behind-questions.md`](../../../docs/plans/keys-behind-questions.md). The
+Plan: [`docs/plans/keys-behind-questions.md`](../../plans/keys-behind-questions.md). The
 table of every key behind every kind of panel is in
-[`ui-layouts.md`](../../../docs/reverse-engineering/ui-layouts.md), "Keys behind panels, notes and
+[`ui-layouts.md`](../../reverse-engineering/ui-layouts.md), "Keys behind panels, notes and
 questions".
 
 * Panels lie over each other: the one on top keeps its field in `Hud`, those it covers
@@ -21,7 +20,7 @@ questions".
   work behind a Master's note.
 * No key ends the program: Escape on the main menu does nothing.
 * Escape follows the original's order, with its dead cases
-  ([`docs/original-bugs.md`](../../../docs/original-bugs.md)).
+  ([`docs/original-bugs.md`](../../original-bugs.md)).
 * Client only: no turn rule, state hash or `PROTOCOL` changed.
 
 ## Left
