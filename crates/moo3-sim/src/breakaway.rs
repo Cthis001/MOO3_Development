@@ -122,7 +122,16 @@ impl GameState {
             }
         }
         let own = self.own_people(owner);
+        let seats_go = !self.past.before_lost_seats;
         if let Some(p) = self.planet_mut(star, orbit) {
+            if seats_go {
+                // Not those on regions another empire holds (`0x6a2eb0`).
+                let mine = |r: &&mut crate::system::Region| r.holder.map_or(true, |h| h == owner);
+                let regions = p.body.regions.iter_mut();
+                regions
+                    .filter(mine)
+                    .for_each(crate::planet_buildings::lose_seats);
+            }
             p.owner = None;
             crate::migration::rename(&mut p.body.regions, own, None);
             p.ship_queue.clear();
@@ -483,6 +492,13 @@ impl GameState {
                     crate::reports::Report::new(owner, crate::reports::kind::LOST_PLANET_POP_DOWN)
                         .value1(crate::reports::Value::Planet { star, orbit }),
                 );
+            }
+            // Here the seats go from every region, whoever holds it.
+            if !self.past.before_lost_seats {
+                if let Some(p) = self.planet_mut(star, orbit) {
+                    let regions = p.body.regions.iter_mut();
+                    regions.for_each(crate::planet_buildings::lose_seats);
+                }
             }
             self.abandon(star, orbit, why);
         }

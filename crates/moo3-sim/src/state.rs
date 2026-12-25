@@ -219,14 +219,27 @@ pub struct PastRules {
     /// Migrants leave system by system in star order, as until network
     /// protocol 22, not in the order the empire gained its systems.
     pub migration_by_star: bool,
+    /// Without the rules of plan rows 9.95, 9.97 and 9.98: a lost region
+    /// keeps its seats of government, and so does a system's old main
+    /// planet; a dead empire's regions stay its own; a killed project is
+    /// not rolled again; and a planet with money for its clean-up alone
+    /// still splits it.
+    pub before_lost_seats: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 1] = [PastRules {
-        migration_by_star: true,
-    }];
+    pub const ALL: [PastRules; 2] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: true,
+        },
+        PastRules {
+            migration_by_star: true,
+            before_lost_seats: true,
+        },
+    ];
 }
 
 /// The task forces one issuer's orders have formed so far this turn. A
@@ -284,7 +297,7 @@ pub struct GameState {
     pub skip: Skip,
     /// The rules of the turn being played ([`GameState::advance_by`]).
     /// Today's between turns, so neither saved nor hashed.
-    past: PastRules,
+    pub(crate) past: PastRules,
     /// What each empire has explored.
     pub fog: crate::fog::Fog,
     /// Which empires have had each entourage leader.
@@ -1868,6 +1881,7 @@ impl GameState {
                     oppression: e.oppression,
                     slave_oppression: e.slave_oppression,
                     effects: fx,
+                    tech: &e.tech,
                     holdings: &e.holdings,
                     kept_orders: &e.kept_orders,
                     // Kept for exactly those whose turn opened as a
@@ -1917,6 +1931,7 @@ impl GameState {
                                 crate::piracy::built_guard(d.kind, d.hull_size, item.count)
                             })
                     },
+                    old_main_keeps: self.past.before_lost_seats,
                 },
                 (&mut rng, &mut shared),
             );
@@ -3011,6 +3026,9 @@ impl GameState {
             let freed = crate::spies::cut_off(&mut self.spies, u, id);
             self.reports.extend(freed);
         }
+        if !self.past.before_lost_seats {
+            self.end_occupations(id);
+        }
         self.victory.deaths.push(crate::victory::Death {
             empire: id,
             reason,
@@ -3031,6 +3049,27 @@ impl GameState {
                 crate::victory::kind::CONQUEST,
                 self.turn,
             );
+        }
+    }
+
+    /// `dead`'s ground forces on other empires' planets, and on free ones, go
+    /// with it, back to no pool, and the regions it holds on those planets go
+    /// to the planet's owner at Unrest2 (empire slot 125, `0x676df0`; planet
+    /// slot 314, `0x6a56f0`). Regions on a planet where none of its forces
+    /// stands stay in its name.
+    fn end_occupations(&mut self, dead: EmpireId) {
+        let systems = self.galaxy.systems.iter_mut().flatten();
+        for p in systems.flat_map(|s| &mut s.planets) {
+            if p.owner == Some(dead) || !p.troops.iter().any(|f| f.empire == dead) {
+                continue;
+            }
+            p.troops.retain(|f| f.empire != dead);
+            for r in &mut p.body.regions {
+                if r.holder == Some(dead) {
+                    r.holder = None;
+                    r.unrest_state = crate::ground::RETAKEN;
+                }
+            }
         }
     }
 
@@ -4056,16 +4095,7 @@ impl GameState {
         let planets = self.galaxy.systems.iter_mut().flatten();
         let planets = planets.flat_map(|s| &mut s.planets);
         for p in planets.filter(|p| p.owner == Some(id)) {
-            let mut place = 0;
-            p.ship_queue.retain_mut(|item| {
-                place += 1;
-                let ship = !item.troop && item.building.is_none() && item.region.is_none();
-                if place > 3 || !ship || !which(item.design) {
-                    return true;
-                }
-                item.scrap |= started && item.progress != 0;
-                item.progress != 0
-            });
+            crate::shipyard::drop_ships(&mut p.ship_queue, &which, started);
         }
     }
 
@@ -4699,6 +4729,7 @@ impl GameState {
                 over: tag("TechOver"),
                 disc: tag("TechDisc"),
                 pos: tag("TechPosO"),
+                killed_keeps: self.past.before_lost_seats,
             };
             // Each field that completes a level is told
             // (`TechTheoreticalComplete`), with the level.
@@ -4753,23 +4784,15 @@ impl GameState {
     }
 
     /// The game as `me` sees it with `orders` given and the turn not ended:
-    /// the task forces and ground forces they form are there, as in the
-    /// original, which makes them as the player accepts them. The turn's own
-    /// rules make them, and each has the number an order names it by this
-    /// turn ([`Made`]). Other orders are left to the screens, which show them
-    /// as waiting. This is for looking at only: the turn is played from the
-    /// game itself.
-    pub fn with_forces_formed(&self, me: EmpireId, orders: &[Command]) -> GameState {
+    /// those that show at once ([`Command::shows_at_once`]) are carried out,
+    /// one after another as given, by the turn's own rules. Each task force
+    /// formed has the number an order names it by this turn ([`Made`]). Other
+    /// orders are left to the screens, which show them as waiting. This is for
+    /// looking at only: the turn is played from the game itself.
+    pub fn with_orders_shown(&self, me: EmpireId, orders: &[Command]) -> GameState {
         let mut seen = self.clone();
         let mut made = Made::new(self.fleets.task_forces.len());
-        for c in orders {
-            let ground = matches!(
-                c,
-                Command::LoadTroops { .. } | Command::GarrisonTroops { .. }
-            );
-            if !ground && !c.forms_task_force() {
-                continue;
-            }
+        for c in orders.iter().filter(|c| c.shows_at_once()) {
             let count = seen.fleets.task_forces.len();
             // The turn refuses what is refused here, and says so then.
             let _ = seen.carry_out(Issuer::Empire(me), &mut c.clone(), &mut made);
@@ -7099,19 +7122,31 @@ impl GameState {
                 if *level > 6 {
                     return Err(Rejection::Invalid("funding levels are 0 to 6".into()));
                 }
-                let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                let keeps = self.past.before_lost_seats;
+                let mut rng = self.take_dice();
+                let Some(e) = self.empire_mut(id) else {
+                    self.keep_dice(rng);
+                    return Err(Rejection::NoSuchIssuer);
+                };
                 // The original funds whatever project it finds; its screen
                 // only offers those being researched, so only those are
                 // accepted here.
-                match e.tech.apps.get_mut(app).and_then(|a| a.project.as_mut()) {
-                    Some(p) if p.state == crate::projects::state::AVAILABLE => {
-                        p.fund(*level);
+                let project = e.tech.apps.get_mut(app);
+                let done = match project.and_then(|a| Some((a.first_level, a.project.as_mut()?))) {
+                    Some((first, p)) if p.state == crate::projects::state::AVAILABLE => {
+                        if *level == 0 && !keeps {
+                            p.kill(&rules.research, app, first, &mut rng);
+                        } else {
+                            p.fund(*level);
+                        }
                         Ok(())
                     }
                     _ => Err(Rejection::Invalid(format!(
                         "{technology} is not being researched"
                     ))),
-                }
+                };
+                self.keep_dice(rng);
+                done
             }
             (
                 Issuer::Empire(id),
@@ -7534,6 +7569,7 @@ impl EventHost<'_> {
             over: tag("TechOver"),
             disc: tag("TechDisc"),
             pos: tag("TechPosO"),
+            killed_keeps: self.state.past.before_lost_seats,
         }
     }
 

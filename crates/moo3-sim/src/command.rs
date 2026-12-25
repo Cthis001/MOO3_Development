@@ -804,6 +804,21 @@ impl Command {
         )
     }
 
+    /// Whether the player sees what the order does before the turn is played
+    /// ([`crate::GameState::with_orders_shown`]): it puts together a task
+    /// force or a ground force, or changes the empire's ship designs.
+    pub fn shows_at_once(&self) -> bool {
+        self.forms_task_force()
+            || matches!(
+                self,
+                Command::LoadTroops { .. }
+                    | Command::GarrisonTroops { .. }
+                    | Command::AddDesign { .. }
+                    | Command::DeleteDesign { .. }
+                    | Command::SetDesignObsolete { .. }
+            )
+    }
+
     /// Takes the order at `at` out of a player's `orders` for the turn. When
     /// it forms a task force, the orders given to that one go too, and
     /// those to the ones formed after it follow their new numbers: `first` is

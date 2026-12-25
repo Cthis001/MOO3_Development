@@ -1319,6 +1319,9 @@ struct Hud {
     analysed: Option<EmpireId>,
     /// The shipyards' NEW DESIGN tab.
     new_design: main_screen::NewDesign,
+    /// What was typed in the NAME box on CURRENT DESIGNS, with what was
+    /// picked then: it changes no design, and goes with the next pick.
+    current_name: Option<(main_screen::CurrentPicks, main_screen::NameBox)>,
     /// Whether the shipyards' design panel shows CURRENT DESIGNS rather
     /// than NEW DESIGN (as it opens, `0x90b084` set), and what CURRENT
     /// DESIGNS has picked.
@@ -2568,6 +2571,7 @@ impl Hud {
             budget_item: 0,
             analysed: None,
             new_design: Default::default(),
+            current_name: None,
             design_current: false,
             current_picks: main_screen::CurrentPicks::default(),
             designs_bar: Bar::default(),
@@ -3269,6 +3273,7 @@ impl Hud {
             || self.formation.take().is_some()
             || self.task_force.as_mut().is_some_and(|f| f.escape())
             || self.task_force.take().is_some()
+            || (self.new_design_open() && self.new_design.asks.take().is_some())
             || self.open.take().is_some()
             || self.system_view.take().is_some()
             || self.selected.take().is_some()
@@ -4557,6 +4562,10 @@ impl Hud {
             if let Some((mut view, bucket, ..)) =
                 main_screen::current_design_view(state, player, &self.names, self.current_picks)
             {
+                if let Some(name) = self.typed_current_name() {
+                    view.texts
+                        .insert(main_screen::DESIGN_NAME.into(), name.shown());
+                }
                 // CURRENT DESIGNS' own layout goes where NEW DESIGN's is.
                 view.hide.push(main_screen::NEW_DESIGN_TAB.into());
                 view.hide.push(main_screen::DESIGN_TAB_STRIPS[1].into());
@@ -6545,6 +6554,15 @@ impl Hud {
             }
             return (true, None);
         }
+        if let Some(ask) = self.design_asks() {
+            self.design_answer(ask, q, state, player);
+            return (true, None);
+        }
+        // The NAME box loses the keys to a click anywhere else.
+        self.new_design.name.typing = false;
+        if let Some((_, name)) = &mut self.current_name {
+            name.typing = false;
+        }
         // The chat panel works while waiting for the other players too.
         if let Some(at) = self.chat_at() {
             use moo3_client::chat;
@@ -6737,6 +6755,12 @@ impl Hud {
         }
         if let Some((screen, origin, content)) = self.open_content(state, player, queued) {
             let tables = moo3_client::screen::areas(screen, origin, &View::default());
+            if screen.name == main_screen::SHIPYARDS && !self.ship_fleets && !right {
+                if let Some(x) = design_name_at(&tables, q) {
+                    self.design_name_click(x, state, player);
+                    return (true, None);
+                }
+            }
             // The shipyards' item panels, their lists and their buttons.
             if self.new_design_open() && screen.name == main_screen::SHIPYARDS {
                 let mut nd = self.new_design.clone();
@@ -6751,7 +6775,9 @@ impl Hud {
             let close = moo3_client::screen::hit(&tables, q)
                 .is_some_and(|a| a.label.eq_ignore_ascii_case("close"));
             if close {
-                self.open = None;
+                if !self.discard_asked(main_screen::DesignLeave::Close) {
+                    self.open = None;
+                }
                 return (true, None);
             }
             // The SitRep's filters.
@@ -6912,23 +6938,26 @@ impl Hud {
                         return (true, None);
                     }
                     Some(o) if o.eq_ignore_ascii_case("ShipDesign_Ship") => {
-                        self.ship_fleets = false;
+                        self.leave_fleets(state, player);
                         return (true, None);
                     }
                     // CURRENT DESIGNS picks its first design and the
                     // armour line (`0x5182b0`); NEW DESIGN starts again
                     // from the empire's last design (`0x5179f0`,
-                    // `0x517320`).
+                    // `0x517320`), and does nothing while it is open.
                     Some(main_screen::CURRENT_DESIGNS_TAB) if !self.ship_fleets => {
-                        self.design_current = true;
-                        self.designs_bar = Bar::default();
-                        self.current_picks.design = 0;
-                        self.current_picks.part = 0;
+                        if !self.discard_asked(main_screen::DesignLeave::CurrentTab) {
+                            self.open_current_designs();
+                        }
                         return (true, None);
                     }
                     Some(main_screen::NEW_DESIGN_TAB) if !self.ship_fleets => {
-                        self.design_current = false;
-                        main_screen::seed_new_design(state, player, &mut self.new_design);
+                        if self.design_current {
+                            self.design_current = false;
+                            main_screen::seed_new_design(state, player, &mut self.new_design);
+                        } else {
+                            self.discard_asked(main_screen::DesignLeave::NewTab);
+                        }
                         return (true, None);
                     }
                     _ => {}
@@ -7367,6 +7396,7 @@ impl Hud {
                     if let Some(row) = list.row_at(&area, q, rows, self.designs_bar) {
                         self.current_picks.design = row;
                         self.current_picks.part = 0;
+                        self.current_name = None;
                         return (true, None);
                     }
                 }
@@ -7401,6 +7431,11 @@ impl Hud {
                         if marks && self.keys.shift_key() {
                             let clear = main_screen::clear_queued_order(state, player, picks, true);
                             self.ground_orders.extend(clear);
+                        }
+                        if order.is_some() {
+                            self.current_picks =
+                                main_screen::picks_after_mark(state, player, picks);
+                            self.current_name = None;
                         }
                         return (true, order);
                     }
@@ -7464,6 +7499,10 @@ impl Hud {
                     if !right {
                         self.open_list(ListBox::Design(which), a);
                     }
+                    return (true, None);
+                }
+                if target == Some(3) && self.new_design.changed {
+                    self.discard_asked(main_screen::DesignLeave::AutoBuild);
                     return (true, None);
                 }
                 if let Some(t) = target {
@@ -7835,6 +7874,7 @@ impl Hud {
             self.designs_bar = Bar::default();
             self.parts_bar = Bar::default();
             self.new_design = main_screen::NewDesign::default();
+            self.current_name = None;
             self.current_picks.design = 0;
             self.current_picks.part = 0;
         }
@@ -7850,6 +7890,7 @@ impl Hud {
             || self.in_phase()
             || self.ground.is_some()
             || self.task_force.as_ref().is_some_and(|f| f.asks())
+            || self.design_asks().is_some()
             || self.confirm_exit
             || self.confirm_new
             || self.saves.is_some()
@@ -7939,7 +7980,8 @@ impl Hud {
                 (self.fo_diplomacy, self.fo_senate) = tabs[turn(now, tabs.len())];
             }
             main_screen::PLANETS_FRAME => self.planets_location = !self.planets_location,
-            main_screen::SHIPYARDS_FRAME => self.ship_fleets = !self.ship_fleets,
+            main_screen::SHIPYARDS_FRAME if self.ship_fleets => self.leave_fleets(state, player),
+            main_screen::SHIPYARDS_FRAME => self.ship_fleets = true,
             "MainUI_VictoryPanel_Frame" => {
                 self.show_victory_tab(turn(self.victory_tab, main_screen::VICTORY_TABS.len() + 1));
             }
@@ -9063,6 +9105,7 @@ impl Hud {
                 out.extend(design_panels::pieces(
                     &self.all, at, state, player, names, nd, painter,
                 ));
+                out.extend(self.design_over(screen, origin, painter));
             }
         }
         if screen.name == main_screen::PLANETS_SCREEN {
@@ -9389,6 +9432,206 @@ impl Hud {
             .find(|a| a.name == main_screen::DESIGN_TABS_AT)?
             .at;
         Some((tab, at))
+    }
+
+    /// The box up over NEW DESIGN, if one is.
+    fn design_asks(&self) -> Option<main_screen::DesignAsk> {
+        self.new_design.asks.filter(|_| self.new_design_open())
+    }
+
+    /// Asks DISCARD CHANGES? before `leave` when the new design's parts were
+    /// changed. Whether it did.
+    fn discard_asked(&mut self, leave: main_screen::DesignLeave) -> bool {
+        let ask = self.new_design_open() && self.new_design.changed;
+        if ask {
+            self.new_design.asks = Some(main_screen::DesignAsk::Discard(leave));
+        }
+        ask
+    }
+
+    /// A click at `q` on the box `ask`, which takes every click.
+    fn design_answer(
+        &mut self,
+        ask: main_screen::DesignAsk,
+        q: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) {
+        use main_screen::{DesignAsk, DesignLeave};
+        let leave = match ask {
+            DesignAsk::Invalid => {
+                if moo3_client::question::closed(q) {
+                    self.new_design.asks = None;
+                }
+                return;
+            }
+            DesignAsk::Discard(leave) => leave,
+        };
+        let Some(yes) = moo3_client::question::answer(q) else {
+            return;
+        };
+        self.new_design.asks = None;
+        if !yes {
+            return;
+        }
+        self.new_design.changed = false;
+        match leave {
+            DesignLeave::NewTab => {}
+            DesignLeave::CurrentTab => self.open_current_designs(),
+            DesignLeave::AutoBuild => {
+                main_screen::new_design_click(3, state, player, &mut self.new_design);
+            }
+            DesignLeave::Close => self.open = None,
+        }
+    }
+
+    /// Opens CURRENT DESIGNS on its first design and that one's armour line
+    /// (`0x5182b0`).
+    fn open_current_designs(&mut self) {
+        self.design_current = true;
+        self.designs_bar = Bar::default();
+        self.current_picks.design = 0;
+        self.current_picks.part = 0;
+        self.current_name = None;
+    }
+
+    /// From FLEETS back to SHIP DESIGN. The design being made was left
+    /// there without a question: NEW DESIGN starts again.
+    fn leave_fleets(&mut self, state: &GameState, player: Option<EmpireId>) {
+        if std::mem::take(&mut self.ship_fleets) && !self.design_current {
+            main_screen::seed_new_design(state, player, &mut self.new_design);
+        }
+    }
+
+    /// CURRENT DESIGNS' NAME box as typed in, while the same design shows.
+    fn typed_current_name(&self) -> Option<&main_screen::NameBox> {
+        let (picks, name) = self.current_name.as_ref()?;
+        let now = main_screen::CurrentPicks {
+            part: picks.part,
+            ..self.current_picks
+        };
+        (*picks == now).then_some(name)
+    }
+
+    /// A click `x` from the left of the NAME box: it takes the keys, with
+    /// the caret at the letter clicked (`0x72f0a0`).
+    fn design_name_click(&mut self, x: f32, state: &GameState, player: Option<EmpireId>) {
+        if self.design_current {
+            if self.typed_current_name().is_none() {
+                let picks = self.current_picks;
+                let view = main_screen::current_design_view(state, player, &self.names, picks)
+                    .map(|v| v.0);
+                let words = view.and_then(|mut v| v.texts.remove(main_screen::DESIGN_NAME));
+                let name = main_screen::NameBox::of(&words.unwrap_or_default());
+                self.current_name = Some((picks, name));
+            }
+        } else if !self.new_design.started {
+            main_screen::seed_new_design(state, player, &mut self.new_design);
+        }
+        if let Some(panel) = &mut self.new_design.panel {
+            panel.typing = false;
+        }
+        let words = self.design_name().map(|n| n.field.text.clone());
+        let at = words.map_or(0, |w| self.name_letter(&w, x));
+        if let Some(name) = self.design_name() {
+            name.typing = true;
+            name.field.cursor = at;
+        }
+    }
+
+    /// The NAME box of the design panel's open tab.
+    fn design_name(&mut self) -> Option<&mut main_screen::NameBox> {
+        if self.design_current {
+            self.current_name.as_mut().map(|(_, name)| name)
+        } else {
+            Some(&mut self.new_design.name)
+        }
+    }
+
+    /// How many letters of `words` lie left of `x` in the NAME box, to the
+    /// nearest gap between two.
+    fn name_letter(&mut self, words: &str, x: f32) -> usize {
+        use moo3_client::screen::Painter;
+        let letters = words.chars().count();
+        let style = self
+            .all
+            .get(&main_screen::SHIPYARDS.to_ascii_lowercase())
+            .and_then(|l| moo3_client::screen::text_style(l, main_screen::DESIGN_NAME_AT));
+        let (Some(style), Some(assets)) = (style, self.assets.as_mut()) else {
+            return letters;
+        };
+        let mut painter = InstallPainter {
+            assets,
+            fonts: &mut self.fonts,
+            scale: 1.0,
+        };
+        let mut before = 0.0;
+        for (i, (at, c)) in words.char_indices().enumerate() {
+            let upto = &words[..at + c.len_utf8()];
+            let wide = painter
+                .text(upto, &style)
+                .map_or(before, |t| t.width as f32);
+            if x < (before + wide) / 2.0 {
+                return i;
+            }
+            before = wide;
+        }
+        letters
+    }
+
+    /// Whether the design panel's NAME box takes the keys.
+    fn design_typing(&self) -> bool {
+        if self.open.as_deref() != Some(main_screen::SHIPYARDS_FRAME) || self.ship_fleets {
+            return false;
+        }
+        if self.design_current {
+            self.typed_current_name().is_some_and(|n| n.typing)
+        } else {
+            self.new_design.name.typing && self.new_design.asks.is_none()
+        }
+    }
+
+    /// The game's string `key`, or `plain` without it.
+    fn words(&self, key: &str, plain: &str) -> String {
+        let words = self.names.strings.get(key).unwrap_or(plain);
+        words.trim().to_owned()
+    }
+
+    /// The DESIGN CONFIRMED strip over the details (`0x5185f0`), and the box
+    /// over the screen.
+    fn design_over(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        use main_screen::DesignAsk;
+        let mut out = Vec::new();
+        let areas = moo3_client::screen::areas(screen, origin, &View::default());
+        let details = areas.iter().find(|a| a.name == "DetlRect");
+        let strip = self.layout_named(main_screen::CONFIRMED_STRIP);
+        if let (Some(_), Some(a), Some(strip)) = (&self.new_design.confirmed, details, strip) {
+            out.extend(lay_out(strip, a.at, &View::default(), painter));
+        }
+        let word = |key: &str, plain: &str| self.words(key, plain);
+        match self.new_design.asks {
+            Some(DesignAsk::Invalid) => {
+                let words = word("SDSTXT21", "THIS DESIGN IS INVALID");
+                let ok = word("CMNOK", "OK");
+                out.extend(moo3_client::question::message(&words, &ok, painter));
+            }
+            Some(DesignAsk::Discard(_)) => {
+                let words = word("SDSTXT20", "DISCARD CHANGES?");
+                let (yes, no) = (word("CMNYES", "YES"), word("CMNNO", "NO"));
+                out.extend(moo3_client::question::pictures(
+                    &words,
+                    [&yes, &no],
+                    painter,
+                ));
+            }
+            None => {}
+        }
+        out
     }
 
     /// Whether the shipyards show NEW DESIGN.
@@ -14791,6 +15034,23 @@ impl ApplicationHandler for App {
                 }
                 self.refresh();
             }
+            // So does the shipyards' NAME box. Escape closes the screen.
+            WindowEvent::KeyboardInput { event, .. }
+                if self.hud.design_typing()
+                    && !self.session.playing()
+                    && event.state == ElementState::Pressed =>
+            {
+                let key = typed(&event);
+                if is_escape(&event) {
+                    self.hud.escape();
+                } else if let (Some(key), Some(name)) = (key, self.hud.design_name()) {
+                    name.key(&key);
+                } else {
+                    // Shift, Num Lock and the like.
+                    return;
+                }
+                self.refresh();
+            }
             // So does the shipyards' speed box.
             WindowEvent::KeyboardInput { event, .. }
                 if self.hud.new_design_open()
@@ -14933,6 +15193,15 @@ enum TaskForceAct {
     Key(Option<moo3_client::setup::Key>),
     /// The left button let go.
     Drop([f32; 2]),
+}
+
+/// How far right of the design panel's NAME box's left edge `q` is, when it
+/// is on it.
+fn design_name_at(areas: &[moo3_client::screen::Area], q: [f32; 2]) -> Option<f32> {
+    let details = areas.iter().find(|a| a.name == "DetlRect")?;
+    let (at, [wide, high]) = main_screen::DESIGN_NAME_BOX;
+    let [x, y] = [0, 1].map(|i| q[i] - details.at[i] - at[i]);
+    ((0.0..wide).contains(&x) && (0.0..high).contains(&y)).then_some(x)
 }
 
 fn is_escape(event: &winit::event::KeyEvent) -> bool {
@@ -16812,6 +17081,234 @@ mod tests {
         hud.click(arrow, false, &state, me, &[]);
         assert_ne!(hud.designs_bar, bar);
         assert_eq!(hud.current_picks.design, designs.rows.len() - 1);
+    }
+
+    /// SHIP DESIGN by clicks and keys alone, as the original was seen to
+    /// work: a design is named, changed and confirmed, is in the list and at
+    /// the planets at once, and takes and loses its obsolete mark.
+    #[test]
+    fn a_design_is_named_confirmed_and_marked() {
+        use main_screen::{DesignAsk, DesignLeave};
+        use moo3_client::setup::Key;
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let originals = moo3_client::saves::list_originals(&install.root().join("SaveGameFiles"));
+        let Some(first) = originals.first() else {
+            eprintln!("skipped: no .gam files in the install");
+            return;
+        };
+        let (state, me, _, _) = load_game(&first.path.to_string_lossy(), None, None).unwrap();
+        let mut s = Session::new(state, me);
+        let true_hash = s.state.state_hash();
+        let mut hud = Hud::load(Some(&install), 1, None);
+        hud.main = true;
+        hud.settings.masters_notes = false;
+        hud.fit = (1.0, [0.0, 0.0]);
+        hud.press_department(main_screen::SHIPYARDS_FRAME, &s.state);
+        fn click(hud: &mut Hud, s: &mut Session, at: [f32; 2]) {
+            let (used, order) = hud.click(at, false, s.view(), s.player, s.queued());
+            assert!(used, "{at:?}");
+            for o in order.into_iter().chain(hud.ground_orders.drain(..)) {
+                s.queue(o);
+            }
+        }
+        let mine = |s: &Session| s.view().empire(me.unwrap()).unwrap().designs.clone();
+        let words = |hud: &Hud, s: &Session| {
+            let content = hud.open_content(s.view(), s.player, s.queued()).unwrap().2;
+            content.view.texts[main_screen::DESIGN_NAME].clone()
+        };
+        const NAME: [f32; 2] = [635.0, 154.0];
+        const CONFIRM: [f32; 2] = [368.0, 508.0];
+        const AUTO: [f32; 2] = [196.0, 227.0];
+        const NEW: [f32; 2] = [115.0, 119.0];
+        const CURRENT: [f32; 2] = [320.0, 119.0];
+        const FLEETS: [f32; 2] = [628.0, 85.0];
+        const DESIGN: [f32; 2] = [405.0, 85.0];
+        const CLOSE: [f32; 2] = [717.0, 508.0];
+        let (yes, no, ok) = ([424.0, 365.0], [524.0, 365.0], [478.0, 362.0]);
+        let n = mine(&s).len();
+
+        // Naming: the box takes the keys until another click.
+        click(&mut hud, &mut s, AUTO);
+        assert!(!hud.design_typing());
+        click(&mut hud, &mut s, NAME);
+        assert!(hud.design_typing());
+        let made = hud.new_design.name.field.text.clone();
+        assert_eq!(hud.new_design.name.field.cursor, made.chars().count());
+        for _ in 0..30 {
+            hud.design_name().unwrap().key(&Key::Backspace);
+        }
+        // With no name it is invalid, and the box over it takes the clicks.
+        click(&mut hud, &mut s, CONFIRM);
+        assert_eq!(hud.new_design.asks, Some(DesignAsk::Invalid));
+        click(&mut hud, &mut s, CLOSE);
+        assert!(hud.new_design_open());
+        click(&mut hud, &mut s, ok);
+        assert_eq!(hud.new_design.asks, None);
+        assert!(s.queued().is_empty());
+        click(&mut hud, &mut s, NAME);
+        hud.design_name().unwrap().key(&Key::Text("My ship".into()));
+        hud.design_name().unwrap().key(&Key::Enter);
+        assert!(hud.design_typing());
+        assert_eq!(words(&hud, &s), "My ship_");
+        let long = "012345678901234567890123".to_owned();
+        hud.design_name().unwrap().key(&Key::Text(long));
+        assert_eq!(hud.new_design.name.field.text, "My ship0123456789012");
+        for _ in 0..13 {
+            hud.design_name().unwrap().key(&Key::Backspace);
+        }
+
+        // A part changed by hand: leaving asks first, but not for FLEETS.
+        let parts = hud.new_design.draft.as_ref().unwrap().design.items.len();
+        click(&mut hud, &mut s, [300.0, 284.0]);
+        assert!(!hud.design_typing());
+        click(&mut hud, &mut s, [373.0, 470.0]);
+        if !hud.new_design.changed {
+            // That line takes no more: any one that does will do.
+            for row in 2..parts.min(12) {
+                click(&mut hud, &mut s, [300.0, 269.0 + 15.0 * row as f32]);
+                click(&mut hud, &mut s, [373.0, 470.0]);
+            }
+        }
+        assert!(hud.new_design.changed);
+        for (at, leave) in [
+            (CURRENT, DesignLeave::CurrentTab),
+            (NEW, DesignLeave::NewTab),
+            (AUTO, DesignLeave::AutoBuild),
+            (CLOSE, DesignLeave::Close),
+        ] {
+            click(&mut hud, &mut s, at);
+            assert_eq!(hud.new_design.asks, Some(DesignAsk::Discard(leave)));
+            click(&mut hud, &mut s, no);
+            assert!(hud.new_design_open() && hud.new_design.asks.is_none());
+            assert_eq!(words(&hud, &s), "My ship");
+        }
+        // YES for the open tab forgets the change but keeps the design.
+        let draft = hud.new_design.draft.clone();
+        click(&mut hud, &mut s, NEW);
+        click(&mut hud, &mut s, yes);
+        assert!(!hud.new_design.changed && hud.new_design.draft == draft);
+
+        // Overfull it stays lit, and says it is invalid.
+        let room = moo3_sim::designer::total::CAPACITY;
+        hud.new_design.draft.as_mut().unwrap().design.totals[room] = Default::default();
+        let content = hud.open_content(s.view(), me, &[]).unwrap().2;
+        assert!(!content.view.buttons.contains_key(main_screen::CONFIRM_AT));
+        click(&mut hud, &mut s, CONFIRM);
+        assert_eq!(hud.new_design.asks, Some(DesignAsk::Invalid));
+        click(&mut hud, &mut s, ok);
+
+        // Confirmed: there at once, under its name, at the planets too.
+        click(&mut hud, &mut s, AUTO);
+        hud.new_design.name = main_screen::NameBox::of("My ship");
+        click(&mut hud, &mut s, CONFIRM);
+        assert_eq!(s.queued().len(), 1);
+        assert_eq!(mine(&s).len(), n + 1);
+        assert_eq!(mine(&s)[n].name, "My ship");
+        assert_eq!(words(&hud, &s), "My ship");
+        assert!(hud.new_design.confirmed.is_some() && hud.new_design.draft.is_none());
+        let e = s.view().empire(me.unwrap()).unwrap();
+        let planets = s.view().galaxy.systems.iter().flatten();
+        let planets = planets.flat_map(|x| &x.planets).filter(|p| p.owner == me);
+        let new = u16::try_from(n).unwrap();
+        assert!(planets
+            .clone()
+            .any(|p| main_screen::buildable_designs(s.view(), e, p).contains(&new)));
+        // AUTO-BUILD now only blanks the name; a box starts over.
+        click(&mut hud, &mut s, AUTO);
+        assert_eq!(words(&hud, &s), "");
+        click(&mut hud, &mut s, CONFIRM);
+        assert_eq!(s.queued().len(), 1);
+        main_screen::set_design_box(2, 0, s.view(), me, &mut hud.new_design);
+        assert!(hud.new_design.confirmed.is_none());
+        assert_eq!(words(&hud, &s), "My ship");
+        // So does coming back from FLEETS.
+        hud.new_design.changed = true;
+        click(&mut hud, &mut s, FLEETS);
+        assert!(hud.ship_fleets && hud.new_design.asks.is_none());
+        click(&mut hud, &mut s, DESIGN);
+        assert!(hud.new_design_open() && !hud.new_design.changed);
+
+        // Marked, it is `(obs)` in the list, and a second press ends that.
+        click(&mut hud, &mut s, CURRENT);
+        click(&mut hud, &mut s, [51.0, 228.0]);
+        let list = |s: &Session, hud: &Hud| {
+            let picks = hud.current_picks;
+            let t = main_screen::current_design_view(s.view(), me, &hud.names, picks);
+            t.unwrap().3.rows
+        };
+        let at = list(&s, &hud).len() - 1;
+        hud.current_picks.design = at;
+        let mark = [192.0, 227.0];
+        click(&mut hud, &mut s, mark);
+        assert_eq!(list(&s, &hud)[at], ["My ship (obs)"]);
+        assert_eq!(words(&hud, &s), "My ship");
+        assert_eq!(hud.current_picks.design, at);
+        click(&mut hud, &mut s, mark);
+        assert_eq!(list(&s, &hud)[at], ["My ship"]);
+        assert_eq!(s.queued().len(), 1);
+        // Hidden ones leave the list; past its end the first is picked.
+        click(&mut hud, &mut s, [51.0, 228.0]);
+        let shown = list(&s, &hud).len();
+        hud.current_picks.design = shown - 1;
+        click(&mut hud, &mut s, mark);
+        assert_eq!(list(&s, &hud).len(), (shown - 1).max(1));
+        assert_eq!(hud.current_picks.design, 0);
+        // What is typed on this tab names nothing.
+        click(&mut hud, &mut s, NAME);
+        hud.design_name().unwrap().key(&Key::Text("zz".into()));
+        assert!(words(&hud, &s).ends_with("zz_"));
+        click(&mut hud, &mut s, [280.0, 145.0]);
+        assert!(!words(&hud, &s).contains("zz"));
+
+        // Shift with the mark takes its ships out of the queues at once.
+        click(&mut hud, &mut s, [51.0, 228.0]);
+        let last = list(&s, &hud).len() - 1;
+        hud.current_picks.design = last;
+        click(&mut hud, &mut s, mark);
+        let place = s
+            .state
+            .galaxy
+            .systems
+            .iter()
+            .enumerate()
+            .find_map(|(i, x)| {
+                let mut planets = x.iter().flat_map(|x| &x.planets);
+                let p = planets.find(|p| p.owner == me && p.ship_queue.is_empty())?;
+                Some((i, p.orbit))
+            });
+        if let Some((star, orbit)) = place {
+            s.queue(Command::BuildShips {
+                star: moo3_core::StarId(star as u32),
+                orbit,
+                design: new,
+                count: 1,
+            });
+            let queue = |s: &Session| {
+                let at = (star, orbit);
+                main_screen::ordered_planet(s.view(), me.unwrap(), at, s.queued())
+                    .unwrap()
+                    .ship_queue
+                    .len()
+            };
+            assert_eq!(queue(&s), 1);
+            hud.keys = winit::keyboard::ModifiersState::SHIFT;
+            click(&mut hud, &mut s, mark);
+            hud.keys = winit::keyboard::ModifiersState::empty();
+            assert_eq!(queue(&s), 0);
+        }
+
+        // All of it is only shown: the game changes as the turn is played,
+        // to what was shown.
+        assert_eq!(s.state.state_hash(), true_hash);
+        let shown = mine(&s);
+        let report = s.end_turn();
+        assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+        let after = &s.state.empire(me.unwrap()).unwrap().designs;
+        assert_eq!(after[n], shown[n]);
+        assert_eq!(after.len(), n + 1);
     }
 
     /// Every drop-down box of the department screens, clicked where it is

@@ -2017,6 +2017,19 @@ pub fn asked_height(layout: &Layout, name: &str, words: &str, paint: &mut dyn Pa
     lines as f32 * style.size
 }
 
+/// How the text of the unnamed rect at `place` in its parent is written.
+pub fn text_style(layout: &Layout, place: [f32; 2]) -> Option<TextStyle> {
+    let mut rects = layout.nodes.iter().filter(|n| {
+        n.kind == moo3_data::layout::Kind::Rect
+            && n.name.text().is_empty()
+            && n.position() == Some(place)
+    });
+    rects.find_map(|n| {
+        let hooks = layout.hooks(n);
+        hooks.iter().find_map(|h| TextStyle::of(h))
+    })
+}
+
 /// A scrolling stack of rows (`AUTOSTCK`), each as tall as its texts need:
 /// those that fit in `room` from the `want`-th.
 #[allow(clippy::too_many_arguments)]

@@ -1,41 +1,42 @@
-# Handoff: Planets arrows, research sliders, calling a colony ship back (row 7.14), 2026-12-25
+# Handoff: SHIP DESIGN usable from the client (row 8.7), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
-unchecked rule functions) is `git show 1464029:handoff.md`: its "Left" still
-stands, and so do the older handoffs it names. The thread beside this one has
-its own: [new task forces](docs/handoffs/new-task-force-same-turn/handoff.md).
+missing rules outside battles) is `git show e87f237:handoff.md`: its "Left"
+still stands, and so do the older handoffs it names. The new task forces' is
+[`docs/handoffs/new-task-force-same-turn/handoff.md`](docs/handoffs/new-task-force-same-turn/handoff.md).
 
 ## What this thread did
 
-Plan: [`docs/plans/planets-research-controls.md`](docs/plans/planets-research-controls.md).
-Items 6 to 9 of the controls audit (PR 568):
+Plan: [`docs/plans/ship-design-usable.md`](docs/plans/ship-design-usable.md).
+What the original does: `docs/reverse-engineering/ui-layouts.md`, "Ship Design:
+naming, confirming and marking (8.7)".
 
-* The Planets tab's arrows on Economic, Classification and Military open that
-  panel (`main_screen::PLANET_JUMPS`).
-* Research locks work at once, through the new order `SetSchoolLock` (tag 135).
-  The original sends no order for it, so a network game there would not know.
-* Research thumbs drag and the track steps (`school_slider.rs`).
-* CANCEL COLONY and CANCEL OUTPOST call a task force back, by the new order
-  `CallBackSettlers` (tag 136; order 73 with mission -1). `ClearDuty` is not the
-  same: it drops the route too.
-* `main_screen::settles_at` says where a force is to settle after the turn's
-  waiting orders. Use it rather than looking through the queue again.
-* `PROTOCOL` is 25, for the new orders only: no rule of the turn changed.
-
-Tried in the game's window on the KLACKON turn 200 save and a turn 1 save with a
-colony task force. That found what the tests had not: the slider's track is a
-rect without a name inside `FundLvlR`, 16 pixels in, so presses landed beside
-the drawn thumb.
+* The original does an order at once on the player's own game; the port keeps
+  it for the turn. `Session::view()` is the game with some of this turn's orders
+  done (those that form forces, and those about ship designs), and every screen
+  and click reads it. `Session::state` is the true game: only it is saved,
+  hashed, sent or played.
+* To make another order show at once, add it to `Command::shows_at_once`. Planet
+  queues do not go through it: `main_screen::ordered_planet` applies this turn's
+  orders to one planet, in order.
+* NAME, CONFIRM DESIGN, MARK OBSOLETE, CLEAR QUEUED and DISCARD CHANGES? work
+  as the original's. No order changed its form or its effect, so the protocol
+  number stays.
 
 ## Left
 
-* Escape on a planet's screen opened from the Planets list goes to the map, not
-  the list; what the original does was not read.
-* Sending a task force to settle clears its route first in the original (order
-  64 with -1). The port leaves the route.
-* A second click on a picked free planet on the star system screen sends a
-  colony ship there: easy to do by accident, and not checked with the original.
-* Half the thumb lies under the arrow at 0 and 100 per cent; not compared with
-  the original.
+* The Stealth box and filter; + and - held down.
+* The letters marked with a drag in a text box, in every text box of the port.
+* A game saved in the middle of a turn keeps none of that turn's orders, new
+  designs among them. That is so for every order: the save holds the orders of
+  the turns played.
+* The names `Shostakovich` and `Tannenbaum` (`0x517900`).
+
+## To run the original beside it
+
+A copy of the install in its own folder, without the saves, runs in a window
+and takes posted mouse and key messages; its saves go to that copy. Shift has
+to be set in its thread's key state (`AttachThreadInput`,
+`SetKeyboardState`) while the click is taken.

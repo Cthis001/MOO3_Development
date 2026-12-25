@@ -1011,6 +1011,7 @@ pub fn click(
                 nd.panel = None;
                 nd.part_pick = Some(0);
                 nd.stale = None;
+                nd.changed = true;
                 return true;
             }
             None => {}
@@ -1027,6 +1028,10 @@ pub fn click(
     let Some(kind) = kind else {
         return nd.panel.is_some() && greyed(on);
     };
+    // Greyed after CONFIRM DESIGN (`0x516950`).
+    if nd.confirmed.is_some() {
+        return true;
+    }
     if nd.panel.as_ref().is_some_and(|p| p.kind == kind) {
         nd.panel = None;
         return true;

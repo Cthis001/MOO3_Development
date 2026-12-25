@@ -293,6 +293,40 @@ pub fn turn(planet: &mut Planet, f: &Facts<'_>) -> (i64, Option<(u8, u8)>) {
     (paid, Some((region, slot)))
 }
 
+/// The planet stops being its system's main one, as a system seat is
+/// finished on another (planet slot 320, `0x6a53e0`). It gives up the first
+/// system seat of each government area, for its `Cost` times `ScrapVal` and
+/// the region's `ScrapVal` multipliers, whoever holds the region; and one
+/// building of its own list for each technology in `known`, its owner's
+/// finished ones with the `System` tag, for the whole `Cost`. Returns the
+/// money, truncated once, which goes to its balance.
+pub fn give_up_seat(planet: &mut Planet, f: &Facts<'_>, known: &[Tag]) -> i64 {
+    let seat = crate::planet_buildings::SYSTEM_SEAT;
+    let mut paid = Fixed::ZERO;
+    for r in &mut planet.body.regions {
+        let state = f.state_mods.get(usize::from(r.unrest_state));
+        let own = crate::planet_buildings::region_modifiers(f.research, r, f.mods, state);
+        let rate = f.scrap_value * scrap_mul(own.as_ref().unwrap_or(f.mods));
+        for s in 0..2 {
+            if r.areas.0[s] != Some(AreaKind::Government) {
+                continue;
+            }
+            if let Some(i) = r.area_buildings[s].iter().position(|b| *b == seat) {
+                r.area_buildings[s].remove(i);
+                paid += costs(f.research, &[seat]) * rate;
+            }
+        }
+    }
+    for id in known {
+        if let Some(i) = planet.buildings.iter().position(|b| b == id) {
+            planet.buildings.remove(i);
+            paid += costs(f.research, &[*id]);
+        }
+    }
+    forget_the_gone(planet);
+    paid.trunc()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

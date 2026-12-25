@@ -10,8 +10,8 @@ pub struct Session {
     /// The player's empire; `None` to watch the computer play.
     pub player: Option<EmpireId>,
     queued: Vec<Command>,
-    /// The game with the queued orders that form forces carried out, while
-    /// there are any ([`Session::view`]).
+    /// The game with the queued orders that show at once carried out
+    /// ([`Command::shows_at_once`]), while there are any ([`Session::view`]).
     seen: Option<Box<GameState>>,
     /// The number of the first task force in `seen` that is not made yet.
     first_new: usize,
@@ -45,16 +45,6 @@ enum Run {
     Thread(std::thread::JoinHandle<(GameState, TurnReport)>),
     /// No thread could be had: it was played where it was ended.
     Played(Box<(GameState, TurnReport)>),
-}
-
-/// Whether [`Session::view`] shows what the order does: it puts together a
-/// task force or a ground force.
-fn forms_forces(c: &Command) -> bool {
-    let ground = matches!(
-        c,
-        Command::LoadTroops { .. } | Command::GarrisonTroops { .. }
-    );
-    ground || c.forms_task_force()
 }
 
 impl Session {
@@ -132,19 +122,40 @@ impl Session {
                 self.queued
                     .retain(|c| attack_of(c).is_none_or(|a| a.0 != tf));
             }
-            let forms = forms_forces(&command);
-            self.queued.push(command);
-            if forms {
+            let mark = match command {
+                Command::SetDesignObsolete { design, obsolete } => Some((design, obsolete)),
+                _ => None,
+            };
+            if let Some((design, _)) = mark {
+                self.queued.retain(
+                    |c| !matches!(c, Command::SetDesignObsolete { design: d, .. } if *d == design),
+                );
+            }
+            let shows = command.shows_at_once();
+            // A mark put back as it was needs no order.
+            if mark.is_none_or(|(design, on)| self.is_obsolete(design) != on) {
+                self.queued.push(command);
+            }
+            if shows {
                 self.look_again();
             }
         }
     }
 
+    /// Whether the player's design is obsolete as the turn began; one made
+    /// this turn is not.
+    fn is_obsolete(&self, design: u16) -> bool {
+        let e = self.player.and_then(|me| self.state.empire(me));
+        e.and_then(|e| e.designs.get(usize::from(design)))
+            .is_some_and(|d| d.obsolete)
+    }
+
     /// The game as the player sees it: with the task forces and ground forces
     /// they put together this turn, which the turn itself makes only at its
-    /// end. A new task force's number here is the one orders name it by
-    /// until then. Screens and clicks read this; the turn, saves and the
-    /// network go by [`Session::state`].
+    /// end, and what they did to their ship designs. The original does an
+    /// order at once on the player's own game (`0x6faf70`). A new task force's
+    /// number here is the one orders name it by until then. Screens and clicks
+    /// read this; the turn, saves and the network go by [`Session::state`].
     pub fn view(&self) -> &GameState {
         let seen = self.seen.as_deref();
         seen.filter(|s| s.turn == self.state.turn)
@@ -153,9 +164,11 @@ impl Session {
 
     /// Works [`Session::view`] out again after the queue has changed.
     fn look_again(&mut self) {
-        let me = self.player.filter(|_| self.queued.iter().any(forms_forces));
+        let me = self
+            .player
+            .filter(|_| self.queued.iter().any(Command::shows_at_once));
         self.first_new = self.state.fleets.task_forces.len();
-        self.seen = me.map(|me| Box::new(self.state.with_forces_formed(me, &self.queued)));
+        self.seen = me.map(|me| Box::new(self.state.with_orders_shown(me, &self.queued)));
     }
 
     /// Takes back the last order queued this turn that equals `command`,
@@ -164,7 +177,7 @@ impl Session {
         if let Some(at) = self.queued.iter().rposition(|c| c == command) {
             let first = self.state.fleets.task_forces.len();
             Command::take_back(&mut self.queued, at, first);
-            if forms_forces(command) {
+            if command.shows_at_once() {
                 self.look_again();
             }
         }
@@ -300,6 +313,10 @@ impl Session {
             r.record(&buffers, report.hash.full);
         }
         self.last = Some((before.clone(), buffers));
+        // Orders already given for the turn after it show on the new state.
+        if self.queued.iter().any(Command::shows_at_once) {
+            self.look_again();
+        }
         Some((before, report))
     }
 
@@ -564,6 +581,125 @@ mod tests {
         assert_eq!(s.state.turn, turn + 1);
         assert!(s.queued().is_empty());
         assert_eq!(s.state.empire(me).map(|e| e.oppression), Some(4));
+    }
+
+    /// Orders about designs show at once, the state waits for the turn, and
+    /// a mark put back as it was leaves nothing to do.
+    #[test]
+    fn design_orders_show_before_the_turn() {
+        let mut s = session(true);
+        let me = s.player.unwrap();
+        let e = s.state.empires.iter_mut().find(|e| e.id == me).unwrap();
+        e.designs.push(moo3_sim::fleet::Design {
+            name: "Ship".into(),
+            kind: moo3_sim::fleet::HullKind::Star,
+            mission: 0,
+            warp_speed: Default::default(),
+            colony_pods: 0,
+            outpost_pods: 0,
+            troop_capacity: 0,
+            hull_size: 1,
+            bombard: Default::default(),
+            cost: Default::default(),
+            deleted: false,
+            obsolete: false,
+            combat: Default::default(),
+            data: None,
+        });
+        let hash = s.state.state_hash();
+        let shown = |s: &Session| s.view().empire(me).unwrap().designs[0].obsolete;
+        assert!(std::ptr::eq(s.view(), &s.state));
+        let mark = |obsolete| Command::SetDesignObsolete {
+            design: 0,
+            obsolete,
+        };
+        let was = shown(&s);
+        s.queue(mark(!was));
+        assert_eq!(shown(&s), !was);
+        assert_eq!(s.state.state_hash(), hash);
+        s.queue(mark(was));
+        assert_eq!(shown(&s), was);
+        assert!(s.queued().is_empty());
+        // The other way about, one order stands for all the presses.
+        for on in [!was, was, !was] {
+            s.queue(mark(on));
+        }
+        assert_eq!(s.queued(), [mark(!was)]);
+        s.withdraw(&mark(!was));
+        assert_eq!(shown(&s), was);
+        s.queue(mark(!was));
+        let report = s.end_turn();
+        assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+        assert_eq!(s.state.empire(me).unwrap().designs[0].obsolete, !was);
+        assert!(std::ptr::eq(s.view(), &s.state));
+    }
+
+    /// A design confirmed and a task force formed in one turn both show at
+    /// once, whichever came first, and the turn makes both.
+    #[test]
+    fn a_new_design_and_a_new_task_force_show_together() {
+        let t = moo3_data::ships::Tag::default();
+        let data = moo3_data::ShipDesign {
+            name: "Colony Ship".into(),
+            hull: t,
+            hull_style: t,
+            hull_style_code: t,
+            armor_thickness: t,
+            armor_class: t,
+            mission: 8,
+            header_flag: 1,
+            items: Vec::new(),
+            frame: Vec::new(),
+            tail_bytes: [0; 2],
+            tail_u16: 0,
+            tail_u32: 0,
+            totals: Default::default(),
+            tail_flags: [0; 3],
+        };
+        let design = Command::AddDesign {
+            data: data.to_bytes(),
+        };
+        for design_first in [true, false] {
+            let (mut s, made) = scouts();
+            let (me, home, ship) = made[2];
+            let forces = s.state.fleets.task_forces.len();
+            let hash = s.state.state_hash();
+            let mut orders = vec![design.clone(), form(home, ship)];
+            if !design_first {
+                orders.reverse();
+            }
+            orders.push(Command::SetDesignObsolete {
+                design: 1,
+                obsolete: true,
+            });
+            orders.into_iter().for_each(|c| s.queue(c));
+            assert_eq!(s.queued().len(), 3);
+            let both = |g: &GameState| {
+                let designs = &g.empire(me).unwrap().designs;
+                let new = designs.get(1).map(|d| (d.name.clone(), d.obsolete));
+                (new, g.fleets.task_forces.len() - forces)
+            };
+            let want = (Some(("Colony Ship".to_owned(), true)), 1);
+            assert_eq!(both(s.view()), want);
+            assert_eq!(s.state.state_hash(), hash);
+            // The force taken back leaves the design.
+            s.withdraw(&form(home, ship));
+            assert_eq!(both(s.view()), (want.0.clone(), 0));
+            s.queue(form(home, ship));
+            let mine = s.take_orders().unwrap();
+            let report = s.state.advance(&[mine]);
+            assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+            let new = s.made_as(TaskForceId(forces as u32)).unwrap();
+            assert_eq!(
+                s.state.fleets.task_forces[new.0 as usize].rings.pickets,
+                [ship]
+            );
+            let designs = &s.state.empire(me).unwrap().designs;
+            assert_eq!(
+                (designs[1].name.as_str(), designs[1].obsolete),
+                ("Colony Ship", true)
+            );
+        }
     }
 
     #[test]
