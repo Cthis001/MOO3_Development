@@ -675,16 +675,17 @@ pub fn survey_content(
         .and_then(|c| list_word(names, "PLHAB", usize::from(c) + 1))
         .unwrap_or_else(|| unknown(names));
     t.insert("DesirabR#2".into(), desirability);
-    // Population: now and at most for the player's race, each times 1000
+    // The player's own planets are looked at for the people most of it are,
+    // the rest for the player's (`0x48ea50`).
+    let asked = dominant(state, p)
+        .filter(|_| mine)
+        .map(|((species, _), _)| species)
+        .or(info.as_ref().map(|i| i.race.species));
+    // Population: now and at most for those people, each times 1000
     // (`0x48ea50`: `fx_mul_int(.., 1000)` and rounded).
     let people: f64 = b.regions.iter().map(|r| r.population.to_f64()).sum();
-    let most = rules
-        .zip(info.as_ref())
-        .zip(viewer)
-        .map_or(0.0, |((r, i), v)| {
-            let limits = i.region_limits(r, p, &state.empire_modifiers(v));
-            limits.iter().map(|l| l.to_f64()).sum()
-        });
+    let species = asked.and_then(|s| u8::try_from(s).ok());
+    let most = viewer.map_or(0.0, |v| state.survey_room(p, v, species).to_f64());
     let population = if owner.is_none() && people <= 0.0 && most <= 0.0 {
         unknown(names)
     } else {
@@ -733,12 +734,6 @@ pub fn survey_content(
         c.view.colours.insert("PlntGrvR#2".into(), colour);
     }
     let t = &mut c.view.texts;
-    // On the player's own planets the empty regions go by the people most
-    // of it are, elsewhere by the player's (`0x48ea50`).
-    let asked = dominant(state, p)
-        .filter(|_| mine)
-        .map(|((species, _), _)| species)
-        .or(info.as_ref().map(|i| i.race.species));
     let fertility = asked.and_then(|s| fertility_word(state, p, s, names));
     t.insert(
         "AvgFertR#2".into(),
@@ -2243,6 +2238,34 @@ mod tests {
         let (layout, c) = survey_content(&s, Some(me), &names, &sun, &[], false).unwrap();
         assert_eq!(layout, SUN_INFO);
         assert!(c.view.texts["SunTempR#2"].ends_with(" deg K"));
+    }
+
+    /// QA read these off the original on the save just loaded (row 7.14):
+    /// the most people on a planet nobody owns leaves out what the player's
+    /// technologies add, on its moons too (`0x48ea50` asks for the planet's
+    /// owner).
+    #[test]
+    fn survey_most_people_match_the_original_on_the_turn_200_save() {
+        let Some((state, me, names)) = crate::main_screen::tests::turn_200() else {
+            return;
+        };
+        let star = state.galaxy.names.iter().position(|n| n == "Drakka");
+        let star = star.expect("Drakka");
+        let system = state.galaxy.systems[star].as_ref().unwrap();
+        let seen = [
+            ("Drakka I", "0 / 31029"),
+            ("Drakka II", "0 / 9760"),
+            ("Drakka V", "37833 / 41868"),
+        ];
+        let port = seen.map(|(name, _)| {
+            let mut planets = system.planets.iter().enumerate();
+            let p = planets.find(|(i, _)| planet_name(&state, star, *i) == name);
+            let mut view = SystemView::open(&state, star, Some(me));
+            view.planet = Some(p.expect(name).1.orbit);
+            let (_, c) = survey_content(&state, Some(me), &names, &view, &[], false).unwrap();
+            (name, c.view.texts["PopulatR#2"].clone())
+        });
+        assert_eq!(port, seen.map(|(name, most)| (name, most.to_owned())));
     }
 
     #[test]

@@ -2591,6 +2591,31 @@ impl GameState {
         viewer: EmpireId,
         species: Option<u8>,
     ) -> Fixed {
+        self.room_for(planet, viewer, species, true)
+    }
+
+    /// The most people a planet holds as SURVEY gives it to `viewer`
+    /// (`0x48ea50`): [`GameState::planet_room`], but asked for the planet's
+    /// owner. So on a planet nobody owns no empire's technologies count, on
+    /// its moons either.
+    pub fn survey_room(
+        &self,
+        planet: &crate::system::Planet,
+        viewer: EmpireId,
+        species: Option<u8>,
+    ) -> Fixed {
+        self.room_for(planet, viewer, species, false)
+    }
+
+    /// [`GameState::planet_room`]; `counts` is whether the viewer's
+    /// technologies are asked for on a planet nobody owns.
+    fn room_for(
+        &self,
+        planet: &crate::system::Planet,
+        viewer: EmpireId,
+        species: Option<u8>,
+        counts: bool,
+    ) -> Fixed {
         let asker = self.empire(planet.owner.unwrap_or(viewer));
         let (Some(rules), Some(e)) = (self.races.as_deref(), asker) else {
             return Fixed::ZERO;
@@ -2599,12 +2624,28 @@ impl GameState {
         // The limit reads the species' race 0 row.
         let asked = species.map(|species| crate::system::People { species, race: 0 });
         rules.race_for(e.id, e.race).map_or(Fixed::ZERO, |info| {
-            let reader = (&info, &effects[..]);
             if planet.owner.is_some() {
-                crate::migration::crowding_for(rules, planet, reader, false, asked).limit
-            } else {
-                crate::migration::room(rules, planet, reader, asked, !self.loaded)
+                let reader = (&info, &effects[..]);
+                return crate::migration::crowding_for(rules, planet, reader, false, asked).limit;
             }
+            let own = crate::migration::people_of(&info);
+            let who = asked
+                .or_else(|| crate::migration::main_people(&planet.body.regions, None))
+                .unwrap_or(own);
+            let people = if who == own {
+                Some(info)
+            } else {
+                rules.people(who)
+            };
+            let held = |id: EmpireId| {
+                let e = self.empire(id)?;
+                Some((rules.race_for(e.id, e.race)?, e.effects()))
+            };
+            let held: Option<&dyn Fn(EmpireId) -> _> = if self.loaded { None } else { Some(&held) };
+            let asker = if counts { &effects[..] } else { &[] };
+            people.map_or(Fixed::ZERO, |people| {
+                crate::migration::room(rules, planet, (who, people), asker, held)
+            })
         })
     }
 
