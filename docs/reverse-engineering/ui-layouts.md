@@ -5016,6 +5016,11 @@ character.
    details, the name and SELECTED ITEM INFORMATION stay, the parts and the
    capacity are empty, and the item buttons, +, -, REMOVE ITEM and CONFIRM
    DESIGN are greyed (`0x516950`; seen).
+   The words on the four item buttons go grey as well, (156, 154, 156) (seen).
+   Each redraw (`0x516b40`) greys them and lights them again only with a design
+   to work on (`0x958e80`). So a size, class or mission picked and opening the
+   tab light them, and AUTO-BUILD right after CONFIRM does not (`original-bugs.md`,
+   row 169). On CURRENT DESIGNS they are lit (seen).
 4. A size, class or mission picked then starts again from the empire's last
    design, the one just confirmed (`0x517320`), and the strip goes. So does
    CURRENT DESIGNS and back.

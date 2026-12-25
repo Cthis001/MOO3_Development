@@ -38,6 +38,9 @@ game); "read" is from its code alone.
    scrolls only left of SELECTED ITEM INFORMATION's box, which takes the rest
    even with nothing to scroll; elsewhere the covered lists scroll.
 5. **DISCARD CHANGES?** is in main (PR 572).
+6. **The item buttons after CONFIRM DESIGN** (added by QA). `0x516b40` greys the
+   buttons and their words, and lights them only with a design to work on
+   (`0x958e80`). The port greyed the buttons already, not the words.
 
 ## Steps (tests first in each)
 

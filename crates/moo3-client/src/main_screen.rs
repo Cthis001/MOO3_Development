@@ -5642,6 +5642,8 @@ pub fn new_design_view(
         v.buttons.insert(CONFIRM_AT.into(), 3);
         for button in crate::design_panels::PANEL_BUTTONS {
             v.buttons.insert(button.into(), 3);
+            v.colours
+                .insert(format!("{button}/@32,7"), crate::screen::GREYED_WORDS);
         }
         v.texts.insert(CAPACITY.into(), String::new());
         v.sizes
@@ -10037,6 +10039,33 @@ pub(crate) mod tests {
         }));
     }
 
+    /// With no design to work on, right after CONFIRM DESIGN, the item
+    /// buttons and their words are grey; a design lights them (`0x516b40`).
+    #[test]
+    fn item_buttons_are_grey_without_a_design() {
+        let Some(state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = Some(EmpireId(1));
+        let mut nd = NewDesign::default();
+        start_design(&state, me, &mut nd);
+        let lit = |nd: &NewDesign| {
+            let v = new_design_view(&state, me, &Names::default(), nd)
+                .unwrap()
+                .0;
+            crate::design_panels::PANEL_BUTTONS.map(|b| {
+                let words = v.colours.get(&format!("{b}/@32,7"));
+                (v.buttons.get(b).copied(), words.copied())
+            })
+        };
+        assert_eq!(lit(&nd), [(None, None); 4]);
+        nd.draft = None;
+        assert_eq!(lit(&nd), [(Some(3), Some(crate::screen::GREYED_WORDS)); 4]);
+        start_design(&state, me, &mut nd);
+        assert_eq!(lit(&nd), [(None, None); 4]);
+    }
+
     /// What `0x500b80` tells of a line, in `0x512210`'s order.
     #[test]
     fn the_picked_part_is_told_in_the_games_order() {
@@ -10834,7 +10863,8 @@ pub(crate) mod tests {
             }
             other => panic!("{other:?}"),
         };
-        assert_eq!(rate(&up), (now + TAX_STEP).min(TAX_MOST));
+        let shown = (now + 5) / 10 * 10;
+        assert_eq!(rate(&up), (shown + TAX_STEP).min(TAX_MOST));
         let down = tax_order(&state, at, false, std::slice::from_ref(&up)).unwrap();
         assert_eq!(rate(&down), rate(&up) - TAX_STEP);
         let top = Command::SetPlanetTax {

@@ -23,6 +23,10 @@ stealth, held buttons and the wheel (8.7)".
 * The WEAPONS counts' arrows repeat while held (`App::move_count`). + and - of
   the parts list do not, in the original either.
 * `Hud::design_wheel` asks the boxes in the original's order, covered or not.
+* After CONFIRM DESIGN the words on WEAPONS, ENGINES, DEFENSE and SPECIALS are
+  grey as their buttons are.
+* `the_planet_information_screen_shows_a_planet` failed on main with the game
+  installed (CI skips it): it still expected the tax arrows from before PR 578.
 * No order changed its form, so the protocol number and the saves stay.
 
 ## Left
@@ -32,6 +36,3 @@ stealth, held buttons and the wheel (8.7)".
   half-made design (`0x5179a0`).
 * A drag in a text box, and the names `Shostakovich` and `Tannenbaum`
   (`0x517900`), as before.
-* `the_planet_information_screen_shows_a_planet` fails on main with the game
-  installed (it is skipped in CI): PR 578 made the tax arrows step from the
-  rounded percent, and the test still adds to the unrounded one.
