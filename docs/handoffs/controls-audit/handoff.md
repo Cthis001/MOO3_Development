@@ -5,10 +5,11 @@ work. Finding and reporting only.
 
 ## Result
 
-[`docs/parity/controls-audit.md`](../../parity/controls-audit.md): nine
+[`docs/parity/controls-audit.md`](../../parity/controls-audit.md): twelve
 faults, worst first, with the port's place in the code, the original's
-handler and how sure each finding is; a table of smaller differences; the
-candidates that were not settled; the screens judged working.
+handler and how sure each finding is; a table of smaller differences; how
+the five open candidates were settled; a table of the screens compared
+control by control.
 
 The main finding: the port records an order and applies it at END TURN,
 where the original also acts on the player's own copy at once. A screen
@@ -19,7 +20,10 @@ confirmed design that shows nowhere, MARK OBSOLETE and CLEAR QUEUED.
 ## For the fix threads
 
 - Faults 2, 3, 4 and 5 are the Ship Design thread's.
-- Faults 1, 6, 7, 8 and 9 have no thread yet.
+- Faults 1 and 6 to 9 each went to a fix thread of their own on
+  2026-12-25.
+- Faults 10 (expedition), 11 (history graph) and 12 (`m` key) were found
+  later the same day and have no thread yet.
 - One general fix is worth weighing before five small ones: draw every
   screen from the game with the player's waiting orders applied
   (`main_screen::fleets_after` does this for task forces only).
@@ -43,8 +47,6 @@ confirmed design that shows nowhere, MARK OBSOLETE and CLEAR QUEUED.
 
 ## Not done
 
-- The original's handlers for the candidates under "not settled".
-- A control by control comparison of the Foreign Office, Senate, Victory,
-  SitRep, Encyclopedia, Options, save/load and setup screens (handlers
-  exist for every control; behaviour was not compared).
+- Nothing was watched running beside the original; every verdict is from
+  reading both programs.
 - Battle screens (set aside).

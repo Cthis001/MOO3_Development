@@ -42,7 +42,7 @@ queues). Where it does not, the control looks dead. There is no general
 
 A single fix of that kind (draw every screen from the game with the
 player's waiting orders already applied) would clear faults 1, 2, 3, 5 and
-6 below together and stop new ones of the kind.
+10 below together and stop new ones of the kind.
 
 ## Faults, worst first
 
@@ -152,42 +152,98 @@ player's waiting orders already applied) would clear faults 1, 2, 3, 5 and
   back").
 - Confidence: read both (the original's side by the earlier trace).
 
-### 10. Smaller differences
+### 10. A deployed Antaran expedition shows nothing until END TURN (silent)
+
+- **Port**: Deploy Expedition on Victory's STATUS tab gives
+  `Command::FormExpedition` (`main.rs:6715`). The table of expeditions is
+  drawn from the saved game only (`main_screen::expedition_rows`), so the
+  press shows nothing.
+- **Original**: `0x45e790` sends the expedition at once (`0x62d0a0`) and
+  builds the outbound list again, so its line is there at once.
+- Confidence: read both.
+
+### 11. The history graph cannot be clicked or scrolled (dead)
+
+- **Port**: on Victory's HISTORY tab the turn arrows, the Y scale, the grid
+  box, the empires' tick boxes and the "graph by" list work
+  (`main.rs:15440` to `15503`). A click on the graph itself and the
+  graph's two scroll bars (`PwGrfThm`, `PwGrfTh2`) do nothing.
+- **Original**: a click on the graph (`TurnLneB`, `0x460a70`) moves the
+  turn line to the turn under the pointer (pointer's place across the
+  graph, 5 pixels a turn); the bars scroll a graph wider or taller than its
+  box.
+- Confidence: read both for the click; port only for the bars.
+
+### 12. The `m` key does nothing (dead)
+
+- **Port**: `hotkeys::character` (`hotkeys.rs:120`) has no `m`.
+- **Original**: `m` is command `0x4a` of the key table (`0x41b270`). With
+  no note up it shows the Master's note of the screen that is open again
+  (`0x4ee2b0`); with a note up it presses the note's button, as Space
+  does. Every other key of the table is in the port.
+- Confidence: read both.
+
+### 13. Smaller differences
 
 | Control | Port | Original | Confidence |
 |---|---|---|---|
 | Ship Design: leaving a changed design | No question | Asks "Discard changes?" | Port only; Ship Design thread |
 | Ship Design: Stealth filter | Always empty, the port has no stealth designs | Filters | Port only; Ship Design thread |
 | Ship Design: arrows held down | One step a press | Repeat | Port only; Ship Design thread |
-| Options: space combat detail | Kept and shown, never used (`options.rs:41`) | Changes the battle view | Port only; battle work is set aside |
+| Panels that can be moved: the fleets panel on the map (`TFrcComR`), the system's forces and economics panels (`SysTFrcR`, `SysEconR`) | Stay where they open | Can be dragged about (`SMPLDRAG`) | Fleets panel read both (earlier trace); the system's two by the layout |
+| `.` and `,` with only the star system screen open | Nothing (`main.rs:13720`) | Pick the next or previous planet of the system | Read both (earlier trace) |
+| A long drop-down list | Scrolls by its bar and the wheel | Also scrolls while the pointer is within 9 pixels of its top or bottom edge | Read both (earlier trace) |
 | Combat scheduler: SYSTEM VIEW | Always grey (`scheduler.rs:320`) | Opens the system | Port only; battle work is set aside |
 | Combat scheduler list | No thumb to drag | Has one | Port only |
 | Chat panel's open/close button (`ChatTogR`) | Only the \` key opens it (`main.rs:14473`) | Button and key (`0x44efd0`; key `0x48` presses the button) | Read both; network games only |
 | Planet screen after a SitRep or tab opened over it closes | Does not come back | Comes back | Port only (older note) |
-| Victory: "Graph Empire History By" | Steps through the choices | Lists them | Port only (older note) |
 | Scroll bars: press held on the track | One step | Repeats | Port only (older note) |
+| GROUND FORCES window: right click on a unit | Moves it, as a double click does | Only the double click does | Read both (earlier trace); harmless extra |
+| MULTI-PLAYER SETUP: third way to connect | "Room code" through a relay | "GameSpy" | The port's own choice; the relay has since been put on hold, so this button leads nowhere useful |
 
-## Controls the original has that were not settled
+## The five candidates, settled
 
-These hooks exist in the layouts. The port has no code for them, or
-different code, and their original handlers were not read in the time
-given. Each is a candidate, not a finding.
+- **Panels that can be dragged about**: a real difference, small. In the
+  table above.
+- **Drag and drop on the planet's military lists**: nothing to port. The
+  only places on the planet screen that take a drop are the build queue's
+  entries, and the port already handles those.
+- **Right click on a ship in the task force window**: same in both. It
+  takes the ship out of its ring (`0x4dfcb0`; the port's
+  `task_force_window.rs`). The ground force window has the harmless extra
+  in the table.
+- **The FLEETS rows' mouse handler**: nothing more than picking the row
+  (`0x5146e0`, set up in `0x515c40`), which the port does.
+- **Hot key `0x4a`**: the `m` key, fault 12.
 
-- **Panels that can be dragged about** (`SMPLDRAG`): the fleets panel on
-  the map (`TFrcComR`), the system's task forces and economics panels
-  (`SysTFrcR`, `SysEconR`). The port's panels stay put.
-- **Drag and drop on the planet's military lists** (`DRAGDROP` on
-  `ArmyFTmp`, `GruntTmp`, `ShipTmpR`, `TFrcsTmp`). The port has none there.
-- **Right click on a ship or unit in the task force and ground force
-  windows** (`shipInfo` `0x4dfcb0`, `unitInfo` `0x4b56d0`). The original's
-  handler moves the ship between the rings or back to the list depending
-  on where it sits; the port takes a ship out of its ring on a right
-  click. Likely the same, not compared line by line.
-- **FLEETS rows' own mouse handler** (`FleetList_ForceItem`,
-  `FleetList_ShipItem`, `MOUSEHDL`): may be a double click.
-- **Hot key `0x4a`** while a Master's note is up (`0x4ee2b0`).
+## Screens compared control by control
 
-## Screens read and judged working
+For these the original's layout was gone through one control at a time.
+For each, the callback its hook name is tied to in the program was looked
+up and matched against the port's handler, which in nearly every case was
+written from a trace of that same callback (the address is cited in the
+code or in `docs/reverse-engineering/ui-layouts.md`). Controls without a
+callback of their own are the parts of a radio group, a scroll bar or a
+list, which were checked through their group.
+
+| Screen | Controls | Result |
+|---|---|---|
+| Foreign Office: diplomacy exchange | 26 | All work: inbox buttons, message list with its folding headers, item lists, ADD SELECTED, chosen items, emphasis list, previous and next message, RETURN TO PREVIOUS, SEND OFFER |
+| Foreign Office: foreign matrix | 23 | All work: the sixteen cells open the relations box, both lists, next and previous empires, the list's bar |
+| Foreign Office: Orion Senate, with the election and the propose panel | 27 | All work: PROPOSE NEW BILL, the empire list, PROPOSE THIS BILL, SECOND THIS BILL, the four votes, the ballot, "ignore this law", both CLOSE buttons, six bars |
+| Victory | 23 | Faults 10 and 11; the rest work |
+| Technology | 28 | Faults 7 and 8; the rest work, the matrix's VIEW BY list too |
+| SitRep | 12 | All work |
+| Encyclopedia | 12 | All work |
+| Options | 40 | All work, and every setting is used somewhere in the client (volumes, SitRep each turn, movies, diplomacy animations, Master's notes, help delay, animation speed, cursor, both graphics details, reminder, alarm clock, scheduler time, control shelf, damage text) |
+| Save, load and delete | 8 | All work |
+| Main menu | 8 | All work |
+| Game menu and the main screen's own buttons | 51 | The chat button in the table above; the money box has no handler in the original either |
+| New game | 17 | All work; the five lists open as lists |
+| Choose race, colour menu, race picks | 37 | All work |
+| Multi-player setup and the waiting screen | 39 | All work but for the third way to connect, in the table above |
+
+## Screens read earlier and judged working
 
 With the waiting orders shown on screen: planet screen (all panels, rename,
 classification, build queue with its double click and Shift + right click,
@@ -197,21 +253,18 @@ thumb); galaxy map orders and routes; FLEETS tab buttons, filters and
 sorts; Finance budget (radios, tax spinners, sliders); Empire policies and
 development plans; Personnel leaders and spies; Planets tab filters, sorts,
 order buttons and Build Queue arrows; combat scheduler NEXT PHASE and CEDE
-ALL; task force window clicks and name box; Technology tab, school and
-item picks, matrix school buttons; text boxes for star, planet, task
-force, ground force, save, race and player names, encyclopedia search and
-chat; the hot keys of the original's key table (`0x452620`).
-
-Read more lightly (handlers found for every control, behaviour not
-compared control by control with the original): Foreign Office diplomacy
-exchange, Orion Senate, foreign matrix, Victory, SitRep, Encyclopedia,
-Options, save and load, game menu, new game, choose race, race picks,
-multiplayer setup.
+ALL; task force window clicks and name box; text boxes for star, planet,
+task force, ground force, save, race and player names, encyclopedia search
+and chat.
 
 Left out on purpose: the battle screens (set aside until cthis's
 playthrough), quirks kept on purpose (`docs/original-bugs.md`), and the
 Ship Design screen's own faults beyond what is noted above (its own thread
 has them).
+
+What "works" means here: the control has a handler that does what the
+original's callback does, by reading both. None of it was watched running
+beside the original in this pass.
 
 ## Orders the rules know that no control gives
 
@@ -221,7 +274,5 @@ For whoever fixes the above: the client never gives `DeleteDesign`,
 `SplitResearch`, `IntelligenceBudget`, `MaintenanceBudget`,
 `TributeBudget`, `NoteStance`, `FormTaskForce`, `FormTaskForceFor` or
 `Redesign`. Most are the computer empires' own. No control in the layouts
-the port draws was found that should give one of them, but a control for
-`DeleteDesign` (the FLEETS tab's Scrap Design works through
-`ScrapShips`) and for research locks (fault 7, which has no order at all)
-would need new ones.
+the port draws was found that should give one of them. Fault 7 (research
+locks) has no order at all and needs a new one.
