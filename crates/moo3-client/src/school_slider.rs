@@ -12,15 +12,15 @@ pub const HALF: f32 = 7.0;
 /// (`0x705ed0`).
 const STEP: f32 = 5.0;
 
-/// The place of a share on the track.
+/// The place of a share on the track, in parts of a pixel.
 pub fn along(share: u8) -> f32 {
-    (f32::from(share.min(100)) / 100.0 * WIDE).round()
+    f32::from(share.min(100)) / 100.0 * WIDE
 }
 
 /// The share of a thumb whose middle is at `x` (`0x458320`): cut, not
-/// rounded.
+/// rounded, but for what the sum itself loses.
 pub fn under(x: f32) -> u8 {
-    (x.clamp(0.0, WIDE) / WIDE * 100.0) as u8
+    (x.clamp(0.0, WIDE) / WIDE * 100.0 + 1e-3) as u8
 }
 
 /// What the left button is held down on.
@@ -169,14 +169,17 @@ mod tests {
 
     #[test]
     fn a_thumb_goes_with_the_pointer_and_gives_the_share_under_it() {
-        // 17 per cent: the middle is 13 along the track at 120.
+        // 17 per cent: the middle is 12.58 along the track at 120.
         assert!(Held::on_thumb(120.0, 17, 126.0) && Held::on_thumb(120.0, 17, 139.0));
         assert!(!Held::on_thumb(120.0, 17, 140.0));
+        for share in 0..=100 {
+            assert_eq!(under(along(share)), share);
+        }
         let mut held = Held::thumb(2, 120.0, 17, 130.4);
-        assert_eq!(held.dropped(), None, "not moved: 13 pixels would be 17.5");
+        assert_eq!(held.dropped(), None, "not moved");
         assert!(held.drag(154.9));
-        assert_eq!(held.dragged(), Some(37.0));
-        assert_eq!(held.dropped(), Some(50));
+        assert_eq!(held.dragged(), Some(along(17) + 24.0));
+        assert_eq!(held.dropped(), Some(49));
         for (x, share) in [(900.0, 100), (-900.0, 0)] {
             held.drag(x);
             assert_eq!(held.dropped(), Some(share));
@@ -188,7 +191,7 @@ mod tests {
     fn the_track_moves_the_thumb_five_pixels_until_it_is_there() {
         let x = 170.0;
         let (held, mut share) = Held::track(0, 120.0, 17, x);
-        assert_eq!(share, 24);
+        assert_eq!(share, 23, "6.76 more, cut");
         for _ in 0..20 {
             share = held.again(share, x);
         }
@@ -197,7 +200,10 @@ mod tests {
         assert_eq!(down, 43);
         assert_eq!(held.again(down, 170.0), down, "the pointer went past it");
         // It never leaves the track.
-        assert_eq!(Held::track(0, 120.0, 97, 193.9).1, 97);
+        assert_eq!(Held::track(0, 120.0, 93, 193.9).1, 99);
+        assert_eq!(Held::track(0, 120.0, 94, 193.9).1, 94);
+        assert_eq!(Held::track(0, 120.0, 7, 120.0).1, 0);
+        assert_eq!(Held::track(0, 120.0, 6, 120.0).1, 6);
     }
 
     #[test]

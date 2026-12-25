@@ -306,7 +306,7 @@ pub fn school_lines(
         // The track is green up to the thumb.
         let share = f32::from(to.min(100)) / 100.0;
         v.bars.insert(String::new(), (share, [0, 255, 0]));
-        let at = crate::school_slider::along(to) - SCHOOL_THUMB;
+        let at = crate::school_slider::along(to).round() - SCHOOL_THUMB;
         v.shift.insert("Thumb".into(), [at, 0.0]);
         out.push(v);
     }
@@ -319,7 +319,7 @@ pub fn drag_school_line(line: &mut View, along: f32) {
     let share = along / SCHOOL_TRACK;
     line.bars.insert(String::new(), (share, [0, 255, 0]));
     line.shift
-        .insert("Thumb".into(), [along - SCHOOL_THUMB, 0.0]);
+        .insert("Thumb".into(), [along.round() - SCHOOL_THUMB, 0.0]);
 }
 
 /// A school's name as the RESEARCH tab writes it (`wsTechScreen`'s
@@ -422,7 +422,7 @@ pub fn set_school(
     let Some(&k) = rules.school_order().get(row) else {
         return;
     };
-    // The slider is off while the empire has no research points.
+    // The line's controls are off while the empire has no research points.
     if shares.len() != rules.schools.len() || e.research == 0 {
         return;
     }
@@ -991,7 +991,11 @@ pub fn settles_at(
             star,
             orbit,
         } if *task_force == t.id => Some((*star, *orbit)),
-        Command::ClearDuty { task_force } if *task_force == t.id => None,
+        Command::CallBackSettlers { task_force } | Command::ClearDuty { task_force }
+            if *task_force == t.id =>
+        {
+            None
+        }
         _ => now,
     })
 }

@@ -116,6 +116,10 @@ pub enum Command {
         star: StarId,
         orbit: u8,
     },
+    /// Call back a task force sent to settle a planet (order 73 with mission
+    /// -1, `0x49be50` from `0x58a7f0`). Its route stays, and what it had
+    /// aboard is wanted again on its owner's lists.
+    CallBackSettlers { task_force: TaskForceId },
     /// Land every ground force aboard a task force on the colony at
     /// `orbit` of `star`, where the task force is (`tLandGroundForceEvent`).
     /// The task force then disbands.
@@ -778,6 +782,7 @@ impl Command {
             Self::SetFieldSlider { .. } => 6,
             Self::AddWaypoint { .. } => 7,
             Self::Colonize { .. } => 8,
+            Self::CallBackSettlers { .. } => 136,
             Self::BuildShips { .. } => 9,
             Self::AddDesign { .. } => 10,
             Self::DeleteDesign { .. } => 11,
@@ -1409,6 +1414,7 @@ impl CommandBuffer {
                 Command::SendExpedition { task_force }
                 | Command::DisbandTaskForce { task_force }
                 | Command::KeepTaskForce { task_force }
+                | Command::CallBackSettlers { task_force }
                 | Command::ClearDuty { task_force } => w.extend(task_force.0.to_le_bytes()),
                 Command::ScrapTaskForce { task_force, on } => {
                     w.extend(task_force.0.to_le_bytes());
@@ -2083,6 +2089,9 @@ impl CommandBuffer {
                     task_force: TaskForceId(r.u32()?),
                 },
                 92 => Command::KeepTaskForce {
+                    task_force: TaskForceId(r.u32()?),
+                },
+                136 => Command::CallBackSettlers {
                     task_force: TaskForceId(r.u32()?),
                 },
                 94 => Command::ClearDuty {
@@ -2773,6 +2782,9 @@ mod tests {
         })
         .push(Command::KeepTaskForce {
             task_force: TaskForceId(8),
+        })
+        .push(Command::CallBackSettlers {
+            task_force: TaskForceId(5),
         })
         .push(Command::ClearDuty {
             task_force: TaskForceId(8),

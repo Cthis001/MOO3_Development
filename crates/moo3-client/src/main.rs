@@ -7477,7 +7477,8 @@ impl Hud {
                         .unwrap_or_default();
                         let lock = parts.iter().find(|a| a.name == main_screen::SCHOOL_LOCK);
                         if lock.is_some_and(|a| a.contains(q)) {
-                            if right {
+                            // Off without research points, as the slider.
+                            if right || e.research == 0 {
                                 return (true, None);
                             }
                             return (true, main_screen::lock_school(state, e, row, queued));

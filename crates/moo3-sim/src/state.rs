@@ -4744,6 +4744,7 @@ impl GameState {
                 Issuer::System,
                 Command::AddWaypoint { .. }
                 | Command::Colonize { .. }
+                | Command::CallBackSettlers { .. }
                 | Command::LandTroops { .. }
                 | Command::LoadTroops { .. }
                 | Command::GarrisonTroops { .. }
@@ -6825,6 +6826,20 @@ impl GameState {
                         Rejection::Invalid(format!("no task force {} of yours", task_force.0))
                     })?;
                 tf.disbanding = false;
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::CallBackSettlers { task_force }) => {
+                let index = task_force.0 as usize;
+                let tf = self.fleets.task_forces.get(index);
+                let tf = tf.filter(|tf| tf.owner == id && tf.active());
+                let blocked = tf.map(|tf| tf.blocked).ok_or_else(|| {
+                    Rejection::Invalid(format!("no task force {} of yours", task_force.0))
+                })?;
+                // One in retreat takes no order (`+0x2c`).
+                if !blocked {
+                    self.end_settling(index);
+                    self.fleets.task_forces[index].colonize = None;
+                }
                 Ok(())
             }
             (Issuer::Empire(id), Command::ClearDuty { task_force }) => {
