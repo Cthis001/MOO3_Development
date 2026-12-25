@@ -1,9 +1,10 @@
-# Handoff: buildings shown by a cut code (row 7.14), 2026-12-25
+# Handoff: scrolling text panes are as tall as the original's (row 7.14), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the Senate's start](docs/handoffs/senate-start/handoff.md),
+([buildings shown by a cut code](docs/handoffs/building-tag-names/handoff.md),
+[who starts in the Senate](docs/handoffs/senate-start/handoff.md),
 [an orbital's details](docs/handoffs/orbital-details/handoff.md),
 [a lost defence](docs/handoffs/lost-defence-sitrep/handoff.md),
 [star names](docs/handoffs/star-names-lost-contact/handoff.md),
@@ -17,18 +18,18 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and cause: [`docs/plans/building-tag-names.md`](docs/plans/building-tag-names.md).
+Plan and cause: [`docs/plans/text-pane-heights.md`](docs/plans/text-pane-heights.md).
+Rule: `ui-layouts.md`, "Text heights".
 
-* "PlanetCm" is the Planetology Complex. Every building whose code is not
-  exactly eight letters had the same fault (Weather and Mints as well as the
-  nine-letter ones). They show their name, picture and words in the build lists,
-  the queues, REGIONS AND STRUCTURES, the PLANETS list and the SitRep.
-* The original does not have the fault (read in its program, not watched).
-* The building always worked: it is built, stands and cleans half as much again
-  for the same money. No rule, order, protocol or save changed, and QA's save of
-  build af87294 shows the right name when opened.
+* A short Master's note ("Your Home Solar System") fits its box, with no scroll
+  bar. The letters were the right size all along; the box was a line short.
+* Technology's Information list is 392 tall for System Stock Exchange, as the
+  original's (it was 383), so the wheel takes it a little further.
+* The figures under a technology's description are set in by two blanks.
+* Every other scrolling text already went by the original's height.
 
 ## Left
 
-* Any new screen that names a building from its tag should use
-  `Names::tech_name` or `Names::tech_id`, not the tag's letters.
+* QA read the Information pane as one line short after 3 notches and two after
+  6. This fixes 4 and 9 pixels of it (a line is 12). QA should look again: 6
+  notches reach the end of System Stock Exchange in both games.
