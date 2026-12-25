@@ -1692,16 +1692,34 @@ pub fn tinted(mut image: crate::image::Image, c: [u8; 3]) -> crate::image::Image
 }
 
 /// `image` in the colour `c`: the picture gives only how bright each pixel
-/// is, by its blue (`0x747280`), and how solid.
+/// is, and how solid (`0x747280`), in the original's 32 steps. A solid pixel
+/// goes by its blue; any other by its red, green and blue ORed together, each
+/// already times its alpha (`0x745ed0`), and is added to what is under it.
 pub fn coloured(mut image: crate::image::Image, c: [u8; 3]) -> crate::image::Image {
+    let c = c.map(|v| u32::from(v) >> 3);
+    let byte = |step: u32| step * 255 / 31;
     for px in image.rgba.chunks_exact_mut(4) {
-        let level = match px[3] {
-            255 => px[2] >> 3,
-            _ => ((px[0] | px[1] | px[2]) >> 3) + 1,
+        let alpha = u32::from(px[3]);
+        let lift = |v: u8| u32::from(v).saturating_add(4).min(255);
+        let (level, solid) = if alpha >= 249 {
+            (lift(px[2]) >> 3, 255)
+        } else {
+            let bits = px[..3].iter().fold(0, |b, &v| b | (lift(v) * alpha) >> 11);
+            (bits + 1, ((alpha + 4) >> 3) * 255 / 32)
         };
-        for k in 0..3 {
-            px[k] = (u16::from(c[k]) * u16::from(level) / 32) as u8;
+        // A clear pixel keeps the colour: stretching mixes it with the next.
+        if solid == 0 {
+            px[..3].copy_from_slice(&c.map(|v| byte(v) as u8));
+            px[3] = 0;
+            continue;
         }
+        let light = c.map(|v| byte(v * level / 32));
+        // The window adds no more than the alpha lets through.
+        let solid = light.into_iter().fold(solid, u32::max);
+        for (to, v) in px.iter_mut().zip(light) {
+            *to = ((v * 255 + solid / 2) / solid) as u8;
+        }
+        px[3] = solid as u8;
     }
     image
 }
@@ -2421,14 +2439,48 @@ mod tests {
         assert!(formation.starts_with("Geo"), "{formation}");
     }
 
+    /// The colour `image`'s first pixel leaves on black, in the original's
+    /// 32 steps.
+    fn on_black(image: &crate::image::Image) -> [u32; 3] {
+        let p = &image.rgba;
+        [p[0], p[1], p[2]].map(|v| (u32::from(v) * u32::from(p[3]) * 31 + 32512) / 65025)
+    }
+
+    fn dot(rgba: [u8; 4], c: [u8; 3]) -> crate::image::Image {
+        let mut image = crate::image::Image::new(1, 1);
+        image.rgba = rgba.to_vec();
+        coloured(image, c)
+    }
+
     /// The arrow on a map ship is in its owner's colour, whatever the
-    /// picture's own is.
+    /// picture's own is: 22 of 31 blue for the Klackons' in QA's picture.
     #[test]
     fn a_coloured_picture_gives_only_how_bright_it_is() {
-        let mut blue = crate::image::Image::new(2, 1);
-        blue.rgba = vec![59, 133, 184, 255, 59, 133, 184, 100];
-        let pink = coloured(blue, [255, 160, 192]);
-        assert_eq!(pink.rgba, [183, 115, 138, 255, 191, 120, 144, 100]);
+        let arrow = dot([59, 133, 184, 255], [0, 0, 255]);
+        assert_eq!((on_black(&arrow), arrow.rgba[3]), ([0, 0, 22], 255));
+        // A white flag in a colour is that colour, one step down.
+        let flag = dot([255; 4], [255, 0, 181]);
+        assert_eq!(on_black(&flag), [30, 0, 21]);
+    }
+
+    /// The frame of a base that is not the player's (`ico_TFframe_base`,
+    /// see-through teal) is light grey: the two shades QA's picture of the
+    /// original has, 15 inside and 14 along its edge. What lies under it
+    /// shows as through the picture itself.
+    #[test]
+    fn another_empires_frame_is_light_grey() {
+        for (alpha, shade) in [(179, 15), (149, 15), (176, 14)] {
+            let frame = dot([110, 203, 250, alpha], [123; 3]);
+            assert_eq!(on_black(&frame), [shade; 3], "{alpha}");
+            assert!(frame.rgba[3].abs_diff(alpha) <= 5, "{alpha}");
+        }
+    }
+
+    /// A clear pixel stays clear, and keeps the colour so that a stretched
+    /// picture gets no dark edge.
+    #[test]
+    fn a_coloured_picture_keeps_its_clear_parts() {
+        assert_eq!(dot([255, 255, 255, 0], [0, 0, 255]).rgba, [0, 0, 255, 0]);
     }
 
     #[test]

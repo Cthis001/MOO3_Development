@@ -1,29 +1,29 @@
-# Handoff: no ships lost on the turn auto-run is stopped (row 9.100), 2026-12-25
+# Handoff: ships and banners on the star map (row 7.14), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before
-(Shift+F4's picture, and the bars over the encyclopedia) is in
-[`docs/handoffs/picture-key-encyclopedia-tabs/`](docs/handoffs/picture-key-encyclopedia-tabs/handoff.md):
+(no ships lost on the turn auto-run is stopped) is in
+[`docs/handoffs/auto-run-stop-losses/`](docs/handoffs/auto-run-stop-losses/handoff.md):
 its "Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did
 
-Plan, cause, and what the original does:
-[`docs/plans/auto-run-stop-losses.md`](docs/plans/auto-run-stop-losses.md).
+Plan and causes:
+[`docs/plans/map-fleets-and-banners.md`](docs/plans/map-fleets-and-banners.md). The
+rules: [`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md), "What the map draws
+over what, and pictures in a colour". Client only.
 
-* An empire that is a person's again by `SetController` has its advisers' orders that
-  turn, so the maintenance budget is set and no forces are scrapped for want of it.
-  This covers Ctrl+2, a loaded save made during auto-run, and a player who comes back
-  to a network game.
-* The player sees those orders before ending the turn (`Session::view`,
-  `GameState::opened_for`). Read `view`, not `Session::state`, for anything shown.
-* `PROTOCOL` is 34, with a kept save. `PastRules::back_without_advisers` keeps older
-  saves loading.
+* Ship pictures, their arrows and the banners go in `Hud::stars`, the layer under the
+  nebulae, so the clouds' light falls on them. Names stay over it. That was the whole
+  difference at Achird and Tania; no state of a task force matters.
+* `system_screen::coloured` follows the original's drawer to the step, and also colours
+  the flags, the grey frames and the stars with Borders on.
 
 ## Left
 
-* Read from the original's code, not watched in a running game.
-* When a cut does come it takes far more than the shortfall (3 owed, 12 cut in the
-  save this was found in). That is the original's own rule, in
-  [`docs/original-bugs.md`](docs/original-bugs.md), and is kept.
+* `tinted`, a plain multiply, is still used for the star system screen's rings and marks,
+  the picked star's panel flags and the PLANETS list. Whether the original draws those
+  with `0x747280` too was not read.
+* The turns written beside a star (ETA) and the picked star's marker lie over everything
+  in the port; their place in the original's order was not read.

@@ -1099,8 +1099,10 @@ The `b` key (command `0x2e` of the key table) turns the borders on and off
   Nothing over a star nobody holds.
 * The flag stands in a frame (32 by 54, the flag 28 up) if an empire has its
   capital there (`ico_TFframe_seat`), a planet has a Mobilization Center
-  (planet slot 27; `_base`), or both (`_baseseat`). It is tinted grey when
-  the player owns none of those centres.
+  (planet slot 27; `_base`), or both (`_baseseat`). It is light grey when
+  there are such centres and none is the player's (`0x565380`, `+0x54` of the star's
+  record), whoever owns them and whether the player has met them or not. A
+  frame for a capital alone is never grey.
 
 Ported as `scene::star_mark`, `scene::star_tint` and `Scene::show_borders`; `--borders` turns
 them on for a screenshot. Not shown by the original, so not ported:
@@ -1304,6 +1306,44 @@ of slot `0x448`).
   (`0x6774c0`) comes out high, a bug the port keeps
   (`moo3_sim::spending::research_estimate`, original-bugs.md).
 
+### What the map draws over what, and pictures in a colour (7.14)
+
+`0x5688c0` only queues what it draws (`0x756490`). The queue has 16 groups,
+drawn in turn, and within a group what was queued first is drawn first
+(`0x7562e0`, `0x75a5e0`). Everything on the map is in group 2 (`0x933aa0`) but
+its words, which are in group 15. So from the bottom:
+
+1. the lanes;
+2. star by star, its picture, its banner's frame and the flag;
+3. for each ship picture the arrow and the ship, then every ship a second time;
+4. the dust, and the light of the nebulae's clouds (mode `0x84`);
+5. the dashed route;
+6. the stars' names.
+
+**The clouds' light falls on ships, arrows and banners as it does on stars.**
+It is added to what is there with no depth test (`0x755110` with depth mode 0,
+`0x754590`; the depth of a ship is written and never asked for). A fleet in a
+cloud is therefore pale and a banner lighter where the cloud is thicker; no
+state of the task force is asked. Names keep their colour. In QA's picture the
+Klackon frame is (74, 146, 181) at Tegmine and up to (165, 146, 255) at Achird.
+
+**A picture given a colour gives only its brightness** (`0x747280`, chosen by
+`0x759ed0` when the colour is not 0; else `0x7462a0` draws it as it is). On
+the map that is the arrow, the flag, the grey frame and, with Borders on, the
+stars. The loader (`0x745ed0`) adds 4 to each channel, multiplies a pixel less
+solid than 249 by its alpha, and cuts to 5 bits. Then
+
+* a solid pixel is the colour x its blue / 32;
+* any other is the colour x ((red OR green OR blue) + 1) / 32, added to what is
+  under it x (32 - alpha) / 32. The OR of the bits is the original's own.
+
+The frame (110, 203, 250, alpha 179) in grey (15, 15, 15) comes to 9 OR 18 OR
+22 = 31, so (15, 15, 15), and its edge (alpha 176) to 14. Both are what QA's
+picture of Quinnipiac's banner shows. Ported as `system_screen::coloured`. The
+port blends by alpha alone, so where the added colour is stronger than the
+picture's alpha allows it makes the pixel more solid: the same colour on
+black, a little less of what lies under it.
+
 ### Ship pictures and the fleet panel (plan 7.14, C)
 
 `0x565150` loads one map picture for each empire: by its race's species
@@ -1359,8 +1399,8 @@ A route shows only for task forces picked in the open fleet panel (the map's
 the star under the pointer the way a click would send them (`0x44cd60`,
 `0x44d290`). It is a dashed white line a pixel wide between two grey ones
 (`0x7783c0`: 8 drawn, 4 not, moving 10 pixels a second). Ported
-(`fleet_spots`, `scene::Route`). Under the ship pictures and names in the port,
-where the original draws it over them.
+(`fleet_spots`, `scene::Route`). Over the ship pictures and under the names, as
+in the original ("What the map draws over what").
 
 With it the original writes the turns, 20 pixels right of the star
 (`TFrcsETA`, `TFRCSETA`, font 1 at size 12, where the stars' names have font
