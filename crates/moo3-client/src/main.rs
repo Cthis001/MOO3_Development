@@ -57,6 +57,7 @@ use std::collections::HashMap;
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use moo3_client::budget_slider::{Shares as BudgetShares, Sliders as BudgetSliders};
 use moo3_client::design_lists;
 use moo3_client::fleet_box;
 use moo3_client::screen::{lay_out, transform, TextStyle, View};
@@ -1416,6 +1417,10 @@ struct Hud {
     tech_shares: Option<Vec<u8>>,
     /// The school line's slider the left button is held down on.
     tech_held: Option<moo3_client::school_slider::Held>,
+    /// The budget tab's spending sliders.
+    budget_sliders: BudgetSliders,
+    /// Where its first slider row was drawn.
+    budget_at: std::cell::Cell<Option<[f32; 2]>>,
     /// The empire whose technology the MATRIX shows (VIEW BY), the
     /// player's own at first.
     matrix_empire: Option<EmpireId>,
@@ -2607,6 +2612,8 @@ impl Hud {
             tech_overview_scroll: 0,
             tech_shares: None,
             tech_held: None,
+            budget_sliders: Default::default(),
+            budget_at: Default::default(),
             matrix_empire: None,
             matrix_info_scroll: 0,
             matrix_pick: None,
@@ -4130,7 +4137,9 @@ impl Hud {
 
     /// Ends the session's turn and keeps what changed for the sitrep.
     fn end_turn(&mut self, session: &mut Session) {
-        for order in self.school_orders(session.view(), true) {
+        let mut orders = self.school_orders(session.view(), true);
+        orders.extend(self.budget_orders(session.view(), session.player, session.queued(), true));
+        for order in orders {
             session.queue(order);
         }
         let report = session.end_turn();
@@ -4426,6 +4435,7 @@ impl Hud {
         if screen.name == main_screen::FINANCE_TABS[0].1 {
             let (view, _) = main_screen::budget_tab(
                 self.budget_item,
+                &self.budget_sliders,
                 state,
                 player,
                 queued,
@@ -4921,6 +4931,119 @@ impl Hud {
             self.move_school(held.row, |_| to, state, player, queued);
         }
         true
+    }
+
+    /// Whether the Finance screen shows its budget tab.
+    fn budget_open(&self) -> bool {
+        self.open.as_deref() == Some("MainUI_FinancePanel_Frame") && self.finance_tab == 0
+    }
+
+    /// Where the budget tab's first slider track starts, while the tab
+    /// shows.
+    fn budget_track(&self) -> Option<[f32; 2]> {
+        let at = self.budget_at.get().filter(|_| self.budget_open())?;
+        Some([0, 1].map(|i| at[i] + main_screen::SLIDER_BAR[i]))
+    }
+
+    /// A press at `q` (in the layout) on a spending slider: the sliders
+    /// after it and the orders that takes.
+    fn budget_press(
+        &self,
+        q: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<(BudgetSliders, Vec<Command>)> {
+        let at = self.budget_track()?;
+        let row = (0..main_screen::SLIDER_ITEMS.len()).find(|row| {
+            let y = at[1] + main_screen::SLIDER_ROW * *row as f32;
+            (y..y + 15.0).contains(&q[1])
+        })?;
+        self.move_budget(state, player, queued, |s, now| {
+            s.press(row, q[0] - at[0], now)
+        })
+    }
+
+    /// The spending sliders with one moved by `how`, and the orders that
+    /// takes.
+    fn move_budget(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+        how: impl FnOnce(&mut BudgetSliders, &BudgetShares) -> Option<BudgetShares>,
+    ) -> Option<(BudgetSliders, Vec<Command>)> {
+        let e = state.empire(main_screen::shown_empire(state, player)?)?;
+        let now = main_screen::slider_shares(state, e, queued);
+        let mut sliders = self.budget_sliders.clone();
+        let to = how(&mut sliders, &now)?;
+        Some((sliders, main_screen::slider_orders(state, e, &to, queued)))
+    }
+
+    /// How far along the tracks the pointer at `p` (in the window) is.
+    fn budget_along(&self, p: [f32; 2]) -> Option<f32> {
+        Some((p[0] - self.fit.1[0]) / self.fit.0 - self.budget_track()?[0])
+    }
+
+    /// The held arrow or track of a spending slider steps again, with the
+    /// pointer at `p` (in the window).
+    fn budget_again(
+        &mut self,
+        p: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) {
+        let Some(x) = self.budget_along(p) else {
+            return;
+        };
+        let moved = self.move_budget(state, player, queued, |s, now| Some(s.step(x, now)));
+        if let Some((sliders, orders)) = moved {
+            self.budget_sliders = sliders;
+            self.ground_orders.extend(orders);
+        }
+    }
+
+    /// The pointer at `p` (in the window) with the left button held: whether
+    /// it drags a spending slider's thumb.
+    fn budget_drag(
+        &mut self,
+        p: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> bool {
+        let moved = self
+            .budget_along(p)
+            .and_then(|x| self.move_budget(state, player, queued, |s, now| s.drag(x, now)));
+        let Some((sliders, orders)) = moved else {
+            return false;
+        };
+        self.budget_sliders = sliders;
+        self.ground_orders.extend(orders);
+        true
+    }
+
+    /// The orders the budget tab gives as it opens, and again as it closes
+    /// or the turn `ends` with it open: every slider's share as it stands,
+    /// at what that costs now (`0x421ee0`, `0x4228b0`).
+    fn budget_orders(
+        &mut self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+        ends: bool,
+    ) -> Vec<Command> {
+        let open = self.budget_open();
+        let turned = self.budget_sliders.shown(open);
+        let e = player.and_then(|id| state.empire(id));
+        match e {
+            Some(e) if turned || (ends && open) => {
+                let shares = main_screen::slider_shares(state, e, queued);
+                main_screen::slider_orders(state, e, &shares, queued)
+            }
+            _ => Vec::new(),
+        }
     }
 
     /// The Technology screen's orders for the shares moved on it, once it
@@ -7035,6 +7158,13 @@ impl Hud {
                 }
             }
             if screen.name == main_screen::FINANCE_TABS[0].1 {
+                if let Some(moved) = self.budget_press(q, state, player, queued) {
+                    if !right {
+                        self.budget_sliders = moved.0;
+                        self.ground_orders.extend(moved.1);
+                    }
+                    return (true, None);
+                }
                 if let Some((item, order)) =
                     self.budget_tab_click(screen, origin, q, state, player, queued)
                 {
@@ -9983,6 +10113,7 @@ impl Hud {
         let mut out = Vec::new();
         let (view, rows) = main_screen::budget_tab(
             self.budget_item,
+            &self.budget_sliders,
             state,
             player,
             queued,
@@ -10003,6 +10134,7 @@ impl Hud {
         }
         let areas = moo3_client::screen::areas(screen, origin, &view);
         let find = |name: &str| areas.iter().find(|a| a.name == name).map(|a| a.at);
+        self.budget_at.set(find(main_screen::SPENDING_SLIDER));
         let names = self.strings.as_ref().and_then(|s| s.list("BFPOL"));
         let list = areas.iter().find(|a| a.name == main_screen::POLICY_LIST);
         if let (Some(list), Some(item)) = (list, self.all.get("budget_policy_item")) {
@@ -10051,29 +10183,6 @@ impl Hud {
     ) -> Option<(Option<usize>, Option<Command>)> {
         let areas = moo3_client::screen::areas(screen, origin, &View::default());
         let find = |name: &str| areas.iter().find(|a| a.name == name).map(|a| a.at);
-        // The four spending sliders: the bar, or the arrows either side.
-        if let Some(at) = find(main_screen::SPENDING_SLIDER) {
-            for row in 0..main_screen::SLIDER_ITEMS.len() {
-                let bx = at[0] + main_screen::SLIDER_BAR[0];
-                let by = at[1] + main_screen::SLIDER_BAR[1] + main_screen::SLIDER_ROW * row as f32;
-                if q[1] < by || q[1] >= by + 15.0 {
-                    continue;
-                }
-                let x = q[0] - bx;
-                let at = if (0.0..main_screen::SLIDER_WIDTH).contains(&x) {
-                    Ok(x)
-                } else if (-10.0..0.0).contains(&x) {
-                    Err(-1)
-                } else if (main_screen::SLIDER_WIDTH..main_screen::SLIDER_WIDTH + 10.0).contains(&x)
-                {
-                    Err(1)
-                } else {
-                    continue;
-                };
-                let order = main_screen::slider_click(row, at, state, player, queued);
-                return Some((None, order));
-            }
-        }
         if let Some(at) = find(main_screen::POLICY_LIST) {
             let row = (q[1] - at[1]) / main_screen::POLICY_ROW;
             let inside = q[0] >= at[0] && q[0] < at[0] + 285.0;
@@ -11625,6 +11734,7 @@ impl App {
         for order in self.hud.school_orders(self.session.view(), false) {
             self.session.queue(order);
         }
+        self.budget_orders(false);
         self.hud
             .note_fleets_tab(self.session.view(), self.session.player);
         self.hud.networked = self.net.is_some();
@@ -11905,11 +12015,40 @@ impl App {
         wake_by(event_loop, self.held_step.unwrap_or(now) + STEP);
     }
 
-    /// Moves a research slider on while its arrow or track is held down
-    /// ([`moo3_client::school_slider::Held::wait`]).
+    /// The pointer at `p` with the left button held: whether it drags a
+    /// spending slider's thumb.
+    fn budget_drag(&mut self, p: [f32; 2]) -> bool {
+        let (state, queued) = (self.session.view(), self.session.queued());
+        let player = self.session.player;
+        let drags = self.hud.budget_drag(p, state, player, queued);
+        for order in self.hud.ground_orders.drain(..) {
+            self.session.queue(order);
+        }
+        drags
+    }
+
+    /// Queues what the budget tab orders as it opens or closes, or as the
+    /// turn `ends` with it open.
+    fn budget_orders(&mut self, ends: bool) {
+        // Not while the turn is being played: these are the next one's.
+        if self.session.playing() {
+            return;
+        }
+        let (state, queued) = (self.session.view(), self.session.queued());
+        let player = self.session.player;
+        for order in self.hud.budget_orders(state, player, queued, ends) {
+            self.session.queue(order);
+        }
+    }
+
+    /// Moves a research or spending slider on while its arrow or track is
+    /// held down ([`moo3_client::school_slider::Held::wait`]).
     fn hold_arrow(&mut self, event_loop: &ActiveEventLoop) {
         let held = self.hud.tech_held;
         let waits = held.and_then(|h| Some([h.wait(true)?, h.wait(false)?]));
+        let budget = &self.hud.budget_sliders;
+        let budget = budget.wait(true).zip(budget.wait(false));
+        let waits = waits.or(budget.map(|(first, step)| [first, step]));
         let Some([first, step]) = waits else {
             self.arrow_step = None;
             return;
@@ -11924,6 +12063,10 @@ impl App {
             let (state, queued) = (self.session.view(), self.session.queued());
             let player = self.session.player;
             self.hud.school_again(self.cursor, state, player, queued);
+            self.hud.budget_again(self.cursor, state, player, queued);
+            for order in self.hud.ground_orders.drain(..) {
+                self.session.queue(order);
+            }
         }
         if due > 0 {
             self.refresh();
@@ -13301,6 +13444,7 @@ impl App {
         for order in self.hud.school_orders(self.session.view(), true) {
             self.session.queue(order);
         }
+        self.budget_orders(true);
         self.queue_turn_time();
         match &mut self.net {
             Some(net) => {
@@ -14041,6 +14185,7 @@ impl ApplicationHandler for App {
             WindowEvent::Focused(false) => {
                 self.held.clear();
                 self.hud.tech_held = None;
+                self.hud.budget_sliders.release();
                 moo3_client::thumb::release();
             }
             _ => {}
@@ -14105,6 +14250,8 @@ impl ApplicationHandler for App {
                     self.moved_map();
                 } else if self.front_held && moo3_client::thumb::held().is_some() {
                     self.drag_thumb(q);
+                } else if self.front_held && self.budget_drag(now) {
+                    self.refresh_soon();
                 } else if self.front_held && self.hud.front.is_some() {
                     if self.hud.front_drag(now) {
                         self.refresh();
@@ -14177,6 +14324,12 @@ impl ApplicationHandler for App {
                 self.front_held = pressed && button == MouseButton::Left;
                 if pressed {
                     self.hud.tech_held = None;
+                }
+                let let_go = self.hud.budget_sliders.release();
+                if !pressed && let_go {
+                    self.arrow_step = None;
+                    self.refresh();
+                    return;
                 }
                 self.arrow_step = None;
                 self.funds_step = None;
@@ -15164,12 +15317,21 @@ fn main() -> ExitCode {
                 eprintln!("order: {order:?}");
                 session.queue(order);
             }
+            for order in hud.budget_orders(session.view(), player, session.queued(), false) {
+                eprintln!("order: {order:?}");
+                session.queue(order);
+            }
             if let Some((_, to)) = args.drags.iter().find(|d| d.0 == i + 1) {
                 if moo3_client::thumb::held().is_some() {
                     // Laid out again, as the window is after a press.
                     hud.pictures(session.view(), player, session.queued(), &camera);
                     let q = [0, 1].map(|i| (to[i] - hud.fit.1[i]) / hud.fit.0);
                     hud.drag_thumb(q, session.view(), player, session.queued());
+                } else if hud.budget_drag(*to, session.view(), player, session.queued()) {
+                    for order in hud.ground_orders.drain(..) {
+                        eprintln!("order: {order:?}");
+                        session.queue(order);
+                    }
                 } else if !hud.school_drop(*to, session.view(), player, session.queued()) {
                     hud.ship_drop(*to, session.view(), player);
                     let (state, queued) = (session.view(), session.queued());
@@ -15185,6 +15347,7 @@ fn main() -> ExitCode {
                 }
             }
             hud.tech_held = None;
+            hud.budget_sliders.release();
             moo3_client::thumb::release();
             let missions = std::mem::take(&mut hud.mission_out);
             if !missions.is_empty() {
@@ -17561,6 +17724,41 @@ mod tests {
         hud.open = Some("MainUI_TechPanel_Frame".into());
         hud.move_school(0, |now| now + 1, &state, me, &[]);
         assert_eq!(hud.school_orders(&state, true).len(), schools);
+    }
+
+    /// The budget tab's sliders order as they are moved, and all four as the
+    /// tab opens and closes (`0x4220a0`, `0x4228b0`).
+    #[test]
+    fn the_budget_tab_orders_its_shares_as_it_opens_and_moves() {
+        let (mut hud, mut state) = notes_game();
+        let me = Some(EmpireId(1));
+        state.empires[1].treasury = 1_000_000;
+        let shares = state.empires[1].budget_shares;
+        assert!(
+            hud.budget_orders(&state, me, &[], true).is_empty(),
+            "closed"
+        );
+        hud.open = Some("MainUI_FinancePanel_Frame".into());
+        let mut queued = hud.budget_orders(&state, me, &[], false);
+        assert_eq!(queued.len(), shares.iter().filter(|s| **s > 0).count());
+        assert!(hud.budget_orders(&state, me, &queued, false).is_empty());
+        // The last row's right arrow, then a step of it held.
+        hud.budget_at.set(Some([100.0, 100.0]));
+        let right = moo3_client::budget_slider::WIDE + 3.0;
+        let y = main_screen::SLIDER_BAR[1] + main_screen::SLIDER_ROW * 3.0 + 5.0;
+        let q = [100.0 + main_screen::SLIDER_BAR[0] + right, 100.0 + y];
+        let (sliders, orders) = hud.budget_press(q, &state, me, &queued).unwrap();
+        let item = main_screen::SLIDER_ITEMS[3] as u8;
+        let share = shares[usize::from(item)] + 4;
+        assert_eq!(orders, [Command::SetBudgetShare { item, share }]);
+        hud.budget_sliders = sliders;
+        queued.extend(orders);
+        hud.budget_again(q, &state, me, &queued);
+        assert_eq!(hud.ground_orders.len(), 1);
+        // Closed, there is nothing left to say.
+        queued.append(&mut hud.ground_orders);
+        hud.open = None;
+        assert!(hud.budget_orders(&state, me, &queued, false).is_empty());
     }
 
     /// The thumb is taken where the layout draws it.

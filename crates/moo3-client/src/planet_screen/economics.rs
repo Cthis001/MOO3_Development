@@ -411,7 +411,7 @@ fn gift_on(g: &Game, p: &Planet) -> bool {
 
 impl PlanetScreen {
     pub(super) fn economics<'a>(&self, g: &Game<'a>) -> Option<Vec<Layer<'a>>> {
-        let p = ordered(g)?;
+        let p = self.standing(g)?;
         let mut l = Layer::seated(g, ms::ECONOMICS_PANEL, AT)?;
         let size = l.area("PlEcnPn2")?.size;
         l.under = Some(("b5iii_wb_1pb", AT, size));
