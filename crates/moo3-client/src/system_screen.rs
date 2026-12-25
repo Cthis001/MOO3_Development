@@ -298,9 +298,10 @@ pub struct OrbitSpot {
     pub centre: [f32; 2],
     pub diameter: f32,
     pub name: String,
-    /// Its holder as the viewer knows it, for the ring's and the name's
-    /// colour: its owner, or on a planet nobody owns the one empire with
-    /// people there, or the viewer if it is one of several.
+    /// Its holder, for the ring's and the name's colour: its owner, or on a
+    /// planet nobody owns the one empire with people there, or the viewer if
+    /// it is one of several. Met or not, seen or not: the original asks
+    /// nothing about what the viewer knows.
     pub owner: Option<EmpireId>,
     /// Several empires have people there, none of them the viewer: drawn
     /// in the contested grey.
@@ -312,9 +313,10 @@ pub struct OrbitSpot {
 }
 
 /// The colour of a planet's ring and name (`0x492190`): its holder's, grey
-/// where it is contested, or white (the map's colour 6, `0x769680`).
+/// where it is contested, or white (the map's colour 6, `0x769680`) for
+/// nobody's and the Guardian's, who is no empire here.
 pub fn orbit_colour(state: &GameState, s: &OrbitSpot) -> [u8; 3] {
-    let c = match s.owner {
+    let c = match s.owner.filter(|o| state.empire(*o).is_some()) {
         Some(o) => crate::scene::empire_color(state, o),
         None if s.contested => crate::scene::CONTESTED,
         None => crate::scene::UNHELD,
@@ -419,11 +421,8 @@ pub fn orbit_spots(state: &GameState, star: usize, viewer: Option<EmpireId>) -> 
         .map(|(index, p)| {
             let ring = usize::from(p.orbit).clamp(1, 8);
             let r = ring_radius(ring);
-            // Who has people on a planet nobody owns, once the viewer has
-            // seen its surface.
-            let seen =
-                viewer.is_none_or(|v| moo3_sim::fog::scan(p, v) >= moo3_sim::fog::Scan::Surface);
-            let settlers = if seen { p.settlers() } else { Vec::new() };
+            // Who has people on a planet nobody owns.
+            let settlers = p.settlers();
             let ours = viewer.filter(|v| settlers.contains(v));
             let holder = match settlers.as_slice() {
                 [one] => Some(*one),
@@ -445,7 +444,7 @@ pub fn orbit_spots(state: &GameState, star: usize, viewer: Option<EmpireId>) -> 
                     settlers.len() > 1 && ours.is_some(),
                     !settlers.is_empty(),
                 ),
-                owner: seen_owner(p, viewer).or(holder),
+                owner: p.owner.or(holder),
                 contested: settlers.len() > 1 && ours.is_none(),
                 size: p.body.size,
                 moons: moons
@@ -1681,16 +1680,6 @@ impl ForceRows {
     }
 }
 
-/// `image`'s colours multiplied by `c`: a ring in its holder's colour.
-pub fn tinted(mut image: crate::image::Image, c: [u8; 3]) -> crate::image::Image {
-    for px in image.rgba.chunks_exact_mut(4) {
-        for k in 0..3 {
-            px[k] = ((u16::from(px[k]) * u16::from(c[k])) / 255) as u8;
-        }
-    }
-    image
-}
-
 /// `image` in the colour `c`: the picture gives only how bright each pixel
 /// is, and how solid (`0x747280`), in the original's 32 steps. A solid pixel
 /// goes by its blue; any other by its red, green and blue ORed together, each
@@ -1724,6 +1713,12 @@ pub fn coloured(mut image: crate::image::Image, c: [u8; 3]) -> crate::image::Ima
     image
 }
 
+/// `image` in an empire's colour, as [`coloured`].
+pub fn in_colour(image: crate::image::Image, c: [f32; 4]) -> crate::image::Image {
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    coloured(image, [c[0], c[1], c[2]].map(byte))
+}
+
 /// The top-left `w` by `h` pixels of `image`.
 pub fn cropped(image: crate::image::Image, w: u32, h: u32) -> crate::image::Image {
     let (w, h) = (w.min(image.width), h.min(image.height));
@@ -1740,12 +1735,12 @@ pub fn cropped(image: crate::image::Image, w: u32, h: u32) -> crate::image::Imag
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Three empires and star 0 with planets, by orbit: 1 held by empire 1
     /// (or no one), 2 nobody's, 3 empire 2's.
-    fn three_planets(mine: bool) -> GameState {
+    pub(crate) fn three_planets(mine: bool) -> GameState {
         use crate::main_screen::tests::planet;
         let mut s = crate::orders::tests::game();
         let me = mine.then_some(EmpireId(1));
@@ -2057,6 +2052,55 @@ mod tests {
             ["Drakka", "Tania"].map(opens),
             ["Drakka V".to_owned(), "Tania IV".to_owned()]
         );
+    }
+
+    /// A ring has its holder's colour whether or not the viewer has met it
+    /// or seen the planet (`0x492190` asks neither), and the Guardian's
+    /// (slot 32) is white.
+    #[test]
+    fn a_rings_colour_goes_by_the_true_holder() {
+        let (me, them) = (EmpireId(1), EmpireId(2));
+        let mut s = three_planets(true);
+        s.fog.explored[0] |= 1 << me.0;
+        let third = &s.galaxy.systems[0].as_ref().unwrap().planets[2];
+        assert!(moo3_sim::fog::scan(third, me) < moo3_sim::fog::Scan::Surface);
+        let theirs = crate::scene::empire_color(&s, them);
+        let theirs = [0, 1, 2].map(|k| (theirs[k] * 255.0).round() as u8);
+        let spots = orbit_spots(&s, 0, Some(me));
+        assert_eq!(spots[2].owner, Some(them));
+        assert_eq!(orbit_colour(&s, &spots[2]), theirs);
+        assert_eq!(orbit_colour(&s, &spots[1]), [255; 3]);
+
+        let planets = &mut s.galaxy.systems[0].as_mut().unwrap().planets;
+        planets[1].owner = Some(moo3_sim::guardian::GUARDIAN);
+        let spots = orbit_spots(&s, 0, Some(me));
+        assert_eq!(orbit_colour(&s, &spots[1]), [255; 3]);
+    }
+
+    /// People on a planet nobody owns give it their colour too, unseen or
+    /// not; several are grey, unless the viewer is one of them.
+    #[test]
+    fn settlers_colour_a_ring_unseen() {
+        let me = EmpireId(1);
+        let mut s = three_planets(true);
+        s.fog.explored[0] |= 1 << me.0;
+        let mut held = |who: [Option<EmpireId>; 2]| {
+            let p = &mut s.galaxy.systems[0].as_mut().unwrap().planets[1];
+            let mut region = p.body.regions[0].clone();
+            region.population = moo3_core::Fixed::ONE;
+            p.body.regions = who
+                .map(|holder| moo3_sim::system::Region {
+                    holder,
+                    ..region.clone()
+                })
+                .to_vec();
+            let spot = orbit_spots(&s, 0, Some(me)).remove(1);
+            (spot.owner, spot.contested)
+        };
+        let [a, b, mine] = [2, 3, 1].map(|e| Some(EmpireId(e)));
+        assert_eq!(held([a, None]), (a, false));
+        assert_eq!(held([a, b]), (None, true));
+        assert_eq!(held([a, mine]), (mine, false));
     }
 
     /// A planet nobody has people on is white (`0x492190`, the map's

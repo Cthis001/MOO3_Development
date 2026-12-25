@@ -10830,14 +10830,11 @@ impl Hud {
             let px = (s.size * k).round().max(3.0) as u32;
             let image = ball(px, map.as_ref());
             let middle = s.at.map(|v| v + s.size / 2.0);
-            if s.own {
+            if let Some(owner) = s.mark {
                 if let Some(mark) = painter.picture("pic_planetpossess") {
-                    let owner = p.owner.unwrap_or(EmpireId(0));
                     let colour = moo3_client::scene::empire_color(state, owner);
-                    let colour = [colour[0], colour[1], colour[2]]
-                        .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
                     out.push(Placed {
-                        image: moo3_client::system_screen::tinted(mark, colour),
+                        image: moo3_client::system_screen::in_colour(mark, colour),
                         at: s.at.map(|v| v - 5.0),
                         size: [s.size + 10.0; 2],
                     });
@@ -11288,7 +11285,7 @@ impl Hud {
             if let Some(ring) = painter.picture(&sys::ring_picture(s.ring)) {
                 let w = (ring.width as f32).min(sys::AREA_SIZE[0]);
                 let h = (ring.height as f32).min(sys::AREA_SIZE[1]);
-                let ring = sys::tinted(ring, colour(s));
+                let ring = sys::coloured(ring, colour(s));
                 let ring = moo3_client::system_screen::cropped(ring, w as u32, h as u32);
                 out.push(Placed {
                     image: ring,
@@ -11366,12 +11363,7 @@ impl Hud {
                     sys::OrbitMark::Flag(e) => {
                         let civ = state.empires.iter().find(|x| x.id == e);
                         civ.and_then(|x| painter.picture(&format!("pflag{:02}_g", x.flag)))
-                            .map(|p| {
-                                let c = moo3_client::scene::empire_color(state, e);
-                                let c = [c[0], c[1], c[2]];
-                                let c = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
-                                sys::tinted(p, c)
-                            })
+                            .map(|p| sys::in_colour(p, moo3_client::scene::empire_color(state, e)))
                     }
                 };
                 let Some(image) = image else {
@@ -12151,18 +12143,11 @@ impl Hud {
                     view.nudge.insert(words.into(), down);
                 }
                 out.extend(lay_out(template, o, &view, painter));
-                // The flag in its player colour (`_g` tinted, as the
-                // `CivIcon` picture is).
+                // The flag in its player colour (`CivIcon`).
                 let name = format!("Graphics/Player Flags/pflag{:02}_g.png", civ.flag);
                 if let Ok(flag) = painter.assets.picture(&name) {
-                    let c = moo3_client::scene::player_colour(civ.colour)
-                        .unwrap_or([1.0, 1.0, 1.0, 1.0]);
-                    let tint = [
-                        (c[0] * 255.0) as u8,
-                        (c[1] * 255.0) as u8,
-                        (c[2] * 255.0) as u8,
-                    ];
-                    let flag = moo3_client::system_screen::tinted(flag, tint);
+                    let c = moo3_client::scene::empire_color(state, civ.owner);
+                    let flag = moo3_client::system_screen::in_colour(flag, c);
                     let (w, h) = (flag.width as f32, flag.height as f32);
                     let k = (32.0 / w).min(32.0 / h).min(1.0);
                     let size = [w * k, h * k];

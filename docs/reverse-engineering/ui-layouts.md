@@ -1345,6 +1345,35 @@ port blends by alpha alone, so where the added colour is stronger than the
 picture's alpha allows it makes the pixel more solid: the same colour on
 black, a little less of what lies under it.
 
+**The screens colour their pictures by the same drawer; nothing in them is a
+multiply.** A hook keeps its colour at `+0x4c`. `tBitmapInfoDisplay` (the
+layouts' `BINFODSP`, drawn by `0x7151c0`) and `tSmartStretchTile` (`SMSTTILE`,
+`0x714850`, `0x714b90`) both hand it to `0x775df0`, and so by `0x7789e0` and
+`0x778890` to `0x759ed0`, which picks `0x747280` for any colour but 0. White
+is a colour too. A solid white picture so comes out at 30 of 31 (246 of 255),
+one step under the colour of a name or a line. cthis's pictures of the
+original show 30 on the matrix's legend and lines, the flags and the in-box's
+frames, and 31 on the frames round the flags, which have no colour.
+
+| Picture | Set by | Colour |
+|---|---|---|
+| Star system screen: a planet's ring `orbitring%02d` | `0x492190` | the holder's; see "The view" below |
+| Star system screen: the flag at the viewer's own seat, `pflagNN_g` | `0x48de80` | the viewer's |
+| Planet screen: the rings of the row of planets, `pic_planetpossess` (`PossCirR`) | `0x493c50` | each owner's |
+| The picked star's panel: `CivIcon`, `pflagNN_g` | `0x56edc0` | the line's empire's |
+| FOREIGN MATRIX: legend `FoMtrxL0` to `L5`, lines, flags | `0x43745c`, `0x4368f0` | the relation's, the empire's |
+| DIPLOMACY: a box's frame, `RelBordG` | `0x4355a0` | the relation's |
+| ORION SENATE's ballot: `CivIcon1`, `CivIcon2` | `0x43ae20` | the candidate's |
+| Victory HISTORY: `EmprFlgG` | `0x460e90` | the empire's |
+| Victory OVERVIEW: `OursBBox`, `ThrsBBox`, `pflagNN_cr` | `0x45e1bd` | the empire's |
+
+An empire's colour is `0x6b3a80` of its `+0x1a` in all of them, the port's
+`scene::empire_color`. The New Orions are empire 0, with a flag and a colour
+like any other. No place asks whether the viewer has met the empire. The
+spinning ring of the picked star (`0x56f470`) is the exception: it writes its
+colours into the picture itself. The port's `system_screen::in_colour` colours
+all of these, and `View::tints` a layout's pictures.
+
 ### Ship pictures and the fleet panel (plan 7.14, C)
 
 `0x565150` loads one map picture for each empire: by its race's species
@@ -1951,7 +1980,8 @@ where the small panel's was.
 - **Under the boxes** (`0x493c50`): opened from the star system screen, the
   lower right quarter of the star in the corner and the system's planets in
   a row by orbit, each as wide as its size says, with a target on the one
-  shown; a click on another of the player's own goes to it. Opened from
+  shown and a ring in its owner's colour round every other planet an empire
+  owns, the player's or not (none for nobody's or the Guardian's); a click on another of the player's own goes to it. Opened from
   anywhere else (`0x9d9268` is not 0), neither: the galaxy map as it was,
   darkened (`0x44b160`, `0x7770a0(8)`), and the planet alone (`0x571d10`).
   Round the planet's picture is `ring_00` to
@@ -3560,7 +3590,7 @@ On the first turn of a new game the original shows the following.
 
 `OursBBox` and `ThrsBBox`, beside "Ours" and "Theirs", show the two
 empires' flags. `0x45e1bd` calls `0x6b4400` with 0, which gives
-`pflag%02d_cr` (`0x6b3aa0`). It is tinted with the empire's colour
+`pflag%02d_cr` (`0x6b3aa0`). It is drawn in the empire's colour
 (`0x6b3a80` of its `+0x1a`). The counts themselves were already filled
 (QA v4's "Theirs 0" does not show on the turn-80 save).
 
@@ -3626,7 +3656,8 @@ ever met. An empire met once and lost since stays (Talauius, turns 108 to
 158 on the KLACKON save). Each row has these parts:
 
 * a tick box (`IncEmprB`) that puts the empire on the graph;
-* its flag (`EmprFlgG`, `pflagNN_g` in the empire's colour);
+* its flag (`EmprFlgG`, `pflagNN_g` in the empire's colour; the frame round
+  it is another picture of the same rect and stays white);
 * its name.
 
 Clicking a row picks the empire whose turn data the panel shows, apart from
@@ -3764,8 +3795,10 @@ The FOREIGN MATRIX (`0x4368f0`) works as follows.
   with no relation.
 * `0x43745c` tints the legend's lines (`FoMtrxL0` to `L5`) the same way.
 
-The port has these as `View::tints`, which multiply a rect's picture
-by a colour.
+The port has these as `View::tints`, which colour a rect's picture as
+the original's drawer does ("What the map draws over what, and pictures in a
+colour"). A colour under a rect's own name is for its `BINFODSP` picture
+only; a stretched tile's is under the rect's and the picture's names.
 
 ## Empire screen's DEVELOPMENT PLANS tab (QA v5)
 
@@ -4228,8 +4261,10 @@ its ring, picture `orbitring%02d` (`Graphics/UI/System`), tinted its
 holder's colour (colour 6, white, for no one, grey when contested). A
 planet nobody owns takes the colour of the one empire with people there,
 its name in small letters; with several, the player's colour and brackets
-if it is one of them, else the grey. The
-pictures are quarter circles round their top-left corner: the star sits
+if it is one of them, else the grey. The Guardian's planet (slot 32) is
+white, as nobody's. Neither the viewer's scan of the planet nor having met
+the empire is asked, so a ring tells of a holder the survey does not name.
+The pictures are quarter circles round their top-left corner: the star sits
 in the map's top-left corner, and ring `n` has radius `0x33 + 0x5f * n`
 (146 for ring 1, 811 for ring 8; `orbitring08` is the map's size, 800
 by 535). Every planet is drawn at the camera's angle (`fpatan` of the
@@ -4630,7 +4665,7 @@ over it and take the clicks there.
   (Orion, 5300, is G7).
 * `SInfoLst` takes one `SectorLevel_CivForcesInfo_Template` line for each
   empire there: `CivIcon`, the empire's flag picture in its colour (the
-  port tints `pflagNN_g`), `CivNameT`, `NumPlntT` (`PLYPLNTS`, "Planets:
+  port colours `pflagNN_g`), `CivNameT`, `NumPlntT` (`PLYPLNTS`, "Planets:
   %numPlanets%, %plntsWOutposts%") and `NumShpsT` (`PLYTFRCS`, "Ships:
   %numShips%"), 37 apart, and nothing else: no planets, no heading, and a
   scroll bar only when the lines need it.

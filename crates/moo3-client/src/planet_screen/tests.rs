@@ -28,6 +28,27 @@ fn desk() -> Option<(GameState, (usize, u8), Layouts)> {
     Some((state, home, all))
 }
 
+/// Every empire's planet in the row has a ring in its colour (`0x493c50`),
+/// not only the player's; the one shown, the Guardian's and nobody's have
+/// none. Only the player's own take a click.
+#[test]
+fn the_rows_rings_are_every_empires() {
+    let mut state = crate::system_screen::tests::three_planets(true);
+    let layouts = Layouts::new();
+    let row = |state: &GameState, shown: u8| -> Vec<(Option<EmpireId>, bool)> {
+        let desk = Desk::new(state, (0, shown), &layouts);
+        let spots = row_spots(&desk.game());
+        spots.iter().map(|s| (s.mark, s.own)).collect()
+    };
+    let (mine, theirs) = (Some(ME), Some(EmpireId(2)));
+    let none = (None, false);
+    assert_eq!(row(&state, 1), [none, none, (theirs, false)]);
+    assert_eq!(row(&state, 3), [(mine, true), none, none]);
+    let planets = &mut state.galaxy.systems[0].as_mut().unwrap().planets;
+    planets[1].owner = Some(moo3_sim::guardian::GUARDIAN);
+    assert_eq!(row(&state, 1), [none, none, (theirs, false)]);
+}
+
 /// The screen, and the orders its clicks gave.
 struct Desk<'a> {
     screen: PlanetScreen,
