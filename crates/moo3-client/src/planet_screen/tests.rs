@@ -1882,3 +1882,50 @@ fn voross_iii_shows_what_the_original_does() {
     assert!(next[3].contains("+10% -15"), "{}", next[3]);
     assert!(next[5].contains("+31% -15"), "{}", next[5]);
 }
+
+/// The Planetology Complex (`PlanetCmp`, nine letters, kept as `PlanetCm`)
+/// has its name, picture and words in the build list, and once built it
+/// stands and brings its cleaning, by the same tag.
+#[test]
+fn a_building_with_a_long_id_is_named_and_works() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    let install = moo3_data::Install::from_env().unwrap().unwrap();
+    let tree = moo3_data::rules::tech::load(&install.rules().unwrap()).unwrap();
+    let strings = install.strings("English").unwrap();
+    let tag = moo3_sim::modifiers::Tag::new("PlanetCmp");
+    let home = state.galaxy.systems[at.0].as_mut().unwrap();
+    let p = home.planets.iter_mut().find(|p| p.orbit == at.1).unwrap();
+    p.buildings.retain(|b| *b != tag);
+    let mut item = moo3_sim::shipyard::BuildItem::new(0, 1, Fixed::ONE, Fixed::ZERO, Fixed::ONE);
+    (item.cost, item.progress, item.turns) = (100, 99, 1);
+    item.building = Some((tag, 0x0300_0000));
+    p.planet_queue = vec![item];
+    p.budget.balance = 5000;
+    let mut d = Desk::new(&state, at, &layouts);
+    d.names = Names::from_tech(&tree).with_strings(&strings);
+    d.screen.show_queue(1);
+    d.row(|a| a == Act::Entry(0));
+    let v = d.view(2);
+    assert_eq!(v.texts["BldItem0"], "Planetology Complex");
+    let words = &v.texts["IDescLst"];
+    assert!(words.starts_with("The Planetology Complex is"), "{words}");
+    let large = ms::tech_pictures(&d.names, "PlanetCmp").unwrap()[1].clone();
+    assert_eq!(v.pictures["IBmapRct"], large);
+    // The turn after it is done, half as much again is cleaned for the money.
+    let two_turns = |state: &GameState| {
+        let after = play(&play(state, Vec::new()), Vec::new());
+        let home = after.galaxy.systems[at.0].as_ref().unwrap();
+        let p = home.planets.iter().find(|p| p.orbit == at.1).unwrap();
+        (p.buildings.contains(&tag), p.budget.pollution.cleaning)
+    };
+    let (stands, with) = two_turns(&state);
+    let mut without = state.clone();
+    let home = without.galaxy.systems[at.0].as_mut().unwrap();
+    let p = home.planets.iter_mut().find(|p| p.orbit == at.1).unwrap();
+    p.planet_queue.clear();
+    let (none, plain) = two_turns(&without);
+    assert_eq!((stands, none), (true, false));
+    assert_eq!(Some(with - plain), Fixed::from_ratio(1, 2));
+}
