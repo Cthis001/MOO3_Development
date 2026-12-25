@@ -17059,6 +17059,7 @@ mod tests {
         s.fleets.task_forces.clear();
         let old = force(&mut s, me.0, star.0);
         let mut hud = Hud::load(None, 1, None);
+        hud.main = true;
         hud.list_fleets(&s);
         let new = force(&mut s, me.0, star.0);
         let mut camera = Camera::new([800.0, 600.0]);
@@ -17071,7 +17072,7 @@ mod tests {
         };
         let sent = |hud: &Hud| hud.send_all(&s, me, star, moo3_core::StarId(1)).len();
         // The `f` key opens the fleet panel without it.
-        let mut stop = |hud: &mut Hud, key| {
+        let stop = |hud: &mut Hud, key| {
             hud.press_key(key, &s, Some(me), &[], &mut camera.clone());
             hud.fleet_panel.as_ref().map(|p| p.forces.clone())
         };
