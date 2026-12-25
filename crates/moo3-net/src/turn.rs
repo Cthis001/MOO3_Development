@@ -316,7 +316,8 @@ pub(crate) fn listen_seat(
     heard: &mut Vec<Heard>,
     news: &mut Vec<News>,
 ) -> Result<(), TurnError> {
-    while seats[i].held.is_empty() && seats[i].conn.ready(wait)? {
+    // Also with their commit read already: one who goes then is gone at once.
+    while seats[i].conn.ready(wait)? {
         match seats[i].recv()? {
             Message::Chat { to, text } => {
                 let from = seats[i].empire;
@@ -338,7 +339,7 @@ pub(crate) fn listen_seat(
         }
     }
     // A player whose machine has gone quiet (no heartbeat) is gone.
-    if seats[i].held.is_empty() && seats[i].silent() {
+    if seats[i].silent() {
         return Err(too_quiet());
     }
     Ok(())
@@ -365,7 +366,12 @@ fn gather_commits(
             match listen_seat(seats, i, state, me, LOOK, heard, &mut news) {
                 Ok(()) => {}
                 Err(e) if dropped(&e) => {
-                    seats.remove(i);
+                    // The others hear of it while they wait.
+                    let empire = seats.remove(i).empire;
+                    for s in seats.iter_mut() {
+                        let _ = s.conn.send(&Message::PlayerLeft { empire });
+                    }
+                    side.news(News::Left { empire });
                     continue;
                 }
                 Err(e) => return Err(e),

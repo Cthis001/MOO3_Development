@@ -263,6 +263,25 @@ pub fn player_slot(save: &SaveGame) -> Option<u8> {
     own.or(people.first()).map(|p| p.1)
 }
 
+/// The Master's notes this player has seen in the network game `game`, by
+/// their own latest save of it in `dir`, if there is one: the game sent by its
+/// host tells the host's at most.
+pub fn notes_seen(dir: &Path, game: &SaveGame) -> Option<Vec<(u32, bool)>> {
+    let own = |s: &SaveGame| {
+        let (a, b) = (&s.start, &game.start);
+        (a.seed, &a.settings, &a.empires) == (b.seed, &b.settings, &b.empires)
+            && s.original == game.original
+    };
+    let mut found = list(&dir.join(AUTO_DIR));
+    found.extend(list(dir));
+    found
+        .iter()
+        .filter_map(|s| read(&s.path).ok())
+        .filter(|s| own(s) && !s.notes.is_empty())
+        .max_by_key(|s| s.turns.len())
+        .map(|s| s.notes)
+}
+
 /// The saves in `dir`, newest first. Files that do not read are left out.
 pub fn list(dir: &Path) -> Vec<Saved> {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -1055,6 +1074,30 @@ mod tests {
         let mut names: Vec<_> = list_autosaves(dir).into_iter().map(|s| s.name).collect();
         names.sort();
         names
+    }
+
+    #[test]
+    fn a_player_who_is_back_has_seen_what_their_own_saves_say() {
+        let d = scratch("notes");
+        let game = save(3);
+        assert_eq!(notes_seen(&d, &game), None);
+        let mut own = save(1);
+        own.notes = vec![(1, true), (2, false)];
+        autosave(&d, 2, &own).unwrap();
+        own = save(2);
+        own.notes = vec![(1, true), (2, true)];
+        autosave(&d, 3, &own).unwrap();
+        // Another game's says nothing of this one.
+        let mut other = save(9);
+        other.start.seed += 1;
+        other.notes = vec![(1, false)];
+        write(&path_for(&d, "Other"), &other).unwrap();
+        // The host sees the players at new addresses.
+        let mut game = game;
+        for p in &mut game.start.people {
+            p.2 = "10.0.0.9".into();
+        }
+        assert_eq!(notes_seen(&d, &game), Some(own.notes));
     }
 
     #[test]

@@ -1,34 +1,42 @@
-# Handoff: SURVEY's most people on planets nobody owns (rows 7.14, 9.26), 2026-12-25
+# Handoff: back into a running game over LAN (row 4.12), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before
-(keys behind questions and panels) is in
-[`docs/handoffs/keys-behind-questions/`](docs/handoffs/keys-behind-questions/handoff.md):
-its "Left" still stands, as do the older handoffs it names.
+(SURVEY's most people) is in
+[`docs/handoffs/survey-most-people/`](docs/handoffs/survey-most-people/handoff.md): its
+"Left" still stands, as do the older handoffs it names.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/survey-most-people.md`](docs/plans/survey-most-people.md).
+Plan: [`docs/plans/lan-rejoin.md`](docs/plans/lan-rejoin.md). What the original does:
+[`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md), "Multi-player setup" and "Chat in a
+network game".
 
-* SURVEY asks for the planet's owner, so on a planet nobody owns the player's
-  technologies do not count (`GameState::survey_room`). Drakka I, II and V on the
-  turn-200 save match the original.
-* `PlanetLists::terms` now holds the original's rule for everyone who asks on
-  a planet nobody owns: an empire's `MaxPop` and `MnMaxPop` count in the moons'
-  shares alone. This changed growth and migration of the regions empires hold
-  there. The original's saves prove it
-  ([`population.md`](docs/reverse-engineering/population.md)).
-* `PROTOCOL` is 36, with a kept save and `PastRules::holders_limits_whole`.
-  `PastRules::ALL[0]` is now protocol 35's rules: code that wants an older
-  build's rule should look for its field, not its place in the list.
+* `moo3_net::Listing` answers LAN searches from the lobby to the game's end; the `Door`
+  owns it, and a new host opens its own. The list marks a running game `in play`.
+* Made-up names (`Name1234`, `GAME1234`); the lobby numbers a name already taken. A
+  player who is back gets the empire of their name, else the first free one.
+* The chat panel never opens by itself: its tab blinks. Click or `` ` `` opens and shuts it;
+  Escape does not.
+* The setup screen's messages wrap; the host's names UDP 25711 for the LAN search.
+* A resumed or rejoined game keeps the notes this player has seen, by their own saves.
+* The others hear who left while they still wait in the turn. Saves no longer hold the
+  players' network addresses; those written before this still do.
+* A game outlives any number of lost hosts, also with an old host back at the table: a new
+  host's record says who hosts now (`net::renumber`), and `Successor` forgets a host it
+  counted as gone once it is back.
+* No turn rule, state hash or `PROTOCOL` changed.
 
 ## Left
 
-* Four askers still differ from the program, not proved on the saves
-  ([`population.md`](docs/reverse-engineering/population.md), "Who asks, and what the
-  port does"): the colony value of computer players' targets, an empty region's
-  moons, whose technologies count where migrants look for a place, and damage to
-  a region on a planet nobody owns. A change to any raises `PROTOCOL`.
-* For QA in the original: SURVEY of another empire's planet, and of Alahain-B II
-  just loaded and after one turn.
+* The chat panel does not slide (a fifteenth of a second in the original).
+* RESUME GAME in the original opens the LOAD GAME panel and takes the game's and the
+  player's names from the save; the port lists the saves in the games box.
+* The setup screen's message box shows an empty scroll bar; by its flag (`0x40`) the
+  original's goes while everything fits. Not looked at in the original.
+* A player who closes the game keeps the notes read since their last autosave as unread.
+* An old host who comes back and loses the new host before the next turn is played may end
+  up alone: the state both sides share still gives its empire to the computer.
+* A returning player is not told that the computer changed their taxes and spending.
+* Two separate PCs, and the internet, are still to be tried.

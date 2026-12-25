@@ -213,3 +213,11 @@ holds anything for it. What it reads from the game is its text index
 (game `+0x94`, `0x497c30`) and the last topic shown (game `+0x98`,
 `+0x30` and `+0x34`). It is a screen for the client to port, with
 nothing for the simulation.
+
+## In a network game
+
+`MASTERSV` is loaded in a network game as in any (`0x4ed750`), by the host and the guests.
+Its flags are those of whoever wrote the file: a guest who is sent the host's save gets the
+host's, one with the same save of their own keeps theirs (`0x4b14b0` leaves the section out
+of the comparison). The port: a player who resumes or rejoins a game takes the flags of
+their own latest save of it (`saves::notes_seen`), else the host's save's.

@@ -70,6 +70,13 @@ on the player's own game, so its saves hold what the order did.
   before that turn with its orders waiting (`Session::not_played`), so it can
   be saved whole.
 
+## Network addresses
+
+A save lists a network game's people, but not where they played from:
+`Session::save` clears their addresses, so a save can be passed on. RESUME GAME puts in
+those the players come from then. Saves written before 2026-12-25 still hold them until
+saved again.
+
 ## When a rule changes
 
 `crates/moo3-net/tests/saves/` keeps a save written by each build's rules,
