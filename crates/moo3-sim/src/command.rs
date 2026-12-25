@@ -92,6 +92,10 @@ pub enum Command {
         slider: u8,
         raw: bool,
     },
+    /// Lock a school's research slider or let it go: the others then neither
+    /// take from it nor give to it. The original writes the lock straight
+    /// into the game without an order (`0x458560`, `0x58c580`).
+    SetSchoolLock { school: String, locked: bool },
     /// Set a field's research slider within its school (order 58).
     SetFieldSlider {
         field: String,
@@ -770,6 +774,7 @@ impl Command {
             Self::Resign => 3,
             Self::SetResearchFunding { .. } => 4,
             Self::SetSchoolSlider { .. } => 5,
+            Self::SetSchoolLock { .. } => 135,
             Self::SetFieldSlider { .. } => 6,
             Self::AddWaypoint { .. } => 7,
             Self::Colonize { .. } => 8,
@@ -984,6 +989,10 @@ impl CommandBuffer {
                     put_string(&mut w, id);
                     w.push(*slider);
                     w.push(u8::from(*raw));
+                }
+                Command::SetSchoolLock { school, locked } => {
+                    put_string(&mut w, school);
+                    w.push(u8::from(*locked));
                 }
                 Command::AddWaypoint { task_force, star } => {
                     w.extend(task_force.0.to_le_bytes());
@@ -1663,6 +1672,10 @@ impl CommandBuffer {
                     school: r.string()?,
                     slider: r.u8()?,
                     raw: r.flag()?,
+                },
+                135 => Command::SetSchoolLock {
+                    school: r.string()?,
+                    locked: r.flag()?,
                 },
                 6 => Command::SetFieldSlider {
                     field: r.string()?,
@@ -2481,6 +2494,10 @@ mod tests {
             school: "EN".into(),
             slider: 40,
             raw: false,
+        })
+        .push(Command::SetSchoolLock {
+            school: "EN".into(),
+            locked: true,
         })
         .push(Command::SetFieldSlider {
             field: "Energ".into(),

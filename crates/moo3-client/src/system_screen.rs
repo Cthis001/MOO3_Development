@@ -1140,11 +1140,8 @@ pub fn force_mark(state: &GameState, force: Force, queued: &[Command]) -> Option
     if crate::main_screen::fleet_marks(state, id, queued).0 {
         return Some("pic_tfdisbanded");
     }
-    let settling = t.colonize.is_some()
-        || queued
-            .iter()
-            .any(|c| matches!(c, Command::Colonize { task_force, .. } if *task_force == id));
-    settling.then_some("System_Forc_colon")
+    let settling = crate::main_screen::settles_at(t, queued);
+    settling.map(|_| "System_Forc_colon")
 }
 
 /// The picked force's details (`0x589460`): `SYSTFDET` for a task force,
@@ -1266,24 +1263,20 @@ fn settle_button(
                 rings.chain(&t.rings.pickets).any(|&s| carries(s))
             });
             if let Some(t) = mine {
-                let ordered = queued.iter().rev().find_map(|c| match c {
+                let sent = crate::main_screen::settles_at(t, queued) == Some((at, orbit));
+                let order = if sent {
+                    Command::ClearDuty { task_force: id }
+                } else {
                     Command::Colonize {
-                        task_force,
-                        star,
+                        task_force: id,
+                        star: at,
                         orbit,
-                    } if *task_force == id => Some((*star, *orbit)),
-                    _ => None,
-                });
-                let sent = ordered.or(t.colonize) == Some((at, orbit));
-                let order = Command::Colonize {
-                    task_force: id,
-                    star: at,
-                    orbit,
+                    }
                 };
                 return SettleButton {
                     itself: true,
                     sent,
-                    order: (!sent).then_some(order),
+                    order: Some(order),
                 };
             }
         }

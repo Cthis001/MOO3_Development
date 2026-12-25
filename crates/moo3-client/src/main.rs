@@ -1412,8 +1412,8 @@ struct Hud {
     /// The RESEARCH tab's own copy of the schools' shares, once an arrow
     /// has moved one: orders go out as the screen closes.
     tech_shares: Option<Vec<u8>>,
-    /// The line whose arrow is held down, and whether it is the up one.
-    tech_arrow: Option<(usize, bool)>,
+    /// The school line's slider the left button is held down on.
+    tech_held: Option<moo3_client::school_slider::Held>,
     /// The empire whose technology the MATRIX shows (VIEW BY), the
     /// player's own at first.
     matrix_empire: Option<EmpireId>,
@@ -2603,7 +2603,7 @@ impl Hud {
             tech_items_scroll: 0,
             tech_overview_scroll: 0,
             tech_shares: None,
-            tech_arrow: None,
+            tech_held: None,
             matrix_empire: None,
             matrix_info_scroll: 0,
             matrix_pick: None,
@@ -4804,16 +4804,80 @@ impl Hud {
         self.matrix_info_scroll = 0;
     }
 
-    /// Moves the share whose arrow is held a point, in the RESEARCH tab's
-    /// own copy.
-    fn step_school(&mut self, state: &GameState, player: Option<EmpireId>, queued: &[Command]) {
+    /// Gives line `row` of the RESEARCH tab the share `to` works out of its
+    /// own, in the tab's own copy.
+    fn move_school(
+        &mut self,
+        row: usize,
+        to: impl FnOnce(u8) -> u8,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) {
         let e = main_screen::shown_empire(state, player).and_then(|id| state.empire(id));
-        if let (Some(e), Some((row, up))) = (e, self.tech_arrow) {
-            let shares = self
-                .tech_shares
-                .get_or_insert_with(|| main_screen::school_shares(state, e, queued));
-            main_screen::move_school(state, e, shares, row, up);
+        let Some(e) = e else { return };
+        let mut shares = self.school_shares(state, e, queued);
+        let Some(now) = main_screen::school_share(state, &shares, row) else {
+            return;
+        };
+        let to = to(now);
+        if to != now {
+            main_screen::set_school(state, e, &mut shares, row, to, queued);
+            self.tech_shares = Some(shares);
         }
+    }
+
+    /// The schools' shares as the RESEARCH tab shows them.
+    fn school_shares(
+        &self,
+        state: &GameState,
+        e: &moo3_sim::Empire,
+        queued: &[Command],
+    ) -> Vec<u8> {
+        let own = self.tech_shares.clone();
+        own.unwrap_or_else(|| main_screen::school_shares(state, e, queued))
+    }
+
+    /// The held arrow or track of a school line moves its share again, with
+    /// the pointer at `p` (in the window).
+    fn school_again(
+        &mut self,
+        p: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) {
+        let x = (p[0] - self.fit.1[0]) / self.fit.0;
+        if let Some(held) = self.tech_held {
+            let to = |now| held.again(now, x);
+            self.move_school(held.row, to, state, player, queued);
+        }
+    }
+
+    /// The pointer at `p` (in the window) with the left button held: whether
+    /// it drags a school's thumb.
+    fn school_drag(&mut self, p: [f32; 2]) -> bool {
+        let x = (p[0] - self.fit.1[0]) / self.fit.0;
+        self.tech_held.as_mut().is_some_and(|h| h.drag(x))
+    }
+
+    /// The left button let go at `p` (in the window): whether it held a
+    /// school's slider. A dragged thumb gives its share now (`0x458320`).
+    fn school_drop(
+        &mut self,
+        p: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> bool {
+        self.school_drag(p);
+        let Some(held) = self.tech_held.take() else {
+            return false;
+        };
+        if let Some(to) = held.dropped() {
+            self.move_school(held.row, |_| to, state, player, queued);
+        }
+        true
     }
 
     /// The Technology screen's orders for the shares moved on it, once it
@@ -4823,7 +4887,7 @@ impl Hud {
         if open && !ends {
             return Vec::new();
         }
-        self.tech_arrow = None;
+        self.tech_held = None;
         let shares = self.tech_shares.take();
         shares.map_or_else(Vec::new, |s| main_screen::school_orders(state, &s))
     }
@@ -7098,9 +7162,9 @@ impl Hud {
                         return (true, None);
                     }
                     let first = self.planet_bar.first(fit);
-                    // The arrows of a line's Build Queue open the planet's
-                    // screen on that build list (`0x4ca4e0`).
-                    let to_queue = main_screen::planet_queue_under(
+                    // The arrows of a line's details open the planet's
+                    // screen on what they show (`0x4ca4e0`).
+                    let jump = main_screen::planet_jump_under(
                         self.planet_line_layout(self.planet_details),
                         self.planet_details,
                         [q[0] - list.at[0], y],
@@ -7130,10 +7194,10 @@ impl Hud {
                             let at = (star, orbit);
                             return (true, main_screen::viceroy_order(state, at, queued));
                         }
-                        if let Some(which) = to_queue.filter(|_| own && !right) {
+                        if let Some(to) = jump.filter(|_| own && !right) {
                             self.planet_pick = Some((star, orbit));
                             self.open_planet((star, orbit), Opener::List);
-                            self.planet.show_queue(which);
+                            self.planet.jump(to);
                             return (true, None);
                         }
                         if !right && (self.planet_pick != Some((star, orbit)) || !own) {
@@ -7399,6 +7463,25 @@ impl Hud {
                     let x = q[0] - list.at[0];
                     if row < e.tech.schools.len() {
                         let within = |r: [f32; 2]| x >= r[0] && x < r[1];
+                        // The lock and the slider, as the template has them.
+                        let at = [
+                            list.at[0],
+                            list.at[1] + row as f32 * main_screen::SCHOOL_LINE_STEP,
+                        ];
+                        let parts = moo3_client::screen::child_named(
+                            screen,
+                            "SchoolsR",
+                            main_screen::SCHOOL_LINE,
+                        )
+                        .map(|t| moo3_client::screen::node_areas(screen, t, at, &View::default()))
+                        .unwrap_or_default();
+                        let lock = parts.iter().find(|a| a.name == main_screen::SCHOOL_LOCK);
+                        if lock.is_some_and(|a| a.contains(q)) {
+                            if right {
+                                return (true, None);
+                            }
+                            return (true, main_screen::lock_school(state, e, row, queued));
+                        }
                         if x < main_screen::SCHOOL_NAME_END {
                             self.tech_school = main_screen::school_order(state)
                                 .get(row)
@@ -7411,9 +7494,28 @@ impl Hud {
                             within(main_screen::SCHOOL_DOWN),
                             within(main_screen::SCHOOL_UP),
                         );
-                        if (down || up) && !right {
-                            self.tech_arrow = Some((row, up));
-                            self.step_school(state, player, queued);
+                        let share = main_screen::school_share(
+                            state,
+                            &self.school_shares(state, e, queued),
+                            row,
+                        );
+                        let bar = parts.iter().find(|a| a.name == main_screen::SCHOOL_BAR);
+                        // Without research points the slider is off.
+                        let on = !right && e.research != 0;
+                        if let (Some(share), Some(bar), true) = (share, bar, on) {
+                            use moo3_client::school_slider::Held;
+                            let (left, wide) = (bar.at[0], bar.size[0]);
+                            let (held, to) = if Held::on_thumb(left, share, q[0]) {
+                                (Held::thumb(row, left, share, q[0]), share)
+                            } else if down || up {
+                                Held::arrow(row, up, share)
+                            } else if (left..left + wide).contains(&q[0]) {
+                                Held::track(row, left, share, q[0])
+                            } else {
+                                return (true, None);
+                            };
+                            self.tech_held = Some(held);
+                            self.move_school(row, |_| to, state, player, queued);
                             return (true, None);
                         }
                     }
@@ -9005,13 +9107,14 @@ impl Hud {
         let Some(list) = areas.iter().find(|a| a.name == "SchoolsR") else {
             return out;
         };
-        let shares = match &self.tech_shares {
-            Some(shares) => shares.clone(),
-            None => main_screen::school_shares(state, e, queued),
-        };
-        let lines = main_screen::school_lines(state, e, &self.names, &shares);
+        let shares = self.school_shares(state, e, queued);
+        let lines = main_screen::school_lines(state, e, &self.names, &shares, queued);
+        let held = self.tech_held.and_then(|h| Some((h.row, h.dragged()?)));
         let order = main_screen::school_order(state);
         for (k, mut v) in lines.into_iter().enumerate() {
+            if let Some((_, along)) = held.filter(|h| h.0 == k) {
+                main_screen::drag_school_line(&mut v, along);
+            }
             if order.get(k) == Some(&self.tech_school) {
                 // The picked school's line is white (cthis's screenshot
                 // of the original: 255, 251, 255).
@@ -11774,22 +11877,23 @@ impl App {
         wake_by(event_loop, self.held_step.unwrap_or(now) + STEP);
     }
 
-    /// Moves a research slider on while its arrow is held down: a second
-    /// after the press, then a point a frame (the layout's repeat gap is 0).
+    /// Moves a research slider on while its arrow or track is held down
+    /// ([`moo3_client::school_slider::Held::wait`]).
     fn hold_arrow(&mut self, event_loop: &ActiveEventLoop) {
-        const FIRST: std::time::Duration = std::time::Duration::from_secs(1);
-        const STEP: std::time::Duration = std::time::Duration::from_millis(33);
-        if self.hud.tech_arrow.is_none() {
+        let held = self.hud.tech_held;
+        let waits = held.and_then(|h| Some([h.wait(true)?, h.wait(false)?]));
+        let Some([first, step]) = waits else {
             self.arrow_step = None;
             return;
-        }
+        };
         let now = std::time::Instant::now();
-        let mut next = *self.arrow_step.get_or_insert(now + FIRST);
+        let mut next = *self.arrow_step.get_or_insert(now + first);
         if now >= next {
             let (state, queued) = (&self.session.state, self.session.queued());
-            self.hud.step_school(state, self.session.player, queued);
+            let player = self.session.player;
+            self.hud.school_again(self.cursor, state, player, queued);
             self.refresh();
-            next = now + STEP;
+            next = now + step;
             self.arrow_step = Some(next);
         }
         wake_by(event_loop, next);
@@ -13903,7 +14007,7 @@ impl ApplicationHandler for App {
             WindowEvent::KeyboardInput { .. } => moo3_client::thumb::release(),
             WindowEvent::Focused(false) => {
                 self.held.clear();
-                self.hud.tech_arrow = None;
+                self.hud.tech_held = None;
                 moo3_client::thumb::release();
             }
             _ => {}
@@ -13972,7 +14076,11 @@ impl ApplicationHandler for App {
                     if self.hud.front_drag(now) {
                         self.refresh();
                     }
-                } else if self.front_held && (self.hud.ship_drag(now) || self.planet_drag(now)) {
+                } else if self.front_held
+                    && (self.hud.ship_drag(now)
+                        || self.hud.school_drag(now)
+                        || self.planet_drag(now))
+                {
                     self.refresh();
                 } else {
                     self.roll_over(now);
@@ -14034,7 +14142,9 @@ impl ApplicationHandler for App {
                     self.move_funds(first, step);
                 }
                 self.front_held = pressed && button == MouseButton::Left;
-                self.hud.tech_arrow = None;
+                if pressed {
+                    self.hud.tech_held = None;
+                }
                 self.arrow_step = None;
                 self.funds_step = None;
                 moo3_client::screen::take_pressed();
@@ -14066,6 +14176,10 @@ impl ApplicationHandler for App {
                     let player = self.session.player;
                     let dropped = left && self.hud.ship_drop(self.cursor, state, player, queued);
                     if dropped {
+                        self.refresh();
+                        return;
+                    }
+                    if left && self.hud.school_drop(self.cursor, state, player, queued) {
                         self.refresh();
                         return;
                     }
@@ -15025,7 +15139,7 @@ fn main() -> ExitCode {
                     hud.pictures(&session.state, player, session.queued(), &camera);
                     let q = [0, 1].map(|i| (to[i] - hud.fit.1[i]) / hud.fit.0);
                     hud.drag_thumb(q, &session.state, player, session.queued());
-                } else {
+                } else if !hud.school_drop(*to, &session.state, player, session.queued()) {
                     hud.ship_drop(*to, &session.state, player, session.queued());
                     let (state, queued) = (&session.state, session.queued());
                     let (_, order) = hud.planet_drop(*to, state, player, queued);
@@ -15039,6 +15153,7 @@ fn main() -> ExitCode {
                     }
                 }
             }
+            hud.tech_held = None;
             moo3_client::thumb::release();
             let missions = std::mem::take(&mut hud.mission_out);
             if !missions.is_empty() {
@@ -17406,16 +17521,14 @@ mod tests {
         let mut hud = Hud::load(None, 1, None);
         hud.open = Some("MainUI_TechPanel_Frame".into());
         assert!(hud.school_orders(&state, true).is_empty(), "none was moved");
-        hud.tech_arrow = Some((0, true));
-        hud.step_school(&state, me, &[]);
+        hud.move_school(0, |now| now + 1, &state, me, &[]);
         assert!(hud.school_orders(&state, false).is_empty(), "still open");
         hud.open = None;
         assert_eq!(hud.school_orders(&state, false).len(), schools);
         assert!(hud.school_orders(&state, false).is_empty(), "only once");
         // The turn ending under the open screen sends them too.
         hud.open = Some("MainUI_TechPanel_Frame".into());
-        hud.tech_arrow = Some((0, true));
-        hud.step_school(&state, me, &[]);
+        hud.move_school(0, |now| now + 1, &state, me, &[]);
         assert_eq!(hud.school_orders(&state, true).len(), schools);
     }
 

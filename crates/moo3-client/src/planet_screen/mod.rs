@@ -623,9 +623,18 @@ impl PlanetScreen {
 
     /// Opens the build list of a queue: 0 the military one, 1 the
     /// planetary one.
-    pub fn show_queue(&mut self, which: u8) {
+    fn show_queue(&mut self, which: u8) {
         self.panel = Some(Panel::Economics);
         self.queue = Some(which);
+    }
+
+    /// Opens what an arrow of the Planets list leads to.
+    pub fn jump(&mut self, to: crate::main_screen::PlanetJump) {
+        use crate::main_screen::PlanetJump;
+        match to {
+            PlanetJump::Panel(panel) => self.panel = Some(panel),
+            PlanetJump::Queue(which) => self.show_queue(which),
+        }
     }
 
     /// Forgets what was picked, for another planet; the open panel stays.

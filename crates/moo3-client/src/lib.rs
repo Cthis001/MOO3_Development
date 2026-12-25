@@ -60,6 +60,7 @@ pub mod race_picks;
 pub mod saves;
 pub mod scene;
 pub mod scheduler;
+pub mod school_slider;
 pub mod screen;
 pub mod scroll_bar;
 pub mod seeds;

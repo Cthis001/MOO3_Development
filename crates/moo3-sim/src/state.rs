@@ -4696,6 +4696,7 @@ impl GameState {
                 | Command::Resign
                 | Command::SetResearchFunding { .. }
                 | Command::SetSchoolSlider { .. }
+                | Command::SetSchoolLock { .. }
                 | Command::SetFieldSlider { .. }
                 | Command::SplitResearch { .. }
                 | Command::SetResearchGoal { .. }
@@ -6995,6 +6996,20 @@ impl GameState {
                 check_slider(*slider)?;
                 let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
                 e.tech.set_school_slider(&rules.research, i, *slider, *raw);
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetSchoolLock { school, locked }) => {
+                let rules = self.research_rules()?;
+                let i = rules
+                    .research
+                    .schools
+                    .iter()
+                    .position(|s| s.id == *school)
+                    .ok_or_else(|| Rejection::Invalid(format!("no school {school:?}")))?;
+                let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                if let Some(s) = e.tech.schools.get_mut(i) {
+                    s.locked = *locked;
+                }
                 Ok(())
             }
             (Issuer::Empire(id), Command::SetFieldSlider { field, slider, raw }) => {
