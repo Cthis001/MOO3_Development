@@ -19,6 +19,7 @@ use crate::dropdown::{Dropdown, Item};
 use crate::image::Placed;
 use crate::main_screen::{shown_empire, ScreenContent};
 use crate::screen::{self, Area, Painter, View};
+use crate::scroll_bar::{self, Bar, Fit};
 
 /// The screen with the LEADERS tab open, and as the original lays it out
 /// with the ESPIONAGE tab open. The Personnel button opens the tab last
@@ -123,7 +124,22 @@ impl List {
         }
     }
 
-    /// Where row `n` of those shown goes, for rows of `size`. The
+    /// How `count` rows fit the list's box in `layout`. The council's cards
+    /// all show.
+    fn fit(self, layout: &Layout, count: usize) -> Fit {
+        let row = match self {
+            List::Council => return Fit::even(0, 0.0, f32::MAX),
+            List::Training => 25.0,
+            List::Spies => 17.0,
+            List::Agents | List::Insert => 44.0,
+        };
+        let frame = self.parts().frame;
+        let mut rects = layout.nodes.iter().filter(|n| n.name.text() == frame);
+        let tall = rects.find_map(|n| n.size()).map_or(0.0, |s| s[1]);
+        Fit::even(count, row, tall)
+    }
+
+    /// Where row `n` goes in the whole list, for rows of `size`. The
     /// council's cards stand two abreast (`AUTOSTCK`, 9 and 13 apart).
     fn offset(self, n: usize, size: [f32; 2]) -> [f32; 2] {
         match self {
@@ -137,11 +153,11 @@ impl List {
 }
 
 /// What a press on a list hit: a row of it, or its scroll bar, which moves
-/// it by so many rows.
+/// to where it says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pressed {
     Row(List, usize),
-    Bar(List, isize),
+    Bar(List, Bar),
 }
 
 /// What a press does to the orders of this turn.
@@ -180,10 +196,10 @@ pub struct Picks {
     pub circle: u8,
     /// The circles' drop-down list is open.
     pub menu: bool,
-    /// The first row shown of each list, by [`List`], and the first line
-    /// of the text on the leader.
-    first: [usize; 5],
-    about: usize,
+    /// Where the bar of each list is, by [`List`], and of the text on the
+    /// leader.
+    bars: [Bar; 5],
+    about: Bar,
     /// The picked row of the training line (the last when past it), of
     /// the leaders, of the agents in the field, of the spies and of the
     /// insertion list.
@@ -215,8 +231,8 @@ impl Picks {
         self.espionage = false;
         self.checked = false;
         self.leader = 0;
-        self.about = 0;
-        self.first[List::Council as usize] = 0;
+        self.about = Bar::default();
+        self.bars[List::Council as usize] = Bar::default();
     }
 
     pub fn circle(&self) -> u8 {
@@ -750,16 +766,11 @@ impl<'a> Office<'a> {
                 continue;
             };
             let count = self.count(list);
-            let shown = shown_rows(layout, list);
             if count == 0 {
                 view.thumbs.insert(bar, [0.0, 0.0]);
-            } else if count <= shown {
-                view.still.push(bar);
             } else {
-                let first = picks.top(list, count, shown) as f32;
-                let total = count as f32;
-                view.thumbs
-                    .insert(bar, [first / total, shown as f32 / total]);
+                let fit = list.fit(layout, count);
+                picks.bars[list as usize].show_thumb(&bar, fit, view);
             }
         }
     }
@@ -795,22 +806,33 @@ impl<'a> Office<'a> {
                 _ => Vec::new(),
             };
             let rows = self.rows(picks, list);
-            let shown = shown_rows(layout, list);
-            let first = picks.top(list, rows.len(), shown);
-            for (n, mut v) in rows.into_iter().skip(first).take(shown).enumerate() {
+            let fit = list.fit(layout, rows.len());
+            let above = picks.bars[list as usize].above(fit);
+            let mut drawn = Vec::new();
+            for (n, mut v) in rows.into_iter().enumerate() {
                 let d = list.offset(n, size);
-                let at = [room.at[0] + d[0], room.at[1] + d[1]];
+                let y = d[1] - above;
+                if y + size[1] <= 0.0 || y >= fit.room {
+                    continue;
+                }
+                let at = [room.at[0] + d[0], room.at[1] + y];
                 if list != List::Council {
                     // A row is as wide as its list (`0x446000`).
                     size[0] = room.size[0];
                     v.sizes.insert(parts.lit.into(), size);
                 }
-                out.extend(screen::lay_out_node_at(row, root, at, &v, paint));
-                if let Some(e) = flags.get(first + n) {
+                drawn.extend(screen::lay_out_node_at(row, root, at, &v, paint));
+                if let Some(e) = flags.get(n) {
                     // `espREmCo`: the empire's flag in its colour.
                     let at = [at[0] + 8.0, at[1] + 7.0];
-                    out.extend(flag(self.state, *e, at, [32.0, 32.0], paint));
+                    drawn.extend(flag(self.state, *e, at, [32.0, 32.0], paint));
                 }
+            }
+            match named(&areas, parts.frame) {
+                Some(frame) if list != List::Council => {
+                    out.extend(scroll_bar::within(drawn, &inside(frame, room)));
+                }
+                _ => out.extend(drawn),
             }
         }
         if let Some(menu) = self.menu(picks, &areas) {
@@ -844,25 +866,25 @@ impl<'a> Office<'a> {
             };
             let rows = named(areas, parts.rows)?;
             let count = self.count(list);
-            let shown = shown_rows(layout, list);
-            let first = picks.top(list, count, shown);
+            let fit = list.fit(layout, count);
+            let bar = picks.bars[list as usize];
             let right = frame.at[0] + frame.size[0];
             if list != List::Council && q[0] >= right - screen::SCROLL_ARROW {
                 let y = q[1] - frame.at[1];
-                let by = screen::bar_step(y, frame.size[1], first, count, shown);
-                return Some(Pressed::Bar(list, by));
+                return Some(Pressed::Bar(list, bar.press(y, fit)));
             }
             let row = layouts.get(&parts.template.to_ascii_lowercase())?;
             let mut size = row.roots().next()?.size()?;
             if list != List::Council {
                 size[0] = rows.size[0];
             }
-            let hit = (0..shown.min(count - first.min(count))).find(|n| {
+            let above = bar.above(fit);
+            let hit = (0..count).find(|n| {
                 let d = list.offset(*n, size);
-                let at = [rows.at[0] + d[0], rows.at[1] + d[1]];
+                let at = [rows.at[0] + d[0], rows.at[1] + d[1] - above];
                 (at[0]..at[0] + size[0]).contains(&q[0]) && (at[1]..at[1] + size[1]).contains(&q[1])
             });
-            return hit.map(|n| Pressed::Row(list, first + n));
+            return hit.map(|n| Pressed::Row(list, n));
         }
         None
     }
@@ -873,7 +895,7 @@ impl<'a> Office<'a> {
         match list {
             List::Council => {
                 picks.leader = row;
-                picks.about = 0;
+                picks.about = Bar::default();
             }
             List::Training => picks.training = row,
             List::Agents => picks.field = field_row(self.state, self.player, row),
@@ -885,22 +907,21 @@ impl<'a> Office<'a> {
         }
     }
 
-    /// Moves a list by `by` rows.
+    /// Moves a list by `by` notches of the wheel.
     pub fn scroll(&self, picks: &mut Picks, layout: &Layout, list: List, by: isize) {
-        let count = self.count(list);
-        let shown = shown_rows(layout, list);
-        let first = picks.top(list, count, shown);
-        let last = count.saturating_sub(shown);
-        picks.first[list as usize] = first.saturating_add_signed(by).min(last);
+        let fit = list.fit(layout, self.count(list));
+        let bar = &mut picks.bars[list as usize];
+        *bar = bar.step(by, fit);
     }
 }
 
 impl Picks {
-    fn top(&self, list: List, count: usize, shown: usize) -> usize {
-        self.first[list as usize].min(count.saturating_sub(shown))
+    /// A list's bar goes where a press on it put it ([`Pressed::Bar`]).
+    pub fn put(&mut self, list: List, bar: Bar) {
+        self.bars[list as usize] = bar;
     }
 
-    /// The text on the leader moves by `by` lines.
+    /// The wheel turned `by` notches over the text on the leader.
     pub fn scroll_about(&mut self, by: isize) {
         self.about = screen::scroll_step(ABOUT, self.about, by);
     }
@@ -913,8 +934,7 @@ impl Picks {
             return false;
         };
         if q[0] >= bar.at[0] + bar.size[0] - screen::SCROLL_ARROW {
-            let by = screen::scroll_by(q[1] - bar.at[1], bar.size[1], ABOUT, self.about);
-            self.scroll_about(by);
+            self.about = screen::bar_pressed(q[1] - bar.at[1], ABOUT, self.about);
         }
         true
     }
@@ -937,20 +957,14 @@ const BLACK: [u8; 3] = [0; 3];
 const DARK_RED: [u8; 3] = [165, 0, 41];
 const RED: [u8; 3] = [255, 0, 0];
 
-/// How many rows of a list show.
-fn shown_rows(layout: &Layout, list: List) -> usize {
-    if list == List::Council {
-        return moo3_sim::leaders::PLACES;
-    }
-    let frame = list.parts().frame;
-    let mut rects = layout.nodes.iter().filter(|n| n.name.text() == frame);
-    let tall = rects.find_map(|n| n.size()).map_or(0.0, |s| s[1]);
-    let row = match list {
-        List::Training => 25.0,
-        List::Spies => 17.0,
-        _ => 44.0,
-    };
-    (tall / row) as usize
+/// The part of the box `frame` that its `rows` show in: as far from its foot
+/// as from its top.
+fn inside(frame: &Area, rows: &Area) -> Area {
+    let edge = rows.at[1] - frame.at[1];
+    let mut area = frame.clone();
+    area.at[1] += edge;
+    area.size[1] -= 2.0 * edge;
+    area
 }
 
 fn named<'a>(areas: &'a [Area], name: &str) -> Option<&'a Area> {

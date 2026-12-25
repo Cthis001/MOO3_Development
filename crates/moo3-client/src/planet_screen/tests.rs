@@ -29,6 +29,63 @@ fn desk() -> Option<(GameState, (usize, u8), Layouts)> {
     Some((state, home, all))
 }
 
+/// PLANETARY INFRASTRUCTURE's list on Voross III (KLACKON, turn 200): 2263
+/// pixels of rows in a box of 276. Six notches of the wheel move it about
+/// eight rows and fourteen presses of the arrow end in Region 2, as in the
+/// original: each moves the thumb five pixels and the list by the same part
+/// of its way, so the rows at the box's edges are cut.
+#[test]
+fn a_long_list_goes_by_the_pixels_of_its_thumb() {
+    use crate::screen::tests::{hook, rect, tag};
+    use moo3_data::layout::Value;
+    let mut boxed = rect(1, [2, 0, 0, 0, 0], [10.0, 20.0], [284.0, 276.0]);
+    boxed.name = tag("Box");
+    let layout = Layout {
+        name: "Panel".into(),
+        flags: 0,
+        nodes: vec![
+            boxed,
+            rect(2, [0, 1, 0, 0, 3], [269.0, 15.0], [15.0, 246.0]),
+            hook(3, 2, 0, "SCRLTHMB", Value::Tag(tag("Thumb"))),
+        ],
+    };
+    let node = &layout.nodes[0];
+    let lay = |bar: Bar| {
+        let mut l = Layer::new(&layout, [0.0; 2]);
+        let row = |i: usize| {
+            let mut r = Row::new((&layout, node), 0.0, 31.0);
+            r.act = Some(Act::Planet(i as u8));
+            r
+        };
+        l.rows("Box", bar, (0..73).map(row).collect());
+        l
+    };
+    let top = lay(Bar::default());
+    let s = &top.scrollers[0];
+    assert_eq!(s.fit.tall, 2263.0);
+    // The six notches: 30 of the 216 pixels the thumb goes.
+    let wheel = s.bar.step(6, s.fit).above(s.fit);
+    assert_eq!(wheel, 276.0);
+    // The fourteen presses, each found on the list as the last left it.
+    let mut bar = Bar::default();
+    for _ in 0..14 {
+        let l = lay(bar);
+        bar = l.scrollers[0].bar.press(270.0, l.scrollers[0].fit);
+    }
+    assert_eq!(bar.above(s.fit), 644.0);
+    // Row 20 is cut by the box's top, and takes a click only inside it.
+    let l = lay(bar);
+    let (act, at, size) = &l.spots[0];
+    assert!(matches!(act, Act::Planet(20)), "{act:?}");
+    assert_eq!((at[1], size[1]), (20.0, 7.0));
+    let (_, at, size) = l.spots.last().unwrap();
+    assert_eq!(at[1] + size[1], 296.0, "the last is cut at the foot");
+    let Extra::Row { at, .. } = &l.parts[0].what else {
+        panic!("a row");
+    };
+    assert_eq!(at[1], 20.0 - 24.0);
+}
+
 /// Every empire's planet in the row has a ring in its colour (`0x493c50`),
 /// not only the player's; the one shown, the Guardian's and nobody's have
 /// none. Only the player's own take a click.

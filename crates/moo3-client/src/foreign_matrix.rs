@@ -18,6 +18,7 @@ use crate::main_screen::{
     SENATE_BUTTON,
 };
 use crate::screen::{self, Area, Painter, TextStyle, View};
+use crate::scroll_bar::Bar;
 
 /// The box's layout, and the names in it the game fills or reads.
 pub const INFO: &str = "FO_DiplomaticInfo";
@@ -105,8 +106,8 @@ pub struct Matrix {
     later: bool,
     /// The line of Show Empires That.
     criterion: usize,
-    /// The first name of its list shown.
-    first: usize,
+    /// Where its list's bar is.
+    bar: Bar,
     menu: Option<Menu>,
     /// The empire whose box is open (`0x9d9428`).
     info: Option<EmpireId>,
@@ -269,7 +270,7 @@ impl Matrix {
             .insert(SHOW_BOX.into(), self.criteria(game).swap_remove(criterion));
         view.texts
             .insert(LIST.into(), game.meeting(criterion).join("/p"));
-        view.scroll.insert(LIST.into(), self.first);
+        view.scroll.insert(LIST.into(), self.bar);
         view.bare.push(LIST.into());
         if self.later || game.contacts(centre).len() <= CELLS {
             view.buttons.insert(NEXT.into(), 3);
@@ -375,7 +376,7 @@ impl Matrix {
                 }
                 (Some(Menu::Criterion), Some(line)) => {
                     self.criterion = line;
-                    self.first = 0;
+                    self.bar = Bar::default();
                 }
                 _ => {}
             }
@@ -393,8 +394,7 @@ impl Matrix {
         }
         if let Some(area) = named(&areas, LIST_BOX).filter(|a| a.contains(q)) {
             if q[0] >= area.at[0] + area.size[0] - screen::SCROLL_ARROW {
-                let by = screen::scroll_by(q[1] - area.at[1], area.size[1], LIST, self.first);
-                self.first = screen::scroll_step(LIST, self.first, by);
+                self.bar = screen::bar_pressed(q[1] - area.at[1], LIST, self.bar);
             }
             return true;
         }
@@ -430,7 +430,7 @@ impl Matrix {
     pub fn wheel(&mut self, areas: &[Area], q: [f32; 2], by: isize) -> bool {
         let over = named(areas, LIST_BOX).is_some_and(|a| a.contains(q));
         if over {
-            self.first = screen::scroll_step(LIST, self.first, by);
+            self.bar = screen::scroll_step(LIST, self.bar, by);
         }
         over
     }
