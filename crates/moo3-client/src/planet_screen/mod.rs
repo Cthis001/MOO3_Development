@@ -628,6 +628,14 @@ impl PlanetScreen {
         self.queue = Some(which);
     }
 
+    /// The task force picked on the military panel.
+    pub fn task_force(&mut self) -> Option<&mut moo3_core::TaskForceId> {
+        match &mut self.force {
+            Some(ForcePick::Task(id)) => Some(id),
+            _ => None,
+        }
+    }
+
     /// Forgets what was picked, for another planet; the open panel stays.
     pub fn moved(&mut self) {
         *self = PlanetScreen {
