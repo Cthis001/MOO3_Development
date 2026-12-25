@@ -3310,6 +3310,25 @@ impl Hud {
             || self.selected.take().is_some()
     }
 
+    /// Escape. With nothing left to close it asks whether to end the game,
+    /// as GAME MENU's New Game does (`0x452160` calls `0x44e400`); a second
+    /// one cancels.
+    fn escape_or_ask(&mut self) -> bool {
+        if self.escape() {
+            return true;
+        }
+        self.confirm_new = self.main;
+        self.main
+    }
+
+    /// CONFIRM on the question whether to end the game (`0x44e340`): on to
+    /// the main menu.
+    fn end_game(&mut self) {
+        self.confirm_new = false;
+        self.front = Some(Front::Menu);
+        self.game_left = true;
+    }
+
     /// The scheduler is up, in one of its three phases.
     fn in_phase(&self) -> bool {
         self.scheduling || self.orbital.up || self.invasion.up
@@ -5566,6 +5585,7 @@ impl Hud {
             queued,
             layouts: &self.all,
             pictures: self.planet_pictures.as_ref(),
+            shift: self.keys.shift_key(),
         })
     }
 
@@ -5587,6 +5607,7 @@ impl Hud {
             queued,
             layouts: &self.all,
             pictures: self.planet_pictures.as_ref(),
+            shift: self.keys.shift_key(),
         })
     }
 
@@ -5601,6 +5622,37 @@ impl Hud {
     fn planet_line_layout(&self, details: usize) -> Option<&moo3_data::layout::Layout> {
         let name = main_screen::PLANET_DETAIL_TEMPLATES.get(details)?;
         self.all.get(&name.to_ascii_lowercase())
+    }
+
+    /// The planet the arrows of the planet screen go to, and their keys
+    /// (`0x572210`). Opened from the Planets list it is the next of the
+    /// player's own in that list as it stands, sorted and filtered
+    /// (`0x4c7c30`); opened by its key, the next as the empire lists them, or
+    /// with Shift the last or first. From the star system screen or the
+    /// SitRep there are no arrows, and the keys go through the player's own
+    /// planets of that system (`0x4918c0`).
+    fn next_planet(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        back: bool,
+    ) -> Option<(usize, u8)> {
+        let me = main_screen::shown_empire(state, player)?;
+        let at = self.info_at?;
+        let mut held = main_screen::held_planets(state, me);
+        let mut end = false;
+        match self.planet.opener {
+            Opener::List => {
+                let own = self.planet_spots(state, player)?.into_iter();
+                held = own.filter(|p| held.contains(p)).collect();
+            }
+            Opener::Key => end = self.keys.shift_key(),
+            Opener::System | Opener::Sitrep => {
+                held.retain(|p| p.0 == at.0);
+                held.sort_unstable();
+            }
+        }
+        main_screen::step_planet(&held, at, back, end)
     }
 
     /// Does what the planet screen asked for, and gives its order.
@@ -5624,6 +5676,9 @@ impl Hud {
                 self.ground_orders.extend(new);
             }
             Done::To(star, orbit) => self.info_at = Some((star, orbit)),
+            Done::Next { back } => {
+                self.info_at = self.next_planet(state, player, back).or(self.info_at);
+            }
             Done::Form => {
                 use moo3_client::formation_window::Goes;
                 let me = main_screen::shown_empire(state, player);
@@ -6427,11 +6482,7 @@ impl Hud {
             {
                 let parts = moo3_client::screen::areas(panel, [0.0, 0.0], &View::default());
                 match moo3_client::screen::hit(&parts, q).map(|a| a.name.as_str()) {
-                    Some(main_screen::EXIT_CONFIRM) => {
-                        self.confirm_new = false;
-                        self.front = Some(Front::Menu);
-                        self.game_left = true;
-                    }
+                    Some(main_screen::EXIT_CONFIRM) => self.end_game(),
                     Some(main_screen::EXIT_CANCEL) => self.confirm_new = false,
                     _ => {}
                 }
@@ -7057,7 +7108,7 @@ impl Hud {
                     .position(|f| tables.iter().any(|a| a.contains(q) && a.label == *f));
                 if let Some(k) = filter {
                     self.planet_filters ^= 1 << k;
-                    self.planets_top(state, player);
+                    self.planets_again(state, player);
                     return (true, None);
                 }
                 let button = main_screen::PLANET_ORDERS
@@ -9108,6 +9159,18 @@ impl Hud {
             main_screen::order_planet_line(&mut line, state, &self.names, queued);
             let at = [list.at[0], y];
             let shift = |d: [f32; 2]| [at[0] + d[0], at[1] + d[1]];
+            // The picked line's mark lies under what the line shows.
+            if self.planet_pick == Some(spot) {
+                if let Some((l, r)) = template(main_screen::PLANET_PICKED) {
+                    out.extend(moo3_client::screen::lay_out_node_at(
+                        l,
+                        r,
+                        at,
+                        &View::default(),
+                        painter,
+                    ));
+                }
+            }
             if let Some(g) = self.planet_globe(&line, painter) {
                 out.push(Placed {
                     image: g,
@@ -9137,16 +9200,6 @@ impl Hud {
                     &line.details_view,
                     painter,
                 ));
-            }
-            if self.planet_pick == Some(spot) {
-                if let Some((l, r)) = template(main_screen::PLANET_PICKED) {
-                    let mut lit =
-                        moo3_client::screen::lay_out_node_at(l, r, at, &View::default(), painter);
-                    for p in &mut lit {
-                        p.fade(0.5);
-                    }
-                    out.extend(lit);
-                }
             }
         }
         out
@@ -9795,12 +9848,17 @@ impl Hud {
         }
     }
 
-    /// The planets list goes to its top as its order or its planets change,
-    /// or as far as shows the picked one (`0x4c8760`).
-    fn planets_top(&mut self, state: &GameState, player: Option<EmpireId>) {
+    /// The planets list keeps its place as its order or its planets change,
+    /// or goes as far as shows the picked one (`0x4c8760`).
+    fn planets_again(&mut self, state: &GameState, player: Option<EmpireId>) {
         let spots = self.planet_spots(state, player).unwrap_or_default();
         let picked = spots.iter().position(|s| Some(*s) == self.planet_pick);
-        self.planet_bar = scroll_bar::Lines::showing(picked, main_screen::PLANET_LINES);
+        let fit = scroll_bar::LineFit {
+            room: 0.0,
+            total: spots.len(),
+            shown: main_screen::PLANET_LINES,
+        };
+        self.planet_bar = self.planet_bar.kept(picked, fit);
     }
 
     /// Turns the wheel `by` notches over the Planets screen: a line, however
@@ -10116,14 +10174,7 @@ impl Hud {
             }
         }
         let mut spots = sys::orbit_spots(state, v.star, player);
-        let colour = |s: &sys::OrbitSpot| {
-            let c = match s.owner {
-                Some(o) => moo3_client::scene::empire_color(state, o),
-                None if s.contested => moo3_client::scene::CONTESTED,
-                None => return [150, 150, 150],
-            };
-            [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
-        };
+        let colour = |s: &sys::OrbitSpot| sys::orbit_colour(state, s);
         // A ring for each planet, in its holder's colour (`0x492190`),
         // cut off at the map's edges.
         for s in &spots {
@@ -13679,15 +13730,10 @@ impl App {
                 });
             }
             HotKey::Planet { back } => {
-                let at = self.hud.info_at.zip(viewer);
-                if let Some(((star, orbit), e)) = at {
-                    if self.hud.open.as_deref() == Some(main_screen::PLANET_INFO) {
-                        let next = main_screen::step_planet(state, e, (star, orbit), back);
-                        if let Some(next) = next {
-                            // The screen stays as it was opened.
-                            let opener = self.hud.planet.opener;
-                            self.hud.open_planet(next, opener);
-                        }
+                if self.hud.open.as_deref() == Some(main_screen::PLANET_INFO) {
+                    if let Some(next) = self.hud.next_planet(state, me, back) {
+                        self.hud.planet.moved();
+                        self.hud.info_at = Some(next);
                     }
                 }
             }
@@ -14589,16 +14635,17 @@ impl ApplicationHandler for App {
                         self.refresh();
                     }
                     Key::Named(NamedKey::Escape) => {
-                        if self.hud.escape() {
-                            self.refresh();
-                        } else if self.hud.main {
-                            // Ask first, as GAME MENU's Quit Game does; a
-                            // second Escape cancels.
-                            self.hud.confirm_exit = !self.hud.confirm_exit;
+                        if self.hud.escape_or_ask() {
                             self.refresh();
                         } else {
                             event_loop.exit();
                         }
+                    }
+                    // CONFIRM on the question whether to end the game
+                    // (`0x44e390`).
+                    Key::Named(NamedKey::Enter) if self.hud.confirm_new => {
+                        self.hud.end_game();
+                        self.refresh();
                     }
                     _ => {}
                 }
@@ -16227,6 +16274,156 @@ mod tests {
             assert!(hud.escape() && !up(&hud));
             assert_eq!(hud.open.as_deref(), Some(main_screen::PLANET_INFO));
         }
+    }
+
+    /// Escape with nothing open asks whether to end the game, not the
+    /// program (`0x452160` calls `0x44e400`); a second one cancels.
+    #[test]
+    fn escape_on_the_map_asks_to_end_the_game() {
+        let (mut hud, _) = bars_game();
+        (hud.open, hud.system_view, hud.selected) = (None, None, None);
+        assert!(hud.escape_or_ask());
+        assert!(hud.confirm_new && !hud.confirm_exit);
+        assert!(hud.escape_or_ask());
+        assert!(!hud.confirm_new && !hud.confirm_exit);
+    }
+
+    /// The Planets screen of the turn-200 save in the install.
+    fn planets_screen() -> Option<(Hud, GameState, Option<EmpireId>)> {
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return None;
+        };
+        let save = install.root().join("SaveGameFiles/KLACKON  Turn 0200.gam");
+        if !save.exists() {
+            eprintln!("skipped: no turn-200 KLACKON save in the install");
+            return None;
+        }
+        let (state, me, ..) = load_game(&save.to_string_lossy(), None, None).unwrap();
+        let mut hud = Hud::load(Some(&install), 1, None);
+        hud.main = true;
+        hud.settings.masters_notes = false;
+        hud.open = Some(main_screen::PLANETS_FRAME.to_owned());
+        Some((hud, state, me))
+    }
+
+    /// The list keeps its place as its order, view or filters change
+    /// (`0x4c8760`), and moves only as far as shows the picked planet.
+    #[test]
+    fn the_planets_list_keeps_its_place() {
+        let Some((mut hud, state, me)) = planets_screen() else {
+            return;
+        };
+        let spots = hud.planet_spots(&state, me).unwrap();
+        let fit = scroll_bar::LineFit {
+            room: 310.0,
+            total: spots.len(),
+            shown: main_screen::PLANET_LINES,
+        };
+        let first = |hud: &Hud| hud.planet_bar.first(fit);
+        hud.planet_bar = hud.planet_bar.step(10, fit);
+        hud.planet_view = 3;
+        hud.planets_again(&state, me);
+        assert_eq!(first(&hud), 10);
+        for (picked, top) in [(12, 10), (3, 3), (8, 5), (5, 5)] {
+            hud.planet_pick = Some(spots[picked]);
+            hud.planets_again(&state, me);
+            assert_eq!(first(&hud), top, "{picked}");
+        }
+        // Fewer planets: no further than the last.
+        hud.planet_pick = None;
+        hud.planet_bar = hud.planet_bar.step(1000, fit);
+        hud.planet_filters = 1 << 3;
+        hud.planets_again(&state, me);
+        let total = hud.planet_spots(&state, me).unwrap().len();
+        let less = scroll_bar::LineFit { total, ..fit };
+        assert!(total > fit.shown && total < fit.total);
+        assert_eq!(hud.planet_bar.first(less), total - fit.shown);
+    }
+
+    /// The planet screen's arrows go through the player's planets as the
+    /// Planets list has them (`0x4c7c30`), here by name as it opens, or as
+    /// the empire gained them when the screen's key opened it (`0x572210`).
+    #[test]
+    fn the_next_planet_goes_by_what_opened_the_screen() {
+        use moo3_client::planet_screen::Done;
+        let Some((mut hud, state, me)) = planets_screen() else {
+            return;
+        };
+        let stars = |hud: &mut Hud, back: bool| {
+            let mut out: Vec<String> = Vec::new();
+            for _ in 0..12 {
+                hud.planet_done(Done::Next { back }, &state, me, &[]);
+                let star = hud.info_at.unwrap().0;
+                let name = &state.galaxy.names[star];
+                if out.last() != Some(name) {
+                    out.push(name.clone());
+                }
+            }
+            out
+        };
+        let achird = state.galaxy.names.iter().position(|n| n == "Achird");
+        let home = (achird.unwrap(), 1);
+        hud.open_planet(home, Opener::List);
+        let seen = stars(&mut hud, false);
+        assert_eq!(seen[..3], ["Achird", "Bleoberis", "Drakka"]);
+        // Not by the systems' numbers, where Tarsin follows Achird.
+        let rows = main_screen::planet_rows(&state, me.unwrap());
+        let by_number = rows.iter().find(|r| r.star > home.0).unwrap();
+        assert_eq!(state.galaxy.names[by_number.star], "Tarsin");
+        // The list's sort is followed, others' planets are passed over.
+        hud.planet_sort = [1, 0];
+        hud.open_planet(home, Opener::List);
+        let held = main_screen::held_planets(&state, me.unwrap());
+        let mut all = hud.planet_spots(&state, me).unwrap();
+        all.retain(|p| held.contains(p));
+        for k in 0..all.len() {
+            hud.info_at = Some(all[k]);
+            let next = all[(k + 1) % all.len()];
+            assert_eq!(hud.next_planet(&state, me, false), Some(next));
+            hud.info_at = Some(next);
+            assert_eq!(hud.next_planet(&state, me, true), Some(all[k]));
+        }
+        // By the key, the empire's own list.
+        hud.open_planet(held[0], Opener::Key);
+        assert_eq!(hud.next_planet(&state, me, false), Some(held[1]));
+        assert_eq!(hud.next_planet(&state, me, true), held.last().copied());
+        // From the star system screen, that system's.
+        hud.open_planet(home, Opener::System);
+        for _ in 0..6 {
+            hud.info_at = hud.next_planet(&state, me, false);
+            assert_eq!(hud.info_at.unwrap().0, home.0);
+        }
+    }
+
+    /// The picked line's mark lies under what the line shows, at the
+    /// layout's full strength (`0x705590`; QA's picture of the original).
+    #[test]
+    fn the_picked_planets_mark_lies_under_its_line() {
+        let Some((mut hud, state, me)) = planets_screen() else {
+            return;
+        };
+        let camera = Camera::new([800.0, 600.0]);
+        let spots = hud.planet_spots(&state, me).unwrap();
+        // The first draws lay it out.
+        hud.pictures(&state, me, &[], &camera);
+        let plain = hud.pictures(&state, me, &[], &camera);
+        hud.planet_pick = Some(spots[0]);
+        let lit = hud.pictures(&state, me, &[], &camera);
+        let same = |a: &Placed, b: &Placed| {
+            a.at == b.at && a.size == b.size && a.image.rgba == b.image.rgba
+        };
+        let at = plain
+            .iter()
+            .zip(&lit)
+            .position(|(a, b)| !same(a, b))
+            .unwrap();
+        let marks = lit.len() - plain.len();
+        let pale = |p: &Placed| p.image.rgba[..4] == [110, 203, 250, 102];
+        assert!(marks > 0 && lit[at..at + marks].iter().all(pale));
+        // The planet's picture, the line's first, comes right after it.
+        assert_eq!(plain[at].size, [50.0; 2]);
+        assert!(same(&lit[at + marks], &plain[at]));
     }
 
     /// The hot keys work as the buttons do.

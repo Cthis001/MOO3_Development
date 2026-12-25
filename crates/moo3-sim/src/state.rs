@@ -278,8 +278,8 @@ pub struct GameState {
     /// Empty between turns, so it is neither saved nor hashed.
     calmed: Vec<(moo3_core::StarId, u8, Fixed)>,
     /// Loaded from one of the original's saves and not turned yet
-    /// ([`GameState::areas_counted`]). Only what a planet's screen shows
-    /// goes by it, so it is neither saved nor hashed.
+    /// ([`GameState::areas_counted`], [`GameState::planet_room`]). Only
+    /// what the planet screens show goes by it, so it is neither saved nor hashed.
     loaded: bool,
     /// The ships marked by this turn's orders to be scrapped
     /// ([`Command::ScrapShips`]). Empty between turns, so it is neither
@@ -2254,7 +2254,9 @@ impl GameState {
     /// owns what it could hold ([`crate::migration::room`]). A region with
     /// people holds what it can of them. An empty one goes by `species`,
     /// the one the list shows the planet for, or without one by the
-    /// planet's main people.
+    /// planet's main people. So does every region of a planet nobody owns
+    /// in a game just loaded from one of the original's saves, until a turn
+    /// is played (`docs/original-bugs.md`, row 36).
     pub fn planet_room(
         &self,
         planet: &crate::system::Planet,
@@ -2273,7 +2275,7 @@ impl GameState {
             if planet.owner.is_some() {
                 crate::migration::crowding_for(rules, planet, reader, false, asked).limit
             } else {
-                crate::migration::room(rules, planet, reader, asked)
+                crate::migration::room(rules, planet, reader, asked, !self.loaded)
             }
         })
     }

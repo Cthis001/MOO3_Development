@@ -3686,22 +3686,34 @@ pub fn remove_order(
     }
 }
 
-/// The viewer's planet before or after the one at `at`, in the planets
-/// screen's unsorted order, going round.
+/// The planet before or after the one at `at` in `all`, going round
+/// (`0x4c7c30`, `0x572210`): from one not in it the first, or going back the
+/// last. `end` goes straight to that end instead: the last, or the first.
 pub fn step_planet(
-    state: &GameState,
-    empire: EmpireId,
+    all: &[(usize, u8)],
     at: (usize, u8),
     back: bool,
+    end: bool,
 ) -> Option<(usize, u8)> {
-    let all: Vec<(usize, u8)> = planet_rows(state, empire)
-        .iter()
-        .map(|r| (r.star, r.orbit))
-        .collect();
-    let n = all.len();
-    let i = all.iter().position(|&p| p == at)?;
-    let j = if back { (i + n - 1) % n } else { (i + 1) % n };
-    all.get(j).copied()
+    let now = all.iter().position(|&p| p == at).filter(|_| !end);
+    let next = now.and_then(|i| {
+        let i = if back { i.checked_sub(1)? } else { i + 1 };
+        all.get(i)
+    });
+    let ends = [all.first(), all.last()];
+    next.or(ends[usize::from(back != end)]).copied()
+}
+
+/// The empire's planets as it lists them (slot `0x2d4`, `0x6763b0`): system
+/// by system as it first gained one there, and in each as it gained them.
+pub fn held_planets(state: &GameState, empire: EmpireId) -> Vec<(usize, u8)> {
+    let mut held = state
+        .empire(empire)
+        .map(|e| e.holdings.clone())
+        .unwrap_or_default();
+    moo3_sim::sharing::hold(&mut held, empire, &state.galaxy.systems);
+    let one = |(star, orbits): (u32, Vec<u8>)| orbits.into_iter().map(move |o| (star as usize, o));
+    held.into_iter().flat_map(one).collect()
 }
 
 /// A number in Roman numerals, as planets are numbered within a system.
@@ -8216,6 +8228,45 @@ pub(crate) mod tests {
         assert_eq!(on(&state, 3), [true, true, false]);
     }
 
+    /// What QA read off the original on the save just loaded (row 7.14):
+    /// on a planet nobody owns every region counts for the species VIEW BY
+    /// names, lived in or not. Once a turn is played the regions with
+    /// people hold their own people's limit (original bug 36).
+    #[test]
+    fn free_planets_most_people_match_the_original_on_the_turn_200_save() {
+        let Some((mut state, me, names)) = turn_200() else {
+            return;
+        };
+        let words = planet_view_words(&names);
+        let most = |state: &GameState, name: &str, view: &str| {
+            let systems = state.galaxy.systems.iter().enumerate();
+            let mut all = systems.filter_map(|(star, s)| Some((star, s.as_ref()?)));
+            let p = all.find_map(|(star, s)| {
+                let mut planets = s.planets.iter().enumerate();
+                planets.find(|(i, _)| planet_name(state, star, *i) == name)
+            });
+            let p = p.expect(name).1;
+            let view = words.iter().position(|w| w == view).expect(view);
+            let asked = shown_species(state, me, p, view).map(|s| s as u8);
+            state.planet_room(p, me, asked).to_f64().round() as i64
+        };
+        let seen = [
+            ("Alahain-B II", "Geodic", 6),
+            ("Alpha Ceti III", "Geodic", 16),
+            ("Alzirr I", "Geodic", 53),
+            ("Alzirr II", "Geodic", 39),
+            ("Griflet III", "Geodic", 64),
+            ("Alahain-B II", "Cybernetik", 23),
+            ("Alahain-B II", "Harvesters", 10),
+            ("Alahain-B II", "Insectoid", 18),
+        ];
+        let port = seen.map(|(name, view, _)| (name, view, most(&state, name, view)));
+        assert_eq!(port, seen);
+        state.advance(&[]);
+        let own = most(&state, "Alahain-B II", "Dominant");
+        assert_eq!(most(&state, "Alahain-B II", "Cybernetik"), own);
+    }
+
     /// QA saw these in the original on the same save (row 7.14).
     #[test]
     fn ratings_match_the_original_on_the_turn_200_save() {
@@ -10287,14 +10338,18 @@ pub(crate) mod tests {
         // Stepping goes round the empire's planets.
         let n = rows.len();
         let mut p = at;
+        let all: Vec<_> = rows.iter().map(|r| (r.star, r.orbit)).collect();
         for _ in 0..n {
-            p = step_planet(&state, me, p, false).unwrap();
+            p = step_planet(&all, p, false, false).unwrap();
         }
         assert_eq!(p, at);
-        assert_eq!(
-            step_planet(&state, me, at, true),
-            Some((rows[n - 1].star, rows[n - 1].orbit))
-        );
+        let (first, last) = (Some(all[0]), Some(all[n - 1]));
+        assert_eq!(step_planet(&all, at, true, false), last);
+        // Shift goes to an end, and so does one that is not in the list.
+        assert_eq!(step_planet(&all, at, false, true), last);
+        assert_eq!(step_planet(&all, all[n - 1], true, true), first);
+        assert_eq!(step_planet(&all, (999, 1), false, false), first);
+        assert_eq!(step_planet(&all, (999, 1), true, false), last);
     }
 
     #[test]

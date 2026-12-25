@@ -1061,10 +1061,13 @@ pub(crate) fn crowding_for(
 }
 
 /// The most people the planets list says a planet nobody owns could hold,
-/// for an empire of race `viewer` (`0x4cbc60`, planet slot `0x2ac`): its
-/// regions with people hold what those people's limit is, the rest what
-/// the `asked` people could live in, or without them the planet's main
-/// people, or the viewer's own where nobody lives. The planet's own figure leaves out the `MaxPop` values
+/// for an empire of race `viewer` (`0x4cbc60`, planet slot `0x2ac`
+/// `0x698ed0`): its regions with people hold what those people's limit is,
+/// the rest what the `asked` people could live in, or without them the
+/// planet's main people, or the viewer's own where nobody lives. The first
+/// is a figure the original remembers from working out growth
+/// (`0x6bc420`, region `+0xa0`) and does not save, so while `remembered`
+/// is not set every region goes by the `asked` people. The planet's own figure leaves out the `MaxPop` values
 /// the viewer's empire has (`0x698f60` adds them for the Guardian's
 /// planets only); its moons' shares count them.
 pub(crate) fn room(
@@ -1072,6 +1075,7 @@ pub(crate) fn room(
     planet: &Planet,
     viewer: (&RaceInfo<'_>, &[Entry]),
     asked: Option<People>,
+    remembered: bool,
 ) -> Fixed {
     let own = people_of(viewer.0);
     let main = asked
@@ -1087,7 +1091,8 @@ pub(crate) fn room(
     let total = |planet: &Planet, effects: &[Entry]| {
         let lists = PlanetLists::new(rules, planet, Some((viewer.0, effects)), false);
         let limit = |(i, region): (usize, &Region)| {
-            let who = living(region, None).unwrap_or(main);
+            let lives = living(region, None).filter(|_| remembered);
+            let who = lives.unwrap_or(main);
             let info = if who == own {
                 Some(*viewer.0)
             } else {

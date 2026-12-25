@@ -107,8 +107,23 @@ runs). While it is 0 or more and the region's species is below 22, slot
 15 returns it **whoever asks**: an empire asking what its own species
 could hold in another people's region gets that people's limit. On a
 planet nobody owns nothing resets it, so natives keep the limit first
-worked out for them. The port works the limit out afresh each time
-([`original-bugs.md`](../original-bugs.md), row 36).
+worked out for them.
+
+`+0xa0` was not found in what a save holds, so a game just loaded has nothing
+remembered, and slot 15 works every region out for the species asked for,
+lived in or not. Growth asks for each region's own people (`0x6bccc0`), so
+after the next turn the lived-in regions are remembered again. QA's figures
+from the turn-200 KLACKON save, just loaded, are the first kind: Alahain-B II,
+all lived in, reads 6, 10, 18 and 23 for four species. All eight figures read
+there match the port. That a turn then changes them is read from the program,
+not seen in the running original.
+
+The port remembers nothing. It works each limit out when asked, for the
+region's own people, or for the species asked for until a turn is played on a
+loaded original save (`GameState::loaded`, on planets nobody owns). Two things
+it leaves out: the original also remembers a region when the planets list
+itself asks for its own species and owner, and a save of the port's own does
+not forget ([`original-bugs.md`](../original-bugs.md), row 36).
 
 ## Growth (`0x6bccc0`)
 
