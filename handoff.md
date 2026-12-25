@@ -1,11 +1,11 @@
-# Handoff: SHIP DESIGN usable from the client (row 8.7), 2026-12-24
+# Handoff: SHIP DESIGN usable from the client (row 8.7), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
-saves from the build before) is `git show 081bbff:handoff.md`: its "For every
-thread that changes a rule of the turn" and "Left" still stand, and so do the
-older handoffs it names.
+unchecked rule functions) is `git show e873cbc:handoff.md`: its "Left" still
+stands, and so do the older handoffs it names. The new task forces' is
+[`docs/handoffs/new-task-force-same-turn/handoff.md`](docs/handoffs/new-task-force-same-turn/handoff.md).
 
 ## What this thread did
 

@@ -28,6 +28,10 @@ style below are rows of `AIPlanet.txt`'s `PlanetAIValues` table, read by
 4. When planet slot `0x3c4` is set (planet `+0x178`), `0x643e30` scraps
    farms and mines the planet no longer needs (`ScrpFPct`, `ScrpFAmt`,
    `KeepFPct` and the mineral rows; see "Scrapping farms and mines").
+   Then, whatever that slot says, planet slot `0x390` (`0x6aea70`) empties
+   every zoning place marked as queued whose area is not among the first
+   four items of the improvement queue, and takes that area out of the
+   queue. Not ported (row 9.96).
 5. The improvement queue (planet slot `0x470`, colony `+0x50`) is
    checked: `0x64ba60` drops items whose place is gone (an area whose
    region has no room asks `0x6517e0` for another; see

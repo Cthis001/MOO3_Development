@@ -28,3 +28,17 @@ PR 569.
   `Command::shows_at_once`. Then no screen may fold the same order in from
   `queued` again.
 * `BattleOrder` keeps real numbers: it is given after the turn is played.
+
+## Checked in the running client
+
+Windows, the real install, KLACKON turn 200 and a turn-60 game: one force and two
+in one turn, colony ships settling, troops, two expeditions, a save after END
+TURN, and two clients in a network game with no desync over 3 turns.
+
+## Left
+
+* A save made before END TURN does not hold the waiting orders, so a new task
+  force is gone when it is loaded. This was so for every order before (from the
+  code; not run on the build before), but shows more now.
+* `moo3-headless --load` refuses a KLACKON turn-203 save the client loads ("turn 1
+  came out ..."). Not tried on the build before.
