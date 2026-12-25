@@ -104,6 +104,7 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 | 2.12 | Two-PC LAN test of the original's multiplayer, packet capture on port 25711 | **Done** ("What a LAN game sends" in turn-and-multiplayer.md) |
 | 2.13 | Resolve the "Not confirmed" rules list by testing the original | **Done** (pass 190), from the original's code instead of by testing |
 | 2.14 | Coverage map: the original's game-rule functions against the port, by the data each reads, its class and the write-ups and Rust files that cite it ([`function-coverage.md`](parity/function-coverage.md), script `tools/re/coverage.py`, plan [`function-coverage.md`](plans/function-coverage.md)) | **Done** (2026-12-21): of 2,519 rule functions (1.12 MB), 69% of bytes cited by the port, 4% same data, 15% traced only, 9% (759 functions) unseen; 2,288 functions (390 KB) not placed. The gaps are due-out rows 8.1 to 8.12, with the cut sheet `parity/function-cut-sheet.md` |
+| 2.15 | Structure chart of the original's functions against the port: the program's flow, the areas and what calls what, every function, the work left ([plan](plans/structure-chart.md), `tools/re/structure_chart.py`). It found 2,603 functions the index lacked (`tools/re/recover_functions.py`), so the coverage map is now made from 17,213 functions, not 14,610 | **Done** (2026-12-23) |
 
 ### 3. Core simulation (`moo3-sim`)
 

@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>MOO3 structure chart</title>
+<meta name="claude:search" content="A program flowchart and structure chart of the original Master of Orion 3 executable against its Rust port. Follow the program step by step, see which area calls which, open any function for its callers, callees and port code, and list the work left. White page with a thick black route line and blue, amber and red status marks. Also: call graph, coverage map, function index.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#0c0d10,#f1f3f6);--dim:light-dark(#555c68,#a7afbd);--rule:light-dark(#d9dce1,#2c323c);--soft:light-dark(#f3f4f6,#191e26);
+--done:light-dark(#0a5cff,#5b93ff);--part:light-dark(#ffb400,#ffc233);--missing:light-dark(#e6261f,#ff5a52);--explained:light-dark(#7d8593,#8f98a8);--unseen:light-dark(#c3c8d0,#4b5464);--na:light-dark(#e4e6ea,#262c36)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(16px,3vw)}
+h1{font-size:clamp(30px,4.6vw,46px);line-height:1.05;font-weight:800;margin:28px 0 10px;letter-spacing:-.02em;max-width:22ch}
+h2{font-size:28px;line-height:1.1;font-weight:800;margin:36px 0 8px;letter-spacing:-.01em}h3{font-size:18px;margin:0;line-height:1.25}
+p{margin:0 0 10px;max-width:70ch}a{color:inherit;text-underline-offset:3px}.dim{color:var(--dim)}.sm{font-size:14px}
+button,select,input{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--rule);border-radius:8px;min-height:44px;padding:0 12px}
+button{cursor:pointer}input{font-size:16px}
+:focus-visible{outline:3px solid var(--done);outline-offset:2px}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:2px solid var(--ink)}
+nav .wrap{display:flex;gap:4px 20px;align-items:center;flex-wrap:wrap}
+nav a{font-weight:600;text-decoration:none;padding:12px 0;border-bottom:4px solid transparent;margin-bottom:-2px}
+nav a[aria-current]{border-color:var(--done)}
+nav form{margin-left:auto;flex:0 1 300px;padding:6px 0}nav input{width:100%}
+@media(max-width:700px){nav{position:static}nav form{flex:1 0 100%;margin:0}nav .wrap{gap:0 18px}}
+.key{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;padding:0;margin:14px 0 0;list-style:none}
+.m{display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:-2px;margin-right:7px;flex:none;background:var(--c)}
+.s-done{--c:var(--done)}.s-part{--c:var(--part)}.s-missing{--c:var(--missing)}.s-explained{--c:var(--explained)}.s-unseen{--c:var(--unseen)}.s-na{--c:var(--na)}
+.s-,.s-none{--c:transparent}.m.s-,.m.s-none{border:2px solid var(--unseen)}
+.bar{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--soft)}.bar i{background:var(--c);min-width:2px}
+.big{height:30px;border-radius:15px;margin-top:18px}
+/* route */
+.route{position:relative;margin:14px 0 0;padding:0 0 1px}
+.route::before{content:"";position:absolute;left:11px;top:16px;bottom:0;width:8px;background:var(--ink)}
+.route.last::before{bottom:auto;height:20px}
+.loop{border:8px solid var(--done);border-left:0;border-radius:0 44px 44px 0;margin:6px 0 0 11px;padding:18px 18px 18px 0;position:relative}
+.loop .route{margin:0 0 0 -11px}.loop .route::before{top:-26px;bottom:-26px}
+.loopname{position:absolute;right:26px;top:-17px;background:var(--bg);padding:0 10px;color:var(--done);font-weight:800}
+.stop{position:relative;padding:4px 0 30px 48px}
+.stop::before{content:"";position:absolute;left:3px;top:4px;width:24px;height:24px;border-radius:50%;background:var(--bg);border:6px solid var(--ink)}
+.stop h3{font-size:20px;font-weight:800}.stop h3 span{font-weight:600;color:var(--dim);font-size:15px;margin-left:8px}
+.stop p{margin:4px 0 8px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chips a,.chip{display:inline-flex;align-items:center;min-height:36px;padding:4px 13px 4px 10px;border:1.5px solid var(--rule);border-radius:18px;text-decoration:none;font-size:14px;line-height:1.2}
+.chips a:hover{border-color:var(--ink)}
+.also{font-size:14px;color:var(--dim);margin-top:9px}.also a{margin-right:10px;white-space:nowrap}
+.branch{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:0 26px;margin-top:14px;border-top:6px solid var(--ink);margin-left:-28px;padding-left:28px}
+.branch>div{position:relative;padding:20px 0 8px}
+.branch>div::before{content:"";position:absolute;top:-6px;left:8px;width:6px;height:18px;background:var(--ink)}
+@media(max-width:600px){.loop{border-right-width:5px;padding-right:10px}}
+/* areas */
+.areas{display:grid;gap:0;margin-top:14px}
+.areas a{display:grid;grid-template-columns:minmax(0,230px) minmax(0,1fr) 150px;gap:16px;align-items:center;text-decoration:none;padding:9px 0;border-bottom:1px solid var(--rule)}
+.areas a:hover b,.fn:hover b{text-decoration:underline}
+.areas span{font-size:14px;color:var(--dim);text-align:right}
+@media(max-width:700px){.areas a{grid-template-columns:minmax(0,1fr) auto}.areas .bar{grid-column:1/-1;order:3}}
+/* links */
+.links{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr) minmax(0,1fr);gap:0 clamp(40px,8vw,110px);align-items:start;margin:18px 0 26px}
+.links svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;color:var(--explained)}
+.col{display:grid;gap:8px;align-content:start;position:relative}
+.col>b{font-size:14px}
+.node{display:block;width:100%;text-align:left;text-decoration:none;border:1.5px solid var(--rule);border-left:7px solid var(--c);border-radius:8px;background:var(--bg);padding:7px 10px;font-size:14px;line-height:1.3;overflow-wrap:anywhere}
+.node.s-,.node.s-none{border-left-color:var(--unseen)}
+a.node:hover{border-color:var(--ink);border-left-color:var(--c)}.node small{display:block;color:var(--dim);font-size:13px}
+.mid{padding-top:29px}.mid .node{border:3px solid var(--ink);padding:16px;font-size:17px;font-weight:800}.mid .node small{font-weight:400;font-size:14px;margin-top:3px}
+@media(max-width:700px){.links{grid-template-columns:minmax(0,1fr);gap:18px}.links svg{display:none}.mid{order:-1;padding:0}}
+details{border-bottom:1px solid var(--rule)}summary{display:grid;grid-template-columns:minmax(0,1fr) minmax(60px,220px) 90px;gap:16px;align-items:center;padding:11px 0;cursor:pointer;min-height:44px;font-weight:600;overflow-wrap:anywhere}
+summary span{font-weight:400;font-size:14px;color:var(--dim);text-align:right}
+.fn{display:grid;grid-template-columns:minmax(0,250px) minmax(0,1fr);gap:2px 16px;padding:8px 0 8px 14px;text-decoration:none;font-size:14px;border-top:1px solid var(--soft);overflow-wrap:anywhere}
+@media(max-width:700px){.fn{grid-template-columns:minmax(0,1fr)}summary{grid-template-columns:minmax(0,1fr) 70px}summary .bar{display:none}}
+/* function */
+dl{display:grid;grid-template-columns:150px minmax(0,1fr);gap:10px 18px;margin:18px 0;border-top:2px solid var(--ink);padding-top:16px}dt{font-weight:600}dd{margin:0;overflow-wrap:anywhere}
+@media(max-width:600px){dl{grid-template-columns:minmax(0,1fr);gap:2px}dd{margin-bottom:10px}}
+.state{display:inline-flex;align-items:center;font-weight:600}
+/* table */
+.tools{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}.tools input{flex:1 1 220px}.tools select{flex:0 1 220px}
+table{width:100%;border-collapse:collapse;font-size:14px;table-layout:fixed}th{text-align:left;border-bottom:2px solid var(--ink);padding:6px 10px 6px 0}td{padding:9px 10px 9px 0;border-bottom:1px solid var(--rule);vertical-align:top;overflow-wrap:anywhere}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.pager{display:flex;gap:10px;align-items:center;margin:16px 0}
+.row{display:grid;grid-template-columns:64px 130px minmax(0,1fr);gap:4px 16px;padding:14px 0;border-bottom:1px solid var(--rule)}
+.row p{margin:0;max-width:78ch}.row b{font-size:17px}
+@media(max-width:600px){.row{grid-template-columns:52px minmax(0,1fr)}.row>div:last-child{grid-column:1/-1}}
+footer{margin:60px 0 40px;border-top:2px solid var(--ink);padding-top:16px;font-size:14px;color:var(--dim)}
+@media(max-width:600px){table{font-size:13px;table-layout:auto}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{border:0;padding:2px 0;text-align:left}.stack td:empty{display:none}}
+</style></head><body>
+<nav><div class="wrap" id="tabs">
+<a href="#flow">Flowchart</a><a href="#areas">Structure</a><a href="#functions">Functions</a><a href="#work">Work left</a>
+<form id="find"><input id="q0" type="search" placeholder="Find a function or address" aria-label="Find a function or address"></form></div></nav>
+<main class="wrap" id="view"><h1>MOO3: the original's program against the port</h1><p id="load">Loading the function list…</p></main>
+<div class="wrap"><footer>
+<p>Made from Ghidra's function index of moo3.exe v1.25, the exe's own list of functions, the project's write-ups, and the address comments in the port's code. <span id="stamp"></span></p>
+<p>“Implemented” means port code was written against that function. It does not mean the two games were seen to match. “Unchecked” means nobody has compared it yet, not that it is missing.</p>
+<p>Calls are the direct ones, plus functions handed on by address. Calls through a class's method table cannot be read from the exe this way, so a function with no caller here is usually a class method, not dead code.</p>
+</footer></div>
+<script>{
+const STAMP='__STAMP__',REPO='https://github.com/Cthis001/MOO3_Development/blob/main/';
+const ST={done:'Implemented',part:'Partial',missing:'Missing',explained:'Unchecked, explained',unseen:'Unchecked',na:'Not needed'};
+const WHY={done:'The port has code written against this function.',part:'The port covers part of it, or reads the same data without naming it.',missing:'Checked: the port does not do this.',explained:'A write-up explains it, but nothing in the port points at it. Compare it with the port.',unseen:'Nothing in the notes or the port points at it. Compare it with the port.',na:'Checked: not a rule the port needs.'};
+const KIND={rule:'Game rule',helper:'Helper of game rules',accessor:'Small class method','save-load':'Copies fields for saves and the network',engine:'Engine code; the port has its own engine','third-party':'Third-party library; the port uses Rust libraries',unknown:'Not classified yet (plan row 9.42)'};
+const NOTRULE=['Engine (drawing, sound, files, UI)','Save and network field copiers','Third-party libraries','Not classified'];
+const $=s=>document.querySelector(s),V=$('#view');
+const E=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
+const N=n=>n.toLocaleString('en-US'),slug=s=>s.toLowerCase().replace(/[^a-z]+/g,'-').replace(/^-|-$/g,'');
+let F=[],calls=[],callers=[],flow=[],plan=[],by={},areas={},pid={};
+const raw=n=>/^(FUN_|caseD_|thunk_)/.test(n),name=f=>f.l||(raw(f.n)?'0x'+f.a:f.n);
+const short=(s,n=80)=>!s?'':s.length>n?s.slice(0,n).replace(/\s\S*$/,'')+'…':s;
+const mark=s=>`<i class="m s-${s||'none'}"></i>`;
+const tally=l=>{const t={done:0,part:0,missing:0,explained:0,unseen:0,na:0,none:0};for(const f of l)t[f.s||'none']++;return t};
+const bar=(t,c='')=>{const n=Object.keys(ST).reduce((a,k)=>a+t[k],0);return `<div class="bar ${c}" role="img" aria-label="${Object.keys(ST).filter(k=>t[k]).map(k=>ST[k]+' '+t[k]).join(', ')||'No rule functions'}">${Object.keys(ST).map(k=>t[k]?`<i class="s-${k}" style="flex:${t[k]}" title="${ST[k]}: ${t[k]}"></i>`:'').join('')}</div>`};
+const key=t=>`<ul class="key">${Object.keys(ST).map(k=>`<li>${mark(k)}${ST[k]}${t?' <b>'+N(t[k])+'</b>':''}</li>`).join('')}</ul>`;
+const chip=(a,w)=>{const f=by[a];return `<a href="#f-${a}" title="${E(ST[f.s]||KIND[f.k])}">${mark(f.s)}${E(w||name(f))}</a>`};
+const rows=o=>(o||[]).map(i=>`<a href="#plan-${i.replace('.','-')}">${i}${pid[i]&&pid[i].state!='done'?' (open)':''}</a>`).join(' ');
+const node=(f,h)=>`<a class="node s-${f.s||'none'}" href="#f-${f.a}"><b>${E(name(f))}</b><small>${E(short(f.d,86)||KIND[f.k])}</small></a>`;
+
+const links=(L,mid,R,lt,rt)=>{const col=(l,t)=>`<div class="col"><b>${t}</b>${l.slice(0,12).map(x=>x.h).join('')||'<span class="dim sm">None found</span>'}${l.length>12?`<details><summary style="display:block">${N(l.length-12)} more</summary><div class="col">${l.slice(12,200).map(x=>x.h).join('')}${l.length>200?'<span class="dim sm">and '+N(l.length-200)+' others</span>':''}</div></details>`:''}</div>`;
+return `<div class="links" data-l="${L.slice(0,12).map(x=>x.w||1)}" data-r="${R.slice(0,12).map(x=>x.w||1)}"><svg aria-hidden="true"></svg>${col(L,lt)}<div class="col mid">${mid}</div>${col(R,rt)}</div>`};
+const draw=()=>{for(const g of document.querySelectorAll('.links')){const s=g.querySelector('svg'),o=g.getBoundingClientRect();if(!s||getComputedStyle(s).display=='none')continue;const [l,m,r]=g.querySelectorAll(':scope>.col'),c=m.querySelector('.node').getBoundingClientRect(),y=c.top+c.height/2-o.top;let p='';
+const go=(col,w,left)=>{const W=w.split(',').map(Number),mx=Math.max(...W);[...col.querySelectorAll(':scope>.node')].forEach((n,i)=>{const b=n.getBoundingClientRect(),y1=b.top+b.height/2-o.top,x1=left?b.right-o.left:c.right-o.left,x2=left?c.left-o.left:b.left-o.left,h=(x1+x2)/2,[a,z]=left?[y1,y]:[y,y1];p+=`<path d="M${x1} ${a}C${h} ${a} ${h} ${z} ${x2-7} ${z}" fill="none" stroke="currentColor" stroke-width="${mx>1?1.5+8*W[i]/mx:2}" opacity=".75"/><path d="M${x2} ${z}l-9 -5v10z" fill="currentColor"/>`})};
+go(l,g.dataset.l,true);go(r,g.dataset.r,false);s.innerHTML=p}};
+const ro=new ResizeObserver(draw);
+
+const views={
+flow(){const all=F.filter(f=>f.k=='rule'),t=tally(all),b=all.reduce((a,f)=>a+f.z,0),db=all.filter(f=>f.s=='done').reduce((a,f)=>a+f.z,0);
+const step=s=>`<h3>${E(s.t)}${s.n?`<span>${E(s.n)}</span>`:''}</h3><p>${E(s.d)}</p><div class="chips">${s.f.map(x=>chip(...x)).join('')}</div>${(s.a||[]).length||(s.o||[]).length?`<div class="also">${(s.a||[]).map(a=>`<a href="#area-${slug(a)}">${E(a)}</a>`).join(' ')} ${(s.o||[]).length?'Plan rows: '+rows(s.o):''}</div>`:''}${s.b?`<div class="branch">${s.b.map(x=>`<div>${step(x)}</div>`).join('')}</div>`:''}`;
+const route=(p,last)=>`<div class="route${last?' last':''}">${p.steps.map(s=>`<div class="stop">${step(s)}</div>`).join('')}</div>`;
+return `<h1>The port has code for ${N(t.done)} of ${N(all.length)} game-rule functions</h1><p>They hold ${Math.round(100*db/b)}% of the original's rule code by size. ${N(t.missing)} functions are confirmed missing, and ${N(t.explained+t.unseen)}, mostly small, have not been compared yet. Another ${N((areas['Not classified']||[]).length)} functions in the original are not sorted into rules or engine code.</p>${bar(t,'big')}${key(t)}
+${flow.map((p,i)=>`<h2>${E(p.part)}</h2>${p.loop?`<div class="loop"><span class="loopname">Next turn</span>${route(p)}</div>`:route(p,i==flow.length-1)}`).join('')}`},
+areas(){const A=Object.entries(areas).map(([a,l])=>({a,l,t:tally(l),r:l.filter(f=>f.k=='rule').length}));const li=x=>`<a href="#area-${slug(x.a)}"><b>${E(x.a)}</b>${x.r?bar(tally(x.l.filter(f=>f.k=='rule'))):'<div></div>'}<span>${x.r?N(x.r)+' rules, ':''}${N(x.l.length)} in all</span></a>`;
+return `<h1>What the original is made of</h1><p>${N(F.length)} functions in ${A.length} areas. Open an area to see what calls it, what it calls and the classes inside it.</p>${key()}<h2>Game rules</h2><div class="areas">${A.filter(x=>!NOTRULE.includes(x.a)).sort((x,y)=>y.r-x.r).map(li).join('')}</div><h2>Around the rules</h2><p class="dim">The port replaces these with its own engine and libraries, so they are listed but not scored.</p><div class="areas">${A.filter(x=>NOTRULE.includes(x.a)).sort((x,y)=>y.l.length-x.l.length).map(li).join('')}</div>`},
+area(s){const a=Object.keys(areas).find(x=>slug(x)==s);if(!a)return views.areas();const l=areas[a],inn={},out={};
+for(const f of l){for(const c of calls[f.i]||[]){const r=F[c].r;if(r!=a)out[r]=(out[r]||0)+1}for(const c of callers[f.i]||[]){const r=F[c].r;if(r!=a)inn[r]=(inn[r]||0)+1}}
+const it=o=>Object.entries(o).sort((x,y)=>y[1]-x[1]).map(([r,n])=>({w:n,h:`<a class="node s-none" href="#area-${slug(r)}"><b>${E(r)}</b><small>${N(n)} call${n>1?'s':''}</small></a>`}));
+const rl=l.filter(f=>f.k=='rule'),t=tally(rl),g={};for(const f of l)(g[f.g]??=[]).push(f);
+const G=Object.entries(g).sort((x,y)=>y[1].length-x[1].length);
+return `<p style="margin-top:22px"><a href="#areas">All areas</a></p><h1 style="margin-top:0">${E(a)}</h1>${rl.length?bar(t,'big')+key(t):''}
+${links(it(inn),`<div class="node">${E(a)}<small>${N(l.length)} functions, ${N(rl.length)} game rules</small></div>`,it(out),'Called from','Calls into')}
+<h2>Inside it</h2><p class="dim">Grouped by the original's class where one is known, otherwise by the port file or write-up that covers it.</p>${G.map(([n,x])=>`<details data-g="${E(n)}"><summary>${E(n)}${bar(tally(x))}<span>${N(x.length)}</span></summary><div></div></details>`).join('')}`},
+f(a){const f=by[a];if(!f)return '<h1>No such function</h1><p><a href="#functions">Search the list</a></p>';
+const m=l=>(l||[]).map(i=>F[i]).sort((x,y)=>(y.s?1:0)-(x.s?1:0)||y.z-x.z).map(x=>({h:node(x)}));const d=(t,h)=>h?`<dt>${t}</dt><dd>${h}</dd>`:'';
+return `<p style="margin-top:22px"><a href="#area-${slug(f.r)}">${E(f.r)}</a></p><h1 style="margin-top:0;max-width:none;overflow-wrap:anywhere">${E(name(f))}</h1>
+<p class="state">${mark(f.s)}${E(ST[f.s]||KIND[f.k])}</p><p>${f.d?E(f.d):'<span class="dim">No note says what this one does yet.</span>'}</p>
+${links(m(callers[f.i]),`<div class="node s-${f.s||'none'}">${E(name(f))}<small>${N(f.z)} bytes</small></div>`,m(calls[f.i]),'Called by','Calls')}
+<dl>${d('Address','0x'+f.a+(raw(f.n)||!f.l?'':', '+E(f.n)))}${d('Status',f.s?E(WHY[f.s])+(f.v?` Verdict in plan row ${rows([f.v[0]])}.`:''):'')}${d('Kind',E(KIND[f.k]))}
+${d('Port code',(f.p||[]).map(p=>{const[c,...r]=p[0].split('/'),u=/^(tests|examples|benches)$/.test(r[0])?'':'src/';return `<a href="${REPO}crates/${E(c)}/${u}${E(r.join('/'))}#L${p[1]}">${E(p[0])}${p[2]?', '+E(p[2]):''}</a>`}).join('<br>'))}
+${d('Same data read in',(f.m||[]).map(E).join('<br>'))}${d('Class',(f.c||[]).map(E).join(', '))}${d('Spreadsheet names',(f.t||[]).map(E).join(', '))}
+${d('Write-ups',(f.w||[]).map(w=>`<a href="${REPO}docs/reverse-engineering/${E(w[0])}.md">${E(w[0])}</a>${w[1]?': '+E(w[1]):''}`).join('<br>'))}
+${d('Plan rows',rows(f.o))}${d('Original bug',(f.b||[]).map(b=>`<a href="${REPO}docs/original-bugs.md">Bug ${b}</a>`).join(', '))}</dl>`},
+functions(){return `<h1>Every function found</h1><div class="tools"><input id="q" type="search" placeholder="Name, address, class, sheet or word" aria-label="Search"><select id="fa" aria-label="Area"><option value="">All areas</option>${Object.keys(areas).sort().map(a=>`<option>${E(a)}</option>`).join('')}</select><select id="fs" aria-label="Status"><option value="">Any status</option><option value="todo">Missing or partial</option><option value="check">All unchecked</option>${Object.entries(ST).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><select id="fk" aria-label="Kind"><option value="rule">Game rules only</option><option value="">Every kind</option></select><select id="fo" aria-label="Order"><option value="z">Largest first</option><option value="a">By address</option><option value="c">Most called first</option></select></div><p id="cnt" aria-live="polite"></p><table class="stack"><thead><tr><th style="width:23%">Function</th><th style="width:17%">Status</th><th>What it does</th><th style="width:22%">Port code</th><th class="num" style="width:70px">Bytes</th></tr></thead><tbody id="tb"></tbody></table><div class="pager"><button id="pp">Previous</button><span id="pn"></span><button id="nx">Next</button></div>`},
+work(sel){const miss=F.filter(f=>f.s=='missing'),open=plan.filter(p=>p.state!='done'),secs=[...new Set(plan.map(p=>p.sec))],n=k=>plan.filter(p=>p.state==k).length;
+const by2={};for(const f of F)for(const o of f.o||[])(by2[o]??=[]).push(f);
+const row=p=>`<div class="row" id="plan-${p.id.replace('.','-')}"><b>${p.id}</b><span class="state sm">${mark({done:'done',part:'part',todo:'missing'}[p.state])}${{done:'Done',part:'Under way',todo:'Not started'}[p.state]}</span><div><p>${E(p.goal)}</p>${p.state=='todo'?'':`<p class="sm dim">${E(p.status)}</p>`}${(by2[p.id]||[]).length?`<div class="chips" style="margin-top:8px">${by2[p.id].slice(0,14).map(f=>chip(f.a)).join('')}${by2[p.id].length>14?`<span class="chip dim">${by2[p.id].length-14} more</span>`:''}</div>`:''}</div></div>`;
+return `<h1>${open.length} plan rows are open</h1><p>${n('todo')} not started, ${n('part')} under way, ${n('done')} done. These cover screens, art and sound as well as functions.</p>
+<h2>Confirmed missing</h2><p>${miss.length} functions were checked and the port does not do them.</p>${miss.sort((x,y)=>y.z-x.z).map(f=>`<a class="fn" href="#f-${f.a}"><b>${mark('missing')}${E(name(f))}</b><span>${E(f.d)}</span></a>`).join('')}
+<div class="tools" style="margin-top:36px"><select id="ws" aria-label="Rows shown"><option value="open">Open rows</option><option value="all"${sel?' selected':''}>All rows, with the done ones</option></select></div><div id="wr">${secs.map(s=>{const l=plan.filter(p=>p.sec==s&&(sel||p.state!='done'));return l.length?`<h2>${E(s)}</h2>${l.map(row).join('')}`:''}).join('')}</div>`}};
+
+const LS={q:'',a:'',s:'',k:'rule',o:'z',p:0};
+const list=()=>{const w=LS.q.trim().toLowerCase().replace(/^0x(00)?/,'').split(/\s+/).filter(Boolean);
+let l=F.filter(f=>(!LS.k||f.k==LS.k)&&(!LS.a||f.r==LS.a)&&(!LS.s||(LS.s=='todo'?f.s=='missing'||f.s=='part':LS.s=='check'?f.s=='explained'||f.s=='unseen':f.s==LS.s))&&w.every(x=>f.x.includes(x)));
+l=l.sort((x,y)=>LS.o=='z'?y.z-x.z:LS.o=='c'?(callers[y.i]||[]).length-(callers[x.i]||[]).length:x.i-y.i);
+const n=Math.max(1,Math.ceil(l.length/100));LS.p=Math.min(LS.p,n-1);
+$('#cnt').textContent=N(l.length)+' functions';$('#pn').textContent=`Page ${LS.p+1} of ${n}`;$('#pp').disabled=!LS.p;$('#nx').disabled=LS.p>=n-1;
+$('#tb').innerHTML=l.slice(LS.p*100,LS.p*100+100).map(f=>`<tr><td><a href="#f-${f.a}"><b>${E(name(f))}</b></a>${name(f)=='0x'+f.a?'':`<br><span class="dim">0x${f.a}</span>`}</td><td>${mark(f.s)}${E(ST[f.s]||KIND[f.k])}</td><td>${E(f.d||'')}</td><td>${(f.p||[]).slice(0,2).map(p=>E(p[0]+(p[2]?', '+p[2]:''))).join('<br>')}</td><td class="num">${N(f.z)}</td></tr>`).join('')};
+
+const show=()=>{const h=location.hash.slice(1)||'flow';let v=h,arg;if(h.startsWith('area-'))[v,arg]=['area',h.slice(5)];else if(h.startsWith('f-'))[v,arg]=['f',h.slice(2)];else if(h.startsWith('plan-')){v='work';arg=h}else if(!views[h]||h=='area'||h=='f')v='flow';
+V.innerHTML=views[v](arg);const tab={area:'areas',f:'functions'}[v]||v;document.querySelectorAll('nav a').forEach(a=>a.toggleAttribute('aria-current',a.hash=='#'+tab));
+ro.disconnect();document.querySelectorAll('.links').forEach(x=>ro.observe(x));draw();
+if(v=='functions'){const m={q:'q',fa:'a',fs:'s',fk:'k',fo:'o'};for(const i in m){$('#'+i).value=LS[m[i]];$('#'+i).addEventListener('input',e=>{LS[m[i]]=e.target.value;LS.p=0;list()})}$('#pp').onclick=()=>{LS.p--;list();scrollTo(0,0)};$('#nx').onclick=()=>{LS.p++;list();scrollTo(0,0)};list()}
+if(v=='area')V.querySelectorAll('details[data-g]').forEach(d=>d.addEventListener('toggle',()=>{const o=d.lastElementChild;if(d.open&&!o.innerHTML){const l=areas[Object.keys(areas).find(x=>slug(x)==arg)].filter(f=>f.g==d.dataset.g).sort((x,y)=>(y.s?1:0)-(x.s?1:0)||y.z-x.z);const put=n=>{o.innerHTML=l.slice(0,n).map(f=>`<a class="fn" href="#f-${f.a}"><b>${mark(f.s)}${E(name(f))}</b><span class="dim">${E(short(f.d,170)||KIND[f.k])}</span></a>`).join('')+(l.length>n?'<button style="margin:10px 0 14px 14px">Show 200 more</button>':'');const b=o.querySelector('button');if(b)b.onclick=()=>put(n+200)};put(200)}}));
+if(v=='work')$('#ws').onchange=e=>{const y=scrollY;V.innerHTML='';location.hash=e.target.value=='all'?'plan-all':'work';scrollTo(0,y)};
+const at=arg&&v=='work'&&document.getElementById(arg);if(at)at.scrollIntoView({block:'center'});else scrollTo(0,0)};
+
+$('#find').addEventListener('submit',e=>{e.preventDefault();const q=$('#q0').value.trim();const a=q.toLowerCase().replace(/^0x(00)?/,'');if(by[a])location.hash='f-'+a;else{Object.assign(LS,{q,a:'',s:'',k:'',o:'z',p:0});if(location.hash=='#functions')show();else location.hash='functions'}});
+$('#stamp').textContent=STAMP.startsWith('__')?'':STAMP;
+(async()=>{try{let got=0;const get=async n=>{const r=await fetch(n);if(!r.ok)throw new Error(n+' '+r.status);const d=r.body.getReader(),b=[];for(;;){const{done,value}=await d.read();if(done)break;b.push(value);got+=value.length;$('#load')&&($('#load').textContent=`Loading the function list: ${(got/1e6).toFixed(1)} MB read`)}return JSON.parse(await new Blob(b).text())};
+let R;[F,R,flow,plan]=await Promise.all(['functions.json','relations.json','flow.json','plan.json'].map(get));
+F.forEach(f=>by[f.a]=f);for(const p of flow)for(const s of p.steps)for(const x of[s,...(s.b||[])])for(const[a,w]of x.f)by[a].l??=w;
+F.forEach((f,i)=>{f.i=i;(areas[f.r]??=[]).push(f);f.x=[f.a,f.n,f.l,f.d,f.g,...(f.c||[]),...(f.t||[]),...(f.p||[]).flat()].join(' ').toLowerCase()});
+for(const[a,...c]of R){calls[a]=c;for(const x of c)(callers[x]??=[]).push(a)}plan.forEach(p=>pid[p.id]=p);
+addEventListener('hashchange',show);show()}catch(e){$('#load').textContent='The function list did not load ('+e.message+'). Reload the page to try again.'}})();
+}</script></body></html>
