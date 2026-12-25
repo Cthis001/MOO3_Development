@@ -3387,7 +3387,8 @@ the first and last turn of contact (`+0x30`, `+0x34`).
   the people (`+0x1e8`) or the score (`+8`), as `GraphByR` picks (`HISTR`),
   times 3, 9, 0.02 or 0.0005 pixels and the Y scale. The graph is five
   pixels a turn wide, and as high as its highest point plus 25, but no less
-  than its rect; it scrolls to its bottom.
+  than its rect. A hidden empire's points count for the height too
+  (`0x45f310` hides only its line).
 * **Axes.** The X axis numbers every 50 turns (250 pixels), the Y axis every
   25 planets, 10 levels, 5,000 people or 500,000 points, 12-point white
   words at the top and at the left (2, row - 14). A line at each number is
@@ -3405,11 +3406,35 @@ the first and last turn of contact (`+0x30`, `+0x34`).
 
 The port keeps the snapshots in `Events::history` (not hashed: the turn
 never reads them), reads a save's from `POWERGSV` (`original::power_history`)
-and draws them as above (`main_screen::history_graph`). Not ported: picking
-the turn by clicking the graph (`TurnLneB`) and the graph's scroll bars.
-`GraphByR` opens its list. The port
-shows the graph's newest turns when it is wider than its rect; which end
-the original's X scroll bar starts at is not traced.
+and draws them as above (`main_screen::history_graph`). `GraphByR` opens its
+list.
+
+* **Picking a turn** (`TurnLneB`, `0x460a70`). A press of the left button on
+  the graph shows the turn (x / 5, rounded down, at least 1) under the
+  pointer. Holding and moving does nothing more. The graph ends at 5 x this
+  turn, so a click never picks this turn; the arrows do. The graph does not
+  scroll.
+* **Its two bars.** One along the foot (thumb hook `PwGrfThm`), one down the
+  side (`PwGrfTh2`), a pixel from the rect and 15 pixels wide. Both thumbs
+  carry the tag `PwGrfShk`, so the port places them by their hooks' names.
+  With nothing to scroll a bar has no thumb and grey arrows.
+  * Opening the tab puts both at their far ends: the newest turns and the
+    foot (`0x460e90`, `0x45f4c0`: `0x705b60` with 1). The Y scale and
+    `GraphByR` put the upright one back at the foot. The turn, the grid and
+    the empires' ticks move neither.
+  * Arrows move the thumb 5 pixels, a press on the track moves the graph by
+    its box, and the thumb drags (`0x706950`, `0x706b60`, `0x7061a0`).
+  * After an arrow the bar along the foot takes the graph's place from
+    thumb / track, not thumb / (track - thumb)
+    ([original-bugs.md](../original-bugs.md)).
+  * The wheel over the graph scrolls it up and down only: the upright bar is
+    asked first and keeps the wheel, also with nothing to scroll.
+* The port: `HistoryView::pick_turn`, `across` and `down`,
+  `scroll_bar::Across`, `graph_press` and `Hud::history_wheel`. The end game
+  screen's HISTORY box shares them. Read from the code, not watched in the
+  original.
+* Not ported: the arrow and page keys, which in the original scroll the bar
+  under the pointer, here and on every other screen.
 
 ## Foreign office portraits and the matrix's colours (QA v5)
 

@@ -12,12 +12,13 @@
 
 use std::cell::Cell;
 
-/// The thumb held: where it was taken, in pixels down its track, and the
-/// furthest down it goes.
+/// The thumb held: where it was taken, in pixels along its track, the
+/// furthest it goes, and which way its bar lies (0 across, 1 down).
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Held {
     top: f32,
     way: f32,
+    axis: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -26,9 +27,9 @@ enum State {
     Idle,
     /// The left button went down, and the screens are finding on what.
     Pressing,
-    /// The held thumb's press is handled again, the pointer this far down
-    /// from where it was; and no bar has asked yet.
-    Again(f32),
+    /// The held thumb's press is handled again, the pointer this far across
+    /// and down from where it was; and no bar has asked yet.
+    Again([f32; 2]),
 }
 
 thread_local! {
@@ -51,8 +52,17 @@ pub fn press<R>(p: [f32; 2], click: impl FnOnce() -> R) -> R {
 /// A press landed on a thumb `top` pixels down its track, of the `way` it
 /// can go.
 pub fn grab(top: f32, way: f32) {
+    grab_along(top, way, 1);
+}
+
+/// As [`grab`], for a bar that lies across.
+pub fn grab_across(left: f32, way: f32) {
+    grab_along(left, way, 0);
+}
+
+fn grab_along(top: f32, way: f32, axis: usize) {
     if STATE.with(Cell::get) == State::Pressing && way > 0.0 && held().is_none() {
-        let held = Held { top, way };
+        let held = Held { top, way, axis };
         HELD.with(|h| h.set(Some((AT.with(Cell::get), held))));
     }
 }
@@ -62,29 +72,34 @@ pub fn held() -> Option<[f32; 2]> {
     HELD.with(Cell::get).map(|(p, _)| p)
 }
 
-/// Handles the held thumb's press again with `click`, the pointer now `down`
-/// pixels (of the layout) under where it was then. If no bar takes it, the
-/// thumb's screen has gone, and the thumb is let go.
+/// As [`moved`], the pointer now `down` pixels under where it was.
 pub fn again(down: f32, click: impl FnOnce()) {
+    moved([0.0, down], click);
+}
+
+/// Handles the held thumb's press again with `click`, the pointer now `by`
+/// pixels (of the layout) across and down from where it was then. If no bar
+/// takes it, the thumb's screen has gone, and the thumb is let go.
+pub fn moved(by: [f32; 2], click: impl FnOnce()) {
     if held().is_none() {
         return;
     }
-    STATE.with(|s| s.set(State::Again(down)));
+    STATE.with(|s| s.set(State::Again(by)));
     click();
     if STATE.with(|s| s.replace(State::Idle)) != State::Idle {
         release();
     }
 }
 
-/// For a bar pressed again while its thumb is held: how far down its track
+/// For a bar pressed again while its thumb is held: how far along its track
 /// the thumb is now, and the furthest it goes.
 pub fn dragged() -> Option<[f32; 2]> {
-    let State::Again(down) = STATE.with(Cell::get) else {
+    let State::Again(by) = STATE.with(Cell::get) else {
         return None;
     };
     let (_, held) = HELD.with(Cell::get)?;
     STATE.with(|s| s.set(State::Idle));
-    Some([(held.top + down).clamp(0.0, held.way), held.way])
+    Some([(held.top + by[held.axis]).clamp(0.0, held.way), held.way])
 }
 
 /// The button was let go, or what the thumb scrolls may have gone.
@@ -109,6 +124,15 @@ mod tests {
         assert_eq!(held(), Some([5.0, 6.0]));
         release();
         assert_eq!(held(), None);
+    }
+
+    #[test]
+    fn a_thumb_of_a_bar_across_goes_with_the_pointer_across() {
+        press([5.0, 6.0], || grab_across(3.0, 10.0));
+        moved([4.0, 90.0], || assert_eq!(dragged(), Some([7.0, 10.0])));
+        press([5.0, 6.0], || grab(3.0, 10.0));
+        moved([90.0, 4.0], || assert_eq!(dragged(), Some([7.0, 10.0])));
+        release();
     }
 
     #[test]

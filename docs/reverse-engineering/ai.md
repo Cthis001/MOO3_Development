@@ -2594,8 +2594,8 @@ military (its empire's `+0x14`, the slot, is 0). Four callers:
 * a bill's turn (`0x5c3c50`), when the New Orions are a computer player
   (`0x62d040(0)`): a total war bill (class slot 2 gives 6,
   `tDeclareTotalWar`) against them marks its proposer when it is
-  proposed, and their own total war bill marks its target when it is
-  seconded;
+  proposed, and their own total war bill marks its target when no one
+  seconds it;
 * a planet's ownership check (`0x69c8b0`): a New Orions planet all of
   whose regions now belong to one other empire marks that empire, when
   the planet's `+0x148` byte is set (not identified) and the New Orions
