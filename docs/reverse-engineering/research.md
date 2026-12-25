@@ -409,13 +409,18 @@ those in an original save are read and kept.
   research points (`+0x110`) are 0; a locked school's own still work.
 * So seven single presses up on EB from the even start take all seven points
   from MC: 24, 10, 17, 17, 16, 16.
-* **Thumb** (`0x458320`): on release, `trunc((left + 7) / 74 x 100)`. A press on
-  the track moves it 5 pixels towards the pointer, again after 0.5 s and then
-  every 0.1 s. Neither is ported.
+* **Thumb** (`0x458320`): on release, `trunc((left + 7) / 74 x 100)`. While it is
+  held only the thumb and the green go with the pointer, by its whole pixels
+  from `share x 0.74 - 7`; the per cent and the other schools wait. A press on
+  the track moves it 5 pixels towards the pointer (6.757 of a hundred, so +6 or
+  -7), again after 0.5 s and then every 0.1 s until it is under the pointer.
+  A step past 0 or 100 is not made. A locked school's own thumb works.
 * **Lock** (`0x458560`): toggled in the copy and written straight to the
   school's `+08`, without an order and without a limit on how many. No order
-  carries it, so other machines of a network game would not hear of it.
-  Clicking it does nothing in the port yet.
+  carries it, so other machines of a network game would not hear of it; the
+  port's has one (`SetSchoolLock`).
+* Lock, arrows and thumb are all off while the research points are 0
+  (`0x459181`).
 * **Closing** (`0x45bae0`) sends order 57 for all six schools in list order,
   flag 0, changed or not. Each rebalances the others again, so the game can
   keep other shares than the tab showed (original-bugs.md).
