@@ -1,0 +1,206 @@
+//! Saves written by earlier builds still load, and a change to the turn's
+//! rules or to the save's layout does not go unnoticed.
+//!
+//! `tests/saves/rules-N.moo3save` was written by a build whose
+//! [`moo3_net::PROTOCOL`] was N, by `write_a_save` below. When a test here
+//! fails after a change to the simulation, see "When a rule changes" in
+//! `docs/decisions/save-format.md`.
+
+use moo3_core::{EmpireId, Fixed, StarId};
+use moo3_data::rules::{MigrationTables, RuleSet};
+use moo3_net::{SaveGame, Settings, StartGame, PROTOCOL};
+use moo3_sim::{
+    Command, CommandBuffer, Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, Issuer,
+    RaceRules,
+};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+const TURNS: u32 = 30;
+
+fn start() -> StartGame {
+    StartGame {
+        settings: Settings::new("", Some(40), 2),
+        seed: 5,
+        empires: (0..5u8)
+            .map(|i| EmpireSetup {
+                name: format!("E{i}"),
+                controller: match i {
+                    0 => Controller::Human,
+                    _ => Controller::Ai,
+                },
+                start: Default::default(),
+                race: 0,
+                banner: Default::default(),
+                picks: None,
+            })
+            .collect(),
+        people: vec![(0, 1, "host".into())],
+    }
+}
+
+/// Made-up migration tables by which every region with people sends some
+/// away, and a planet takes in only a few.
+fn migration() -> MigrationTables {
+    let f = |t: &str| Fixed::parse_decimal(t).unwrap();
+    MigrationTables {
+        stay: [100; moo3_data::rules::migration::SPECIES],
+        room: [[0; 3]; 8],
+        moving: [(Fixed::from_int(100), f("0.25")); 7],
+        pull: [[1, 1]; 11],
+        misc: [
+            [Fixed::ZERO; 2],
+            [Fixed::ZERO; 2],
+            [Fixed::ZERO; 2],
+            [f("0.01"), f("0.75")],
+            [f("0.5"), Fixed::ONE],
+        ],
+        push: [0, 60, 0, 0, 0],
+        planet_pull: [0, 0, 0, 0, 0, 0, 0, 0, 500, 0, 0, 0],
+        region_pull: [-999, 0, -999, -999, -999, 0, 0, 100, 100, 0, 0, 0, 0],
+    }
+}
+
+/// The first state: on moo3-data's made-up rules, each empire with a few
+/// colonies it gained from the farthest star to the nearest, and one
+/// planet marked for migrants.
+fn first(s: &StartGame) -> GameState {
+    let dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../moo3-data/tests/fixtures/spreadsheets");
+    let g = RuleSet::from_dir(&dir).unwrap().game_rules().unwrap();
+    let mut races = RaceRules::new(&g, 2);
+    Arc::make_mut(&mut races).migration = Some(migration());
+    let config = GalaxyConfig {
+        star_count: s.settings.stars.unwrap(),
+        systems: Some(Arc::new(g.stars.clone())),
+        races: Some(races),
+        fleet: Some(Arc::new(FleetRules::new(&g, &Default::default()))),
+        planet_specials: Some(moo3_sim::specials::SpecialRules::new(&g, 1)),
+        ..GalaxyConfig::default()
+    };
+    let mut state = GameState::with_empires(s.seed, &config, &s.empires);
+    let ids: Vec<EmpireId> = state.empires.iter().skip(1).map(|e| e.id).collect();
+    let mut next = 0;
+    for star in (0..state.galaxy.systems.len()).rev() {
+        let Some(system) = &mut state.galaxy.systems[star] else {
+            continue;
+        };
+        if system.planets.iter().any(|p| p.owner.is_some()) {
+            continue;
+        }
+        let Some(p) = system
+            .planets
+            .iter_mut()
+            .find(|p| !p.body.regions.is_empty())
+        else {
+            continue;
+        };
+        let me = ids[next % ids.len()];
+        p.owner = Some(me);
+        // The first planet of each is the one its migrants go to.
+        if next < ids.len() {
+            p.migration_targets = 1 << me.0;
+        }
+        for r in &mut p.body.regions {
+            r.population = Fixed::from_int(2);
+        }
+        let mine = state.empires.iter_mut().find(|e| e.id == me).unwrap();
+        mine.systems.push(StarId(star as u32));
+        next += 1;
+        if next == 5 * ids.len() {
+            break;
+        }
+    }
+    state
+}
+
+/// The game played by this build.
+fn played() -> SaveGame {
+    let mut save = SaveGame::new([1; 32], [2; 32], start());
+    let mut state = first(&save.start);
+    let me = state.empires[1].id;
+    for turn in 0..TURNS {
+        let mut b = CommandBuffer::new(Issuer::Empire(me), state.turn);
+        b.push(Command::SetName {
+            name: format!("Name {turn}"),
+        });
+        let orders = vec![b];
+        let report = state.advance(&orders);
+        assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+        save.record(&orders, report.hash.full);
+    }
+    save.notes = vec![(1, true), (2, false)];
+    save
+}
+
+fn folder() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/saves")
+}
+
+#[test]
+#[ignore = "writes the save this build leaves for later ones"]
+fn write_a_save() {
+    std::fs::create_dir_all(folder()).unwrap();
+    let path = folder().join(format!("rules-{PROTOCOL}.moo3save"));
+    std::fs::write(path, played().encode()).unwrap();
+}
+
+/// Every kept save loads, whichever build wrote it.
+#[test]
+fn saves_of_earlier_builds_load() {
+    let mut seen = 0;
+    for file in std::fs::read_dir(folder()).unwrap() {
+        let path = file.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let save = SaveGame::decode(&std::fs::read(&path).unwrap())
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let state = save.replay(first).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(state.turn, TURNS, "{name}");
+        seen += 1;
+    }
+    assert!(seen >= 2, "{seen} saves");
+}
+
+const CHANGED: &str = "the turn's rules or the save's layout changed: see \
+    \"When a rule changes\" in docs/decisions/save-format.md";
+
+/// This build plays and writes the kept save of its own [`PROTOCOL`]
+/// exactly. When it does not, saves and network games of the build before
+/// would break without a word.
+#[test]
+fn a_changed_rule_or_layout_raises_the_protocol() {
+    let path = folder().join(format!("rules-{PROTOCOL}.moo3save"));
+    let kept =
+        std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}: {CHANGED}", path.display()));
+    let (now, then) = (played(), SaveGame::decode(&kept).expect(CHANGED));
+    let turns = now.turns.iter().zip(&then.turns);
+    for (turn, (a, b)) in turns.enumerate() {
+        assert_eq!(a.hash, b.hash, "turn {}: {CHANGED}", turn + 1);
+    }
+    assert!(now.encode() == kept, "{CHANGED}");
+}
+
+/// A game begun in the build before and carried on in this one loads: each
+/// turn comes out by the rules it was played by.
+#[test]
+fn a_game_carried_on_by_a_newer_build_loads() {
+    let bytes = std::fs::read(folder().join("rules-22.moo3save")).unwrap();
+    let mut save = SaveGame::decode(&bytes).unwrap();
+    let mut state = save.replay(first).unwrap();
+    for _ in 0..5 {
+        let report = state.advance(&[]);
+        save.record(&[], report.hash.full);
+    }
+    let (loaded, last) = save.replay_to_last(first).unwrap();
+    assert_eq!(loaded, state);
+    let last = last.unwrap();
+    assert_eq!(last.before.turn, TURNS + 4);
+    assert_eq!(last.report.hash.full, save.turns.last().unwrap().hash);
+    // A damaged one still stops, at the turn that is wrong.
+    save.turns[32].hash ^= 1;
+    let stopped = save.replay(first);
+    assert!(matches!(
+        stopped,
+        Err(moo3_net::LoadError::Diverged { turn: 33, .. })
+    ));
+}
