@@ -19,6 +19,7 @@ use moo3_data::rules::race::{RaceKey, RacePicks};
 
 use crate::choose_race::Card;
 use crate::screen::{Area, View};
+use crate::scroll_bar::{showing, Bar, Fit};
 use crate::setup::{Key, TextField};
 
 pub const LAYOUT: &str = "RacePicks_Screen";
@@ -190,6 +191,8 @@ pub struct Row {
     /// Which list: the picks (false) or the current picks (true).
     pub current: bool,
     pub at: [f32; 2],
+    /// The top and the foot of its box, which cut it.
+    pub cut: [f32; 2],
     pub words: String,
     /// The current picks' second column: the cost.
     pub cost: String,
@@ -203,10 +206,9 @@ pub struct Screen {
     pub picks: Vec<u32>,
     /// The pick whose options show.
     pub selected: usize,
-    /// The first row each list shows.
-    pub scroll: [usize; 2],
-    /// The first option description shown.
-    pub detail: usize,
+    /// Where each list's bar is, and the option descriptions'.
+    pub bars: [Bar; 2],
+    pub detail: Bar,
     pub name: TextField,
     /// Opened from GAME MENU over a game (`0x95788c`): it only shows the
     /// picks, and its one button closes it.
@@ -225,8 +227,8 @@ impl Screen {
             book,
             picks,
             selected: 0,
-            scroll: [0, 0],
-            detail: 0,
+            bars: Default::default(),
+            detail: Bar::default(),
             name: TextField::with(name, NAME_CHARS),
             shows_only: false,
         }
@@ -282,58 +284,36 @@ impl Screen {
         out
     }
 
-    /// How many rows a list's box shows.
-    fn visible(boxed: &Area) -> usize {
-        ((boxed.size[1] / ROW).floor() as usize).max(1)
+    /// How a list's `n` rows fit its box.
+    fn fit(n: usize, boxed: &Area) -> Fit {
+        Fit::even(n, ROW, boxed.size[1])
     }
 
-    /// How many rows a list draws: every row that starts inside its box,
-    /// so the original's partly shown last line is drawn too (plan 7.14,
-    /// B3: Current Race Picks' box is 149 high, its rows 25).
-    fn drawn(boxed: &Area, list: &Area) -> usize {
-        let room = boxed.size[1] - (list.at[1] - boxed.at[1]).max(0.0);
-        ((room / ROW).ceil() as usize).max(1)
-    }
-
-    /// The rows of both lists, where they go.
+    /// The rows of both lists that show, whole or cut, where they go.
     pub fn rows(&self, areas: &[Area]) -> Vec<Row> {
-        let mut out = Vec::new();
+        let picks = self.book.picks.iter();
+        let picks = picks.map(|p| (p.label.clone(), String::new())).collect();
+        let lists: [(_, _, Vec<_>); 2] = [
+            (PICK_LIST, PICK_BOX, picks),
+            (CURRENT_LIST, CURRENT_BOX, self.current_rows()),
+        ];
         let find = |n: &str| areas.iter().find(|a| a.name == n);
-        if let (Some(list), Some(boxed)) = (find(PICK_LIST), find(PICK_BOX)) {
-            let shown = Self::visible(boxed);
-            for (n, (i, pick)) in self
-                .book
-                .picks
-                .iter()
-                .enumerate()
-                .skip(self.scroll[0])
-                .take(shown)
-                .enumerate()
-            {
+        let mut out = Vec::new();
+        for (k, (list, boxed, rows)) in lists.into_iter().enumerate() {
+            let (Some(list), Some(boxed)) = (find(list), find(boxed)) else {
+                continue;
+            };
+            let above = self.bars[k].above(Self::fit(rows.len(), boxed));
+            let tall = vec![ROW; rows.len()];
+            for (i, down) in showing(&tall, above, boxed.size[1]) {
+                let (words, cost) = rows[i].clone();
                 out.push(Row {
-                    current: false,
-                    at: [list.at[0], list.at[1] + n as f32 * ROW],
-                    words: pick.label.clone(),
-                    cost: String::new(),
-                    lit: i == self.selected,
-                });
-            }
-        }
-        if let (Some(list), Some(boxed)) = (find(CURRENT_LIST), find(CURRENT_BOX)) {
-            let shown = Self::drawn(boxed, list);
-            for (n, (words, cost)) in self
-                .current_rows()
-                .into_iter()
-                .skip(self.scroll[1])
-                .take(shown)
-                .enumerate()
-            {
-                out.push(Row {
-                    current: true,
-                    at: [list.at[0], list.at[1] + n as f32 * ROW],
+                    current: k == 1,
+                    at: [list.at[0], list.at[1] + down],
+                    cut: [boxed.at[1], boxed.at[1] + boxed.size[1]],
                     words,
                     cost,
-                    lit: false,
+                    lit: k == 0 && i == self.selected,
                 });
             }
         }
@@ -354,18 +334,15 @@ impl Screen {
             let Some(b) = find(name).filter(|b| b.contains(p)) else {
                 continue;
             };
-            let shown = Self::visible(b);
-            let last = len.saturating_sub(shown);
+            let fit = Self::fit(len, b);
             let (x, y) = (p[0] - b.at[0], p[1] - b.at[1]);
             if x >= b.size[0] - ARROW {
-                let first = self.scroll[list].min(last);
-                let by = crate::screen::bar_step(y, b.size[1], first, len, shown);
-                self.scroll[list] = first.saturating_add_signed(by).min(last);
+                self.bars[list] = self.bars[list].press(y, fit);
             } else if list == 0 {
-                let i = self.scroll[0] + (y / ROW) as usize;
+                let i = ((y + self.bars[0].above(fit)) / ROW) as usize;
                 if i < len && i != self.selected {
                     self.selected = i;
-                    self.detail = 0;
+                    self.detail = Bar::default();
                 }
             }
             return None;
@@ -373,8 +350,7 @@ impl Screen {
         if let Some(b) = find(DETAIL_BOX).filter(|b| b.contains(p)) {
             let (x, y) = (p[0] - b.at[0], p[1] - b.at[1]);
             if x >= b.size[0] - ARROW {
-                let by = crate::screen::scroll_by(y, b.size[1], DETAIL_LIST, self.detail);
-                self.detail = crate::screen::scroll_step(DETAIL_LIST, self.detail, by);
+                self.detail = crate::screen::bar_pressed(y, DETAIL_LIST, self.detail);
             }
             return None;
         }
@@ -382,27 +358,16 @@ impl Screen {
         self.click(&name)
     }
 
-    /// The pointer dragged to `p` with the button held: a scroll bar's
-    /// thumb under it follows it.
-    pub fn drag_at(&mut self, areas: &[Area], p: [f32; 2]) {
-        use crate::screen::{bar_at, scrolled};
+    /// The wheel turned `by` notches at `p`: the list or the text under it
+    /// scrolls.
+    pub fn wheel(&mut self, areas: &[Area], p: [f32; 2], by: isize) {
         let find = |n: &str| areas.iter().find(|a| a.name == n && a.contains(p));
-        for (list, (name, len)) in [
-            (PICK_BOX, self.book.picks.len()),
-            (CURRENT_BOX, self.current_rows().len()),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if let Some(b) = find(name).filter(|b| p[0] >= b.at[0] + b.size[0] - ARROW) {
-                let shown = Self::visible(b);
-                self.scroll[list] = bar_at(p[1] - b.at[1], b.size[1], len, shown);
-            }
-        }
-        if let Some(b) = find(DETAIL_BOX).filter(|b| p[0] >= b.at[0] + b.size[0] - ARROW) {
-            if let Some(s) = scrolled(DETAIL_LIST) {
-                self.detail = bar_at(p[1] - b.at[1], b.size[1], s.total, s.shown).min(s.last);
-            }
+        if let Some(b) = find(PICK_BOX) {
+            self.bars[0] = self.bars[0].step(by, Self::fit(self.book.picks.len(), b));
+        } else if let Some(b) = find(CURRENT_BOX) {
+            self.bars[1] = self.bars[1].step(by, Self::fit(self.current_rows().len(), b));
+        } else if find(DETAIL_BOX).is_some() {
+            self.detail = crate::screen::scroll_step(DETAIL_LIST, self.detail, by);
         }
     }
 
@@ -523,17 +488,7 @@ impl Screen {
             let Some(b) = areas.iter().find(|a| a.name == boxed) else {
                 continue;
             };
-            let shown = Self::visible(b);
-            let first = self.scroll[list].min(len.saturating_sub(shown));
-            let at = if len == 0 {
-                [0.0, 1.0]
-            } else {
-                [
-                    first as f32 / len as f32,
-                    shown.min(len) as f32 / len as f32,
-                ]
-            };
-            view.thumbs.insert(thumb.into(), at);
+            self.bars[list].show_thumb(thumb, Self::fit(len, b), view);
         }
     }
 
@@ -679,15 +634,17 @@ mod tests {
     fn the_lists_and_panels_show_the_picks() {
         let mut s = Screen::new(card(), book(), Some(vec![2, 1]), "Testers");
         let areas = [
-            area(PICK_BOX, [0.0, 0.0], [255.0, 40.0]),
+            area(PICK_BOX, [0.0, 0.0], [255.0, 46.0]),
             area(PICK_LIST, [0.0, 0.0], [240.0, 25.0]),
             area(CURRENT_BOX, [300.0, 0.0], [442.0, 100.0]),
             area(CURRENT_LIST, [300.0, 0.0], [427.0, 25.0]),
         ];
         let rows = s.rows(&areas);
-        // The pick list shows one row (40 / 25), the first one lit.
+        // The pick list shows a row and the top of the next (46 / 25), the
+        // first one lit.
         let picks: Vec<_> = rows.iter().filter(|r| !r.current).collect();
-        assert_eq!(picks.len(), 1);
+        assert_eq!(picks.len(), 2);
+        assert_eq!((picks[1].at, picks[1].cut), ([0.0, 25.0], [0.0, 46.0]));
         assert_eq!(picks[0].words, "Mining");
         assert!(picks[0].lit);
         let current: Vec<_> = rows.iter().filter(|r| r.current).collect();
@@ -699,15 +656,16 @@ mod tests {
         // The thumbs show how much of each list is in view.
         let mut view = View::default();
         s.thumbs(&areas, &mut view);
-        assert_eq!(view.thumbs[PICK_THUMB], [0.0, 0.5]);
-        assert_eq!(view.thumbs[CURRENT_THUMB], [0.0, 1.0]);
-        // The arrow scrolls the pick list; a row click selects.
-        s.click_at(&areas, [250.0, 30.0]);
-        assert_eq!(s.scroll[0], 1);
+        assert_eq!(view.thumbs[PICK_THUMB], [0.0, 15.0 / 16.0]);
+        assert_eq!(view.still, [CURRENT_THUMB], "all of it shows");
+        // The arrow scrolls the pick list, by the four pixels below; a click
+        // selects the row that is under it now.
+        s.click_at(&areas, [250.0, 40.0]);
+        assert_eq!(s.rows(&areas)[0].at, [0.0, -4.0]);
         s.thumbs(&areas, &mut view);
-        assert_eq!(view.thumbs[PICK_THUMB], [0.5, 0.5]);
-        assert_eq!(s.content().scroll[DETAIL_LIST], 0);
-        s.click_at(&areas, [10.0, 5.0]);
+        assert_eq!(view.thumbs[PICK_THUMB], [1.0 / 16.0, 15.0 / 16.0]);
+        assert_eq!(s.content().scroll[DETAIL_LIST], Bar::default());
+        s.click_at(&areas, [10.0, 23.0]);
         assert_eq!(s.selected, 1);
         let (layout, panel) = s.panel();
         assert_eq!(layout, CHECK_LAYOUT);

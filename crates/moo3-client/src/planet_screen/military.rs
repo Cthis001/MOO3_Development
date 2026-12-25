@@ -234,7 +234,7 @@ impl PlanetScreen {
         for (i, f) in all().filter(|(_, f)| f.empire != me) {
             self.ground_rows(g, (i, f), force_node, unit_node, &named, &mut rows);
         }
-        l.rows("ArmyFRct", self.first("ArmyFRct"), rows);
+        l.rows("ArmyFRct", self.bar_of("ArmyFRct"), rows);
         // The picked unit's figures, one list at a time.
         let force = self.picked_force(p);
         let picked = match force {
@@ -383,7 +383,7 @@ impl PlanetScreen {
             rows.push(Row::new((layout, label), 0.0, 25.0));
             rows.extend(enemies);
         }
-        l.rows("OrbtFRct", self.first("OrbtFRct"), rows);
+        l.rows("OrbtFRct", self.bar_of("OrbtFRct"), rows);
         self.space_details(g, &mut l);
         self.disband_button(g, &mut l);
         Some(l)

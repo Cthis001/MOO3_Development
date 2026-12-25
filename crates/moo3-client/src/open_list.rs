@@ -278,7 +278,7 @@ impl Hud {
                 self.matrix_empire = main_screen::matrix_empires(state, me?).get(line).copied();
                 self.matrix_pick = None;
                 self.matrix_scroll = None;
-                self.matrix_info_scroll = 0;
+                self.matrix_info_bar = Default::default();
             }
             ListBox::Fleets(menu) => {
                 let mut picks = self.fleet_picks_now(state, player);
@@ -368,15 +368,12 @@ impl Hud {
             .into_iter()
             .find(|a| a.name == setup::GAMES && a.contains(q))?;
         let rows = s.rows();
-        let row = ((q[1] - list.at[1]) / setup::GAME_ROW) as usize;
-        let i = s
-            .games_first
-            .min(rows.len().saturating_sub(setup::GAME_ROWS))
-            + row;
+        let above = s.games_bar.above(setup::games_fit(rows.len()));
+        let i = ((q[1] - list.at[1] + above) / setup::GAME_ROW) as usize;
         let (name, view) = rows.get(i)?;
         let l = self.all.get(&name.to_ascii_lowercase())?;
         let pos = l.roots().next()?.position().unwrap_or_default();
-        let y = list.at[1] + row as f32 * setup::GAME_ROW;
+        let y = list.at[1] + i as f32 * setup::GAME_ROW - above;
         areas(l, [list.at[0] - pos[0], y - pos[1]], view)
             .into_iter()
             .find(|a| a.name == setup::PLAYER_EMPIRE && a.contains(q))

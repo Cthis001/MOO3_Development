@@ -17,6 +17,7 @@ use moo3_data::Strings;
 
 use crate::image::{clipped, Placed};
 use crate::screen::{linked, Align, Painter, TextStyle, View};
+use crate::scroll_bar::{showing, Bar, Fit};
 use crate::setup::{Key, TextField};
 
 /// The window's layout and where it goes: under the top bar.
@@ -200,9 +201,9 @@ pub enum Listed {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Window {
     pub listed: Listed,
-    /// The first line of the list shown, and of the topic's text.
-    pub first: usize,
-    pub text_first: usize,
+    /// Where the list's bar is, and the topic's text's.
+    pub bar: Bar,
+    pub text_bar: Bar,
     pub picked: Option<usize>,
     /// The keyword box, and whether it takes the keys.
     pub keyword: TextField,
@@ -273,7 +274,7 @@ impl Window {
     pub fn list(&mut self, listed: Listed) {
         if self.listed != listed {
             self.listed = listed;
-            self.first = 0;
+            self.bar = Bar::default();
         }
     }
 
@@ -282,7 +283,7 @@ impl Window {
     pub fn find(&mut self, book: &Book) {
         if !self.keyword.text.is_empty() {
             self.listed = Listed::Found(book.find(&self.keyword.text));
-            self.first = 0;
+            self.bar = Bar::default();
         }
     }
 
@@ -297,15 +298,15 @@ impl Window {
         }
     }
 
-    /// The last first row that still fills the list.
-    pub fn last_first(&self, book: &Book) -> usize {
-        self.rows(book).len().saturating_sub(LIST_ROWS)
+    /// How the list fits its box.
+    pub fn fit(&self, book: &Book) -> Fit {
+        Fit::even(self.rows(book).len(), ROW, LIST_HEIGHT)
     }
 
     /// Opens topic `i`, its text from the top.
     pub fn pick(&mut self, i: usize) {
         self.picked = Some(i);
-        self.text_first = 0;
+        self.text_bar = Bar::default();
     }
 
     /// What the layout shows: the list's mode and the picked topic.
@@ -325,13 +326,7 @@ impl Window {
             .insert(FIND_WORDS.into(), self.keyword.shown(self.typing));
         // The list's rows are drawn by [`Window::rows_drawn`].
         v.hide.push("SR000001".into());
-        let total = self.rows(book).len();
-        if total > LIST_ROWS {
-            let part = [self.first, LIST_ROWS].map(|n| n as f32 / total as f32);
-            v.thumbs.insert(LIST_THUMB.into(), part);
-        } else {
-            v.still.push(LIST_THUMB.into());
-        }
+        self.bar.show_thumb(LIST_THUMB, self.fit(book), &mut v);
         v.greyed.push(BODY.into());
         // With none picked, the welcome topic (`0x4b7b60`); a title's
         // leading "*" is dropped (`0x4b7540`).
@@ -341,7 +336,7 @@ impl Window {
                 let title = t.title.strip_prefix('*').unwrap_or(&t.title);
                 v.texts.insert("TopicRct".into(), title.to_owned());
                 v.texts.insert(BODY.into(), t.text.clone());
-                v.scroll.insert(BODY.into(), self.text_first);
+                v.scroll.insert(BODY.into(), self.text_bar);
                 v.sizes.insert(BODY.into(), [361.0, 168.0]);
                 // Each a link (`0x4b7240`).
                 let also: Vec<String> = t
@@ -372,9 +367,10 @@ impl Window {
         let mut out = Vec::new();
         let k = paint.scale();
         let end = [list[0] + LIST_WIDTH, list[1] + LIST_HEIGHT];
-        let rows = self.rows(book).into_iter().skip(self.first);
-        for (n, row) in rows.take(LIST_ROWS + 1).enumerate() {
-            let top = list[1] + n as f32 * ROW;
+        let rows = self.rows(book);
+        let above = self.bar.above(self.fit(book));
+        for (n, down) in showing(&vec![ROW; rows.len()], above, LIST_HEIGHT) {
+            let (row, top) = (&rows[n], list[1] + down);
             let mut put = |image, at, size| {
                 out.extend(clipped(Placed { image, at, size }, list, end));
             };
@@ -414,7 +410,7 @@ impl Window {
         if y < 0.0 || q[0] < list[0] || q[0] >= list[0] + LIST_WIDTH {
             return false;
         }
-        let n = self.first + (y / ROW) as usize;
+        let n = ((y + self.bar.above(self.fit(book))) / ROW) as usize;
         if let Some(i) = self.rows(book).get(n).and_then(|r| r.topic) {
             self.pick(i);
         }

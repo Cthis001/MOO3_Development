@@ -11,6 +11,7 @@ use crate::dropdown::{Dropdown, Item};
 use crate::main_screen::{queued_units, ScreenContent};
 use crate::planet_screen::unit_icon;
 use crate::screen::{self, Area, View};
+use crate::scroll_bar::{showing, Bar, Fit};
 use crate::setup::{Key, TextField};
 use moo3_core::{EmpireId, StarId};
 use moo3_data::rules::ground::{stat, GroundRules};
@@ -37,7 +38,7 @@ const RESERVES: &str = "ReservsR";
 const RULES: [&str; 5] = ["TFRules0", "TFRules1", "TFRules2", "TFRules3", "TFRules4"];
 
 /// A list of units (`0x4b39f0`): the box it scrolls in, where its lines
-/// start in it and how high they may reach, how far across its scroll bar
+/// start in it and how high its window is, how far across its scroll bar
 /// is, and the bar's thumb.
 struct List {
     rect: &'static str,
@@ -160,40 +161,11 @@ impl Line {
     }
 }
 
-/// How much of a list its box shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Span {
-    pub first: usize,
-    pub shown: usize,
-    pub last: usize,
-}
-
-/// The lines shown of a list wanted from its line `want`, whole ones only.
-fn span(lines: &[Line], high: f32, want: usize) -> Span {
-    let heights: Vec<f32> = lines.iter().map(|l| l.layout().1).collect();
-    Span::of(&heights, high, want)
-}
-
-impl Span {
-    /// The lines of these heights that a box `high` shows from line `want`
-    /// on, whole ones only and with no room left under the last.
-    pub(crate) fn of(lines: &[f32], high: f32, want: usize) -> Span {
-        let fit = |all: &mut dyn Iterator<Item = &f32>| {
-            let mut room = high;
-            all.take_while(|l| {
-                room -= **l;
-                room >= 0.0
-            })
-            .count()
-        };
-        let last = lines.len() - fit(&mut lines.iter().rev());
-        let first = want.min(last);
-        Span {
-            first,
-            shown: fit(&mut lines[first..].iter()),
-            last,
-        }
-    }
+/// How high each line is, and how the list fits a window `room` high.
+fn heights(lines: &[Line], room: f32) -> (Vec<f32>, Fit) {
+    let each: Vec<f32> = lines.iter().map(|l| l.layout().1).collect();
+    let tall = each.iter().sum();
+    (each, Fit { room, tall })
 }
 
 /// Writes the rules in their rects: each one's number (`TFRULEFM`, "Rule
@@ -229,6 +201,8 @@ pub struct Piece {
     pub view: View,
     /// The picked unit's line, lit over this size (`LISTSLCT`).
     pub lit: Option<[f32; 2]>,
+    /// The top and the foot of the box that cuts it, for a list's line.
+    pub cut: Option<[f32; 2]>,
 }
 
 /// What a click on the screen does to it.
@@ -263,8 +237,8 @@ pub struct Window {
     name: TextField,
     typing: bool,
     menu: Option<Menu>,
-    /// The first line each list shows.
-    first: [usize; 2],
+    /// Where each list's bar is.
+    bars: [Bar; 2],
 }
 
 /// What the screen reads of the game.
@@ -322,7 +296,7 @@ impl Window {
             name: TextField::new(ground::MAX_FORCE_NAME),
             typing: false,
             menu: None,
-            first: [0; 2],
+            bars: Default::default(),
         };
         w.rename(game);
         w.fill(game);
@@ -451,17 +425,13 @@ impl Window {
         (0..ground::unit::COUNT).filter(|&k| k != ground::unit::MILITIA)
     }
 
-    /// The mouse wheel at `p`: its list, `by` lines on.
+    /// The mouse wheel turned `by` notches at `p`: its list scrolls.
     pub fn wheel(&mut self, game: Game<'_>, areas: &[Area], p: [f32; 2], by: isize) {
         let on = |l: &List| areas.iter().any(|a| a.name == l.rect && a.contains(p));
         if let Some(i) = LISTS.iter().position(on) {
-            self.scroll(game, i, by);
+            let (_, fit) = heights(&self.lines(game, i), LISTS[i].high);
+            self.bars[i] = self.bars[i].step(by, fit);
         }
-    }
-
-    fn scroll(&mut self, game: Game<'_>, list: usize, by: isize) {
-        let s = span(&self.lines(game, list), LISTS[list].high, self.first[list]);
-        self.first[list] = s.first.saturating_add_signed(by).min(s.last);
     }
 
     /// The species of the waiting units, as the menu lists them.
@@ -648,17 +618,14 @@ impl Window {
                 continue;
             };
             let lines = self.lines(game, i);
-            let shown = span(&lines, list.high, self.first[i]);
+            let (tall, fit) = heights(&lines, list.high);
+            let y = p[1] - area.at[1] - list.at[1];
             if p[0] >= area.at[0] + list.bar {
-                let y = p[1] - area.at[1];
-                let by = screen::bar_step(y, area.size[1], shown.first, lines.len(), shown.shown);
-                self.scroll(game, i, by);
+                self.bars[i] = self.bars[i].press(y, fit);
                 return Answer::Stay;
             }
-            let mut y = area.at[1] + list.at[1];
-            for line in &lines[shown.first..shown.first + shown.shown] {
-                let high = line.layout().1;
-                if let (Line::Unit(unit), true) = (*line, (y..y + high).contains(&p[1])) {
+            for (k, top) in showing(&tall, self.bars[i].above(fit), fit.room) {
+                if let (Line::Unit(unit), true) = (lines[k], (top..top + tall[k]).contains(&y)) {
                     self.picked = Some(unit);
                     match (moves, i) {
                         (true, FORCE) => self.remove(unit),
@@ -666,7 +633,6 @@ impl Window {
                         _ => {}
                     }
                 }
-                y += high;
             }
             return Answer::Stay;
         }
@@ -735,12 +701,12 @@ impl Window {
                 continue;
             };
             let lines = self.lines(game, i);
-            let shown = span(&lines, list.high, self.first[i]);
-            let mut at = [area.at[0] + list.at[0], area.at[1] + list.at[1]];
-            for line in &lines[shown.first..shown.first + shown.shown] {
+            let (tall, fit) = heights(&lines, list.high);
+            let top = area.at[1] + list.at[1];
+            for (k, down) in showing(&tall, self.bars[i].above(fit), fit.room) {
                 let mut view = View::default();
                 let mut lit = None;
-                match *line {
+                match lines[k] {
                     Line::Quality(q) => {
                         let rules = game.rules();
                         let named = |r| row_name(r, game.strings, "UnitLevels", q);
@@ -756,14 +722,13 @@ impl Window {
                         lit = (self.picked == Some(u)).then_some(UNIT_SIZE);
                     }
                 }
-                let (layout, high) = line.layout();
                 out.push(Piece {
-                    layout,
-                    at,
+                    layout: lines[k].layout().0,
+                    at: [area.at[0] + list.at[0], top + down],
                     view,
                     lit,
+                    cut: Some([top, top + fit.room]),
                 });
-                at[1] += high;
             }
         }
         out
@@ -801,14 +766,8 @@ impl Window {
         }
         for (i, list) in LISTS.iter().enumerate() {
             let lines = self.lines(game, i);
-            let shown = span(&lines, list.high, self.first[i]);
-            if shown.last == 0 {
-                c.view.still.push(list.thumb.into());
-            } else {
-                let n = lines.len() as f32;
-                let thumb = [shown.first as f32 / n, shown.shown as f32 / n];
-                c.view.thumbs.insert(list.thumb.into(), thumb);
-            }
+            let (_, fit) = heights(&lines, list.high);
+            self.bars[i].show_thumb(list.thumb, fit, &mut c.view);
         }
         if self.accept(game).is_none() {
             c.view.buttons.insert(ACCEPT.into(), 3);
@@ -1243,16 +1202,17 @@ mod tests {
     }
 
     #[test]
-    fn a_list_shows_whole_lines_and_scrolls_to_its_end() {
+    fn a_list_scrolls_by_pixels_and_cuts_its_lines() {
         let mut lines = vec![Line::Quality(0)];
         lines.extend((0..9).map(Line::Unit));
-        // 49 for the heading and four of 16 fill 113 of 120.
-        let all = |want| {
-            let s = span(&lines, 120.0, want);
-            (s.first, s.shown, s.last)
-        };
-        assert_eq!(all(0), (0, 5, 3));
-        assert_eq!(all(9), (3, 7, 3));
-        assert_eq!(span(&lines[..2], 120.0, 4).last, 0);
+        // 49 for the heading and nine of 16.
+        let (tall, fit) = heights(&lines, 120.0);
+        assert_eq!((fit.tall, tall[0], tall[9]), (193.0, 49.0, 16.0));
+        // Five of the 34 pixels its thumb can go: 11 of the 73 below.
+        let bar = Bar::default().step(1, fit);
+        assert_eq!(bar.above(fit), 11.0);
+        let shown = showing(&tall, bar.above(fit), fit.room);
+        assert_eq!((shown[0], shown.last()), ((0, -11.0), Some(&(6, 118.0))));
+        assert!(heights(&lines[..2], 120.0).1.fits());
     }
 }

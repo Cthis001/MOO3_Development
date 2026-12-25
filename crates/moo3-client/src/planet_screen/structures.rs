@@ -187,7 +187,7 @@ impl PlanetScreen {
         let mut l = Layer::seated(g, ms::STRUCTURES_PANEL, AT)?;
         l.hide(&["BldgList"]);
         let rows = self.structure_rows(g, &p, l.layout)?;
-        l.rows(ms::STRUCTURE_LIST, self.first(ms::STRUCTURE_LIST), rows);
+        l.rows(ms::STRUCTURE_LIST, self.bar_of(ms::STRUCTURE_LIST), rows);
         let names = offer_names(g);
         let offer = names.get(offer_index(g, self.offer)).cloned();
         l.text(ms::AREA_BOX, offer.unwrap_or_default());
@@ -590,7 +590,7 @@ impl PlanetScreen {
         l.text(TEXT_LIST, words);
         l.view
             .scroll
-            .insert(TEXT_LIST.into(), self.first(TEXT_LIST));
+            .insert(TEXT_LIST.into(), self.bar_of(TEXT_LIST));
         l.view.bare.push(TEXT_LIST.into());
         if picture.is_empty() {
             if let Some(a) = l.area("ItmBmpR") {

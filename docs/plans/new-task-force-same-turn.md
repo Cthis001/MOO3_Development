@@ -32,7 +32,8 @@ machine of a network game and every replay goes on doing the same.
 
 QA compared this with the original. There a new task force is in SHIPYARDS and
 in the star's lists at once, but on the star map only from END TURN or a press
-of `b`, so it cannot be sent before that (`0x566fd0`; write-up in
+of `b` (and a star's panel that was up as the force was formed keeps its
+"Ships" until it is opened again), so it cannot be sent before that (`0x566fd0`; write-up in
 [`ui-layouts.md`](../reverse-engineering/ui-layouts.md)). The goal above was
 wrong there. The port's map now does the same: `Hud::list_fleets` on a new
 turn, a new or loaded game and `b`; the ship pictures and the `f` key leave out

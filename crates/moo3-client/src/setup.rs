@@ -5,6 +5,7 @@
 
 use crate::main_screen::{ScreenContent, Table};
 use crate::screen::View;
+use crate::scroll_bar::{Bar, Fit};
 use moo3_data::layout::{Layout, Tag};
 
 /// The screen's layout.
@@ -19,13 +20,18 @@ pub const PANEL_AT: &str = "GamePrmR";
 /// The status and chat lines, and the games found.
 pub const MESSAGES: &str = "ChatRect";
 pub const GAMES: &str = "GamesRct";
-/// The games box's rows: how tall each is, how many fit whole, and the
-/// box's scroll bar thumb.
+/// The games box's rows: how tall each is, and the box's height and scroll
+/// bar thumb.
 pub const GAME_ROW: f32 = 20.0;
 /// The box on a player's row with the saved empire they will play.
 pub const PLAYER_EMPIRE: &str = "PlyrEmpR";
-pub const GAME_ROWS: usize = 10;
+const GAMES_ROOM: f32 = 210.0;
 const GAMES_THUMB: &str = "SH000000";
+/// How `n` rows fit the games box.
+pub fn games_fit(n: usize) -> Fit {
+    Fit::even(n, GAME_ROW, GAMES_ROOM)
+}
+
 /// Whether the screen offers room codes, which need a relay. On hold
 /// (cthis, 2026-12-24, plan 9.67): players connect by TCP/IP, so the third
 /// button is hidden as the original's closed service would be.
@@ -314,7 +320,7 @@ pub struct Setup {
     pub games: Vec<Listed>,
     pub picked: Option<usize>,
     /// The first row the games box shows.
-    pub games_first: usize,
+    pub games_bar: Bar,
     /// Saved games (name and turns played), listed in place of the games
     /// found while `Some`, and the one picked to resume.
     pub saves: Option<Vec<(String, u32)>>,
@@ -354,7 +360,7 @@ impl Setup {
             lines: Vec::new(),
             games: Vec::new(),
             picked: None,
-            games_first: 0,
+            games_bar: Bar::default(),
             saves: None,
             resume: None,
             hosting: false,
@@ -771,14 +777,13 @@ impl Setup {
                 .collect(),
             clicks: Vec::new(),
         }];
-        let rows = self.rows().len();
-        if rows > GAME_ROWS {
-            let first = self.games_first.min(rows - GAME_ROWS);
-            let part = [first, GAME_ROWS].map(|n| n as f32 / rows as f32);
-            // Its own only: the message box's bar has the same name.
-            view.thumbs.insert(format!("{GAMES}/{GAMES_THUMB}"), part);
-        } else {
+        let fit = games_fit(self.rows().len());
+        if fit.fits() {
             view.still.push(GAMES_THUMB.into());
+        } else {
+            // Its own only: the message box's bar has the same name.
+            let thumb = format!("{GAMES}/{GAMES_THUMB}");
+            view.thumbs.insert(thumb, self.games_bar.thumb(fit));
         }
         ScreenContent { view, tables }
     }
@@ -837,15 +842,12 @@ impl Setup {
     /// A click `at` in the games box, `size` big: its bar scrolls it, and
     /// a row is picked.
     pub fn games_click(&mut self, at: [f32; 2], size: [f32; 2]) -> Option<Action> {
-        let rows = self.rows().len();
-        let last = rows.saturating_sub(GAME_ROWS);
-        let first = self.games_first.min(last);
+        let fit = games_fit(self.rows().len());
         if at[0] >= size[0] - 15.0 {
-            let by = crate::screen::bar_step(at[1], size[1], first, rows, GAME_ROWS);
-            self.games_first = first.saturating_add_signed(by).min(last);
+            self.games_bar = self.games_bar.press(at[1], fit);
             return None;
         }
-        self.pick_game(first + (at[1] / GAME_ROW) as usize)
+        self.pick_game(((at[1] + self.games_bar.above(fit)) / GAME_ROW) as usize)
     }
 
     /// What the top-right panel shows: its layout and its view; none
@@ -1061,8 +1063,10 @@ mod tests {
         // A long list scrolls by its bar.
         s.saves = Some((0..12).map(|n| (format!("{n}"), n)).collect());
         assert_eq!(s.games_click([295.0, 205.0], [304.0, 210.0]), None);
-        assert_eq!(s.games_first, 1);
-        s.games_click([20.0, 25.0], [304.0, 210.0]);
+        // Five of the 22 pixels its thumb can go: 7 of the 30 below, so the
+        // third game is a little higher.
+        assert_eq!(s.games_bar.above(games_fit(12)), 7.0);
+        s.games_click([20.0, 35.0], [304.0, 210.0]);
         assert_eq!(s.resume.as_deref(), Some("2"));
         s.resume = Some("Ours".into());
         assert_eq!(

@@ -1504,7 +1504,8 @@ game's playing state opens: after each turn and a load) and on the `b` key
 PLANETS screen. Zooming, other screens and ACCEPT on SHIP TASK FORCE do not
 call it. `0x570150`, also run after a route is given on the map (`0x44d83a`),
 only groups what is listed already. So a task force put together this turn is
-in the sector's list at once, and on every screen that reads that, but has no
+in the sector's list at once, and on every screen that reads that (a star's
+panel that is up already keeps its count, "The selected star's panel"), but has no
 picture on the map, no line in the fleet panel and no stop of the `f` key
 until END TURN or `b`. As only the map gives a player's route (order 64,
 `0x49dea0`, from `0x44d290`, and `0x49de40` for a picture dragged to a star),
@@ -3077,11 +3078,11 @@ the thumb (`SCRLTHMB`, `pic_scrollthumb_2pb`, laid out 0 long: the game
 sizes it). The box cuts its list at its edges. In the port
 (`moo3_client::screen`) every `TMADJBTN` draws its first frame; a view's
 `thumbs` places a thumb by its own name along its track, and its
-`scroll` makes a box scroll its list: a text (the race description) by
-lines, a stack of rows (`AUTOSTCK`) by rows, each row as tall as its
-wrapped texts; RACE PICKS' option details go by pixels (below). What fits is drawn and the
-thumb set; `screen::scrolled` gives how far the list went, for the
-arrows (a line), the track (a page) and a dragged thumb.
+`scroll` makes a box scroll its list by pixels ("Lists that scroll by
+pixels" below): a text (the race description), or a stack of rows
+(`AUTOSTCK`), each row as tall as its wrapped texts. What is in the box is
+drawn, cut at its edges, and the thumb set; `screen::scrolled` gives the
+box's and the list's heights for the clicks.
 
 **Escape.** In the QA runs of 2026-12-18 (the third, measured one) the
 original went back to the main menu on Escape from all six front screens
@@ -3123,10 +3124,30 @@ panels are the same with `Empire_SavePlanEntry`, a name only. In the port:
 
 `scroll_bar::Bar` is the bar traced for the Senate (`0x706c10`, `0x706950`): an
 arrow or a notch of the wheel moves the thumb five pixels, the track moves the
-list by its box's height, and rows are cut at the box's edges. The Senate's
-lists, the save and load panels, the SitRep, the three
-lists of an exchange, SHIP DESIGN's designs and parts, the Technology matrix
-and the fleets panel's list use it.
+list by its box's height, and rows are cut at the box's edges. The list follows
+the thumb by its part of its way, so the longer the list the more an arrow
+moves it. Voross III's REGIONS AND STRUCTURES (KLACKON, turn 200) is 2,263
+pixels in a box of 276, whose thumb of 30 has 216 to go: an arrow moves the
+list by 46 pixels, a row and a half, six notches by nearly nine rows, and
+fourteen arrows end in Region 2.
+
+Every list with an `SCRRHOOK` goes this way, and all the port shows with a
+bar now do: the planet screen's lists and texts, RACE PICKS, CHOOSE RACE, the
+new game's blurb, the encyclopedia, the leaders and spies, the Technology
+panes, SHIP DESIGN, the treaty matrix, the fleets panel, FORCES, the formation
+and SHIP TASK FORCE windows, the network games, HISTORY, Master's notes and
+the orbital report, besides the Senate, the save and load panels, the SitRep
+and an exchange, which did before. Each keeps a `Bar`; a `Fit` has its box's
+height and its rows' together.
+
+The wheel is read once a frame and only its sign counts (`0x706c10`): a turn of
+three notches in one frame is one step. The port takes one step for each turn
+the window system reports (`wheel_notch`).
+
+CHOOSE RACE's row of flags is the same bar lying down (`scroll_bar::Across`),
+but after an arrow the original takes the thumb's part of the whole track, not
+of the way it can go, so the arrows alone never bring the last flag quite into
+view; the thumb does.
 
 A list the layout makes with `SDYNHOOK` moves by whole lines instead, and the
 layout says how many show: Planets 4, the shipyards' two FLEETS lists 10 and 13, End
@@ -3138,8 +3159,9 @@ or filter (`0x4c8760`) keeps the list's place: slot 24 (`0x704fb0`) sets the
 first line to 0, but then the thumb (`0x7072d0`) hands its own line back
 (`0x704de0`), no further than the new end. The picked line is then brought just
 into view, whichever side it is on (`0x705260`).
-The Planets list does so (`scroll_bar::Lines`). The port's other lists still go
-by `screen::bar_step`, which rounds a dragged thumb to the nearest line. Page
+The Planets list does so (`scroll_bar::Lines`). The shipyards' FLEETS lists
+still go by `screen::bar_step`, whole lines too, which rounds a dragged thumb
+to the nearest line. Page
 Up, Page Down, Up and Down over such a list (`0x7075a0`) are not in the port.
 
 In an exchange's lists a name that takes two lines makes its row 36 pixels
@@ -4838,6 +4860,30 @@ Giant)" and keeps its name (`main_screen::marker_words`).
 The panel is part of the map: the bars at the top and the bottom are drawn
 over it and take the clicks there.
 
+**What takes a press on it.** Only its two buttons, and the bar of its list
+when that shows. A press goes to the frontmost rect whose `EUINSLCT` is 2
+(`0x70bdb0`, `0x6effa0`; bit 0 of the value leaves the rect out while a game
+runs), and the name, the list and its lines, the frame, the line and the ring
+are 3. So the rest lets a press through to the map (`StarDspR`, 2), which
+picks a star or a ship picture (`0x567c00`, `+0xc0` and `+0xc4`) only while
+the press is its own (bit 0 of the rect's `+0xb0`):
+
+* a star under the panel is picked and the panel goes there; the star picked
+  already stays, or opens its system on a double click;
+* with task forces picked in the fleet panel, they are sent to it (`+0xdb`,
+  `0x56edc0`, `0x44d290`), and the star is not picked;
+* an empty spot closes the panel (`0x56edc0` with -1), and so does a ship
+  picture, as no star was found: the star's panel and a fleet panel opened by
+  a click are never up together;
+* a grey button still takes the press and does nothing.
+
+The pointer finds a star by the same test, so what lights up is what a click
+takes. The right button is not asked where it is: a drag of the map starts
+over the star's panel, the fleet panel and the bars alike (`0x9eba3d` bits 8
+and 0x20). The fleet panel's own ground (`TFrcComR`) is 2, so it takes every
+left press on it and hides the stars under it from the pointer. Ported
+(`Hud::on_panel`, `star_panel_click`, `main_screen::PANEL_BUTTONS`).
+
 * `StarNmeT` is the name (an unexplored star's is its class instead);
   `StarTypT`, the title's second line, is the class from `0x490220`:
   `SUNCLS_D`, "%specClass%%colorClass% %luminClass% (%specClassDesc%
@@ -4860,6 +4906,21 @@ over it and take the clicks there.
   * Ships are the empire's system ships there (`0x6dadb0`) and the ships of
     its task forces at the star (`0x49ca90`); star ships in the reserve are
     not counted.
+  * **The lines are written as the panel is made, and not again while it is
+    up.** `0x56edc0` returns at once for the star it already shows (`+0x34`),
+    so a click on that star changes nothing, and neither does the `b` key
+    (`0x566fd0` does not touch the panel). It reads the star's own list of
+    task forces (star slot 57, `0x6b8830`, `+0x138`), which is live: ACCEPT on
+    SHIP TASK FORCE puts the force there (`0x49bc30`, star slot 55
+    `0x6d7a40`) and its ships in it (order 55, `0x5a27d0`) at once. That order
+    could only wait if `0x9eba46` were set (`0x5ffaf0`); nothing found writes
+    it. So with Achird's panel up (KLACKON, turn 200, "Ships: 14") a force
+    formed there leaves it at 14; closed, or another star picked, and opened
+    again it says 15. A new turn and a load make the map anew (`0x450220`).
+    QA saw the 14; that a panel closed first says 15 is read from the code.
+    Every empire's line is of that moment, so foreign ships too. The ship
+    pictures on the map are another list ("The map's list of ship pictures is
+    kept"). Ported (`Hud::pick_star`, `star_civs`).
   * Up to three empires with the most planets come first, then those with
     only regions, then those with only ships.
   * Nothing asks what the viewer knows (original bug 118). Orion, Solocka,

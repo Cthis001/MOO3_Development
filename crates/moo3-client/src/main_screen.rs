@@ -102,10 +102,10 @@ pub struct ResearchPicks {
     pub school: usize,
     pub upcoming: Option<usize>,
     pub item: Option<usize>,
-    /// The first row the information pane shows.
-    pub info_scroll: usize,
-    /// The first line the item's overview shows.
-    pub overview_scroll: usize,
+    /// Where the information pane's bar is.
+    pub info_bar: Bar,
+    /// Where the item's overview's bar is.
+    pub overview_bar: Bar,
 }
 
 /// The RESEARCH tab's item overview: the description, then the project's
@@ -569,7 +569,7 @@ pub fn research_details(
     match picked {
         Some(i) => {
             c.view.texts.insert("InfoTxtR".into(), text(i));
-            c.view.scroll.insert(INFO_LIST.into(), picks.info_scroll);
+            c.view.scroll.insert(INFO_LIST.into(), picks.info_bar);
             match pictures(i) {
                 Some([_, big]) => {
                     c.view.pictures.insert("TechImgR".into(), big);
@@ -596,7 +596,7 @@ pub fn research_details(
             c.view.sizes.insert(OVERVIEW_LIST.into(), [262.0, 115.0]);
             c.view
                 .scroll
-                .insert(OVERVIEW_LIST.into(), picks.overview_scroll);
+                .insert(OVERVIEW_LIST.into(), picks.overview_bar);
             c.view.bare.push(OVERVIEW_LIST.into());
             match pictures(i) {
                 Some([_, big]) => {
@@ -859,14 +859,14 @@ fn matrix_tech_heading(
 /// The technology MATRIX panel around its rows ([`matrix_rows`]) for the
 /// technology of `viewed`: the picked school's button down, and SELECTED
 /// ITEM INFORMATION for the picked technology, or else for the school's
-/// field (`0x45a4c0`), its text from line `scroll` on.
+/// field (`0x45a4c0`), its text where `bar` has it.
 pub fn matrix_content(
     state: &GameState,
     viewed: Option<EmpireId>,
     names: &Names,
     school: usize,
     pick: Option<usize>,
-    scroll: usize,
+    bar: Bar,
 ) -> ScreenContent {
     let mut c = ScreenContent::default();
     let e = viewed.and_then(|id| state.empire(id));
@@ -891,7 +891,7 @@ pub fn matrix_content(
     // The game lengthens the information's list to its words, which
     // scroll in their box.
     c.view.sizes.insert(MATRIX_INFO_LIST.into(), [454.0, 85.0]);
-    c.view.scroll.insert(MATRIX_INFO_LIST.into(), scroll);
+    c.view.scroll.insert(MATRIX_INFO_LIST.into(), bar);
     let text = |i: usize| {
         rules
             .applications
@@ -1481,8 +1481,10 @@ pub const DIM: u8 = 198;
 /// What darkens the whole screen behind the panels that save and load:
 /// a quarter of its light is left (QA's pictures of the original).
 pub const SHADE: u8 = 191;
-/// The panel's boxes, which keep a click from the map under them.
-pub const PANEL_BOXES: [&str; 3] = ["TFrcsBkg", "Top", "Bottom"];
+/// The only parts of the panel that take a press: the rects whose
+/// `EUINSLCT` is 2. The title, the list, the frame and the ring are 3, which
+/// leaves it to the map under them (`0x70bdb0`).
+pub const PANEL_BUTTONS: [&str; 2] = [DEPLOY, GROUND_TRANSPORT];
 
 /// The panel's rect for the ring round its star.
 pub const RING: &str = "DomRingR";
@@ -5296,7 +5298,6 @@ fn capacity_bar(d: &moo3_data::ShipDesign) -> f32 {
 /// far apart its lines are, how many fit, the list and its bar's names.
 pub const ITEM_INFO_LINE: &str = "ShipDesign_ItemInfoLine";
 pub const ITEM_INFO_STEP: f32 = 17.0;
-pub const ITEM_INFO_SHOWN: usize = 9;
 pub const ITEM_INFO_LIST: &str = "SRSDInfo";
 pub const ITEM_INFO_THUMB: &str = "SHSDInfo";
 /// The list's box and its scroll bar, from the list's corner.
@@ -6385,8 +6386,8 @@ pub struct HistoryView {
     pub scale: f32,
     pub grid: bool,
     pub hidden: Vec<Shown>,
-    /// The first row of the list shown.
-    pub first: usize,
+    /// Where the list's bar is.
+    pub list: Bar,
     /// Every empire, met or not: the game is over (`0x958654`).
     pub all: bool,
     /// The graph's bar along its foot and the one down its side.
@@ -6442,7 +6443,7 @@ impl Default for HistoryView {
             scale: 1.0,
             grid: true,
             hidden: Vec::new(),
-            first: 0,
+            list: Bar::default(),
             all: false,
             across: Across::END,
             down: Bar::END,
@@ -6456,7 +6457,7 @@ impl HistoryView {
     /// is graphed, the turn, the scale and the grid stay.
     pub fn opens(&mut self) {
         self.hidden.clear();
-        self.first = 0;
+        self.list = Bar::default();
         self.across = Across::END;
         self.down = Bar::END;
     }
@@ -6483,10 +6484,9 @@ impl HistoryView {
         }
     }
 
-    /// The list `by` rows on.
-    pub fn scroll(&mut self, rows: usize, by: i64) {
-        let most = rows.saturating_sub(HISTORY_ROWS) as i64;
-        self.first = (self.first as i64 + by).clamp(0, most) as usize;
+    /// The list of `rows` empires after `by` notches of the wheel.
+    pub fn scroll(&mut self, rows: usize, by: isize) {
+        self.list = self.list.step(by, history_fit(rows));
     }
 
     /// The turn the data box shows, 1 to this one.
@@ -6729,7 +6729,13 @@ pub fn history_graph(
 pub const HISTORY_LIST: &str = "EmprsRct";
 pub const HISTORY_ROW: &str = "EmprsTmp";
 pub const HISTORY_ROW_STEP: f32 = 25.0;
-pub const HISTORY_ROWS: usize = 6;
+/// How high its box is.
+const HISTORY_ROOM: f32 = 150.0;
+
+/// How the list of `rows` empires fits its box.
+pub fn history_fit(rows: usize) -> Fit {
+    Fit::even(rows, HISTORY_ROW_STEP, HISTORY_ROOM)
+}
 
 /// The HISTORY tab's empires (`0x45f4c0`): the power graph's own list, in
 /// the order they came into the game (at the start in empire order, then
@@ -6895,7 +6901,7 @@ fn victory_overview(
         texts.push((ENGAGEMENT_BOX, words));
         texts.push(("CrSetLst", listed(names, "BRDRD", ours, &["", "", ""])));
         // Its scroll bar shows only when the words do not all fit.
-        view.scroll.insert("CrSetLst".into(), 0);
+        view.scroll.insert("CrSetLst".into(), Bar::default());
         view.bare.push("CrSetLst".into());
     } else {
         for k in ["CurrRelR#2", "CRelStaR#2", "CsBlEmpR#2", "RulsEngR#2"] {
@@ -6905,7 +6911,7 @@ fn victory_overview(
         view.buttons.insert(ENGAGEMENT_BOX.into(), 3);
         texts.push((ENGAGEMENT_BOX, String::new()));
         texts.push(("CrSetLst", String::new()));
-        view.scroll.insert("CrSetLst".into(), 0);
+        view.scroll.insert("CrSetLst".into(), Bar::default());
         view.bare.push("CrSetLst".into());
     }
     let unrest = moo3_sim::government::empire_unrest(&state.galaxy.systems, me);
@@ -10523,7 +10529,7 @@ pub(crate) mod tests {
                 forces: false,
                 others: false,
                 picked: None,
-                first: 0,
+                bar: Bar::default(),
                 rename: None,
                 asks: None,
                 kept: None,
@@ -11808,10 +11814,14 @@ pub(crate) mod tests {
         assert_eq!(at(Shown::Empire(slot), 1), "N/A");
         assert!(at(Shown::Empire(slot), 3).starts_with("7 "));
         let mut h = HistoryView::default();
-        h.scroll(HISTORY_ROWS + 2, 5);
-        assert_eq!(h.first, 2);
-        h.scroll(HISTORY_ROWS + 2, -5);
-        assert_eq!(h.first, 0);
+        // Eight rows of 25 in 150: a notch is 5 of the 30 the thumb goes,
+        // 8 of the 50 pixels under the box.
+        h.scroll(8, 1);
+        assert_eq!(h.list.above(history_fit(8)), 8.0);
+        h.scroll(8, 9);
+        assert_eq!(h.list.above(history_fit(8)), 50.0);
+        h.scroll(8, -9);
+        assert_eq!(h.list, Bar::default());
     }
 
     #[test]
@@ -12395,8 +12405,8 @@ pub(crate) mod tests {
             school: 0,
             upcoming: None,
             item: Some(first),
-            info_scroll: 0,
-            overview_scroll: 0,
+            info_bar: Bar::default(),
+            overview_bar: Bar::default(),
         };
         research_details(&mut c, &state, Some(me), &names, picks);
         let items = research_item_apps(e);
@@ -12575,7 +12585,7 @@ pub(crate) mod tests {
         }
         assert_eq!(rows[0].level, 0);
         assert!(matrix_first_row(&state, e, &rows) < rows.len());
-        let c = matrix_content(&state, me, &names, school, None, 0);
+        let c = matrix_content(&state, me, &names, school, None, Bar::default());
         assert!(c.view.texts["Header#2"].contains("Current Level"));
         assert!(c.tables.is_empty());
     }
@@ -12590,7 +12600,7 @@ pub(crate) mod tests {
         let rules = &state.races.as_ref().unwrap().research;
         let heading = |id: &str| {
             let school = rules.schools.iter().position(|s| s.id == id).unwrap();
-            let c = matrix_content(&state, Some(me), &names, school, None, 0);
+            let c = matrix_content(&state, Some(me), &names, school, None, Bar::default());
             c.view.texts["Header#2"].clone()
         };
         let named = |id| heading(id).split(", Current").next().unwrap().to_owned();

@@ -11,10 +11,11 @@
 //! (`docs/original-bugs.md`).
 
 use crate::dropdown::{Dropdown, Item};
-use crate::formation_window::{rule_words, Game, Piece, Span};
+use crate::formation_window::{rule_words, Game, Piece};
 use crate::main_screen::ScreenContent;
 use crate::planet_screen::{ship_picture, FAMILIES};
 use crate::screen::{self, Area, View};
+use crate::scroll_bar::{showing, Bar, Fit};
 use crate::setup::{Key, TextField};
 use moo3_core::{ShipId, StarId};
 use moo3_data::rules::fleet::TaskForceRules;
@@ -34,7 +35,7 @@ const SLOTS: usize = 12;
 const SLOT: ([f32; 2], f32, f32) = ([2.0, 2.0], 30.0, 32.0);
 
 const LIST: &str = "shpAvail";
-/// Where the list's lines start in its box, how high they may reach, and
+/// Where the list's lines start in its box, how high its window is, and
 /// how far across its scroll bar is.
 const LIST_AT: [f32; 2] = [2.0, 2.0];
 const LIST_HIGH: f32 = 276.0;
@@ -228,7 +229,7 @@ pub struct Window {
     menu: Option<Menu>,
     /// Why a ship could not be added, in the box over the screen.
     pub error: Option<String>,
-    first: usize,
+    bar: Bar,
     drag: Option<Drag>,
     /// A ship was clicked since [`Window::posed`]: its model starts turning
     /// from its first pose.
@@ -297,7 +298,7 @@ impl Window {
             number: 0,
             menu: None,
             error: None,
-            first: 0,
+            bar: Bar::default(),
             drag: None,
             pose: false,
         };
@@ -846,46 +847,18 @@ impl Window {
         self.error.take().is_some()
     }
 
-    fn span(&self) -> Span {
-        let lines: Vec<f32> = self.drawn.list.iter().map(|l| l.layout().1).collect();
-        Span::of(&lines, LIST_HIGH, self.first)
+    /// How high each line of the list is, and how the list fits its window.
+    fn heights(&self) -> (Vec<f32>, Fit) {
+        let each: Vec<f32> = self.drawn.list.iter().map(|l| l.layout().1).collect();
+        let (room, tall) = (LIST_HIGH, each.iter().sum());
+        (each, Fit { room, tall })
     }
 
-    /// How high the lines over the first one shown are, those shown, and
-    /// all of them.
-    fn heights(&self) -> [f32; 3] {
-        let s = self.span();
-        let high = |lines: &[Line]| lines.iter().map(|l| l.layout().1).sum();
-        let list = &self.drawn.list;
-        [
-            high(&list[..s.first]),
-            high(&list[s.first..s.first + s.shown]),
-            high(list),
-        ]
-    }
-
-    /// How many lines are over the point `high` pixels down the list, the
-    /// one it is in counted when it is past its middle.
-    fn lines_to(&self, high: isize) -> usize {
-        let mut top = 0.0;
-        let over = |line: &&Line| {
-            let tall = line.layout().1;
-            top += tall;
-            top - tall / 2.0 <= high as f32
-        };
-        self.drawn.list.iter().take_while(over).count()
-    }
-
-    fn scroll(&mut self, by: isize) {
-        let s = self.span();
-        self.first = s.first.saturating_add_signed(by).min(s.last);
-    }
-
-    /// The mouse wheel at `p`, `by` lines on.
+    /// The mouse wheel turned `by` notches at `p`.
     pub fn wheel(&mut self, areas: &[Area], p: [f32; 2], by: isize) {
         let on = areas.iter().any(|a| a.name == LIST && a.contains(p));
         if on && self.menu.is_none() && self.error.is_none() {
-            self.scroll(by);
+            self.bar = self.bar.step(by, self.heights().1);
         }
     }
 
@@ -975,28 +948,15 @@ impl Window {
         self.drag = None;
         let at = |name: &str| areas.iter().find(|a| a.name == name);
         if let Some(area) = at(LIST).filter(|a| a.contains(p)) {
-            let shown = self.span();
+            let (tall, fit) = self.heights();
+            let y = p[1] - area.at[1] - LIST_AT[1];
             if p[0] >= area.at[0] + LIST_BAR {
-                // The thumb goes by the lines' heights.
-                let [above, seen, all] = self.heights().map(|h| h as usize);
-                let y = p[1] - area.at[1];
-                let dragged = crate::thumb::held().is_some();
-                let by = screen::bar_step(y, area.size[1], above, all, seen);
-                let page = shown.shown.max(1) as isize;
-                self.scroll(if dragged {
-                    self.lines_to(above as isize + by) as isize - shown.first as isize
-                } else if by.abs() > 1 {
-                    by.signum() * page
-                } else {
-                    by
-                });
+                self.bar = self.bar.press(y, fit);
                 return Answer::Stay;
             }
-            let mut y = area.at[1] + LIST_AT[1];
-            for i in shown.first..shown.first + shown.shown {
-                let line = self.drawn.list[i];
-                let high = line.layout().1;
-                if let (Line::Ship(id), true) = (line, (y..y + high).contains(&p[1])) {
+            for (k, top) in showing(&tall, self.bar.above(fit), fit.room) {
+                let on = (top..top + tall[k]).contains(&y);
+                if let (Line::Ship(id), true) = (self.drawn.list[k], on) {
                     screen::set_pressed(screen::LIST_PICK);
                     if double {
                         self.press_add(game);
@@ -1006,7 +966,6 @@ impl Window {
                     }
                     break;
                 }
-                y += high;
             }
             return Answer::Stay;
         }
@@ -1072,9 +1031,10 @@ impl Window {
             picture.unwrap_or_default()
         };
         if let Some(area) = areas.iter().find(|a| a.name == LIST) {
-            let mut at = [area.at[0] + LIST_AT[0], area.at[1] + LIST_AT[1]];
-            let shown = self.span();
-            for &line in &self.drawn.list[shown.first..shown.first + shown.shown] {
+            let top = area.at[1] + LIST_AT[1];
+            let (tall, fit) = self.heights();
+            for (k, down) in showing(&tall, self.bar.above(fit), fit.room) {
+                let line = self.drawn.list[k];
                 let mut view = View::default();
                 let mut lit = None;
                 match line {
@@ -1087,14 +1047,13 @@ impl Window {
                         lit = self.lit.contains(&id).then_some(LINE_SIZE);
                     }
                 }
-                let (layout, high) = line.layout();
                 out.push(Piece {
-                    layout,
-                    at,
+                    layout: line.layout().0,
+                    at: [area.at[0] + LIST_AT[0], top + down],
                     view,
                     lit,
+                    cut: Some([top, top + fit.room]),
                 });
-                at[1] += high;
             }
         }
         for (name, slots) in RINGS.iter().zip(&self.drawn.rings) {
@@ -1112,6 +1071,7 @@ impl Window {
                     at: [x + 1.0, y + 1.0],
                     view,
                     lit: (self.lit_slot == Some(top)).then_some(ICON_SIZE),
+                    cut: None,
                 });
             }
         }
@@ -1127,6 +1087,7 @@ impl Window {
                 at: [p[0] - ICON_SIZE[0] / 2.0, p[1] - ICON_SIZE[1] / 2.0],
                 view,
                 lit: None,
+                cut: None,
             });
         }
         out
@@ -1197,14 +1158,7 @@ impl Window {
                 .insert(MODEL.into(), ship_model(game.state, game.viewer, d));
             v.poses.insert(MODEL.into(), POSE);
         }
-        let shown = self.span();
-        if shown.last == 0 {
-            v.still.push(THUMB.into());
-        } else {
-            let [above, _, all] = self.heights();
-            let thumb = [above / all, LIST_HIGH / all];
-            v.thumbs.insert(THUMB.into(), thumb);
-        }
+        self.bar.show_thumb(THUMB, self.heights().1, v);
         for (button, on) in [
             (ACCEPT, self.drawn.accept),
             (CLEAR, self.drawn.total > 0),
