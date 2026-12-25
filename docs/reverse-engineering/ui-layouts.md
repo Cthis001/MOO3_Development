@@ -1352,6 +1352,19 @@ lanes; it now draws only the player's own. The map, its star pictures
 and names are kept inside the 800 by 600 screen (the bars either side
 of it in a wider window stay black).
 
+**A name can go again.** Nothing remembers that a star was once named: a new
+turn makes the map anew (`0x450220`, then `0x566fd0`) and asks the two
+questions afresh. When contact is lost (`0x5bdb90`, then `0x5b1c20`), the
+relation stays but its `+0xc` is 0, so `0x5bdf80` answers 0. A star the player
+has explored keeps its name; one known only through its holder loses it until
+contact returns. A click on it then gives only the small marker with its class,
+"A1 V (White Dwarf)" (`0x56edc0`), and a double click does not open its system,
+which needs the star explored, contact or not. Black holes and neutron stars
+keep their names on the marker. The port does the same: in QA's PSILON game
+Megrez, Khumba and Eider, never explored, lost their names on turn 102 with the
+Ithalk and had them back on 115, while Skirnir, Ector and Hydrae, explored,
+kept theirs.
+
 The top bar (`0x450220`, refreshed by `0x4516b0`): `EmpBudgT` shows the
 treasury (empire slot `0x44c`; green above 0, red below), and `EmpCEstT`
 next to it shows `(+%balanceEst%)`, or `(%balanceEst%)` below 0, with
