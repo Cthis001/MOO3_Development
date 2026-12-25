@@ -278,6 +278,22 @@ These original faults are corrected:
   (`0x747280`): it takes red OR green OR blue, not the largest or an average. So the edge of a grey
   banner frame is a shade darker than its inside, though both have the same colour. The port does the
   same ([ui-layouts.md](reverse-engineering/ui-layouts.md), "What the map draws over what").
+* **Escape can stop working with one panel on another.** It looks for the panels by kind and takes
+  the lowest of the first kind it finds (`0x452160`), though a covered panel has no buttons. SAVE GAME
+  over LOAD GAME, the same panel twice, and any panel over a Master's note close only by their CANCEL.
+  Read, not watched. The port does the same ([ui-layouts.md](reverse-engineering/ui-layouts.md),
+  "Keys behind panels, notes and questions").
+* **`c` pressed behind a panel is dead afterwards**, until a planet's screen is opened another way or
+  the turn ends (`0x9d9268`). Read, not watched. The port does the same (same page).
+* **`h`, `s`, `f` and Enter move the map behind a panel**, which shows only when it closes. Read, not
+  watched. The port does the same (same page).
+* **Ctrl+S or Ctrl+O held down opens its panel again and again**, one on the other (`0x4d0020`). Read,
+  not watched. The port opens one for each press.
+
+* **The rings of the star system screen give away who holds a planet** (`0x492190`): a planet's ring
+  and name take its holder's colour, or its only settler's, without asking whether the player has
+  scanned the planet or met the empire. The port does the same ([ui-layouts.md](reverse-engineering/ui-layouts.md),
+  "The view").
 
 ## Dead code, not a fault
 

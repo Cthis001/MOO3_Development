@@ -32,3 +32,19 @@ Neither is a state of a task force or of an empire.
   (Orion, Amoont). The port drew the plain capital frame, never grey.
 
 The rules: `ui-layouts.md`, "What the map draws over what, and pictures in a colour".
+
+## Follow-up: the other coloured pictures (2026-12-25)
+
+The port still multiplied everywhere but on the map. Every use was read in the original:
+all go through `0x747280`, so the multiply (`tinted`) is gone from the port.
+
+* Changed: the star system screen's rings and seat flag, the planet screen's row of
+  planets, the picked star's flags, the flags of the Foreign Office and Espionage, and the
+  layouts' coloured pictures (`View::tints`: Foreign Matrix legend and lines, the in-box's
+  frames, the ballot, HISTORY, OVERVIEW).
+* Found on the way: the planet screen's row rings every empire's planets, not only the
+  player's; the star system's rings ask for no scan, and the Guardian's is white; the
+  frames round the flags of HISTORY and the ballot take no colour.
+* Not changed: the picked star's spinning ring, already as the original's, and the black
+  over HISTORY's rows that are not picked, which is the port's own and was not found in
+  the original.

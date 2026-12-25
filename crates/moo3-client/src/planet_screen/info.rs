@@ -150,6 +150,9 @@ pub struct RowSpot {
     pub current: bool,
     /// Another of the viewer's planets, which a click goes to.
     pub own: bool,
+    /// Whose colour the ring round it has (`0x493c50`): any empire's, but
+    /// not the Guardian's, and not on the planet shown.
+    pub mark: Option<EmpireId>,
 }
 
 /// How wide a planet of each size is there, before the row's scale.
@@ -176,6 +179,9 @@ pub fn row_spots(g: &Game) -> Vec<RowSpot> {
             size,
             current: p.orbit == g.orbit,
             own: p.orbit != g.orbit && me.is_some() && p.owner == me,
+            mark: p
+                .owner
+                .filter(|o| p.orbit != g.orbit && g.state.empire(*o).is_some()),
         }
     })
     .collect()

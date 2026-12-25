@@ -230,7 +230,7 @@ last in `Hud::screens` and `Hud::front_pictures`), drawn and scrolled by
 formation windows, the foreign matrix and the diplomacy exchange keep their
 own state and use the same `Dropdown`. It scrolls by whole lines, by the
 thumb, the track and the wheel. The buttons and Escape do as above
-(`dropdown::holds`, `Hud::escape`), but a press that closes a list does not
+(`dropdown::holds`, `Hud::close_top`), but a press that closes a list does not
 reach what is under it, Escape on START NEW GAME, the lobby and the end's
 HISTORY closes the list first (the original's there is not traced). What
 Escape does on the planet window goes by what opened it ("The main game's hot
@@ -1192,11 +1192,94 @@ other. It covers y 22 to 551, and the bars' buttons work over it: a tab
 own button closes it, GAME MENU (`0x44e8d0`) drops down over it, and TURN
 (`0x44f920`) ends the turn.
 
-Ported as `moo3_client::hotkeys` and `Hud::press_key`, `Hud::escape`. A held
+Ported as `moo3_client::hotkeys`, `Hud::press_key` and `Hud::close_top`. A held
 Shift+Enter does not end turn after turn, as the original's would. Read in the
-code and not watched there: that GAME MENU stays, and whether keys act behind a
-question (the port's do not). The space combat table is not ported whole
-(9.22).
+code and not watched there: that GAME MENU stays. The space combat table is not
+ported whole (9.22).
+
+#### Keys behind panels, notes and questions (9.22)
+
+Each game state has its own key handler: the game `0x4d0020`, the menus
+`0x4bd870`, the multiplayer screen `0x4eef70`, the scheduler, bombardment and
+ground phases `0x4b6230`, space combat `0x4d9070`, a turn being played
+`0x4d22e0`, the game's end `0x4b98f0`, movies `0x4c3c60`. Only the game's has the
+key table. It takes a character in this order:
+
+1. Ctrl+S and Ctrl+O open their panels, whatever is up (`0x44a910`,
+   `0x44a8d0`).
+2. With a text box in use (`0x72f900`, one under a panel too) only Escape goes
+   on.
+3. `0x452620` (and `0x452c70` for keys without a character) first asks the
+   note's gate, `0x4ee240`: with a Master's note up, Space and `m` press its
+   button and every other key of the table, Escape too, goes no further.
+4. The table, or Escape's own order (`0x452160`).
+5. What the table leaves goes to the screen's own parts: Enter is CONFIRM on the
+   question whether to end the game (`0x44e390`), the only panel with a key.
+
+`b` and the keys that move the map are none of the table's: the map asks for them
+itself (`0x567c00`, `0x41b9b0`), so the gate does not stop them.
+
+A panel takes all that is on the screen out of it and leaves a still picture
+of it, a quarter as bright (`0x708ec0`, `0x7092d0`; GAME OPTIONS and Race Picks
+not darkened). When it closes that comes back, one level at a time (`0x44b3b0`,
+`0x709030`). So behind a panel the map does not run and no button is found. A
+note takes nothing away: the map behind it goes on.
+
+In the table below "yes" is as on the map, "no" is nothing at all, and "unseen"
+is done but shows only when the panel closes.
+
+| Key | (a) end-game question | (b) quit question | (c) a note | (d) save panel | (d) load, options | (e) key list | (f) GAME MENU |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Ctrl+S, Ctrl+O | on top | on top | on top | on top | on top | on top | yes |
+| Shift+F4 | yes | yes | yes | yes | yes | yes | yes |
+| Escape | closes it | closes it | no | closes it | closes it | closes it | asks to end the game; the menu stays |
+| Enter | CONFIRM | the map level, unseen | no | the text box's | level, unseen | level, unseen | yes |
+| Shift+Enter | ends the turn | ends the turn | no | no | ends the turn | ends the turn | yes |
+| Space | no | no | the note's button | typed | no | no | yes |
+| `m` | the note, on top | the note, on top | the note's button | typed | the note, on top | the note, on top | yes |
+| `?` | the list, on top | the list, on top | no | typed | the list, on top | closes it | yes |
+| `g`, `G` | closes all | closes all | no | typed | closes all | closes all | yes |
+| `h`, `H`, `s`, `S`, `f`, `F` | unseen | unseen | no | typed | unseen | unseen | yes |
+| `c`, `C` | lost (below) | lost | no | typed | lost | lost | yes |
+| `b` | no | no | yes | typed | no | no | yes |
+| the held keys and arrows that move the map | no | no | yes | no | no | no | yes |
+| F1 to F9, Tab, `.` `,` `-` typed, `` ` `` | no | no | no | no, or typed | no | no | yes |
+
+* **(g) The front screens** know no key of the table. Escape presses the first
+  CANCEL there is, so on the main menu it does nothing (QA, 2026-12-25); on the
+  multiplayer screen BACK; at the game's end it leaves. Shift+F4 works.
+* **(h) The battle phases** know Shift+F4 alone: no Escape either, so CEDE ALL's
+  question has to be clicked. In a turn being played Escape sets the state's
+  field `+4` to 4; what that does was not followed and it is not ported.
+* **Unseen.** `h` and `s` pick the star and move the map, `f` moves it and lets the
+  star go, if no department covers it. The fleet panel is not found and stays as
+  it was (`0x44cfc0`).
+* **Lost.** `c` sets `0x9d9268` and queues its opening on a planet screen that is
+  not there. Nothing opens and `c` is dead, until a planet screen opens another way
+  (`0x5714e0`) or the turn ends (`0x584a40`).
+* **One panel on another.** The one on top is live; the one below is there again
+  when it closes. Escape looks for the kinds in the order above and takes the first
+  of the kind in the tree, the lowest one. When that one is covered it finds no
+  button and does nothing: SAVE GAME over LOAD GAME, two of a kind, or anything over
+  the alarm's box can be closed only by CANCEL. `g` waits for that and then goes on
+  (`0x9eb98b`, `0x4516b0`). `?` opens no second list (`0x44f540`).
+* **A panel over a note.** The gate looks only whether a note is up, so Escape does
+  not close the panel and Space finds no button; CANCEL does, and the note is there
+  again.
+* **A note over the question** (`m`): Enter is still the question's CONFIRM.
+* The development plans' LOAD and SAVE panels have a button named `DelSaveR`, the
+  name of the question about deleting: Escape finds it and does nothing there.
+* Race Picks opened from GAME MENU is no kind Escape knows: it closes a department
+  behind it, or asks over it whether to end the game.
+* The alarm's box waits for a note to close (`0x4d0440`).
+
+Watched there by QA: Escape on the main menu, Ctrl+S and Ctrl+O behind the
+question with F1, F2, `n`, `f` and `b` doing nothing seen, and `b` behind a note.
+The rest is read. Ported as `Hud::under`, `Hud::close_panel` and
+`Hud::key_behind_panel`. One difference on purpose: Ctrl+S or Ctrl+O held down opens
+one panel, where the original's repeats would pile them up. Not traced: Enter on the
+question about saving over a save (the port confirms), and which keys act behind the
+questions of SHIP DESIGN and the task force screen (there only Ctrl+S and Ctrl+O).
 
 ### Turning the map, and what cuts it off (9.27)
 
@@ -1344,6 +1427,35 @@ picture of Quinnipiac's banner shows. Ported as `system_screen::coloured`. The
 port blends by alpha alone, so where the added colour is stronger than the
 picture's alpha allows it makes the pixel more solid: the same colour on
 black, a little less of what lies under it.
+
+**The screens colour their pictures by the same drawer; nothing in them is a
+multiply.** A hook keeps its colour at `+0x4c`. `tBitmapInfoDisplay` (the
+layouts' `BINFODSP`, drawn by `0x7151c0`) and `tSmartStretchTile` (`SMSTTILE`,
+`0x714850`, `0x714b90`) both hand it to `0x775df0`, and so by `0x7789e0` and
+`0x778890` to `0x759ed0`, which picks `0x747280` for any colour but 0. White
+is a colour too. A solid white picture so comes out at 30 of 31 (246 of 255),
+one step under the colour of a name or a line. cthis's pictures of the
+original show 30 on the matrix's legend and lines, the flags and the in-box's
+frames, and 31 on the frames round the flags, which have no colour.
+
+| Picture | Set by | Colour |
+|---|---|---|
+| Star system screen: a planet's ring `orbitring%02d` | `0x492190` | the holder's; see "The view" below |
+| Star system screen: the flag at the viewer's own seat, `pflagNN_g` | `0x48de80` | the viewer's |
+| Planet screen: the rings of the row of planets, `pic_planetpossess` (`PossCirR`) | `0x493c50` | each owner's |
+| The picked star's panel: `CivIcon`, `pflagNN_g` | `0x56edc0` | the line's empire's |
+| FOREIGN MATRIX: legend `FoMtrxL0` to `L5`, lines, flags | `0x43745c`, `0x4368f0` | the relation's, the empire's |
+| DIPLOMACY: a box's frame, `RelBordG` | `0x4355a0` | the relation's |
+| ORION SENATE's ballot: `CivIcon1`, `CivIcon2` | `0x43ae20` | the candidate's |
+| Victory HISTORY: `EmprFlgG` | `0x460e90` | the empire's |
+| Victory OVERVIEW: `OursBBox`, `ThrsBBox`, `pflagNN_cr` | `0x45e1bd` | the empire's |
+
+An empire's colour is `0x6b3a80` of its `+0x1a` in all of them, the port's
+`scene::empire_color`. The New Orions are empire 0, with a flag and a colour
+like any other. No place asks whether the viewer has met the empire. The
+spinning ring of the picked star (`0x56f470`) is the exception: it writes its
+colours into the picture itself. The port's `system_screen::in_colour` colours
+all of these, and `View::tints` a layout's pictures.
 
 ### Ship pictures and the fleet panel (plan 7.14, C)
 
@@ -1951,7 +2063,8 @@ where the small panel's was.
 - **Under the boxes** (`0x493c50`): opened from the star system screen, the
   lower right quarter of the star in the corner and the system's planets in
   a row by orbit, each as wide as its size says, with a target on the one
-  shown; a click on another of the player's own goes to it. Opened from
+  shown and a ring in its owner's colour round every other planet an empire
+  owns, the player's or not (none for nobody's or the Guardian's); a click on another of the player's own goes to it. Opened from
   anywhere else (`0x9d9268` is not 0), neither: the galaxy map as it was,
   darkened (`0x44b160`, `0x7770a0(8)`), and the planet alone (`0x571d10`).
   Round the planet's picture is `ring_00` to
@@ -2894,11 +3007,9 @@ original went back to the main menu on Escape from all six front screens
 it opens: CHOOSE PLAYER RACE (from NEW GAME or QUICK GAME), LOAD GAME,
 OPTIONS, CREDITS and MULTI-PLAYER SETUP. The port does too; checked by
 hand on its window (the QA tool's key presses did not reach the port's
-window). In the code only the network screen's handling is found
-(`0x4eef70` presses `btnBack`); the generic front-end states
-(`tGameStateTitleScreen_v2` `0x4ea2f0`, `tGameStateMakeGame_v2`,
-`tGameStateGenericWait_v2`) set their state field `+4` to 4 on key
-`0x1b`, and which state the menus run in is not traced.
+window). The menus' state is `0x4bd870`, where Escape presses the first
+CANCEL there is; the network screen's `0x4eef70` presses `btnBack`. On the
+main menu, which has none, Escape does nothing (9.22).
 
 ## Save and load lists
 
@@ -3561,7 +3672,7 @@ On the first turn of a new game the original shows the following.
 
 `OursBBox` and `ThrsBBox`, beside "Ours" and "Theirs", show the two
 empires' flags. `0x45e1bd` calls `0x6b4400` with 0, which gives
-`pflag%02d_cr` (`0x6b3aa0`). It is tinted with the empire's colour
+`pflag%02d_cr` (`0x6b3aa0`). It is drawn in the empire's colour
 (`0x6b3a80` of its `+0x1a`). The counts themselves were already filled
 (QA v4's "Theirs 0" does not show on the turn-80 save).
 
@@ -3627,7 +3738,8 @@ ever met. An empire met once and lost since stays (Talauius, turns 108 to
 158 on the KLACKON save). Each row has these parts:
 
 * a tick box (`IncEmprB`) that puts the empire on the graph;
-* its flag (`EmprFlgG`, `pflagNN_g` in the empire's colour);
+* its flag (`EmprFlgG`, `pflagNN_g` in the empire's colour; the frame round
+  it is another picture of the same rect and stays white);
 * its name.
 
 Clicking a row picks the empire whose turn data the panel shows, apart from
@@ -3765,8 +3877,10 @@ The FOREIGN MATRIX (`0x4368f0`) works as follows.
   with no relation.
 * `0x43745c` tints the legend's lines (`FoMtrxL0` to `L5`) the same way.
 
-The port has these as `View::tints`, which multiply a rect's picture
-by a colour.
+The port has these as `View::tints`, which colour a rect's picture as
+the original's drawer does ("What the map draws over what, and pictures in a
+colour"). A colour under a rect's own name is for its `BINFODSP` picture
+only; a stretched tile's is under the rect's and the picture's names.
 
 ## Empire screen's DEVELOPMENT PLANS tab (QA v5)
 
@@ -4229,8 +4343,10 @@ its ring, picture `orbitring%02d` (`Graphics/UI/System`), tinted its
 holder's colour (colour 6, white, for no one, grey when contested). A
 planet nobody owns takes the colour of the one empire with people there,
 its name in small letters; with several, the player's colour and brackets
-if it is one of them, else the grey. The
-pictures are quarter circles round their top-left corner: the star sits
+if it is one of them, else the grey. The Guardian's planet (slot 32) is
+white, as nobody's. Neither the viewer's scan of the planet nor having met
+the empire is asked, so a ring tells of a holder the survey does not name.
+The pictures are quarter circles round their top-left corner: the star sits
 in the map's top-left corner, and ring `n` has radius `0x33 + 0x5f * n`
 (146 for ring 1, 811 for ring 8; `orbitring08` is the map's size, 800
 by 535). Every planet is drawn at the camera's angle (`fpatan` of the
@@ -4633,7 +4749,7 @@ over it and take the clicks there.
   (Orion, 5300, is G7).
 * `SInfoLst` takes one `SectorLevel_CivForcesInfo_Template` line for each
   empire there: `CivIcon`, the empire's flag picture in its colour (the
-  port tints `pflagNN_g`), `CivNameT`, `NumPlntT` (`PLYPLNTS`, "Planets:
+  port colours `pflagNN_g`), `CivNameT`, `NumPlntT` (`PLYPLNTS`, "Planets:
   %numPlanets%, %plntsWOutposts%") and `NumShpsT` (`PLYTFRCS`, "Ships:
   %numShips%"), 37 apart, and nothing else: no planets, no heading, and a
   scroll bar only when the lines need it.

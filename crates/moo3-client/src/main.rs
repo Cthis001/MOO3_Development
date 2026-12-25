@@ -870,6 +870,72 @@ enum Front {
     End(Box<moo3_client::end_game::Screen>),
 }
 
+/// A panel over the game that another one lies over ([`Hud::under`]). The
+/// original takes what is on the screen out of it and leaves its picture
+/// (`0x708ec0`), and puts it back when the panel closes (`0x709030`).
+enum Under {
+    New,
+    Quit,
+    List,
+    Alarm(String),
+    Saves(Box<moo3_client::saves::Panel>),
+    Options(Box<moo3_client::options::Screen>),
+}
+
+impl Under {
+    fn panel(&self) -> Over<'_> {
+        match self {
+            Self::New => Over::New,
+            Self::Quit => Over::Quit,
+            Self::List => Over::List,
+            Self::Alarm(words) => Over::Alarm(words),
+            Self::Saves(panel) => Over::Saves(panel),
+            Self::Options(screen) => Over::Options(screen),
+        }
+    }
+}
+
+/// A panel over the game, wherever it lies.
+#[derive(Clone, Copy)]
+enum Over<'a> {
+    New,
+    Quit,
+    List,
+    Alarm(&'a str),
+    Saves(&'a moo3_client::saves::Panel),
+    Options(&'a moo3_client::options::Screen),
+}
+
+impl Over<'_> {
+    /// Its place among the panels Escape looks for (`0x452160`).
+    fn rank(self) -> u8 {
+        use moo3_client::saves::{Ask, Mode};
+        match self {
+            Self::Alarm(_) => 0,
+            // The question about deleting. The development plans' panels
+            // have a button of its name, `DelSaveR`.
+            Self::Saves(p) if p.plans || p.ask == Some(Ask::Delete) => 1,
+            Self::Saves(p) if p.mode == Mode::Load => 2,
+            Self::Saves(_) => 3,
+            Self::List => 4,
+            Self::Options(_) => 5,
+            Self::New => 6,
+            Self::Quit => 7,
+        }
+    }
+}
+
+/// What Escape did ([`Hud::close_top`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Closed {
+    /// It closed something.
+    Yes,
+    /// Something is up that it does not close.
+    Dead,
+    /// There was nothing to close.
+    No,
+}
+
 /// What the left button is held down on that makes steps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Holds {
@@ -1363,6 +1429,18 @@ struct Hud {
     /// RACE PICKS was opened from GAME MENU during a game: leaving it
     /// goes back to the game.
     picks_in_game: bool,
+    /// The panels under the one that is up, the lowest first.
+    under: Vec<Under>,
+    /// How many panels the Master's note lies over.
+    note_at: usize,
+    /// The map's keys pressed while a panel hid it: seen when it shows
+    /// again.
+    unseen: Vec<moo3_client::hotkeys::HotKey>,
+    /// `c` was pressed behind a panel, and does nothing any more until a
+    /// planet screen opens or the turn ends (`0x9d9268`).
+    colony_lost: bool,
+    /// The `g` key closes panels until none is left (`0x9eb98b`).
+    to_map: bool,
     /// The picks the player set the game in play up with, if CUSTOMIZE
     /// changed them.
     game_picks: Option<Vec<u32>>,
@@ -2696,6 +2774,11 @@ impl Hud {
             confirm_exit: false,
             confirm_new: false,
             picks_in_game: false,
+            under: Vec::new(),
+            note_at: 0,
+            unseen: Vec::new(),
+            colony_lost: false,
+            to_map: false,
             game_picks: None,
             senate_picture: (std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -3406,27 +3489,163 @@ impl Hud {
         moo3_client::dropdown::holds([0, 1].map(|i| (p[i] - at[i]) / scale))
     }
 
+    /// The panel over the game that is up, on top of all others.
+    fn top(&self) -> Option<Over<'_>> {
+        if let Some(words) = &self.alarm_box {
+            return Some(Over::Alarm(words));
+        }
+        if let Some(screen) = &self.options {
+            return Some(Over::Options(screen));
+        }
+        if let Some(panel) = &self.saves {
+            return Some(Over::Saves(panel));
+        }
+        let flags = [
+            (self.hot_list, Over::List),
+            (self.confirm_exit, Over::Quit),
+            (self.confirm_new, Over::New),
+        ];
+        flags.into_iter().find(|f| f.0).map(|f| f.1)
+    }
+
+    /// Takes the panel on top down.
+    fn take_top(&mut self) -> Option<Under> {
+        if let Some(words) = self.alarm_box.take() {
+            return Some(Under::Alarm(words));
+        }
+        if let Some(screen) = self.options.take() {
+            return Some(Under::Options(Box::new(screen)));
+        }
+        if let Some(panel) = self.saves.take() {
+            return Some(Under::Saves(Box::new(panel)));
+        }
+        if std::mem::take(&mut self.hot_list) {
+            return Some(Under::List);
+        }
+        if std::mem::take(&mut self.confirm_exit) {
+            return Some(Under::Quit);
+        }
+        std::mem::take(&mut self.confirm_new).then_some(Under::New)
+    }
+
+    /// Another panel opens: the one that is up goes under it.
+    fn cover(&mut self) {
+        let top = self.take_top();
+        self.under.extend(top);
+    }
+
+    /// With no panel up any more the one under it is there again.
+    fn settle(&mut self) {
+        if self.top().is_none() {
+            match self.under.pop() {
+                None => {}
+                Some(Under::New) => self.confirm_new = true,
+                Some(Under::Quit) => self.confirm_exit = true,
+                Some(Under::List) => self.hot_list = true,
+                Some(Under::Alarm(words)) => self.alarm_box = Some(words),
+                Some(Under::Saves(panel)) => self.saves = Some(*panel),
+                Some(Under::Options(screen)) => self.options = Some(*screen),
+            }
+        }
+        self.note_at = self.note_at.min(self.depth());
+    }
+
+    /// How many panels lie over the game, GAME MENU's Race Picks with them.
+    fn depth(&self) -> usize {
+        let lowest = usize::from(self.picks_in_game);
+        lowest + self.under.len() + usize::from(self.top().is_some())
+    }
+
+    /// A Master's note is up, and no panel lies over it.
+    fn note_on_top(&self) -> bool {
+        self.notes.showing().is_some() && self.note_at >= self.depth()
+    }
+
+    /// The screens are made anew, for a turn or another game: no panel is
+    /// left.
+    fn drop_panels(&mut self) {
+        while self.take_top().is_some() {}
+        self.under.clear();
+        self.note_at = 0;
+        self.to_map = false;
+        self.colony_lost = false;
+        if std::mem::take(&mut self.picks_in_game) {
+            self.front = None;
+        }
+    }
+
+    /// Escape with a panel up, or `None` with none. It takes the first kind
+    /// there is by [`Over::rank`], and of that the lowest (`0x452160`); what
+    /// another panel lies over has no button to press any more, so with that
+    /// one not on top it does nothing (`docs/original-bugs.md`).
+    fn close_panel(&mut self) -> Option<Closed> {
+        use moo3_client::saves::Ask;
+        let rank = self.top()?.rank();
+        if self.under.iter().any(|u| u.panel().rank() <= rank) {
+            return Some(Closed::Dead);
+        }
+        if let (None, None, Some(panel)) = (&self.alarm_box, &self.options, &mut self.saves) {
+            if panel.plans && panel.ask != Some(Ask::Delete) {
+                return Some(Closed::Dead);
+            }
+            if panel.ask.take().is_some() {
+                return Some(Closed::Yes);
+            }
+        }
+        self.take_top();
+        self.settle();
+        Some(Closed::Yes)
+    }
+
     /// Escape in the game: closes what is on top, with its open list; the
-    /// original's never closes a list alone (`0x452160`). Whether there was
-    /// anything to close. GAME MENU, the picked star's box and the fleet
-    /// panel are none of its business.
-    fn escape(&mut self) -> bool {
+    /// original's never closes a list alone (`0x452160`). GAME MENU, the
+    /// picked star's box and the fleet panel are none of its business. The
+    /// battle phases do not know it (`0x4b6230`), and a Master's note does
+    /// not let it through (`0x4ee240`).
+    fn close_top(&mut self) -> Closed {
         self.close_list();
-        std::mem::take(&mut self.phase.asking)
-            || std::mem::take(&mut self.orbital.asking)
-            || std::mem::take(&mut self.invasion.asking)
-            || self.in_phase()
-            || self.ground.take().is_some()
-            || std::mem::take(&mut self.confirm_exit)
-            || std::mem::take(&mut self.confirm_new)
-            || std::mem::take(&mut self.hot_list)
-            || self.formation.take().is_some()
+        self.settle();
+        if self.in_phase() || self.ground.is_some() || self.notes.showing().is_some() {
+            return Closed::Dead;
+        }
+        if let Some(done) = self.close_panel() {
+            return done;
+        }
+        // Race Picks is none of the panels it knows: it goes on to the
+        // department behind, but finds no button of the planet screen or
+        // the star system screen there.
+        let hidden = self.picks_in_game;
+        let planet = self.open.as_deref() == Some(main_screen::PLANET_INFO);
+        let closed = self.formation.take().is_some()
             || self.task_force.as_mut().is_some_and(|f| f.escape())
             || self.task_force.take().is_some()
             || (self.new_design_open() && self.new_design.asks.take().is_some())
             || self.encyclopedia.take().is_some()
-            || self.close_open()
-            || self.system_view.take().is_some()
+            || (!(hidden && planet) && self.close_open())
+            || (!hidden && self.system_view.take().is_some());
+        if closed {
+            Closed::Yes
+        } else {
+            Closed::No
+        }
+    }
+
+    /// Escape, without the question. Whether there was anything to close.
+    #[cfg(test)]
+    fn escape(&mut self) -> bool {
+        self.close_top() != Closed::No
+    }
+
+    /// The `g` key: Escape until nothing is left to close, with no question.
+    /// Where Escape is dead it goes on once that has changed (`0x9eb98b`).
+    fn go_to_map(&mut self) {
+        loop {
+            let closed = self.close_top();
+            self.to_map = closed == Closed::Dead;
+            if closed != Closed::Yes {
+                break;
+            }
+        }
     }
 
     /// Closes the screen that is open, if one is: a planet opened from the
@@ -3443,9 +3662,10 @@ impl Hud {
 
     /// Escape. With nothing left to close it asks whether to end the game,
     /// as GAME MENU's New Game does (`0x452160` calls `0x44e400`); a second
-    /// one cancels. A Master's note does not let it through (`0x4ee240`).
+    /// one cancels. Whether it did anything, or something is up that does
+    /// not let it.
     fn escape_or_ask(&mut self) -> bool {
-        if self.notes.showing().is_some() || self.escape() {
+        if self.close_top() != Closed::No {
             return true;
         }
         self.confirm_new = self.main;
@@ -3455,7 +3675,10 @@ impl Hud {
     /// CONFIRM on the question whether to end the game (`0x44e340`): on to
     /// the main menu.
     fn end_game(&mut self) {
-        self.confirm_new = false;
+        self.drop_panels();
+        self.unseen.clear();
+        // A note over the question goes too.
+        self.new_game_notes(None);
         self.front = Some(Front::Menu);
         self.game_left = true;
     }
@@ -4024,6 +4247,26 @@ impl Hud {
         true
     }
 
+    /// A key on the front screens (`None` for Escape), and what it asks
+    /// for. Escape presses a screen's CANCEL (`0x4bd870`); the main menu has
+    /// none.
+    fn front_key(&mut self, key: Option<&moo3_client::setup::Key>) -> Option<FrontAct> {
+        match (&mut self.front, key) {
+            (Some(Front::Race(s)), k) => s.key(k).map(FrontAct::Race),
+            (Some(Front::RacePicks(s)), k) => s.key(k).map(FrontAct::RacePicks),
+            (Some(Front::NewGame(s)), k) => {
+                let act = s.key(k).map(FrontAct::NewGame);
+                self.game_choices = s.choices.clone();
+                act
+            }
+            (Some(Front::Credits(_)), None) => {
+                Some(FrontAct::Credits(moo3_client::credits::Done::MainMenu))
+            }
+            (Some(Front::End(_)), None) => Some(FrontAct::EndGame),
+            _ => None,
+        }
+    }
+
     /// A click on the front screens: what it asks for waits in
     /// `front_act` for the app.
     fn front_click(
@@ -4445,6 +4688,7 @@ impl Hud {
             self.notes.off = !self.settings.masters_notes;
             if self.notes.open(0, turn).is_some() {
                 self.notes_scroll = 0;
+                self.note_at = self.depth();
                 self.open = None;
                 self.sitrep_waits = true;
             } else {
@@ -4460,8 +4704,9 @@ impl Hud {
     /// screen's way to show FUNDING LEVELS stays.
     fn leave_game(&mut self) {
         moo3_client::thumb::release();
+        self.drop_panels();
+        self.unseen.clear();
         self.front = None;
-        self.saves = None;
         self.open = None;
         self.list_open = None;
         self.selected = None;
@@ -6085,6 +6330,7 @@ impl Hud {
     /// Opens the planet information screen from what was pressed.
     fn open_planet(&mut self, at: (usize, u8), opener: Opener) {
         self.info_at = Some(at);
+        self.colony_lost = false;
         self.show_planet(moo3_client::planet_screen::PlanetScreen::open(opener));
         self.open = Some(main_screen::PLANET_INFO.to_owned());
     }
@@ -6708,6 +6954,7 @@ impl Hud {
         if let Some(s) = screen {
             if self.notes.open(s, self.notes_turn).is_some() {
                 self.notes_scroll = 0;
+                self.note_at = self.depth();
             }
         }
     }
@@ -6790,9 +7037,19 @@ impl Hud {
         }
     }
 
-    /// A click (in layout coordinates) on the GAME OPTIONS screen or the
-    /// SAVE GAME or LOAD GAME panel: whether one was up and took it.
+    /// A click (in layout coordinates) on the Master's note or the panel
+    /// that is on top: whether one was up and took it.
     fn panel_click(&mut self, q: [f32; 2]) -> bool {
+        let took = self.top_click(q);
+        self.settle();
+        took
+    }
+
+    fn top_click(&mut self, q: [f32; 2]) -> bool {
+        if self.note_on_top() {
+            self.notes_click(q);
+            return true;
+        }
         // The alarm clock's box takes every click while it is up; its OK
         // closes it.
         if self.alarm_box.is_some() {
@@ -6805,10 +7062,6 @@ impl Hud {
             } else {
                 self.alarm_box = None;
             }
-            return true;
-        }
-        if self.notes.showing().is_some() {
-            self.notes_click(q);
             return true;
         }
         // The GAME OPTIONS screen covers everything while it is up.
@@ -6852,6 +7105,46 @@ impl Hud {
                             self.save_acts.push(act);
                         }
                     }
+                }
+            }
+            return true;
+        }
+        // So does the hot key list.
+        if self.hot_list {
+            use moo3_client::hotkeys;
+            if let Some(panel) = self.layout_named(hotkeys::LAYOUT) {
+                let parts = moo3_client::screen::areas(panel, [0.0, 0.0], &View::default());
+                let on = |a: &moo3_client::screen::Area| a.name == hotkeys::CLOSE && a.contains(q);
+                if parts.iter().any(on) {
+                    self.hot_list = false;
+                    self.sounds.push(moo3_client::screen::PANEL_CLOSES);
+                }
+            }
+            return true;
+        }
+        // The exit question takes every click while it is up.
+        if self.confirm_exit {
+            if let Some(panel) = self.all.get(&main_screen::EXIT_PANEL.to_ascii_lowercase()) {
+                let parts = moo3_client::screen::areas(panel, [0.0, 0.0], &View::default());
+                match moo3_client::screen::hit(&parts, q).map(|a| a.name.as_str()) {
+                    Some(main_screen::EXIT_CONFIRM) => self.quit = true,
+                    Some(main_screen::EXIT_CANCEL) => self.confirm_exit = false,
+                    _ => {}
+                }
+            }
+            return true;
+        }
+        // So does the question whether to end the game for a new one.
+        if self.confirm_new {
+            if let Some(panel) = self
+                .all
+                .get(&main_screen::QUIT_CURRENT_PANEL.to_ascii_lowercase())
+            {
+                let parts = moo3_client::screen::areas(panel, [0.0, 0.0], &View::default());
+                match moo3_client::screen::hit(&parts, q).map(|a| a.name.as_str()) {
+                    Some(main_screen::EXIT_CONFIRM) => self.end_game(),
+                    Some(main_screen::EXIT_CANCEL) => self.confirm_new = false,
+                    _ => {}
                 }
             }
             return true;
@@ -6926,6 +7219,10 @@ impl Hud {
             }
             return (true, None);
         }
+        // Then the panels, over all that is open.
+        if self.panel_click(q) {
+            return (true, None);
+        }
         if let Some(ask) = self.design_asks() {
             self.design_answer(ask, q, state, player);
             return (true, None);
@@ -6971,49 +7268,6 @@ impl Hud {
         }
         if self.invasion.up && self.ground.is_none() {
             self.invasion_click(q, player);
-            return (true, None);
-        }
-        // So does the hot key list.
-        if self.hot_list {
-            use moo3_client::hotkeys;
-            if let Some(panel) = self.layout_named(hotkeys::LAYOUT) {
-                let parts = moo3_client::screen::areas(panel, [0.0, 0.0], &View::default());
-                let on = |a: &moo3_client::screen::Area| a.name == hotkeys::CLOSE && a.contains(q);
-                if parts.iter().any(on) {
-                    self.hot_list = false;
-                    self.sounds.push(moo3_client::screen::PANEL_CLOSES);
-                }
-            }
-            return (true, None);
-        }
-        // The exit question takes every click while it is up.
-        if self.confirm_exit {
-            if let Some(panel) = self.all.get(&main_screen::EXIT_PANEL.to_ascii_lowercase()) {
-                let parts = moo3_client::screen::areas(panel, [0.0, 0.0], &View::default());
-                match moo3_client::screen::hit(&parts, q).map(|a| a.name.as_str()) {
-                    Some(main_screen::EXIT_CONFIRM) => self.quit = true,
-                    Some(main_screen::EXIT_CANCEL) => self.confirm_exit = false,
-                    _ => {}
-                }
-            }
-            return (true, None);
-        }
-        // So does the question whether to end the game for a new one.
-        if self.confirm_new {
-            if let Some(panel) = self
-                .all
-                .get(&main_screen::QUIT_CURRENT_PANEL.to_ascii_lowercase())
-            {
-                let parts = moo3_client::screen::areas(panel, [0.0, 0.0], &View::default());
-                match moo3_client::screen::hit(&parts, q).map(|a| a.name.as_str()) {
-                    Some(main_screen::EXIT_CONFIRM) => self.end_game(),
-                    Some(main_screen::EXIT_CANCEL) => self.confirm_new = false,
-                    _ => {}
-                }
-            }
-            return (true, None);
-        }
-        if self.panel_click(q) {
             return (true, None);
         }
         if self.ground.is_some() {
@@ -8330,6 +8584,121 @@ impl Hud {
         }
     }
 
+    /// A hot key behind a panel (`0x452620`, `0x452c70`). What needs a
+    /// button does nothing, for the panel took them all off the screen.
+    /// Those that go to a star or a ship picture do, on a map that shows it
+    /// only when the panel closes.
+    fn key_behind_panel(&mut self, key: moo3_client::hotkeys::HotKey) -> KeyDone {
+        use moo3_client::hotkeys::HotKey;
+        let map = !self.covered() && self.system_view.is_none();
+        match key {
+            HotKey::EndTurn => return KeyDone::EndTurn,
+            HotKey::List if self.hot_list => {
+                self.hot_list = false;
+                self.settle();
+                self.sounds.push(moo3_client::screen::PANEL_CLOSES);
+            }
+            // There is one already (`0x44f540`).
+            HotKey::List if self.under.iter().any(|u| matches!(u, Under::List)) => {
+                return KeyDone::Nothing;
+            }
+            HotKey::List => {
+                self.cover();
+                self.hot_list = true;
+                self.sounds.push(moo3_client::screen::PANEL_OPENS);
+            }
+            HotKey::Note => self.notes_again(),
+            HotKey::Map => self.go_to_map(),
+            HotKey::Home | HotKey::System { .. } | HotKey::Fleet { .. } if map => {
+                self.unseen.push(key);
+                return KeyDone::Nothing;
+            }
+            HotKey::Level if !self.covered() => {
+                self.unseen.push(key);
+                return KeyDone::Nothing;
+            }
+            // The planet screen it would open is lost
+            // (`docs/original-bugs.md`).
+            HotKey::Colony if map => {
+                self.colony_lost = true;
+                return KeyDone::Nothing;
+            }
+            _ => return KeyDone::Nothing,
+        }
+        KeyDone::Shown(None)
+    }
+
+    /// The star the `h` or `s` key goes to.
+    fn key_star(
+        &self,
+        key: moo3_client::hotkeys::HotKey,
+        state: &GameState,
+        me: Option<EmpireId>,
+    ) -> Option<moo3_core::StarId> {
+        use moo3_client::hotkeys::{step, HotKey};
+        let viewer = main_screen::shown_empire(state, me);
+        let home = viewer.and_then(|e| state.empire(e)).and_then(|e| e.home);
+        match (key, self.selected) {
+            (HotKey::System { back }, Some(at)) => {
+                let own = viewer.map(|e| main_screen::held_systems(state, e));
+                let own = own.unwrap_or_default();
+                let now = own.iter().position(|&s| s == at);
+                step(now, own.len(), back).map(|i| own[i])
+            }
+            // It starts from the home system.
+            _ => home,
+        }
+    }
+
+    /// Before the window is drawn: what lay under a closed panel is up
+    /// again, `g` goes on, and the map, if it shows, is where the keys
+    /// pressed behind the panels took it. The fleet panel stays as it was
+    /// (`0x44cfc0` does not find it there).
+    fn catch_up(
+        &mut self,
+        state: &GameState,
+        me: Option<EmpireId>,
+        queued: &[Command],
+        camera: &mut Camera,
+    ) {
+        use moo3_client::hotkeys::HotKey;
+        use moo3_client::scene::star_point;
+        self.settle();
+        if self.to_map {
+            self.go_to_map();
+        }
+        if self.depth() > 0 {
+            return;
+        }
+        for key in std::mem::take(&mut self.unseen) {
+            let point = match key {
+                HotKey::Level => {
+                    camera.level();
+                    None
+                }
+                HotKey::Fleet { back } => {
+                    self.next_fleet(state, me, queued, camera, back).map(|s| {
+                        self.hot_fleet = s.forces.first().copied();
+                        self.selected = None;
+                        [s.point[0], s.point[1]]
+                    })
+                }
+                _ => {
+                    let star = self.key_star(key, state, me);
+                    let star = star.filter(|&s| self.selected != Some(s));
+                    star.and_then(|s| Some((s, star_point(state, s)?)))
+                        .map(|(s, at)| {
+                            self.selected = Some(s);
+                            [at[0], at[1]]
+                        })
+                }
+            };
+            if let Some(at) = point {
+                camera.look_at(at);
+            }
+        }
+    }
+
     /// Does what a hot key asks for ([`moo3_client::hotkeys`]), but for the
     /// turn's end.
     fn press_key(
@@ -8340,28 +8709,53 @@ impl Hud {
         queued: &[Command],
         camera: &mut Camera,
     ) -> KeyDone {
-        use moo3_client::hotkeys::{step, HotKey};
+        use moo3_client::hotkeys::HotKey;
+        use moo3_client::saves::Mode;
         use moo3_client::scene::star_point;
-        if self.keys_wait() {
+        if !self.takes_keys() {
+            return KeyDone::Nothing;
+        }
+        // Ctrl+S and Ctrl+O come before all else (`0x4d0020`).
+        let panel = match key {
+            HotKey::Save => Some(Mode::Save),
+            HotKey::Load => Some(Mode::Load),
+            _ => None,
+        };
+        if let Some(mode) = panel {
+            self.close_list();
+            self.open_saves(mode, state, me);
+            return KeyDone::Shown(None);
+        }
+        self.settle();
+        let panels = self.depth() > 0;
+        // A text box keeps the keys, though a panel lies over it
+        // (`0x72f900`).
+        let asks =
+            self.design_asks().is_some() || self.task_force.as_ref().is_some_and(|f| f.asks());
+        if panels && self.text_held() || !panels && asks {
             return KeyDone::Nothing;
         }
         self.close_list();
-        // A Master's note takes Space and `m`, its button, and no other key.
+        // The table's gate (`0x4ee240`): a Master's note takes Space and
+        // `m`, its button. `b` is not the table's but the map's own
+        // (`0x567c00`), which goes on behind a note.
         if self.notes.showing().is_some() {
-            if matches!(key, HotKey::SitRep | HotKey::Note) {
-                self.notes_next();
-                return KeyDone::Shown(None);
+            match key {
+                HotKey::SitRep | HotKey::Note if self.note_on_top() => {
+                    self.notes_next();
+                    return KeyDone::Shown(None);
+                }
+                HotKey::Borders if !panels => {}
+                _ => return KeyDone::Nothing,
             }
-            return KeyDone::Nothing;
         }
-        if self.hot_list && key != HotKey::List {
-            return KeyDone::Nothing;
+        if panels {
+            return self.key_behind_panel(key);
         }
         if !self.key_over_assembly(key) {
             return KeyDone::Nothing;
         }
         let viewer = main_screen::shown_empire(state, me);
-        let home = viewer.and_then(|e| state.empire(e)).and_then(|e| e.home);
         // The map alone, and the planet screen over it.
         let map = !self.covered() && self.system_view.is_none();
         let planet = self.open.as_deref() == Some(main_screen::PLANET_INFO);
@@ -8375,18 +8769,8 @@ impl Hud {
             HotKey::SitRep => self.press_sitrep(),
             HotKey::EndTurn => return KeyDone::EndTurn,
             HotKey::Tab { back } => self.step_tab(back, state, me),
-            HotKey::Home if map => look = home,
-            HotKey::System { back } if map => {
-                look = match self.selected {
-                    // It starts from the home system.
-                    None => home,
-                    Some(at) => {
-                        let own = viewer.map(|e| main_screen::held_systems(state, e));
-                        let own = own.unwrap_or_default();
-                        let now = own.iter().position(|&s| s == at);
-                        step(now, own.len(), back).map(|i| own[i])
-                    }
-                };
+            HotKey::Home | HotKey::System { .. } if map => {
+                look = self.key_star(key, state, me);
             }
             HotKey::Fleet { back } if map => {
                 let Some(spot) = self.next_fleet(state, me, queued, camera, back) else {
@@ -8397,12 +8781,8 @@ impl Hud {
                 self.show_fleet(spot, me);
             }
             HotKey::List => {
-                self.hot_list = !self.hot_list;
-                self.sounds.push(if self.hot_list {
-                    moo3_client::screen::PANEL_OPENS
-                } else {
-                    moo3_client::screen::PANEL_CLOSES
-                });
+                self.hot_list = true;
+                self.sounds.push(moo3_client::screen::PANEL_OPENS);
             }
             HotKey::Planet { back } if planet => {
                 if let Some(next) = self.next_planet(state, me, back) {
@@ -8414,7 +8794,7 @@ impl Hud {
                 return KeyDone::Shown(self.next_in_system(state, me, queued, back));
             }
             HotKey::Colony if planet && self.planet.opener == Opener::Key => self.open = None,
-            HotKey::Colony if map => {
+            HotKey::Colony if map && !self.colony_lost => {
                 let capital = || {
                     let e = state.empire(viewer?)?;
                     Some((e.home?.0 as usize, e.capital?))
@@ -8425,10 +8805,7 @@ impl Hud {
             }
             HotKey::Back if planet => self.open = self.planet.opener.back().map(str::to_owned),
             HotKey::Back if !self.covered() => self.system_view = None,
-            HotKey::Save => self.open_saves(moo3_client::saves::Mode::Save, state, me),
-            HotKey::Load => self.open_saves(moo3_client::saves::Mode::Load, state, me),
-            // Escape until nothing is left to close (`0x9eb98b`).
-            HotKey::Map => while self.escape() {},
+            HotKey::Map => self.go_to_map(),
             HotKey::Level if !self.covered() => camera.level(),
             HotKey::Note => self.notes_again(),
             HotKey::Borders if map => {
@@ -8518,6 +8895,7 @@ impl Hud {
         player: Option<EmpireId>,
     ) {
         use moo3_client::saves::{dir, Mode, Panel};
+        self.cover();
         self.saves = Some(match mode {
             Mode::Save => {
                 // The player's race, as the original names a new empire
@@ -8540,21 +8918,34 @@ impl Hud {
         self.open.is_some() || self.encyclopedia.is_some() || self.assembling()
     }
 
-    /// Whether something is up that the hot keys must leave alone: a
-    /// question, a battle phase, a turn being played, a game panel.
+    /// Whether the game is what the player is in (`0x4d0020`), and not a
+    /// screen before it or after, a battle phase or a turn being played,
+    /// which know none of the hot keys.
+    fn takes_keys(&self) -> bool {
+        self.main
+            && !self.net_lost
+            && (self.front.is_none() || self.picks_in_game)
+            && self.setup.is_none()
+            && !self.waiting
+            && !self.in_phase()
+            && self.ground.is_none()
+    }
+
+    /// Whether something lies over the map and the screens: a question, a
+    /// panel, a battle phase, a turn being played.
     fn keys_wait(&self) -> bool {
-        !self.main
-            || self.net_lost
-            || self.front.is_some()
-            || self.waiting
-            || self.in_phase()
-            || self.ground.is_some()
+        !self.takes_keys()
             || self.task_force.as_ref().is_some_and(|f| f.asks())
             || self.design_asks().is_some()
-            || self.confirm_exit
-            || self.confirm_new
-            || self.saves.is_some()
-            || self.options.is_some()
+            || self.depth() > 0
+    }
+
+    /// Whether a text box has the keys with a panel up: SAVE GAME's, or one
+    /// of the screens under it.
+    fn text_held(&self) -> bool {
+        use moo3_client::saves::Mode;
+        let mut all = self.under.iter().map(Under::panel).chain(self.top());
+        all.any(|p| matches!(p, Over::Saves(p) if p.mode == Mode::Save)) || self.box_typing()
     }
 
     /// The chat panel says that the player of the empire `name` is gone, as
@@ -8595,6 +8986,7 @@ impl Hud {
     fn notes_again(&mut self) {
         if self.notes.again(self.notes_last).is_some() {
             self.notes_scroll = 0;
+            self.note_at = self.depth();
         }
     }
 
@@ -9448,32 +9840,8 @@ impl Hud {
             }
         }
         out.extend(self.panels(painter));
-        if self.confirm_new {
-            if let Some(panel) = self
-                .all
-                .get(&main_screen::QUIT_CURRENT_PANEL.to_ascii_lowercase())
-            {
-                moo3_client::screen::cover();
-                out.push(shaded());
-                out.extend(lay_out(panel, [0.0, 0.0], &View::default(), painter));
-            }
-        }
         if self.net_lost {
             if let Some(panel) = self.layout_named(main_screen::NET_LOST) {
-                moo3_client::screen::cover();
-                out.push(shaded());
-                out.extend(lay_out(panel, [0.0, 0.0], &View::default(), painter));
-            }
-        }
-        if self.hot_list {
-            if let Some(panel) = self.layout_named(moo3_client::hotkeys::LAYOUT) {
-                moo3_client::screen::cover();
-                out.push(shaded());
-                out.extend(lay_out(panel, [0.0, 0.0], &View::default(), painter));
-            }
-        }
-        if self.confirm_exit {
-            if let Some(panel) = self.all.get(&main_screen::EXIT_PANEL.to_ascii_lowercase()) {
                 moo3_client::screen::cover();
                 out.push(shaded());
                 out.extend(lay_out(panel, [0.0, 0.0], &View::default(), painter));
@@ -9543,11 +9911,41 @@ impl Hud {
         orders
     }
 
-    /// The SAVE GAME or LOAD GAME panel and the GAME OPTIONS screen, when
-    /// up, in layout coordinates.
+    /// The panels over the game and the Master's note among them, the lowest
+    /// first, in layout coordinates.
     fn panels(&self, painter: &mut InstallPainter) -> Vec<Placed> {
         let mut out = Vec::new();
-        if let Some(saves) = &self.saves {
+        let lowest = usize::from(self.picks_in_game);
+        let mut noted = false;
+        let all = self.under.iter().map(Under::panel).chain(self.top());
+        for (i, panel) in all.enumerate() {
+            if !noted && self.note_at <= lowest + i {
+                out.extend(self.notes_box(painter));
+                noted = true;
+            }
+            out.extend(self.panel_pictures(panel, painter));
+        }
+        if !noted {
+            out.extend(self.notes_box(painter));
+        }
+        out
+    }
+
+    /// One of the panels over the game, and the shade it lays on the rest.
+    fn panel_pictures(&self, panel: Over, painter: &mut InstallPainter) -> Vec<Placed> {
+        let mut out = Vec::new();
+        let plain = match panel {
+            Over::New => Some(main_screen::QUIT_CURRENT_PANEL),
+            Over::Quit => Some(main_screen::EXIT_PANEL),
+            Over::List => Some(moo3_client::hotkeys::LAYOUT),
+            _ => None,
+        };
+        if let Some(panel) = plain.and_then(|name| self.layout_named(name)) {
+            moo3_client::screen::cover();
+            out.push(shaded());
+            out.extend(lay_out(panel, [0.0, 0.0], &View::default(), painter));
+        }
+        if let Over::Saves(saves) = panel {
             use moo3_client::system_screen::race_word;
             // As the strings write it (Klackon), not the race list's capitals.
             let race = |r: u8| {
@@ -9588,7 +9986,7 @@ impl Hud {
                 out.extend(lay_out(ask, [0.0, 0.0], &View::default(), painter));
             }
         }
-        if let Some(screen) = &self.options {
+        if let Over::Options(screen) = panel {
             let l = self
                 .all
                 .get(&moo3_client::options::LAYOUT.to_ascii_lowercase());
@@ -9598,12 +9996,11 @@ impl Hud {
                 out.extend(content_pictures(l, [0.0, 0.0], &content, painter));
             }
         }
-        out.extend(self.notes_box(painter));
-        if let Some(words) = &self.alarm_box {
+        if let Over::Alarm(words) = panel {
             use moo3_client::options::{ALARM_LAYOUT, ALARM_TEXT};
             if let Some(l) = self.all.get(&ALARM_LAYOUT.to_ascii_lowercase()) {
                 let mut view = View::default();
-                view.texts.insert(ALARM_TEXT.into(), words.clone());
+                view.texts.insert(ALARM_TEXT.into(), words.to_owned());
                 out.push(shaded());
                 out.extend(lay_out(l, [0.0, 0.0], &view, painter));
             }
@@ -10830,14 +11227,11 @@ impl Hud {
             let px = (s.size * k).round().max(3.0) as u32;
             let image = ball(px, map.as_ref());
             let middle = s.at.map(|v| v + s.size / 2.0);
-            if s.own {
+            if let Some(owner) = s.mark {
                 if let Some(mark) = painter.picture("pic_planetpossess") {
-                    let owner = p.owner.unwrap_or(EmpireId(0));
                     let colour = moo3_client::scene::empire_color(state, owner);
-                    let colour = [colour[0], colour[1], colour[2]]
-                        .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
                     out.push(Placed {
-                        image: moo3_client::system_screen::tinted(mark, colour),
+                        image: moo3_client::system_screen::in_colour(mark, colour),
                         at: s.at.map(|v| v - 5.0),
                         size: [s.size + 10.0; 2],
                     });
@@ -11288,7 +11682,7 @@ impl Hud {
             if let Some(ring) = painter.picture(&sys::ring_picture(s.ring)) {
                 let w = (ring.width as f32).min(sys::AREA_SIZE[0]);
                 let h = (ring.height as f32).min(sys::AREA_SIZE[1]);
-                let ring = sys::tinted(ring, colour(s));
+                let ring = sys::coloured(ring, colour(s));
                 let ring = moo3_client::system_screen::cropped(ring, w as u32, h as u32);
                 out.push(Placed {
                     image: ring,
@@ -11366,12 +11760,7 @@ impl Hud {
                     sys::OrbitMark::Flag(e) => {
                         let civ = state.empires.iter().find(|x| x.id == e);
                         civ.and_then(|x| painter.picture(&format!("pflag{:02}_g", x.flag)))
-                            .map(|p| {
-                                let c = moo3_client::scene::empire_color(state, e);
-                                let c = [c[0], c[1], c[2]];
-                                let c = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
-                                sys::tinted(p, c)
-                            })
+                            .map(|p| sys::in_colour(p, moo3_client::scene::empire_color(state, e)))
                     }
                 };
                 let Some(image) = image else {
@@ -12151,18 +12540,11 @@ impl Hud {
                     view.nudge.insert(words.into(), down);
                 }
                 out.extend(lay_out(template, o, &view, painter));
-                // The flag in its player colour (`_g` tinted, as the
-                // `CivIcon` picture is).
+                // The flag in its player colour (`CivIcon`).
                 let name = format!("Graphics/Player Flags/pflag{:02}_g.png", civ.flag);
                 if let Ok(flag) = painter.assets.picture(&name) {
-                    let c = moo3_client::scene::player_colour(civ.colour)
-                        .unwrap_or([1.0, 1.0, 1.0, 1.0]);
-                    let tint = [
-                        (c[0] * 255.0) as u8,
-                        (c[1] * 255.0) as u8,
-                        (c[2] * 255.0) as u8,
-                    ];
-                    let flag = moo3_client::system_screen::tinted(flag, tint);
+                    let c = moo3_client::scene::empire_color(state, civ.owner);
+                    let flag = moo3_client::system_screen::in_colour(flag, c);
                     let (w, h) = (flag.width as f32, flag.height as f32);
                     let k = (32.0 / w).min(32.0 / h).min(1.0);
                     let size = [w * k, h * k];
@@ -12871,6 +13253,12 @@ impl App {
     /// Lays out what the window shows, for the next drawing.
     fn lay_out(&mut self) {
         self.frame.laid_out();
+        self.hud.catch_up(
+            self.session.view(),
+            self.session.player,
+            self.session.queued(),
+            &mut self.camera,
+        );
         // The Technology screen gives its orders as it closes.
         for order in self.hud.school_orders(self.session.view(), false) {
             self.session.queue(order);
@@ -13077,15 +13465,11 @@ impl App {
             && h.open.is_none()
             && h.system_view.is_none()
             && h.encyclopedia.is_none()
-            && h.saves.is_none()
-            && h.options.is_none()
-            && h.alarm_box.is_none()
+            && h.depth() == 0
             && h.battle.is_none()
             && h.ground.is_none()
             && !h.assembling()
             && !h.in_phase()
-            && !h.confirm_exit
-            && !h.confirm_new
             && !self.waits()
     }
 
@@ -13120,12 +13504,12 @@ impl App {
         }
     }
 
-    /// Moves the map on for the keys held down (`0x567c00`).
+    /// Moves the map on for the keys held down (`0x567c00`), behind a
+    /// Master's note too.
     fn hold_keys(&mut self, event_loop: &ActiveEventLoop) {
         use moo3_client::hotkeys::{zoom_step, MapMove, TURN_RATE};
         const STEP: std::time::Duration = std::time::Duration::from_millis(16);
-        let waits = self.hud.keys_wait() || self.hud.notes.showing().is_some();
-        if self.held.is_empty() || !self.on_map() || waits || self.hud.hot_list {
+        if self.held.is_empty() || !self.on_map() || self.hud.keys_wait() {
             self.held_step = None;
             return;
         }
@@ -14697,8 +15081,9 @@ impl App {
             return;
         }
         // The turn takes the ASSEMBLY screens down with it (`0x44f920`):
-        // nothing on them is an order yet.
+        // nothing on them is an order yet. The panels go too.
         self.hud.close_assembly();
+        self.hud.drop_panels();
         for order in self.hud.school_orders(self.session.view(), true) {
             self.session.queue(order);
         }
@@ -14865,12 +15250,22 @@ impl App {
     fn tick_alarm(&mut self, event_loop: &ActiveEventLoop) {
         use moo3_client::options;
         use std::time::{Duration, Instant};
-        let playing = self.hud.front.is_none() && self.hud.setup.is_none();
-        if !playing {
+        let front = self.hud.front.is_some() && !self.hud.picks_in_game;
+        if front || self.hud.setup.is_some() {
             self.hud.remind_from = None;
             return;
         }
         let now = Instant::now();
+        // They wait for a Master's note to close, and for the box before
+        // (`0x4d0440`).
+        let mut under = self.hud.under.iter();
+        if self.hud.notes.showing().is_some()
+            || self.hud.alarm_box.is_some()
+            || under.any(|u| matches!(u, Under::Alarm(_)))
+        {
+            wake_by(event_loop, now + Duration::from_secs(1));
+            return;
+        }
         let from = *self.hud.remind_from.get_or_insert(now);
         let o = &self.hud.settings;
         let text = |key: &str, plain: &str| {
@@ -14902,10 +15297,9 @@ impl App {
             words = Some(options::reminder_words(&t, o.remind_minutes()));
         }
         if let Some(w) = words {
-            if self.hud.alarm_box.is_none() {
-                self.hud.alarm_box = Some(w);
-                self.refresh();
-            }
+            self.hud.cover();
+            self.hud.alarm_box = Some(w);
+            self.refresh();
         }
         // Look again within the minute.
         wake_by(event_loop, now + Duration::from_secs(1));
@@ -15211,6 +15605,43 @@ impl App {
                 self.refresh();
             }
         }
+    }
+
+    /// A key in the game, with no text box to take it.
+    fn game_key(&mut self, event: &winit::event::KeyEvent) {
+        use moo3_client::hotkeys::HotKey;
+        let (held, key) = hot_key(event, self.hud.keys);
+        if let Some(way) = held.filter(|_| !event.repeat) {
+            self.held.push((event.physical_key, way));
+        }
+        // CONFIRM on the question whether to end the game (`0x44e390`),
+        // under a Master's note too.
+        if key == Some(HotKey::Level) && matches!(self.hud.top(), Some(Over::New)) {
+            self.hud.end_game();
+            self.refresh();
+            return;
+        }
+        // A held key does it again and again, as the original's does; but
+        // not whole turns, nor one save panel over the other.
+        let once = [HotKey::EndTurn, HotKey::Save, HotKey::Load];
+        if let Some(key) = key.filter(|k| !(event.repeat && once.contains(k))) {
+            self.hot_key(key);
+        }
+        if is_escape(event) {
+            self.hud.escape_or_ask();
+            self.refresh();
+        }
+    }
+
+    /// Whether a key goes to the panels over the game, or opens one of them,
+    /// before any text box behind sees it.
+    fn panel_key(&self, event: &winit::event::KeyEvent) -> bool {
+        use moo3_client::hotkeys::HotKey;
+        let key = hot_key(event, self.hud.keys).1;
+        event.state == ElementState::Pressed
+            && !self.session.playing()
+            && self.hud.takes_keys()
+            && (self.hud.depth() > 0 || matches!(key, Some(HotKey::Save | HotKey::Load)))
     }
 
     /// The view a game opens on ([`open_view`]).
@@ -15915,6 +16346,24 @@ impl ApplicationHandler for App {
                     self.refresh_soon();
                 }
             }
+            // SAVE GAME's text box takes what is typed, but not Escape,
+            // Ctrl+S and Ctrl+O; the other panels leave the game its keys.
+            WindowEvent::KeyboardInput { event, .. } if self.panel_key(&event) => {
+                use moo3_client::hotkeys::HotKey;
+                let key = hot_key(&event, self.hud.keys).1;
+                let opens = matches!(key, Some(HotKey::Save | HotKey::Load));
+                let saves = matches!(self.hud.top(),
+                    Some(Over::Saves(p)) if p.mode == moo3_client::saves::Mode::Save);
+                if saves && !opens && !is_escape(&event) {
+                    let key = typed(&event, self.hud.keys);
+                    let panel = self.hud.saves.as_mut();
+                    let act = key.and_then(|k| panel?.key(Some(&k)));
+                    self.hud.save_acts.extend(act);
+                    self.save_acts();
+                } else {
+                    self.game_key(&event);
+                }
+            }
             WindowEvent::KeyboardInput { event, .. }
                 if self.hud.options.is_some() && event.state == ElementState::Pressed =>
             {
@@ -15942,24 +16391,7 @@ impl ApplicationHandler for App {
                     // Shift, Num Lock and the like: not Escape.
                     return;
                 }
-                let act = match (&mut self.hud.front, key.as_ref()) {
-                    (Some(Front::Race(s)), k) => s.key(k).map(FrontAct::Race),
-                    (Some(Front::RacePicks(s)), k) => s.key(k).map(FrontAct::RacePicks),
-                    (Some(Front::NewGame(s)), k) => {
-                        let act = s.key(k).map(FrontAct::NewGame);
-                        self.hud.game_choices = s.choices.clone();
-                        act
-                    }
-                    (Some(Front::Credits(_)), None) => {
-                        Some(FrontAct::Credits(moo3_client::credits::Done::MainMenu))
-                    }
-                    (Some(Front::End(_)), None) => Some(FrontAct::EndGame),
-                    (Some(Front::Menu), None) => {
-                        Some(FrontAct::Menu(moo3_client::menu::Choice::Quit))
-                    }
-                    _ => None,
-                };
-                match act {
+                match self.hud.front_key(key.as_ref()) {
                     Some(act) => self.front_act(act, event_loop),
                     None => self.refresh(),
                 }
@@ -16091,7 +16523,7 @@ impl ApplicationHandler for App {
             {
                 let key = typed(&event, self.hud.keys);
                 if is_escape(&event) {
-                    self.hud.escape();
+                    self.hud.close_top();
                 } else if let (Some(key), Some(name)) = (key, self.hud.design_name()) {
                     name.key(&key);
                 } else {
@@ -16142,31 +16574,9 @@ impl ApplicationHandler for App {
             }
             // While a turn is played no key acts on the turn before it.
             WindowEvent::KeyboardInput { .. } if self.session.playing() => {}
+            // No key ends the program.
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
-                use moo3_client::hotkeys::HotKey;
-                let (held, key) = hot_key(&event, self.hud.keys);
-                if let Some(way) = held.filter(|_| !event.repeat) {
-                    self.held.push((event.physical_key, way));
-                }
-                // CONFIRM on the question whether to end the game
-                // (`0x44e390`).
-                if self.hud.confirm_new && key == Some(HotKey::Level) {
-                    self.hud.end_game();
-                    self.refresh();
-                    return;
-                }
-                // A held key does it again and again, as the original's
-                // does; but not whole turns.
-                if let Some(key) = key.filter(|&k| !(event.repeat && k == HotKey::EndTurn)) {
-                    self.hot_key(key);
-                }
-                if is_escape(&event) {
-                    if self.hud.escape_or_ask() {
-                        self.refresh();
-                    } else {
-                        event_loop.exit();
-                    }
-                }
+                self.game_key(&event);
             }
             _ => {}
         }
@@ -18476,6 +18886,328 @@ mod tests {
             assert_eq!(pick(Some(two[0]), false), Some(two[1]));
             assert_eq!(pick(Some(two[1]), true), Some(two[0]));
         }
+    }
+
+    /// A game on its map, with nothing over it. The keys' tests below need
+    /// no install.
+    fn bare_map() -> (Hud, GameState, Option<EmpireId>) {
+        let (mut hud, _) = bars_game();
+        let (state, me, _) = a_game(7);
+        (hud.open, hud.system_view, hud.selected) = (None, None, None);
+        hud.settings.masters_notes = false;
+        (hud, state, me)
+    }
+
+    /// The panel to save or to load that is up.
+    fn mode(hud: &Hud) -> Option<moo3_client::saves::Mode> {
+        hud.saves.as_ref().map(|p| p.mode)
+    }
+
+    /// Ctrl+S and Ctrl+O come before every gate (`0x4d0020`): their panels
+    /// open over the question whether to end the game, which is there again
+    /// when they close. The table's other keys do nothing seen behind it.
+    #[test]
+    fn the_save_panels_open_over_the_question() {
+        let (mut hud, state, me) = bare_map();
+        for key in [HotKey::Save, HotKey::Load] {
+            hud.confirm_new = true;
+            press(&mut hud, &state, me, key);
+            assert!(hud.saves.is_some() && !hud.confirm_new, "{key:?}");
+            assert!(hud.escape_or_ask());
+            assert!(hud.saves.is_none() && hud.confirm_new, "{key:?}");
+        }
+        for key in [
+            HotKey::Encyclopedia,
+            HotKey::Department(1),
+            HotKey::SitRep,
+            HotKey::Fleet { back: false },
+            HotKey::Borders,
+            HotKey::Tab { back: false },
+            HotKey::Back,
+        ] {
+            assert_eq!(press(&mut hud, &state, me, key), KeyDone::Nothing);
+            assert!(hud.confirm_new && !hud.borders && !hud.covered(), "{key:?}");
+        }
+    }
+
+    /// A note stops the table's keys (`0x4ee240`) but not the map's own:
+    /// `b` (`0x567c00`) goes on, where the map shows.
+    #[test]
+    fn the_borders_key_works_behind_a_note() {
+        let (mut hud, state) = notes_game();
+        let me = Some(EmpireId(1));
+        hud.open = None;
+        hud.ask_notes(&state, me);
+        assert!(hud.notes.showing().is_some());
+        let was = hud.borders;
+        for now in [!was, was] {
+            press(&mut hud, &state, me, HotKey::Borders);
+            assert_eq!(hud.borders, now);
+        }
+        for key in [HotKey::Department(1), HotKey::List, HotKey::Map] {
+            assert_eq!(press(&mut hud, &state, me, key), KeyDone::Nothing);
+        }
+        assert!(hud.escape_or_ask() && !hud.confirm_new);
+        assert!(hud.notes.showing().is_some());
+        // A department covers the map.
+        hud.open = Some(EMPIRE.to_owned());
+        press(&mut hud, &state, me, HotKey::Borders);
+        assert_eq!(hud.borders, was);
+    }
+
+    /// Escape takes the first panel of the first kind it knows, wherever it
+    /// lies (`0x452160`): with another over that one it does nothing.
+    #[test]
+    fn escape_is_dead_when_the_panel_it_finds_is_covered() {
+        use moo3_client::saves::Mode;
+        let (mut hud, state, me) = bare_map();
+        // Load comes before Save, so it closes over it, and then Save.
+        press(&mut hud, &state, me, HotKey::Save);
+        press(&mut hud, &state, me, HotKey::Load);
+        for left in [Some(Mode::Load), Some(Mode::Save), None] {
+            assert_eq!(mode(&hud), left);
+            assert!(left.is_none() || hud.escape_or_ask());
+        }
+        assert!(!hud.confirm_new);
+        // Save over Load, and two of a kind, stay.
+        for (first, then) in [
+            (HotKey::Load, HotKey::Save),
+            (HotKey::Save, HotKey::Save),
+            (HotKey::Load, HotKey::Load),
+        ] {
+            let (mut hud, state, me) = bare_map();
+            press(&mut hud, &state, me, first);
+            press(&mut hud, &state, me, then);
+            let top = mode(&hud);
+            assert!(hud.escape_or_ask());
+            assert_eq!(mode(&hud), top, "{first:?} {then:?}");
+            // Closed by its button, the other is there, and Escape works.
+            hud.saves = None;
+            assert!(hud.escape_or_ask());
+            assert_eq!(mode(&hud), None, "{first:?} {then:?}");
+            assert!(!hud.confirm_new);
+        }
+    }
+
+    /// `g` closes the panels one after the other, and asks nothing.
+    #[test]
+    fn the_map_key_closes_every_panel() {
+        let (mut hud, state, me) = bare_map();
+        hud.confirm_new = true;
+        press(&mut hud, &state, me, HotKey::List);
+        assert!(hud.hot_list && !hud.confirm_new);
+        press(&mut hud, &state, me, HotKey::Load);
+        // The list comes after the load panel, and the question last.
+        press(&mut hud, &state, me, HotKey::Map);
+        assert!(hud.saves.is_none() && !hud.hot_list && !hud.confirm_new);
+    }
+
+    /// Escape on the main menu does nothing (QA: it closed the program); from
+    /// the screens it opens it goes back (`0x4bd870`).
+    #[test]
+    fn escape_stays_on_the_main_menu() {
+        let (mut hud, _) = bars_game();
+        hud.main = false;
+        hud.front = Some(Front::Menu);
+        assert!(hud.front_key(None).is_none());
+        hud.front = Some(Front::Credits(std::time::Instant::now()));
+        let act = hud.front_key(None);
+        assert!(matches!(
+            act,
+            Some(FrontAct::Credits(moo3_client::credits::Done::MainMenu))
+        ));
+        hud.open_race_screen(0, "Me");
+        let act = hud.front_key(None);
+        assert!(matches!(
+            act,
+            Some(FrontAct::Race(moo3_client::choose_race::Done::Back))
+        ));
+    }
+
+    /// `h`, `s` and Enter move the map behind a panel (`0x570a70`,
+    /// `0x5678c0`), which shows once no panel is left. The fleet panel stays
+    /// (`0x44cfc0`).
+    #[test]
+    fn the_maps_keys_work_unseen_behind_a_panel() {
+        let (mut hud, state, me) = bare_map();
+        let home = me.and_then(|e| state.empire(e)).and_then(|e| e.home);
+        assert!(home.is_some());
+        let mut camera = Camera::new([800.0, 600.0]);
+        camera.turn_by(0.5, 0.0);
+        let before = camera;
+        hud.confirm_exit = true;
+        press(&mut hud, &state, me, HotKey::List);
+        for key in [HotKey::Home, HotKey::Level] {
+            let done = hud.press_key(key, &state, me, &[], &mut camera);
+            assert_eq!(done, KeyDone::Nothing);
+        }
+        hud.catch_up(&state, me, &[], &mut camera);
+        assert!(hud.hot_list);
+        for _ in 0..2 {
+            assert_eq!((camera, hud.selected), (before, None));
+            assert!(hud.escape_or_ask());
+        }
+        hud.catch_up(&state, me, &[], &mut camera);
+        assert!(hud.selected == home && camera != before);
+        // Not with a screen over the map, nor with a text box to type in.
+        for screen in [true, false] {
+            (hud.selected, hud.open) = (None, screen.then(|| EMPIRE.to_owned()));
+            let key = if screen { HotKey::Load } else { HotKey::Save };
+            press(&mut hud, &state, me, key);
+            press(&mut hud, &state, me, HotKey::Home);
+            assert!(hud.escape_or_ask());
+            hud.catch_up(&state, me, &[], &mut camera);
+            assert_eq!(hud.selected, None);
+        }
+    }
+
+    /// `c` behind a panel opens nothing and is dead from then on
+    /// (`0x9d9268`), until a planet screen opens or the turn ends.
+    #[test]
+    fn the_colony_key_is_lost_behind_a_panel() {
+        let (mut hud, state, me) = bare_map();
+        let planet = Some(main_screen::PLANET_INFO);
+        hud.info_at = Some((0, 1));
+        for turn in [false, true] {
+            hud.confirm_new = true;
+            press(&mut hud, &state, me, HotKey::Colony);
+            assert!(hud.escape_or_ask() && hud.open.is_none());
+            press(&mut hud, &state, me, HotKey::Colony);
+            assert_eq!(hud.open, None);
+            if turn {
+                hud.drop_panels();
+            } else {
+                hud.open_planet((0, 1), Opener::List);
+                hud.open = None;
+            }
+            press(&mut hud, &state, me, HotKey::Colony);
+            assert_eq!(hud.open.as_deref(), planet, "{turn}");
+            hud.open = None;
+        }
+    }
+
+    /// `?` puts the list over a panel, once; the turn's end takes all of
+    /// them down (`0x44f920`); a text box, SAVE GAME's too, keeps both.
+    #[test]
+    fn the_list_and_the_turns_end_behind_a_panel() {
+        let (mut hud, state, me) = bare_map();
+        hud.confirm_new = true;
+        press(&mut hud, &state, me, HotKey::List);
+        press(&mut hud, &state, me, HotKey::List);
+        assert!(!hud.hot_list && hud.confirm_new);
+        press(&mut hud, &state, me, HotKey::List);
+        press(&mut hud, &state, me, HotKey::Load);
+        // The list is under the panel: no second one.
+        press(&mut hud, &state, me, HotKey::List);
+        assert!(!hud.hot_list && hud.depth() == 3);
+        let end = press(&mut hud, &state, me, HotKey::EndTurn);
+        assert_eq!(end, KeyDone::EndTurn);
+        hud.drop_panels();
+        assert_eq!(hud.depth(), 0);
+        hud.settle();
+        assert_eq!(hud.depth(), 0);
+        press(&mut hud, &state, me, HotKey::Save);
+        for key in [HotKey::EndTurn, HotKey::List, HotKey::Map, HotKey::Note] {
+            assert_eq!(press(&mut hud, &state, me, key), KeyDone::Nothing);
+        }
+        assert_eq!(hud.depth(), 1);
+    }
+
+    /// `m` shows a note over the question, and then goes to its button; a
+    /// panel opened over a note leaves it be, and Escape dead.
+    #[test]
+    fn a_note_and_a_panel_lie_over_each_other() {
+        let (mut hud, state) = notes_game();
+        let me = Some(EmpireId(1));
+        hud.open = None;
+        hud.notes_last = 0;
+        hud.confirm_new = true;
+        press(&mut hud, &state, me, HotKey::Note);
+        assert!(hud.note_on_top() && hud.confirm_new);
+        // The map lies under the question.
+        press(&mut hud, &state, me, HotKey::Borders);
+        assert!(!hud.borders);
+        assert!(hud.escape_or_ask() && hud.confirm_new);
+        press(&mut hud, &state, me, HotKey::SitRep);
+        assert!(hud.notes.showing().is_none() && hud.confirm_new);
+        assert!(hud.escape_or_ask() && !hud.confirm_new);
+        // LOAD GAME over a note.
+        press(&mut hud, &state, me, HotKey::Note);
+        press(&mut hud, &state, me, HotKey::Load);
+        assert!(!hud.note_on_top());
+        for key in [HotKey::SitRep, HotKey::Borders, HotKey::List] {
+            assert_eq!(press(&mut hud, &state, me, key), KeyDone::Nothing);
+        }
+        assert!(hud.escape_or_ask() && hud.saves.is_some());
+        hud.saves = None;
+        hud.settle();
+        assert!(hud.note_on_top() && hud.depth() == 0);
+        // The question's CONFIRM takes the note with it.
+        press(&mut hud, &state, me, HotKey::SitRep);
+        hud.confirm_new = true;
+        press(&mut hud, &state, me, HotKey::Note);
+        hud.end_game();
+        assert!(hud.notes.showing().is_none() && hud.depth() == 0);
+        assert!(matches!(hud.front, Some(Front::Menu)));
+    }
+
+    /// GAME MENU's Race Picks is none of the panels Escape knows: it asks
+    /// over it whether to end the game, or closes a department behind.
+    #[test]
+    fn escape_goes_past_race_picks_in_a_game() {
+        let Some((mut hud, state, me)) = klackon_map() else {
+            return;
+        };
+        hud.open_race_picks(0, "Me");
+        hud.picks_in_game = matches!(hud.front, Some(Front::RacePicks(_)));
+        assert!(hud.picks_in_game);
+        hud.open = Some(EMPIRE.to_owned());
+        assert!(hud.escape_or_ask() && hud.open.is_none());
+        assert!(hud.picks_in_game && !hud.confirm_new);
+        assert!(hud.escape_or_ask() && hud.confirm_new && hud.picks_in_game);
+        assert!(hud.escape_or_ask() && !hud.confirm_new && hud.picks_in_game);
+        press(&mut hud, &state, me, HotKey::Load);
+        assert!(hud.saves.is_some() && hud.escape_or_ask());
+        hud.drop_panels();
+        assert!(hud.front.is_none() && !hud.picks_in_game);
+    }
+
+    /// The battle phases know no hot key and no Escape (`0x4b6230`).
+    #[test]
+    fn the_battle_phases_take_no_keys() {
+        let (mut hud, state, me) = bare_map();
+        hud.scheduling = true;
+        hud.phase.asking = true;
+        assert!(hud.escape_or_ask() && hud.phase.asking && !hud.confirm_new);
+        for key in [HotKey::Save, HotKey::Load, HotKey::List, HotKey::Borders] {
+            assert_eq!(press(&mut hud, &state, me, key), KeyDone::Nothing);
+        }
+        assert_eq!(hud.depth(), 0);
+    }
+
+    /// Each panel darkens what lies under it, the question under SAVE GAME
+    /// too, and each is drawn once.
+    #[test]
+    fn stacked_panels_are_drawn_over_each_other() {
+        let Some((mut hud, state, me)) = klackon_map() else {
+            return;
+        };
+        let camera = Camera::new([800.0, 600.0]);
+        let dark = |hud: &mut Hud| {
+            let out = hud.pictures(&state, me, &[], &camera);
+            let shade = shaded();
+            let is = |p: &&Placed| p.image == shade.image && p.size == shade.size;
+            out.iter().filter(is).count()
+        };
+        assert_eq!(dark(&mut hud), 0);
+        hud.confirm_new = true;
+        assert_eq!(dark(&mut hud), 1);
+        press(&mut hud, &state, me, HotKey::Save);
+        assert_eq!(dark(&mut hud), 2);
+        assert!(hud.escape_or_ask());
+        assert_eq!(dark(&mut hud), 1);
+        assert!(hud.escape_or_ask());
+        assert_eq!(dark(&mut hud), 0);
     }
 
     /// Ctrl+S and Ctrl+O open GAME MENU's panels.

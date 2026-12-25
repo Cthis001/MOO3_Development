@@ -657,7 +657,7 @@ impl Panel {
     }
 
     /// A key: typing goes into the name, Enter confirms, Escape cancels
-    /// (the question, then the panel).
+    /// (the question, then the panel). LOAD GAME knows only Escape.
     pub fn key(&mut self, key: Option<&Key>) -> Option<Act> {
         match key {
             None if self.ask.is_some() => {
@@ -665,6 +665,7 @@ impl Panel {
                 None
             }
             None => Some(Act::Close),
+            Some(_) if self.mode == Mode::Load => None,
             Some(Key::Enter) if self.ask.is_some() => self.click(CONFIRM),
             Some(Key::Enter) => self.confirm(),
             Some(k) if self.mode == Mode::Save && self.ask.is_none() => {
@@ -1169,6 +1170,8 @@ mod tests {
         // Typing does nothing on the load panel.
         p.key(Some(&Key::Text("x".into())));
         assert_eq!(p.name.text, "");
+        // Nor does Enter: it has no key of its own.
+        assert_eq!(p.key(Some(&Key::Enter)), None);
         assert_eq!(p.click(CONFIRM), Some(Act::Load(path_for(&d, "only"))));
         assert_eq!(p.click(DELETE), None);
         assert_eq!(p.question(), Some(DELETE_PANEL));

@@ -1612,13 +1612,8 @@ pub(crate) fn flag(
     paint: &mut dyn Painter,
 ) -> Option<Placed> {
     let e = state.empire(id)?;
-    let mut image = paint.picture(&format!("pflag{:02}_g", e.flag))?;
-    let c = crate::scene::empire_color(state, id);
-    for px in image.rgba.chunks_exact_mut(4) {
-        for k in 0..3 {
-            px[k] = (f32::from(px[k]) * c[k].clamp(0.0, 1.0)).round() as u8;
-        }
-    }
+    let image = paint.picture(&format!("pflag{:02}_g", e.flag))?;
+    let image = crate::system_screen::in_colour(image, crate::scene::empire_color(state, id));
     let own = [image.width as f32, image.height as f32];
     let at = [
         at[0] + (size[0] - own[0]) / 2.0,
@@ -1925,6 +1920,32 @@ mod tests {
 
     const ME: EmpireId = EmpireId(1);
     const THEM: EmpireId = EmpireId(2);
+
+    /// A flag's picture gives only how bright it is (`0x747280`), so its
+    /// white is the empire's colour one step of 32 down: 30 for 31 in
+    /// cthis's pictures of the original.
+    #[test]
+    fn a_flag_is_a_step_darker_than_its_empires_colour() {
+        struct White;
+        impl Painter for White {
+            fn picture(&mut self, _: &str) -> Option<crate::image::Image> {
+                let mut p = crate::image::Image::new(20, 20);
+                p.rgba.fill(255);
+                Some(p)
+            }
+            fn text(&mut self, _: &str, _: &TextStyle) -> Option<crate::image::Image> {
+                None
+            }
+        }
+        let s = crate::system_screen::tests::three_planets(true);
+        let c = crate::scene::empire_color(&s, THEM);
+        let drawn = flag(&s, THEM, [0.0; 2], [20.0; 2], &mut White).unwrap();
+        for k in 0..3 {
+            let five = (c[k] * 255.0).round() as u32 >> 3;
+            let got = u32::from(drawn.image.rgba[k]);
+            assert_eq!(got, five * 31 / 32 * 255 / 31, "{k}");
+        }
+    }
 
     /// MILITARY STRENGTH counts the ships in task forces, but not those
     /// away on an Antaran expedition, nor the reserve.

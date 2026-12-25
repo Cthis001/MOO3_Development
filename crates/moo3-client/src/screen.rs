@@ -342,10 +342,11 @@ pub struct View {
     /// Texts, by their rect's name (`name#2` for its second), drawn off
     /// their place by so much, where the original was measured to.
     pub nudge: std::collections::BTreeMap<String, [f32; 2]>,
-    /// Colours the game tints a rect's white pictures with at run time
-    /// (`tBitmapInfoDisplay` and tile colour, `+0x4c`): by the rect's
-    /// name, `name@x,y`, `name#n` (the n-th rect of that name) or
-    /// `name/picture`.
+    /// Colours the game gives a picture at run time (`+0x4c` of its hook),
+    /// which leave only how bright it is
+    /// ([`coloured`](crate::system_screen::coloured)): a rect's `BINFODSP`
+    /// by the rect's name, `name@x,y` or `name#n` (the n-th rect of that
+    /// name); that or a tile by `name/picture`.
     pub tints: std::collections::BTreeMap<String, [u8; 3]>,
     /// The panel open from a tab (`SMRTAPTR`'s target): its tab is drawn
     /// pressed.
@@ -857,12 +858,14 @@ fn hidden(layout: &Layout, rect: &Node, name: &str, view: &View) -> bool {
     view.hide.contains(&format!("{prefix}{n}"))
 }
 
-/// The colour the view tints a rect's picture `picture` with, if any.
+/// The colour the view gives a rect's picture `picture`, if any. One given
+/// by the rect alone is its `BINFODSP`'s, not a `tile`'s.
 fn tint_of(
     layout: &Layout,
     rect: &Node,
     name: &str,
     picture: Option<&str>,
+    tile: bool,
     view: &View,
 ) -> Option<[u8; 3]> {
     if view.tints.is_empty() || name.is_empty() {
@@ -870,6 +873,9 @@ fn tint_of(
     }
     if let Some(c) = picture.and_then(|p| view.tints.get(&format!("{name}/{p}"))) {
         return Some(*c);
+    }
+    if tile {
+        return None;
     }
     if let Some(c) = view.tints.get(name) {
         return Some(*c);
@@ -885,16 +891,6 @@ fn tint_of(
         .position(|x| x.id == rect.id)
         .map_or(0, |i| i + 1);
     view.tints.get(&format!("{name}#{n}")).copied()
-}
-
-/// `image` with its colours multiplied by `c`.
-fn tinted(mut image: crate::image::Image, c: [u8; 3]) -> crate::image::Image {
-    for px in image.rgba.chunks_exact_mut(4) {
-        for k in 0..3 {
-            px[k] = ((u16::from(px[k]) * u16::from(c[k]) + 127) / 255) as u8;
-        }
-    }
-    image
 }
 
 /// Whether a check box shows ticked, if the view says: by its parent's
@@ -1389,8 +1385,9 @@ fn place(
             else {
                 continue;
             };
-            let mut image = match tint_of(layout, rect, &name, picture_name(hook), view) {
-                Some(c) => tinted(image, c),
+            let tile = !ICONS.contains(&class);
+            let mut image = match tint_of(layout, rect, &name, picture_name(hook), tile, view) {
+                Some(c) => crate::system_screen::coloured(image, c),
                 None => image,
             };
             if ICONS.contains(&class) && !view.fades.is_empty() {
@@ -2957,6 +2954,47 @@ mod tests {
                 text_hook(20, 2, words, flags, 3),
             ],
         }
+    }
+
+    /// The game gives a colour to one picture (`+0x4c` of its hook), so a
+    /// flag's white frame stays as it is, and the flag gives only how bright
+    /// it is (`0x747280`): cthis's picture of HISTORY has 31 of 31 in the
+    /// frame and 30 in the flag. A tile takes one by its picture's name.
+    #[test]
+    fn a_colour_is_for_one_picture_of_a_rect() {
+        struct White;
+        impl Painter for White {
+            fn picture(&mut self, _: &str) -> Option<Image> {
+                let mut p = Image::new(8, 8);
+                p.rgba.fill(255);
+                Some(p)
+            }
+            fn text(&mut self, _: &str, _: &TextStyle) -> Option<Image> {
+                None
+            }
+        }
+        let mut flag = rect(1, [0, 0, 0, 0, 10], [0.0, 0.0], [22.0, 22.0]);
+        flag.name = tag("Flag");
+        let l = Layout {
+            name: "Row".into(),
+            flags: 0,
+            nodes: vec![
+                flag,
+                hook(10, 1, 11, "SMSTTILE", Value::Str("edge".into())),
+                hook(11, 1, 0, "BINFODSP", Value::Str("pflag".into())),
+            ],
+        };
+        let drawn = |key: &str| {
+            let mut view = View::default();
+            view.tints.insert(key.into(), [0, 0, 255]);
+            let placed = lay_out(&l, [0.0, 0.0], &view, &mut White);
+            let first = |p: &Placed| [p.image.rgba[0], p.image.rgba[1], p.image.rgba[2]];
+            let ends = [placed.first().unwrap(), placed.last().unwrap()];
+            ends.map(first)
+        };
+        let (white, blue) = ([255; 3], [0, 0, 246]);
+        assert_eq!(drawn("Flag"), [white, blue]);
+        assert_eq!(drawn("Flag/edge"), [blue, white]);
     }
 
     /// A box 100 by 40 scrolling the text `List` (90 wide, 16-high lines),
