@@ -1176,8 +1176,8 @@ struct Hud {
     /// The department frame sliding open or shut, in the game's window
     /// (a screenshot shows screens open).
     slides: Option<moo3_client::slide::Slides>,
-    /// The map's star pictures as last laid out, which go under its
-    /// nebulae.
+    /// The map's stars, banners and ship pictures as last laid out, which
+    /// go under its nebulae.
     stars: Vec<Placed>,
     /// The map's task force pictures by name (`HumNavIcon` ...), read
     /// once.
@@ -12158,7 +12158,9 @@ impl Hud {
     /// The stars as the original draws them on the map: each its
     /// picture, centred on it, and the name of a star an empire holds
     /// under it in that empire's colour (the selected star's name is on
-    /// its marker instead).
+    /// its marker instead). First what the nebulae's light falls on: the
+    /// stars, their banners and the ship pictures; then the words, which
+    /// the original draws last (`0x5688c0`).
     fn map_stars(
         &self,
         state: &GameState,
@@ -12224,7 +12226,7 @@ impl Hud {
                 let image = match tint {
                     Some(c) => {
                         let c = [c[0], c[1], c[2]].map(|v| (v * 255.0).round() as u8);
-                        moo3_client::system_screen::tinted(p.clone(), c)
+                        moo3_client::system_screen::coloured(p.clone(), c)
                     }
                     None => p.clone(),
                 };
@@ -12240,7 +12242,7 @@ impl Hud {
             if self.borders {
                 let tall = under.last().map_or(0.0, |p| p.size[1]);
                 let top = [px[0], px[1] - tall / 2.0];
-                out.extend(self.star_mark(state, star.id, player, top, painter));
+                under.extend(self.star_mark(state, star.id, player, top, painter));
             }
             let label = scene::star_label(state, star.id, player);
             let (Some(c), Some(style)) = (label, style.as_ref()) else {
@@ -12278,7 +12280,7 @@ impl Hud {
                 ));
             }
         }
-        out.extend(self.map_fleets(state, player, queued, camera, painter, (lo, hi)));
+        under.extend(self.map_fleets(state, player, queued, camera, painter, (lo, hi)));
         // The turns to the star under the pointer, 20 to its right
         // (`TFrcsETA`, 17 high).
         let arrival = self.arrival(state, player, queued);
@@ -12318,7 +12320,7 @@ impl Hud {
         painter: &mut InstallPainter<'_>,
     ) -> Vec<Placed> {
         use moo3_client::scene::{self, Side};
-        use moo3_client::system_screen::tinted;
+        use moo3_client::system_screen::coloured;
         let Some(mark) = scene::star_mark(state, star, player) else {
             return Vec::new();
         };
@@ -12340,7 +12342,7 @@ impl Hud {
         if let Some((name, grey)) = mark.frame {
             if let Some(p) = moo3_client::screen::Painter::picture(painter, name) {
                 up = 28.0;
-                stand(if grey { tinted(p, [123; 3]) } else { p }, 0.0);
+                stand(if grey { coloured(p, [123; 3]) } else { p }, 0.0);
             }
         }
         let flag = match mark.side {
@@ -12351,7 +12353,7 @@ impl Hud {
             Side::Empire(e) => state.empire(e).and_then(|x| {
                 let name = format!("pflag{:02}_g", x.flag);
                 let p = moo3_client::screen::Painter::picture(painter, &name)?;
-                Some(tinted(p, bytes(scene::empire_color(state, e))))
+                Some(coloured(p, bytes(scene::empire_color(state, e))))
             }),
         };
         if let Some(p) = flag {
@@ -12376,7 +12378,7 @@ impl Hud {
         (lo, hi): ([f32; 2], [f32; 2]),
     ) -> Vec<Placed> {
         let scale = painter.scale;
-        let mut out = Vec::new();
+        let (mut out, mut again) = (Vec::new(), Vec::new());
         let icon_for = |owner: EmpireId, painter: &mut InstallPainter<'_>| -> Option<Image> {
             let name = moo3_client::system_screen::nav_icon(state, owner)?;
             let mut icons = self.nav_icons.borrow_mut();
@@ -12429,10 +12431,11 @@ impl Hud {
                     image: arrow,
                 });
             }
-            // Twice, which makes its soft parts more solid.
             out.push(ship.clone());
-            out.push(ship);
+            again.push(ship);
         }
+        // All a second time, which makes their soft parts more solid.
+        out.extend(again);
         out
     }
 
@@ -17967,6 +17970,31 @@ mod tests {
     fn star_named(state: &GameState, name: &str) -> moo3_core::StarId {
         let at = state.galaxy.names.iter().position(|n| n == name).unwrap();
         moo3_core::StarId(at as u32)
+    }
+
+    /// The clouds' light falls on the banners and the ship pictures, which
+    /// go under it with the stars; the names lie over it (`0x5688c0`).
+    #[test]
+    fn ships_and_banners_lie_under_the_clouds() {
+        let Some((mut hud, state, me)) = klackon_map() else {
+            return;
+        };
+        hud.borders = true;
+        let mut camera = Camera::new([800.0, 600.0]);
+        let star = star_named(&state, "Achird");
+        camera.center = camera.flat(moo3_client::scene::star_point(&state, star).unwrap());
+        camera.zoom = 6.0;
+        let over = hud.pictures(&state, me, &[], &camera);
+        let assets = hud.assets.as_mut().unwrap();
+        let frame = assets.picture_named("ico_TFframe_base").unwrap();
+        let ship = hud.nav_icons.borrow()["InsNavIcon"].clone().unwrap();
+        let has = |all: &[Placed], image: &Image| all.iter().filter(|p| p.image == *image).count();
+        assert!(has(&hud.stars, &frame) > 0);
+        assert!(has(&hud.stars, &ship) > 1, "each drawn twice");
+        assert_eq!((has(&over, &frame), has(&over, &ship)), (0, 0));
+        let labels = hud.star_labels.borrow();
+        assert!(labels.values().any(|l| has(&over, l) > 0));
+        assert!(labels.values().all(|l| has(&hud.stars, l) == 0));
     }
 
     /// Escape leaves the picked star, the fleet panel and GAME MENU as they

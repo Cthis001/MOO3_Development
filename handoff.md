@@ -3,9 +3,11 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before
-(unrest in new games is chance) is in
-[`docs/handoffs/early-unrest/`](docs/handoffs/early-unrest/handoff.md); its "Left" is
-done here. The older handoffs it names still stand.
+(ships and banners on the star map) is in
+[`docs/handoffs/map-fleets-and-banners/`](docs/handoffs/map-fleets-and-banners/handoff.md):
+its "Left" still stands. That of
+[`docs/handoffs/early-unrest/`](docs/handoffs/early-unrest/handoff.md) is done here. The
+older handoffs they name still stand.
 
 ## What this thread did
 

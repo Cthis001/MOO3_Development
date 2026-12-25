@@ -607,9 +607,9 @@ impl Painter {
         out
     }
 
-    /// Clears `target` and draws the scene on it: the lanes, the star
-    /// pictures (`stars`) over them, and the nebulae's light and the dust
-    /// over those, as the original does (`0x5688c0`).
+    /// Clears `target` and draws the scene on it: the lanes, the stars,
+    /// banners and ships (`stars`) over them, the nebulae's light and the
+    /// dust over those, and the routes, as the original does (`0x5688c0`).
     pub fn paint(
         &mut self,
         queue: &wgpu::Queue,
@@ -1067,7 +1067,7 @@ impl Renderer {
         self.painter.time = seconds;
     }
 
-    /// The map's star pictures, under its nebulae.
+    /// The map's stars, banners and ships, under its nebulae.
     pub fn set_stars(&mut self, pictures: &[Placed]) {
         self.stars.set(&self.device, &self.queue, pictures);
     }
