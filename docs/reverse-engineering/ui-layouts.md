@@ -2112,7 +2112,18 @@ The larger ECONOMICS panel (`0x576ac0`, `0x577470`):
     (`0x577e52`), cleared as the panel is filled (`0x572c26`). So a slider moved
     and put back, or moved and then pushed by another, is still the person's;
     one only pushed is not (`PushSpendingShare` in the port), and the empire's
-    AI does not keep it. `0x572060` applies an order to the planet at once
+    AI does not keep it. Every load of the planet (`0x572b30`, called at
+    `0x491e47`, `0x49425d` and `0x571c6e`) clears the bits: the screen opened,
+    the next or previous planet, back from a department, the SitRep or the
+    encyclopedia, a planet picked in the star system view. Not another panel
+    of the screen, nor the system view covered and shown again. So the six
+    orders sent at the end of the second visit make the first visit's moved
+    slider a pushed one (`Session::planet_loaded`; in
+    [`original-bugs.md`](../original-bugs.md)). The tax order always has
+    `+0x10` 0, and goes only if the rate differs from the planet's, which by
+    then has the first visit's: closed twice it sends nothing more, and the
+    old rate put back in a second visit is an order. `0x572060` applies an
+    order to the planet at once
     (`0x6faf70`). The port gives the orders as the button is let go and shows
     the planet as they leave it (`main_screen::ordered_planet`).
 - **Signs**: `ico_nomorespending` when the money has nowhere to go: an empty
