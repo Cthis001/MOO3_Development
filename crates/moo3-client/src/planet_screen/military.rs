@@ -695,5 +695,5 @@ fn species(g: &Game, owner: EmpireId) -> i64 {
 
 /// A building's name: its technology's, else its code.
 pub(super) fn tech_name(g: &Game, id: moo3_sim::modifiers::Tag) -> String {
-    ms::Names::get(&g.names.techs, &id.to_string())
+    g.names.tech_name(&id.to_string())
 }
