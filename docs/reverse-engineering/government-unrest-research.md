@@ -736,17 +736,23 @@ left, then takes a turn and 2 from the weight off each. With such a record:
 
 So a rate a person sets holds for about five turns, then the viceroy
 eases off it. The viceroy's own orders carry `+0x10` (the planet) and
-make no record. The new-game screen (`0x578ba0`) issues orders 4 and 5 at
-the empire's own id, so the records in the saves (targets `0x0400002C`
-and so on, weights 28 and 30) never match a planet. Where slot 15 is
-called was not found; the port ages the records at the start of each
-turn's orders, which the saves cannot tell apart.
+make no record. The finance screen (`0x4225d0`) issues orders 4 and 5 at
+the empire's own id, so those records in the saves (targets `0x0400002C`
+and so on, weights 28 and 30) never match a planet; the planet screen
+(`0x578ba0`) gives the ones that do.
+
+*When they age* ([plan](../plans/kept-orders.md)): slot 15 is called from
+`0x6737c4` (`tEmpire` slot 44) alone, once per empire in the galaxy's ageing
+(`0x4ac190`), after the turn's orders and before the autosave. So a record made
+this turn has 9 turns left in the next autosave, and the viceroys that run as
+that turn opens read it so. Loading does not age them. One at 0 turns is saved
+and read once more.
 
 **In the port**: `empire.kept_orders` (`government::KeptOrder`), kept by
-`SetPlanetTax` from a person and aged in `apply_orders`, and
+`SetPlanetTax` from a person and aged with the galaxy (`age_kept_orders`), and
 `government::kept_step` into `viceroy_rate` (tests
-`a_kept_tax_order_holds_the_viceroy_back`, `real_viceroy_switch`). Saves
-from the original bring no records in. Because the rate is
+`a_kept_tax_order_holds_the_viceroy_back`, `real_viceroy_switch`). Those in a
+save from the original are read in (`original::kept_orders`). Because the rate is
 stored as `n / 1000` truncated to 1/65536, it reads back one lower the
 next turn, so the rate climbs by 9 thousandths a turn after the first.
 

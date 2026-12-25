@@ -11,7 +11,7 @@
 use moo3_core::{EmpireId, Fixed, ShipId, StarId, TaskForceId, Vec2};
 use moo3_data::gam::galaxy as gam;
 use moo3_data::gam::galaxy::Slot;
-use moo3_data::gam::players::{Player, Position, Ship as Flotilla};
+use moo3_data::gam::players::{Player, Position, Ship as Flotilla, Trade};
 use moo3_data::gam::small;
 use moo3_data::gam::Header;
 
@@ -22,7 +22,7 @@ use crate::economy::{AreaKind, Areas, Ledger};
 use crate::empire::{Controller, Empire, BUDGET_ITEMS, COLOURS, FLAGS};
 use crate::fleet::{Design, Fleets, Rings, Ship, TaskForce};
 use crate::galaxy::{Galaxy, Nebula, Star, StarKind, Wormhole};
-use crate::government::TaxRates;
+use crate::government::{KeptOrder, TaxRates};
 use crate::ground::{Trooper, UnitRows};
 use crate::homeworld::RaceRules;
 use crate::lanes::Lane;
@@ -554,6 +554,38 @@ fn race_tag(tag: &str) -> Option<(i64, i64)> {
 fn star_and_orbit(reference: u32) -> (StarId, u8) {
     let b = reference.to_be_bytes();
     (StarId(u32::from(b[1])), b[2])
+}
+
+/// The orders for a planet's tax rate (4) and spending shares (6) a person
+/// gave that the empire's AI still keeps (`tAICommerce` `+0x1c`, read by
+/// `0x5cd8e0` and used as saved). The target is an id (`0x68fea0`): the owner
+/// in the top six bits, what it is in the next three (6 for a planet), the
+/// orbit in bits 12 to 15 and the star in the lowest byte. Those at the
+/// empire's own id are its finance screen's, and hold no viceroy back.
+fn kept_orders(saved: &[Trade]) -> Vec<KeptOrder> {
+    let one = |t: &Trade| {
+        let id = t.field_38[0];
+        if (id >> 23) & 7 != 6 {
+            return None;
+        }
+        let number = |k: usize| i64::try_from(t.tags[k]).ok();
+        // The viceroy passes over a tax record without the mark at `+0x34`;
+        // the spending split does not look.
+        let (category, value) = match t.field_30 {
+            4 if t.field_34 != 0 => (None, number(0)?),
+            6 => (Some(u8::try_from(t.tags[0]).ok()?), number(1)?),
+            _ => return None,
+        };
+        Some(KeptOrder {
+            star: StarId(id & 0xff),
+            orbit: (id >> 12) as u8 & 0xf,
+            category,
+            value,
+            weight: fixed(t.field_40[0]),
+            turns: t.field_50[1] as i8,
+        })
+    };
+    saved.iter().filter_map(one).collect()
 }
 
 /// The orbit of the planet that collects the system's tax: the system's
@@ -1238,6 +1270,7 @@ pub fn empires(
         // Planets its AI has already sent a colony ship to. Those of a
         // task force on its way are dropped in [`fleets`].
         let ai = p.empire.unit.ai.as_ref();
+        m.kept_orders = ai.map_or_else(Vec::new, |a| kept_orders(&a.commerce));
         let military = ai.and_then(|a| a.military.as_ref());
         if let Some(military) = military {
             m.colony_targets = targets(&military.marks[0]);
@@ -2199,6 +2232,41 @@ pub fn new_orions_star(players: &[moo3_data::gam::players::Player]) -> Option<St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kept_taxes_and_shares_are_read_from_a_save() {
+        // The person's records in the original's turn 5 save after the tax
+        // was raised and the military slider moved on turn 1; then one at the
+        // empire's own id and one of another type.
+        let record = |kind, target, tags: [u64; 3], turns| Trade {
+            tags: [tags[0], tags[1], tags[2], 0, 0],
+            field_28: 0,
+            data: Vec::new(),
+            field_30: kind,
+            field_34: 1,
+            field_38: [target, 0],
+            field_40: [8 << 16, 2 << 16],
+            field_50: [45, turns],
+        };
+        let saved = [
+            record(4, 0x0700_5007, [250, 0, 0], 6),
+            record(6, 0x0700_5007, [1, 149, 27], 8),
+            record(4, 0x0400_002c, [105, 0, 0], 7),
+            record(61, 0x0700_3019, [1, 0, 0], 4),
+        ];
+        let kept = |category, value, turns| KeptOrder {
+            star: StarId(7),
+            orbit: 5,
+            category,
+            value,
+            weight: Fixed::from_int(8),
+            turns,
+        };
+        assert_eq!(
+            kept_orders(&saved),
+            [kept(None, 250, 6), kept(Some(1), 149, 8)]
+        );
+    }
 
     #[test]
     fn saved_targets_keep_their_order_and_share() {

@@ -171,6 +171,30 @@ fn played() -> SaveGame {
             b.push(Command::SetName {
                 name: format!("Name {turn}"),
             });
+            // Taxes and spending set by hand, which hold the viceroy a while.
+            if turn == 2 {
+                let home = state.empires[1].home.unwrap();
+                let system = state.galaxy.systems[home.0 as usize].as_ref().unwrap();
+                let p = system.planets.iter().find(|p| p.owner == Some(me)).unwrap();
+                let (star, orbit) = (home, p.orbit);
+                b.push(Command::SetPlanetTax {
+                    star,
+                    orbit,
+                    rate: 300,
+                });
+                b.push(Command::SetSpendingShare {
+                    star,
+                    orbit,
+                    category: 1,
+                    share: 600,
+                });
+                b.push(Command::PushSpendingShare {
+                    star,
+                    orbit,
+                    category: 5,
+                    share: 100,
+                });
+            }
             orders.push(b);
         }
         let report = state.advance(&orders);
@@ -216,6 +240,42 @@ fn saves_of_earlier_builds_load() {
 
 const CHANGED: &str = "the turn's rules or the save's layout changed: see \
     \"When a rule changes\" in docs/decisions/save-format.md";
+
+/// A game begun from one of the original's saves by a build that dropped the
+/// person's kept orders loads from the start that build made.
+#[test]
+fn a_game_begun_without_the_originals_kept_orders_loads() {
+    let kept = moo3_sim::government::KeptOrder {
+        star: StarId(0),
+        orbit: 1,
+        category: None,
+        value: 250,
+        weight: Fixed::from_int(8),
+        turns: 6,
+    };
+    let start = |past: moo3_sim::PastRules| {
+        let mut state = first(&self::start());
+        if !past.before_kept_orders {
+            state.empires[1].kept_orders = vec![kept.clone()];
+        }
+        Ok(state)
+    };
+    let [today, before] = [moo3_sim::PastRules::default(), moo3_sim::PastRules::ALL[0]];
+    for past in [today, before] {
+        let mut state = start(past).unwrap();
+        let mut save = SaveGame::new([1; 32], [2; 32], self::start());
+        save.original = Some(Vec::new());
+        for _ in 0..3 {
+            let report = state.advance_by(&[], past);
+            save.record(&[], report.hash.full);
+        }
+        let (loaded, _) = save.replay_started(start).unwrap();
+        assert_eq!(loaded, state, "{past:?}");
+        // A damaged one still stops.
+        save.turns[1].hash ^= 1;
+        assert!(save.replay_started(start).is_err());
+    }
+}
 
 /// This build plays and writes the kept save of its own [`PROTOCOL`]
 /// exactly. When it does not, saves and network games of the build before

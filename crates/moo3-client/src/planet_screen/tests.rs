@@ -757,6 +757,20 @@ fn the_economics_panel_sets_funding_and_the_gift() {
     assert_eq!(d.view(1).texts["MiltFndR"], "0%");
     let of = |c: &&Command| matches!(c, Command::SetSpendingShare { category: 5, .. });
     assert_eq!(d.orders.iter().filter(of).count(), 1);
+    // Only the slider moved is the person's order; those it pushed down are not.
+    assert_eq!(shares_of(&d.orders).len(), 1, "{:?}", d.orders);
+    let pushed = |c: &&Command| matches!(c, Command::PushSpendingShare { share: 0, .. });
+    assert!(d.orders.iter().any(|c| pushed(&c)), "{:?}", d.orders);
+    // One moved by hand stays so when another pushes it.
+    let military = moo3_sim::spending::MILITARY;
+    let before = d.orders.clone();
+    d.slide(military, 30.0);
+    d.slide(research, 80.0);
+    let hand = [(5, 1000), (military as u8, 0)];
+    let mut both = shares_of(&d.orders);
+    both.sort_unstable_by_key(|s| std::cmp::Reverse(s.0));
+    assert_eq!(both, hand);
+    d.orders = before;
     d.slide(research, 5.0);
     assert_eq!(d.orders.iter().filter(of).count(), 1);
     // Dragged again, the bar's order takes the place of the last.
@@ -1326,11 +1340,11 @@ fn a_dragged_slider_changes_the_figures_as_the_originals_on_turn_200() {
         assert_eq!(shares_of(&d.orders), [(1, 512)]);
         assert_eq!(d.view(1).texts["MiltFndR"], "51%");
         assert_eq!(money(d), AFTER);
-        // Back again, the first figures; within a thousandth nothing is
-        // left to order.
+        // Back again, the first figures. It is still the person's order, as
+        // in the original: the slider was moved.
         d.slide(1, -35.0);
         assert_eq!(money(d), BEFORE);
-        assert!(d.orders.is_empty(), "{:?}", d.orders);
+        assert_eq!(shares_of(&d.orders), [(1, 45)]);
     });
 }
 

@@ -1,31 +1,35 @@
-# Handoff: ships and banners on the star map (row 7.14), 2026-12-25
+# Handoff: hand-set taxes and spending are kept as the original keeps them (row 9.8), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before
-(unrest in new games) is in
-[`docs/handoffs/early-unrest/`](docs/handoffs/early-unrest/handoff.md):
-its "Left" still stands, and so do the older handoffs it names.
+(ships and banners on the star map) is in
+[`docs/handoffs/map-fleets-and-banners/`](docs/handoffs/map-fleets-and-banners/handoff.md):
+its "Left" still stands. That of
+[`docs/handoffs/early-unrest/`](docs/handoffs/early-unrest/handoff.md) is done here. The
+older handoffs they name still stand.
 
 ## What this thread did
 
-Plan and causes:
-[`docs/plans/map-fleets-and-banners.md`](docs/plans/map-fleets-and-banners.md). The
-rules: [`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md), "What the map draws
-over what, and pictures in a colour". Client only.
+Plan, trace and figures: [`docs/plans/kept-orders.md`](docs/plans/kept-orders.md).
 
-* Ship pictures, their arrows and the banners go in `Hud::stars`, the layer under the
-  nebulae, so the clouds' light falls on them. Names stay over it. That was the whole
-  difference at Achird and Tania; no state of a task force matters.
-* `system_screen::coloured` follows the original's drawer to the step, and also colours
-  the flags, the grey frames and the stars with Borders on.
-* `scene::star_mark`: a capital counts as having a Mobilization Center, so capitals have
-  the `_baseseat` frame, grey for other empires'.
+* An original save's kept tax and spending orders are read (`original::kept_orders`).
+* Only the slider the person moved is their order; the ones it pushed go out as
+  `PushSpendingShare`. A tax rate put back gives no order.
+* Kept orders age after the turn's orders, before the next turn opens. Before, a
+  hand-set tax held the viceroy one turn too long.
+* `PROTOCOL` is 35, with a kept save. `PastRules::before_kept_orders` keeps older saves
+  loading; for a game begun from an original save, load through
+  `SaveGame::replay_started`, which can also start it as the older builds did.
+* `crates/moo3-sim/tests/kept_orders.rs` prints a save's kept orders and the bank.
+* QA's lower food and tax on KLACKON turn 202 is the dice, not these orders: over 400
+  seeds the original's figures lie inside the port's spread
+  ([`docs/plans/food-turn-202.md`](docs/plans/food-turn-202.md)).
 
 ## Left
 
-* `tinted`, a plain multiply, is still used for the star system screen's rings and marks,
-  the picked star's panel flags and the PLANETS list. Whether the original draws those
-  with `0x747280` too was not read.
-* The turns written beside a star (ETA) and the picked star's marker lie over everything
-  in the port; their place in the original's order was not read.
+* The spending shares after the turn 5 save were not held against later saves of the
+  original; the tax rates were, and match on six turns.
+* Opening the planet's screen again the same turn makes the original forget which
+  slider was moved ([`docs/original-bugs.md`](docs/original-bugs.md)): read, not watched,
+  and not copied.

@@ -266,6 +266,11 @@ These original faults are corrected:
   and the star's own lists show it. Pressing `b` lists it (read in the code, not watched). The port
   does the same ([ui-layouts.md](reverse-engineering/ui-layouts.md), "The map's list of ship pictures").
 
+* **Opening a planet's screen again can make its viceroy forget a slider moved the same turn.** Each
+  time the screen closes it sends all six shares again, marked as moved only if moved since it
+  opened (`0x578ba0`), and the new order takes the old one's place (`0x572060`). The share still
+  counts, but the empire's AI does not keep it. Read, not watched. The port does not copy it: a
+  slider moved stays the person's for the turn.
 * **How bright a tinted, see-through picture comes out depends on the bits of its colours**
   (`0x747280`): it takes red OR green OR blue, not the largest or an average. So the edge of a grey
   banner frame is a shade darker than its inside, though both have the same colour. The port does the

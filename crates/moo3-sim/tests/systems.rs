@@ -3858,12 +3858,13 @@ fn real_kept_shares_hold_the_viceroy() {
     let kept = &s.empires[1].kept_orders;
     assert_eq!(kept.len(), 1, "{kept:?}");
     assert_eq!(kept[0].category, Some(category));
+    // The turn that carried it out aged it once already (`0x6737c4`).
+    assert_eq!(kept[0].turns, moo3_sim::government::KEPT_SHARE_TURNS - 1);
     let mut still = 0;
     let mut free = false;
     for _ in 0..15 {
-        let mut aged = s.empires[1].kept_orders.clone();
-        moo3_sim::government::age_kept_orders(&mut aged);
-        let requests = moo3_sim::government::kept_shares(&aged, home, orbit);
+        let kept = &s.empires[1].kept_orders;
+        let requests = moo3_sim::government::kept_shares(kept, home, orbit);
         let now = i64::from(planet(&s).budget.shares[usize::from(category)]);
         match requests.first() {
             // Held to the AU (the share is the least that pays it), unless
@@ -3878,6 +3879,32 @@ fn real_kept_shares_hold_the_viceroy() {
         s.advance_turn();
     }
     assert_eq!(still, 12);
+    // A share another slider pushed counts, but is not kept, and leaves the
+    // person's own order for it be.
+    let give = |s: &mut moo3_sim::GameState, c: Command| {
+        let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+        b.push(c);
+        let mut next = s.clone();
+        let report = next.advance(&[b]);
+        assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+        next
+    };
+    let push = Command::PushSpendingShare {
+        star: home,
+        orbit,
+        category,
+        share: 123,
+    };
+    let set = Command::SetSpendingShare {
+        star: home,
+        orbit,
+        category,
+        share,
+    };
+    assert!(give(&mut s, push.clone()).empires[1].kept_orders.is_empty());
+    let mut s = give(&mut s, set);
+    let kept = give(&mut s, push).empires[1].kept_orders.clone();
+    assert_eq!((kept.len(), kept[0].value), (1, i64::from(share)));
     assert!(free, "the viceroy never took over");
 }
 
@@ -4030,6 +4057,7 @@ fn real_viceroy_switch() {
         (kept[0].star, kept[0].orbit, kept[0].value),
         (home, orbit, 50)
     );
+    assert_eq!(kept[0].turns, moo3_sim::government::KEPT_TAX_TURNS - 1);
     for _ in 0..3 {
         s.advance_turn();
         let p = planet(&s);
@@ -4057,11 +4085,9 @@ fn real_viceroy_switch() {
     // starts at twice the ruler's ability and 5), and is gone eleven
     // turns after the order.
     for _ in 0..7 {
-        // The turn ages the record before the viceroy reads it.
-        let mut aged = s.empires[1].kept_orders.clone();
-        moo3_sim::government::age_kept_orders(&mut aged);
-        let step = moo3_sim::government::kept_step(&aged, home, orbit);
         s.advance_turn();
+        // The viceroy read the record as the turn left it.
+        let step = moo3_sim::government::kept_step(&s.empires[1].kept_orders, home, orbit);
         let p = planet(&s);
         let now = (p.tax_rate * moo3_core::Fixed::from_int(1000)).trunc();
         // (A step of 10 is the viceroy's own: no pull toward the order.)
@@ -9172,7 +9198,7 @@ fn a_planet_taken_on_the_ground_loses_its_queues_and_orbitals() {
     }];
     // Played by the rules of the build before, all of it stays.
     let mut past = s.clone();
-    let rules = moo3_sim::PastRules::ALL[1];
+    let rules = moo3_sim::PastRules::ALL[2];
     assert!(rules.before_lost_orbitals && !rules.lost_queue_keeps_places);
     assert_eq!(past.advance_by(&[], rules).ground[0].result, CONQUERED);
     assert_eq!(planet_at(&mut past, star, orbit).owner, Some(me));

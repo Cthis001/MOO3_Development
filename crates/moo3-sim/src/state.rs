@@ -252,12 +252,29 @@ pub struct PastRules {
     /// An empire that is a person's again by [`Command::SetController`] goes
     /// that turn without its advisers, as until network protocol 33.
     pub back_without_advisers: bool,
+    /// The orders for taxes and spending an empire's AI keeps age as the next
+    /// turn is played, so a tax order holds the viceroy a turn too long, and
+    /// those in one of the original's saves are not read
+    /// ([`GameState::from_original_by`]), as until network protocol 34.
+    pub before_kept_orders: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 9] = [
+    pub const ALL: [PastRules; 10] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -268,6 +285,7 @@ impl PastRules {
             gifts_cost_giver: false,
             recruits_train_twice: false,
             back_without_advisers: true,
+            before_kept_orders: true,
         },
         PastRules {
             migration_by_star: false,
@@ -279,6 +297,7 @@ impl PastRules {
             gifts_cost_giver: false,
             recruits_train_twice: false,
             back_without_advisers: true,
+            before_kept_orders: true,
         },
         PastRules {
             migration_by_star: false,
@@ -290,6 +309,7 @@ impl PastRules {
             gifts_cost_giver: false,
             recruits_train_twice: false,
             back_without_advisers: true,
+            before_kept_orders: true,
         },
         PastRules {
             migration_by_star: false,
@@ -301,6 +321,7 @@ impl PastRules {
             gifts_cost_giver: false,
             recruits_train_twice: false,
             back_without_advisers: true,
+            before_kept_orders: true,
         },
         PastRules {
             migration_by_star: false,
@@ -312,6 +333,7 @@ impl PastRules {
             gifts_cost_giver: false,
             recruits_train_twice: false,
             back_without_advisers: true,
+            before_kept_orders: true,
         },
         PastRules {
             migration_by_star: true,
@@ -323,6 +345,7 @@ impl PastRules {
             gifts_cost_giver: false,
             recruits_train_twice: false,
             back_without_advisers: true,
+            before_kept_orders: true,
         },
         PastRules {
             migration_by_star: true,
@@ -334,6 +357,7 @@ impl PastRules {
             gifts_cost_giver: false,
             recruits_train_twice: false,
             back_without_advisers: true,
+            before_kept_orders: true,
         },
         PastRules {
             migration_by_star: true,
@@ -345,6 +369,7 @@ impl PastRules {
             gifts_cost_giver: true,
             recruits_train_twice: false,
             back_without_advisers: true,
+            before_kept_orders: true,
         },
         PastRules {
             migration_by_star: true,
@@ -356,6 +381,7 @@ impl PastRules {
             gifts_cost_giver: true,
             recruits_train_twice: true,
             back_without_advisers: true,
+            before_kept_orders: true,
         },
     ];
 }
@@ -506,6 +532,17 @@ impl GameState {
     /// port keeps and the save does not (leaders, ground forces,
     /// colonies' own figures) starts as in a new game.
     pub fn from_original(data: &[u8], file: &str, config: &GalaxyConfig) -> Result<Self, String> {
+        Self::from_original_by(data, file, config, PastRules::default())
+    }
+
+    /// [`Self::from_original`] as an earlier build did it, for a game that was
+    /// begun from the save on that build.
+    pub fn from_original_by(
+        data: &[u8],
+        file: &str,
+        config: &GalaxyConfig,
+        past: PastRules,
+    ) -> Result<Self, String> {
         let first_draw = moo3_core::rng::draws();
         let err = |e: moo3_data::DataError| e.to_string();
         let save = moo3_data::gam::Save::parse(file, data).map_err(err)?;
@@ -539,6 +576,9 @@ impl GameState {
         let orion = crate::original::new_orions_star(&players);
         let mut galaxy = crate::original::galaxy(&g, orion);
         let mut e = crate::original::empires(&header, &players, &g, &races, &mut galaxy);
+        if past.before_kept_orders {
+            e.empires.iter_mut().for_each(|x| x.kept_orders.clear());
+        }
         // An empire that broke away takes a low slot too, but was not there
         // on the first turn the power graph has: the computer plays it.
         if let Some(first) = small.power.entries.first() {
@@ -1466,7 +1506,15 @@ impl GameState {
             match phase {
                 Phase::ApplyOrders => self.apply_orders(orders, &mut report, &mut steps),
                 // Filled in as the systems are built (plan 3.4 onward).
-                Phase::AgeGalaxy => self.age_galaxy(&mut steps),
+                Phase::AgeGalaxy => {
+                    self.age_galaxy(&mut steps);
+                    // Each empire's AI ages the orders it keeps, this turn's
+                    // too (empire slot 44, `0x6737c4`): the viceroys of the
+                    // turn that opens next see them as the autosave has them.
+                    if !self.past.before_kept_orders {
+                        self.age_kept_orders();
+                    }
+                }
                 Phase::FindBattles => {
                     // Before the battles too (turn step 8).
                     self.clear_lost_task_forces();
@@ -4699,6 +4747,12 @@ impl GameState {
             .for_each(|t| t.duty = None);
     }
 
+    fn age_kept_orders(&mut self) {
+        for e in &mut self.empires {
+            crate::government::age_kept_orders(&mut e.kept_orders);
+        }
+    }
+
     fn apply_orders(
         &mut self,
         orders: &[CommandBuffer],
@@ -4724,11 +4778,8 @@ impl GameState {
                 }
             }
         }
-        // Each empire's AI ages the orders it keeps as its turn starts
-        // (`tAICommerce` slot 15), before this turn's orders are carried
-        // out.
-        for e in &mut self.empires {
-            crate::government::age_kept_orders(&mut e.kept_orders);
+        if self.past.before_kept_orders {
+            self.age_kept_orders();
         }
         // What each empire's units cost as the turn finds them (`+0x2bc`
         // and `+0x2c0`, kept by the economy turn): what the finance
@@ -5105,6 +5156,7 @@ impl GameState {
                 | Command::BuildArea { .. }
                 | Command::BuildBuilding { .. }
                 | Command::SetSpendingShare { .. }
+                | Command::PushSpendingShare { .. }
                 | Command::TurnTimeUsed { .. },
             ) => Err(Rejection::NotAllowed),
             (
@@ -5373,6 +5425,12 @@ impl GameState {
                     orbit,
                     category,
                     share,
+                }
+                | Command::PushSpendingShare {
+                    star,
+                    orbit,
+                    category,
+                    share,
                 },
             ) => {
                 if usize::from(*category) >= crate::spending::CATEGORIES || *share > 1000 {
@@ -5394,7 +5452,10 @@ impl GameState {
                         ))
                     })?;
                 planet.budget.shares[usize::from(*category)] = *share;
-                if !self.governs(id) {
+                // One another slider pushed is not kept, and leaves an older
+                // kept one be (the order's `+0x10` is 1, `0x61ce10`).
+                let moved = matches!(command, Command::SetSpendingShare { .. });
+                if moved && !self.governs(id) {
                     self.keep_order(
                         id,
                         (*star, *orbit),

@@ -85,8 +85,8 @@ are 3778 (original 3777, port before 3781). The one point is not explained.
 
 **Differences left**
 
-* Categories lowered because another took more than was left are ordered as the
-  person's own. The original marks them as not moved by the person.
+* Done since ([`kept-orders.md`](kept-orders.md)): categories lowered because
+  another took more than was left are no longer ordered as the person's own.
 * A new tax rate changes the income shown at once. The original shows it once
   the screen is closed and opened again.
 * The held bar and arrows (repeat after 0.5 s and 1 s, then every 0.1 s) follow

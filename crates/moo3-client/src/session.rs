@@ -244,8 +244,18 @@ impl Session {
                 );
             }
             let shows = command.shows_at_once();
+            // A planet's tax rate put back as it was gives none either
+            // (`0x578ba0` compares the two).
+            let same_rate = match command {
+                Command::SetPlanetTax { star, orbit, rate } => {
+                    let star = star.0 as usize;
+                    crate::main_screen::planet_at(&self.state, star, orbit)
+                        .is_some_and(|p| crate::main_screen::planet_tax(p, star, &[]) == rate)
+                }
+                _ => false,
+            };
             // A mark put back as it was needs no order.
-            if mark.is_none_or(|(design, on)| self.is_obsolete(design) != on) {
+            if !same_rate && mark.is_none_or(|(design, on)| self.is_obsolete(design) != on) {
                 self.queued.push(command);
             }
             if shows {
@@ -561,6 +571,26 @@ mod tests {
             Command::SetSystemTax { rate: 38 },
         ];
         assert_eq!(s.queued(), last);
+    }
+
+    #[test]
+    fn a_planets_rate_put_back_leaves_no_order() {
+        let (mut s, _) = scouts();
+        let me = s.player.unwrap();
+        let home = s.state.empire(me).unwrap().home.unwrap();
+        let system = s.state.galaxy.systems[home.0 as usize].as_ref().unwrap();
+        let p = system.planets.iter().find(|p| p.owner == Some(me)).unwrap();
+        let own = crate::main_screen::planet_tax(p, home.0 as usize, &[]);
+        let tax = |rate| Command::SetPlanetTax {
+            star: home,
+            orbit: p.orbit,
+            rate,
+        };
+        let (up, back) = (tax(own + 10), tax(own));
+        s.queue(up.clone());
+        assert_eq!(s.queued(), [up]);
+        s.queue(back);
+        assert!(s.queued().is_empty(), "{:?}", s.queued());
     }
 
     #[test]

@@ -532,6 +532,16 @@ pub enum Command {
         category: u8,
         share: u16,
     },
+    /// Set a spending share that another slider the person moved pushed down
+    /// (order 6 with `+0x10` 1, `0x578ba0`). It counts as
+    /// [`Command::SetSpendingShare`] does, but the empire's AI does not keep it
+    /// as the person's.
+    PushSpendingShare {
+        star: StarId,
+        orbit: u8,
+        category: u8,
+        share: u16,
+    },
     /// Change the issuer's government, 0 to 10 (order 1, `0x6853b0`).
     /// For five turns its planets take `GovChange` unrest.
     SetGovernment { government: u8 },
@@ -865,6 +875,7 @@ impl Command {
             Self::SetController { .. } => 1,
             Self::HandOver { .. } => 137,
             Self::EndDuties => 138,
+            Self::PushSpendingShare { .. } => 139,
             Self::SetName { .. } => 2,
             Self::Resign => 3,
             Self::SetResearchFunding { .. } => 4,
@@ -1348,6 +1359,12 @@ impl CommandBuffer {
                     orbit,
                     category,
                     share,
+                }
+                | Command::PushSpendingShare {
+                    star,
+                    orbit,
+                    category,
+                    share,
                 } => {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
@@ -1767,6 +1784,12 @@ impl CommandBuffer {
                 2 => Command::SetName { name: r.string()? },
                 3 => Command::Resign,
                 138 => Command::EndDuties,
+                139 => Command::PushSpendingShare {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    category: r.u8()?,
+                    share: r.u16()?,
+                },
                 4 => Command::SetResearchFunding {
                     technology: r.string()?,
                     level: r.u8()?,
@@ -2970,6 +2993,12 @@ mod tests {
             orbit: 3,
             category: 5,
             share: 420,
+        })
+        .push(Command::PushSpendingShare {
+            star: StarId(4),
+            orbit: 3,
+            category: 1,
+            share: 80,
         })
         .push(Command::SetGovernment { government: 6 })
         .push(Command::SetOppression { level: 2 })

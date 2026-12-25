@@ -69,6 +69,13 @@ adviser (types 59 and 60). The last two change nothing for a person: after
 turn 1 neither minister sends sliders of its own for one. Type 60 has no row
 of its own in the table, so it is never kept.
 
+In a save the records of an empire are its AI's (`moo3_data::gam::players::Trade`,
+used as saved): the arguments (type 4: the rate; type 6: the category, the share
+and the category's fixed cost in thousandths), the type, a byte that is 1 for an
+order carried out, the target, `+0x10`, the weight, what it loses a turn, a minus
+sign (45) and the turns left. The target is an id (`0x68fea0`): owner in bits 26
+to 31, kind in 23 to 25 (6 is a planet), orbit in 12 to 15, star in 0 to 7.
+
 ### Order of execution
 
 Orders wait in one list kept sorted by `0x61ca30`: by type, and types
