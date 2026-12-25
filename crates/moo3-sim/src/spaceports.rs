@@ -129,13 +129,17 @@ fn merge(list: &mut Vec<Goods>, g: Goods) {
 /// ports, `links` the stars one jump from each star, off-road links
 /// included, `relation` the trade multiplier between two empires, and
 /// `blockaded` whether an empire's system at a star is blockaded.
+///
+/// With it comes each port's share, as its area keeps it for the screen
+/// (`0x66f3a0`): of what each of its planet's entries earned, in whole AU, by its part of
+/// the entry's worth.
 pub fn trade(
     rates: &Rates,
     links: &[Vec<usize>],
     planets: &[(usize, Vec<Port>)],
     relation: &dyn Fn(EmpireId, EmpireId) -> Fixed,
     blockaded: &dyn Fn(usize, EmpireId) -> bool,
-) -> Vec<i64> {
+) -> Vec<(i64, Vec<Fixed>)> {
     // Planets list a port at every distance it reaches (planet slot 239);
     // stars list it for their system, and at its furthest (star slot 33).
     let mut stars = std::collections::BTreeMap::<usize, Lists>::new();
@@ -167,18 +171,28 @@ pub fn trade(
     planets
         .iter()
         .zip(&own)
-        .map(|((star, _), mine)| {
+        .map(|((star, ports), mine)| {
             let mut income = 0i64;
-            let mut sell = |mine: &[Goods], others: &[Goods], rate: Fixed| {
-                let total = mine.iter().fold(Fixed::ZERO, |sum, g| {
-                    sum + demand(rates, g, others, relation).sqrt() * g.worth
-                });
+            let mut shares = vec![Fixed::ZERO; ports.len()];
+            let mut sell = |jumps: usize, others: &[Goods], rate: Fixed| {
+                let mut total = Fixed::ZERO;
+                for g in &mine[jumps] {
+                    let earned = demand(rates, g, others, relation).sqrt() * g.worth;
+                    total += earned;
+                    for (p, share) in ports.iter().zip(&mut shares) {
+                        let listed = p.reach().is_some_and(|last| jumps <= last);
+                        if listed && (p.empire, p.species) == (g.empire, g.species) {
+                            let part = p.worth.checked_div(g.worth).unwrap_or(Fixed::ZERO);
+                            *share += Fixed::from_int((earned * rate).trunc()) * part;
+                        }
+                    }
+                }
                 income = income.saturating_add((total * rate).trunc());
             };
             if let Some(away) = away.get(star) {
                 for jumps in (1..=JUMPS).rev() {
                     let rate = rates.interstellar * rates.distance[jumps - 1];
-                    sell(&mine[jumps], &away[jumps], rate);
+                    sell(jumps, &away[jumps], rate);
                 }
             }
             // In the system, the planet's own goods are taken out first.
@@ -188,8 +202,8 @@ pub fn trade(
                     o.worth -= g.worth;
                 }
             }
-            sell(&mine[0], &others, rates.system);
-            income
+            sell(0, &others, rates.system);
+            (income, shares)
         })
         .collect()
 }
@@ -269,6 +283,30 @@ fn demand(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What each planet earns, without its ports' shares.
+    fn trade(
+        rates: &Rates,
+        links: &[Vec<usize>],
+        planets: &[(usize, Vec<Port>)],
+        relation: &dyn Fn(EmpireId, EmpireId) -> Fixed,
+        blockaded: &dyn Fn(usize, EmpireId) -> bool,
+    ) -> Vec<i64> {
+        let all = super::trade(rates, links, planets, relation, blockaded);
+        all.into_iter().map(|(income, _)| income).collect()
+    }
+
+    /// A planet's ports share what it earns by their worth.
+    #[test]
+    fn ports_share_their_planets_trade() {
+        let mine = vec![port(0, 1, 9, 1), port(0, 1, 3, 1), port(0, 1, 50, 0)];
+        let planets = [(0, mine), (0, vec![port(0, 1, 16, 1)])];
+        let all = super::trade(&rates(), &row(1), &planets, &one, &open);
+        // sqrt(16) x 12 for the planet; the port of no range sells nothing.
+        assert_eq!(all[0].0, 48);
+        let shares: Vec<i64> = all[0].1.iter().map(|s| s.round()).collect();
+        assert_eq!(shares, [36, 12, 0]);
+    }
 
     fn f(s: &str) -> Fixed {
         Fixed::parse_decimal(s).unwrap()

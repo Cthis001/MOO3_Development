@@ -1682,6 +1682,7 @@ fn scrap_areas(
     e: &crate::empire::Empire,
     star: moo3_core::StarId,
     planet: &crate::system::Planet,
+    estimate: bool,
     rng: &mut GameRng,
     out: &mut Vec<Command>,
 ) {
@@ -1691,7 +1692,7 @@ fn scrap_areas(
     if !spare(&food, "ScrpFAmt") && !spare(&minerals, "ScrpMAmt") {
         return;
     }
-    let areas = crate::homeworld::food_and_mineral_areas(rules, e, planet);
+    let areas = crate::homeworld::food_and_mineral_areas(rules, e, planet, estimate);
     for kind in [AreaKind::Farm, AreaKind::Mine] {
         let pick = governor::scrap(&rules.planet_ai, kind, &food, &minerals, &areas, rng);
         let Some((region, slot)) = pick else { continue };
@@ -1850,7 +1851,15 @@ fn planets(
             };
             let defence = i64::from(values.value(star.0 as usize, planet).defence);
             if viceroy && !system.blockaded.contains(&empire) {
-                scrap_areas(rules, e, star, planet, rng, out);
+                scrap_areas(
+                    rules,
+                    e,
+                    star,
+                    planet,
+                    state.past.scraps_by_estimate,
+                    rng,
+                    out,
+                );
             }
             let general_facts = (research_use, defence, e.zoning);
             let goals = governor_goals(

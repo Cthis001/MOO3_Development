@@ -119,6 +119,10 @@ pub struct Region {
     /// the efficiency of every area here. Set each turn before the
     /// economy (see [`crate::gov_areas`]); 1 in a new region.
     pub infrastructure: Fixed,
+    /// What each area made on its last turn, by area slot. The original
+    /// keeps and saves it on the area, and its screen shows it. It follows
+    /// from the rest of the turn, so it is not hashed.
+    pub kept: [crate::economy::AreaFigures; 3],
     /// The region's specials (region `+0x48`): at most two.
     pub specials: Vec<crate::specials::Special>,
 }
@@ -518,6 +522,7 @@ fn roll_regions(sheet: &StarSheet, rng: &mut GameRng, body: &mut Body) {
                 eco_raised: 0,
                 eco_new: 0,
                 infrastructure: Fixed::ONE,
+                kept: Default::default(),
                 specials: Vec::new(),
                 marked: Default::default(),
             }
@@ -1074,6 +1079,7 @@ impl Planet {
                         eco_raised: 0,
                         eco_new: 0,
                         infrastructure: Fixed::ONE,
+                        kept: Default::default(),
                         specials: Vec::new(),
                         marked: Default::default(),
                     }
@@ -1119,6 +1125,7 @@ impl Planet {
                         eco_raised: 0,
                         eco_new: 0,
                         infrastructure: Fixed::ONE,
+                        kept: Default::default(),
                         specials: Vec::new(),
                         marked: Default::default(),
                     })

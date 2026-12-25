@@ -71,6 +71,19 @@ pub struct Pushes {
     pub regions: Vec<(usize, Entry)>,
     /// The owner's list, which every planet of the empire reads.
     pub empire: Vec<Entry>,
+    /// What each area keeps of it for the screen
+    /// ([`crate::economy::AreaFigures`]), by its region's index and its
+    /// slot.
+    pub kept: Vec<(usize, usize, Kept)>,
+}
+
+/// What an area gives, over all the lists it reaches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kept {
+    /// Slot 5's infrastructure, as a share (area `+0x48`, less 1).
+    Infrastructure(Fixed),
+    /// Slot 4's calming (area `+0x40`).
+    Calm(Fixed),
 }
 
 impl Pushes {
@@ -82,6 +95,7 @@ impl Pushes {
         self.far.extend(other.far);
         self.regions.extend(other.regions);
         self.empire.extend(other.empire);
+        self.kept.extend(other.kept);
     }
 }
 
@@ -192,7 +206,7 @@ pub fn infrastructure_pushes(cx: &Context<'_>, planet: &Planet, counted: usize) 
     let mut out = Pushes::default();
     let dim = diminishing(cx.dea, count(planet) * counted);
     let rows = &cx.dea.gov_infrastructure;
-    each_area(cx, planet, AreaKind::Government, |acx, _, region, slot| {
+    each_area(cx, planet, AreaKind::Government, |acx, i, region, slot| {
         let acx = Context {
             conditions: crate::economy::Conditions {
                 region_factor: Fixed::ONE,
@@ -204,16 +218,21 @@ pub fn infrastructure_pushes(cx: &Context<'_>, planet: &Planet, counted: usize) 
         let eff = economy::efficiency(&acx, GOVERNMENT_EFFICIENCY, base_efficiency(cx.dea), planet);
         let l = infrastructure_level(corruption_capacity(&acx, economy::labourers(region, slot)));
         let mul = |v: Fixed| entry(INFRASTRUCTURE, Combine::Mul, Fixed::ONE + v);
-        out.planet.push(mul(rows[BASE][l] * eff * dim));
+        let mut all = rows[BASE][l] * eff * dim;
+        out.planet.push(mul(all));
         let (system, imperial) = seats(region, slot);
         if system {
-            out.system.push(mul(rows[SYSTEM][l] * eff));
+            let v = rows[SYSTEM][l] * eff;
+            all += v;
+            out.system.push(mul(v));
         }
         if imperial {
-            out.system
-                .push(mul((rows[SECTOR][l] + rows[EMPIRE][l]) * eff));
+            let v = (rows[SECTOR][l] + rows[EMPIRE][l]) * eff;
+            all += v;
+            out.system.push(mul(v));
             out.next_systems.push(mul(rows[EMPIRE][l] * eff));
         }
+        out.kept.push((i, slot, Kept::Infrastructure(all)));
     });
     out
 }
@@ -253,9 +272,11 @@ pub fn unrest_and_tax_pushes(
         let (system, imperial) = seats(region, slot);
         let calm = |v: Fixed| entry(UNREST, Combine::Sub, v);
         let collect = |tag: Tag, v: Fixed| entry(tag, Combine::Mul, Fixed::ONE + v);
+        let mut all = Fixed::ZERO;
         if let Some(l) = lv {
-            out.planet
-                .push(calm(unrest[BASE][l] * govmod * (dim * eff)));
+            let v = unrest[BASE][l] * govmod * (dim * eff);
+            all += v;
+            out.planet.push(calm(v));
         }
         if let Some(t) = tl {
             out.planet
@@ -263,7 +284,9 @@ pub fn unrest_and_tax_pushes(
         }
         if system {
             if let Some(l) = lv {
-                out.system.push(calm(unrest[SYSTEM][l] * eff * govmod));
+                let v = unrest[SYSTEM][l] * eff * govmod;
+                all += v;
+                out.system.push(calm(v));
             }
             if let Some(t) = tl {
                 out.system.push(collect(COLLECTION, tax[SYSTEM][t] * eff));
@@ -271,8 +294,9 @@ pub fn unrest_and_tax_pushes(
         }
         if imperial {
             if let Some(l) = lv {
-                out.system
-                    .push(calm((unrest[SECTOR][l] + unrest[EMPIRE][l]) * eff * govmod));
+                let v = (unrest[SECTOR][l] + unrest[EMPIRE][l]) * eff * govmod;
+                all += v;
+                out.system.push(calm(v));
                 out.next_systems
                     .push(calm(unrest[EMPIRE][l] * eff * govmod));
             }
@@ -280,6 +304,7 @@ pub fn unrest_and_tax_pushes(
                 out.empire.push(collect(COLLECTION, tax[EMPIRE][t] * eff));
             }
         }
+        out.kept.push((i, slot, Kept::Calm(all)));
     });
     out
 }
@@ -369,21 +394,30 @@ pub fn military_pushes(
         let level =
             economy::capacity_with(acx, AreaKind::Military, staffing(i, slot), labourers).trunc();
         let value = |row: usize| cx.dea.mil_dea[2][row] * govmod * eff;
-        out.regions.push((i, calm(value(0))));
+        let mut all = value(0);
+        out.regions.push((i, calm(all)));
         if level >= 2 {
-            out.planet.push(calm(value(1) * dim[n.planet.min(10)][0]));
+            let v = value(1) * dim[n.planet.min(10)][0];
+            all += v;
+            out.planet.push(calm(v));
         }
         if level >= 3 {
-            out.planet.push(calm(value(2) * dim[n.planet.min(10)][1]));
+            let v = value(2) * dim[n.planet.min(10)][1];
+            all += v;
+            out.planet.push(calm(v));
         }
         if level >= 4 {
-            out.system.push(calm(value(3) * dim[n.system.min(10)][2]));
+            let v = value(3) * dim[n.system.min(10)][2];
+            all += v;
+            out.system.push(calm(v));
         }
         if level >= 5 {
-            out.system
-                .push(far_calm(cx.dea, AreaKind::Military, value(4), n.far));
+            let far = far_calm(cx.dea, AreaKind::Military, value(4), n.far);
+            all += far.value;
+            out.system.push(far);
             out.far.push((AreaKind::Military, value(4)));
         }
+        out.kept.push((i, slot, Kept::Calm(all)));
     });
     out
 }
@@ -411,15 +445,19 @@ pub fn recreation_pushes(
             own += eff * dim[n.planet.min(10)][1] * rows[1];
         }
         out.planet.push(calm(own));
+        let mut all = own;
         if level >= 3 {
-            out.system
-                .push(calm(eff * dim[n.system.min(10)][2] * rows[2]));
+            let v = eff * dim[n.system.min(10)][2] * rows[2];
+            all += v;
+            out.system.push(calm(v));
         }
         if level >= 4 {
-            out.system
-                .push(far_calm(cx.dea, AreaKind::Recreation, eff, n.far));
+            let far = far_calm(cx.dea, AreaKind::Recreation, eff, n.far);
+            all += far.value;
+            out.system.push(far);
             out.far.push((AreaKind::Recreation, eff));
         }
+        out.kept.push((i, slot, Kept::Calm(all)));
     });
     out
 }

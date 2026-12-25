@@ -30,7 +30,7 @@ addr	row	verdict	port	note
 0x66d120	8.9	Covered	moo3-sim/src/economy.rs	Military area capacity (area slot 18).
 0x66dc20	8.9	Covered	moo3-sim/src/economy.rs	Mining area capacity (area slot 18), same shape as farm and industry.
 0x66e2d0	8.9	Covered	moo3-sim/src/economy.rs	Recreation area capacity (area slot 18).
-0x66f3a0	8.9	N/A		Each spaceport's share of the planet's trade: only shown (economy-turn.md).
+0x66f3a0	8.9	Covered	moo3-sim/src/spaceports.rs	Each spaceport's share of the planet's trade, which its planet's structures list shows (spaceports::trade).
 0x672960	8.9	Covered	moo3-sim/src/fleet.rs	Empire slot 9: runs its sectors' slot 9 and empties the seen task force lists (0x6240b0).
 0x672c30	8.9	Covered	moo3-sim/src/government.rs	Empire slot 74: the starting government.
 0x673a20	8.9	Covered	moo3-sim/src/spending.rs	Empire slot 77: the treasury and research points from the planets' ledgers.

@@ -159,6 +159,7 @@ impl GameState {
             }
             r.buildings.clear();
             r.areas = Default::default();
+            r.kept = Default::default();
             r.area_buildings = Default::default();
             r.labourers = Default::default();
             r.specials.clear();

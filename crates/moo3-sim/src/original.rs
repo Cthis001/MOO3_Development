@@ -18,7 +18,7 @@ use moo3_data::gam::Header;
 use crate::antarans::Expedition;
 use crate::combat::WeaponRow;
 use crate::demolition::{Condemned, NOWHERE};
-use crate::economy::{AreaKind, Areas, Ledger};
+use crate::economy::{AreaFigures, AreaKind, Areas, Ledger};
 use crate::empire::{Controller, Empire, BUDGET_ITEMS, COLOURS, FLAGS};
 use crate::fleet::{Design, Fleets, Rings, Ship, TaskForce};
 use crate::galaxy::{Galaxy, Nebula, Star, StarKind, Wormhole};
@@ -177,6 +177,21 @@ fn labourers(list: &[Option<gam::Flu>]) -> Vec<crate::labour::Labourer> {
         .collect()
 }
 
+/// What an area made on its last turn (area `+0x40` on). What government
+/// areas give is worked out on loading ([`crate::GameState::from_original`]).
+fn figures(a: &gam::Activity) -> AreaFigures {
+    let at = |i: usize| a.figures.get(i).map_or(Fixed::ZERO, |&v| fixed(v));
+    let mut out = AreaFigures::default();
+    match a.kind {
+        1 | 2 | 4 => out.made = at(0),
+        3 => (out.minerals, out.food, out.made) = (at(2), at(4), at(5)),
+        5..=7 => out.calm = at(0),
+        8 => out.made = at(4),
+        _ => {}
+    }
+    out
+}
+
 /// A region (`0x6104b0`): terrain at `+0x28`, the ecosystem at `+0x2c`,
 /// unrest at `+0x1c` and `+0x20`, buildings (the units at `+0x5c`) and
 /// the economic activities in their slots, each with its forced
@@ -187,6 +202,7 @@ fn region(r: &gam::Region) -> Region {
     let mut area_buildings: [Vec<Tag>; 3] = Default::default();
     let mut working: [Vec<crate::labour::Labourer>; 3] = Default::default();
     let mut marked = [None; 3];
+    let mut kept = [AreaFigures::default(); 3];
     for (i, a) in r.activities.iter().enumerate() {
         if let Some(a) = a {
             areas.0[i] = AreaKind::from_code(i64::from(a.kind));
@@ -197,6 +213,7 @@ fn region(r: &gam::Region) -> Region {
             }
             area_buildings[i] = a.units.iter().map(|u| tag(u.tag)).collect();
             working[i] = labourers(&a.population);
+            kept[i] = figures(a);
         }
     }
     let eco = |i: usize| (r.field_2c[i] as i32).clamp(-2, 2) as i8;
@@ -218,6 +235,7 @@ fn region(r: &gam::Region) -> Region {
         eco_raised: eco(1) - eco(0),
         eco_new: 0,
         infrastructure: fixed(r.field_38[1]),
+        kept,
         specials: r.specials.iter().filter_map(special).collect(),
         marked,
     }
@@ -369,6 +387,7 @@ fn moon(m: &gam::Moon) -> Body {
             eco_raised: 0,
             eco_new: 0,
             infrastructure: Fixed::ONE,
+            kept: Default::default(),
             specials: Vec::new(),
             marked: Default::default(),
         })

@@ -265,12 +265,31 @@ pub struct PastRules {
     /// owns what as the turn ends, and is never forgotten, as until network
     /// protocol 37.
     pub contact_by_lanes: bool,
+    /// A governor judges a farm or mine it may scrap by an estimate that
+    /// leaves out the planet's infrastructure, not by what the area made on
+    /// its last turn, as until network protocol 38.
+    pub scraps_by_estimate: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 12] = [
+    pub const ALL: [PastRules; 13] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -284,6 +303,7 @@ impl PastRules {
             before_kept_orders: false,
             holders_limits_whole: false,
             contact_by_lanes: true,
+            scraps_by_estimate: true,
         },
         PastRules {
             migration_by_star: false,
@@ -298,6 +318,7 @@ impl PastRules {
             before_kept_orders: false,
             holders_limits_whole: true,
             contact_by_lanes: true,
+            scraps_by_estimate: true,
         },
         PastRules {
             migration_by_star: false,
@@ -312,6 +333,7 @@ impl PastRules {
             before_kept_orders: true,
             holders_limits_whole: true,
             contact_by_lanes: true,
+            scraps_by_estimate: true,
         },
         PastRules {
             migration_by_star: false,
@@ -326,6 +348,7 @@ impl PastRules {
             before_kept_orders: true,
             holders_limits_whole: true,
             contact_by_lanes: true,
+            scraps_by_estimate: true,
         },
         PastRules {
             migration_by_star: false,
@@ -340,6 +363,7 @@ impl PastRules {
             before_kept_orders: true,
             holders_limits_whole: true,
             contact_by_lanes: true,
+            scraps_by_estimate: true,
         },
         PastRules {
             migration_by_star: false,
@@ -354,6 +378,7 @@ impl PastRules {
             before_kept_orders: true,
             holders_limits_whole: true,
             contact_by_lanes: true,
+            scraps_by_estimate: true,
         },
         PastRules {
             migration_by_star: false,
@@ -368,6 +393,7 @@ impl PastRules {
             before_kept_orders: true,
             holders_limits_whole: true,
             contact_by_lanes: true,
+            scraps_by_estimate: true,
         },
         PastRules {
             migration_by_star: false,
@@ -382,6 +408,7 @@ impl PastRules {
             before_kept_orders: true,
             holders_limits_whole: true,
             contact_by_lanes: true,
+            scraps_by_estimate: true,
         },
         PastRules {
             migration_by_star: true,
@@ -396,6 +423,7 @@ impl PastRules {
             before_kept_orders: true,
             holders_limits_whole: true,
             contact_by_lanes: true,
+            scraps_by_estimate: true,
         },
         PastRules {
             migration_by_star: true,
@@ -410,6 +438,7 @@ impl PastRules {
             before_kept_orders: true,
             holders_limits_whole: true,
             contact_by_lanes: true,
+            scraps_by_estimate: true,
         },
         PastRules {
             migration_by_star: true,
@@ -424,6 +453,7 @@ impl PastRules {
             before_kept_orders: true,
             holders_limits_whole: true,
             contact_by_lanes: true,
+            scraps_by_estimate: true,
         },
         PastRules {
             migration_by_star: true,
@@ -438,6 +468,7 @@ impl PastRules {
             before_kept_orders: true,
             holders_limits_whole: true,
             contact_by_lanes: true,
+            scraps_by_estimate: true,
         },
     ];
 }
@@ -862,6 +893,7 @@ impl GameState {
         let ranks = ranks.as_ref().map(|r| &r[..]);
         state.senate.find_candidates(ranks, &mut rng);
         state.loaded = true;
+        crate::homeworld::refresh_government_figures(&mut state);
         crate::homeworld::price_clean_up(&mut state);
         crate::homeworld::find_unrest_causes(&mut state);
         // A person's starting task forces are formed by the military's
