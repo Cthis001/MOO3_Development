@@ -686,21 +686,10 @@ pub(crate) fn place_text(
             .count()
             .max(1);
         lines.truncate(keep);
-    } else if style.breaks {
-        // The original's own breaking draws each line that starts inside
-        // the rect, even where it runs on past the bottom.
-        let mut top = 0.0;
-        let keep = lines
-            .iter()
-            .take_while(|(i, _)| {
-                let inside = top < size[1];
-                top += i.height as f32 / k;
-                inside
-            })
-            .count()
-            .max(1);
-        lines.truncate(keep);
     }
+    // The original's own breaking draws every line, past the rect's bottom
+    // too (`0x72db40` asks for no height): the bases of MILITARY INFO run
+    // over each other.
     let (images, words): (Vec<Image>, Vec<String>) = lines.into_iter().unzip();
     let from = out.len();
     draw_lines(at, size, images, style, paint, out);
@@ -1010,9 +999,19 @@ fn place(
         > 1;
     // A rect's tiled background goes under its other pictures, whatever
     // the hooks' order: the forced labour panel's radio group lists its
-    // buttons before its tile.
+    // buttons before its tile. A tile listed after a picture is a frame
+    // round it and goes over it (`c4white3_1pb` round the ships' pictures
+    // in the lists of forces).
     let mut hooks = layout.hooks(rect);
-    hooks.sort_by_key(|h| !matches!(h.class.text().as_str(), "SMSTTILE" | "TRISTILE"));
+    let pictured = hooks.iter().position(|h| h.class.text() == "BINFODSP");
+    let frames: Vec<u32> = hooks
+        .iter()
+        .skip(pictured.unwrap_or(hooks.len()))
+        .map(|h| h.id)
+        .collect();
+    hooks.sort_by_key(|h| {
+        !matches!(h.class.text().as_str(), "SMSTTILE" | "TRISTILE") || frames.contains(&h.id)
+    });
     for hook in hooks {
         let class = hook.class.text();
         let class = class.as_str();
@@ -1399,8 +1398,15 @@ fn place(
             })
             .flatten();
             let tile = view.tiles.get(&name).filter(|_| class == "SMSTTILE");
+            // One of a rect's several pictures, by its own name too
+            // (`TFrcIcnR/TFrcFrmG`), goes where the layout puts it.
+            let named = || {
+                let key = format!("{name}/{}", hook.name.text());
+                view.pictures.get(&key).filter(|_| ICONS.contains(&class))
+            };
             let Some(image) = set
                 .or(tile)
+                .or_else(named)
                 .map(String::as_str)
                 .or_else(|| picture_name(hook))
                 .and_then(|n| paint.picture(n))
@@ -2912,6 +2918,53 @@ pub(crate) mod tests {
         assert_eq!(drawn("Flag/edge"), [blue, white]);
     }
 
+    /// A tile listed after a rect's pictures frames them; one listed before
+    /// them, or after a radio group, lies under. Each picture can be set by
+    /// its own name.
+    #[test]
+    fn a_tile_after_a_picture_goes_over_it() {
+        struct Named(Vec<String>);
+        impl Painter for Named {
+            fn picture(&mut self, name: &str) -> Option<Image> {
+                self.0.push(name.to_owned());
+                Some(Image::new(8, 8))
+            }
+            fn text(&mut self, _: &str, _: &TextStyle) -> Option<Image> {
+                None
+            }
+        }
+        let order = |hooks: [(&str, &str); 3]| {
+            let mut icon = rect(1, [0, 0, 0, 0, 10], [0.0, 0.0], [32.0, 32.0]);
+            icon.name = tag("Icon");
+            let mut nodes = vec![icon];
+            for (i, (class, picture)) in (0u32..).zip(hooks) {
+                let next = if i < 2 { 11 + i } else { 0 };
+                let mut h = hook(10 + i, 1, next, class, Value::Str(picture.into()));
+                h.name = tag(["One", "Two", "Three"][i as usize]);
+                nodes.push(h);
+            }
+            let l = Layout {
+                name: "Row".into(),
+                flags: 0,
+                nodes,
+            };
+            let mut view = View::default();
+            view.pictures.insert("Icon/Two".into(), "ship".into());
+            let mut names = Named(Vec::new());
+            lay_out(&l, [0.0, 0.0], &view, &mut names);
+            names.0
+        };
+        let (picture, tile) = ("BINFODSP", "SMSTTILE");
+        assert_eq!(
+            order([(picture, "black"), (picture, ""), (tile, "frame")]),
+            ["black", "ship", "frame"]
+        );
+        assert_eq!(
+            order([(tile, "ground"), (picture, ""), (picture, "mark")]),
+            ["ground", "ship", "mark"]
+        );
+    }
+
     /// A box 100 by 40 scrolling the text `List` (90 wide, 16-high lines),
     /// with a scroll bar track 10 wide down its right side and its thumb.
     fn scroll_box_layout(words: &str) -> Layout {
@@ -3519,6 +3572,23 @@ pub(crate) mod tests {
             assert_eq!(out[1].size, [wide, 1.0], "{after:?}");
             links_shown();
         }
+    }
+
+    /// The original's own breaking (`0x200`) never cuts a line, however far
+    /// past its rect it runs: MILITARY INFO's bases.
+    #[test]
+    fn broken_text_runs_on_past_its_rect() {
+        let words = "AB CD ".repeat(12);
+        let lines = |flags| {
+            let l = panel(&words, flags);
+            lay_out(&l, [0.0, 0.0], &View::default(), &mut Fake)
+        };
+        let all = lines(0x2a4);
+        let last = all.last().unwrap();
+        // The rect is 60 by 40 at (120, 80).
+        assert!(last.at[1] >= 120.0, "{:?}", last.at);
+        let shown = lines(0xb4);
+        assert!(shown.last().unwrap().at[1] < 120.0);
     }
 
     #[test]

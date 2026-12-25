@@ -533,23 +533,23 @@ impl PlanetScreen {
                         let rings = [&t.rings.core, &t.rings.escorts, &t.rings.pickets];
                         rings.iter().position(|r| r.contains(&id)).unwrap_or(3)
                     });
-                    let style = match d.kind {
-                        HullKind::Orbital => 0,
-                        HullKind::System => 1,
-                        _ => 2,
-                    };
+                    // "Style" is the hull's size (design `+0x20`), not whether
+                    // it is an orbital, and the speed the one inside a
+                    // system (`+0x88`), cut to a whole number (`0x57adc5`,
+                    // `0x57ae08`): every hull has it, a base's too.
+                    let hull = g.word(&format!("TAHULL{:02}", d.hull_size - 1), "");
                     let words = [
                         ("ShipNmeR", d.name.clone()),
                         ("TFrcRngR", g.list_or("TFRNG", ring, "n/a")),
-                        ("ShpStylR", g.list_or("SCLSS", style, "")),
-                        ("ShpSpedR", d.warp_speed.round().to_string()),
+                        ("ShpStylR", hull),
+                        ("ShpSpedR", d.system_speed().to_string()),
                         ("ShipDstR", g.word("CMNNOTAP", "N/A")),
                         ("ShpMssnR", g.list_or("MISNL", d.mission as usize, "")),
                     ];
                     for (rect, w) in words {
                         l.text(&format!("{rect}/EUINRect@43,0"), w);
                     }
-                    if style == 0 {
+                    if d.kind == HullKind::Orbital {
                         let hull = hull_place(d);
                         let file = moo3_data::qsm::orbital_file(species(g, s.owner), hull);
                         let model = (file, String::new());
