@@ -35,6 +35,8 @@ pub(crate) struct Cx<'a> {
     pub fresh: &'a [(StarId, u8)],
     /// Those of them where nobody lived ([`PlanetLists::bare`]).
     pub bare: &'a [(StarId, u8)],
+    /// [`PlanetLists::by_past`]'s.
+    pub past: bool,
 }
 
 type Owner<'a> = (RaceInfo<'a>, &'a [Entry]);
@@ -179,7 +181,8 @@ impl<'a> Site<'a> {
             planet,
             reader.as_ref().map(|(i, fx)| (i, *fx)),
             cx.fresh.contains(&(star, planet.orbit)),
-        );
+        )
+        .by_past(cx.past);
         if cx.bare.contains(&(star, planet.orbit)) {
             lists = lists.bare();
         }
@@ -1060,42 +1063,33 @@ pub(crate) fn crowding_for(
     }
 }
 
-/// The most people a planet nobody owns could hold (planet slot `0x2ac`,
-/// `0x698ed0`), each region for the `who` people. `asker` is the empire
-/// whose technologies are asked for: the planets list gives the viewer
-/// (`0x4cbc60`), SURVEY the planet's owner, which is nobody (`0x48ea50`).
-/// Its `MaxPop` and `MnMaxPop` values are left out of the planet's own
-/// figure (`0x698f60` adds them for the Guardian's planets only); the
-/// moons' shares count them.
+/// An empire's race and technologies, looked up.
+type Lookup<'a> = dyn Fn(EmpireId) -> Option<(RaceInfo<'a>, Vec<Entry>)> + 'a;
+
+/// The most people a planet with no empire for an owner could hold (planet
+/// slot `0x2ac`, `0x698ed0`), each region for the `who` people. `asker` is
+/// the technologies of the empire asked for: the planets list gives the
+/// viewer (`0x4cbc60`), SURVEY the planet's owner, so none (`0x48ea50`).
+/// What of them counts is [`PlanetLists::terms`]'s.
 ///
 /// `held` is given once the original remembers what growth worked out
 /// (`0x6bc420`, region `+0xa0`, not saved): a region with people then holds
-/// what those people's limit was, by the technologies of the empire that
-/// holds the region, which `held` looks up. Without it every region goes by
-/// `who`.
+/// what those people's limit was for the empire that holds the region, which
+/// `held` looks up. Without it every region goes by `who`.
 pub(crate) fn room<'a>(
     rules: &'a RaceRules,
     planet: &Planet,
     who: (People, RaceInfo<'a>),
     asker: &[Entry],
-    held: Option<&dyn Fn(EmpireId) -> Option<(RaceInfo<'a>, Vec<Entry>)>>,
+    held: Option<&Lookup<'a>>,
 ) -> Fixed {
-    let max_pop = [Tag::new("MaxPop"), Tag::new("MnMaxPop")];
-    let effects = asker.iter().filter(|e| !max_pop.contains(&e.tag));
-    let without: Vec<Entry> = effects.copied().collect();
-    let bare = Planet {
-        moons: Vec::new(),
-        ..planet.clone()
-    };
-    let limits = |planet: &Planet, info: &RaceInfo<'_>, effects: &[Entry]| {
+    let limits = |info: &RaceInfo<'_>, effects: &[Entry]| {
         let lists = PlanetLists::new(rules, planet, Some((info, effects)), false);
         lists.terms(&rules.population, planet, info).limits
     };
-    let own = limits(&bare, &who.1, &without);
-    let whole = limits(planet, &who.1, asker);
-    let with = limits(&bare, &who.1, asker);
-    let mut total = Fixed::ZERO;
-    for (i, region) in planet.body.regions.iter().enumerate() {
+    let asked = limits(&who.1, asker);
+    let regions = planet.body.regions.iter().enumerate();
+    let each = regions.map(|(i, region)| {
         let lives = living(region, None).zip(held);
         let remembered = lives.and_then(|(people, held)| {
             let holder = region.holder.and_then(held);
@@ -1104,12 +1098,11 @@ pub(crate) fn room<'a>(
                 _ => rules.people(people)?,
             };
             let effects = holder.as_ref().map_or(&[][..], |(_, fx)| fx);
-            limits(planet, &info, effects).get(i).copied()
+            limits(&info, effects).get(i).copied()
         });
-        let at = |l: &[Fixed]| l.get(i).copied().unwrap_or(Fixed::ZERO);
-        total += remembered.unwrap_or_else(|| at(&own) + at(&whole) - at(&with));
-    }
-    total
+        remembered.or(asked.get(i).copied()).unwrap_or(Fixed::ZERO)
+    });
+    each.fold(Fixed::ZERO, |a, l| a + l)
 }
 
 /// Planet slot 144 (`0x693a30`) for a planet the asker owns: it may be

@@ -117,6 +117,19 @@ pub struct CapModifiers {
     pub min_max_pop: Fixed,
 }
 
+impl CapModifiers {
+    /// What a list of modifiers gives the limit.
+    pub(crate) fn of(mods: &crate::modifiers::Modifiers) -> Self {
+        let max_pop = crate::modifiers::Tag::new("MaxPop");
+        Self {
+            max_pop: mods.add(max_pop),
+            max_pop_mult: mods.mul(max_pop),
+            class_shift: crate::terraform::level(mods),
+            min_max_pop: mods.add(crate::modifiers::Tag::new("MnMaxPop")),
+        }
+    }
+}
+
 impl Default for CapModifiers {
     fn default() -> Self {
         Self {
@@ -159,26 +172,26 @@ fn cap(
 /// then skips the lifestyle bonus and the climate class, so the planet
 /// counts for `MaxPop + PopCapSize` times the `MaxPop` multipliers and
 /// each moon region for the same times its ecosystem, both at least the
-/// floor.
+/// floor. The planet reads the first modifiers, its moons the second.
 pub fn empty_limit(
     tables: &PopulationTables,
     body: &Body,
     moons: &[Body],
-    mods: CapModifiers,
+    (mods, moon_mods): (CapModifiers, CapModifiers),
 ) -> Fixed {
     if body.size == 0 {
         return Fixed::ZERO;
     }
-    let floor = Fixed::ONE + mods.min_max_pop;
-    let bare = |b: &Body, mult: Fixed| {
+    let bare = |b: &Body, mods: CapModifiers, mult: Fixed| {
+        let floor = Fixed::ONE + mods.min_max_pop;
         ((mods.max_pop + tables.cap_by_size[b.regions.len().min(12)]) * mult).max(floor)
     };
     moons
         .iter()
         .filter(|m| m.size != 0)
-        .fold(bare(body, mods.max_pop_mult), |a, m| {
+        .fold(bare(body, mods, mods.max_pop_mult), |a, m| {
             let total = m.regions.iter().fold(Fixed::ZERO, |a, r| {
-                a + bare(m, ecosystem_mult(tables, r.ecosystem))
+                a + bare(m, moon_mods, ecosystem_mult(tables, r.ecosystem))
             });
             a + total.div_int(i64::from(body.size))
         })

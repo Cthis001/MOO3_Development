@@ -2266,6 +2266,11 @@ mod tests {
             (name, c.view.texts["PopulatR#2"].clone())
         });
         assert_eq!(port, seen.map(|(name, most)| (name, most.to_owned())));
+        // The Guardian is no empire, so its planets go by the same people.
+        let mut p = system.planets[0].clone();
+        p.owner = Some(moo3_sim::guardian::GUARDIAN);
+        let own = Some(state.races.as_ref().unwrap().race(1).unwrap().race.species as u8);
+        assert!(state.survey_room(&p, me, own) > moo3_core::Fixed::ZERO);
     }
 
     #[test]
