@@ -1187,7 +1187,7 @@ pub fn can_insert(office: &Office<'_>, picks: &Picks) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use moo3_sim::{Controller, EmpireSetup, GalaxyConfig};
@@ -1207,7 +1207,7 @@ mod tests {
     }
 
     /// Puts `a` and `b` in contact.
-    fn meet(state: &mut GameState, a: EmpireId, b: EmpireId) {
+    pub fn meet(state: &mut GameState, a: EmpireId, b: EmpireId) {
         use moo3_sim::diplomacy as d;
         let party = |id| d::Party {
             id,

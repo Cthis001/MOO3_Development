@@ -2,9 +2,10 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (panels that
-can be dragged) is `git show cc97d86:handoff.md`: its "Left" still stands, and
-so do the older handoffs it names. SHIP DESIGN's own before this one is
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
+main game's hot keys) is
+[`docs/handoffs/hot-keys/`](docs/handoffs/hot-keys/handoff.md): its "Left" still
+stands, and so do the older handoffs it names. SHIP DESIGN's own before this one is
 [`docs/handoffs/ship-design-usable/`](docs/handoffs/ship-design-usable/handoff.md):
 the first line of its "Left" is done.
 

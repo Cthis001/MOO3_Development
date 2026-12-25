@@ -102,7 +102,7 @@ records its type. 70 of the 104 types have at least one creation site:
 | 98 | System view (`SUNCOL*` star colours) | System-level order from the map. |
 | 101 | Planet development screen (`DEA*`, food production) | Planetary development (DEA) settings. |
 | 103 | `tRecDEA` | Recreation DEA. |
-| 100 | (any) | When executed, switches the local player to AI control ("hand my empire to the AI"). |
+| 100 | (any) | Gives the empire back to the person when auto-run ends: the player's type becomes 2 as the turn's orders are carried out (`0x61cda0`, given by `0x4d0440`). |
 
 The AI's ministries (`tAICommerce`, the intelligence office...) build the
 same command objects as the UI, which confirms that **AI and human orders

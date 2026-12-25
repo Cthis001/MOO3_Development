@@ -20,7 +20,7 @@ variable MOO3_INSTALL_DIR to that folder.
     moo3-client.exe --multiplayer            set up a network game
     moo3-client.exe --help                   every option
 
-On the map: drag to pan, scroll to zoom, Home to see the whole galaxy, Shift+Enter
+On the map: drag to pan, scroll to zoom, ? for the list of keys, Shift+Enter
 or the TURN button to end the turn. GAME MENU has Options, Save Game, Load
 Game and Quit Game.
 
