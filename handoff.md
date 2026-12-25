@@ -1,45 +1,23 @@
-# Handoff: a save made before END TURN keeps the turn's orders (row 7.1), 2026-12-25
+# Handoff: Multi-player Setup is LAN and IP Address only (row 9.67), 2026-12-25
 
-Status lives in [`docs/project-plan.md`](docs/project-plan.md), row 7.1. Plan:
-[`docs/plans/waiting-orders-in-saves.md`](docs/plans/waiting-orders-in-saves.md).
-How it works, network games included:
-[`docs/decisions/save-format.md`](docs/decisions/save-format.md), "Orders of a turn not ended".
-PR 576.
+Status lives in [`docs/project-plan.md`](docs/project-plan.md), row 9.67. The decision:
+[`docs/design/internet-play.md`](docs/design/internet-play.md), first paragraph.
 
 This file holds only the last thread's notes; each thread replaces it. The one
-before (queued areas, row 9.96) is in
-[`docs/handoffs/queued-areas-planet-changes-hands/`](docs/handoffs/queued-areas-planet-changes-hands/handoff.md):
-its "Left" still stands, and so do the older handoffs it names, but for the
-orders of a turn in a save.
+before (orders of a turn in a save, row 7.1) is in
+[`docs/handoffs/waiting-orders-in-saves/`](docs/handoffs/waiting-orders-in-saves/handoff.md):
+its "Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did
 
-* `SaveGame::waiting`: the orders given since the last turn (save version 20,
-  protocol 30, kept save `rules-30`). No turn rule changed.
-* `Session::save` makes a save, `Session::keep` takes a record a game starts from.
-  Do not set `Session::record` by hand, or the waiting orders are lost.
-* A new order needs nothing here: whatever is queued is saved.
-* A guest's save opens on the guest's own empire. RESUME GAME seats the host
-  where the save was made and gives the orders to that empire's player alone.
-* A turn lost with the host gives its orders back (`Session::not_played`).
-
-## Checked in the running client
-
-Windows, the real install. KLACKON turn 200: 24 orders in one turn (research, finance,
-policies, a treaty offer, designs, a planet's tax, spending and queue, a new task
-force under way), saved, closed, loaded: the same screens, none refused, and the
-next autosave byte for byte that of the game never reloaded. Nine version 19 saves
-behave as on main (seven load; two are refused by both). Two clients: the guest's
-save alone, RESUME GAME and two turns in step, and the host closed in the middle of a turn.
+* cthis's decision: TCP/IP only, players open their own ports; the relay, Discord
+  and Steam are on hold until a requirement forces a change.
+* Multi-player Setup hides "Room code" (`setup::ROOM_CODES` is false). The relay's
+  code and tests stay.
+* After CREATE, the message box tells the host to open TCP port 25711 on the
+  router and firewall, and that the next host needs it open too.
 
 ## Left
 
-* `moo3-headless --load` cannot open a game begun from an original save: it
-  never read `SaveGame::original` and built a new galaxy (the KLACKON turn 203
-  save stopped at turn 1 for this; one with no turn played went on in the wrong
-  galaxy without a word). It now says so. To open them, share `start_state_from`
-  of `moo3-client/src/main.rs`.
-* The Master's Notes already seen are not carried into a game resumed over
-  the network (`Joined` has no notes), so their boxes open again.
-* Not seen in the client: the game going on alone when nobody can take over from
-  a lost host (tests only), and spy recruiting orders in a save.
+* Nothing on row 9.67 while it is on hold.
+* The message box does not wrap long lines (`Setup::say`): keep new lines short.
