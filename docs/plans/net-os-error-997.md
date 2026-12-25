@@ -39,3 +39,19 @@ and lets the turn stand, then finds the answer it never read in the next turn.
    `set_read_timeout` and `set_write_timeout` from now on.
 5. Measure the aimed byte and the four-machine game again, before and after.
 6. Row 4.13, `handoff.md`; PR; merge once Windows and Linux pass.
+
+## Outcome
+
+Old and new waits at the same time on one PC, 200 pairs of sockets each, a byte
+at uneven times against waits of 1 ms, for 50 seconds:
+
+| | Waits | Error 997 | Bytes lost |
+|---|---|---|---|
+| Socket timeout, peek | 1,350,483 | 23 | 0 |
+| Socket timeout, read | 1,350,127 | 31 | 31 |
+| `readable`, then peek | 1,351,772 | 0 | 0 |
+| `Timed` read | 1,351,400 | 0 | 0 |
+
+The four-machine game of 300 turns: the old build failed 3 of the 8 that
+finished in a first loop, and 1 of 24 in a second beside the new build, which
+finished 24 of 24 with the same state.
