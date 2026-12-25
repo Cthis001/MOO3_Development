@@ -49,7 +49,13 @@ orders on the map must leave out numbers from `map_lists` up.
 so a click on the only one takes the pick off, as in the original.
 
 Left for QA: in the original, ACCEPT, close the screen, press `b`: the ship
-picture should appear, and the force can be sent.
+picture should appear, and the force can be sent. The original also sends a
+task force whose ship picture is dragged onto a star (`0x49de40`, from
+`0x568777`; read, not watched). The port has no such drag.
+
+Tried in the running client on the KLACKON turn-200 save: hidden the turn it is
+made, sent to Tania after END TURN, on the map after a load, a colony ship
+settling at its own star. The keys `b` and `f` are covered by a test only.
 
 ## Left
 

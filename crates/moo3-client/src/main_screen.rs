@@ -3841,6 +3841,15 @@ pub fn held_planets(state: &GameState, empire: EmpireId) -> Vec<(usize, u8)> {
     held.into_iter().flat_map(one).collect()
 }
 
+/// The empire's systems as it lists them (slot `0x2d8`, `0x6763d0`): in the
+/// order it first gained a planet there.
+pub fn held_systems(state: &GameState, empire: EmpireId) -> Vec<moo3_core::StarId> {
+    let stars = held_planets(state, empire).into_iter();
+    let mut out: Vec<moo3_core::StarId> = stars.map(|(s, _)| moo3_core::StarId(s as u32)).collect();
+    out.dedup();
+    out
+}
+
 /// A number in Roman numerals, as planets are numbered within a system.
 pub fn roman(mut n: u32) -> String {
     const PARTS: [(u32, &str); 9] = [
