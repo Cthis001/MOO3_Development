@@ -686,12 +686,15 @@ pub fn matrix_rows(
             // The row's left end: `pic_matrixlevel_end01` (`Level_01`).
             v.pictures
                 .insert("LevelRct".into(), "pic_matrixlevel_end01".into());
-            v.unlit = (0..3).map(|k| format!("TechApp{k}")).collect();
+            v.unlit = (0..3)
+                .map(|k| format!("TechApp{k}/{MATRIX_PICKED}"))
+                .collect();
             let mut apps = Vec::new();
             for k in 0..3 {
                 let slot = format!("TechApp{k}");
                 let n = k + 1;
                 let Some(&&(i, _, st, more)) = chunk.get(k) else {
+                    v.unlit.push(format!("{slot}/{MATRIX_UNKNOWN}"));
                     v.hide.extend([
                         format!("ResearcR#{n}"),
                         format!("SecReqsR#{n}"),
@@ -702,12 +705,14 @@ pub fn matrix_rows(
                 };
                 apps.push(i);
                 let id = &rules.applications[i].id;
-                // The first box's name sits a point further right.
-                let x = if k == 0 { 44 } else { 43 };
-                v.texts.insert(
-                    format!("{slot}/TechNmeR@{x},4"),
-                    Names::get(&names.techs, id),
-                );
+                v.texts
+                    .insert(matrix_name_rect(k), Names::get(&names.techs, id));
+                // One not known yet is on grey, in black words.
+                if matches!(st, VISIBLE | AVAILABLE) {
+                    v.colours.insert(matrix_name_rect(k), [0; 3]);
+                } else {
+                    v.unlit.push(format!("{slot}/{MATRIX_UNKNOWN}"));
+                }
                 match tech_pictures(names, id) {
                     Some([small, _]) => {
                         v.pictures.insert(format!("{slot}/TechIcnR"), small);
@@ -732,6 +737,18 @@ pub fn matrix_rows(
         }
     }
     out
+}
+
+/// The tiles of a matrix box that the game shows at run time (`0x459f40`,
+/// `0x4599a0`): the grey of one not known yet, and the picked one's light.
+pub const MATRIX_UNKNOWN: &str = "InProgrs";
+pub const MATRIX_PICKED: &str = "highlite";
+
+/// Where box `k` of a matrix row has its name. The first box's sits a point
+/// further right.
+pub fn matrix_name_rect(k: usize) -> String {
+    let x = if k == 0 { 44 } else { 43 };
+    format!("TechApp{k}/TechNmeR@{x},4")
 }
 
 /// The row the matrix first shows at the top (`0x45a4c0`): the last row
@@ -906,8 +923,9 @@ pub fn matrix_content(
             if let (Some(s), Some((rule, f))) = (rules.schools.get(school), field) {
                 let next = moo3_sim::research::level_cost(rule, f.level.saturating_add(1));
                 let done = if next > 0 {
+                    // Cut, not rounded (`0x45abaf`).
                     let left = (f.cost - f.points) as f64 / next as f64;
-                    ((1.0 - left) * 100.0).min(100.0).round() as i64
+                    ((1.0 - left) * 100.0).min(100.0) as f32 as i64
                 } else {
                     0
                 };
@@ -915,7 +933,7 @@ pub fn matrix_content(
                     "Header#2".into(),
                     format!(
                         "{}, Current Level: {}, Next Level: {done}% done.",
-                        Names::get(&names.schools, &s.id),
+                        tech_school_name(names, &s.id),
                         f.level
                     ),
                 );
@@ -7644,16 +7662,16 @@ pub fn planet_status(p: &moo3_sim::system::Planet, me: EmpireId) -> u8 {
 
 /// The planets screen's tabs (`SMRTAPTR` targets): INFORMATION, and
 /// LOCATION with its map, laid out in `PlanHold` of the screen's
-/// LOCATION layout. The map's black box, and the scale of the galaxy map
-/// in it (`0x4cc5e9`: 0.65): the main map's opening 6 pixels a parsec
-/// times 0.65.
+/// LOCATION layout. The map's black box, the rect whose corner is the
+/// middle of the galaxy, and the map's scale (`0x4cc5e9`): 0.65 pixels a
+/// parsec, whatever the galaxy's size and the planet picked.
 pub const PLANETS_INFORMATION: &str = "Planets_Info2";
 pub const PLANETS_LOCATION: &str = "Planets_Location";
 pub const PLANETS_LOCATION_SCREEN: &str = "Planets_Screen_Location";
 pub const PLANETS_MAP: &str = "plsLocG1";
-pub const PLANETS_MAP_ZOOM: f32 = 6.0 * 0.65;
-/// The share of its picture a star takes on the LOCATION map, whatever
-/// the fit, measured on cthis's `Planets_location.png` (the red stars'
+pub const PLANETS_MAP_MIDDLE: &str = "plsLocRR";
+pub const PLANETS_MAP_ZOOM: f32 = 0.65;
+/// The share of its picture a star takes on the LOCATION map, measured on cthis's `Planets_location.png` (the red stars'
 /// light falls off over 7 pixels there; QA v16).
 pub const PLANETS_MAP_STAR: f32 = 0.393;
 
@@ -12248,6 +12266,72 @@ pub(crate) mod tests {
         let c = matrix_content(&state, me, &names, school, None, 0);
         assert!(c.view.texts["Header#2"].contains("Current Level"));
         assert!(c.tables.is_empty());
+    }
+
+    /// SELECTED ITEM INFORMATION on turn 200 as the original writes it: the
+    /// tabs' names of the schools, and the share of the level cut.
+    #[test]
+    fn the_matrix_tells_of_a_school_as_the_original_on_turn_200() {
+        let Some((state, me, names)) = turn_200() else {
+            return;
+        };
+        let rules = &state.races.as_ref().unwrap().research;
+        let heading = |id: &str| {
+            let school = rules.schools.iter().position(|s| s.id == id).unwrap();
+            let c = matrix_content(&state, Some(me), &names, school, None, 0);
+            c.view.texts["Header#2"].clone()
+        };
+        let named = |id| heading(id).split(", Current").next().unwrap().to_owned();
+        assert_eq!(
+            ["MC", "EB", "BS", "SS"].map(named),
+            [
+                "Mathematics",
+                "Economics",
+                "Biology Sciences",
+                "Social Sciences"
+            ]
+        );
+        assert!(
+            heading("PS").ends_with("Next Level: 59% done."),
+            "{}",
+            heading("PS")
+        );
+        assert!(
+            heading("SS").ends_with("Next Level: 26% done."),
+            "{}",
+            heading("SS")
+        );
+    }
+
+    /// A matrix box is grey with black words until the technology is known
+    /// (`0x459f40`), and whitened too while it cannot be studied yet.
+    #[test]
+    fn the_matrix_greys_what_is_not_known_on_turn_200() {
+        use moo3_sim::projects::state::{AVAILABLE, COMPLETE, VISIBLE};
+        let Some((state, me, names)) = turn_200() else {
+            return;
+        };
+        let e = state.empire(me).unwrap();
+        let mut seen = std::collections::BTreeSet::new();
+        for school in 0..6 {
+            for row in matrix_rows(&state, e, &names, school) {
+                for (k, app) in row.apps.iter().enumerate() {
+                    let st = e.tech.apps[*app].project.unwrap().state;
+                    let v = &row.view;
+                    let plain = v.unlit.contains(&format!("TechApp{k}/InProgrs"));
+                    let black = v.colours.get(&matrix_name_rect(k)) == Some(&[0; 3]);
+                    let ghost = !v.hide.contains(&format!("GhostedR#{}", k + 1));
+                    assert_eq!(plain, st == COMPLETE);
+                    assert_eq!(black, st != COMPLETE);
+                    assert_eq!(ghost, st == VISIBLE);
+                    assert!(v.unlit.contains(&format!("TechApp{k}/highlite")));
+                    seen.insert(st);
+                }
+            }
+        }
+        assert!([VISIBLE, AVAILABLE, COMPLETE]
+            .iter()
+            .all(|s| seen.contains(s)));
     }
 
     /// A followed technology's row goes to the top of the matrix even when
