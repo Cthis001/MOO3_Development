@@ -3,9 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before
-(SURVEY's most people) is in
-[`docs/handoffs/survey-most-people/`](docs/handoffs/survey-most-people/handoff.md):
-its "Left" still stands, as do the older handoffs it names.
+(back into a running game over LAN) is in
+[`docs/handoffs/lan-rejoin/`](docs/handoffs/lan-rejoin/handoff.md): its "Left" still stands, as do the older handoffs it names.
 
 ## What this thread did
 
@@ -34,5 +33,4 @@ Plan and outcome:
   lines it hears only after the turn.
 * In a one-player game with a turn time limit, the next turn's clock runs while
   the scheduler is up. In a network game it no longer does.
-* Long lines in the MULTI-PLAYER SETUP chat box run out past its right edge.
 * For QA: repeat sections 176 to 178 of copy B on this build.

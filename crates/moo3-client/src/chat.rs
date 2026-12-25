@@ -7,6 +7,7 @@
 use crate::main_screen::{ScreenContent, Table};
 use crate::screen::View;
 use crate::setup::{Key, TextField};
+use moo3_core::EmpireId;
 use moo3_net::Recipients;
 
 /// The panel, the list of lines, the box, SEND, the "Send To:" buttons
@@ -21,6 +22,12 @@ pub const SEND_TO: &str = "ChatOptR";
 pub const TO_EMPIRE: &str = "ChtEmprR";
 /// The "Send To:" buttons in order: All, Allies, Enemies, one empire.
 pub const SEND_TO_BUTTONS: [&str; 4] = ["RBtnR001", "RBtnR002", "RBtnR003", "RBtnR004"];
+
+/// The tab under the panel, which opens and shuts it.
+pub const TAB: &str = "ChatTogR";
+/// Where the panel is when shut, from its place when open: behind the top bar,
+/// with only the tab in view (`0x44f210`).
+pub const SHUT: [f32; 2] = [0.0, -117.0];
 
 /// The lines the list shows at once (57 pixels of 18-pixel rows).
 pub const SHOWN: usize = 3;
@@ -139,7 +146,7 @@ impl Chat {
             tables: vec![Table {
                 rect: MESSAGES,
                 columns: vec![0],
-                headings: vec![String::new()],
+                headings: Vec::new(),
                 rows: self.lines[start..]
                     .iter()
                     .map(|l| vec![l.clone()])
@@ -153,13 +160,13 @@ impl Chat {
 
 /// The empires a person played before a turn and the computer plays
 /// after it: players who left (the host hands their empires to the AI).
-pub fn left(before: &moo3_sim::GameState, after: &moo3_sim::GameState) -> Vec<String> {
+pub fn left(before: &moo3_sim::GameState, after: &moo3_sim::GameState) -> Vec<EmpireId> {
     changed(before, after, moo3_sim::Controller::Ai)
 }
 
 /// The empires the computer played before a turn and a person plays
 /// after it: players who came back.
-pub fn rejoined(before: &moo3_sim::GameState, after: &moo3_sim::GameState) -> Vec<String> {
+pub fn rejoined(before: &moo3_sim::GameState, after: &moo3_sim::GameState) -> Vec<EmpireId> {
     changed(before, after, moo3_sim::Controller::Human)
 }
 
@@ -167,13 +174,13 @@ fn changed(
     before: &moo3_sim::GameState,
     after: &moo3_sim::GameState,
     to: moo3_sim::Controller,
-) -> Vec<String> {
+) -> Vec<EmpireId> {
     after
         .empires
         .iter()
         .filter(|e| e.controller == to)
         .filter(|e| before.empire(e.id).is_some_and(|b| b.controller != to))
-        .map(|e| e.name.clone())
+        .map(|e| e.id)
         .collect()
 }
 
@@ -216,7 +223,7 @@ mod tests {
     }
 
     #[test]
-    fn players_who_left_are_named() {
+    fn players_who_left_are_found() {
         use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState};
         let setups = ["Ann", "Bo"].map(|name| EmpireSetup {
             name: name.into(),
@@ -231,8 +238,9 @@ mod tests {
         assert!(left(&before, &after).is_empty());
         let bo = after.empires.iter_mut().find(|e| e.name == "Bo").unwrap();
         bo.controller = Controller::Ai;
-        assert_eq!(left(&before, &after), ["Bo"]);
-        assert_eq!(rejoined(&after, &before), ["Bo"]);
+        let bo = bo.id;
+        assert_eq!(left(&before, &after), [bo]);
+        assert_eq!(rejoined(&after, &before), [bo]);
         assert!(rejoined(&before, &after).is_empty());
     }
 
@@ -245,6 +253,8 @@ mod tests {
         type_in(&mut c, "hi");
         c.to = 3;
         let content = c.content(&others());
+        // No empty heading over them, which pushed the newest line out.
+        assert!(content.tables[0].headings.is_empty());
         assert_eq!(content.tables[0].rows, [["A: 2"], ["A: 3"], ["A: 4"]]);
         assert_eq!(content.view.texts[ENTRY_TEXT], "hi_");
         assert_eq!(content.view.texts[TO_EMPIRE], "Testers");

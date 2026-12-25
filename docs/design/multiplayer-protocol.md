@@ -268,7 +268,7 @@ every battle (each runs the whole turn), as in any lockstep game.
     (`host_listen`): the seat goes, and each person's empire with no seat
     is handed to the AI by a system `SetController` order at the head of
     that turn's `TurnOrders`, so every machine makes the change in the
-    same turn. The client says in its chat panel who left.
+    same turn. The client's chat panel says who left, and its tab blinks.
   * Rejoining (client `net::Door`): the host keeps listening after the
     start and keeps the game so far (start and turns). Between turns a
     player who connects takes the first person's empire, by the start's
@@ -278,8 +278,13 @@ every battle (each runs the whole turn), as in any lockstep game.
     with a system `SetController(Human)` for every seated empire the AI
     plays (`turn::reseated`), so their empire is theirs again on every
     machine. Anyone connecting when no empire is free is refused ("the
-    game is full"). Who rejoins is not checked: the first to connect gets
-    the empire.
+    game is full"). Who rejoins is not checked: a player whose name is a free
+    empire's gets that one, anyone else the first that is free.
+  * The LAN beacon (`moo3_net::Listing`) belongs to the lobby and then to
+    the `Door`, so a LAN search finds the game while it is played, marked
+    as started, with its free seats. A new host opens one when it had
+    reached the old host at a local address. The lobby numbers names that
+    are taken (`Lobby::name_for`).
   * Silence: every machine's turn thread sends `Heartbeat` every 2 s
     between turns (while its player thinks). The host reads each player
     with a 15 s limit (`Seat::silence`), during a turn and between turns,
@@ -311,6 +316,9 @@ every battle (each runs the whole turn), as in any lockstep game.
   * A new host opens a door as the first one had, with the game so far,
     so players who drop can still come back. One left alone tries for 3 s
     to open it and plays on either way.
+    Its record numbers the players again (itself 0, the others as they
+    came to it), so one who comes back, the old host too, knows who hosts
+    now and where the others are, and can go on if that host is lost.
   * A guest gives up a host that has said nothing for 60 s
     (`turn::HOST_SILENCE`). The host sends heartbeats while it waits for
     commits and while battles are fought.

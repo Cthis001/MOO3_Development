@@ -2793,7 +2793,27 @@ GameSpy's button (`RBtnR003`) and adds two boxes beside it, copies of the addres
 box (`setup::add_room_boxes`): the room's code and the relay's address. Hidden since
 2026-12-24 (`setup::ROOM_CODES`): the relay is on hold, see
 [internet-play.md](../design/internet-play.md). Also the port's own: once a game is
-hosted, the message box says which TCP port to open for players on the internet.
+hosted, the message box says which TCP port to open for players on the internet, and
+for a LAN game that the search uses UDP 25711 too. The original says nothing of ports
+anywhere (its strings, readme and patch notes; HTMUTCPI only has the host pass on
+their IP address).
+
+**Names** (read 2026-12-25). The player's name is `defaultNetworkName` of
+`Moo3Prefs.ini`; empty, as in a fresh file, it is `Name` and a random number from 0 to
+9999 (`0x4f15e0`), and a new game is `GAME` and such a number (`0x4ef840`). Neither the
+Windows account nor a string table is asked. LAUNCH is off while a name is empty. Two
+players of one name are listed alike. The port makes up the same names
+(`numbered`), and its lobby numbers a name already taken (`Lobby::name_for`: "Ann 2").
+
+**A host answers searches all through the game.** The LAN socket is served by the same
+network pump while a game is set up, played, waited for and fought (`0x76ac10`,
+`0x6fb3e0`), and START does not close it. The answer is `R` and the game's name; the
+rest of its 128 bytes is not set. A found game's row is that name and nothing else
+(`0x4f08d0`). There is no way back into a running game, though: a new connection is
+taken, but only the setup screen's code gives out seats, and no text speaks of rejoining.
+The port's `Listing` answers from the lobby to the game's end, by whoever hosts, with
+how many play; the row adds it: `(2 joined)` in a new game's lobby, `(1 of 2)` for a saved game, `(1 of 2, in
+play)` for a running one, which a player who dropped joins (`net::Door`).
 
 **How the screen opens** (`0x4f19e0`). The radio starts on LAN (it starts
 on IP Address only when `0x9eba73` is set, which BACK clears), and no
@@ -2818,7 +2838,10 @@ lobby's status and chat lines. AVAILABLE GAMES (`GamesRct`) lists LAN
 games found by REFRESH SERVERS or by picking LAN; a click picks one to
 join. RESUME GAME lists the saved games in the same box instead (a
 second click goes back); one picked, CREATE GAME hosts it, and LAUNCH
-waits until as many players as the save had have joined. The screen's state
+waits until as many players as the save had have joined. That list is the port's:
+the original opens its LOAD GAME panel (`0x4f1510`, `0x44a8d0`), then GAME PARAMETERS
+with the save's game name and its first empire's name (`0x4f1da0`). Long lines
+of the message box wrap: each row grows with its text (`0x4eeb40`). The screen's state
 and its clicks and keys are `moo3_client::setup`. The lobby runs on its
 own thread (`moo3_client::net::host_lobby`, `join_lobby`): players are
 seated as they come, chat lines are passed to everyone, and LAUNCH starts
@@ -4253,10 +4276,21 @@ hidden until asked for). The `` ` `` key opens and closes it (`HOTCHAT1`,
   the drop-down `ChtEmprR` beside it. The help texts (`HTCHSTAL` and so
   on) say allies are those "allied" with the sender and enemies those
   "at war": in the port, a treaty in force and war.
-* `ChatTogR`, a tab under the panel.
+* `ChatTogR`, the tab under the panel (100 by 9, `but_gamemenuend_2pb`, frames: rest,
+  lit, pressed, grey).
 
-The empire button offers only the other players' empires. A line from a
-player opens the panel; one from the game does so only when no screen is up.
+**Open and shut** (read 2026-12-25). A click on the tab or the key slides the panel
+117 pixels (`0x44f0c0`), in a fifteenth of a second. `ChatDspR` clips, so shut only the tab shows, under the
+top bar at 350,22, over any screen. The panel starts shut, and each turn's map shuts it
+(`0x44f210`); a game for one player has neither. **It never opens by itself**: a line that comes while it
+is shut makes the tab blink, a second at rest and a second lit (`0x4516b0`, `0x734c60`,
+as the SITREP button), until the panel opens. Escape passes it by
+(`0x452620`). The port does the same, without the slide (`Hud::press_chat`, `chat_line`).
+The panel opens by itself in one case, the port's own: the network game stopped, and
+the line says how to keep it.
+
+The empire button offers only the other players' empires. "... has rejoined the game."
+is the port's line; the original has none, as nobody can.
 
 ### Waiting for the other players (9.33)
 
@@ -4278,7 +4312,9 @@ fills it:
 The port shows it from END TURN until everyone's orders are in, with the title
 "Empire Turn Commands" (`main_screen::wait_players`). Its computer empires order
 only then, so the count stays as it is. The chat panel is drawn where that
-screen has its own, and is always up there.
+screen has its own, and is always up there (the original's set-up of that screen also
+calls `0x44f210`, so it may start shut there: not traced). A player who came back is
+listed as a person at once, though their empire is theirs only when the turn is played.
 
 `NetworkDisconnected_Error` (`FirstMenus.dat`) is a box with OK over the main
 menu once a game has broken off (`0x4bdc00`): `MMNDISCN` "Network connection

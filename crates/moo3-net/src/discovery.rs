@@ -175,6 +175,58 @@ impl Drop for BeaconHandle {
     }
 }
 
+/// How often a [`Listing`] without its port tries for it again.
+const LIST_AGAIN: Duration = Duration::from_secs(1);
+
+/// A hosted game as the local network sees it, from the lobby to the game's
+/// end: a [`Beacon`], and what it answers with. Its port may still be held
+/// (by a host this one takes over from), so it is tried for again.
+#[derive(Debug)]
+pub struct Listing {
+    at: SocketAddr,
+    info: Arc<Mutex<GameInfo>>,
+    beacon: Option<BeaconHandle>,
+    tried: Instant,
+}
+
+impl Listing {
+    /// List the game `info` to who asks at `at`, normally [`LISTED_AT`].
+    /// Also why it cannot be yet, if so.
+    pub fn open(at: SocketAddr, info: GameInfo) -> (Listing, Option<io::Error>) {
+        let mut l = Listing {
+            at,
+            info: Arc::new(Mutex::new(info)),
+            beacon: None,
+            tried: Instant::now(),
+        };
+        let failed = l.bind().err();
+        (l, failed)
+    }
+
+    fn bind(&mut self) -> io::Result<()> {
+        self.tried = Instant::now();
+        self.beacon = Some(Beacon::bind(self.at)?.spawn(self.info.clone()));
+        Ok(())
+    }
+
+    /// Says the game as it now is, `players` of its `seats` taken; tries for
+    /// the port again if it was not free. To be called now and then.
+    pub fn update(&mut self, players: usize, seats: usize, started: bool) {
+        if let Ok(mut i) = self.info.lock() {
+            i.players = players.min(255) as u8;
+            i.seats = seats.min(255) as u8;
+            i.started = started;
+        }
+        if self.beacon.is_none() && self.tried.elapsed() >= LIST_AGAIN {
+            let _ = self.bind();
+        }
+    }
+}
+
+/// Where a hosted game answers searches: the game's port, on every network.
+pub const LISTED_AT: SocketAddr =
+    SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::UNSPECIFIED), DEFAULT_PORT);
+
 /// Broadcast a probe on the local network to `port` and gather the answers
 /// that arrive within `wait`.
 ///
@@ -342,6 +394,24 @@ mod tests {
         let found = discover_at(&[addr], Duration::from_millis(1500)).unwrap();
         assert_eq!(found[0].info.players, 3);
         drop(handle);
+    }
+
+    /// A new host may find the port still held by the old one.
+    #[test]
+    fn a_listing_waits_for_its_port_and_tells_the_game_as_it_is() {
+        let held = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let at = held.local_addr().unwrap();
+        let (mut l, failed) = Listing::open(at, info());
+        assert!(failed.is_some());
+        drop(held);
+        let until = Instant::now() + Duration::from_secs(20);
+        while l.beacon.is_none() && Instant::now() < until {
+            l.update(1, 2, true);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let found = discover_at(&[at], Duration::from_millis(1500)).unwrap();
+        let i = &found[0].info;
+        assert_eq!((i.players, i.seats, i.started), (1, 2, true));
     }
 
     /// A probe that goes missing is made up for by the next.

@@ -114,9 +114,14 @@ impl Session {
     }
 
     /// The game as it is now, to save: the turns played, and the orders the
-    /// player has given since, which the original's saves hold done.
+    /// player has given since, which the original's saves hold done. The
+    /// other players' network addresses stay out of it: a save may be passed
+    /// on, and a game resumed is told where its players are then.
     pub fn save(&self) -> Option<SaveGame> {
         let mut save = self.record.clone()?;
+        for person in &mut save.start.people {
+            person.2.clear();
+        }
         save.waiting = self.player.map(|me| {
             let mut b = CommandBuffer::new(Issuer::Empire(me), self.state.turn);
             b.commands.clone_from(&self.queued);
@@ -1054,6 +1059,19 @@ mod tests {
             people: people.into_iter().collect(),
         };
         s.record = Some(SaveGame::new([0; 32], [0; 32], start));
+    }
+
+    /// A save passed on tells nobody where the others played from.
+    #[test]
+    fn a_save_leaves_out_the_players_addresses() {
+        let (mut s, _) = scouts();
+        recorded(&mut s);
+        let people = &mut s.record.as_mut().unwrap().start.people;
+        *people = vec![(0, 1, String::new()), (1, 2, "192.0.2.77".into())];
+        let bytes = s.save().unwrap().encode();
+        assert!(!bytes.windows(10).any(|w| w == b"192.0.2.77"));
+        let people = SaveGame::decode(&bytes).unwrap().start.people;
+        assert_eq!(people, [(0, 1, String::new()), (1, 2, String::new())]);
     }
 
     /// Saved before END TURN and loaded, the turn's orders wait as they did:

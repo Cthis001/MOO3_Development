@@ -178,6 +178,29 @@ impl Lobby {
             .position(|s| matches!(&s.seat, Seat::Person { client: c, .. } if *c == client))
     }
 
+    /// `name` for `client`, or with a number after it if another person has
+    /// it already: everyone sees who is who by it.
+    fn name_for(&self, client: u8, name: &str) -> String {
+        let taken = |n: &str| {
+            self.state.slots.iter().any(
+                |s| matches!(&s.seat, Seat::Person { client: c, name } if *c != client && name == n),
+            )
+        };
+        if !taken(name) {
+            return name.to_owned();
+        }
+        let mut numbered = (2..).map(|k| format!("{name} {k}"));
+        numbered.find(|n| !taken(n)).unwrap_or_default()
+    }
+
+    /// The name `client` goes by, once seated.
+    pub fn name_of(&self, client: u8) -> Option<&str> {
+        match &self.state.slots[self.seat_of(client)?].seat {
+            Seat::Person { name, .. } => Some(name),
+            _ => None,
+        }
+    }
+
     /// Apply a person's choice. A seat must be open or already theirs;
     /// taking a new seat frees the old one.
     pub fn choose(&mut self, client: u8, name: &str, c: &LobbyChoice) -> Result<(), String> {
@@ -195,13 +218,11 @@ impl Lobby {
         }
         self.leave(client);
         if let Some(i) = c.seat {
-            let slot = &mut self.state.slots[usize::from(i)];
             let name = if c.name.is_empty() { name } else { &c.name };
+            let name = self.name_for(client, name);
+            let slot = &mut self.state.slots[usize::from(i)];
             *slot = Slot {
-                seat: Seat::Person {
-                    client,
-                    name: name.to_owned(),
-                },
+                seat: Seat::Person { client, name },
                 race: c.race,
                 start: c.start,
                 ready: c.ready,
@@ -223,13 +244,14 @@ impl Lobby {
         let Some(i) = self.seat_of(client) else {
             return false;
         };
+        let name = self.name_for(client, name);
         let slot = &mut self.state.slots[i];
         slot.race = race;
         slot.banner = banner;
         slot.picks.clone_from(&c.picks);
         if let Seat::Person { name: n, .. } = &mut slot.seat {
             if !name.is_empty() {
-                name.clone_into(n);
+                *n = name;
             }
         }
         true
@@ -763,6 +785,27 @@ mod tests {
         );
         l.leave(1);
         assert_eq!(l.state.slots[1].seat, Seat::Open);
+    }
+
+    /// Everyone starts out as "Player", in the lobby and on the race screen.
+    #[test]
+    fn a_name_already_taken_gets_a_number() {
+        let mut l = Lobby::new(settings(), 4);
+        for (client, seat) in [(HOST, 0), (1, 1), (2, 2)] {
+            l.choose(client, "Player", &choice(Some(seat), true))
+                .unwrap();
+        }
+        let names = |l: &Lobby| [HOST, 1, 2].map(|c| l.name_of(c).unwrap().to_owned());
+        assert_eq!(names(&l), ["Player", "Player 2", "Player 3"]);
+        for client in [HOST, 1, 2] {
+            let c = LobbyChoice {
+                name: "Player".into(),
+                ..choice(None, true)
+            };
+            assert!(l.choose_race(client, &c));
+        }
+        assert_eq!(names(&l), ["Player", "Player 2", "Player 3"]);
+        assert_eq!(l.name_of(9), None);
     }
 
     #[test]
