@@ -587,7 +587,7 @@ impl Panel {
         Fit { room, tall }
     }
 
-    /// Scrolls the list by `by` notches of the wheel, in its box `room`
+    /// Scrolls the list by `by` presses of its arrow, in its box `room`
     /// high.
     pub fn scroll(&mut self, by: isize, room: f32) {
         self.bar = self.bar.step(by, self.fit(room));

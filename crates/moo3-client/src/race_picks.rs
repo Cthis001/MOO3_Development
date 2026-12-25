@@ -358,7 +358,7 @@ impl Screen {
         self.click(&name)
     }
 
-    /// The wheel turned `by` notches at `p`: the list or the text under it
+    /// The wheel turned `by` presses of an arrow at `p`: the list or the text under it
     /// scrolls.
     pub fn wheel(&mut self, areas: &[Area], p: [f32; 2], by: isize) {
         let find = |n: &str| areas.iter().find(|a| a.name == n && a.contains(p));

@@ -1,31 +1,32 @@
-# Handoff: first contact as the original makes it (row 9.101), 2026-12-25
+# Handoff: a notch of the wheel goes as far as the original's (row 7.14), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before
-(the combat scheduler in a network game) is in
-[`docs/handoffs/combat-scheduler-network/`](docs/handoffs/combat-scheduler-network/handoff.md):
+(first contact) is in
+[`docs/handoffs/first-contact/`](docs/handoffs/first-contact/handoff.md):
 its "Left" still stands, as do the older handoffs it names.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/first-contact.md`](docs/plans/first-contact.md).
+Plan and cause: [`docs/plans/wheel-distance.md`](docs/plans/wheel-distance.md).
+Rule: `ui-layouts.md`, "Lists that scroll by pixels".
 
-* An attack by an empire you never met is right: nothing in battle makes
-  contact in the original, and an empire without a record is an enemy.
-* Empires now meet through wormholes as through lanes, two links at most.
-  Off-road links still do not count.
-* Contact is made after the colony ships land and before migration and the
-  ownership check, so a new colony brings contact the turn after.
-* Whom an empire sees is worked out afresh each turn: two empires that stop
-  being near each other, and do not both sit in the Senate, lose contact.
-* `PROTOCOL` is 38. The rule before is `PastRules::contact_by_lanes`.
+* A notch moves a pixel list's thumb 5 pixels times `MouseWheelSensitivity`
+  (4), so as far as four clicks on the arrow. The setting is in `Settings.ini`
+  under the original's name (`Options::wheel`); the map's zoom takes it too.
+* Lists of whole lines (Planets, FLEETS, Combat Scheduler, End Game) go one
+  line a notch whatever the setting. They did already.
+* An open drop-down's thumb goes 20 pixels too, and its lines follow.
+* The wheel now works over the Technology panes and matrix, the encyclopedia,
+  Master's notes, the new game's blurb, the fleet panel and the network games.
+* In `main.rs` the wheel event has `by` (the notch, for lists of lines) and
+  `far` (presses of an arrow, for lists that go by pixels).
 
 ## Left
 
-* Losing contact by distance rests on the program's code alone. No pair in the
-  original's saves 30 to 100 lost contact.
-* Tests that need an earlier build's rules should find the entry of
-  `PastRules::ALL` by its field, not by its place, which moves with each rule.
-* `git status` can hide a new `rules-N.moo3save` (cthis's PC ignores `Saves/` in
-  any case of letters): add it with `git add -f`.
+* An open drop-down shows whole lines; the original's cuts them at the edges.
+* A panel over MULTI-PLAYER SETUP keeps the wheel from the games list. What
+  the original does then was not read.
+* `MOO3_RE/wheel611/live.py` drives a client window with posted input. Set
+  `OLD=1` for the main checkout's build; without it the worktree's runs.

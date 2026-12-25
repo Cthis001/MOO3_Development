@@ -366,6 +366,21 @@ impl Screen {
         }
     }
 
+    /// Where the blurb's box is: at 139,35 in the race box, 279 by 128,
+    /// its bar 15 wide down its right, from its y 2 to 131.
+    fn in_blurb(parts: &[Area], p: [f32; 2]) -> Option<[f32; 2]> {
+        let b = parts.iter().find(|a| a.name == RACE_BOX && a.contains(p))?;
+        let [x, y] = [p[0] - b.at[0] - 139.0, p[1] - b.at[1] - 37.0];
+        ((0.0..279.0).contains(&x) && (0.0..129.0).contains(&y)).then_some([x, y])
+    }
+
+    /// The wheel at `p`, as `by` presses of an arrow: the blurb scrolls.
+    pub fn wheel(&mut self, parts: &[Area], p: [f32; 2], by: isize) {
+        if Self::in_blurb(parts, p).is_some() {
+            self.blurb = crate::screen::scroll_step(RACE_TEXT, self.blurb, by);
+        }
+    }
+
     /// A click at `p` among the screen's `parts`; `right` for the right
     /// button, which the drop-downs do not take. An open list takes any
     /// click: a line picks, and anywhere else only closes it.
@@ -378,15 +393,10 @@ impl Screen {
             }
             return None;
         }
-        // The blurb's scroll bar: its arrows and track, down the right of
-        // the blurb's box (at 139,35 in the race box, 279 by 128; the bar
-        // 15 wide at its x 264, from its y 2 to 131).
-        if let Some(b) = parts.iter().find(|a| a.name == RACE_BOX && a.contains(p)) {
-            let (x, y) = (p[0] - b.at[0] - 139.0, p[1] - b.at[1] - 37.0);
-            if (264.0..279.0).contains(&x) && (0.0..129.0).contains(&y) {
-                self.blurb = crate::screen::bar_pressed(y, RACE_TEXT, self.blurb);
-                return None;
-            }
+        // The blurb's scroll bar: its arrows and track.
+        if let Some([_, y]) = Self::in_blurb(parts, p).filter(|q| q[0] >= 264.0) {
+            self.blurb = crate::screen::bar_pressed(y, RACE_TEXT, self.blurb);
+            return None;
         }
         let on = crate::screen::hit(parts, p)?;
         let name = on.name.clone();
@@ -529,6 +539,25 @@ mod tests {
         // The counters beside the ticked boxes (`observed-original.md`).
         assert_eq!(Choices::default().counters, [8, 10, 5, 10]);
         assert_eq!(Choices::default().computers(), 8);
+    }
+
+    /// The blurb scrolls by the wheel anywhere over it, and by its bar.
+    #[test]
+    fn the_wheel_scrolls_the_blurb() {
+        let mut s = Screen::new(Choices::default(), card(), "Testers", &words);
+        let fit = crate::scroll_bar::Fit {
+            room: 129.0,
+            tall: 400.0,
+        };
+        crate::screen::drew_list(RACE_TEXT, fit);
+        let parts = [area(RACE_BOX, [100.0, 100.0], [430.0, 200.0])];
+        s.wheel(&parts, [150.0, 200.0], 4);
+        assert_eq!(s.blurb.above(fit), 0.0, "left of it");
+        s.wheel(&parts, [300.0, 200.0], 4);
+        let four = crate::scroll_bar::Bar::default().step(4, fit);
+        assert_eq!(s.blurb, four);
+        s.click(&parts, [100.0 + 139.0 + 270.0, 139.0], false);
+        assert_eq!(s.blurb, four.step(-1, fit));
     }
 
     #[test]

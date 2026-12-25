@@ -832,7 +832,7 @@ impl Panel {
         areas.iter().any(|a| near(a.at, spot) && a.contains(q))
     }
 
-    /// The wheel turned `by` notches at `p` from the panel's corner: whether
+    /// The wheel turned `by` presses of an arrow at `p` from the panel's corner: whether
     /// it was over the SPECIALS list or its description.
     fn wheel(&mut self, p: [f32; 2], by: isize, specials: usize) -> bool {
         if self.kind != 3 {
@@ -1136,7 +1136,7 @@ pub fn specials(state: &GameState, player: Option<EmpireId>) -> usize {
         .map_or(0, |(catalog, _)| catalog.specials.len())
 }
 
-/// The wheel turned `by` notches at `q` over an open panel: whether its
+/// The wheel turned `by` presses of an arrow at `q` over an open panel: whether its
 /// SPECIALS list or description took it.
 pub fn wheel(
     q: [f32; 2],

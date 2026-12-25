@@ -1,8 +1,9 @@
 //! Scroll bars that move their lists by pixels, as the original's do.
 //!
-//! An arrow (`TMADJBTN`, its value 5 or -5) and a notch of the wheel
-//! (`0x706c10`) move the thumb five pixels down or up its track, and the
-//! list follows by the part of its way the thumb has gone (`0x706950`).
+//! An arrow (`TMADJBTN`, its value 5 or -5) moves the thumb five pixels
+//! down or up its track, and the list follows by the part of its way the
+//! thumb has gone (`0x706950`). A notch of the wheel (`0x706c10`) goes five
+//! pixels times `MouseWheelSensitivity`, 4 as shipped.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -11,10 +12,17 @@ use crate::image::Placed;
 use crate::screen::{Area, View, SCROLL_ARROW};
 use moo3_data::layout::Layout;
 
-/// How far an arrow or a notch of the wheel moves a thumb.
-const STEP: f32 = 5.0;
+/// How far an arrow moves a thumb.
+pub const STEP: f32 = 5.0;
 /// A bar's width, and the least a thumb is long.
 pub const WIDE: f32 = 15.0;
+
+/// How many presses of an arrow a turn of the wheel by `by` notches is, for
+/// a bar that goes by pixels (`0x706c10`). A bar of whole lines goes a line
+/// a notch whatever the setting (`0x7075a0`).
+pub fn notch(by: isize, sensitivity: u8) -> isize {
+    by * isize::from(sensitivity)
+}
 
 /// How far down its track a bar's thumb is.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -78,7 +86,7 @@ impl Bar {
         (part * (fit.tall - fit.room)).round()
     }
 
-    /// `n` presses of an arrow, or notches of the wheel.
+    /// `n` presses of an arrow. The wheel goes as so many ([`notch`]).
     pub fn step(self, n: isize, fit: Fit) -> Bar {
         self.by(n as f32 * STEP, fit)
     }

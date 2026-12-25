@@ -16,7 +16,7 @@
 use moo3_data::Strings;
 
 use crate::image::{clipped, Placed};
-use crate::screen::{linked, Align, Painter, TextStyle, View};
+use crate::screen::{linked, scroll_step, Align, Area, Painter, TextStyle, View};
 use crate::scroll_bar::{showing, Bar, Fit};
 use crate::setup::{Key, TextField};
 
@@ -404,6 +404,17 @@ impl Window {
         out
     }
 
+    /// The wheel at `q` among the window's `parts`, as `by` presses of an
+    /// arrow: the list or the topic's text under it scrolls.
+    pub fn wheel(&mut self, book: &Book, parts: &[Area], q: [f32; 2], by: isize) {
+        let on = |name: &str| parts.iter().any(|a| a.name == name && a.contains(q));
+        if on(LIST) {
+            self.bar = self.bar.step(by, self.fit(book));
+        } else if on(BODY_BOX) {
+            self.text_bar = scroll_step(BODY, self.text_bar, by);
+        }
+    }
+
     /// A click at `q` in the list box at `list`: the row's topic opens.
     pub fn list_click(&mut self, book: &Book, list: [f32; 2], q: [f32; 2]) -> bool {
         let y = q[1] - list[1];
@@ -488,6 +499,45 @@ mod tests {
         let v = w.view(&b);
         assert_eq!(v.texts["TopicRct"], "Using the SitRep");
         assert_eq!(v.texts[ALSO], linked("Planets"));
+    }
+
+    /// The wheel moves what the pointer is on, the list or the text.
+    #[test]
+    fn the_wheel_scrolls_the_list_and_the_text() {
+        let mut b = book();
+        let one = b.topics[2].clone();
+        b.topics.resize(60, one);
+        let mut w = Window {
+            listed: Listed::Index,
+            ..Window::default()
+        };
+        let area = |name: &str, x: f32| Area {
+            name: name.into(),
+            at: [x, 0.0],
+            size: [100.0; 2],
+            opens: None,
+            clickable: false,
+            label: String::new(),
+            press: "",
+            rollover: None,
+            local: [x, 0.0],
+            lights: false,
+            repeats: false,
+        };
+        let parts = [area(LIST, 0.0), area(BODY_BOX, 200.0)];
+        let text = Fit {
+            room: 100.0,
+            tall: 300.0,
+        };
+        crate::screen::drew_list(BODY, text);
+        w.wheel(&b, &parts, [150.0, 50.0], 4);
+        assert_eq!((w.bar, w.text_bar), (Bar::default(), Bar::default()));
+        w.wheel(&b, &parts, [50.0, 50.0], 4);
+        let fit = w.fit(&b);
+        assert_eq!(w.bar, Bar::default().step(4, fit));
+        assert!(w.bar.above(fit) > 0.0);
+        w.wheel(&b, &parts, [250.0, 50.0], 4);
+        assert_eq!(w.text_bar, Bar::default().step(4, text));
     }
 
     #[test]
