@@ -1,33 +1,25 @@
-# Handoff: what a dead planet keeps (row 9.99), 2026-12-25
+# Handoff: Multi-player Setup is LAN and IP Address only (row 9.67), 2026-12-25
 
-This file holds only the last thread's notes for the next one. Each thread
-replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (saves
-of older builds) is in
-[`docs/handoffs/saves-of-older-builds/`](docs/handoffs/saves-of-older-builds/handoff.md):
-its "Left" still stands, and so do the older handoffs it names. The one "Left" of
-the queued areas (row 9.96) is settled here.
+Status lives in [`docs/project-plan.md`](docs/project-plan.md), row 9.67. The decision:
+[`docs/design/internet-play.md`](docs/design/internet-play.md), first paragraph.
+
+This file holds only the last thread's notes; each thread replaces it. The one
+before (what a dead planet keeps, row 9.99) is in
+[`docs/handoffs/dead-planets/`](docs/handoffs/dead-planets/handoff.md):
+its "Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/dead-planets.md`](docs/plans/dead-planets.md).
-
-* A dying planet loses no areas or buildings in the original. The bombardment
-  before it strips them, and strips planets that live on too. The port was right,
-  and its own bombardment leaves dead planets just as bare.
-* Two gaps found in the same function (`0x6a2c40`), now closed: a planet that
-  leaves its owner for any reason loses its orbitals, and one taken in a ground
-  battle has its queues emptied.
-* `PROTOCOL` is 31; `PastRules::before_lost_orbitals` keeps the old
-  way for turns of older saves.
+* cthis's decision: TCP/IP only, players open their own ports; the relay, Discord
+  and Steam are on hold until a requirement forces a change.
+* Multi-player Setup hides "Room code" (`setup::ROOM_CODES` is false). The relay's
+  code and tests stay.
+* After CREATE, the message box tells the host to open TCP port 25711 on the
+  router and firewall, and that the next host needs it open too.
+* The planet screen's tax arrow test steps from the whole percent shown, as the code
+  has since PR 578. It needs the game files, so GitHub's checks do not run it.
 
 ## Left
 
-* Forced labourers in the areas of a planet that dies out go at once in the
-  original (`0x6c16a0`, `0x669d80`) and at its next star turn in the port. Nothing
-  uses them in between, so it was left.
-* A revolt's damage comes after the planet turn's clean-up in the original, so what
-  it destroys on a planet lost that same turn stays there marked destroyed. Read
-  from the code, not seen in a save; the port takes it away at once.
-* QA could show the orbitals: give away a planet with orbitals and look at its star
-  the turn after. They are gone, and the giver no longer has them.
+* Nothing on row 9.67 while it is on hold.
+* The message box does not wrap long lines (`Setup::say`): keep new lines short.
