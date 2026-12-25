@@ -907,7 +907,7 @@ impl<'a> Office<'a> {
         }
     }
 
-    /// Moves a list by `by` notches of the wheel.
+    /// Moves a list by `by` presses of its arrow.
     pub fn scroll(&self, picks: &mut Picks, layout: &Layout, list: List, by: isize) {
         let fit = list.fit(layout, self.count(list));
         let bar = &mut picks.bars[list as usize];
@@ -921,7 +921,7 @@ impl Picks {
         self.bars[list as usize] = bar;
     }
 
-    /// The wheel turned `by` notches over the text on the leader.
+    /// The wheel turned `by` presses of an arrow over the text on the leader.
     pub fn scroll_about(&mut self, by: isize) {
         self.about = screen::scroll_step(ABOUT, self.about, by);
     }

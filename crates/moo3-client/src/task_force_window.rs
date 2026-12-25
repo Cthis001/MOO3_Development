@@ -854,7 +854,7 @@ impl Window {
         (each, Fit { room, tall })
     }
 
-    /// The mouse wheel turned `by` notches at `p`.
+    /// The mouse wheel turned `by` presses of an arrow at `p`.
     pub fn wheel(&mut self, areas: &[Area], p: [f32; 2], by: isize) {
         let on = areas.iter().any(|a| a.name == LIST && a.contains(p));
         if on && self.menu.is_none() && self.error.is_none() {
@@ -1503,7 +1503,7 @@ mod tests {
         let mut list = w.menu(game, &all).unwrap();
         if i >= crate::dropdown::SHOWN {
             list.pictures(&mut crate::dropdown::tests::Fake);
-            assert!(crate::dropdown::wheel(i as isize));
+            crate::dropdown::tests::scroll_to(i);
             list = w.menu(game, &all).unwrap();
         }
         let row = (i - list.first) as f32;

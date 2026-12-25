@@ -367,7 +367,7 @@ fn a_long_list_in_a_panel_scrolls() {
     dropdown::begin();
     assert_eq!(first(&list()), Some(0));
     list().pictures(&mut dropdown::tests::Fake);
-    assert!(dropdown::wheel(2));
+    assert!(dropdown::wheel(4));
     assert_eq!(first(&list()), Some(2));
 }
 

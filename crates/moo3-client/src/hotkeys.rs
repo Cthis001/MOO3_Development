@@ -96,10 +96,10 @@ pub fn zoom_step(out: bool, seconds: f32) -> f32 {
 
 /// How much one notch of the wheel changes the zoom. The original takes
 /// the frame it falls in as a held key's time, times the setting
-/// `MouseWheelSensitivity` (4) and two thirds, whatever the notches; this
+/// `MouseWheelSensitivity` and two thirds, whatever the notches; this
 /// is a sixtieth of a second's.
-pub fn wheel_step(out: bool) -> f32 {
-    zoom_step(out, 4.0 * 2.0 / 3.0 / 60.0)
+pub fn wheel_step(out: bool, sensitivity: u8) -> f32 {
+    zoom_step(out, f32::from(sensitivity) * 2.0 / 3.0 / 60.0)
 }
 
 /// A key that is not a character.

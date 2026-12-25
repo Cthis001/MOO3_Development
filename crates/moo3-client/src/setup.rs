@@ -839,6 +839,12 @@ impl Setup {
         self.games.iter().enumerate().map(game).collect()
     }
 
+    /// The wheel over the games box, as `by` presses of its bar's arrow.
+    pub fn games_wheel(&mut self, by: isize) {
+        let fit = games_fit(self.rows().len());
+        self.games_bar = self.games_bar.step(by, fit);
+    }
+
     /// A click `at` in the games box, `size` big: its bar scrolls it, and
     /// a row is picked.
     pub fn games_click(&mut self, at: [f32; 2], size: [f32; 2]) -> Option<Action> {
@@ -1066,6 +1072,10 @@ mod tests {
         // Five of the 22 pixels its thumb can go: 7 of the 30 below, so the
         // third game is a little higher.
         assert_eq!(s.games_bar.above(games_fit(12)), 7.0);
+        s.games_wheel(4);
+        assert_eq!(s.games_bar.above(games_fit(12)), 30.0);
+        s.games_wheel(-4);
+        s.games_wheel(1);
         s.games_click([20.0, 35.0], [304.0, 210.0]);
         assert_eq!(s.resume.as_deref(), Some("2"));
         s.resume = Some("Ours".into());

@@ -3,8 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before
-(first contact) is in
-[`docs/handoffs/first-contact/`](docs/handoffs/first-contact/handoff.md):
+(how far a notch of the wheel goes) is in
+[`docs/handoffs/wheel-distance/`](docs/handoffs/wheel-distance/handoff.md):
 its "Left" still stands, as do the older handoffs it names.
 
 ## What this thread did

@@ -1714,8 +1714,13 @@ pub fn scrolled(name: &str) -> Option<Fit> {
     SCROLLED.with(|s| s.borrow().get(name).copied())
 }
 
-/// List `name`'s bar after `by` presses of its arrow or notches of the
-/// wheel.
+/// List `name` fits its box so, as if just drawn, for tests with no painter.
+#[doc(hidden)]
+pub fn drew_list(name: &str, fit: Fit) {
+    SCROLLED.with(|s| s.borrow_mut().insert(name.to_owned(), fit));
+}
+
+/// List `name`'s bar after `by` presses of its arrow.
 pub fn scroll_step(name: &str, bar: Bar, by: isize) -> Bar {
     scrolled(name).map_or(bar, |fit| bar.step(by, fit))
 }

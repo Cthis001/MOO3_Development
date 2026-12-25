@@ -188,10 +188,11 @@ impl Orbital {
         self.first = scrolled_to(self.first, by, self.rows.len());
     }
 
-    /// The mouse wheel: the report, or the page's rows.
-    pub fn wheel(&mut self, by: isize) {
+    /// The mouse wheel, turned `by` notches: the report, which goes as `far`
+    /// presses of its arrow, or the page's rows, one a notch.
+    pub fn wheel(&mut self, by: isize, far: isize) {
         if self.open.is_some() {
-            self.report = screen::scroll_step(REPORT, self.report, by);
+            self.report = screen::scroll_step(REPORT, self.report, far);
         } else {
             self.scroll(by as i64);
         }
