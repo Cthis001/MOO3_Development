@@ -370,3 +370,45 @@ fn a_long_list_in_a_panel_scrolls() {
     assert!(dropdown::wheel(2));
     assert_eq!(first(&list()), Some(2));
 }
+
+/// The arrows of WEAPONS' counts repeat while held, with the pointer on
+/// them, from 1 to 999, on each of its tabs.
+#[test]
+fn a_held_count_arrow_goes_on() {
+    let Some((state, all)) = desk() else { return };
+    let mut d = new(&state, &all);
+    let design = find(&all, SHIPYARDS).unwrap();
+    let on = |d: &Desk, q| on_held(q, &all, (design, [0.0, 0.0]), &d.nd);
+    d.button(0);
+    assert!(!holding(&d.nd));
+    for (tab, which) in [(DIRECT, 0), (MISSILES, 0), (MISSILES, 1), (FIGHTERS, 0)] {
+        d.nd.panel.as_mut().unwrap().open_tab(tab);
+        let (spot, _) = d.panel().spinners()[which];
+        let place = |arrow: [f32; 2]| [spot[0] + arrow[0], spot[1] + arrow[1]];
+        let middle = |d: &Desk, arrow| {
+            let (at, p) = (d.corner(), place(arrow));
+            [0, 1].map(|i| at[i] + TAB_AT[i] + p[i] + 5.0)
+        };
+        let (up, down) = (middle(&d, ARROWS[0]), middle(&d, ARROWS[1]));
+        d.press_tab(place(ARROWS[0]));
+        assert_eq!(d.panel().counts[which], 2);
+        assert!(holding(&d.nd) && on(&d, up) && !on(&d, down));
+        for _ in 0..1100 {
+            held_step(&mut d.nd);
+        }
+        assert_eq!(d.panel().counts[which], MOST);
+        let_go(&mut d.nd);
+        assert!(!holding(&d.nd) && !on(&d, up));
+        held_step(&mut d.nd);
+        d.press_tab(place(ARROWS[1]));
+        assert_eq!(d.panel().counts[which], MOST - 1);
+        assert!(on(&d, down));
+        for _ in 0..1100 {
+            held_step(&mut d.nd);
+        }
+        assert_eq!(d.panel().counts[which], 1);
+    }
+    // A press elsewhere holds nothing.
+    d.press_tab([7.0, 30.0]);
+    assert!(!holding(&d.nd));
+}

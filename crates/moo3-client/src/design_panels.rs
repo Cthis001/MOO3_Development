@@ -6,6 +6,7 @@
 //! `docs/reverse-engineering/ui-layouts.md`.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use moo3_core::{EmpireId, Fixed};
 use moo3_data::layout::{Kind, Layout, Node};
@@ -92,6 +93,10 @@ const ARROWS: [[f32; 2]; 2] = [[36.0, 0.0], [36.0, 13.0]];
 /// The most of anything (`0x51aab0`).
 const MOST: u32 = 999;
 
+/// How long a held arrow waits before its first step (`0x6ffea0`), and
+/// between the others (`0x90b4ec`).
+pub const HELD_WAITS: [Duration; 2] = [Duration::from_millis(1000), Duration::from_millis(40)];
+
 /// The specials' list: its corner, a row's size, how many show, its
 /// scroll bar's place, size and thumb; the description's.
 const LIST_AT: [f32; 2] = [20.0, 34.0];
@@ -103,6 +108,10 @@ const LIST_THUMB: &str = "SH000001";
 const WORDS: &str = "SDescTxt";
 const WORDS_BAR: [f32; 2] = [485.0, 57.0];
 const WORDS_BAR_TALL: f32 = 104.0;
+/// Where the wheel scrolls the list and the description: their hook
+/// regions' corners and sizes.
+const LIST_WHEEL: [[f32; 2]; 2] = [[19.0, 33.0], [222.0, 129.0]];
+const WORDS_WHEEL: [[f32; 2]; 2] = [[254.0, 57.0], [246.0, 103.0]];
 /// The picked row's tile (`0x51c480`).
 const PICKED: &str = "c4white_semi";
 
@@ -155,6 +164,8 @@ pub struct Panel {
     words: usize,
     /// The drop-down open, a place in [`Panel::boxes`].
     open: Option<usize>,
+    /// The spinner's arrow held down: which spinner, and whether up.
+    held: Option<(usize, bool)>,
 }
 
 /// What a check box turns on.
@@ -227,6 +238,7 @@ impl Panel {
             first: 0,
             words: 0,
             open: None,
+            held: None,
         };
         p.armor = [
             place_of(&catalog.armors, &d.armor_class).unwrap_or(0),
@@ -735,6 +747,7 @@ impl Panel {
         }
         self.open = None;
         self.typing = false;
+        self.held = None;
         let views = self.views(catalog, names);
         let mut on = None;
         for (i, (layout, corner)) in self.layers(all, at).into_iter().enumerate() {
@@ -799,6 +812,7 @@ impl Panel {
                 for (arrow, up) in ARROWS.iter().zip([true, false]) {
                     if near(spot, [corner[0] + arrow[0], corner[1] + arrow[1]]) {
                         self.spin(i, up);
+                        self.held = (!right).then_some((i, up));
                     }
                 }
             }
@@ -806,6 +820,41 @@ impl Panel {
             self.shielded = !self.shielded;
         }
         Some(Act::Nothing)
+    }
+
+    /// Whether `q` is on the arrow held down, on the panel at `at`.
+    fn on_held(&self, q: [f32; 2], all: &Layouts, at: [f32; 2]) -> bool {
+        let Some((which, up)) = self.held else {
+            return false;
+        };
+        let (Some((corner, _)), Some(&(tab, tab_at))) =
+            (self.spinners().get(which), self.layers(all, at).get(1))
+        else {
+            return false;
+        };
+        let arrow = ARROWS[usize::from(!up)];
+        let spot = [0, 1].map(|i| tab_at[i] + corner[i] + arrow[i]);
+        let areas = screen::areas(tab, tab_at, &View::default());
+        areas.iter().any(|a| near(a.at, spot) && a.contains(q))
+    }
+
+    /// The wheel turned `by` notches at `p` from the panel's corner: whether
+    /// it was over the SPECIALS list or its description. The original's
+    /// notch is five pixels of thumb; the list moves by whole rows here, as
+    /// its arrows do.
+    fn wheel(&mut self, p: [f32; 2], by: isize, specials: usize) -> bool {
+        if self.kind != 3 {
+            return false;
+        }
+        let last = specials.saturating_sub(ROWS);
+        if inside(p, LIST_WHEEL[0], LIST_WHEEL[1]) {
+            self.first = self.first.saturating_add_signed(by).min(last);
+        } else if inside(p, WORDS_WHEEL[0], WORDS_WHEEL[1]) {
+            self.words = screen::scroll_step(WORDS, self.words, by);
+        } else {
+            return false;
+        }
+        true
     }
 
     /// A click at `p` from the SPECIALS panel's corner: a row of its list,
@@ -1009,6 +1058,7 @@ pub fn click(
             Some(Act::Confirm) => {
                 designer::add_by_hand(d, &catalog, &panel.part(&catalog, options));
                 nd.panel = None;
+                nd.stealth_box = nd.stealth;
                 nd.part_pick = Some(0);
                 nd.stale = None;
                 nd.changed = true;
@@ -1040,6 +1090,65 @@ pub fn click(
     let d = nd.draft.as_ref().map(|d| &d.design);
     nd.panel = d.map(|d| Panel::open(kind, &catalog, d));
     true
+}
+
+/// Whether an arrow of a count is held down.
+pub fn holding(nd: &NewDesign) -> bool {
+    nd.panel.as_ref().is_some_and(|p| p.held.is_some())
+}
+
+/// Whether the pointer at `q` is on the arrow held down: off it the count
+/// stands still.
+pub fn on_held(
+    q: [f32; 2],
+    all: &Layouts,
+    (design, origin): (&Layout, [f32; 2]),
+    nd: &NewDesign,
+) -> bool {
+    let at = panel_at(design, origin);
+    let panel = nd.panel.as_ref().zip(at);
+    panel.is_some_and(|(p, at)| p.on_held(q, all, at))
+}
+
+/// One more step of the arrow held down (`0x6fff80`).
+pub fn held_step(nd: &mut NewDesign) {
+    if let Some(p) = &mut nd.panel {
+        if let Some((which, up)) = p.held {
+            p.spin(which, up);
+        }
+    }
+}
+
+/// The button let go.
+pub fn let_go(nd: &mut NewDesign) {
+    if let Some(p) = &mut nd.panel {
+        p.held = None;
+    }
+}
+
+/// How many specials the player's empire can design with.
+pub fn specials(state: &GameState, player: Option<EmpireId>) -> usize {
+    main_screen::shown_empire(state, player)
+        .and_then(|id| state.empire(id))
+        .and_then(|e| main_screen::design_catalog(state, e))
+        .map_or(0, |(catalog, _)| catalog.specials.len())
+}
+
+/// The wheel turned `by` notches at `q` over an open panel: whether its
+/// SPECIALS list or description took it.
+pub fn wheel(
+    q: [f32; 2],
+    by: isize,
+    (design, origin): (&Layout, [f32; 2]),
+    state: &GameState,
+    player: Option<EmpireId>,
+    nd: &mut NewDesign,
+) -> bool {
+    let (Some(at), Some(panel)) = (panel_at(design, origin), &mut nd.panel) else {
+        return false;
+    };
+    let p = [q[0] - at[0], q[1] - at[1]];
+    panel.wheel(p, by, specials(state, player))
 }
 
 /// A key while the ENGINES panel's speed box has them; `None` for Escape.

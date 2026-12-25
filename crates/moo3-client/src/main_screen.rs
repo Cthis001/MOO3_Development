@@ -3929,6 +3929,11 @@ pub struct NewDesign {
     pub confirmed: Option<(Box<moo3_data::ShipDesign>, Option<usize>)>,
     /// The box over the screen, if one is up.
     pub asks: Option<DesignAsk>,
+    /// The Stealth box's setting (`+0x4c0`), which AUTO-BUILD reads, and
+    /// whether the box shows ticked: CONFIRM DESIGN clears the setting alone
+    /// (`original-bugs.md`).
+    pub stealth: bool,
+    pub stealth_box: bool,
 }
 
 /// The NAME box of the design panel (`tSRTextEditField`), and whether it
@@ -4009,7 +4014,10 @@ pub fn start_design(state: &GameState, player: Option<EmpireId>, nd: &mut NewDes
     if nd.started && nd.draft.is_some() {
         return;
     }
+    let ticked = nd.stealth_box;
     seed_new_design(state, player, nd);
+    // The box is not drawn again (`0x517320`), though its setting goes.
+    nd.stealth_box = ticked;
     if nd.draft.is_some() {
         return;
     }
@@ -4028,6 +4036,16 @@ pub fn start_design(state: &GameState, player: Option<EmpireId>, nd: &mut NewDes
         nd.name = NameBox::of(&d.design.name);
         nd.draft = Some(d);
     }
+}
+
+/// The Stealth box clicked (`0x517890`): there is a design to work on from
+/// then on, and AUTO-BUILD hides what it makes, or no longer does. The
+/// design itself stays as it is.
+pub fn press_stealth(state: &GameState, player: Option<EmpireId>, nd: &mut NewDesign) {
+    let on = !nd.stealth_box;
+    start_design(state, player, nd);
+    nd.stealth = on;
+    nd.stealth_box = on;
 }
 
 /// Line `line` of one of the NEW DESIGN tab's boxes picked (`target` is its
@@ -4105,6 +4123,7 @@ pub fn new_design_parts(
                     now.saturating_sub(1).max(1)
                 };
                 d.set_count(at, next);
+                nd.stealth_box = nd.stealth;
                 nd.stale = None;
                 nd.changed = true;
             }
@@ -4113,6 +4132,7 @@ pub fn new_design_parts(
             if let Some(at) = item {
                 if designer::remove_by_hand(d, &catalog, at) {
                     nd.part_pick = None;
+                    nd.stealth_box = nd.stealth;
                     nd.stale = None;
                     nd.changed = true;
                 }
@@ -5062,23 +5082,31 @@ pub fn new_design_click(
             // Colony and outpost ships go on the smallest hull that holds
             // their part (`0x506130`), as the computer's redesign does.
             let n = moo3_sim::designer::design_count(e.designs.iter().map(|d| d.name.as_str()));
-            let made = moo3_sim::designer::auto_design(
-                &catalog,
-                row,
-                nd.mission,
-                Some(nd.hull),
-                Some(nd.style),
-                owner,
-                n,
-            )
-            .or_else(|| {
-                moo3_sim::designer::smallest_design(&catalog, row, nd.mission, nd.style, owner, n)
-            })
+            let (hull, style) = (nd.hull, nd.style);
+            let made = if nd.stealth {
+                Some(moo3_sim::designer::stealth_design(
+                    &catalog, row, nd.mission, hull, style, owner, n,
+                ))
+            } else {
+                moo3_sim::designer::auto_design(
+                    &catalog,
+                    row,
+                    nd.mission,
+                    Some(hull),
+                    Some(style),
+                    owner,
+                    n,
+                )
+                .or_else(|| {
+                    moo3_sim::designer::smallest_design(&catalog, row, nd.mission, style, owner, n)
+                })
+            }
             .map(|mut d| {
                 moo3_sim::designer::recompute(&mut d.design);
                 d
             });
             nd.failed = made.is_none();
+            nd.stealth_box = nd.stealth;
             if let Some(d) = &made {
                 nd.name = NameBox::of(&d.design.name);
                 nd.draft = made;
@@ -5104,6 +5132,7 @@ pub fn new_design_click(
             nd.draft = None;
             nd.changed = false;
             nd.failed = false;
+            nd.stealth = false;
             Some(Command::AddDesign { data })
         }
         _ => None,
@@ -5477,7 +5506,9 @@ pub fn current_design_info(
     let shown = current_designs(state, e, picks);
     let design = shown
         .get(picks.design.min(shown.len().saturating_sub(1)))
-        .and_then(|&i| e.designs[i].data.as_deref());
+        .copied()
+        .or(picks.last)
+        .and_then(|i| e.designs.get(i)?.data.as_deref());
     let Some(d) = design else {
         return Vec::new();
     };
@@ -5606,8 +5637,7 @@ pub fn new_design_view(
     };
     let mut v = View::default();
     v.hide.push(CLEAR_QUEUED.into());
-    // The Stealth box, not ticked (the port has no stealth designs yet).
-    v.checks.insert(HIDE_OBSOLETE.into(), false);
+    v.checks.insert(STEALTH_BOX.into(), nd.stealth_box);
     let pick = |list: &[moo3_data::ships::Component], i: usize| {
         list.get(i).map(|c| part_name(names, c)).unwrap_or_default()
     };
@@ -5649,6 +5679,8 @@ pub fn new_design_view(
         v.buttons.insert(CONFIRM_AT.into(), 3);
         for button in crate::design_panels::PANEL_BUTTONS {
             v.buttons.insert(button.into(), 3);
+            v.colours
+                .insert(format!("{button}/@32,7"), crate::screen::GREYED_WORDS);
         }
         v.texts.insert(CAPACITY.into(), String::new());
         v.sizes
@@ -5709,6 +5741,8 @@ pub const DESIGN_TAB_WORDS: [(&str, [u8; 3]); 2] = [
 /// menus, [`filter_box_list`]), Hide Obsolete and MARK OBSOLETE, by their places in `Tab10006`.
 pub const DESIGN_FILTER_BOXES: [&str; 3] = ["EUINRect@63,16", "EUINRect@63,40", "EUINRect@63,64"];
 pub const HIDE_OBSOLETE: &str = "_chStl";
+/// NEW DESIGN's Stealth box, whose rect has the same name in its own tab.
+pub const STEALTH_BOX: &str = HIDE_OBSOLETE;
 pub const MARK_OBSOLETE: &str = "_cbauto";
 
 /// Whether area `a` is the rect `key` (`name@x,y`, placed in a layout laid
@@ -5738,6 +5772,9 @@ pub struct CurrentPicks {
     pub size: Option<usize>,
     pub mission: Option<u32>,
     pub stealth: Option<bool>,
+    /// The design last picked, by its place in the empire's designs: its
+    /// details stay beside a list that shows NONE (`original-bugs.md`).
+    pub last: Option<usize>,
 }
 
 impl Default for CurrentPicks {
@@ -5749,13 +5786,22 @@ impl Default for CurrentPicks {
             size: None,
             mission: None,
             stealth: None,
+            last: None,
         }
+    }
+}
+
+/// `picks` keeping the design it shows, for a list about to change.
+pub fn keep_shown(state: &GameState, player: Option<EmpireId>, picks: &mut CurrentPicks) {
+    if let Some((i, _)) = picked_design(state, player, *picks) {
+        picks.last = Some(usize::from(i));
     }
 }
 
 /// The designs CURRENT DESIGNS lists, by their place in the empire's
 /// designs (`0x5092b0`): not deleted, not obsolete while Hide Obsolete is
-/// ticked, and of the picked size and mission.
+/// ticked, of the picked size and mission, and stealthy or not for ON and
+/// OFF.
 pub fn current_designs(state: &GameState, e: &moo3_sim::Empire, picks: CurrentPicks) -> Vec<usize> {
     let hull = picks.size.and_then(|i| {
         let (catalog, _) = design_catalog(state, e)?;
@@ -5767,8 +5813,7 @@ pub fn current_designs(state: &GameState, e: &moo3_sim::Empire, picks: CurrentPi
         .enumerate()
         .filter(|(_, d)| !d.deleted && !(picks.hide_obsolete && d.obsolete))
         .filter(|(_, d)| picks.mission.is_none_or(|m| d.mission == m))
-        // The port has no stealth mark on designs yet: none is one.
-        .filter(|_| picks.stealth != Some(true))
+        .filter(|(_, d)| picks.stealth.is_none_or(|on| d.stealthy() == on))
         .filter(|(_, d)| match (picks.size, hull) {
             (None, _) => true,
             (Some(_), Some(h)) => d.data.as_deref().is_some_and(|x| x.hull == h),
@@ -5844,6 +5889,7 @@ pub fn picks_after_mark(
     player: Option<EmpireId>,
     picks: CurrentPicks,
 ) -> CurrentPicks {
+    let last = picked_design(state, player, picks).map(|(i, _)| usize::from(i));
     let left = shown_empire(state, player)
         .and_then(|id| state.empire(id))
         .map_or(0, |e| current_designs(state, e, picks).len())
@@ -5851,6 +5897,7 @@ pub fn picks_after_mark(
     CurrentPicks {
         design: if picks.design < left { picks.design } else { 0 },
         part: 0,
+        last: last.or(picks.last),
         ..picks
     }
 }
@@ -5924,7 +5971,8 @@ pub fn current_design_view(
         v.hide.push(CLEAR_QUEUED.into());
     }
     let line = (!shown.is_empty()).then(|| picks.design.min(shown.len() - 1));
-    let Some(design) = line.and_then(|l| e.designs.get(shown[l])) else {
+    let at = line.map(|l| shown[l]).or(picks.last);
+    let Some(design) = at.and_then(|i| e.designs.get(i)) else {
         grey_part_buttons(&mut v, None);
         return Some((v, Table::new("SDBucket", &[0], &[]), tab, list, None, None));
     };
@@ -10077,6 +10125,33 @@ pub(crate) mod tests {
         }));
     }
 
+    /// With no design to work on, right after CONFIRM DESIGN, the item
+    /// buttons and their words are grey; a design lights them (`0x516b40`).
+    #[test]
+    fn item_buttons_are_grey_without_a_design() {
+        let Some(state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = Some(EmpireId(1));
+        let mut nd = NewDesign::default();
+        start_design(&state, me, &mut nd);
+        let lit = |nd: &NewDesign| {
+            let v = new_design_view(&state, me, &Names::default(), nd)
+                .unwrap()
+                .0;
+            crate::design_panels::PANEL_BUTTONS.map(|b| {
+                let words = v.colours.get(&format!("{b}/@32,7"));
+                (v.buttons.get(b).copied(), words.copied())
+            })
+        };
+        assert_eq!(lit(&nd), [(None, None); 4]);
+        nd.draft = None;
+        assert_eq!(lit(&nd), [(Some(3), Some(crate::screen::GREYED_WORDS)); 4]);
+        start_design(&state, me, &mut nd);
+        assert_eq!(lit(&nd), [(None, None); 4]);
+    }
+
     /// What `0x500b80` tells of a line, in `0x512210`'s order.
     #[test]
     fn the_picked_part_is_told_in_the_games_order() {
@@ -10183,6 +10258,79 @@ pub(crate) mod tests {
         show_design(&mut v, &Names::default(), &d, Some(0));
         assert_eq!(v.sizes[CAPACITY_BAR][1], 192.0);
         assert_eq!(v.colours[CAPACITY], [255, 0, 0]);
+    }
+
+    /// The Stealth box, AUTO-BUILD with it, and the Stealth filter, as the
+    /// original was seen to work.
+    #[test]
+    fn stealth_designs_are_built_and_filtered() {
+        let Some(mut state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = Some(EmpireId(1));
+        let names = Names::default();
+        let mut nd = NewDesign::default();
+        let ticked = |s: &GameState, nd: &NewDesign| {
+            new_design_view(s, me, &names, nd).unwrap().0.checks[STEALTH_BOX]
+        };
+        assert!(!ticked(&state, &nd));
+        press_stealth(&state, me, &mut nd);
+        assert!(ticked(&state, &nd) && nd.stealth && !nd.changed);
+        // The design is hidden, and AUTO-BUILD and the boxes keep the tick.
+        new_design_click(3, &state, me, &mut nd);
+        assert!(ticked(&state, &nd) && nd.stealth);
+        set_design_box(2, 0, &state, me, &mut nd);
+        assert!(ticked(&state, &nd) && nd.stealth);
+        new_design_click(3, &state, me, &mut nd);
+        let order = new_design_click(4, &state, me, &mut nd);
+        let Some(Command::AddDesign { data }) = order else {
+            panic!("not confirmed: {:?}", nd.asks);
+        };
+        // CONFIRM clears the setting under the drawn tick; a box picked next
+        // leaves that so, until AUTO-BUILD draws it all.
+        assert!(ticked(&state, &nd) && !nd.stealth);
+        let mut after = nd.clone();
+        set_design_box(2, 0, &state, me, &mut after);
+        assert!(ticked(&state, &after) && !after.stealth);
+        new_design_click(3, &state, me, &mut after);
+        assert!(!ticked(&state, &after));
+        // A click there unticks it.
+        press_stealth(&state, me, &mut nd);
+        assert!(!ticked(&state, &nd) && !nd.stealth && nd.draft.is_some());
+
+        // The filter: ON, OFF and ALL.
+        let shown = |s: &GameState, line: usize| {
+            let mut picks = CurrentPicks::default();
+            pick_filter(2, line, &mut picks);
+            current_designs(s, s.empire(EmpireId(1)).unwrap(), picks)
+        };
+        assert!(shown(&state, 1).is_empty());
+        // A list with nothing in it leaves the last one's details up.
+        let mut picks = CurrentPicks::default();
+        let view = |picks| current_design_view(&state, me, &names, picks).unwrap();
+        let (was, parts, ..) = view(picks);
+        keep_shown(&state, me, &mut picks);
+        pick_filter(2, 1, &mut picks);
+        let (now, still, _, list, line, _) = view(picks);
+        assert_eq!((list.rows, line), (vec![vec!["NONE".to_owned()]], None));
+        assert_eq!(now.texts[DESIGN_NAME], was.texts[DESIGN_NAME]);
+        assert_eq!(still.rows, parts.rows);
+        assert!(!current_design_info(&state, me, &names, picks).is_empty());
+        assert!(mark_obsolete_order(&state, me, picks).is_none());
+        let all = shown(&state, 0);
+        assert_eq!(shown(&state, 2), all);
+        let r = state.advance(&[moo3_sim::CommandBuffer {
+            issuer: moo3_sim::Issuer::Empire(EmpireId(1)),
+            turn: state.turn,
+            commands: vec![Command::AddDesign { data }],
+        }]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        let on = shown(&state, 1);
+        assert_eq!(on.len(), 1);
+        let (off, all) = (shown(&state, 2), shown(&state, 0));
+        assert!(!off.contains(&on[0]) && all.contains(&on[0]));
+        assert_eq!(off.len() + 1, all.len());
     }
 
     #[test]
