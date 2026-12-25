@@ -30,7 +30,8 @@ in #572) is the game with the waiting orders that show at once already
 carried out, and screens draw from it.
 
 Of the table of smaller differences (13): "DISCARD CHANGES?" is done
-(#572). Panels still cannot be dragged about, and Ship Design's Stealth
+(#572). Panels can be dragged about (row 7.14, 2026-12-25,
+[plan](../plans/panel-dragging-and-last-controls.md)). Ship Design's Stealth
 filter and held arrows are still open (said so in #574 and #572). The
 table's other rows were not looked at again after the fixes.
 

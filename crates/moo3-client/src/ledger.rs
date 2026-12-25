@@ -277,7 +277,7 @@ mod tests {
         let mut state = GameState::with_empires(9, &GalaxyConfig::default(), &[setup]);
         let me = state.empires[0].id;
         state.empires[0].treasury = 1_924_463;
-        state.empires[0].ledger.taxes = 9587;
+        state.empires[0].trade_income = 9587;
         state.empires[0].research = 12_345;
         let bar = |s: &GameState| crate::main_screen::view(s, Some(me), &[]);
         let v = bar(&state);
@@ -286,7 +286,6 @@ mod tests {
         assert_eq!(v.texts["RschPrdR"], "12.3k ( 0)");
         assert_eq!(v.colours["EmpBudgR"], [0, 251, 0]);
         state.empires[0].treasury = -999_999;
-        state.empires[0].ledger.taxes = 0;
         state.empires[0].trade_income = -2500;
         let v = bar(&state);
         assert_eq!(v.texts["EmpBudgR"], "-1000.0k");
