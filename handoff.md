@@ -1,33 +1,34 @@
-# Handoff: what a dead planet keeps (row 9.99), 2026-12-25
+# Handoff: orders of the turn auto-run starts in (row 9.100), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (saves
-of older builds) is in
-[`docs/handoffs/saves-of-older-builds/`](docs/handoffs/saves-of-older-builds/handoff.md):
-its "Left" still stands, and so do the older handoffs it names. The one "Left" of
-the queued areas (row 9.96) is settled here.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (what a dead
+planet keeps) is in
+[`docs/handoffs/dead-planets/`](docs/handoffs/dead-planets/handoff.md): its "Left"
+still stands, and so do the older handoffs it names.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/dead-planets.md`](docs/plans/dead-planets.md).
+Plan, cause and outcome: [`docs/plans/auto-run-orders.md`](docs/plans/auto-run-orders.md).
+The original: "Auto-run's turns" in
+[`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md).
 
-* A dying planet loses no areas or buildings in the original. The bombardment
-  before it strips them, and strips planets that live on too. The port was right,
-  and its own bombardment leaves dead planets just as bare.
-* Two gaps found in the same function (`0x6a2c40`), now closed: a planet that
-  leaves its owner for any reason loses its orbitals, and one taken in a ground
-  battle has its queues emptied.
-* `PROTOCOL` is 31; `PastRules::before_lost_orbitals` keeps the old
-  way for turns of older saves.
+* Orders given on turn 1 of a game with auto-run on were refused (`IssuerIsAi`),
+  since #537. They count now, as in the original.
+* The turn before the auto-run turn was played by nobody; the computer plays it now,
+  and the player gets the task forces back without the computer's duties.
+* A save made during auto-run left the player's orders without effect for good once
+  loaded; the empire is the player's now. That mends such saves already made too.
+* New system order `Command::HandOver` (hands over as the turn ends). Network
+  games keep `SetController` (before the orders). `PROTOCOL` is 32; `PastRules` needs
+  no entry, as old orders play as they did.
 
 ## Left
 
-* Forced labourers in the areas of a planet that dies out go at once in the
-  original (`0x6c16a0`, `0x669d80`) and at its next star turn in the port. Nothing
-  uses them in between, so it was left.
-* A revolt's damage comes after the planet turn's clean-up in the original, so what
-  it destroys on a planet lost that same turn stays there marked destroyed. Read
-  from the code, not seen in a save; the port takes it away at once.
-* QA could show the orbitals: give away a planet with orbitals and look at its star
-  the turn after. They are gone, and the giver no longer has them.
+* On turn 1 and on the auto-run turn the original's computer gives its full orders
+  beside the person's; in the port only the person's advisers do. To do it, the
+  computer's orders must be in before the person sees the turn, as the design and
+  queue numbers in the person's orders would move otherwise.
+* Clicks made while auto-run runs are dropped; the original carries them out.
+* Ctrl+2 while a turn is processed ends auto-run in the original (`0x4d22e0`); the
+  port has no way to stop it.
