@@ -933,7 +933,17 @@ fn place(
         .copied()
         .unwrap_or_else(|| rect.size().unwrap_or_default());
     // A scroll bar's thumb sits where the view says along its track.
-    let thumb = hook_tag(layout, rect, "SCRLTHMB").or_else(|| hook_tag(layout, rect, "SDYNTHMB"));
+    // It goes by its hook's own name where the view uses that: the HISTORY
+    // graph's two bars carry the same tag.
+    let own = layout
+        .hooks(rect)
+        .into_iter()
+        .find(|h| h.class.text() == "SCRLTHMB")
+        .map(|h| h.name.text())
+        .filter(|n| view.still.contains(n) || view.thumbs.contains_key(n));
+    let thumb = own
+        .or_else(|| hook_tag(layout, rect, "SCRLTHMB"))
+        .or_else(|| hook_tag(layout, rect, "SDYNTHMB"));
     if thumb.as_ref().is_some_and(|t| view.still.contains(t)) {
         return;
     }
@@ -1599,6 +1609,9 @@ fn is_still(layout: &Layout, arrow: &Node, view: &View) -> bool {
     let Some(name) = tag(arrow).filter(|_| !view.still.is_empty()) else {
         return false;
     };
+    if view.still.contains(&name) {
+        return true;
+    }
     let mut hooks = layout.nodes.iter();
     let thumb = |n: &Node| matches!(n.class.text().as_str(), "SCRLTHMB" | "SDYNTHMB");
     hooks
