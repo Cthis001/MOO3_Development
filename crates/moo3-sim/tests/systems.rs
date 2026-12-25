@@ -8980,6 +8980,54 @@ fn a_planet_that_leaves_its_owner_loses_its_seats() {
     left(&s, "given away");
 }
 
+/// A planet that leaves its owner has its queues emptied item by item
+/// (`0x6a2c40`), so the place of an area queued there is open again, with its
+/// kind and region. A place marked queued with no item stays as it is.
+#[test]
+fn a_planet_that_leaves_its_owner_opens_its_queued_places() {
+    use moo3_sim::breakaway::reason;
+    use moo3_sim::zoning::{Zone, BUILT, OPEN, QUEUED};
+    let mut s = two_races();
+    let (star, orbit) = home_planet(&s, 1);
+    let (other, owner) = (s.empires[0].id, s.empires[1].id);
+    let place = |kind, region, state| Zone {
+        kind,
+        asked: false,
+        state,
+        region,
+    };
+    let area = |design, region| moo3_sim::shipyard::BuildItem {
+        design,
+        count: 1,
+        cost: 100,
+        min_turns: 2,
+        turns: 0,
+        progress: 0,
+        building: None,
+        troop: false,
+        governor: true,
+        region: Some(region),
+        scrap: false,
+    };
+    let p = planet_at(&mut s, star, orbit);
+    assert!(p.body.regions.len() > 1);
+    p.zones = vec![place(3, 0, BUILT), place(2, 1, QUEUED), place(5, 1, QUEUED)];
+    p.improvement_queue = vec![area(2, 1)];
+    let check = |s: &mut moo3_sim::GameState| {
+        let p = planet_at(s, star, orbit);
+        assert!(p.improvement_queue.is_empty());
+        assert_eq!(
+            p.zones[..3],
+            [place(3, 0, BUILT), place(2, 1, OPEN), place(5, 1, QUEUED)]
+        );
+    };
+    let mut free = s.clone();
+    assert!(free.break_away(star, orbit, reason::REVOLT).is_some());
+    check(&mut free);
+    assert!(s.hand_over(star, orbit, owner, other));
+    check(&mut s);
+}
+
 /// A dead empire's forces on another's planet go with it, and the regions it
 /// held there are the owner's again, at Unrest2 (`0x676df0`, `0x6a56f0`).
 /// Those on a planet where none of its forces stands stay in its name.

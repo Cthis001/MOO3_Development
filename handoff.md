@@ -1,31 +1,36 @@
-# Handoff: seconding senate bills (row 8.5), 2026-12-25
+# Handoff: queued areas on a planet that changes hands (row 9.96), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (SHIP
-DESIGN) is in
-[`docs/handoffs/ship-design-usable/`](docs/handoffs/ship-design-usable/handoff.md):
-its "Left" still stands, and so do the older handoffs it names.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before
+(seconding senate bills) is in
+[`docs/handoffs/8.5-senate-seconding/`](docs/handoffs/8.5-senate-seconding/handoff.md)
+and this thread's first one in
+[`docs/handoffs/missing-non-battle-rules/`](docs/handoffs/missing-non-battle-rules/handoff.md):
+their "Left" still stands, but for row 9.96, and so do the older handoffs they
+name.
 
 ## What this thread did
 
-Plan: [`docs/plans/8.5-senate-seconding.md`](docs/plans/8.5-senate-seconding.md).
-Write-up: [`senate.md`](docs/reverse-engineering/senate.md).
+Plan: [`docs/plans/missing-non-battle-rules.md`](docs/plans/missing-non-battle-rules.md),
+step 8 and "Outcome". All nine gaps outside battles of
+[`docs/parity/unchecked-rule-functions.md`](docs/parity/unchecked-rule-functions.md)
+are settled.
 
-* The port decides who seconds a bill as the original does. The isolation of the
-  Trghugu that passes only in the port (KLACKON turn 200 save) is chance: only
-  the Kinokovi want it, and they second it 1 time in 5.
-* A bill no one seconded now waits one more turn when an election is counted that
-  turn, as in the original. Elections come about every 21 turns.
-* `PROTOCOL` is 27. `PastRules::bills_lapse_in_elections` keeps the earlier rule
-  for turns of older saves.
+* QA gave planets away in the original twice. The saves show the system seat of
+  a given planet destroyed (row 9.95), and the places of its queued areas opened
+  as it changes hands. The port left those queued for good; `GameState::leave`
+  now opens them (`docs/reverse-engineering/breakaway.md`, "The areas in its
+  queues").
+* The rule the row was about (`0x6aea70`) never finds anything to free, so it is
+  not ported.
+* `PastRules::lost_queue_keeps_places` keeps the old way for turns of older
+  saves. `PROTOCOL` is 29 (28 is #576's).
 
 ## Left
 
-* The election rule is read from the code; no one has watched it in the original.
-  All 37 real-save tests pass on the five sets, but none of the four election
-  saves on the PC has a bill waiting for a second.
-  To see it: a bill proposed on the turn "the senate convenes to elect" is still
-  waiting for a second the turn after the vote for president.
-* QA's count of how often bills are seconded in both games: expect 1 in 5 for each
-  member that wants a proposal, less often when several bills wait at once.
+* **To check:** when a planet loses its people (Tania's 2nd to 4th planets,
+  turns 202 to 205 of the KLACKON game), the original's next save shows none of
+  its areas, area buildings or places, only its spaceports. The port's
+  `GameState::lose` clears none of these. It may be only how the port reads a
+  planet nobody owns, so look at `0x69c8b0` before changing it.
