@@ -226,7 +226,7 @@ funding. The AI and the player can change the funding level later.
 
 Rolls come from the game's main generator, in this order:
 
-1. A value from 1 to about 12 divided by an empire value, used only for the
+1. A value from 1 to 12 less half an empire value, used only for the
    turns-left estimate on screen (`0x560c50`). Not ported.
 2. **Cost** (`0x560e30` then `0x55b2b0`): for each requirement in the
    empire's list, the field's level cost `cost(level)` (as for field
@@ -243,7 +243,9 @@ Rolls come from the game's main generator, in this order:
 ### Funding (`0x55fba0`)
 
 Levels above 6 are taken as 6. Level 0 kills the project (`0x55fe20`:
-everything back to 0, and after an overrun a new cost and new rolls).
+everything back to 0; only after an overrun, a new project's cost, a new share
+and a new overrun roll, in that order, and the overruns forgotten:
+`Project::kill`). It comes on the research turn after a cancel.
 Level 1 (cancel) stops it. Any other level, from 0, recomputes `+10`, and
 sets `+18 = cost x share x funding% / 10000` (unsigned 32-bit), with the
 funding table 0, 0, 25, 50, 75, 100, 125.

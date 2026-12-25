@@ -1968,8 +1968,11 @@ fn planets(
                 &info,
                 &mods,
                 &filled,
-                (e.war_footing, e.spending_policy),
-                state.past.before_lost_seats,
+                (
+                    e.war_footing,
+                    e.spending_policy,
+                    state.past.before_lost_seats,
+                ),
                 &weights,
                 crate::government::kept_shares(&kept, star, planet.orbit),
             );
@@ -2011,9 +2014,9 @@ fn spending_split(
     info: &crate::homeworld::RaceInfo<'_>,
     mods: &crate::modifiers::Modifiers,
     planet: &crate::system::Planet,
-    (footing, policy): (u8, u8),
-    // An earlier build's rule: the clean-up is not asked about.
-    unasked: bool,
+    // `unasked`: an earlier build's rule, by which the clean-up is not
+    // asked about.
+    (footing, policy, unasked): (u8, u8, bool),
     weights: &[[i64; 3]; 3],
     requests: Vec<crate::spending_ai::Request>,
 ) -> crate::spending_ai::Split {

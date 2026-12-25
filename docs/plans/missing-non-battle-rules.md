@@ -23,3 +23,18 @@ purpose, and the battle gaps wait with row 8.1.
 8. **Queued areas past the fourth item (9.96, `0x6aea70`)** only once QA has seen it
    in the original. Its own pull request if the answer comes after this one.
 9. Write-ups, plan rows, handoff, merge on green Windows and Linux.
+
+## Outcome (2026-12-25)
+
+* Steps 1 to 6 are done. What the second reading changed: a seat pays back half
+  its cost; a planet with too few people loses the seats of every region; a
+  killed project is rolled again only after an overrun; only planets where a
+  dead empire's troops stand give its regions back.
+* All of it is off for turns of older saves by one field,
+  `PastRules::before_lost_seats`. `PROTOCOL` is 26.
+* **Step 8, queued areas.** No queue can hold a fifth item, so that half never
+  happens. Read out of 84 saves of the original (20 to 474 colonies each, most
+  of them the same turns 201 to 205 of one game played again): no
+  improvement queue with more than two items, and no place marked queued without
+  its area among them. The other half, a place left queued when a planet changes
+  hands, waits for one gift played in the original.

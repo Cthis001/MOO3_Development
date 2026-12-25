@@ -1,41 +1,44 @@
-# Handoff: Planets arrows, research sliders, calling a colony ship back (row 7.14), 2026-12-25
+# Handoff: the missing rules outside battles (rows 9.95, 9.97, 9.98), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
-unchecked rule functions) is `git show 1464029:handoff.md`: its "Left" still
-stands, and so do the older handoffs it names. The thread beside this one has
-its own: [new task forces](docs/handoffs/new-task-force-same-turn/handoff.md).
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (Planets
+arrows, research sliders) is in
+[`docs/handoffs/planets-research-controls/`](docs/handoffs/planets-research-controls/handoff.md):
+its "Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did
 
-Plan: [`docs/plans/planets-research-controls.md`](docs/plans/planets-research-controls.md).
-Items 6 to 9 of the controls audit (PR 568):
+Plan: [`docs/plans/missing-non-battle-rules.md`](docs/plans/missing-non-battle-rules.md).
+Gaps 1, 3, 4, 7 and 9 of
+[`docs/parity/unchecked-rule-functions.md`](docs/parity/unchecked-rule-functions.md):
 
-* The Planets tab's arrows on Economic, Classification and Military open that
-  panel (`main_screen::PLANET_JUMPS`).
-* Research locks work at once, through the new order `SetSchoolLock` (tag 135).
-  The original sends no order for it, so a network game there would not know.
-* Research thumbs drag and the track steps (`school_slider.rs`).
-* CANCEL COLONY and CANCEL OUTPOST call a task force back, by the new order
-  `CallBackSettlers` (tag 136; order 73 with mission -1). `ClearDuty` is not the
-  same: it drops the route too.
-* `main_screen::settles_at` says where a force is to settle after the turn's
-  waiting orders. Use it rather than looking through the queue again.
-* `PROTOCOL` is 25, for the new orders only: no rule of the turn changed.
+* A region its owner loses has its system and imperial seats destroyed
+  (`planet_buildings::lose_seats`).
+* A system seat finished on another planet: the old main planet gives up its own
+  seat for half its cost and its `System` buildings for all of it
+  (`demolition::give_up_seat`, `homeworld::move_main`).
+* A dead empire's troops on others' planets go with it, and the regions it held
+  there are the owner's again (`GameState::end_occupations`).
+* A project killed after an overrun is rolled again (`Project::kill`).
+* The spending split gives up when the clean-up takes all the money
+  (`Pollution::spendable`).
 
-Tried in the game's window on the KLACKON turn 200 save and a turn 1 save with a
-colony task force. That found what the tests had not: the slider's track is a
-rect without a name inside `FundLvlR`, 16 pixels in, so presses landed beside
-the drawn thumb.
+`PROTOCOL` is 26. `PastRules::before_lost_seats` keeps all five off for turns of
+older saves.
 
 ## Left
 
-* Escape on a planet's screen opened from the Planets list goes to the map, not
-  the list; what the original does was not read.
-* Sending a task force to settle clears its route first in the original (order
-  64 with -1). The port leaves the route.
-* A second click on a picked free planet on the star system screen sends a
-  colony ship there: easy to do by accident, and not checked with the original.
-* Half the thumb lies under the arrow at 0 and 100 per cent; not compared with
-  the original.
+* **Row 9.96**, places left queued when a planet changes hands (`0x6aea70`): not
+  ported until a gift in the original shows it. The QA steps were given to the
+  coordinator: gift Tarsin V and Que II on the KLACKON turn 200 save, and keep
+  the autosaves. The same saves should show Que II's seat gone. The step runs in
+  every planet's AI run, a person's too, after the scrapping and before the
+  queue is checked. When ported it needs its own `PastRules` field and protocol.
+* An imperial seat finished on a planet that is not the capital moves the capital
+  in the original and pays for the old seat (`0x675d10`). The port does not look
+  for it; the build rules offer that seat only to the capital, so it should not
+  come up.
+* When a region goes to an empire that keeps slaves, or to nobody, the original
+  drops something from its areas' lists (`0x6c16a0`), perhaps forced labourers.
+  Not read.
