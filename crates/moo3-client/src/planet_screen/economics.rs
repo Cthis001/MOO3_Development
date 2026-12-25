@@ -481,7 +481,7 @@ impl PlanetScreen {
         build_queues(g, p, &funding, l);
         for (k, (slider, category, _)) in ms::FUNDING.iter().enumerate() {
             let (figure, sign) = FIGURES[k];
-            l.text(figure, funds.words(*category, self.by_money));
+            l.text(figure, funds.words(*category, self.by_money, g.names));
             if !funding.idle[*category] {
                 l.hide(&[sign]);
             }

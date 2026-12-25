@@ -5,6 +5,8 @@
 //! (`0x578ba0`), where they count at once; the port gives them as the
 //! button is let go.
 
+use std::time::{Duration, Instant};
+
 use super::*;
 use moo3_sim::spending::{self, CATEGORIES};
 
@@ -73,10 +75,11 @@ impl Funds {
     }
 
     /// What is written of a category: its part of the budget, rounded
-    /// (`%.0f%%`), or its AU.
-    pub fn words(&self, k: usize, by_money: bool) -> String {
+    /// (`%.0f%%`), or its AU, in whole thousands from a thousand on
+    /// (`0x5776a1`).
+    pub fn words(&self, k: usize, by_money: bool, names: &Names) -> String {
         if by_money {
-            return self.money[k].to_string();
+            return ms::amount_to(names, self.money[k], 1000, 0);
         }
         let part = self.money[k] as f64 / self.total.max(1) as f64;
         format!("{:.0}%", part * 100.0)
@@ -113,6 +116,22 @@ impl Funds {
     }
 }
 
+/// How many steps of a held slider are due at `now`, when the next was due
+/// at `next` and they are `step` apart, and when the one after them is.
+///
+/// The original makes one step a pass and counts on from that pass
+/// (`0x700a60`, `0x7061a0`). It comes round so often that this gives ten
+/// steps a second. Here a redraw can take longer than a step, so they
+/// count from when they were due, and a late pass makes all it missed.
+pub fn steps_due(next: Instant, now: Instant, step: Duration) -> (u32, Instant) {
+    let (mut due, mut then) = (0, next);
+    while now > then && !step.is_zero() {
+        due += 1;
+        then += step;
+    }
+    (due, then)
+}
+
 /// What the left button is held down on.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Held {
@@ -143,6 +162,21 @@ impl PlanetScreen {
 
     fn funds_now(&self, g: &Game) -> Option<Funds> {
         Some(self.funds(g, &economics::ordered(g)?))
+    }
+
+    /// Keeps Production and Research Points as they are, before a press on
+    /// the larger ECONOMICS changes them. The original works them out as
+    /// the small panel comes back (`0x5782c0`, set by `0x578540`), not with
+    /// the sliders. [`PlanetScreen::moved`] lets them go.
+    pub(super) fn keep_points(&mut self, g: &Game) {
+        let turn = g.state.turn;
+        let kept = self.points.is_some_and(|(t, _)| t == turn);
+        if self.panel == Some(Panel::Economics) && !kept {
+            self.points = economics::ordered(g).map(|p| {
+                let production = spending::planet_spending(g.state, &p).1;
+                (turn, [production, spending::research_points(g.state, &p)])
+            });
+        }
     }
 
     /// Sets a category's AU, and gives the orders that takes: one for each
@@ -333,19 +367,66 @@ mod tests {
 
     #[test]
     fn a_thumb_stands_for_the_au_under_its_middle() {
+        let names = Names::default();
         // Achird I on the turn-200 KLACKON save.
         let mut f = funds([0, 5142, 0, 0, 0, 342, 108_797]);
-        assert_eq!([f.words(1, false), f.words(1, true)], ["4%", "5142"]);
+        assert_eq!(f.words(1, false, &names), "4%");
+        // As QA's pictures of the original have them (`0x5776a1`).
+        assert_eq!(
+            [1, 5, 2].map(|k| f.words(k, true, &names)),
+            ["5k AU", "342 AU", "0 AU"]
+        );
+        f.money[1] = 40_997;
+        assert_eq!(f.words(1, true, &names), "41k AU");
+        f.money[1] = 999;
+        assert_eq!(f.words(1, true, &names), "999 AU");
+        f.money[1] = 1000;
+        assert_eq!(f.words(1, true, &names), "1k AU");
+        f.money[1] = 5142;
         let x = f.along(1, 75.0);
         assert_eq!(f.under(x, 75.0), 5142);
         f.set(1, f.under(x + 35.0, 75.0));
         assert_eq!((f.money[1], f.share(1)), (58_473, 512));
-        assert_eq!(f.words(1, false), "51%");
+        assert_eq!(f.words(1, false, &names), "51%");
         // The ends, and a planet with nothing to share out.
         assert_eq!([f.under(0.0, 75.0), f.under(75.0, 75.0)], [0, f.total]);
         let none = funds([0; CATEGORIES]);
-        assert_eq!((none.words(1, false), none.share(1)), ("0%".into(), 0));
+        assert_eq!(
+            (none.words(1, false, &names), none.share(1)),
+            ("0%".into(), 0)
+        );
         assert_eq!(none.along(1, 75.0), 0.0);
+    }
+
+    /// What an arrow held for `held` milliseconds adds, a press and its
+    /// repeats, when the program comes round every `pass`.
+    fn held_arrow(held: u64, pass: u64) -> u32 {
+        let ms = Duration::from_millis;
+        let start = Instant::now();
+        let (mut next, mut steps) = (start + ms(1000), 1);
+        for at in (pass..=held).step_by(pass as usize) {
+            let (due, then) = steps_due(next, start + ms(at), ms(100));
+            next = then;
+            steps += due;
+        }
+        steps
+    }
+
+    /// QA's figures of the original: +1, +1, +11 and +31 after 0.5, 1, 2
+    /// and 4 seconds. A slow redraw does not slow the slider.
+    #[test]
+    fn a_held_arrow_keeps_its_pace_however_slow_the_redraw() {
+        for (held, steps) in [(500, 1), (1000, 1), (2000, 11), (4000, 31)] {
+            for pass in [1, 4, 20, 100, 200, 250, 500] {
+                let made = held_arrow(held, pass);
+                // A repeat due within the last pass's own moment may wait.
+                let late = u32::from(held > 1000 && pass < 100);
+                assert!(
+                    (steps - late..=steps).contains(&made),
+                    "{held} ms by {pass}: {made}, not {steps}"
+                );
+            }
+        }
     }
 
     #[test]

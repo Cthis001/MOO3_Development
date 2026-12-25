@@ -35,6 +35,7 @@ pub use economics::{system_panel, SystemPanel, SystemPress};
 #[cfg(test)]
 mod tests;
 
+pub use funds::steps_due;
 pub use info::{row_spots, RowSpot};
 pub use military::ForcePick;
 pub(crate) use military::{family_of, ship_picture, unit_icon, FAMILIES};
@@ -564,6 +565,9 @@ pub struct PlanetScreen {
     held: Option<funds::Held>,
     /// The funding sliders, once one was moved.
     funds: Option<funds::Funds>,
+    /// Production and Research Points as they were when the larger
+    /// ECONOMICS opened, and the turn.
+    points: Option<(u32, [i64; 2])>,
     /// The offers whose branch of numbers is open.
     opened: Vec<economics::Choice>,
     /// PLANETARY INFRASTRUCTURE's picked offer and line.
@@ -595,6 +599,26 @@ impl PlanetScreen {
             Shows::Queue(k) => screen.show_queue(k),
         }
         screen
+    }
+
+    /// The same, with FUNDING LEVELS as on the screen `before` it. The
+    /// original keeps that choice (`0x958fd0`) until the program ends:
+    /// neither a new planet nor a loaded game sets it.
+    pub fn viewed_as(self, before: &PlanetScreen) -> PlanetScreen {
+        PlanetScreen {
+            by_money: before.by_money,
+            ..self
+        }
+    }
+
+    /// Whether FUNDING LEVELS shows AU.
+    pub fn in_au(&self) -> bool {
+        self.by_money
+    }
+
+    /// Shows FUNDING LEVELS in AU, or as shares.
+    pub fn show_au(&mut self, on: bool) {
+        self.by_money = on;
     }
 
     /// Opens the build list of a queue: 0 the military one, 1 the
@@ -741,6 +765,7 @@ impl PlanetScreen {
     pub fn press(&mut self, g: &Game, q: [f32; 2], right: bool, double: bool) -> Option<Done> {
         let last = self.clicked.take().filter(|_| double && !right);
         self.held = None;
+        self.keep_points(g);
         let layers = self.layers(g);
         if self.menu.is_some() {
             // Any click closes an open list; one on an item takes it.
