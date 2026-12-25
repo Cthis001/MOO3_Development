@@ -751,8 +751,16 @@ pub fn matrix_name_rect(k: usize) -> String {
     format!("TechApp{k}/TechNmeR@{x},4")
 }
 
+/// The matrix's list in its box, which scrolls by pixels (`SCRRHOOK`).
+pub fn matrix_fit(rows: usize) -> Fit {
+    Fit {
+        room: 220.0,
+        tall: rows as f32 * MATRIX_ROW_STEP,
+    }
+}
+
 /// The row the matrix first shows at the top (`0x45a4c0`): the last row
-/// with a known technology, kept so the box is full.
+/// with a known technology, or as near it as the list's end lets it.
 pub fn matrix_first_row(state: &GameState, e: &moo3_sim::Empire, rows: &[MatrixRow]) -> usize {
     use moo3_sim::projects::state::COMPLETE;
     let known = |i: &usize| {
@@ -763,18 +771,15 @@ pub fn matrix_first_row(state: &GameState, e: &moo3_sim::Empire, rows: &[MatrixR
             .is_some_and(|p| p.state == COMPLETE)
     };
     let _ = state;
-    let last = rows
-        .iter()
+    rows.iter()
         .rposition(|r| r.apps.iter().any(known))
-        .unwrap_or(0);
-    last.min(rows.len().saturating_sub(MATRIX_ROWS_SHOWN))
+        .unwrap_or(0)
 }
 
 /// The row at the top of the matrix once technology `app` was followed
-/// there (`0x45a4c0`): its own, kept so the box is full.
+/// there (`0x45a4c0`): its own.
 pub fn matrix_row_of(rows: &[MatrixRow], app: usize) -> Option<usize> {
-    let at = rows.iter().position(|r| r.apps.contains(&app))?;
-    Some(at.min(rows.len().saturating_sub(MATRIX_ROWS_SHOWN)))
+    rows.iter().position(|r| r.apps.contains(&app))
 }
 
 /// The sim's school a matrix school button (`School%dR`) shows.
@@ -2397,27 +2402,26 @@ pub struct ScreenContent {
     pub tables: Vec<Table>,
 }
 
-/// Where a screen layout goes: where it says, except that screens made at
-/// the top-left corner go where the others start.
+/// Where a screen layout goes: a department's in its frame, whatever its
+/// own place (0, 0 or 7, 26 or 6, 25), and the rest where they say.
 pub fn screen_origin(screen: &moo3_data::layout::Layout) -> [f32; 2] {
-    let at_corner = screen
-        .roots()
-        .next()
-        .and_then(|r| r.position())
-        .is_some_and(|p| p == [0.0, 0.0]);
+    let root = screen.roots().next();
+    let own = root.and_then(|r| r.position()).unwrap_or_default();
     if screen.name == "Sitrep_screen" {
-        // Its root sits at the frame's left edge, under the top bar.
-        [0.0, FRAME_ORIGIN[1]]
-    } else if at_corner {
+        // Its root sits at the screen's left edge, under the top bar.
+        [0.0, STAR_DISPLAY.0[1]]
+    } else if root.and_then(|r| r.size()) == Some([788.0, 524.0]) {
+        [SCREEN_ORIGIN[0] - own[0], SCREEN_ORIGIN[1] - own[1]]
+    } else if own == [0.0, 0.0] {
         SCREEN_ORIGIN
     } else {
         [0.0, 0.0]
     }
 }
 
-/// Where most screen layouts put their top-left corner (`PlanetsS`,
-/// `BudgetSc`).
-pub const SCREEN_ORIGIN: [f32; 2] = [7.0, 26.0];
+/// Where a department's screen has its top-left corner: that of its frame's
+/// picture, 6 and 4 into [`FRAME_ORIGIN`] (`ShipDesS` says so itself).
+pub const SCREEN_ORIGIN: [f32; 2] = [6.0, 25.0];
 
 /// Display names for the ids the simulation keeps, from the install's
 /// tables (the first cell of each row); ids stand in without them.
@@ -2637,8 +2641,10 @@ pub fn screen_content(
     c
 }
 
-/// Where an open screen's frame goes: the map's rect (`StarDspR`).
-pub const FRAME_ORIGIN: [f32; 2] = [2.0, 22.0];
+/// Where an open screen's frame goes: `MnusDstR` of `MainUI_Screen`, not
+/// the map's rect (`StarDspR`, 2, 22). Every screenshot of the original has
+/// the frame's edges there.
+pub const FRAME_ORIGIN: [f32; 2] = [0.0, 21.0];
 pub const FRAME_SIZE: [f32; 2] = [796.0, 533.0];
 
 /// One line of the planets screen.
@@ -2931,20 +2937,23 @@ pub fn planet_info_content(
     let produced = "@121,0";
     let need = "@189,0";
     t.insert(format!("FoodProR/EUINRect{produced}"), n(e.bio));
-    t.insert(format!("FoodProR/EUINRect{need}"), n(e.bio_food_needed));
-    // Food made shows green when it is more than the need (cthis's
-    // screenshot of the original: 30 against 11).
-    if e.bio > e.bio_food_needed {
-        c.view
-            .colours
-            .insert(format!("FoodProR/EUINRect{produced}"), [0, 251, 0]);
+    let bio_need = e.bio_food_needed + e.industry_bio_wanted;
+    t.insert(format!("FoodProR/EUINRect{need}"), n(bio_need));
+    // What is made is coloured as on the Planets list, by the same slots.
+    let ore_need = e.mineral_food_needed + e.industry_minerals_wanted;
+    for (row, colour) in [
+        ("FoodProR", goods_colour(e.bio, bio_need, e.bio_balance)),
+        (
+            "MnrlProR",
+            goods_colour(e.minerals, ore_need, e.mineral_balance),
+        ),
+    ] {
+        let at = format!("{row}/EUINRect{produced}");
+        c.view.colours.insert(at, colour);
     }
     let t = &mut c.view.texts;
     t.insert(format!("MnrlProR/EUINRect{produced}"), n(e.minerals));
-    t.insert(
-        format!("MnrlProR/EUINRect{need}"),
-        n(e.mineral_food_needed + e.industry_minerals_wanted),
-    );
+    t.insert(format!("MnrlProR/EUINRect{need}"), n(ore_need));
     t.insert(format!("CmntProR/EUINRect{produced}"), whole(e.industry));
     // Production points: what this turn's building buys from the
     // industry (slot 195); test tubes the ledger's research (slot 182);
@@ -10704,7 +10713,9 @@ pub(crate) mod tests {
             }
             other => panic!("{other:?}"),
         };
-        assert_eq!(rate(&up), (now + TAX_STEP).min(TAX_MOST));
+        // From the whole percent the panel shows.
+        let shown = (now + 5) / 10 * 10;
+        assert_eq!(rate(&up), (shown + TAX_STEP).min(TAX_MOST));
         let down = tax_order(&state, at, false, std::slice::from_ref(&up)).unwrap();
         assert_eq!(rate(&down), rate(&up) - TAX_STEP);
         let top = Command::SetPlanetTax {
@@ -12347,7 +12358,10 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(matrix_row_of(&rows, 20), Some(0));
         assert_eq!(matrix_row_of(&rows, 22), Some(2));
-        assert_eq!(matrix_row_of(&rows, 27), Some(4));
+        assert_eq!(matrix_row_of(&rows, 27), Some(7));
+        let fit = matrix_fit(rows.len());
+        let last = crate::scroll_bar::Bar::at(7.0 * MATRIX_ROW_STEP, fit);
+        assert!((last.above(fit) - (fit.tall - fit.room)).abs() < 0.01);
         assert_eq!(matrix_row_of(&rows, 5), None);
     }
 

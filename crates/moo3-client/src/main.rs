@@ -1439,7 +1439,7 @@ struct Hud {
     /// The technology picked in the MATRIX, and the matrix's first row
     /// shown when the player has scrolled it.
     matrix_pick: Option<usize>,
-    matrix_scroll: Option<usize>,
+    matrix_scroll: Option<Bar>,
     /// The display strings, for the policies' descriptions.
     strings: Option<moo3_data::Strings>,
     /// The Master's notes (plan 5.10): every note in the install, the
@@ -1721,7 +1721,7 @@ fn personnel_press(
     }
     match (hit.name.as_str(), hit.opens.as_deref()) {
         (_, Some(personnel::LEADERS_TAB)) => p.open_leaders(),
-        (_, Some(personnel::ESPIONAGE_TAB)) => p.espionage = true,
+        (_, Some(personnel::ESPIONAGE_TAB)) => p.open_espionage(),
         (_, Some(personnel::SPIES_TAB)) => p.spy_list = true,
         (_, Some(personnel::AGENTS_TAB)) => {
             p.spy_list = false;
@@ -4850,13 +4850,9 @@ impl Hud {
             self.matrix_pick,
             self.matrix_info_scroll,
         );
-        if let Some((rows, first)) = self.matrix_rows(state, player) {
-            let total = rows.len().max(1) as f32;
-            let shown = main_screen::MATRIX_ROWS_SHOWN.min(rows.len()) as f32;
-            content
-                .view
-                .thumbs
-                .insert("MatrxShk".into(), [first as f32 / total, shown / total]);
+        if let Some((rows, bar)) = self.matrix_rows(state, player) {
+            let fit = main_screen::matrix_fit(rows.len());
+            bar.show_thumb("MatrxShk", fit, &mut content.view);
         }
         Some((layout, at, content))
     }
@@ -5093,15 +5089,20 @@ impl Hud {
         &self,
         state: &GameState,
         player: Option<EmpireId>,
-    ) -> Option<(Vec<main_screen::MatrixRow>, usize)> {
+    ) -> Option<(Vec<main_screen::MatrixRow>, Bar)> {
         let e = state.empire(self.matrix_viewed(state, player)?)?;
         let rows = main_screen::matrix_rows(state, e, &self.names, self.tech_school);
-        let last = rows.len().saturating_sub(main_screen::MATRIX_ROWS_SHOWN);
-        let first = self
-            .matrix_scroll
-            .unwrap_or_else(|| main_screen::matrix_first_row(state, e, &rows))
-            .min(last);
-        Some((rows, first))
+        let bar = self.matrix_scroll.unwrap_or_else(|| {
+            let first = main_screen::matrix_first_row(state, e, &rows);
+            Self::matrix_bar(&rows, first)
+        });
+        Some((rows, bar))
+    }
+
+    /// The matrix's bar with row `first` at the top of the box.
+    fn matrix_bar(rows: &[main_screen::MatrixRow], first: usize) -> Bar {
+        let above = first as f32 * main_screen::MATRIX_ROW_STEP;
+        Bar::at(above, main_screen::matrix_fit(rows.len()))
     }
 
     /// The matrix's list box: where its rows start, and how big it is.
@@ -5134,17 +5135,15 @@ impl Hud {
         let Some(root) = template.roots().next() else {
             return out;
         };
-        let (Some((rows, first)), Some((list, _))) =
+        let (Some((rows, bar)), Some((list, size))) =
             (self.matrix_rows(state, player), Self::matrix_box(panel, at))
         else {
             return out;
         };
-        for (k, row) in rows
-            .iter()
-            .skip(first)
-            .take(main_screen::MATRIX_ROWS_SHOWN)
-            .enumerate()
-        {
+        let above = bar.above(main_screen::matrix_fit(rows.len()));
+        let heights = vec![main_screen::MATRIX_ROW_STEP; rows.len()];
+        for (i, y) in scroll_bar::showing(&heights, above, size[1]) {
+            let row = &rows[i];
             let mut v = row.view.clone();
             for (slot, app) in row.apps.iter().enumerate() {
                 if self.matrix_pick == Some(*app) {
@@ -5155,12 +5154,16 @@ impl Hud {
                         .insert(main_screen::matrix_name_rect(slot), [0; 3]);
                 }
             }
-            let to = [list[0], list[1] + k as f32 * main_screen::MATRIX_ROW_STEP];
+            let to = [list[0], list[1] + y];
             out.extend(moo3_client::screen::lay_out_node_at(
                 template, root, to, &v, painter,
             ));
         }
-        out
+        // A row over the box's edge is cut there.
+        let (lo, hi) = (list[1], list[1] + size[1]);
+        out.into_iter()
+            .filter_map(|p| moo3_client::image::clipped(p, [f32::MIN, lo], [f32::MAX, hi]))
+            .collect()
     }
 
     /// The victory screen's HISTORY or STATUS tab, where it goes, and what
@@ -5939,6 +5942,9 @@ impl Hud {
             // Back to what opened it (`0x5717c7`).
             Done::Back => {
                 self.open = self.planet.opener.back().map(str::to_owned);
+                if self.planet.opener == Opener::List {
+                    self.planets_again(state, player);
+                }
             }
             Done::Instead(old, new) => {
                 self.withdrawn.extend(old);
@@ -5947,6 +5953,10 @@ impl Hud {
             Done::To(star, orbit) => self.info_at = Some((star, orbit)),
             Done::Next { back } => {
                 self.info_at = self.next_planet(state, player, back).or(self.info_at);
+                // The Planets list's pick goes along (`0x4c7c30`).
+                if self.planet.opener == Opener::List {
+                    self.planet_pick = self.info_at;
+                }
             }
             Done::Form => {
                 use moo3_client::formation_window::Goes;
@@ -6193,7 +6203,8 @@ impl Hud {
     fn scroll_matrix_to_pick(&mut self, state: &GameState, player: Option<EmpireId>) {
         let rows = self.matrix_pick.zip(self.matrix_rows(state, player));
         if let Some((pick, (rows, _))) = rows {
-            self.matrix_scroll = main_screen::matrix_row_of(&rows, pick);
+            self.matrix_scroll =
+                main_screen::matrix_row_of(&rows, pick).map(|first| Self::matrix_bar(&rows, first));
         }
     }
 
@@ -7175,20 +7186,18 @@ impl Hud {
                 }
                 // A technology in the matrix: its information; the list's
                 // scroll bar moves it a row or a page.
-                if let (Some((list, size)), Some((rows, first))) =
+                if let (Some((list, size)), Some((rows, bar))) =
                     (Self::matrix_box(panel, at), self.matrix_rows(state, player))
                 {
                     let (x, y) = (q[0] - list[0], q[1] - list[1]);
                     if x >= 0.0 && y >= 0.0 && x < size[0] && y < size[1] {
                         if x >= size[0] - moo3_client::screen::SCROLL_ARROW {
-                            let shown = main_screen::MATRIX_ROWS_SHOWN.min(rows.len());
-                            let by =
-                                moo3_client::screen::bar_step(y, size[1], first, rows.len(), shown);
-                            let last = rows.len().saturating_sub(shown);
-                            self.matrix_scroll = Some(first.saturating_add_signed(by).min(last));
+                            self.matrix_scroll =
+                                Some(bar.press(y, main_screen::matrix_fit(rows.len())));
                             return (true, None);
                         }
-                        let r = first + (y / main_screen::MATRIX_ROW_STEP) as usize;
+                        let above = bar.above(main_screen::matrix_fit(rows.len()));
+                        let r = ((y + above) / main_screen::MATRIX_ROW_STEP) as usize;
                         let slot = main_screen::MATRIX_APPS
                             .iter()
                             .position(|[from, to]| x >= *from && x < *to);
@@ -7777,6 +7786,9 @@ impl Hud {
                                 .copied()
                                 .unwrap_or(row);
                             self.tech_upcoming = None;
+                            // It presses the school's first possibility,
+                            // whose information starts at its top.
+                            self.tech_info_scroll = 0;
                             return (true, None);
                         }
                         let (down, up) = (
@@ -7833,6 +7845,7 @@ impl Hud {
                             .copied()
                             .unwrap_or(row);
                         self.tech_upcoming = None;
+                        self.tech_info_scroll = 0;
                         return (true, None);
                     }
                 }
@@ -8188,7 +8201,7 @@ impl Hud {
             }
             "MainUI_LeadersPanel_Frame" => {
                 self.personnel.espionage = !self.personnel.espionage;
-                self.personnel.checked = false;
+                self.personnel.checked = self.personnel.espionage;
             }
             "MainUI_ForeignOfficePanel_Frame" => {
                 // Diplomacy, the senate when it is open, the matrix.
@@ -15105,7 +15118,7 @@ impl ApplicationHandler for App {
             WindowEvent::KeyboardInput { event, .. }
                 if self.hud.saves.is_some() && event.state == ElementState::Pressed =>
             {
-                let key = typed(&event);
+                let key = typed(&event, self.hud.keys);
                 if key.is_none() && !is_escape(&event) {
                     // Shift, Num Lock and the like: not Escape.
                     return;
@@ -15117,7 +15130,7 @@ impl ApplicationHandler for App {
             WindowEvent::KeyboardInput { event, .. }
                 if self.hud.front.is_some() && event.state == ElementState::Pressed =>
             {
-                let key = typed(&event);
+                let key = typed(&event, self.hud.keys);
                 if key.is_none() && !is_escape(&event) {
                     // Shift, Num Lock and the like: not Escape.
                     return;
@@ -15148,7 +15161,7 @@ impl ApplicationHandler for App {
                 if self.hud.setup.is_some() && event.state == ElementState::Pressed =>
             {
                 use moo3_client::setup::Action;
-                let key = typed(&event);
+                let key = typed(&event, self.hud.keys);
                 if key.is_none() && !is_escape(&event) {
                     // Shift, Num Lock and the like: not Escape.
                     return;
@@ -15169,7 +15182,7 @@ impl ApplicationHandler for App {
                     && event.state == ElementState::Pressed
                     && (self.hud.chat_at().is_some() || event.text.as_deref() == Some("`")) =>
             {
-                let key = typed(&event);
+                let key = typed(&event, self.hud.keys);
                 if key.is_none() && !is_escape(&event) {
                     // Shift, Num Lock and the like: not Escape.
                     return;
@@ -15198,7 +15211,7 @@ impl ApplicationHandler for App {
                     && !self.session.playing()
                     && event.state == ElementState::Pressed =>
             {
-                let key = typed(&event);
+                let key = typed(&event, self.hud.keys);
                 if key.is_none() && !is_escape(&event) {
                     // Shift, Num Lock and the like: not Escape.
                     return;
@@ -15214,7 +15227,7 @@ impl ApplicationHandler for App {
                     && !self.session.playing()
                     && event.state == ElementState::Pressed =>
             {
-                let key = typed(&event);
+                let key = typed(&event, self.hud.keys);
                 if key.is_none() && !is_escape(&event) {
                     // Shift, Num Lock and the like: not Escape.
                     return;
@@ -15235,7 +15248,7 @@ impl ApplicationHandler for App {
                     && !self.session.playing()
                     && event.state == ElementState::Pressed =>
             {
-                let key = typed(&event);
+                let key = typed(&event, self.hud.keys);
                 if key.is_none() && !is_escape(&event) {
                     // Shift, Num Lock and the like: not Escape.
                     return;
@@ -15253,7 +15266,7 @@ impl ApplicationHandler for App {
                 if self.hud.encyclopedia.as_ref().is_some_and(|w| w.typing)
                     && event.state == ElementState::Pressed =>
             {
-                let key = typed(&event);
+                let key = typed(&event, self.hud.keys);
                 if key.is_none() && !is_escape(&event) {
                     // Shift, Num Lock and the like: not Escape.
                     return;
@@ -15269,7 +15282,7 @@ impl ApplicationHandler for App {
                     && !self.session.playing()
                     && event.state == ElementState::Pressed =>
             {
-                let key = typed(&event);
+                let key = typed(&event, self.hud.keys);
                 if is_escape(&event) {
                     self.hud.escape();
                 } else if let (Some(key), Some(name)) = (key, self.hud.design_name()) {
@@ -15287,7 +15300,7 @@ impl ApplicationHandler for App {
                     && !self.session.playing()
                     && event.state == ElementState::Pressed =>
             {
-                let key = typed(&event);
+                let key = typed(&event, self.hud.keys);
                 if key.is_none() && !is_escape(&event) {
                     // Shift, Num Lock and the like: not Escape.
                     return;
@@ -15304,7 +15317,7 @@ impl ApplicationHandler for App {
                     && !self.session.playing()
                     && event.state == ElementState::Pressed =>
             {
-                let key = typed(&event);
+                let key = typed(&event, self.hud.keys);
                 if key.is_none() && !is_escape(&event) {
                     // Shift, Num Lock and the like: not Escape.
                     return;
@@ -15437,7 +15450,11 @@ fn is_escape(event: &winit::event::KeyEvent) -> bool {
     event.logical_key == Key::Named(NamedKey::Escape)
 }
 
-fn typed(event: &winit::event::KeyEvent) -> Option<moo3_client::setup::Key> {
+/// What a key does in a box that is typed in: every such box goes by this.
+fn typed(
+    event: &winit::event::KeyEvent,
+    held: winit::keyboard::ModifiersState,
+) -> Option<moo3_client::setup::Key> {
     use moo3_client::setup::Key as K;
     match &event.logical_key {
         Key::Named(NamedKey::Escape) => None,
@@ -15449,7 +15466,16 @@ fn typed(event: &winit::event::KeyEvent) -> Option<moo3_client::setup::Key> {
         Key::Named(NamedKey::End) => Some(K::End),
         Key::Named(NamedKey::Tab) => Some(K::Tab),
         Key::Named(NamedKey::Enter) => Some(K::Enter),
-        _ => event.text.as_ref().map(|t| K::Text(t.to_string())),
+        _ => {
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+            let text = {
+                use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+                event.text_with_all_modifiers()
+            };
+            #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+            let text = event.text.as_deref();
+            K::typed(text, held.control_key(), held.alt_key())
+        }
     }
 }
 
@@ -17225,6 +17251,80 @@ mod tests {
         assert_eq!(hud.planet_bar.first(fit), 1);
     }
 
+    /// The Technology screen's tab is where the original takes it (QA's
+    /// click at 405, 63), and a school picked there starts its information
+    /// at the top. The matrix's arrow moves its thumb five pixels.
+    #[test]
+    fn the_technology_tabs_and_bars_go_as_the_originals() {
+        let Some((mut hud, state, me)) = planets_screen() else {
+            return;
+        };
+        hud.fit = (1.0, [0.0, 0.0]);
+        hud.open = Some("MainUI_TechPanel_Frame".to_owned());
+        hud.tech_matrix = true;
+        let (rows, bar) = hud.matrix_rows(&state, me).unwrap();
+        let fit = main_screen::matrix_fit(rows.len());
+        let (screen, origin, _) = hud.open_content(&state, me, &[]).unwrap();
+        let (panel, at, _) = hud.tech_panel(screen, origin, &state, me, &[]).unwrap();
+        let (list, size) = Hud::matrix_box(panel, at).unwrap();
+        hud.click(
+            [list[0] + size[0] - 5.0, list[1] + 5.0],
+            false,
+            &state,
+            me,
+            &[],
+        );
+        let moved = bar.above(fit) - hud.matrix_scroll.unwrap().above(fit);
+        assert!(
+            moved > 0.0 && moved < main_screen::MATRIX_ROW_STEP,
+            "{moved}"
+        );
+        hud.click([405.0, 63.0], false, &state, me, &[]);
+        assert!(!hud.tech_matrix, "RESEARCH took no click");
+        hud.tech_info_scroll = 3;
+        let (screen, origin, _) = hud.open_content(&state, me, &[]).unwrap();
+        let parts = moo3_client::screen::areas(screen, origin, &View::default());
+        let list = parts.iter().find(|a| a.name == "SchoolsR").unwrap().at;
+        let line = main_screen::SCHOOL_LINE_STEP;
+        hud.click(
+            [list[0] + 20.0, list[1] + 2.5 * line],
+            false,
+            &state,
+            me,
+            &[],
+        );
+        assert_eq!(hud.tech_school, main_screen::school_order(&state)[2]);
+        assert_eq!(hud.tech_info_scroll, 0);
+    }
+
+    /// BACK from a planet reached with the arrows picks that planet on the
+    /// Planets list (`0x4c7c30`), and brings it into sight.
+    #[test]
+    fn back_from_a_planet_picks_the_one_last_shown() {
+        use moo3_client::planet_screen::Done;
+        let Some((mut hud, state, me)) = planets_screen() else {
+            return;
+        };
+        let spots = hud.planet_spots(&state, me).unwrap();
+        hud.planet_pick = Some(spots[0]);
+        hud.open_planet(spots[0], Opener::List);
+        for _ in 0..6 {
+            hud.planet_done(Done::Next { back: false }, &state, me);
+        }
+        let last = hud.info_at;
+        assert_ne!(last, Some(spots[0]));
+        hud.planet_done(Done::Back, &state, me);
+        assert_eq!(hud.planet_pick, last);
+        let line = spots.iter().position(|s| Some(*s) == last).unwrap();
+        let fit = scroll_bar::LineFit {
+            room: 310.0,
+            total: spots.len(),
+            shown: main_screen::PLANET_LINES,
+        };
+        let first = hud.planet_bar.first(fit);
+        assert!((first..first + main_screen::PLANET_LINES).contains(&line));
+    }
+
     /// The LOCATION map is 0.65 pixels a parsec from `plsLocRR`, with no
     /// marks of who holds the stars.
     #[test]
@@ -18688,7 +18788,7 @@ mod tests {
         hud.main = true;
         // Another school, and rows scrolled away.
         hud.tech_school = 0;
-        hud.matrix_scroll = Some(7);
+        hud.matrix_scroll = Some(Bar::END);
         hud.matrix_info_scroll = 3;
         hud.follow(&SitrepLink::Research("WarpDrv3".into()), &state, me, &[]);
         let names = |r: &main_screen::MatrixRow| -> Vec<String> {
@@ -18696,7 +18796,9 @@ mod tests {
             let name = |&i: &usize| main_screen::Names::get(&hud.names.techs, &apps[i].id);
             r.apps.iter().map(name).collect()
         };
-        let (rows, first) = hud.matrix_rows(&state, me).unwrap();
+        let (rows, bar) = hud.matrix_rows(&state, me).unwrap();
+        let above = bar.above(main_screen::matrix_fit(rows.len()));
+        let first = (above / main_screen::MATRIX_ROW_STEP).round() as usize;
         let shown = &rows[first..first + main_screen::MATRIX_ROWS_SHOWN];
         let shown: Vec<_> = shown.iter().map(|r| (r.level, names(r))).collect();
         let row = |level, names: &[&str]| {

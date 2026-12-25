@@ -746,7 +746,10 @@ impl PlanetScreen {
                     on: !item.scrap,
                 });
             }
+            // The list of what can be built is made anew (`0x57545a`), its
+            // branches folded; an entry only marked leaves it (`0x57538e`).
             self.entry = None;
+            self.opened.clear();
             return Done::Order(Command::RemoveBuild {
                 star,
                 orbit,
@@ -760,6 +763,10 @@ impl PlanetScreen {
         let Some((c, count)) = picked.map(|(c, n)| (c, n.max(1))) else {
             return Done::Stay;
         };
+        // So it is once what was built is offered no more (`0x5752ac`).
+        if matches!(c, Choice::Building(_)) {
+            self.opened.clear();
+        }
         Done::Order(match c {
             Choice::Item(ms::BuildPick::Design(design)) => Command::BuildShips {
                 star,

@@ -63,6 +63,28 @@ pub enum Key {
     Enter,
 }
 
+impl Key {
+    /// What `text`, the characters Windows makes of a key and the modifiers
+    /// down with it, does in a box. The original takes them from `WM_CHAR`
+    /// alone (`0x6e5340`): Ctrl and a letter make a control character, of
+    /// which backspace, tab and enter (H, I and M) work and the rest show
+    /// nothing, and Alt and a letter come as `WM_SYSCHAR`, which it ignores.
+    /// AltGr is Ctrl and Alt together, or neither, and types.
+    pub fn typed(text: Option<&str>, ctrl: bool, alt: bool) -> Option<Key> {
+        let text = text?;
+        match text {
+            "\u{8}" => return Some(Key::Backspace),
+            "\t" => return Some(Key::Tab),
+            "\r" | "\n" => return Some(Key::Enter),
+            _ => {}
+        }
+        // Where Ctrl is not in the text (not Windows), and on a Mac, whose
+        // Option key types.
+        let plain = ctrl == alt || alt && cfg!(target_os = "macos");
+        (plain && !text.chars().all(char::is_control)).then(|| Key::Text(text.to_owned()))
+    }
+}
+
 impl TextField {
     pub fn new(max: usize) -> TextField {
         TextField {
@@ -865,6 +887,22 @@ mod tests {
             last = s.key(&Key::Text(c.to_string()));
         }
         last
+    }
+
+    #[test]
+    fn ctrl_or_alt_with_a_letter_types_nothing_but_altgr_does() {
+        let text = |s: &str| Some(Key::Text(s.into()));
+        assert_eq!(Key::typed(Some("a"), false, false), text("a"));
+        // Ctrl+A as Windows and as the others say it, and Alt+A.
+        assert_eq!(Key::typed(Some("\u{1}"), true, false), None);
+        assert_eq!(Key::typed(Some("a"), true, false), None);
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(Key::typed(Some("a"), false, true), None);
+        // AltGr+Q on a German keyboard, told as both keys or as neither.
+        assert_eq!(Key::typed(Some("@"), true, true), text("@"));
+        assert_eq!(Key::typed(Some("@"), false, false), text("@"));
+        assert_eq!(Key::typed(Some("\u{8}"), true, false), Some(Key::Backspace));
+        assert_eq!(Key::typed(None, true, true), None);
     }
 
     #[test]

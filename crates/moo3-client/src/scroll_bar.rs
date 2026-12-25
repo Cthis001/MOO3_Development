@@ -55,6 +55,12 @@ impl Bar {
     /// At the far end, however long the list (`0x705b60` with 1).
     pub const END: Bar = Bar(f32::INFINITY);
 
+    /// With `above` pixels of the list over its box.
+    pub fn at(above: f32, fit: Fit) -> Bar {
+        let hidden = (fit.tall - fit.room).max(1.0);
+        Bar(fit.way() * above.clamp(0.0, hidden) / hidden)
+    }
+
     /// How many pixels of the list are above its box.
     pub fn above(self, fit: Fit) -> f32 {
         if fit.way() <= 0.0 {

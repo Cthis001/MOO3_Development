@@ -574,6 +574,38 @@ fn a_double_click_builds_an_available_item() {
     play(&state, d.orders);
 }
 
+/// SCRAP ITEM folds the branches of what can be built when the entry goes,
+/// not when it is only marked.
+#[test]
+fn scrapping_an_entry_folds_the_build_list() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    for (points, left) in [(0, 0), (1, 1)] {
+        queue_of_ships(&mut state, at, &[0]);
+        let home = state.galaxy.systems[at.0].as_mut().unwrap();
+        let p = home.planets.iter_mut().find(|p| p.orbit == at.1).unwrap();
+        p.ship_queue[0].progress = points;
+        let mut d = Desk::new(&state, at, &layouts);
+        d.screen.show_queue(0);
+        let g = d.game();
+        let layers = d.screen.layers(&g);
+        let own = layers
+            .iter()
+            .flat_map(|l| &l.spots)
+            .find_map(|s| match s.0 {
+                Act::Build(c @ economics::Choice::Item(_), _) => Some(c),
+                _ => None,
+            });
+        d.screen.branch_of(own.unwrap());
+        let mut screen = d.screen.clone();
+        screen.entry(&d.game(), 0, false, None);
+        let done = screen.build_or_scrap(&d.game());
+        assert!(matches!(done, Done::Order(_)));
+        assert_eq!(screen.opened.len(), left, "{points} points in it");
+    }
+}
+
 #[test]
 fn a_double_click_marks_an_entry_with_points_in_it() {
     let Some((mut state, at, layouts)) = desk() else {
