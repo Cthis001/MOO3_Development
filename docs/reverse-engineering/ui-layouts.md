@@ -4859,6 +4859,30 @@ Giant)" and keeps its name (`main_screen::marker_words`).
 The panel is part of the map: the bars at the top and the bottom are drawn
 over it and take the clicks there.
 
+**What takes a press on it.** Only its two buttons, and the bar of its list
+when that shows. A press goes to the frontmost rect whose `EUINSLCT` is 2
+(`0x70bdb0`, `0x6effa0`; bit 0 of the value leaves the rect out while a game
+runs), and the name, the list and its lines, the frame, the line and the ring
+are 3. So the rest lets a press through to the map (`StarDspR`, 2), which
+picks a star or a ship picture (`0x567c00`, `+0xc0` and `+0xc4`) only while
+the press is its own (bit 0 of the rect's `+0xb0`):
+
+* a star under the panel is picked and the panel goes there; the star picked
+  already stays, or opens its system on a double click;
+* with task forces picked in the fleet panel, they are sent to it (`+0xdb`,
+  `0x56edc0`, `0x44d290`), and the star is not picked;
+* an empty spot closes the panel (`0x56edc0` with -1), and so does a ship
+  picture, as no star was found: the star's panel and a fleet panel opened by
+  a click are never up together;
+* a grey button still takes the press and does nothing.
+
+The pointer finds a star by the same test, so what lights up is what a click
+takes. The right button is not asked where it is: a drag of the map starts
+over the star's panel, the fleet panel and the bars alike (`0x9eba3d` bits 8
+and 0x20). The fleet panel's own ground (`TFrcComR`) is 2, so it takes every
+left press on it and hides the stars under it from the pointer. Ported
+(`Hud::on_panel`, `star_panel_click`, `main_screen::PANEL_BUTTONS`).
+
 * `StarNmeT` is the name (an unexplored star's is its class instead);
   `StarTypT`, the title's second line, is the class from `0x490220`:
   `SUNCLS_D`, "%specClass%%colorClass% %luminClass% (%specClassDesc%

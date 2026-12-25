@@ -2326,6 +2326,8 @@ impl Hud {
         let Some(spot) = spot else {
             return false;
         };
+        // The press found no star, so the picked one is let go (`0x567c00`).
+        self.selected = None;
         self.show_fleet(spot, player);
         true
     }
@@ -9545,9 +9547,10 @@ impl Hud {
         }
     }
 
-    /// Whether the bars at the top and the bottom, or a panel over the
-    /// galaxy map, are at `p` in the window: the selected star's, the fleet
-    /// panel or the chat.
+    /// Whether something over the galaxy map takes a press at `p` in the
+    /// window: the bars at the top and the bottom, the fleet panel, the chat,
+    /// or a button of the selected star's panel, whose other parts let it
+    /// through.
     fn on_panel(&self, p: [f32; 2]) -> bool {
         let q = [0, 1].map(|i| (p[i] - self.fit.1[i]) / self.fit.0);
         let (top, foot) = main_screen::MAP_ROWS;
@@ -9576,14 +9579,15 @@ impl Hud {
             || on(
                 main_screen::SYSTEM_PANEL,
                 self.panel_at.get(),
-                &main_screen::PANEL_BOXES,
+                &main_screen::PANEL_BUTTONS,
             )
             || on_chat(moo3_client::chat::PANEL, self.chat_at())
             || on_chat(moo3_client::chat::TAB, self.chat_tab_at())
     }
 
     /// A click on the selected star's panel (`SectorLevel_SystemInfo`),
-    /// where one shows: its buttons, unless they are grey.
+    /// where one shows: its buttons, which do nothing while they are grey.
+    /// Elsewhere on it the click is the map's.
     fn star_panel_click(
         &mut self,
         q: [f32; 2],
@@ -9622,11 +9626,7 @@ impl Hud {
             }
             return Some((true, None));
         }
-        // The rest of the panel only keeps the click from the map.
-        main_screen::PANEL_BOXES
-            .iter()
-            .any(|b| on(b))
-            .then_some((true, None))
+        (deploy || transport).then_some((true, None))
     }
 
     /// What a second click on planet `orbit` of the star system screen
@@ -13755,7 +13755,8 @@ impl App {
     }
 
     /// Whether the galaxy map is what the pointer is on at `p`: no screen is
-    /// up, and no panel or button is there.
+    /// up, and nothing there takes a press. A click there goes to the map, so
+    /// what the map shows under the pointer goes by it too.
     fn over_map(&self, p: [f32; 2]) -> bool {
         self.on_map() && moo3_client::screen::shown_under(p).is_none() && !self.hud.on_panel(p)
     }
@@ -15779,7 +15780,7 @@ impl App {
     /// grows, and with task forces picked in the fleet panel the way to the
     /// star under it shows.
     fn point_at(&mut self, p: [f32; 2]) {
-        let free = self.on_map() && moo3_client::screen::shown_under(p).is_none();
+        let free = self.over_map(p);
         let (mut fleet, mut star) = (None, None);
         if free {
             let (state, player) = (self.session.view(), self.session.player);
@@ -16327,9 +16328,9 @@ impl ApplicationHandler for App {
                     return;
                 }
                 // The right button drags the map (`0x567c00`), the left does
-                // not.
+                // not. Nothing over the map keeps it from it.
                 if button == MouseButton::Right {
-                    self.panning = pressed && self.over_map(self.cursor);
+                    self.panning = pressed && self.on_map();
                 }
                 moo3_client::screen::take_pressed();
                 if pressed {
@@ -18761,6 +18762,68 @@ mod tests {
         let labels = hud.star_labels.borrow();
         assert!(labels.values().any(|l| has(&over, l) > 0));
         assert!(labels.values().all(|l| has(&hud.stars, l) == 0));
+    }
+
+    /// Tegmine lies under Achird's panel: a click there is the map's, for a
+    /// star and for an order alike, and only the panel's two buttons and the
+    /// whole fleet panel take one (`0x70bdb0`).
+    #[test]
+    fn a_star_under_the_stars_box_takes_the_click() {
+        let Some((mut hud, state, me)) = klackon_map() else {
+            return;
+        };
+        let [achird, tegmine] = ["Achird", "Tegmine"].map(|n| star_named(&state, n));
+        let point = |s| moo3_client::scene::star_point(&state, s).unwrap();
+        let mut camera = Camera::new([800.0, 600.0]);
+        camera.center = camera.flat(point(achird));
+        camera.zoom = 6.0;
+        hud.selected = Some(achird);
+        hud.pictures(&state, me, &[], &camera);
+        let panel = &hud.all[&main_screen::SYSTEM_PANEL.to_ascii_lowercase()];
+        let at = hud.panel_at.get().expect("the panel shows");
+        let parts = moo3_client::screen::areas(panel, at, &View::default());
+        let middle = |name: &str| {
+            let a = parts.iter().find(|a| a.name == name).unwrap();
+            [0, 1].map(|i| a.at[i] + a.size[i] / 2.0)
+        };
+        let boxed = parts.iter().find(|a| a.name == "TFrcsBkg").unwrap().clone();
+        let on = [main_screen::DEPLOY, main_screen::GROUND_TRANSPORT].map(middle);
+        let through = ["Top", "SInfoBkg", "TFrcsBkg"].map(middle);
+
+        let star = camera.to_screen(point(tegmine));
+        assert!(boxed.contains(star), "{star:?} is under the panel");
+        for right in [false, true] {
+            for p in through.into_iter().chain([star]) {
+                assert!(!hud.on_panel(p));
+                assert!(!hud.click(p, right, &state, me, &[]).0, "{p:?}");
+            }
+        }
+        assert_eq!(
+            hud.star_under(&state, me, &[], &camera, star),
+            Some(tegmine)
+        );
+        for p in on {
+            assert!(hud.on_panel(p));
+            assert!(hud.click(p, false, &state, me, &[]).0);
+            (hud.task_force, hud.formation) = (None, None);
+        }
+        // A ship picture lets the star go: the press found no star.
+        let spots = fleet_spots(
+            &state,
+            me,
+            &[],
+            hud.map_lists,
+            &camera,
+            main_screen::map_box(camera.viewport),
+        );
+        let ship = spots.iter().find(|s| s.star == achird).unwrap().centre;
+        assert_eq!(hud.selected, Some(achird));
+        assert!(hud.open_fleet_panel(&state, me, &[], &camera, ship));
+        assert_eq!(hud.selected, None);
+        // The fleet panel takes every press on it.
+        hud.fit = (1.0, [0.0; 2]);
+        assert!(hud.on_panel([110.0, 45.0]));
+        assert!(hud.click([110.0, 45.0], false, &state, me, &[]).0);
     }
 
     /// Escape leaves the picked star, the fleet panel and GAME MENU as they

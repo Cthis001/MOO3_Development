@@ -1481,8 +1481,10 @@ pub const DIM: u8 = 198;
 /// What darkens the whole screen behind the panels that save and load:
 /// a quarter of its light is left (QA's pictures of the original).
 pub const SHADE: u8 = 191;
-/// The panel's boxes, which keep a click from the map under them.
-pub const PANEL_BOXES: [&str; 3] = ["TFrcsBkg", "Top", "Bottom"];
+/// The only parts of the panel that take a press: the rects whose
+/// `EUINSLCT` is 2. The title, the list, the frame and the ring are 3, which
+/// leaves it to the map under them (`0x70bdb0`).
+pub const PANEL_BUTTONS: [&str; 2] = [DEPLOY, GROUND_TRANSPORT];
 
 /// The panel's rect for the ring round its star.
 pub const RING: &str = "DomRingR";

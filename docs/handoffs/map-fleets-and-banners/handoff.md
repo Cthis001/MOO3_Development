@@ -14,6 +14,10 @@ the star map) is this file in commit `121d29bb`; what it left open is below.
   treaty matrix and the leaders took three steps a notch, and all of these lists went by
   whole rows. The list of them, and the rule: `ui-layouts.md`, "Lists that scroll by pixels".
 * One step for each turn of the wheel, however far (`wheel_notch`).
+* **The picked star's panel lets clicks through** but for its two buttons, so a star under
+  it can be picked or sent to (Achird and Tegmine). A click on a ship picture lets the
+  star go. The right button drags the map from anywhere. Rule: `ui-layouts.md`, "What
+  takes a press on it".
 
 * **The extra icon at Pinell III** was `ico_sys_colshipSent`. The original draws it for a
   planet on the viewer's list of colony targets and asks nothing about ships; the port
@@ -33,6 +37,8 @@ the star map) is this file in commit `121d29bb`; what it left open is below.
   the list is taller than its box. Rule: `ui-layouts.md`, "Race picks (CUSTOMIZE)".
 
 ## Left
+
+* The star panel's list has no bar in the port: lines past the box's foot are left out.
 
 * The shipyards' FLEETS lists go by whole lines, as the original's; only where a dragged
   thumb rounds differs. The Combat Scheduler and End Game are whole-line lists too.
