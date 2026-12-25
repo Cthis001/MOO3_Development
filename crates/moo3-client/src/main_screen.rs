@@ -10715,7 +10715,9 @@ pub(crate) mod tests {
             }
             other => panic!("{other:?}"),
         };
-        assert_eq!(rate(&up), (now + TAX_STEP).min(TAX_MOST));
+        // From the whole percent shown, as `0x577010` reads it.
+        let shown = (now + 5) / 10 * 10;
+        assert_eq!(rate(&up), (shown + TAX_STEP).min(TAX_MOST));
         let down = tax_order(&state, at, false, std::slice::from_ref(&up)).unwrap();
         assert_eq!(rate(&down), rate(&up) - TAX_STEP);
         let top = Command::SetPlanetTax {
