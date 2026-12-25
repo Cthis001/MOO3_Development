@@ -2221,7 +2221,7 @@ const SUBJUGATED: u8 = 5;
 /// Region unrest state 2, which a region retaken by the planet's owner
 /// gets, and a subjugated one once its planet is the invader's
 /// (`0x6bca90`).
-const RETAKEN: u8 = 2;
+pub(crate) const RETAKEN: u8 = 2;
 /// No owner, in a region owner byte.
 const NO_OWNER: u8 = 0xff;
 
@@ -2251,6 +2251,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
     let mut told = Vec::new();
     let mut records = Vec::new();
     let rules = &races.ground;
+    let seats_go = !state.past.before_lost_seats;
     let sieges = std::mem::take(&mut state.ground.sieges);
     let plans = std::mem::take(&mut state.ground.plans);
     let weapons = std::mem::take(&mut state.ground.weapons);
@@ -2451,6 +2452,10 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
             }
             region.holder = (*now == byte(attacker)).then_some(attacker);
             if *was == byte(owner) {
+                // Its seats of government go (`0x6a2eb0`, from `0x6bca90`).
+                if seats_go {
+                    crate::planet_buildings::lose_seats(region);
+                }
                 region.unrest_state = SUBJUGATED;
             } else if *now == byte(owner) {
                 region.unrest_state = RETAKEN;

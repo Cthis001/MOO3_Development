@@ -8629,6 +8629,14 @@ fn real_conquest_records_the_planets_value() {
     // A third empire's force, listed first, looks on.
     let third = s.empires[0].id;
     lay_troops(&mut s, (target, orbit), &[("Onlookers", third, 2)]);
+    // It has a seat in every region.
+    let seat = moo3_sim::planet_buildings::SYSTEM_SEAT;
+    let system = s.galaxy.systems[target.0 as usize].as_mut().unwrap();
+    let planet = system.planets.iter_mut().find(|p| p.orbit == orbit);
+    for r in &mut planet.unwrap().body.regions {
+        r.areas.0[0] = Some(moo3_sim::economy::AreaKind::Government);
+        r.area_buildings[0].push(seat);
+    }
     let mut broken = Vec::new();
     let party = |id| moo3_sim::diplomacy::Party {
         id,
@@ -8704,6 +8712,8 @@ fn real_conquest_records_the_planets_value() {
     let (mine, theirs) = (people(1), people(2));
     let system = s.galaxy.systems[target.0 as usize].as_ref().unwrap();
     let planet = system.planets.iter().find(|p| p.orbit == orbit).unwrap();
+    // The conqueror gets no seat of government (`0x6a2eb0`).
+    assert!(!moo3_sim::planet_buildings::has(planet, seat));
     let mut settled = planet
         .body
         .regions
@@ -8923,6 +8933,186 @@ fn forces_on_a_planet_that_leaves_its_owner_break_up() {
     assert_eq!((left[0].name.as_str(), left[0].units.len()), ("B", 3));
     assert_eq!(disbands(&s.reports), [all[0].clone(), all[2].clone()]);
     assert_eq!([count(&s, 0), count(&s, 1)], [pools[0], pools[1] + 3]);
+}
+
+/// A seat of government never changes hands: those on the regions a planet's
+/// owner holds are destroyed as it leaves, whatever the reason
+/// (`0x6a2eb0`). A region another empire took keeps what it has, and so do
+/// the other buildings and what stands in the third slot.
+#[test]
+fn a_planet_that_leaves_its_owner_loses_its_seats() {
+    use moo3_sim::breakaway::reason;
+    use moo3_sim::economy::AreaKind;
+    use moo3_sim::modifiers::Tag;
+    use moo3_sim::planet_buildings::{IMPERIAL_SEAT, SYSTEM_SEAT};
+    let mut s = two_races();
+    let (star, orbit) = home_planet(&s, 1);
+    let (other, owner) = (s.empires[0].id, s.empires[1].id);
+    let shop = Tag::new("Shop");
+    let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+    let planet = system.planets.iter_mut().find(|p| p.orbit == orbit);
+    let regions = &mut planet.unwrap().body.regions;
+    assert!(regions.len() > 1);
+    let all = vec![SYSTEM_SEAT, shop, IMPERIAL_SEAT];
+    for r in regions.iter_mut() {
+        r.areas.0[..2].fill(Some(AreaKind::Government));
+        r.area_buildings = [all.clone(), all.clone(), all.clone()];
+    }
+    regions[1].holder = Some(other);
+    let left = |s: &moo3_sim::GameState, how: &str| {
+        let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
+        let planet = system.planets.iter().find(|p| p.orbit == orbit);
+        for (i, r) in planet.unwrap().body.regions.iter().enumerate() {
+            let general = if i == 1 { all.clone() } else { vec![shop] };
+            let expect = [general.clone(), general, all.clone()];
+            assert_eq!(r.area_buildings, expect, "{how}, region {i}");
+        }
+    };
+    for why in [reason::CONQUERED, reason::REVOLT, reason::DEPOPULATED] {
+        let mut empty = s.clone();
+        empty.abandon(star, orbit, why);
+        left(&empty, "lost to no one");
+    }
+    let mut free = s.clone();
+    assert!(free.break_away(star, orbit, reason::REVOLT).is_some());
+    left(&free, "founds an empire");
+    assert!(s.hand_over(star, orbit, owner, other));
+    left(&s, "given away");
+}
+
+/// A dead empire's forces on another's planet go with it, and the regions it
+/// held there are the owner's again, at Unrest2 (`0x676df0`, `0x6a56f0`).
+/// Those on a planet where none of its forces stands stay in its name.
+#[test]
+fn a_dead_empires_regions_go_back_to_the_planets_owner() {
+    let start = calm_world(|_| {});
+    let (star, orbit) = home_planet(&start, 1);
+    let (dead, other) = (start.empires[2].id, start.empires[0].id);
+    let run = |forces: &[(&str, moo3_core::EmpireId, usize)]| {
+        let mut s = start.clone();
+        lay_troops(&mut s, (star, orbit), forces);
+        for system in s.galaxy.systems.iter_mut().flatten() {
+            for p in system.planets.iter_mut().filter(|p| p.owner == Some(dead)) {
+                p.owner = None;
+            }
+        }
+        let r = &mut planet_at(&mut s, star, orbit).body.regions[0];
+        (r.holder, r.unrest_state) = (Some(dead), 5);
+        // No ground battle first.
+        s.skip.ground_battles = true;
+        s.advance(&[]);
+        assert!(s.victory.deaths.iter().any(|d| d.empire == dead));
+        let r = &planet_at(&mut s, star, orbit).body.regions[0];
+        let held = (r.holder, r.unrest_state);
+        let left = troops_on(&s, (star, orbit));
+        (held, left.iter().map(|f| f.empire).collect::<Vec<_>>())
+    };
+    let (held, left) = run(&[("Gone", dead, 2), ("Stays", other, 1)]);
+    assert_eq!(held, (None, 2));
+    assert_eq!(left, [other]);
+    let (held, _) = run(&[]);
+    assert_eq!(held.0, Some(dead));
+}
+
+/// A system seat finished on another planet makes that one the main one, and
+/// the old one gives up its seat for half its cost and its `System` buildings
+/// for all of it (`0x6d9d30`, `0x6a53e0`).
+#[test]
+fn the_old_main_planet_gives_up_its_seat() {
+    use moo3_sim::economy::AreaKind;
+    use moo3_sim::modifiers::Tag;
+    use moo3_sim::planet_buildings::{has, BuildingRule, Place, SYSTEM_SEAT};
+    let (known, unknown) = (Tag::new("SysKnown"), Tag::new("SysOther"));
+    let mut s = calm_world(|rules| {
+        rules.scrap_value = Fixed::from_ratio(1, 2).unwrap();
+        let research = &mut rules.research;
+        let apps = &mut research.applications;
+        for (id, cost, place) in [
+            ("SystSeat", 101, Place::Area(AreaKind::Government)),
+            ("SysKnown", 30, Place::Planet),
+            ("SysOther", 40, Place::Planet),
+        ] {
+            let mut a = apps[0].clone();
+            a.id = id.into();
+            a.effects = Vec::new();
+            a.values = vec![moo3_sim::modifiers::Entry {
+                tag: Tag::new("Cost"),
+                op: moo3_sim::modifiers::Combine::Set,
+                value: Fixed::from_int(cost),
+            }];
+            a.cost = Some(Fixed::from_int(cost));
+            a.building = BuildingRule {
+                place: Some(place),
+                system: id != "SystSeat",
+                ..Default::default()
+            };
+            apps.push(a);
+        }
+        apps.sort_by_key(|a| moo3_sim::research::map_key(&a.id));
+    });
+    let rules = s.races.clone().unwrap();
+    let place = |id: &str| {
+        let mut apps = rules.research.applications.iter();
+        apps.position(|a| a.id == id).unwrap()
+    };
+    // The system's tax would follow the main planet.
+    s.empires[1].taxes.system = Fixed::ZERO;
+    let tech = &mut s.empires[1].tech;
+    let mut dice = moo3_core::GameRng::new(1);
+    moo3_sim::projects::know(&rules.research, tech, place("SysKnown"), &mut dice);
+    let (other, project) = (place("SysOther"), &mut tech.apps);
+    project[other].project = None;
+    let (star, orbit) = home_planet(&s, 1);
+    let old = planet_at(&mut s, star, orbit);
+    let r = &mut old.body.regions[0];
+    r.areas.0[0] = Some(AreaKind::Government);
+    r.area_buildings[0] = vec![SYSTEM_SEAT];
+    old.buildings = vec![known, unknown];
+    let mut new = old.clone();
+    new.orbit = 200;
+    new.budget = Default::default();
+    new.budget.balance = 100_000;
+    new.buildings.clear();
+    new.body.regions[0].area_buildings[0].clear();
+    s.galaxy.systems[star.0 as usize]
+        .as_mut()
+        .unwrap()
+        .planets
+        .push(new);
+    let mut plain = s.clone();
+    let item = moo3_sim::shipyard::BuildItem {
+        design: 0,
+        count: 1,
+        cost: 1,
+        min_turns: 0,
+        turns: 1,
+        progress: 0,
+        building: Some((SYSTEM_SEAT, 0x0105_0000)),
+        troop: false,
+        governor: false,
+        region: None,
+        scrap: false,
+    };
+    let site = planet_at(&mut s, star, 200);
+    site.improvement_queue = vec![item];
+    let me = s.empires[1].id;
+    let main = |s: &moo3_sim::GameState| {
+        moo3_sim::planet_buildings::Rank::of(s, me, star.0 as usize, 200).main
+    };
+    assert!(!main(&s));
+    s.advance(&[]);
+    plain.advance(&[]);
+    assert!(main(&s) && has(planet_at(&mut s, star, 200), SYSTEM_SEAT));
+    let (paid, before) = (
+        planet_at(&mut s, star, orbit).clone(),
+        planet_at(&mut plain, star, orbit).clone(),
+    );
+    assert!(has(&before, SYSTEM_SEAT) && !has(&paid, SYSTEM_SEAT));
+    // One whose technology it does not know stays.
+    assert_eq!(paid.buildings, [unknown]);
+    // 50.5 and 30, cut once.
+    let got = paid.budget.balance - before.budget.balance;
+    assert_eq!(got, 80);
 }
 
 #[test]
@@ -14243,7 +14433,7 @@ fn a_new_task_force_goes_the_turn_it_is_made() {
 
     // What I see before the turn: mine, by those numbers; nothing else.
     let hash = s.state_hash();
-    let seen = s.with_forces_formed(me, &my_orders);
+    let seen = s.with_orders_shown(me, &my_orders);
     assert_eq!(s.state_hash(), hash);
     let new = &seen.fleets.task_forces[count as usize..];
     let shown: Vec<_> = new.iter().map(|t| (t.id.0 - count, t.active())).collect();

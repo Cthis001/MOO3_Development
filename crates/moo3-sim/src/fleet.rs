@@ -1037,7 +1037,7 @@ impl Fleets {
     }
 
     /// Adds a task force that is not there: the place of one an order did not
-    /// form ([`crate::GameState::with_forces_formed`]).
+    /// form ([`crate::GameState::with_orders_shown`]).
     pub(crate) fn push_none(&mut self, owner: EmpireId) {
         let places = self.places.clone();
         let none = Rings::default();

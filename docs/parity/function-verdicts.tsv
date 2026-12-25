@@ -1289,7 +1289,7 @@ addr	row	verdict	port	note
 0x699fa0	9.94	N/A		Planet slot: which of the seven spending shares come to any money. Nothing calls it.
 0x69a150	9.94	N/A		Planet slot 188: what a sum of money comes to after the planet's pollution clean-up. Every call found through this slot is on an empire, so nothing reaches it.
 0x69b660	9.94	N/A		Fills in the planet screen's list of what the spending would buy; only screens read it.
-0x69f350	9.94	Gap		Planet slot 244: how much the planet can spend once the clean-up of its pollution, and of the pollution that spending makes, is paid for. The planet AI's spending split gives up (every share 0) when it is under 1; the port only tests the budget itself, which differs for a budget of about 1 AU. Rating 3.
+0x69f350	9.94	Covered	moo3-sim/src/pollution.rs	Planet slot 244: how much the planet can spend once the clean-up of its pollution, and of the pollution that spending makes, is paid for. The planet AI's spending split gives up (every share 0) when it is under 1. Rows 9.95 to 9.98.
 0x69fbf0	9.94	Covered	moo3-sim/src/sharing.rs	Planet slot 237: takes in food or minerals shared by another planet, adding to its stock and surplus and lowering its shortage.
 0x69fc70	9.94	Covered	moo3-sim/src/sharing.rs	Planet slot 238: gives away an amount of its food or mineral surplus (or all of a smaller one) to be shared, and notes it as sent.
 0x6a0ee0	9.94	Covered	moo3-sim/src/spending.rs	A planet's spending share of one category, in thousandths.
@@ -1299,14 +1299,14 @@ addr	row	verdict	port	note
 0x6a1f90	9.94	Covered	moo3-sim/src/improvements.rs	Planet slot 240: adds the modifiers of the planet's own specials to a region's when the region's modifiers are gathered.
 0x6a1fe0	9.94	N/A		Adds up what the planet's regions and specials answer (their guard figures) for the star's total; the port loops over the planets.
 0x6a2740	9.94	N/A		Planet slot 263: when the capital's imperial seat building goes, clears the empire's note of which planet holds it. The port keeps no such note and reads the buildings when asked (gov_areas.rs).
-0x6a2eb0	9.94	Gap		Planet slot 264: a region that is lost (its planet leaves its owner, or an invader takes the region) has the system seat and imperial seat buildings in its government areas destroyed. The port leaves them standing, so whoever takes the planet gets the seats. Rating 2.
+0x6a2eb0	9.94	Covered	moo3-sim/src/planet_buildings.rs	Planet slot 264: a region that is lost (its planet leaves its owner, or an invader takes the region) has the system seat and imperial seat buildings in its government areas destroyed. Rows 9.95 to 9.98.
 0x6a2f70	9.94	Covered	moo3-sim/src/zoning.rs	Planet slot 266: how many areas are queued on the planet, spaceports apart (or only spaceports); the test for offering another area reads it.
 0x6a2fd0	9.94	N/A		Planet slot 265: how many queued areas are for one region. Every call found through this slot is on an empire, so nothing reaches it.
 0x6a36b0	9.94	N/A		Planet slot 277: counts the planet's buildings whose technology has a given pair of sort tags. Every call found through this slot is on an empire, so nothing reaches it.
 0x6a3930	9.94	N/A		Planet slot 309: a census of the planet's forced labourers by race and kind. Every call found through this slot is on an empire, so nothing reaches it.
 0x6a3fc0	9.94	Covered	moo3-sim/src/labour.rs	Planet slot 294: frees every living forced labourer on the planet and in its regions when the empire frees them (each adds PopulationPerEmancipatedFLU people, read as 0).
 0x6a4230	9.94	Covered	moo3-sim/src/labour.rs	Planet slot 293: counts the planet's forced labourers of one sort, living or robot, by where they work.
-0x6a56f0	9.94	Gap		Planet slot 314: when an empire dies, every region it holds on another empire's planet where its troops stand goes back to the planet's owner (and settles at Unrest2). The port leaves the dead empire's troops and held regions on the planet. Rating 3.
+0x6a56f0	9.94	Covered	moo3-sim/src/state.rs	Planet slot 314: when an empire dies, every region it holds on another empire's planet where its troops stand goes back to the planet's owner (and settles at Unrest2). Rows 9.95 to 9.98.
 0x6a64f0	9.94	Covered	moo3-sim/src/classes.rs	Planet slot 335: the test for the New class: not the owner's capital, founded fewer than 15 turns ago, and two colony flags clear.
 0x6a8020	9.94	Covered	moo3-sim/src/labour.rs	Planet slot 307: meant to count forced labour of a kind, but its loop never runs, so it is always 0 (forced-labour.md); the port has it so.
 0x6a8e20	9.94	Covered	moo3-sim/src/command.rs	Sends the order (23 or 24) that sets one of a planet's two classes; the port's SetPlanetClass.
@@ -1397,7 +1397,7 @@ addr	row	verdict	port	note
 0x6a3530	9.94	Covered	moo3-sim/src/governor.rs	Planet slot 276: whether farms can work here, the planet within the harvest ring (BioHRing) of some race on it.
 0x6a38c0	9.94	Covered	moo3-sim/src/state.rs	Planet slot 308: adds the planet's totals into the empire's.
 0x6a4170	9.94	Covered	moo3-sim/src/planet_value.rs	Planet slot 291: 1 only when every general area of every region is built.
-0x6a53e0	9.94	Gap		Planet slot 320: when a finished system seat makes another planet its system's main one, the old main planet gives up its system seat and System buildings and gets their cost back. The port moves the main planet and leaves the old one's buildings standing (system::set_main). Rating 3: only when a second seat is built in a system.
+0x6a53e0	9.94	Covered	moo3-sim/src/demolition.rs	Planet slot 320: when a finished system seat makes another planet its system's main one, the old main planet gives up its system seat and System buildings and gets their cost back. Rows 9.95 to 9.98.
 0x6a56d0	9.94	Covered	moo3-sim/src/ground.rs	Planet slot 313: reads a mark nothing ever sets, so every wound heals at the turn's end.
 0x6a5760	9.94	Covered	moo3-sim/src/planet_buildings.rs	Planet slot 315: removes destroyed areas and finished buildings, region by region, then the planet's own.
 0x6a5880	9.94	Covered	moo3-sim/src/bombardment.rs	Planet slot 316: a bombardment order posted as an event, its dice seeded from the planet's seed entry.
@@ -1470,7 +1470,7 @@ addr	row	verdict	port	note
 0x458320	9.94	Gap		Research tab, a school's slider thumb: on release the share is trunc((left + 7) / 74 x 100), and a press on the track moves it 5 pixels towards the pointer, again after 0.5 s and then every 0.1 s. research.md says neither is ported. A screen control: rating 3, and one for the thread that checks controls.
 0x458560	9.94	Gap		Research tab, a school's lock: toggled and written straight to the school, with no order. The sim keeps the lock and the screen shows it, but a click does nothing in the port. Rating 3; one for the thread that checks controls.
 0x45b860	9.94	N/A		Opens the technology screen and copies the sliders and locks into the screen's helper.
-0x55fe20	9.94	Gap		A project's funding set to 0 kills it: everything back to 0, and after an overrun a new cost, share and overrun roll. The port zeroes it and rolls nothing new (projects.rs says nothing cancels a project yet). Rating 3: only a project killed after an overrun, then funded again.
+0x55fe20	9.94	Covered	moo3-sim/src/projects.rs	A project's funding set to 0 kills it: everything back to 0, and after an overrun a new cost, share and overrun roll. Rows 9.95 to 9.98.
 0x5c1670	9.94	Covered	moo3-sim/src/senate_ai.rs	A computer's ballot in a senate election: for itself or an ally among the two leaders.
 0x5c1e80	9.94	Covered	moo3-sim/src/senate.rs	Builds a senate order for the AI.
 0x5c3aa0	9.94	N/A		tOrionSenateBill constructor.

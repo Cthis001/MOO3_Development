@@ -8,7 +8,7 @@ Plan: [`docs/plans/new-task-force-same-turn.md`](../../plans/new-task-force-same
 PR 569.
 
 * Screens and clicks read `Session::view()`: the game with the waiting orders
-  that form forces carried out (`GameState::with_forces_formed`). The game
+  that form forces carried out (`GameState::with_orders_shown`). The game
   itself, saves and the network change only at END TURN, by the orders, as before.
 * In an empire's orders a task force number from the count the turn starts with
   stands for its own first, second, ... new one. The turn swaps in the real
@@ -24,8 +24,8 @@ PR 569.
   and one that forms a task force into `Command::forms_task_force`. Without that
   it reaches the wrong task force, or shifts the numbers of the ones after it.
 * **An order whose effect should show at once**: carry it out in
-  `with_forces_formed`, in the order the player gave it, and name it in
-  `forms_forces` (`session.rs`). Then no screen may fold the same order in from
+  `with_orders_shown`, in the order the player gave it, and name it in
+  `Command::shows_at_once`. Then no screen may fold the same order in from
   `queued` again.
 * `BattleOrder` keeps real numbers: it is given after the turn is played.
 

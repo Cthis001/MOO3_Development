@@ -21,8 +21,6 @@ Client only: no rule of the turn, so `PROTOCOL` and the kept saves stand.
 
 ## Left
 
-* QA's -8,891 for the original's net surplus after five clicks; the sum gives
-  -8,091. The QA thread was asked to look again.
 * A tax arrow up and down again leaves an order at the old rate, which counts as
   the person's own tax order; the original orders only a rate that differs.
 * The original's top bar works its taxes out from the empire rate as it stands

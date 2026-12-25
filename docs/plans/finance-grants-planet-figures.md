@@ -5,7 +5,7 @@
 | | Original | Port before |
 |---|---|---|
 | Grants to Planets, five clicks on the right arrow | 9,855 to 49,277 AU | 9,855 to 108,411 AU |
-| Ledger's net surplus after them | -8,891 AU (QA; -8,091 by the sum, see Result) | +31,331 AU |
+| Ledger's net surplus after them | -8,091 AU | +31,331 AU |
 | DEA Productivity from Population | 148, 148, 134, 106, 141, 135, 157, 161 | 148, 147, 134, 105, 140, 135, 156, 161 |
 | Tax Income after a click on the tax arrow | stays 3870 AU | 4006 AU at once |
 
@@ -30,7 +30,8 @@ No rule of the turn changed: the screens and what they order did.
 * **Net surplus.** It did not move the wrong way; it did not move. The port's
   ledger and top bar went by last turn's costs, the original's follow an order
   at once. After five clicks the port says -8,091: 31,331 less the 39,422 the
-  clicks add. QA read -8,891 in the original, most likely an 8 for a 0; asked.
+  clicks add. That is the original's figure too (first read as -8,891 by
+  mistake).
 * **DEA Productivity** adds a half before it rounds; all eight planets match.
 * **Tax Income** follows the box only once the planet's screen is closed or
   goes to another planet.
