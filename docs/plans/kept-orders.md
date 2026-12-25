@@ -61,3 +61,23 @@ port's bank and taxes against two runs of the original:
 | 207 | 2,249,948 | 2,235,714 | 52,677 | 45,753 |
 
 Here the port's taxes are not lower than the original's; from turn 206 they are higher.
+
+## Follow-up: a slider forgotten when the planet is opened again (2026-12-25)
+
+QA saw both games on turn 200: with Achird I's screen closed and opened again the original
+is back at 4% on turn 201, the port kept 9%. The original's fault is to be kept.
+
+Steps: read when the marks are cleared and which other orders are forgotten so; a failing
+test; the port's change; notes; one pull request.
+
+**Which orders.** Forgetting takes an order with `+0x10` not 0 that replaces a waiting one.
+Of the seven callers of `0x6fbc80` only two send such: the planet's spending (6) and the
+Technology screen's school sliders (57). Nothing in play reads whose 57 is for a person after
+turn 1. The planet's, empire's and systems' taxes, the regions' orders and the finance
+screen's are always the person's. Not settled: a few senders take the order's type from a
+variable and were not followed.
+
+**In the port.** `Hud::planet_loads` tells when a screen takes a planet's figures in, and
+`Session::planet_loaded` then turns this turn's `SetSpendingShare` for it into
+`PushSpendingShare`. Orders and turns are as they were, so `PROTOCOL` stays. A tax rate put
+back in a later visit is now an order, as in the original.

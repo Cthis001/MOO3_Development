@@ -1517,6 +1517,9 @@ struct Hud {
     tech_matrix: bool,
     /// The planet the planet information screen shows.
     info_at: Option<(usize, u8)>,
+    /// The planet whose figures a screen holds, and whether that is the star
+    /// system's (see [`Hud::planet_loads`]).
+    loaded: Option<((usize, u8), bool)>,
     /// The star system screen a double click on a star opens over the
     /// map (plan 7.12).
     system_view: Option<moo3_client::system_screen::SystemView>,
@@ -2815,6 +2818,7 @@ impl Hud {
             build_entry: None,
             tech_matrix: false,
             info_at: None,
+            loaded: None,
             system_view: None,
             planet: Default::default(),
             ship_fleets: false,
@@ -4710,6 +4714,7 @@ impl Hud {
         self.fleet_panel = None;
         self.panel_held = None;
         self.info_at = None;
+        self.loaded = None;
         self.show_planet(Default::default());
         self.planet_pick = None;
         self.planet_bar = Default::default();
@@ -6328,6 +6333,26 @@ impl Hud {
         self.colony_lost = false;
         self.show_planet(moo3_client::planet_screen::PlanetScreen::open(opener));
         self.open = Some(main_screen::PLANET_INFO.to_owned());
+    }
+
+    /// The planet whose figures a screen has loaded since this was last
+    /// asked, if one has (`0x572b30`): the planet screen opened, gone to
+    /// another planet, or come back to after another screen, or a planet
+    /// picked in the star system screen. That one keeps its planet while
+    /// something covers it, and the planet screen opened from it goes on with
+    /// the same.
+    fn planet_loads(&mut self) -> Option<(usize, u8)> {
+        let info = self.open.as_deref() == Some(main_screen::PLANET_INFO);
+        let now = if info {
+            let at = self.info_at;
+            at.map(|at| (at, self.planet.opener.over_system()))
+        } else {
+            let view = self.system_view.as_ref();
+            view.and_then(|v| Some(((v.star, v.planet?), true)))
+        };
+        let new = now != self.loaded;
+        self.loaded = now;
+        now.filter(|_| new).map(|(at, _)| at)
     }
 
     /// Puts a new planet information screen in place of the last, which
@@ -13739,6 +13764,16 @@ impl App {
         }
     }
 
+    /// Tells the session of a planet a screen has loaded, which goes before
+    /// any order from it.
+    fn load_planet(&mut self) {
+        if let Some((star, orbit)) = self.hud.planet_loads() {
+            if let Ok(star) = u32::try_from(star) {
+                self.session.planet_loaded(moo3_core::StarId(star), orbit);
+            }
+        }
+    }
+
     /// Gives the orders the planet screen asked for, and takes back those
     /// they replace.
     fn planet_orders(&mut self, order: Option<Command>) {
@@ -15694,6 +15729,7 @@ fn wake_by(event_loop: &ActiveEventLoop, next: std::time::Instant) {
 
 impl ApplicationHandler for App {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.load_planet();
         self.poll_net(event_loop);
         self.poll_lobby(event_loop);
         // CREDITS turns its pages by the clock.
@@ -15781,6 +15817,7 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        self.load_planet();
         match event {
             WindowEvent::CursorMoved { .. } => self.pointer_in = true,
             WindowEvent::CursorLeft { .. } => self.pointer_in = false,
@@ -18461,6 +18498,53 @@ mod tests {
             assert_eq!(hud.open.as_deref(), behind, "{opener:?}");
         }
         assert!(!hud.confirm_new);
+    }
+
+    /// When the original forgets which sliders were moved (`0x572b30`): as a
+    /// screen takes a planet's figures in, not while it goes on showing them.
+    #[test]
+    fn a_screen_loads_a_planet_once_until_it_is_left() {
+        let (mut hud, state) = bars_game();
+        let me = Some(EmpireId(0));
+        let (a, b) = ((0, 1), (0, 2));
+        assert_eq!(hud.planet_loads(), None);
+        hud.open_planet(a, Opener::Key);
+        assert_eq!(hud.planet_loads(), Some(a));
+        assert_eq!(hud.planet_loads(), None);
+        // Another panel of the same screen.
+        let shows = moo3_client::sitrep::Shows::Queue(0);
+        hud.show_planet(moo3_client::planet_screen::PlanetScreen::open_at(
+            Opener::Key,
+            shows,
+        ));
+        assert_eq!(hud.planet_loads(), None);
+        // The next planet and back.
+        for at in [b, a] {
+            hud.info_at = Some(at);
+            assert_eq!(hud.planet_loads(), Some(at));
+        }
+        // A look in the encyclopedia, and closed and opened again.
+        press(&mut hud, &state, me, HotKey::Encyclopedia);
+        assert_eq!(hud.planet_loads(), None);
+        hud.encyclopedia = None;
+        hud.open_planet(a, Opener::Key);
+        assert_eq!(hud.planet_loads(), Some(a));
+        // The star system screen keeps its planet while something covers it
+        // and as the planet's own screen opens from it.
+        hud.open = None;
+        hud.open_system(&state, moo3_core::StarId(0), me);
+        hud.system_view.as_mut().unwrap().planet = Some(a.1);
+        assert_eq!(hud.planet_loads(), Some(a));
+        press(&mut hud, &state, me, HotKey::Department(2));
+        assert_eq!(hud.planet_loads(), None);
+        hud.open_planet(a, Opener::System);
+        assert_eq!(hud.planet_loads(), None);
+        hud.open = None;
+        assert_eq!(hud.planet_loads(), None);
+        for orbit in [b.1, a.1] {
+            hud.system_view.as_mut().unwrap().planet = Some(orbit);
+            assert_eq!(hud.planet_loads(), Some((0, orbit)));
+        }
     }
 
     /// The encyclopedia is a screen like the departments: each closes the
