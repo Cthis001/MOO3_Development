@@ -225,6 +225,7 @@ mod tests {
         state.galaxy.lanes = vec![crate::lanes::Lane { from, to, level: 0 }];
         let system = crate::system::StarSystem {
             blockaded: Vec::new(),
+            old_claims: Vec::new(),
             star: crate::system::StarInfo {
                 luminosity_class: "V".into(),
                 spectral: "G2".into(),

@@ -1194,33 +1194,51 @@ the star under the pointer the way a click would send them (`0x44cd60`,
 where the original draws it over them.
 
 With it the original writes the turns, 20 pixels right of the star
-(`TFrcsETA`, `TFRCSETA`): "ETA: 5 turn(s)", or "3 - 5" for the soonest and the
-latest of the picked task forces (`0x49d370` for each). With Ctrl held
-(`0x6e4b60`) the way is the one star, straight there off the lanes, and so is
-the order a click gives. Ported (`orders::arrival`, `orders::Way`). Shift,
-which adds to the route already planned, is the port's own.
+(`TFrcsETA`, `TFRCSETA`, font 1 at size 12, where the stars' names have font
+2): "ETA: 5 turn(s)", or "3 - 5" for the soonest and the latest of the picked
+task forces (`0x49d370` for each). With Ctrl held (`0x6e4b60`) the way is the
+one star, straight there off the lanes, and so is the order a click gives.
+Ported (`orders::arrival`, `orders::Way`). Shift, which adds to the route
+already planned, is the port's own.
 
-A click on a picture opens
-`MainUI_Fleets_Panel`: the owner (`CivNameR`), its task forces there as
-lines (`MainUI_Fleet_Template`: the mission's icon, the name and in small
-print the ships and the destination), the picked one's details and
-DISBAND SELECTED TASK FORCE and CLEAR AI ORDERS. CLEAR AI ORDERS is the
-port's own order (`ClearDuty`: the duty and the stars still to go to are
-dropped); the original's handler is not traced.
+A click on a picture opens `MainUI_Fleets_Panel` (`0x44cfc0`). Traced in the
+program for QA's turn-200 pictures; ported in `fleet_box.rs` and `main.rs`:
 
-Moving task forces (QA v15, cthis's note): in the original a player picks
-one or several task forces in this panel and then clicks a star to send
-them. The port does the same: a click on a line picks it alone, Ctrl+click
-adds or drops a line, and while the panel shows the player's own forces a
-left click on another star sends the chosen ones there as waypoint orders
-(order 64: the route cleared, then each star of the path). The path is
-the cheapest lanes the empire knows, as its computer player's
-(`settling::route`), else the cheapest of all, else straight there
-(`moo3_sim::travel::path`); Shift+click adds the path to the end of the
-route instead. The line's small print gives the destination with this
-turn's orders in and the turns to get there (`travel::eta`). Which keys
-the original uses for several lines, and how it picks a path, are not
-traced.
+* **Place.** The layout's own, (15, 15) on the map's rect, whichever picture
+  was clicked: (17, 37) of the screen. It can then be dragged; the port's
+  cannot.
+* **Lines** (`0x44b5f0`, `MainUI_Fleet_Template`). The mission's icon, the
+  name, and under it "Dest: Drakka" at the left and "ETA: 0" at the right, all
+  at size 12. The player's own give the end of the route, or the star they are
+  at; another's the star it is at or comes to next. An unexplored star is
+  "Unexplored" (`PLYUNSTR`). A name of the player's is green (0, 15, 0 of 31)
+  with an order from the computer (order 73, `+0x20`) or in retreat (`+0x2c`),
+  red when it is to be disbanded (`+9`), else black.
+* **Picking** (`tToggleRectListHook`, `0x7006c0`; `0x44b500`). All the player's
+  lines are picked when it opens; another empire's cannot be. A click picks a
+  line alone, or takes the pick off when it was the only one. Ctrl+click
+  (key `0x11`, `0x6e4b80`) adds or drops a line.
+* **Details** (`0x44c0a0`, `GALTFDET`). Only with exactly one line picked: the
+  size, the order (`FLORD`, "None", or "Status: In Retreat"), then the core,
+  escort and picket ships, the designs by the alphabet, each on its own line
+  with " x 2" when there are more, then the ground forces aboard.
+* **Buttons.** DISBAND works when all picked have the same mark, and turns each
+  one's round (`0x44bd70`); with the mark on it reads CANCEL TASK FORCE
+  DISBAND. CLEAR AI ORDERS works when every one picked has an order, takes
+  order and route away and is then grey (`0x44bf10`). An order to settle a
+  planet is one of these (kind 1), so `ClearDuty` drops it too.
+* **Scroll bars.** The list's shows always (thumb flags 2), the details' only
+  when they do not fit (`0x40`). Both boxes give their list and thumb the same
+  names, so the port asks each box for its own.
+* **Sending** (`0x44d290`). If any picked task force has an order, is in
+  retreat or is to be disbanded, the map shows no way and no turns, **and a
+  click on a star does nothing**. Otherwise a click sends them all, along
+  "A person's way" in [`ai.md`](ai.md), and on their own star drops their
+  route. The map is then after no star until a line is picked again (`+0xdb`).
+
+Not the same in the port: with no line picked the original leaves CLEAR AI
+ORDERS and the details as they were, where the port greys and empties them; its
+list scrolls by lines, not pixels.
 
 Star pictures and names (9.71, `0x5688c0`): a star's picture is drawn at a
 share of its size set by its depth, `trunc(0.05 x (depth + 300) + 10)`

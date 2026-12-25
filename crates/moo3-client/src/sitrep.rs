@@ -818,6 +818,7 @@ mod tests {
         let mut before = GameState::with_empires(3, &GalaxyConfig::default(), &[setup]);
         before.galaxy.systems = vec![Some(StarSystem {
             blockaded: Vec::new(),
+            old_claims: Vec::new(),
             star: StarInfo {
                 luminosity_class: "V".into(),
                 spectral: "G2".into(),
@@ -893,6 +894,7 @@ mod tests {
         let mut state = GameState::new(3, &GalaxyConfig::default());
         state.galaxy.systems = vec![Some(StarSystem {
             blockaded: Vec::new(),
+            old_claims: Vec::new(),
             star: StarInfo {
                 luminosity_class: "V".into(),
                 spectral: "G2".into(),

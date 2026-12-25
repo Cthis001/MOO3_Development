@@ -784,6 +784,7 @@ mod tests {
         let system = |planets| {
             Some(moo3_sim::system::StarSystem {
                 blockaded: Vec::new(),
+                old_claims: Vec::new(),
                 star: moo3_sim::system::StarInfo {
                     luminosity_class: "V".into(),
                     spectral: "G2".into(),
@@ -909,6 +910,7 @@ mod tests {
         let one = moo3_core::Fixed::ONE;
         s.galaxy.systems = vec![Some(moo3_sim::system::StarSystem {
             blockaded: Vec::new(),
+            old_claims: Vec::new(),
             star: moo3_sim::system::StarInfo {
                 luminosity_class: "V".into(),
                 spectral: "G2".into(),
