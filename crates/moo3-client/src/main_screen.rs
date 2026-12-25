@@ -10101,7 +10101,8 @@ pub(crate) mod tests {
         let all = shown(&state, 0);
         assert_eq!(shown(&state, 2), all);
         let r = state.advance(&[moo3_sim::CommandBuffer {
-            empire: EmpireId(1),
+            issuer: moo3_sim::Issuer::Empire(EmpireId(1)),
+            turn: state.turn,
             commands: vec![Command::AddDesign { data }],
         }]);
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
