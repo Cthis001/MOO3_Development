@@ -1947,6 +1947,14 @@ fn unfought(
     }
 }
 
+/// How much of `had` is `lost`, in percent as the battle reports give it
+/// (`0x468970`): the share is cut to 1/65536 before it is multiplied by 100
+/// and rounded, so a share of just half a percent can come out lower.
+fn percent(lost: Fixed, had: Fixed) -> i64 {
+    let share = lost.checked_div(had).unwrap_or(Fixed::ZERO);
+    Fixed::from_raw(share.raw() * 100).round().clamp(0, 100)
+}
+
 /// Who at a star joins each side of a battle between `a` and `b`
 /// (`0x4d0a50`). An ally of `a` (a defensive or full alliance, `0x5be220`)
 /// that is hostile to `b` joins `a`, and one that is not looks on. Of the
@@ -2535,9 +2543,9 @@ pub fn fight_scheduled_battles(
         // rounded, at least 1, against every empire of the other side.
         for ((side, victim), hull) in lost {
             if hull > Fixed::ZERO {
-                let all = had[&victim].raw().max(1);
-                let percent = (200 * hull.raw() + all) / (2 * all);
-                record.casualties.push((victim, percent.clamp(0, 100)));
+                record
+                    .casualties
+                    .push((victim, percent(hull, had[&victim])));
                 let n = hull.div_int(100).round().max(1) as i32;
                 for &by in &owners[1 - side] {
                     state.diplomacy.record_loss(victim, by, |l| l.troops += n);
@@ -2739,6 +2747,17 @@ mod tests {
 
     fn f(v: i64) -> Fixed {
         Fixed::from_int(v)
+    }
+
+    #[test]
+    fn casualties_are_cut_before_they_are_rounded() {
+        assert_eq!(percent(f(0), f(10)), 0);
+        assert_eq!(percent(f(10), f(10)), 100);
+        assert_eq!(percent(f(1), f(3)), 33);
+        assert_eq!(percent(f(1), f(8)), 13);
+        // 327/65536, not half a percent.
+        assert_eq!(percent(f(1), f(200)), 0);
+        assert_eq!(percent(f(1), f(0)), 0);
     }
 
     #[test]
