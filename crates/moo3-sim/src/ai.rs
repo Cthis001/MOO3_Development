@@ -1969,6 +1969,7 @@ fn planets(
                 &mods,
                 &filled,
                 (e.war_footing, e.spending_policy),
+                state.past.before_lost_seats,
                 &weights,
                 crate::government::kept_shares(&kept, star, planet.orbit),
             );
@@ -2011,6 +2012,8 @@ fn spending_split(
     mods: &crate::modifiers::Modifiers,
     planet: &crate::system::Planet,
     (footing, policy): (u8, u8),
+    // An earlier build's rule: the clean-up is not asked about.
+    unasked: bool,
     weights: &[[i64; 3]; 3],
     requests: Vec<crate::spending_ai::Request>,
 ) -> crate::spending_ai::Split {
@@ -2069,6 +2072,12 @@ fn spending_split(
     pollution.refresh(l, &rules.base_values, mods);
     crate::spending_ai::split_and_ask(&SplitInput {
         budget: crate::spending::to_split(&planet.budget, l.gross_product),
+        cleaned: if unasked {
+            i64::MAX
+        } else {
+            let money = crate::spending::available(&planet.budget, l.gross_product);
+            pollution.spendable(money - planet.budget.upkeep[1..5].iter().sum::<i64>())
+        },
         // The clean-up the planet starts with comes off twice: in its
         // fixed costs, and as that of the amounts set so far, none yet
         // (`0x64c890`).

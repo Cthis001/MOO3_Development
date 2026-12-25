@@ -1528,6 +1528,7 @@ pub(crate) struct EmpireEconomy<'a> {
     pub military_grants: i64,
     /// What its known technologies give it.
     pub effects: &'a [Entry],
+    pub tech: &'a crate::research::Research,
     /// Its systems and planets in the order it gained them.
     pub holdings: &'a crate::sharing::Holdings,
     /// The person's orders its AI keeps, which hold the viceroy back
@@ -1595,6 +1596,7 @@ fn standing_modifiers(
             oppression: e.oppression,
             slave_oppression: e.slave_oppression,
             effects: fx,
+            tech: &e.tech,
             holdings: &e.holdings,
             kept_orders: &e.kept_orders,
             viceroys_ran: false,
@@ -2617,6 +2619,9 @@ pub(crate) struct TurnFacts<'a> {
     /// What a finished queue item of an empire's design adds to its
     /// system's guard ([`crate::piracy::built_guard`]).
     pub built_guard: &'a dyn Fn(moo3_core::EmpireId, &crate::shipyard::BuildItem) -> i64,
+    /// An earlier build's rule: a system's old main planet keeps its seat
+    /// ([`crate::state::PastRules`]).
+    pub old_main_keeps: bool,
 }
 
 /// How the planet's terraforming stands with `mods`, the owner's, for the
@@ -2807,15 +2812,18 @@ fn spend_budgets(
     let mut granted: Vec<Vec<_>> = empires.iter().map(|_| Vec::new()).collect();
     // The planets that finish a system seat.
     let mut seated = Vec::new();
-    let planets = systems.iter_mut().enumerate().flat_map(|(i, s)| {
-        s.iter_mut().flat_map(move |s| {
-            s.planets
-                .iter_mut()
-                .enumerate()
-                .map(move |(j, p)| (i, j, p))
+    let spots: Vec<(usize, usize)> = systems
+        .iter()
+        .enumerate()
+        .flat_map(|(i, s)| {
+            s.iter()
+                .flat_map(move |s| (0..s.planets.len()).map(move |j| (i, j)))
         })
-    });
-    for (star, index, planet) in planets {
+        .collect();
+    for (star, index) in spots {
+        let Some(planet) = planet_at(systems, (star, index)) else {
+            continue;
+        };
         let Some((slot, empire)) = planet
             .owner
             .map(|o| o.0 as usize)
@@ -2989,9 +2997,7 @@ fn spend_budgets(
         let told = done[defences..].iter().cloned();
         let told = told.map(|item| (here, planet.orbit, item, false));
         income[slot].finished.extend(told);
-        if place_areas(rules, &info, &mods, planet, &done) {
-            seated.push((star, index));
-        }
+        let seat = place_areas(rules, &info, &mods, planet, &done);
         // What is still to build is listed for the empire's military
         // grants.
         let industry = planet.economy.industry.trunc();
@@ -3008,6 +3014,12 @@ fn spend_budgets(
                 ..Default::default()
             };
             granted[slot].push(((star, index), mods, site));
+        }
+        if seat && turn.old_main_keeps {
+            seated.push((star, index));
+        } else if seat {
+            let pushed = government.planets.get(star);
+            move_main(rules, empire, &info, pushed, systems, (star, index));
         }
     }
     for ((slot, empire), mut sites) in empires.iter().enumerate().zip(granted) {
@@ -3065,7 +3077,12 @@ fn spend_budgets(
                 ));
             }
             if place_areas(rules, &info, &mods, planet, &done) {
-                seated.push(at);
+                if turn.old_main_keeps {
+                    seated.push(at);
+                } else {
+                    let pushed = government.planets.get(at.0);
+                    move_main(rules, empire, &info, pushed, systems, at);
+                }
             }
         }
     }
@@ -3074,6 +3091,56 @@ fn spend_budgets(
             crate::system::set_main(system, index);
         }
     }
+}
+
+/// A system seat was finished on the planet `at`: it is its system's main
+/// one from now on, and the old one gives up its seat and `System`
+/// buildings (system slot 14, `0x6d9d30`). `pushed` are the modifiers the
+/// government areas push to the system's planets.
+fn move_main(
+    rules: &RaceRules,
+    empire: &EmpireEconomy<'_>,
+    info: &RaceInfo<'_>,
+    pushed: Option<&Vec<Vec<Entry>>>,
+    systems: &mut [Option<StarSystem>],
+    (star, index): (usize, usize),
+) {
+    let Some(system) = systems.get_mut(star).and_then(Option::as_mut) else {
+        return;
+    };
+    let old = crate::system::collects(system, empire.id, star as u32, empire.holdings);
+    if old == Some(index) {
+        return;
+    }
+    if let Some((i, planet)) = old.and_then(|i| Some((i, system.planets.get_mut(i)?))) {
+        let mut mods = planet_modifiers(info, rules, empire.effects, planet);
+        mods.0
+            .extend_from_slice(pushed.and_then(|p| p.get(i)).map_or(&[], |p| p));
+        let apps = rules.research.applications.iter().zip(&empire.tech.apps);
+        let known: Vec<_> = apps
+            .filter(|(rule, app)| {
+                let done =
+                    |p: &crate::projects::Project| p.state == crate::projects::state::COMPLETE;
+                rule.building.system && app.project.as_ref().is_some_and(done)
+            })
+            .map(|(rule, _)| crate::modifiers::Tag::new(&rule.id))
+            .collect();
+        let paid = crate::demolition::give_up_seat(
+            planet,
+            &crate::demolition::Facts {
+                owner: empire.id,
+                base_cost: &rules.dea.base_cost,
+                jobs: [Fixed::ZERO; 8],
+                research: &rules.research,
+                scrap_value: rules.scrap_value,
+                mods: &mods,
+                state_mods: &rules.state_mods,
+            },
+            &known,
+        );
+        planet.budget.balance = planet.budget.balance.saturating_add(paid);
+    }
+    crate::system::set_main(system, index);
 }
 
 fn planet_at(

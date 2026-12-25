@@ -178,6 +178,9 @@ pub struct Scores {
     pub over: Fixed,
     pub disc: Fixed,
     pub pos: Fixed,
+    /// An earlier build's rule: a killed project is not rolled again
+    /// ([`crate::state::PastRules`]).
+    pub killed_keeps: bool,
 }
 
 /// One technology in one empire's tree.
@@ -336,18 +339,25 @@ fn rate(cost: i64, percent: i64, funding: u8) -> i64 {
     i64::from(v)
 }
 
+/// The share of its cost a project takes a turn, in percent.
+fn share_roll(rules: &ResearchRules, app: &AppRule, rng: &mut GameRng) -> i64 {
+    let lo = (rules.tables.percent_per_turn.0 * Fixed::from_int(100)).trunc();
+    let hi = (rules.tables.percent_per_turn.1 * Fixed::from_int(100)).trunc();
+    let percent = rng.range_i64(lo, hi + 1);
+    if app.antaran_x {
+        percent / 3
+    } else {
+        percent
+    }
+}
+
 impl Project {
     /// A new project (`0x55e400`): its cost, and rolls for its share a turn
     /// and its overrun point. (The original also rolls a value only used to
     /// estimate turns left on screen; not ported.)
     fn new(rules: &ResearchRules, app: &AppRule, first_level: u8, rng: &mut GameRng) -> Self {
         let cost = project_cost(rules, app, first_level);
-        let lo = (rules.tables.percent_per_turn.0 * Fixed::from_int(100)).trunc();
-        let hi = (rules.tables.percent_per_turn.1 * Fixed::from_int(100)).trunc();
-        let mut percent = rng.range_i64(lo, hi + 1);
-        if app.antaran_x {
-            percent /= 3;
-        }
+        let percent = share_roll(rules, app, rng);
         let overrun_roll = rng.range_i64(1, 101);
         Self {
             state: 0,
@@ -374,8 +384,7 @@ impl Project {
             return;
         }
         match level {
-            // `0x55fe20` also rolls a new cost, share and overrun roll after
-            // an overrun; nothing cancels a project yet, so not ported.
+            // See [`Project::kill`] for what else happens after an overrun.
             0 => {
                 self.funding = 0;
                 self.rate = 0;
@@ -396,6 +405,27 @@ impl Project {
                 self.rate = rate(self.cost, self.percent, level);
             }
         }
+    }
+
+    /// Funding level 0 (`0x55fe20`): everything it had goes. After an
+    /// overrun it starts anew, too: the cost of a new project, a new share a
+    /// turn and a new overrun roll. Nothing is rolled without one.
+    pub fn kill(&mut self, rules: &ResearchRules, i: usize, first_level: u8, rng: &mut GameRng) {
+        if self.funding == 0 {
+            return;
+        }
+        self.fund(0);
+        if self.overruns == 0 {
+            return;
+        }
+        let Some(app) = rules.applications.get(i) else {
+            return;
+        };
+        self.cost = project_cost(rules, app, first_level);
+        self.percent = share_roll(rules, app, rng);
+        self.full_rate = (self.cost as u32).wrapping_mul(self.percent as u32) as i64 / 100;
+        self.overrun_roll = rng.range_i64(1, 101);
+        self.overruns = 0;
     }
 
     /// Mark it known (the end of `0x55ec90`).
@@ -676,7 +706,11 @@ pub fn turn(
             continue;
         }
         if p.funding == 1 {
-            p.fund(0);
+            if scores.killed_keeps {
+                p.fund(0);
+            } else {
+                p.kill(rules, i, research.apps[i].first_level, rng);
+            }
         }
         if p.cost == 0 || p.rate == 0 {
             research.apps[i].project = Some(p);
@@ -1125,6 +1159,51 @@ mod tests {
             (p.state, p.points, p.turns, p.funding),
             (state::COMPLETE, 21, 7, 0)
         );
+    }
+
+    /// Cancelled, a project is killed on its next turn (`0x55fe20`), and
+    /// rolled again only after an overrun.
+    #[test]
+    fn a_killed_project_starts_anew_after_an_overrun() {
+        let r = rules();
+        let mut first = Research::new(&r);
+        let app = App {
+            in_tree: true,
+            first_level: 2,
+            project: None,
+        };
+        first.apps = vec![App::default(), app, App::default()];
+        let mut dice = GameRng::stream(1, &[2]);
+        make_available(&r, &mut first, 1, &mut dice);
+        let run = |over: u32, scores: Scores| {
+            let mut res = first.clone();
+            let p = res.apps[1].project.as_mut().unwrap();
+            (p.cost, p.percent, p.points) = (33, 7, 5);
+            (p.overrun_roll, p.overruns, p.overrun_total) = (500, over, 13);
+            p.fund(1);
+            let mut rng = GameRng::stream(1, &[3]);
+            turn(&r, &mut res, &scores, &mut rng, &mut Vec::new());
+            (res.apps[1].project.unwrap(), rng.next_u64())
+        };
+        let still = GameRng::stream(1, &[3]).next_u64();
+        let (p, next) = run(0, Scores::default());
+        assert_eq!((p.funding, p.points, p.overrun_total), (0, 0, 0));
+        assert_eq!((p.cost, p.percent, p.overrun_roll), (33, 7, 500));
+        assert_eq!(next, still);
+        let (p, next) = run(2, Scores::default());
+        assert_eq!((p.funding, p.points, p.overrun_total), (0, 0, 0));
+        assert_eq!((p.cost, p.percent, p.overruns), (20, 19, 0));
+        assert_eq!(p.full_rate, 3);
+        assert!((1..=100).contains(&p.overrun_roll));
+        assert_eq!(p.state, state::AVAILABLE);
+        assert_ne!(next, still);
+        // As an earlier build played it.
+        let before = Scores {
+            killed_keeps: true,
+            ..Default::default()
+        };
+        let (p, next) = run(2, before);
+        assert_eq!((p.cost, p.percent, p.overruns, next), (33, 7, 2, still));
     }
 
     #[test]
