@@ -453,7 +453,8 @@ it (the zoning panel, `tRecDEA`, `0x582d60`, passes 1 to the senders
 **Who uses the places.** The homeworld's starting areas are written in
 as built places (slot 210, `0x6adab0`, from `0x4062d0`): region by region,
 each general area in turn. When the governor queues an area (`0x64b5e0`,
-from `0x64ab80` and the military area path `0x6964d0`) it first lists
+from `0x64ab80`; `0x6964d0`, once read as a military area path, is never
+called) it first lists
 the open places of that kind the owner asked for (slot `0x380`,
 `0x6ae880`). With none, it picks a region (`0x6517e0`: `0x651800` with
 no list, where a region's two general slots also lose the places planned

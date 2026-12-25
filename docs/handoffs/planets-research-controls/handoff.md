@@ -2,9 +2,9 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](../../project-plan.md). The handoff before (saves from
-the build before) is `git show 081bbff:handoff.md`: its "For every thread that
-changes a rule" and "Left" still stand, and so do the older handoffs it names.
+[`docs/project-plan.md`](../../project-plan.md). The handoff before (the
+unchecked rule functions) is `git show 1464029:handoff.md`: its "Left" still
+stands, and so do the older handoffs it names.
 
 ## What this thread did
 
