@@ -144,8 +144,12 @@ Each turn (`0x5c3c50`):
   of the proposer, as any modifier on a relation; the dice are rolled
   even when the two have no relation).
 * Stage 1: seconded, stage 2 and `SecondMods` towards the seconder;
-  not seconded, it fails (unless `0x5c0ff0` returns true; it returns
-  `+0x40`, which is 0 whenever bills are counted, so it always fails).
+  not seconded, it fails, unless an election is under way (`0x5c0ff0`,
+  `+0x40`): then it waits at stage 1 and can be seconded the next turn.
+  The flag is set on the turn an election opens (step 6), so it is still
+  set when the bills move on the turn the election is counted. A total war
+  bill of the New Orions that no one seconds marks its target for them
+  (`0x638610`); they never propose one.
 * Stage 2 and on: the stage goes up; once it is 3 above 2 (three turns
   of voting) the votes are counted: each empire's current votes go to
   the side it voted, and the target reacts to each voter with
@@ -323,6 +327,17 @@ count, and a member with a vote above 0 is not asked again.
 ballots as above, from the empire's AI stream. The vote order now
 carries the vote (`vote` 1 abstain, 2 against, 3 for). Proposals are the
 next section.
+
+**A bill QA saw seconded in the port only** (2026-12-25, KLACKON turn 200
+save: the Devin's isolation of the Trghugu). It is chance. Read again in the
+program, the seconds are as above. Of the members only the Kinokovi want it:
+they are at war with the Trghugu. The New Orions are at -78 with the target (-80
+is needed) and it is no rival; the Hoririosio have not met it; the Muror hold a
+treaty with it. One willing member seconds 1 time in 5 (10 squared against 20
+squared). None of 26 turn 201 saves of the original has it seconded, but the
+computers' messages in them show only about five different sets of dice, and
+five misses in a row come up 1 time in 3. The port's turn 200 has one set of
+dice.
 
 ## The AI's proposals (pass 70)
 

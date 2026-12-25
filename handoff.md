@@ -7,8 +7,8 @@ How it works, network games included:
 PR 576.
 
 This file holds only the last thread's notes; each thread replaces it. The one
-before (SHIP DESIGN) is `git show 66cc272:handoff.md`: its "Left" still stands,
-but for the orders of a turn in a save.
+before (senate bills) is `git show 2014384:handoff.md`: its "Left" still stands, and
+so do the older handoffs it names, but for the orders of a turn in a save.
 
 ## What this thread did
 

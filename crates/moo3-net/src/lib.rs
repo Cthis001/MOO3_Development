@@ -61,8 +61,9 @@ pub use turn::{
 /// name a task force the same orders form, which an older build refuses; 25
 /// the orders that lock a school's research slider and that call back a task
 /// force sent to settle; 26 lost regions lose their seats of government, and
-/// the other rules of `moo3_sim::PastRules::before_lost_seats`; 28 the orders
-/// waiting for the turn in a save, which `Resync` sends.
+/// the other rules of `moo3_sim::PastRules::before_lost_seats`; 27 a senate
+/// bill no one seconded outlives an election's count; 28 the orders waiting for
+/// the turn in a save, which `Resync` sends.
 pub const PROTOCOL: u16 = 28;
 
 /// The original game's port, so existing firewall rules keep working.

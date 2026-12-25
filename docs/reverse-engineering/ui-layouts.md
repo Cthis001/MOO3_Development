@@ -466,14 +466,13 @@ and the spending policy (slot 162, settings 0 and 1: `+0x14c`,
 
 * **Sliders** (`budSlidR`, cloned four times, `0x421950`): additional
   research, military, unrest and grants to planets, which are budget
-  items 2, 1, 3 and 0 (`0x421230`). A slider's share is in thousandths of
-  its own maximum (`0x8f2e68`), less 2 (`0x422ab0`); when the four pass
-  1000 the others give way, first to last (`0x422a30`). Each shows its
+  items 2, 1, 3 and 0 (`0x421230`). How they move: "The budget sliders",
+  below. Each shows its
   amount in AU (`0x677bd0`: share times empire slot 365 / 1000) and the
   total (`BUDGSLTO`). The unrest slider also places three marks at the
   shares that cost low, medium and high unrest (`0x679950`, `0x677c30`).
-  On close each slider sends order 60 (empire slot 271, `0x674b70`:
-  item, slot 366, share).
+  Each move, and all four as the tab opens and closes, sends order 60 (empire
+  slot 271, `0x674b70`: item, slot 366, share).
 * **Policies** (`Budget_Policy_Item`, cloned three times, `BFPOL`): the
   military-political economy (`Budg_MilPolEco`, five choices, `BFMPE`),
   the general budgetary policy (`Budg_GenBudPol`, three, `BFGBP`) and tax
@@ -580,12 +579,31 @@ pollution clean-up is ported. A save's waiting requests are not imported.
   "When unrest is worked out"), so each lowers its planet's unrest once,
   the turn it is paid for (`moo3_sim::budget`).
 
-On screen the four sliders show each item's share (the thumb) and cost,
-and the total. A click on a bar sets the share to the nearest 1%, and
-the arrows step 1%. The original gives the other sliders' shares up,
-first to last, when the four pass 1000 (`0x422a30`); the port caps the
-slider being moved instead. The unrest slider's cost marks are not
-drawn.
+**The budget sliders.** The track is 243 wide and the thumb 15. The thumb is
+moved by whole pixels and the share is read from its place.
+
+* *Place* (`0x705b60`): `share / 1005 x 243 - 7`, the fraction kept.
+* *Share* (`0x707bc0`, `0x422ab0`): `(x + 7.5) / 243 x 1005`, cut, less 2.
+  From x -7 to 235 that is 0 to 1000.
+* *Arrows* (`TMADJBTN`, `0x6ff900`, `0x707c20`): one pixel, so 4.1
+  thousandths. The fraction stays between steps: from share 5, 9, 13, 17, 21
+  and 25. Held (`0x6ffad0`): again after 0.5 s, then every 0.1 s.
+* *Track* (`0x705ed0`): 5 pixels towards the pointer, held as the arrows, until
+  the thumb is under it. *Drag* (`0x7061a0`): with the pointer, the share
+  following all the while.
+* *Past 1000* (`0x422a30`): the others give up what is over, first to last,
+  never the one moved.
+* *Amounts* (`0x422220`): what the shares buy now, not the costs as set.
+* *Orders*: drawing a slider's amount orders it (`0x4220a0`, `0x422760`), so
+  the tab orders all four as it opens (`0x421ee0`) and again as it closes
+  (`0x4228b0`). An order counts at once (`0x677af0`), in place of the item's
+  last. So a look at the tab sets every cost anew by what can be spent now,
+  and LEDGER shows the new costs when switched to (`0x422ec0`, `0x422b30`).
+
+Ported in `moo3_client::budget_slider` and `main_screen::slider_orders`; the
+port gives an order only where the share or the cost differs. The top bar's
+estimate follows at once too (`0x4516b0`, called by the game's loop). The unrest slider's cost
+marks are not drawn.
 
 The finance screen's BUDGET and LEDGER buttons are `SMRTAPTR` hooks whose
 seventh field names the layout they open (`BudgetBigItems`,
@@ -1669,8 +1687,10 @@ planet's vtable is `0x92a774`):
   rounded, industry and test tubes cut down (slots `0x2d4`, `0x2d8`), here
   and in the Planets list (`0x4c9f3e`, `0x4c9f6b`).
 - DEA Employment: `employed / jobs`, each rounded (slots `0x218`, planet
-  `+0x170`, and `0x21c`, `0x698770`). DEA Productivity from Population:
-  the colony factor (slot `0x220`, `0x698ba0`) as `%.0f%%`.
+  `+0x170`, and `0x21c`, `0x698770`). DEA Productivity from Population
+  (`0x573c4c`): the colony factor (slot `0x220`, `0x698ba0`), or while jobs
+  stand empty the employed over the jobs; `x 100 + 0.5`, then `%.0f`, so
+  147.2% reads 148% (`original-bugs.md`, row 150).
 - REVENUE: GDP Local is the gross product (slot `0x94`, `+0x34`), Tax
   Income the tax the planet would collect as things stand (slot `0x2dc`,
   `0x69d930`), not what came last turn, Trade the
@@ -1685,10 +1705,13 @@ planet's vtable is `0x92a774`):
   figures one by one.
 - Tax Rates: the arrows (`AdjTaxUp`, `AdjTaxDw`, `PVAdjTax` steps of 1
   and -1 at `0x577010`) move the rate a percent, between 0 and 45%
-  (`0x910370`). The original only changes the figure in the box; the
-  port gives order 4 (`SetPlanetTax`) at each click, so the rate shown
-  is the last one ordered this turn. The tax income stays at the rate in
-  force.
+  (`0x910370`), from the whole percent it shows: 18.9% goes to 20%. The
+  original only changes the figure in the box, and
+  orders the rate (order 4) as the screen closes or goes to another planet
+  (`0x578ba0`, from `0x571760` and `0x572210`); the order counts at once. The
+  port gives order 4 (`SetPlanetTax`) at each click and keeps Tax Income,
+  INCOME and ENDING BANK at the rate from before until then
+  (`PlanetScreen::keep_rate`).
 - Planet Econ AI (`BuildAIR`, a check box, `PLTBLDAI`) shows the
   planet's viceroy and a click switches it (order 72, `SetViceroy`).
 
@@ -3364,7 +3387,8 @@ the first and last turn of contact (`+0x30`, `+0x34`).
   the people (`+0x1e8`) or the score (`+8`), as `GraphByR` picks (`HISTR`),
   times 3, 9, 0.02 or 0.0005 pixels and the Y scale. The graph is five
   pixels a turn wide, and as high as its highest point plus 25, but no less
-  than its rect; it scrolls to its bottom.
+  than its rect. A hidden empire's points count for the height too
+  (`0x45f310` hides only its line).
 * **Axes.** The X axis numbers every 50 turns (250 pixels), the Y axis every
   25 planets, 10 levels, 5,000 people or 500,000 points, 12-point white
   words at the top and at the left (2, row - 14). A line at each number is
@@ -3382,11 +3406,35 @@ the first and last turn of contact (`+0x30`, `+0x34`).
 
 The port keeps the snapshots in `Events::history` (not hashed: the turn
 never reads them), reads a save's from `POWERGSV` (`original::power_history`)
-and draws them as above (`main_screen::history_graph`). Not ported: picking
-the turn by clicking the graph (`TurnLneB`) and the graph's scroll bars.
-`GraphByR` opens its list. The port
-shows the graph's newest turns when it is wider than its rect; which end
-the original's X scroll bar starts at is not traced.
+and draws them as above (`main_screen::history_graph`). `GraphByR` opens its
+list.
+
+* **Picking a turn** (`TurnLneB`, `0x460a70`). A press of the left button on
+  the graph shows the turn (x / 5, rounded down, at least 1) under the
+  pointer. Holding and moving does nothing more. The graph ends at 5 x this
+  turn, so a click never picks this turn; the arrows do. The graph does not
+  scroll.
+* **Its two bars.** One along the foot (thumb hook `PwGrfThm`), one down the
+  side (`PwGrfTh2`), a pixel from the rect and 15 pixels wide. Both thumbs
+  carry the tag `PwGrfShk`, so the port places them by their hooks' names.
+  With nothing to scroll a bar has no thumb and grey arrows.
+  * Opening the tab puts both at their far ends: the newest turns and the
+    foot (`0x460e90`, `0x45f4c0`: `0x705b60` with 1). The Y scale and
+    `GraphByR` put the upright one back at the foot. The turn, the grid and
+    the empires' ticks move neither.
+  * Arrows move the thumb 5 pixels, a press on the track moves the graph by
+    its box, and the thumb drags (`0x706950`, `0x706b60`, `0x7061a0`).
+  * After an arrow the bar along the foot takes the graph's place from
+    thumb / track, not thumb / (track - thumb)
+    ([original-bugs.md](../original-bugs.md)).
+  * The wheel over the graph scrolls it up and down only: the upright bar is
+    asked first and keeps the wheel, also with nothing to scroll.
+* The port: `HistoryView::pick_turn`, `across` and `down`,
+  `scroll_bar::Across`, `graph_press` and `Hud::history_wheel`. The end game
+  screen's HISTORY box shares them. Read from the code, not watched in the
+  original.
+* Not ported: the arrow and page keys, which in the original scroll the bar
+  under the pointer, here and on every other screen.
 
 ## Foreign office portraits and the matrix's colours (QA v5)
 

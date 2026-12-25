@@ -166,6 +166,12 @@ impl Session {
                 self.queued
                     .retain(|c| attack_of(c).is_none_or(|a| a.0 != tf));
             }
+            // A budget order takes the place of the item's last (`0x422760`).
+            if let Command::SetBudgetShare { item, .. } = command {
+                self.queued.retain(
+                    |c| !matches!(c, Command::SetBudgetShare { item: i, .. } if *i == item),
+                );
+            }
             let mark = match command {
                 Command::SetDesignObsolete { design, obsolete } => Some((design, obsolete)),
                 _ => None,

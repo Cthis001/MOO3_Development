@@ -568,6 +568,9 @@ pub struct PlanetScreen {
     /// Production and Research Points as they were when the larger
     /// ECONOMICS opened, and the turn.
     points: Option<(u32, [i64; 2])>,
+    /// The tax rate in force since the screen opened on this planet, once
+    /// an arrow has moved the box's, and the turn.
+    rate: Option<(u32, moo3_core::Fixed)>,
     /// The offers whose branch of numbers is open.
     opened: Vec<economics::Choice>,
     /// PLANETARY INFRASTRUCTURE's picked offer and line.
@@ -657,7 +660,9 @@ impl PlanetScreen {
     }
 
     fn show(&mut self, panel: Option<Panel>) {
+        let rate = self.rate;
         self.moved();
+        self.rate = rate;
         self.panel = panel;
     }
 
@@ -1021,6 +1026,7 @@ impl PlanetScreen {
                 Done::Stay
             }
             ms::TAX_UP | ms::TAX_DOWN => {
+                self.keep_rate(g);
                 ms::tax_order(g.state, g.at(), name == ms::TAX_UP, g.queued).into()
             }
             ms::ECON_AI => ms::viceroy_order(g.state, g.at(), g.queued).into(),
