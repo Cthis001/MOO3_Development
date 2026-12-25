@@ -263,11 +263,20 @@ fn drakka_from_turn_200() {
         }
         other => panic!("DRAKKA_BY is target, system, ship or none, not {other}"),
     }
-    orders.push(Command::SetMigrationTarget {
-        star: tarsin,
-        orbit: t2,
-        on: true,
-    });
+    // `DRAKKA_MARKS`: the planets of Tarsin that get SET MIGRATION, by
+    // their number in the system: `2` unless given, `2,3,4` as QA's run 6
+    // (docs/plans/new-colony-growth-2.md), empty for none.
+    let marks = std::env::var("DRAKKA_MARKS").unwrap_or_else(|_| "2".to_owned());
+    for n in marks
+        .split(',')
+        .filter_map(|n| n.trim().parse::<usize>().ok())
+    {
+        orders.push(Command::SetMigrationTarget {
+            star: tarsin,
+            orbit: orbit(tarsin, n - 1),
+            on: true,
+        });
+    }
     let mut buffers = vec![orders];
     for _ in 0..5 {
         let had = g.fleets.ships.clone();

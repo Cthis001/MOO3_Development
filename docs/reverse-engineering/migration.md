@@ -144,7 +144,7 @@ last row when none is), times the region's people.
 
 The lot travels between planets when the region's `mEmigrat` product is
 not 0. It is then cut into `round(amount)` equal parts when it is above
-one unit; otherwise it moves in one piece, and only within its planet.
+one unit; otherwise it moves in one piece.
 
 For each part:
 
@@ -396,16 +396,34 @@ Colony ships and splinter colonies still give the planet as they land,
 which is the same turn as the check. The port does not weigh them against
 another empire's people who are already there.
 
-## A new colony's first turns are luck (QA 135)
+## The order systems send in (QA 144)
+
+`0x6b7000` takes the empires in slot order and asks each for its systems
+(empire slot 182, `0x6763d0`, then `0x6b50d0`): the empire's own list, in the
+order it gained them. `0x6b7100` takes each system's planets in that system's
+list order too (`0x6b715a`, slot 52, `0x6b5080`).
+
+It matters because a planet takes only `max(5 x growth, 0.05)` people a turn.
+The oldest systems send first and fill the best planets; the lots of a new
+colony draw the same planets, find them full and stay home (the piece is lost,
+[`original-bugs.md`](../original-bugs.md), row 39). The port went through the
+stars by number until 2026-12-25, so a new colony at a low-numbered star sent
+before the homeworld. In the KLACKON game of turn 200 Drakka is star 10, fifth
+in the empire's list and second by number, after Solocka.
+
+`migration::walk_order` gives the order, from `Empire::systems` and
+`GameState::planet_order`.
+
+## Whether migrants come to a new colony (QA 135, 144)
 
 QA saw Drakka I grow from 1068 to 1739 people in three turns in the port, and
 from 1067 to 1134 in the original. Growth is the same in both, about 2 percent
-a turn; the rest is people arriving. Read again, the original's migration has
-no rule the port lacks (`0x6b7000` to `0x6b85b0`; the helpers for blockades,
-explored stars and lanes were not read again). With one region settled the
+a turn; the rest is people arriving. With one region settled the
 colony's pull is 163 to 228, and the draw leaves out whatever is under a fifth
 of the best planet's, about 166 here. So most games send nobody, and one early
 arrival, which settles another region and adds about 80, brings more.
+
+These figures are from before the order above was corrected:
 
 * 32 games of the port from the turn 200 save, with other dice: nobody comes by
   turn 205 in 20 of them (1068, 1090, 1112, 1135). One has arrivals on all
