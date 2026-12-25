@@ -19,6 +19,7 @@ use std::cell::RefCell;
 
 use crate::image::{Image, Placed};
 use crate::screen::{self, Align, Area, Painter, TextStyle};
+use crate::scroll_bar::STEP;
 
 /// The sounds the pointer makes on a line (`DDWNROVR`), and the list when
 /// it closes, whatever the click was on (`DDWNCLSE`).
@@ -85,6 +86,9 @@ struct Live {
     size: [f32; 2],
     total: usize,
     first: usize,
+    /// How far down the bar the thumb was left, which need not be a line's
+    /// own place.
+    left: Option<f32>,
     /// The pointer holds the thumb: how far down it.
     held: Option<f32>,
 }
@@ -103,7 +107,17 @@ impl Live {
     fn thumb(&self) -> [f32; 2] {
         let long = (self.tall() * SHOWN as f32 / self.total.max(1) as f32).max(self.size[1] / 2.0);
         let part = self.first as f32 / self.last().max(1) as f32;
-        [self.at[1] + (self.tall() - long) * part, long]
+        let way = (self.tall() - long).max(0.0);
+        let down = self.left.unwrap_or(way * part).min(way);
+        [self.at[1] + down, long]
+    }
+
+    /// The thumb goes `down` from the bar's top, and the lines with it.
+    fn slide(&mut self, down: f32) {
+        let way = (self.tall() - self.thumb()[1]).max(1.0);
+        let down = down.clamp(0.0, way);
+        self.first = (down / way * self.last() as f32).round() as usize;
+        self.left = Some(down);
     }
 
     fn on_bar(&self, p: [f32; 2]) -> bool {
@@ -164,8 +178,10 @@ pub fn press(p: [f32; 2]) -> bool {
         let [top, long] = live.thumb();
         if p[1] < top {
             live.first = live.first.saturating_sub(SHOWN);
+            live.left = None;
         } else if p[1] >= top + long {
             live.first = (live.first + SHOWN).min(live.last());
+            live.left = None;
         } else {
             live.held = Some(p[1] - top);
         }
@@ -192,9 +208,7 @@ pub fn drag(p: [f32; 2]) -> bool {
         let Some((live, held)) = l.as_mut().and_then(|l| l.held.map(|h| (l, h))) else {
             return false;
         };
-        let room = (live.tall() - live.thumb()[1]).max(1.0);
-        let part = ((p[1] - held - live.at[1]) / room).clamp(0.0, 1.0);
-        live.first = (part * live.last() as f32).round() as usize;
+        live.slide(p[1] - held - live.at[1]);
         true
     })
 }
@@ -208,15 +222,19 @@ pub fn release() {
     });
 }
 
-/// The wheel turned `by` lines down with a list open. Whether one is: it
-/// keeps the wheel from the screen under it.
+/// The wheel turned with a list open, as far as `by` presses of an arrow
+/// would go: its bar has none, but is the lists' that go by pixels
+/// (`0x706750`), so its thumb goes [`STEP`] times that. Whether one is
+/// open: it keeps the wheel from the screen under it.
 pub fn wheel(by: isize) -> bool {
     LIVE.with(|l| {
         let mut l = l.borrow_mut();
         let Some(live) = l.as_mut().filter(|_| up()) else {
             return false;
         };
-        live.first = live.first.saturating_add_signed(by).min(live.last());
+        if live.last() > 0 {
+            live.slide(live.thumb()[0] - live.at[1] + by as f32 * STEP);
+        }
         true
     })
 }
@@ -319,13 +337,16 @@ impl Dropdown {
         screen::shown(shown.clone().map(|i| self.area(i)));
         let live = LIVE.with(|l| {
             let mut l = l.borrow_mut();
-            let held = l.filter(|l| same(l.of, self.of)).and_then(|l| l.held);
+            let was = l.filter(|l| same(l.of, self.of));
+            let held = was.and_then(|l| l.held);
+            let still = was.filter(|l| l.first == shown.start && l.total == self.items.len());
             *l.insert(Live {
                 of: self.of,
                 at: self.at,
                 size: self.size,
                 total: self.items.len(),
                 first: shown.start,
+                left: still.and_then(|l| l.left),
                 held,
             })
         });
@@ -438,6 +459,15 @@ fn fill(rgba: [u8; 4], at: [f32; 2], size: [f32; 2]) -> Placed {
 pub(crate) mod tests {
     use super::*;
 
+    /// The open list scrolls to line `first`.
+    pub fn scroll_to(first: usize) {
+        LIVE.with(|l| {
+            let mut l = l.borrow_mut();
+            let live = l.as_mut().unwrap();
+            (live.first, live.left) = (first.min(live.last()), None);
+        });
+    }
+
     /// A painter whose words are ten pixels wide and white, however long.
     pub(crate) struct Fake;
 
@@ -536,10 +566,16 @@ pub(crate) mod tests {
         assert!(!wheel(1), "no list is open");
         list_of(100.0, 35, 0).pictures(&mut Fake);
         let first = || list_of(100.0, 35, 0).first;
-        assert!(wheel(3));
-        assert_eq!(first(), 3);
+        // A notch as shipped, four presses of an arrow: 20 of the 143
+        // pixels its thumb can go, and two are seven of the 25 lines.
+        assert!(wheel(4));
+        assert!((3..=4).contains(&first()));
+        assert!(wheel(4));
+        assert_eq!(first(), 7);
+        assert!(wheel(-3));
+        assert_eq!(first(), 4);
         // Lines are counted in the whole list.
-        assert_eq!(list_of(100.0, 35, 0).line_at([15.0, 125.0]), Some(3));
+        assert_eq!(list_of(100.0, 35, 0).line_at([15.0, 125.0]), Some(4));
         assert!(wheel(-9));
         assert_eq!(first(), 0);
         assert!(!press([15.0, 125.0]), "a line is not the bar");

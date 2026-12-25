@@ -4475,7 +4475,7 @@ impl Hud {
         out
     }
 
-    /// The wheel turned `by` notches at window point `p` on the front
+    /// The wheel turned `by` presses of an arrow at window point `p` on the front
     /// screens: whether one of their lists or texts took it.
     fn front_wheel(&mut self, p: [f32; 2], by: isize) -> bool {
         let (scale, at) = self.fit;
@@ -4487,6 +4487,7 @@ impl Hud {
         match &mut self.front {
             Some(Front::Race(s)) => s.wheel(&parts, q, by),
             Some(Front::RacePicks(s)) => s.wheel(&parts, q, by),
+            Some(Front::NewGame(s)) => s.wheel(&parts, q, by),
             _ => return false,
         }
         true
@@ -5925,7 +5926,7 @@ impl Hud {
         self.victory_tab = tab;
     }
 
-    /// The wheel turned `by` notches at `q` over a HISTORY panel. The graph
+    /// The wheel turned `by` presses of an arrow at `q` over a HISTORY panel. The graph
     /// goes up or down, never sideways: the original asks the bar down its
     /// side first (`0x6ed770`, `0x706c10`). The list goes by its rows.
     fn history_wheel(
@@ -5960,7 +5961,7 @@ impl Hud {
         }
     }
 
-    /// The wheel turned `by` notches at `q` over the STATUS tab's list.
+    /// The wheel turned `by` presses of an arrow at `q` over the STATUS tab's list.
     fn expedition_wheel(
         &mut self,
         q: [f32; 2],
@@ -6734,7 +6735,7 @@ impl Hud {
         self.planet_done(done, state, player)
     }
 
-    /// The wheel over the planet screen, `by` rows down.
+    /// The wheel over the planet screen, as `by` presses of a down arrow.
     fn planet_wheel(
         &mut self,
         q: [f32; 2],
@@ -7303,7 +7304,134 @@ impl Hud {
         out
     }
 
-    /// Turns the wheel `by` notches over the SAVE GAME or LOAD GAME panel.
+    /// The wheel at window point `p` with a Master's note up: whether it was
+    /// on the note's text, which scrolls.
+    fn notes_wheel(&mut self, p: [f32; 2], by: isize) -> bool {
+        use moo3_client::masters_box::{on_text, BODY};
+        let (scale, at) = self.fit;
+        let q = [0, 1].map(|i| (p[i] - at[i]) / scale);
+        let on = self.notes_shape.get().is_some_and(|s| on_text(&s, q));
+        if on {
+            self.notes_bar = moo3_client::screen::scroll_step(BODY, self.notes_bar, by);
+        }
+        on
+    }
+
+    /// The wheel at window point `p` over the network games, with no panel
+    /// over them.
+    fn setup_wheel(&mut self, p: [f32; 2], by: isize) {
+        let (scale, at) = self.fit;
+        let q = [0, 1].map(|i| (p[i] - at[i]) / scale);
+        let Some((screen, None, _)) = self.setup_layouts() else {
+            return;
+        };
+        if let Some(setup) = self.setup.as_mut() {
+            let view = setup.content().view;
+            let parts = moo3_client::screen::areas(&screen, [0.0, 0.0], &view);
+            let on = |a: &moo3_client::screen::Area| {
+                a.name == moo3_client::setup::GAMES && a.contains(q)
+            };
+            if parts.iter().any(on) {
+                setup.games_wheel(by);
+            }
+        }
+    }
+
+    /// The wheel at window point `p` over the encyclopedia.
+    fn encyclopedia_wheel(&mut self, p: [f32; 2], by: isize) {
+        use moo3_client::encyclopedia as ency;
+        let (scale, at) = self.fit;
+        let q = [0, 1].map(|i| (p[i] - at[i]) / scale);
+        let layout = self.all.get(&ency::LAYOUT.to_ascii_lowercase());
+        if let (Some(w), Some(book), Some(layout)) =
+            (self.encyclopedia.as_mut(), self.book.as_ref(), layout)
+        {
+            let parts = moo3_client::screen::areas(layout, ency::AT, &w.view(book));
+            w.wheel(book, &parts, q, by);
+        }
+    }
+
+    /// The wheel at window point `p` over the Technology screen: whether it
+    /// was on a list or a text of the tab that shows.
+    fn tech_wheel(
+        &mut self,
+        p: [f32; 2],
+        by: isize,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> bool {
+        use moo3_client::screen::{areas, scroll_step};
+        let (scale, at) = self.fit;
+        let q = [0, 1].map(|i| (p[i] - at[i]) / scale);
+        let Some((screen, origin, content)) = self.open_content(state, player, queued) else {
+            return false;
+        };
+        let within =
+            |at: [f32; 2], size: [f32; 2]| (0..2).all(|i| (at[i]..at[i] + size[i]).contains(&q[i]));
+        if let Some((panel, at, matrix)) = self.tech_panel(screen, origin, state, player, queued) {
+            let parts = areas(panel, at, &matrix.view);
+            let info = parts
+                .iter()
+                .find(|a| a.name == main_screen::MATRIX_INFO_LIST);
+            if info.is_some_and(|a| within(a.at, main_screen::MATRIX_INFO_BOX)) {
+                let name = main_screen::MATRIX_INFO_LIST;
+                self.matrix_info_bar = scroll_step(name, self.matrix_info_bar, by);
+                return true;
+            }
+            let list = Self::matrix_box(panel, at).filter(|&(at, size)| within(at, size));
+            if let (Some(_), Some((rows, bar))) = (list, self.matrix_rows(state, player)) {
+                self.matrix_scroll = Some(bar.step(by, main_screen::matrix_fit(rows.len())));
+                return true;
+            }
+            return false;
+        }
+        let parts = areas(screen, origin, &content.view);
+        let over = |name: &str| parts.iter().find(|a| a.name == name && a.contains(q));
+        if over("UpInfRct").is_some() {
+            self.tech_info_bar = scroll_step(main_screen::INFO_LIST, self.tech_info_bar, by);
+        } else if let Some(a) = over(main_screen::RESEARCH_ITEMS) {
+            let me = main_screen::shown_empire(state, player).and_then(|id| state.empire(id));
+            let n = me.map_or(0, |e| main_screen::research_item_apps(e).len());
+            let fit = Self::research_items_fit(n, a.size[1]);
+            self.tech_items_bar = self.tech_items_bar.step(by, fit);
+        } else if over("OvervRct").is_some() {
+            let name = main_screen::OVERVIEW_LIST;
+            self.tech_overview_bar = scroll_step(name, self.tech_overview_bar, by);
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// The wheel at `q` over the galaxy map's fleet panel: whether it was on
+    /// its task forces or the picked one's details.
+    fn fleet_panel_wheel(
+        &mut self,
+        q: [f32; 2],
+        by: isize,
+        state: &GameState,
+        queued: &[Command],
+    ) -> bool {
+        let Some((layout, origin, view, rows)) = self.fleet_panel_parts(state, queued) else {
+            return false;
+        };
+        let fit = fleet_fit(layout, rows.len());
+        let areas = moo3_client::screen::areas(layout, origin, &view);
+        let on = |name: &str| areas.iter().any(|a| a.name == name && a.contains(q));
+        let (details, list) = (on("TFrcInfo"), on(FLEET_LIST_BOX));
+        let Some(panel) = self.fleet_panel.as_mut() else {
+            return false;
+        };
+        if details {
+            panel.detail = moo3_client::screen::scroll_step("TFrcsLst", panel.detail, by);
+        } else if list {
+            panel.bar = panel.bar.step(by, fit);
+        }
+        details || list
+    }
+
+    /// Turns the wheel `by` presses of an arrow over the SAVE GAME or LOAD GAME panel.
     fn saves_wheel(&mut self, by: isize) {
         if let Some(panel) = self.saves.as_mut().filter(|s| s.ask.is_none()) {
             let layout = self.all.get(&panel.layout().to_ascii_lowercase());
@@ -9954,7 +10082,7 @@ impl Hud {
         out
     }
 
-    /// The mouse wheel over the SHIP TASK FORCE screen, `by` lines on.
+    /// The wheel over the SHIP TASK FORCE screen, as `by` presses of an arrow.
     fn task_force_wheel(&mut self, q: [f32; 2], by: isize) {
         use moo3_client::task_force_window::{AT, LAYOUT};
         let l = self.all.get(&LAYOUT.to_ascii_lowercase());
@@ -9964,7 +10092,7 @@ impl Hud {
         }
     }
 
-    /// The mouse wheel over the ground force screen, `by` lines on.
+    /// The wheel over the ground force screen, as `by` presses of an arrow.
     fn formation_wheel(
         &mut self,
         q: [f32; 2],
@@ -11122,7 +11250,7 @@ impl Hud {
         }
     }
 
-    /// The wheel turned `by` notches over the item information.
+    /// The wheel turned `by` presses of an arrow over the item information.
     fn item_info_wheel(&mut self, state: &GameState, player: Option<EmpireId>, by: isize) {
         let (_, fit, bar) = self.item_info(state, player);
         self.item_info_bar = (self.item_info_key(), bar.step(by, fit));
@@ -11203,7 +11331,7 @@ impl Hud {
         list.drawn(row, &area, words, picked, self.parts_bar, painter)
     }
 
-    /// Turns the wheel `by` notches over SHIP DESIGN at `q`. Each list looks
+    /// Turns the wheel `by` presses of an arrow over SHIP DESIGN at `q`. Each list looks
     /// only at whether the pointer is in its box, not at what covers it, and
     /// the first one asked takes the wheel, scrolling or not (`0x706c10`):
     /// SELECTED ITEM INFORMATION, then an open item panel's, then the designs
@@ -11666,7 +11794,7 @@ impl Hud {
         sitrep::stacked(self.shown_sitrep().iter().map(high).collect())
     }
 
-    /// Turns the wheel `by` notches over the SitRep.
+    /// Turns the wheel `by` presses of an arrow over the SitRep.
     fn sitrep_wheel(&mut self, by: isize) {
         let Some(screen) = self.all.get("sitrep_screen") else {
             return;
@@ -16548,13 +16676,20 @@ impl ApplicationHandler for App {
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 / 50.0,
                 };
                 let by = wheel_notch(steps);
+                // A list that goes by pixels goes as after so many presses
+                // of its arrow; one of whole lines goes a line.
+                let far = scroll_bar::notch(by, self.hud.settings.wheel);
                 // An open list keeps the wheel from the screen under it.
-                if moo3_client::dropdown::wheel(by) {
+                if moo3_client::dropdown::wheel(far) {
                     self.refresh_soon();
                     return;
                 }
                 if self.hud.saves.is_some() {
-                    self.hud.saves_wheel(by);
+                    self.hud.saves_wheel(far);
+                    self.refresh_soon();
+                    return;
+                }
+                if self.hud.notes_wheel(self.cursor, far) {
                     self.refresh_soon();
                     return;
                 }
@@ -16563,7 +16698,7 @@ impl ApplicationHandler for App {
                         let (scale, at) = self.hud.fit;
                         let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
                         let (state, me) = (self.session.view(), self.session.player);
-                        self.hud.history_wheel(q, by, state, me);
+                        self.hud.history_wheel(q, far, state, me);
                     } else {
                         s.scroll(by);
                     }
@@ -16571,9 +16706,19 @@ impl ApplicationHandler for App {
                     return;
                 }
                 if self.hud.front.is_some() {
-                    if self.hud.front_wheel(self.cursor, by) {
+                    if self.hud.front_wheel(self.cursor, far) {
                         self.refresh_soon();
                     }
+                    return;
+                }
+                if self.hud.setup.is_some() {
+                    self.hud.setup_wheel(self.cursor, far);
+                    self.refresh_soon();
+                    return;
+                }
+                if self.hud.encyclopedia.is_some() {
+                    self.hud.encyclopedia_wheel(self.cursor, far);
+                    self.refresh_soon();
                     return;
                 }
                 if self.hud.scheduling {
@@ -16582,7 +16727,7 @@ impl ApplicationHandler for App {
                     return;
                 }
                 if self.hud.orbital.up {
-                    self.hud.orbital.wheel(by);
+                    self.hud.orbital.wheel(by, far);
                     self.refresh_soon();
                     return;
                 }
@@ -16594,7 +16739,7 @@ impl ApplicationHandler for App {
                 if self.hud.task_force.is_some() {
                     let (scale, at) = self.hud.fit;
                     let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
-                    self.hud.task_force_wheel(q, by);
+                    self.hud.task_force_wheel(q, far);
                     self.refresh_soon();
                     return;
                 }
@@ -16602,12 +16747,12 @@ impl ApplicationHandler for App {
                     let (scale, at) = self.hud.fit;
                     let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
                     self.hud
-                        .formation_wheel(q, by, self.session.view(), self.session.player);
+                        .formation_wheel(q, far, self.session.view(), self.session.player);
                     self.refresh_soon();
                     return;
                 }
                 if self.hud.open.as_deref() == Some(main_screen::SITREP) {
-                    self.hud.sitrep_wheel(by);
+                    self.hud.sitrep_wheel(far);
                     self.refresh_soon();
                     return;
                 }
@@ -16620,9 +16765,9 @@ impl ApplicationHandler for App {
                     let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
                     let (state, me) = (self.session.view(), self.session.player);
                     if self.hud.victory_tab == 1 {
-                        self.hud.history_wheel(q, by, state, me);
+                        self.hud.history_wheel(q, far, state, me);
                     } else {
-                        self.hud.expedition_wheel(q, by, state, me);
+                        self.hud.expedition_wheel(q, far, state, me);
                     }
                     self.refresh_soon();
                     return;
@@ -16641,7 +16786,7 @@ impl ApplicationHandler for App {
                         self.hud.fleets_wheel(q, by, state, player);
                     } else {
                         let queued = self.session.queued();
-                        self.hud.design_wheel(q, by, state, player, queued);
+                        self.hud.design_wheel(q, far, state, player, queued);
                     }
                     self.refresh_soon();
                     return;
@@ -16651,8 +16796,16 @@ impl ApplicationHandler for App {
                     let queued = self.session.queued();
                     if self
                         .hud
-                        .planet_wheel(self.cursor, by, state, player, queued)
+                        .planet_wheel(self.cursor, far, state, player, queued)
                     {
+                        self.refresh_soon();
+                    }
+                    return;
+                }
+                if self.hud.open.as_deref() == Some("MainUI_TechPanel_Frame") {
+                    let (state, player) = (self.session.view(), self.session.player);
+                    let queued = self.session.queued();
+                    if self.hud.tech_wheel(self.cursor, far, state, player, queued) {
                         self.refresh_soon();
                     }
                     return;
@@ -16662,7 +16815,7 @@ impl ApplicationHandler for App {
                     let queued = self.session.queued();
                     if self
                         .hud
-                        .matrix_wheel(self.cursor, by, state, player, queued)
+                        .matrix_wheel(self.cursor, far, state, player, queued)
                     {
                         self.refresh_soon();
                         return;
@@ -16673,7 +16826,7 @@ impl ApplicationHandler for App {
                     let queued = self.session.queued();
                     if self
                         .hud
-                        .personnel_wheel(self.cursor, by, state, player, queued)
+                        .personnel_wheel(self.cursor, far, state, player, queued)
                     {
                         self.refresh_soon();
                         return;
@@ -16684,7 +16837,7 @@ impl ApplicationHandler for App {
                     let queued = self.session.queued();
                     if self
                         .hud
-                        .senate_wheel(self.cursor, by, state, player, queued)
+                        .senate_wheel(self.cursor, far, state, player, queued)
                     {
                         self.refresh_soon();
                         return;
@@ -16695,7 +16848,7 @@ impl ApplicationHandler for App {
                     let queued = self.session.queued();
                     if self
                         .hud
-                        .diplomacy_wheel(self.cursor, by, state, player, queued)
+                        .diplomacy_wheel(self.cursor, far, state, player, queued)
                     {
                         self.refresh_soon();
                         return;
@@ -16705,14 +16858,19 @@ impl ApplicationHandler for App {
                     let (scale, at) = self.hud.fit;
                     let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
                     let (state, player) = (self.session.view(), self.session.player);
-                    if self.hud.forces_wheel(q, by, state, player) {
+                    let queued = self.session.queued();
+                    if self.hud.fleet_panel_wheel(q, far, state, queued)
+                        || self.hud.forces_wheel(q, far, state, player)
+                    {
                         self.refresh_soon();
                         return;
                     }
                 }
                 if steps != 0.0 {
-                    self.camera
-                        .zoom_by(moo3_client::hotkeys::wheel_step(steps < 0.0));
+                    self.camera.zoom_by(moo3_client::hotkeys::wheel_step(
+                        steps < 0.0,
+                        self.hud.settings.wheel,
+                    ));
                     self.refresh_soon();
                 }
             }
@@ -19878,8 +20036,46 @@ mod tests {
             moved > 0.0 && moved < main_screen::MATRIX_ROW_STEP,
             "{moved}"
         );
+        // The wheel over the list, and over the information.
+        let before = hud.matrix_scroll.unwrap();
+        let on = [list[0] + 50.0, list[1] + 50.0];
+        assert!(hud.tech_wheel(on, -4, &state, me, &[]));
+        assert_eq!(hud.matrix_scroll, Some(before.step(-4, fit)));
+        let long = scroll_bar::Fit {
+            room: 100.0,
+            tall: 400.0,
+        };
+        let four = Bar::default().step(4, long);
+        let info = main_screen::MATRIX_INFO_LIST;
+        moo3_client::screen::drew_list(info, long);
+        let (screen, origin, _) = hud.open_content(&state, me, &[]).unwrap();
+        let (panel, at, view) = hud.tech_panel(screen, origin, &state, me, &[]).unwrap();
+        let parts = moo3_client::screen::areas(panel, at, &view.view);
+        let on = parts.iter().find(|a| a.name == info).unwrap().at;
+        assert!(hud.tech_wheel([on[0] + 20.0, on[1] + 20.0], 4, &state, me, &[]));
+        assert_eq!(hud.matrix_info_bar, four);
         hud.click([405.0, 63.0], false, &state, me, &[]);
         assert!(!hud.tech_matrix, "RESEARCH took no click");
+        // RESEARCH's three.
+        for list in [main_screen::INFO_LIST, main_screen::OVERVIEW_LIST] {
+            moo3_client::screen::drew_list(list, long);
+        }
+        let (screen, origin, content) = hud.open_content(&state, me, &[]).unwrap();
+        let parts = moo3_client::screen::areas(screen, origin, &content.view);
+        let spot = |name: &str| {
+            let a = parts.iter().find(|a| a.name == name).unwrap();
+            ([a.at[0] + 20.0, a.at[1] + 20.0], a.size[1])
+        };
+        let spots = ["UpInfRct", "OvervRct", main_screen::RESEARCH_ITEMS].map(spot);
+        for (q, _) in spots {
+            assert!(hud.tech_wheel(q, 4, &state, me, &[]));
+        }
+        assert_eq!((hud.tech_info_bar, hud.tech_overview_bar), (four, four));
+        let e = state.empire(me.unwrap()).unwrap();
+        let n = main_screen::research_item_apps(e).len();
+        let fit = Hud::research_items_fit(n, spots[2].1);
+        assert_eq!(hud.tech_items_bar, Bar::default().step(4, fit));
+        assert!(!hud.tech_wheel([2.0, 2.0], 4, &state, me, &[]));
         hud.tech_info_bar = Bar::END;
         let (screen, origin, _) = hud.open_content(&state, me, &[]).unwrap();
         let parts = moo3_client::screen::areas(screen, origin, &View::default());
@@ -21098,6 +21294,40 @@ mod tests {
     fn a_notch_of_the_wheel_is_one_step() {
         let turned = [1.0, -1.0, 3.0, -7.0, 0.2, 0.0];
         assert_eq!(turned.map(wheel_notch), [-1, 1, -1, 1, 0, 0]);
+        // For a bar that goes by pixels, times the setting.
+        assert_eq!(scroll_bar::notch(-1, 4), -4);
+    }
+
+    /// The wheel over a Master's note scrolls its text; beside it the wheel
+    /// is left to what is under it.
+    #[test]
+    fn the_wheel_scrolls_a_masters_note() {
+        use moo3_client::masters_box::{shape, BODY};
+        let (mut hud, _) = bars_game();
+        hud.fit = (1.0, [0.0, 0.0]);
+        let fit = scroll_bar::Fit {
+            room: 100.0,
+            tall: 400.0,
+        };
+        moo3_client::screen::drew_list(BODY, fit);
+        hud.notes_shape.set(None);
+        assert!(!hud.notes_wheel([400.0, 250.0], 4));
+        let note = moo3_data::rules::masters_notes::Note {
+            key: "GMap1".into(),
+            number: 1,
+            screen: 0,
+            size: 1,
+            across: 1,
+            down: 1,
+            min_turn: 0,
+            next: 0,
+        };
+        let s = shape(&note, 400.0);
+        hud.notes_shape.set(Some(s));
+        assert!(!hud.notes_wheel([s.at[0] - 5.0, s.at[1] + 80.0], 4));
+        assert_eq!(hud.notes_bar, Bar::default());
+        assert!(hud.notes_wheel([s.at[0] + 100.0, s.at[1] + 80.0], 4));
+        assert_eq!(hud.notes_bar, Bar::default().step(4, fit));
     }
 
     /// The FORCES list goes on past its box's foot, as the original's; its

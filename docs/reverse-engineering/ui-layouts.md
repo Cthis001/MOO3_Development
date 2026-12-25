@@ -229,7 +229,9 @@ last in `Hud::screens` and `Hud::front_pictures`), drawn and scrolled by
 `dropdown::Dropdown`; START NEW GAME, PERSONNEL, the planet, task force and
 formation windows, the foreign matrix and the diplomacy exchange keep their
 own state and use the same `Dropdown`. It scrolls by whole lines, by the
-thumb, the track and the wheel. The buttons and Escape do as above
+thumb, the track and the wheel, a notch of which moves the thumb 20 pixels: it
+is the bar of the lists that go by pixels (`0x6fedc0` makes it with
+`0x706750`), whose lines the original cuts and the port does not. The buttons and Escape do as above
 (`dropdown::holds`, `Hud::close_top`), but a press that closes a list does not
 reach what is under it, Escape on START NEW GAME, the lobby and the end's
 HISTORY closes the list first (the original's there is not traced). What
@@ -1814,8 +1816,8 @@ the gap between a law's summary and "Proposed By", the blank end under the
 last voter, and the space between wrapped names in the lists
 (`screen::asked_height`).
 
-**Scroll bars** (`0x706c10`, `0x706950`). An arrow and a notch of the wheel
-move the thumb 5 pixels; the list goes the same part of its way, to its last
+**Scroll bars** (`0x706c10`, `0x706950`). An arrow moves the thumb 5 pixels,
+a notch of the wheel 20 ("Lists that scroll by pixels"); the list goes the same part of its way, to its last
 pixel. A bar whose `SCRLTHMB` flags have `0x40` (`LawDtRct`, `BlTxtRct`,
 `BlClsRct`, `BlDtlRct`) goes when everything fits; the others (`LawsLstR`,
 `BllsLstR`, `BlVteRct`, `BlLstRct`) grey their arrows. A press on the
@@ -3156,13 +3158,20 @@ panels are the same with `Empire_SavePlanEntry`, a name only. In the port:
 ## Lists that scroll by pixels
 
 `scroll_bar::Bar` is the bar traced for the Senate (`0x706c10`, `0x706950`): an
-arrow or a notch of the wheel moves the thumb five pixels, the track moves the
+arrow moves the thumb five pixels, a notch of the wheel 20, the track moves the
 list by its box's height, and rows are cut at the box's edges. The list follows
 the thumb by its part of its way, so the longer the list the more an arrow
 moves it. Voross III's REGIONS AND STRUCTURES (KLACKON, turn 200) is 2,263
 pixels in a box of 276, whose thumb of 30 has 216 to go: an arrow moves the
-list by 46 pixels, a row and a half, six notches by nearly nine rows, and
-fourteen arrows end in Region 2.
+list by 46 pixels, a row and a half, and fourteen arrows end in Region 2. A
+notch moves it by 184, about six rows, and three by 552, about 18.
+
+The wheel's 20 are the arrow's five times `MouseWheelSensitivity`
+(`0x6ed930`), a line of `Moo3Prefs.ini`: `0x41dc40` reads it, 4 when missing,
+and `0x4c5272` hands it on as one byte, with no limit; the readme says 1 to 10.
+No screen sets it. The port reads and keeps the same line in its
+`Settings.ini` (`Options::wheel`, `scroll_bar::notch`), and the map's zoom
+takes it too.
 
 Every list with an `SCRRHOOK` goes this way, and all the port shows with a
 bar now do: the planet screen's lists and texts, RACE PICKS, CHOOSE RACE, the
@@ -3174,8 +3183,11 @@ and an exchange, which did before. Each keeps a `Bar`; a `Fit` has its box's
 height and its rows' together.
 
 The wheel is read once a frame and only its sign counts (`0x706c10`): a turn of
-three notches in one frame is one step. The port takes one step for each turn
+three notches in one frame is one. The port takes one for each turn
 the window system reports (`wheel_notch`).
+
+A bar asks only whether the pointer is in its list's box, so every one of these
+lists takes the wheel, the text of a Master's note too.
 
 CHOOSE RACE's row of flags is the same bar lying down (`scroll_bar::Across`),
 but after an arrow the original takes the thumb's part of the whole track, not
@@ -3185,8 +3197,8 @@ view; the thumb does.
 A list the layout makes with `SDYNHOOK` moves by whole lines instead, and the
 layout says how many show: Planets 4, the shipyards' two FLEETS lists 10 and 13, End
 Game 3, the Combat Scheduler 4. No line is cut (`0x704d00`). An arrow or a notch
-of the wheel, however far it was turned, goes one line (`0x7074f0`,
-`0x7075a0`), the track a page (`0x707450`), and a dragged thumb gives the line
+of the wheel, however far it was turned and whatever the setting (it is asked
+for and dropped), goes one line (`0x7074f0`, `0x7075a0`), the track a page (`0x707450`), and a dragged thumb gives the line
 its place rounds down to and stays where it is (`0x707380`). A new order, view
 or filter (`0x4c8760`) keeps the list's place: slot 24 (`0x704fb0`) sets the
 first line to 0, but then the thumb (`0x7072d0`) hands its own line back
@@ -3865,8 +3877,8 @@ KLACKON turn-200 save.
   players' builder (`0x62d0a0`) and order 86.
 * Status of Expeditions has one line a task force, numbered over all phases.
   The list (`AnExpLst`, 18 pixels a line) scrolls by the pixel in `AnExpRct`
-  (405 by 198) and is cut off at its edge. An arrow and a wheel step move the
-  thumb 5 pixels (`0x706c10`), the track a page. Sending one more
+  (405 by 198) and is cut off at its edge. An arrow moves the thumb 5 pixels,
+  the wheel 20 (`0x706c10`), the track a page. Sending one more
   (`0x45e790`) leaves the thumb where it is; opening the tab again starts at
   the top. Ported (`main_screen::scroll_expeditions`).
 * Not ported: the Senate's and the X's headings are grey when that victory is
@@ -5842,4 +5854,5 @@ open:
 
 The other three panels have no bars, so the covered lists take it everywhere.
 Beside every box nothing scrolls. The port's SPECIALS list and SELECTED ITEM
-INFORMATION move by whole lines, one a notch.
+INFORMATION move by pixels, 20 of the thumb's a notch ("Lists that scroll by
+pixels").

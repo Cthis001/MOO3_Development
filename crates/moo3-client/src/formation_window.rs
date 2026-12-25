@@ -425,7 +425,7 @@ impl Window {
         (0..ground::unit::COUNT).filter(|&k| k != ground::unit::MILITIA)
     }
 
-    /// The mouse wheel turned `by` notches at `p`: its list scrolls.
+    /// The mouse wheel turned `by` presses of an arrow at `p`: its list scrolls.
     pub fn wheel(&mut self, game: Game<'_>, areas: &[Area], p: [f32; 2], by: isize) {
         let on = |l: &List| areas.iter().any(|a| a.name == l.rect && a.contains(p));
         if let Some(i) = LISTS.iter().position(on) {

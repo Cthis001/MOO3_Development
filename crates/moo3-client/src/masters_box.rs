@@ -181,15 +181,23 @@ pub fn click(shape: &Shape, q: [f32; 2]) -> Click {
     if inside(at(CHECK_AT), CHECK_SIZE, q) {
         return Click::Check;
     }
-    let bar = [
-        shape.at[0] + OUTER_AT[0] + INNER_AT[0] + BAR_X,
-        shape.at[1] + OUTER_AT[1] + INNER_AT[1],
-    ];
-    let length = shape.text + 3.0;
-    if inside(bar, [BAR_WIDTH, length], q) {
-        return Click::Scroll(q[1] - bar[1]);
+    let ([x, y], [_, length]) = text_box(shape);
+    if inside([x + BAR_X, y], [BAR_WIDTH, length], q) {
+        return Click::Scroll(q[1] - y);
     }
     Click::Nothing
+}
+
+/// The text's box, its bar included: where it is and its size.
+fn text_box(shape: &Shape) -> ([f32; 2], [f32; 2]) {
+    let at = [0, 1].map(|i| shape.at[i] + OUTER_AT[i] + INNER_AT[i]);
+    (at, [INNER_WIDTH, shape.text + 3.0])
+}
+
+/// Whether `q` is on the text, which the wheel scrolls.
+pub fn on_text(shape: &Shape, q: [f32; 2]) -> bool {
+    let (at, size) = text_box(shape);
+    inside(at, size, q)
 }
 
 /// The screen a Master's note belongs to (its place in

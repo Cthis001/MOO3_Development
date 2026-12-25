@@ -342,7 +342,7 @@ impl Screen {
         self.click(&name)
     }
 
-    /// The wheel turned `by` notches at `p`: the description scrolls.
+    /// The wheel turned `by` presses of an arrow at `p`: the description scrolls.
     pub fn wheel(&mut self, areas: &[Area], p: [f32; 2], by: isize) {
         let mut boxes = areas.iter().filter(|a| a.name == DESCRIPTION_BOX);
         if boxes.any(|a| a.contains(p)) {
