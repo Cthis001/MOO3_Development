@@ -225,19 +225,29 @@ pub struct PastRules {
     /// not rolled again; and a planet with money for its clean-up alone
     /// still splits it.
     pub before_lost_seats: bool,
+    /// The places of the areas queued on a planet that leaves its owner stay
+    /// queued, as until network protocol 28.
+    pub lost_queue_keeps_places: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 2] = [
+    pub const ALL: [PastRules; 3] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            lost_queue_keeps_places: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: true,
+            lost_queue_keeps_places: true,
         },
         PastRules {
             migration_by_star: true,
             before_lost_seats: true,
+            lost_queue_keeps_places: true,
         },
     ];
 }

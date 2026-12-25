@@ -61,8 +61,10 @@ pub use turn::{
 /// name a task force the same orders form, which an older build refuses; 25
 /// the orders that lock a school's research slider and that call back a task
 /// force sent to settle; 26 lost regions lose their seats of government, and
-/// the other rules of `moo3_sim::PastRules::before_lost_seats`.
-pub const PROTOCOL: u16 = 26;
+/// the other rules of `moo3_sim::PastRules::before_lost_seats`; 29 a planet
+/// that leaves its owner has the places of its queued areas opened (27 and 28
+/// belong to changes made beside it).
+pub const PROTOCOL: u16 = 29;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
