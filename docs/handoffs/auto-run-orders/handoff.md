@@ -4,7 +4,7 @@ This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](../../project-plan.md). The handoff before (panels
 that can be dragged) is in
-[`docs/handoffs/panel-dragging/`](../../handoffs/panel-dragging/handoff.md): its
+[`docs/handoffs/panel-dragging/`](../panel-dragging/handoff.md): its
 "Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did

@@ -278,6 +278,46 @@ is shut as a game is made (`0x587990` at the start of `0x4c62d0`, open again
 by `0x587980` at its end), and while it is shut `0x587b30` adds nothing.
 Not known: what `[0x9d8d94] +0x8c`, which the specials' reports also need, is.
 
+## The order of the list
+
+Nothing sorts it. A report goes at the end of its priority's list
+(`0x5879a0`); the screen joins red, events, yellow and green
+(`0x5880b0`, `0x457190`). The lists are emptied as the map is left at END
+TURN (`0x587ca0`, from `0x4d0760`). `SITREPSV` holds one more list, of all
+reports as posted. So the order is that of the turn, read in the code and
+found in every one of 98 original saves:
+
+1. The orders (`TaskForceFormed`).
+2. Empire by empire, its research (`0x55cf00`), then slot 78 (`0x6777c0`):
+   what the military cannot keep up (`0x632850`); sector by sector (slot 45,
+   `0x6c34a0`) the task forces marked to disband, each after the ground
+   forces aboard, the marked ground forces, then the planets (`0x69be90`):
+   what each scraps for want of money, then what its military, planetary and
+   improvement queues finished; then `SpyBuilt`; then what military grants
+   finished (`0x633990`).
+3. The spies' phases, battles, bombardment, ground combat.
+4. Ageing (`0x4ac190`): random events; empire by empire worn out spies,
+   leaders who died, colony ships (the systems' own, then task forces'),
+   contact, a leader hired, Antaran expeditions; star by star each planet's
+   revolt damage and unrest, then what is found there, the whole system last;
+   star by star the ownership check; the senate, the relations,
+   `PendingMessages`; `TargetedMigration`; the empires' deaths.
+5. On the map, the person's own AI turn: task forces christened or given up,
+   ground forces formed, `EmpireBankrupt`.
+
+Planets come in the order the empire gained them (its sectors' systems and
+their planets as saved): 67 saves of the KLACKON game have no exception. The
+grants' items come in the order they finish, which the dice decide.
+
+**In the port** (2026-12-25): some of these steps run at another time, above
+all the planets' spending, which the port does as the galaxy ages. Each part
+of the turn notes the original's step its reports belong to
+(`reports::Step`), and `reports::Steps::sort` puts them in order as the turn
+ends. Reports are in no hash and no rule reads the order, so saves are not
+touched. Left: the port has no sectors, so all disbands come before all
+construction (they have different colours), and what the intelligence
+agreements reveal comes after the relations' reports.
+
 ## When it opens by itself
 
 As the galaxy map comes up, `0x450220` counts the reports that the list would
