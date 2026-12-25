@@ -4739,9 +4739,9 @@ impl GameState {
         made: &mut Made,
     ) -> Result<(), Rejection> {
         if let Some(id) = command.task_force_mut() {
-            *id = made.real(*id).ok_or_else(|| {
-                Rejection::Invalid(format!("task force {} was not formed", id.0))
-            })?;
+            *id = made
+                .real(*id)
+                .ok_or_else(|| Rejection::Invalid(format!("task force {} was not formed", id.0)))?;
         }
         let before = self.fleets.task_forces.len();
         let done = self.apply(issuer, command);
