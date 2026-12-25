@@ -636,7 +636,7 @@ mod tests {
         let lane = s.state.galaxy.lanes.iter();
         let mut ends = lane.flat_map(|l| [(l.from, l.to), (l.to, l.from)]);
         let to = ends.find(|e| e.0 == home).unwrap().1;
-        for c in send(s.view(), me, home, to, usize::MAX) {
+        for c in send(s.view(), me, home, to) {
             if !matches!(c, Command::AddWaypoint { task_force, .. } if task_force == new[0]) {
                 s.queue(c);
             }
@@ -892,7 +892,7 @@ mod tests {
         let lane = s.state.galaxy.lanes.iter();
         let mut ends = lane.flat_map(|l| [(l.from, l.to), (l.to, l.from)]);
         let to = ends.find(|e| e.0 == home).unwrap().1;
-        for c in send(s.view(), me, home, to, usize::MAX) {
+        for c in send(s.view(), me, home, to) {
             s.queue(c);
         }
         s.queue(Command::SetOppression { level: 5 });

@@ -171,9 +171,10 @@ pub struct Picks {
     pub spy_list: bool,
     /// AGENT INSERTION is open over the spy list.
     pub inserting: bool,
-    /// RECRUIT THIS SPY TYPE or DELETE SELECTED was pressed since the tab
-    /// opened, so the first has been checked: until then it is lit on a
-    /// full line too (`0x445140` runs before the screen is up).
+    /// RECRUIT THIS SPY TYPE has been checked since the screen opened: by a
+    /// press on it or on DELETE SELECTED, or by the tab opened from LEADERS
+    /// (`0x4484b0`). A screen that opens on the tab checks it before it is
+    /// up (`0x445140` finds no button), so it is lit on a full line too.
     pub checked: bool,
     /// The circle to recruit, 1 to 6 (0 reads as 1).
     pub circle: u8,
@@ -201,6 +202,12 @@ impl Picks {
             espionage: true,
             ..Self::default()
         }
+    }
+
+    /// Opens the ESPIONAGE tab from LEADERS (`0x4484b0`).
+    pub fn open_espionage(&mut self) {
+        self.checked |= !self.espionage;
+        self.espionage = true;
     }
 
     /// Opens the LEADERS tab, on its first leader (`0x444ef0`).
@@ -1330,6 +1337,19 @@ pub(crate) mod tests {
         let c = espionage_content(&office(&state, me, &[]), &picks);
         assert_eq!(c.view.buttons.get(DELETE), Some(&3));
         assert_eq!(c.view.buttons.get(RECALL), Some(&3));
+    }
+
+    /// The tab opened from LEADERS greys RECRUIT THIS SPY TYPE on a full
+    /// line; the screen opened on it does not.
+    #[test]
+    fn espionage_opened_from_leaders_has_its_button_checked() {
+        let mut picks = Picks::first();
+        picks.open_espionage();
+        assert!(!picks.checked, "it was open already");
+        picks.open_leaders();
+        assert!(!picks.checked);
+        picks.open_espionage();
+        assert!(picks.espionage && picks.checked);
     }
 
     #[test]

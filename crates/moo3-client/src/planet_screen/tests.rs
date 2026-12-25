@@ -468,13 +468,37 @@ fn a_double_click_takes_an_entry_out() {
     let q = [spot[0] + size[0] / 2.0, spot[1] + size[1] / 2.0];
     d.screen.entry = None;
     let mut screen = d.screen.clone();
-    assert_eq!(screen.press(&d.game(), q, true, false), Some(Done::Stay));
+    assert_eq!(screen.right_press(&d.game(), q), None);
     assert_eq!(screen.entry, None);
     d.shift = true;
     assert!(matches!(
-        screen.press(&d.game(), q, true, false),
+        screen.right_press(&d.game(), q),
         Some(Done::Order(Command::RemoveBuild { at: 0, .. }))
     ));
+
+    // So it does on the queue's pictures (`0x574880`), whichever list is
+    // open; past the queue's end it does nothing.
+    let mut d = Desk::new(&state, at, &layouts);
+    d.shift = true;
+    d.screen.panel = Some(Panel::Economics);
+    let layers = d.screen.layers(&d.game());
+    let mut found = layers
+        .iter()
+        .filter_map(|l| l.inside("MiltBldQ", "BldItem2"));
+    let (_, corner) = found.next().unwrap();
+    let on = |x: f32| [corner[0] + x, corner[1] + 5.0];
+    let mut screen = d.screen.clone();
+    assert!(matches!(
+        screen.right_press(&d.game(), on(5.0)),
+        Some(Done::Order(Command::RemoveBuild {
+            queue: 0,
+            at: 1,
+            ..
+        }))
+    ));
+    assert_eq!((screen.queue, screen.entry), (None, None));
+    d.shift = false;
+    assert_eq!(screen.right_press(&d.game(), on(5.0)), None);
 }
 
 /// A group's own line and the numbers under it are picked apart, though
@@ -548,6 +572,38 @@ fn a_double_click_builds_an_available_item() {
     twice(&mut d, &own);
     assert!(d.screen.opened.is_empty());
     play(&state, d.orders);
+}
+
+/// SCRAP ITEM folds the branches of what can be built when the entry goes,
+/// not when it is only marked.
+#[test]
+fn scrapping_an_entry_folds_the_build_list() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    for (points, left) in [(0, 0), (1, 1)] {
+        queue_of_ships(&mut state, at, &[0]);
+        let home = state.galaxy.systems[at.0].as_mut().unwrap();
+        let p = home.planets.iter_mut().find(|p| p.orbit == at.1).unwrap();
+        p.ship_queue[0].progress = points;
+        let mut d = Desk::new(&state, at, &layouts);
+        d.screen.show_queue(0);
+        let g = d.game();
+        let layers = d.screen.layers(&g);
+        let own = layers
+            .iter()
+            .flat_map(|l| &l.spots)
+            .find_map(|s| match s.0 {
+                Act::Build(c @ economics::Choice::Item(_), _) => Some(c),
+                _ => None,
+            });
+        d.screen.branch_of(own.unwrap());
+        let mut screen = d.screen.clone();
+        screen.entry(&d.game(), 0, false, None);
+        let done = screen.build_or_scrap(&d.game());
+        assert!(matches!(done, Done::Order(_)));
+        assert_eq!(screen.opened.len(), left, "{points} points in it");
+    }
 }
 
 #[test]
@@ -873,6 +929,37 @@ fn what_opened_the_screen_says_what_shows() {
         assert_eq!(has(ms::PLANET_BACK), back, "{opener:?}");
         assert_eq!(has(ms::PLANET_PREVIOUS), arrows, "{opener:?}");
         assert_eq!(has(ms::PLANET_NEXT), arrows, "{opener:?}");
+    }
+}
+
+/// BACK and the arrows lie over an open panel, on a black strip, and work.
+#[test]
+fn back_and_the_arrows_lie_over_an_open_panel() {
+    let Some((state, at, layouts)) = desk() else {
+        return;
+    };
+    let mut d = Desk::new(&state, at, &layouts);
+    for panel in [Panel::Economics, Panel::Military, Panel::Structures] {
+        for (opener, back, next) in [
+            (Opener::List, Done::Back, Done::Next { back: false }),
+            (Opener::Sitrep, Done::Back, Done::Stay),
+        ] {
+            d.screen = PlanetScreen::open(opener);
+            d.screen.show(Some(panel));
+            let g = d.game();
+            let layers = d.screen.layers(&g);
+            let top = layers.last().unwrap();
+            let (strip, size) = top.only.unwrap();
+            assert_eq!(size, [159.0, 20.0]);
+            let on = |x: f32| [strip[0] + x, strip[1] + 10.0];
+            let press = |x| d.screen.clone().press(&g, on(x), false, false);
+            assert_eq!(press(30.0), Some(back), "{panel:?}");
+            assert_eq!(press(139.0), Some(next), "{panel:?}");
+        }
+        d.screen = PlanetScreen::open(Opener::System);
+        d.screen.show(Some(panel));
+        let layers = d.screen.layers(&d.game());
+        assert!(layers.iter().all(|l| l.only.is_none()));
     }
 }
 
@@ -1211,33 +1298,57 @@ fn the_sliders_arrows_step_a_percent_or_an_au_on_turn_200() {
 }
 
 /// Production and Research Points stand as they were while the larger
-/// ECONOMICS is open, and are worked out again as it closes (`0x5782c0`).
+/// ECONOMICS is open, and are worked out again as it closes by itself
+/// (`0x5782c0`).
 #[test]
 fn the_points_wait_until_economics_is_folded_on_turn_200() {
     achird(|d| {
-        let points = |d: &Desk| {
-            let t = d.view(0).texts;
-            ["ProdPtsR", "RsrcPtsR"].map(|r| t[&format!("{r}/EUINRect@121,0")].clone())
-        };
-        let before = points(d);
+        let before = shown_points(d);
         assert_eq!(before[0], BEFORE[4]);
         d.slide(1, 35.0);
         d.slide(5, 10.0);
-        assert_eq!(points(d), before, "while it is open");
+        assert_eq!(shown_points(d), before, "while it is open");
         assert_ne!(money(d)[0], BEFORE[0], "its own figures follow");
-        // Another panel folds it as well.
-        d.screen.show(Some(Panel::Military));
-        let after = points(d);
+        d.screen.show(None);
+        let after = shown_points(d);
         assert!(after[0] != before[0] && after[1] != before[1]);
         assert_eq!(after[0], money_points(d));
         // Opened again, it holds the new ones.
         d.screen.show(Some(Panel::Economics));
         d.slide(1, -20.0);
-        assert_eq!(points(d), after);
-        d.screen.show(None);
-        assert_ne!(points(d), after);
-        assert_eq!(points(d)[0], money_points(d));
+        assert_eq!(shown_points(d), after);
     });
+}
+
+/// Another panel folds the larger ECONOMICS too, but the screen is then a
+/// still picture under it (`0x571f00`), so the new figures find no place
+/// (`0x5782c0`): the old ones stay when that panel closes, until ECONOMICS
+/// is opened and closed by itself. QA saw 234 Research Points stay so.
+#[test]
+fn the_points_stay_old_when_another_panel_folds_economics_on_turn_200() {
+    achird(|d| {
+        let before = shown_points(d);
+        d.slide(1, 35.0);
+        d.slide(5, 10.0);
+        d.press("ToMlInf2");
+        assert_eq!(d.screen.panel, Some(Panel::Military));
+        assert_eq!(shown_points(d), before, "under MILITARY INFO");
+        d.screen.show(Some(Panel::Environment));
+        assert_eq!(shown_points(d), before, "under a third panel");
+        d.screen.show(None);
+        assert_eq!(shown_points(d), before, "all closed");
+        d.screen.show(Some(Panel::Economics));
+        assert_eq!(shown_points(d), before, "ECONOMICS again");
+        d.screen.show(None);
+        assert_eq!(shown_points(d)[0], money_points(d));
+        assert_ne!(shown_points(d)[1], before[1]);
+    });
+}
+
+/// Production and Research Points as the screen shows them.
+fn shown_points(d: &Desk) -> [String; 2] {
+    let t = d.view(0).texts;
+    ["ProdPtsR", "RsrcPtsR"].map(|r| t[&format!("{r}/EUINRect@121,0")].clone())
 }
 
 /// The AU view is the player's until they change it (`0x958fd0`): on

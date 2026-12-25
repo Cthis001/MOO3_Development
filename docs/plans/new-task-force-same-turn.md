@@ -35,8 +35,8 @@ in the star's lists at once, but on the star map only from END TURN or a press
 of `b`, so it cannot be sent before that (`0x566fd0`; write-up in
 [`ui-layouts.md`](../reverse-engineering/ui-layouts.md)). The goal above was
 wrong there. The port's map now does the same: `Hud::list_fleets` on a new
-turn, a new or loaded game and `b`; the ship pictures, the `f` key and the
-right click that sends a star's task forces leave out those made since.
+turn, a new or loaded game and `b`; the ship pictures and the `f` key leave out
+those made since (as did the right click that sent forces, gone since PR 589).
 
 The fleet panel was right: it opens with all the player's lines picked, and a
 click on the only picked line takes the pick off (`0x7006c0`), in both games.

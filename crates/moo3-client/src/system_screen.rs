@@ -1097,22 +1097,43 @@ fn settling_unpicked(state: &GameState, star: usize, me: EmpireId) -> [bool; 2] 
     [planets && !hostile, planets]
 }
 
+/// An empire's species, 0 to 7, which picks its pictures (the empire's
+/// `0x174`): the `Species` column, not the order of the race selection
+/// screen (`UISpecies`). `None` for the New Orions and the monsters.
+pub fn species_of(state: &GameState, owner: EmpireId) -> Option<usize> {
+    let e = state.empire(owner)?;
+    let race = state.races.as_deref()?.race_for(e.id, e.race)?.race;
+    usize::try_from(race.species).ok().filter(|s| *s < 8)
+}
+
+/// The galaxy map's picture of an empire's task forces, by its species
+/// (`0x565150`, the table at `0x90f1e0`).
+pub fn nav_icon(state: &GameState, owner: EmpireId) -> Option<&'static str> {
+    const SHIPS: [&str; 8] = [
+        "HumNavIcon",
+        "EthNavIcon",
+        "GeoNavIcon",
+        "CybNavIcon",
+        "IchNavIcon",
+        "HarNavIcon",
+        "InsNavIcon",
+        "SauNavIcon",
+    ];
+    if state.empire(owner)?.race == moo3_sim::empire::ELDER_RACE {
+        return Some("OriNavIcon");
+    }
+    Some(species_of(state, owner).map_or("FleetIcon_Bogus", |s| SHIPS[s]))
+}
+
 /// A force's two pictures (`0x58a290`): its formation, by its holder's
-/// species group (circle under size 4, delta from there, `0x588e50`), or
+/// species (circle under size 4, delta from there, `0x588e50`), or
 /// the system ship's (`0x588ed0`); and its mission's icon. The New Orions
-/// and the monsters (no species group) have the Orion pictures.
+/// and the monsters (no species of these) have the Orion pictures.
 pub fn force_pictures(state: &GameState, force: Force) -> Option<(String, &'static str)> {
-    let group = |owner: EmpireId| -> Option<usize> {
-        let e = state.empire(owner)?;
-        let race = state.races.as_deref()?.race_for(e.id, e.race)?.race;
-        race.ui_species
-            .and_then(|g| usize::try_from(g).ok())
-            .filter(|g| *g < 8)
-    };
     match force {
         Force::TaskForce(id) => {
             let t = state.fleets.task_forces.iter().find(|t| t.id == id)?;
-            let formation = match group(t.owner) {
+            let formation = match species_of(state, t.owner) {
                 Some(g) if t.size < 4 => format!("{}CircleCombat", SPECIES[g]),
                 Some(g) => format!("{}DeltaCombat", SPECIES[g]),
                 None => "OriDeltaCombat".to_owned(),
@@ -1125,7 +1146,7 @@ pub fn force_pictures(state: &GameState, force: Force) -> Option<(String, &'stat
         }
         Force::Ship(id) => {
             let s = state.fleets.ships.get(id.0 as usize)?;
-            let picture = match group(s.owner) {
+            let picture = match species_of(state, s.owner) {
                 Some(g) => SYSTEM_SHIP[g].to_owned(),
                 None => "OriGuardianCombat".to_owned(),
             };
@@ -1665,6 +1686,21 @@ pub fn tinted(mut image: crate::image::Image, c: [u8; 3]) -> crate::image::Image
     for px in image.rgba.chunks_exact_mut(4) {
         for k in 0..3 {
             px[k] = ((u16::from(px[k]) * u16::from(c[k])) / 255) as u8;
+        }
+    }
+    image
+}
+
+/// `image` in the colour `c`: the picture gives only how bright each pixel
+/// is, by its blue (`0x747280`), and how solid.
+pub fn coloured(mut image: crate::image::Image, c: [u8; 3]) -> crate::image::Image {
+    for px in image.rgba.chunks_exact_mut(4) {
+        let level = match px[3] {
+            255 => px[2] >> 3,
+            _ => ((px[0] | px[1] | px[2]) >> 3) + 1,
+        };
+        for k in 0..3 {
+            px[k] = (u16::from(c[k]) * u16::from(level) / 32) as u8;
         }
     }
     image
@@ -2350,6 +2386,49 @@ mod tests {
         ] {
             assert!(c.view.texts[k].parse::<usize>().is_ok(), "{k}");
         }
+    }
+
+    /// Every empire's pictures go by its species, which for all but the
+    /// Humanoids and the Insectoids is not its race's place on the race
+    /// selection screen. QA saw Trghugu's (Silicoid) ship on the map.
+    #[test]
+    fn an_empires_pictures_go_by_its_species_on_turn_200() {
+        let Some((s, ..)) = crate::main_screen::tests::turn_200() else {
+            return;
+        };
+        let mut seen = 0;
+        for e in &s.empires {
+            let race = s.races.as_deref().unwrap().race_for(e.id, e.race);
+            let Some(at) = race.and_then(|r| usize::try_from(r.race.species).ok()) else {
+                continue;
+            };
+            if at >= 8 {
+                assert_eq!(species_of(&s, e.id), None);
+                continue;
+            }
+            let icon = crate::planet_screen::FAMILIES[at];
+            let nav = nav_icon(&s, e.id).unwrap();
+            assert_eq!(nav, format!("{icon}NavIcon"), "{}", e.name);
+            assert_eq!(crate::planet_screen::family_of(&s, e.id), at);
+            seen += 1;
+        }
+        assert!(seen > 5);
+        let them = s.empires.iter().find(|e| e.name == "Trghugu").unwrap().id;
+        assert_eq!(nav_icon(&s, them), Some("GeoNavIcon"));
+        let mut all = s.fleets.task_forces.iter();
+        let t = all.find(|t| t.owner == them).unwrap();
+        let (formation, _) = force_pictures(&s, Force::TaskForce(t.id)).unwrap();
+        assert!(formation.starts_with("Geo"), "{formation}");
+    }
+
+    /// The arrow on a map ship is in its owner's colour, whatever the
+    /// picture's own is.
+    #[test]
+    fn a_coloured_picture_gives_only_how_bright_it_is() {
+        let mut blue = crate::image::Image::new(2, 1);
+        blue.rgba = vec![59, 133, 184, 255, 59, 133, 184, 100];
+        let pink = coloured(blue, [255, 160, 192]);
+        assert_eq!(pink.rgba, [183, 115, 138, 255, 191, 120, 144, 100]);
     }
 
     #[test]

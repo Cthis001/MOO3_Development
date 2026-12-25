@@ -17,20 +17,13 @@ pub fn task_forces_at(state: &GameState, player: EmpireId, star: StarId) -> Vec<
 
 /// Orders that send every one of the player's task forces at `from`
 /// straight to `to`: each route is cleared, then `to` added (order 64).
-/// Those numbered from `listed` up are not on the map yet, and stay.
-pub fn send(
-    state: &GameState,
-    player: EmpireId,
-    from: StarId,
-    to: StarId,
-    listed: usize,
-) -> Vec<Command> {
+#[cfg(test)]
+pub(crate) fn send(state: &GameState, player: EmpireId, from: StarId, to: StarId) -> Vec<Command> {
     if from == to {
         return Vec::new();
     }
     task_forces_at(state, player, from)
         .into_iter()
-        .filter(|id| (id.0 as usize) < listed)
         .flat_map(|task_force| {
             [
                 Command::AddWaypoint {
@@ -283,9 +276,9 @@ pub(crate) mod tests {
         let mine = task_forces_at(&state, me, home);
         assert!(!mine.is_empty());
         let to = StarId(if home.0 == 0 { 1 } else { 0 });
-        let orders = send(&state, me, home, to, usize::MAX);
+        let orders = send(&state, me, home, to);
         assert_eq!(orders.len(), mine.len() * 2);
-        assert!(send(&state, me, home, home, usize::MAX).is_empty());
+        assert!(send(&state, me, home, home).is_empty());
         // Nobody else's task forces are ordered.
         for c in &orders {
             if let Command::AddWaypoint { task_force, .. } = c {

@@ -225,6 +225,18 @@ fn build_queues(g: &Game, p: &Planet, funding: &spending::Funding, l: &mut Layer
     }
 }
 
+/// The queue and the place in it of the picture at `q` ([`build_queues`]).
+pub(super) fn pictured_entry(l: &Layer, q: [f32; 2]) -> Option<(u8, u8)> {
+    let queues = ["MiltBldQ", "PlntBldQ"].into_iter().zip(0..);
+    queues
+        .flat_map(|(list, queue)| (0..3).map(move |k| (list, queue, k)))
+        .find(|(list, _, k)| {
+            let picture = l.inside(list, &format!("BldItem{}", k + 1));
+            picture.is_some_and(|(_, at)| super::inside(q, at, [32.0, 32.0]))
+        })
+        .map(|(_, queue, k)| (queue, k))
+}
+
 /// The planet as this turn's orders leave it.
 pub(super) fn ordered(g: &Game) -> Option<Planet> {
     ms::ordered_planet(g.state, g.me()?, g.at(), g.queued).map(|p| p.into_owned())
@@ -680,6 +692,15 @@ impl PlanetScreen {
         Done::Stay
     }
 
+    /// Scraps an entry by its picture; what is picked in the open build
+    /// list stays so.
+    pub(super) fn scrap_pictured(&mut self, g: &Game, queue: u8, k: u8) -> Done {
+        let held = (self.queue.replace(queue), self.entry.replace(k));
+        let done = self.build_or_scrap(g);
+        (self.queue, self.entry) = held;
+        done
+    }
+
     fn open_queue(&mut self, which: Option<u8>) {
         self.queue = which;
         self.build = None;
@@ -737,7 +758,10 @@ impl PlanetScreen {
                     on: !item.scrap,
                 });
             }
+            // The list of what can be built is made anew (`0x57545a`), its
+            // branches folded; an entry only marked leaves it (`0x57538e`).
             self.entry = None;
+            self.opened.clear();
             return Done::Order(Command::RemoveBuild {
                 star,
                 orbit,
@@ -751,6 +775,10 @@ impl PlanetScreen {
         let Some((c, count)) = picked.map(|(c, n)| (c, n.max(1))) else {
             return Done::Stay;
         };
+        // So it is once what was built is offered no more (`0x5752ac`).
+        if matches!(c, Choice::Building(_)) {
+            self.opened.clear();
+        }
         Done::Order(match c {
             Choice::Item(ms::BuildPick::Design(design)) => Command::BuildShips {
                 star,

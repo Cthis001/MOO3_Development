@@ -1,37 +1,36 @@
-# Handoff: SHIP DESIGN's last controls (row 8.7), 2026-12-25
+# Handoff: gaps from QA copy B's controls pass (row 7.14), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
-main game's hot keys) is
-[`docs/handoffs/hot-keys/`](docs/handoffs/hot-keys/handoff.md): its "Left" still
-stands, and so do the older handoffs it names. SHIP DESIGN's own before this one is
-[`docs/handoffs/ship-design-usable/`](docs/handoffs/ship-design-usable/handoff.md):
-the first line of its "Left" is done.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (SHIP
+DESIGN's last controls) is in
+[`docs/handoffs/ship-design-leftovers/`](docs/handoffs/ship-design-leftovers/handoff.md) (and
+[`victory-held-arrows`](docs/handoffs/victory-held-arrows/handoff.md)): its
+"Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did
 
-Plan: [`docs/plans/ship-design-leftovers.md`](docs/plans/ship-design-leftovers.md).
-What the original does: `docs/reverse-engineering/ui-layouts.md`, "Ship Design:
-stealth, held buttons and the wheel (8.7)".
+Plan, causes and how each was checked:
+[`docs/plans/controls-pass-b.md`](docs/plans/controls-pass-b.md). Client only: no
+turn rule, order, protocol or save change.
 
-* The Stealth filter lists what `Design::stealthy()` says. The Stealth box is
-  `NewDesign::stealth` (the setting) and `stealth_box` (what is drawn): the
-  original lets the two differ after CONFIRM DESIGN.
-* `designer::stealth_design` is a person's AUTO-BUILD with the box ticked. It
-  gives the design as far as it got. `auto_design`, the computers', is the same
-  steps without stealth.
-* The WEAPONS counts' arrows repeat while held (`App::move_count`). + and - of
-  the parts list do not, in the original either.
-* `Hud::design_wheel` asks the boxes in the original's order, covered or not.
-* After CONFIRM DESIGN the words on WEAPONS, ENGINES, DEFENSE and SPECIALS are
-  grey as their buttons are.
-* No order changed its form, so the protocol number and the saves stay.
+* All twenty items are fixed, but the second half of item 17 was left as it is.
+* The right button only shows help, but where the original uses it ("What the
+  right button does" in
+  [`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md)). The port's own right
+  clicks are gone: closing the Planets list on a star, migration and bombardment
+  on the star system screen, sending task forces on the map.
+* Department screens moved 1 to 2 pixels left and up, to where cthis's
+  screenshots have them.
 
 ## Left
 
-* With the Stealth box off, an AUTO-BUILD that cannot finish says "No design
-  fits these choices", or takes a smaller hull. The original shows the
-  half-made design (`0x5179a0`).
-* A drag in a text box, and the names `Shostakovich` and `Tannenbaum`
-  (`0x517900`), as before.
+* Does a load in the same run set Finance, Empire and Victory to their first tabs
+  in the original? QA saw it; the code does not show it. In the original: open
+  Finance's LEDGER, load a game, open Finance.
+* Do BACK and the arrows take clicks over an open side panel in the original? They
+  do in the port.
+* Ctrl+A in a name field has a test, but was not tried in the window.
+* ENVIRONMENT's "View Specific to" lists 20 species in the original, 8 in the
+  port. A fleet dragged with the left button onto a star is sent there in the
+  original (`0x49de40`), not in the port.

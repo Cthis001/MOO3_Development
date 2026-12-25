@@ -309,7 +309,12 @@ impl Hud {
                 self.planet_view = line;
                 self.planets_again(state, player);
             }
-            ListBox::PlanetDetails => self.planet_details = line,
+            ListBox::PlanetDetails => {
+                // As the other boxes', it goes to the picked planet
+                // (`0x4c8480`).
+                self.planet_details = line;
+                self.planets_again(state, player);
+            }
             ListBox::Government => {
                 let pick = self.government_pick;
                 let (all, _) = main_screen::government_list(state, player, queued, pick)?;

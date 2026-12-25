@@ -443,7 +443,7 @@ impl Game<'_> {
         let own = self.state.empire(me)?;
         let race = self.state.races.as_deref()?.race_for(me, own.race);
         let strings = &self.names.strings;
-        let species = race.and_then(|r| usize::try_from(r.race.ui_species?).ok())?;
+        let species = race.and_then(|r| usize::try_from(r.race.species).ok())?;
         let species = strings
             .list("SPECS")
             .and_then(|l| l.get(species))

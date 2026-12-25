@@ -327,7 +327,8 @@ pub struct View {
     pub greyed: Vec<String>,
     /// Rects (by name) whose tiles stored at opacity 0 stay unseen: the
     /// game shows them at run time (the technology matrix's lit and
-    /// ghosted boxes, `TechApp%d`, `GhostedR`).
+    /// ghosted boxes, `TechApp%d`, `GhostedR`). One tile of several goes by
+    /// its own name too (`TechApp0/highlite`).
     pub unlit: Vec<String>,
     /// Rects, by name, whose words are cut at their right edge.
     pub clip: Vec<String>,
@@ -1343,7 +1344,8 @@ fn place(
             };
             out.push(Placed::at(frame(&strip, 0), at));
         } else if (class == "SMSTTILE" || class == "TRISTILE")
-            && ((view.unlit.contains(&name)
+            && (((view.unlit.contains(&name)
+                || view.unlit.contains(&format!("{name}/{}", hook.name.text())))
                 && hook.values.last().and_then(Value::as_f32) == Some(0.0))
                 || view
                     .unlit
@@ -2509,16 +2511,23 @@ pub fn shown(areas: impl IntoIterator<Item = Area>) {
 /// no button behind the panel lights, as in the original, where the
 /// screen under a popup takes no input.
 pub fn cover() {
+    cover_rect([-1.0e5, -1.0e5], [2.0e5, 2.0e5]);
+}
+
+/// A panel is about to be drawn at `at` over a screen that stays in use
+/// round it: under the panel the pointer finds neither the screen's buttons
+/// nor their help.
+pub fn cover_rect(at: [f32; 2], size: [f32; 2]) {
     let all = Area {
         name: String::new(),
-        at: [-1.0e5, -1.0e5],
-        size: [2.0e5, 2.0e5],
+        at,
+        size,
         opens: None,
         clickable: false,
         label: String::new(),
         press: "butmsedwn",
         rollover: None,
-        local: [-1.0e5, -1.0e5],
+        local: at,
         lights: false,
         repeats: false,
     };

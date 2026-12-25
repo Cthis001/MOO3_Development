@@ -686,12 +686,15 @@ pub fn matrix_rows(
             // The row's left end: `pic_matrixlevel_end01` (`Level_01`).
             v.pictures
                 .insert("LevelRct".into(), "pic_matrixlevel_end01".into());
-            v.unlit = (0..3).map(|k| format!("TechApp{k}")).collect();
+            v.unlit = (0..3)
+                .map(|k| format!("TechApp{k}/{MATRIX_PICKED}"))
+                .collect();
             let mut apps = Vec::new();
             for k in 0..3 {
                 let slot = format!("TechApp{k}");
                 let n = k + 1;
                 let Some(&&(i, _, st, more)) = chunk.get(k) else {
+                    v.unlit.push(format!("{slot}/{MATRIX_UNKNOWN}"));
                     v.hide.extend([
                         format!("ResearcR#{n}"),
                         format!("SecReqsR#{n}"),
@@ -702,12 +705,14 @@ pub fn matrix_rows(
                 };
                 apps.push(i);
                 let id = &rules.applications[i].id;
-                // The first box's name sits a point further right.
-                let x = if k == 0 { 44 } else { 43 };
-                v.texts.insert(
-                    format!("{slot}/TechNmeR@{x},4"),
-                    Names::get(&names.techs, id),
-                );
+                v.texts
+                    .insert(matrix_name_rect(k), Names::get(&names.techs, id));
+                // One not known yet is on grey, in black words.
+                if matches!(st, VISIBLE | AVAILABLE) {
+                    v.colours.insert(matrix_name_rect(k), [0; 3]);
+                } else {
+                    v.unlit.push(format!("{slot}/{MATRIX_UNKNOWN}"));
+                }
                 match tech_pictures(names, id) {
                     Some([small, _]) => {
                         v.pictures.insert(format!("{slot}/TechIcnR"), small);
@@ -734,8 +739,28 @@ pub fn matrix_rows(
     out
 }
 
+/// The tiles of a matrix box that the game shows at run time (`0x459f40`,
+/// `0x4599a0`): the grey of one not known yet, and the picked one's light.
+pub const MATRIX_UNKNOWN: &str = "InProgrs";
+pub const MATRIX_PICKED: &str = "highlite";
+
+/// Where box `k` of a matrix row has its name. The first box's sits a point
+/// further right.
+pub fn matrix_name_rect(k: usize) -> String {
+    let x = if k == 0 { 44 } else { 43 };
+    format!("TechApp{k}/TechNmeR@{x},4")
+}
+
+/// The matrix's list in its box, which scrolls by pixels (`SCRRHOOK`).
+pub fn matrix_fit(rows: usize) -> Fit {
+    Fit {
+        room: 220.0,
+        tall: rows as f32 * MATRIX_ROW_STEP,
+    }
+}
+
 /// The row the matrix first shows at the top (`0x45a4c0`): the last row
-/// with a known technology, kept so the box is full.
+/// with a known technology, or as near it as the list's end lets it.
 pub fn matrix_first_row(state: &GameState, e: &moo3_sim::Empire, rows: &[MatrixRow]) -> usize {
     use moo3_sim::projects::state::COMPLETE;
     let known = |i: &usize| {
@@ -746,18 +771,15 @@ pub fn matrix_first_row(state: &GameState, e: &moo3_sim::Empire, rows: &[MatrixR
             .is_some_and(|p| p.state == COMPLETE)
     };
     let _ = state;
-    let last = rows
-        .iter()
+    rows.iter()
         .rposition(|r| r.apps.iter().any(known))
-        .unwrap_or(0);
-    last.min(rows.len().saturating_sub(MATRIX_ROWS_SHOWN))
+        .unwrap_or(0)
 }
 
 /// The row at the top of the matrix once technology `app` was followed
-/// there (`0x45a4c0`): its own, kept so the box is full.
+/// there (`0x45a4c0`): its own.
 pub fn matrix_row_of(rows: &[MatrixRow], app: usize) -> Option<usize> {
-    let at = rows.iter().position(|r| r.apps.contains(&app))?;
-    Some(at.min(rows.len().saturating_sub(MATRIX_ROWS_SHOWN)))
+    rows.iter().position(|r| r.apps.contains(&app))
 }
 
 /// The sim's school a matrix school button (`School%dR`) shows.
@@ -906,8 +928,9 @@ pub fn matrix_content(
             if let (Some(s), Some((rule, f))) = (rules.schools.get(school), field) {
                 let next = moo3_sim::research::level_cost(rule, f.level.saturating_add(1));
                 let done = if next > 0 {
+                    // Cut, not rounded (`0x45abaf`).
                     let left = (f.cost - f.points) as f64 / next as f64;
-                    ((1.0 - left) * 100.0).min(100.0).round() as i64
+                    ((1.0 - left) * 100.0).min(100.0) as f32 as i64
                 } else {
                     0
                 };
@@ -915,7 +938,7 @@ pub fn matrix_content(
                     "Header#2".into(),
                     format!(
                         "{}, Current Level: {}, Next Level: {done}% done.",
-                        Names::get(&names.schools, &s.id),
+                        tech_school_name(names, &s.id),
                         f.level
                     ),
                 );
@@ -1125,18 +1148,15 @@ pub fn attack_of(c: &Command) -> Option<(moo3_core::TaskForceId, moo3_core::Star
 
 /// The order a click on planet `row` of the star system screen gives on a
 /// planet of an empire `viewer` is at war with, through a task force of
-/// theirs waiting at the star. A left click lands the troops of the first
-/// that carries some and has no attack to make yet. A right click has the
-/// first armed one with none bombard the planet at full strength; once all have
-/// one, the first that can destroys the planet instead. The original asks
-/// on its space combat screen, which is not ported.
+/// theirs waiting at the star: it lands the troops of the first that carries
+/// some and has no attack to make yet. (Bombarding and destroying a planet
+/// are ordered in the bombardment phase, [`crate::orbital`].)
 pub fn attack_order(
     state: &GameState,
     star: usize,
     row: usize,
     viewer: EmpireId,
     queued: &[Command],
-    right: bool,
 ) -> Option<Command> {
     let p = state.galaxy.systems.get(star)?.as_ref()?.planets.get(row)?;
     let owner = moo3_sim::fog::view(p, viewer).surface?.owner?;
@@ -1157,30 +1177,8 @@ pub fn attack_order(
         let mut all = queued.iter().rev();
         all.find(|c| attack_of(c).is_some_and(|a| a.0 == id))
     };
-    if !right {
-        let tf = here.find(|t| !t.troops.is_empty() && order(t.id).is_none())?;
-        return Some(Command::LandTroops {
-            task_force: tf.id,
-            star,
-            orbit,
-        });
-    }
-    let armed = |t: &moo3_sim::fleet::TaskForce| {
-        moo3_sim::ground::bombard_power(state, t) > moo3_core::Fixed::ZERO
-    };
-    let free = here.clone().find(|t| order(t.id).is_none() && armed(t));
-    if let Some(tf) = free {
-        return Some(Command::Bombard {
-            task_force: tf.id,
-            star,
-            orbit,
-            level: moo3_sim::ground::FULL_BOMBARDMENT,
-        });
-    }
-    let destroys = |c: Option<&Command>| matches!(c, Some(Command::DestroyPlanet { .. }));
-    let tf =
-        here.find(|t| moo3_sim::destroy::carries_destroyer(state, t) && !destroys(order(t.id)))?;
-    Some(Command::DestroyPlanet {
+    let tf = here.find(|t| !t.troops.is_empty() && order(t.id).is_none())?;
+    Some(Command::LandTroops {
         task_force: tf.id,
         star,
         orbit,
@@ -1220,29 +1218,6 @@ pub fn migration_target(
         _ => None,
     });
     ordered.unwrap_or(viewer.0 < 32 && planet.migration_targets & (1 << viewer.0) != 0)
-}
-
-/// The order a right click on planet `row` of the star system screen
-/// gives: make `viewer`'s own planet there a migration target, or stop
-/// (order 36). The original has a Set Migration button for it, made at
-/// run time (`SetMigrB`, `0x58ad41`), which like this does nothing,
-/// either way, on a planet three quarters full.
-pub fn migration_order(
-    state: &GameState,
-    star: usize,
-    row: usize,
-    viewer: EmpireId,
-    queued: &[Command],
-) -> Option<Command> {
-    let p = state.galaxy.systems.get(star)?.as_ref()?.planets.get(row)?;
-    let star_id = moo3_core::StarId(star as u32);
-    state
-        .may_target(star_id, p.orbit, viewer)
-        .then(|| Command::SetMigrationTarget {
-            star: star_id,
-            orbit: p.orbit,
-            on: !migration_target(p, star, viewer, queued),
-        })
 }
 
 /// Whether a click on `star` opens the system panel (`SectorLevel_SystemInfo`)
@@ -2455,26 +2430,26 @@ pub struct ScreenContent {
     pub tables: Vec<Table>,
 }
 
-/// Where a screen layout goes. The original puts the panel of every
-/// department at one place, whatever corner its layout gives (`0x423160`
-/// sets Finance's to 0, 0 first); the rest go where they say.
+/// Where a screen layout goes: a department's in its frame, whatever its
+/// own place (0, 0 or 7, 26 or 6, 25), and the rest where they say.
 pub fn screen_origin(screen: &moo3_data::layout::Layout) -> [f32; 2] {
     let root = screen.roots().next();
-    let at = root.and_then(|r| r.position()).unwrap_or_default();
+    let own = root.and_then(|r| r.position()).unwrap_or_default();
     if screen.name == "Sitrep_screen" {
-        // Its root sits at the frame's left edge, under the top bar.
-        [0.0, FRAME_ORIGIN[1]]
-    } else if root.and_then(|r| r.size()) == Some(PANEL_SIZE) {
-        [SCREEN_ORIGIN[0] - at[0], SCREEN_ORIGIN[1] - at[1]]
+        // Its root sits at the screen's left edge, under the top bar.
+        [0.0, STAR_DISPLAY.0[1]]
+    } else if root.and_then(|r| r.size()) == Some([788.0, 524.0]) {
+        [SCREEN_ORIGIN[0] - own[0], SCREEN_ORIGIN[1] - own[1]]
+    } else if own == [0.0, 0.0] {
+        SCREEN_ORIGIN
     } else {
         [0.0, 0.0]
     }
 }
 
-/// Where the departments' panels have their top-left corner (seen on all
-/// eight), and their size.
+/// Where a department's screen has its top-left corner: that of its frame's
+/// picture, 6 and 4 into [`FRAME_ORIGIN`] (`ShipDesS` says so itself).
 pub const SCREEN_ORIGIN: [f32; 2] = [6.0, 25.0];
-const PANEL_SIZE: [f32; 2] = [788.0, 524.0];
 
 /// Display names for the ids the simulation keeps, from the install's
 /// tables (the first cell of each row); ids stand in without them.
@@ -2694,8 +2669,10 @@ pub fn screen_content(
     c
 }
 
-/// Where an open screen's frame goes: the map's rect (`StarDspR`).
-pub const FRAME_ORIGIN: [f32; 2] = [2.0, 22.0];
+/// Where an open screen's frame goes: `MnusDstR` of `MainUI_Screen`, not
+/// the map's rect (`StarDspR`, 2, 22). Every screenshot of the original has
+/// the frame's edges there.
+pub const FRAME_ORIGIN: [f32; 2] = [0.0, 21.0];
 pub const FRAME_SIZE: [f32; 2] = [796.0, 533.0];
 
 /// One line of the planets screen.
@@ -2988,20 +2965,23 @@ pub fn planet_info_content(
     let produced = "@121,0";
     let need = "@189,0";
     t.insert(format!("FoodProR/EUINRect{produced}"), n(e.bio));
-    t.insert(format!("FoodProR/EUINRect{need}"), n(e.bio_food_needed));
-    // Food made shows green when it is more than the need (cthis's
-    // screenshot of the original: 30 against 11).
-    if e.bio > e.bio_food_needed {
-        c.view
-            .colours
-            .insert(format!("FoodProR/EUINRect{produced}"), [0, 251, 0]);
+    let bio_need = e.bio_food_needed + e.industry_bio_wanted;
+    t.insert(format!("FoodProR/EUINRect{need}"), n(bio_need));
+    // What is made is coloured as on the Planets list, by the same slots.
+    let ore_need = e.mineral_food_needed + e.industry_minerals_wanted;
+    for (row, colour) in [
+        ("FoodProR", goods_colour(e.bio, bio_need, e.bio_balance)),
+        (
+            "MnrlProR",
+            goods_colour(e.minerals, ore_need, e.mineral_balance),
+        ),
+    ] {
+        let at = format!("{row}/EUINRect{produced}");
+        c.view.colours.insert(at, colour);
     }
     let t = &mut c.view.texts;
     t.insert(format!("MnrlProR/EUINRect{produced}"), n(e.minerals));
-    t.insert(
-        format!("MnrlProR/EUINRect{need}"),
-        n(e.mineral_food_needed + e.industry_minerals_wanted),
-    );
+    t.insert(format!("MnrlProR/EUINRect{need}"), n(ore_need));
     t.insert(format!("CmntProR/EUINRect{produced}"), whole(e.industry));
     // Production points: what this turn's building buys from the
     // industry (slot 195); test tubes the ledger's research (slot 182);
@@ -7825,16 +7805,16 @@ pub fn planet_status(p: &moo3_sim::system::Planet, me: EmpireId) -> u8 {
 
 /// The planets screen's tabs (`SMRTAPTR` targets): INFORMATION, and
 /// LOCATION with its map, laid out in `PlanHold` of the screen's
-/// LOCATION layout. The map's black box, and the scale of the galaxy map
-/// in it (`0x4cc5e9`: 0.65): the main map's opening 6 pixels a parsec
-/// times 0.65.
+/// LOCATION layout. The map's black box, the rect whose corner is the
+/// middle of the galaxy, and the map's scale (`0x4cc5e9`): 0.65 pixels a
+/// parsec, whatever the galaxy's size and the planet picked.
 pub const PLANETS_INFORMATION: &str = "Planets_Info2";
 pub const PLANETS_LOCATION: &str = "Planets_Location";
 pub const PLANETS_LOCATION_SCREEN: &str = "Planets_Screen_Location";
 pub const PLANETS_MAP: &str = "plsLocG1";
-pub const PLANETS_MAP_ZOOM: f32 = 6.0 * 0.65;
-/// The share of its picture a star takes on the LOCATION map, whatever
-/// the fit, measured on cthis's `Planets_location.png` (the red stars'
+pub const PLANETS_MAP_MIDDLE: &str = "plsLocRR";
+pub const PLANETS_MAP_ZOOM: f32 = 0.65;
+/// The share of its picture a star takes on the LOCATION map, measured on cthis's `Planets_location.png` (the red stars'
 /// light falls off over 7 pixels there; QA v16).
 pub const PLANETS_MAP_STAR: f32 = 0.393;
 
@@ -10459,7 +10439,8 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_right_click_on_a_planet_sets_a_migration_target() {
+    fn set_migration_marks_the_picked_planet() {
+        use crate::system_screen::{button_order, SystemView, SET_MIGRATION};
         let Some(mut state) = crate::orders::tests::real_game() else {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
             return;
@@ -10469,9 +10450,33 @@ pub(crate) mod tests {
         let planets = &state.galaxy.systems[home].as_ref().unwrap().planets;
         let row = planets.iter().position(|p| p.owner == Some(me)).unwrap();
         let free = planets.iter().position(|p| p.owner.is_none()).unwrap();
-        assert_eq!(migration_order(&state, home, free, me, &[]), None);
-        assert_eq!(migration_order(&state, home, row, EmpireId(2), &[]), None);
-        let on = migration_order(&state, home, row, me, &[]).unwrap();
+        let orbits = [row, free].map(|i| planets[i].orbit);
+        let press = |state: &GameState, orbit, who, queued: &[Command]| {
+            let view = SystemView {
+                star: home,
+                planet: Some(orbit),
+                forces: false,
+                others: false,
+                picked: None,
+                first: 0,
+                rename: None,
+                asks: None,
+                kept: None,
+                forces_by: [0; 2],
+                economics_by: [0; 2],
+            };
+            button_order(
+                state,
+                Some(who),
+                &Names::default(),
+                &view,
+                queued,
+                SET_MIGRATION,
+            )
+        };
+        assert_eq!(press(&state, orbits[1], me, &[]), None);
+        assert_eq!(press(&state, orbits[0], EmpireId(2), &[]), None);
+        let on = press(&state, orbits[0], me, &[]).unwrap();
         assert!(matches!(on, Command::SetMigrationTarget { on: true, .. }));
         let shown = |s: &GameState, queued: &[Command]| {
             let p = &s.galaxy.systems[home].as_ref().unwrap().planets[row];
@@ -10479,8 +10484,8 @@ pub(crate) mod tests {
         };
         assert!(!shown(&state, &[]));
         assert!(shown(&state, std::slice::from_ref(&on)));
-        // A second click takes it back.
-        let off = migration_order(&state, home, row, me, std::slice::from_ref(&on)).unwrap();
+        // Pressed again (CANCEL MIGRATION), it takes it back.
+        let off = press(&state, orbits[0], me, std::slice::from_ref(&on)).unwrap();
         assert!(matches!(off, Command::SetMigrationTarget { on: false, .. }));
         assert!(!shown(&state, &[on.clone(), off]));
         let r = state.advance(&[moo3_sim::CommandBuffer {
@@ -10660,12 +10665,10 @@ pub(crate) mod tests {
         }
         let planets = &mut state.galaxy.systems[at].as_mut().unwrap().planets;
         planets[row].scans = vec![moo3_sim::fog::Scan::Surface; 32];
-        let click = |state: &GameState, queued: &[Command], right| {
-            attack_order(state, at, row, me, queued, right)
-        };
+        let click =
+            |state: &GameState, queued: &[Command]| attack_order(state, at, row, me, queued);
         // Nothing without a war.
-        assert_eq!(click(&state, &[], false), None);
-        assert_eq!(click(&state, &[], true), None);
+        assert_eq!(click(&state, &[]), None);
         let mut r = state.diplomacy.relations[0].clone();
         r.empires = (me, them);
         state
@@ -10676,7 +10679,7 @@ pub(crate) mod tests {
         state.diplomacy.relations.push(r);
         state.diplomacy.relations.sort_by_key(|r| r.empires);
         let id = |i: usize| moo3_core::TaskForceId(i as u32);
-        let land = click(&state, &[], false).unwrap();
+        let land = click(&state, &[]).unwrap();
         let task_force = id(second);
         assert_eq!(
             land,
@@ -10690,21 +10693,19 @@ pub(crate) mod tests {
         let shown =
             |state: &GameState, queued: &[Command]| planet_word(state, at, orbit, me, queued);
         assert_eq!(shown(&state, &queued), Some("Invade"));
-        assert_eq!(click(&state, &queued, false), None);
-        // The other bombards once armed; neither can destroy the planet.
-        let i = state.empires.iter().position(|e| e.id == me).unwrap();
-        for d in &mut state.empires[i].designs {
-            d.bombard = moo3_core::Fixed::ZERO;
-        }
-        assert_eq!(click(&state, &queued, true), None);
-        for d in &mut state.empires[i].designs {
-            d.bombard = moo3_core::Fixed::ONE;
-        }
-        let bomb = click(&state, &queued, true).unwrap();
+        assert_eq!(click(&state, &queued), None);
+        // One bombarding or destroying it from orbit is marked too.
+        let (task_force, level) = (id(first), moo3_sim::ground::FULL_BOMBARDMENT);
+        let bomb = Command::Bombard {
+            task_force,
+            star,
+            orbit,
+            level,
+        };
         assert_eq!(attack_of(&bomb), Some((id(first), star, orbit)));
         assert_eq!(shown(&state, std::slice::from_ref(&bomb)), Some("Bomb"));
         queued.push(bomb);
-        assert_eq!(click(&state, &queued, true), None);
+        assert_eq!(shown(&state, &queued), Some("Invade"));
     }
 
     #[test]
@@ -12514,6 +12515,72 @@ pub(crate) mod tests {
         assert!(c.tables.is_empty());
     }
 
+    /// SELECTED ITEM INFORMATION on turn 200 as the original writes it: the
+    /// tabs' names of the schools, and the share of the level cut.
+    #[test]
+    fn the_matrix_tells_of_a_school_as_the_original_on_turn_200() {
+        let Some((state, me, names)) = turn_200() else {
+            return;
+        };
+        let rules = &state.races.as_ref().unwrap().research;
+        let heading = |id: &str| {
+            let school = rules.schools.iter().position(|s| s.id == id).unwrap();
+            let c = matrix_content(&state, Some(me), &names, school, None, 0);
+            c.view.texts["Header#2"].clone()
+        };
+        let named = |id| heading(id).split(", Current").next().unwrap().to_owned();
+        assert_eq!(
+            ["MC", "EB", "BS", "SS"].map(named),
+            [
+                "Mathematics",
+                "Economics",
+                "Biology Sciences",
+                "Social Sciences"
+            ]
+        );
+        assert!(
+            heading("PS").ends_with("Next Level: 59% done."),
+            "{}",
+            heading("PS")
+        );
+        assert!(
+            heading("SS").ends_with("Next Level: 26% done."),
+            "{}",
+            heading("SS")
+        );
+    }
+
+    /// A matrix box is grey with black words until the technology is known
+    /// (`0x459f40`), and whitened too while it cannot be studied yet.
+    #[test]
+    fn the_matrix_greys_what_is_not_known_on_turn_200() {
+        use moo3_sim::projects::state::{AVAILABLE, COMPLETE, VISIBLE};
+        let Some((state, me, names)) = turn_200() else {
+            return;
+        };
+        let e = state.empire(me).unwrap();
+        let mut seen = std::collections::BTreeSet::new();
+        for school in 0..6 {
+            for row in matrix_rows(&state, e, &names, school) {
+                for (k, app) in row.apps.iter().enumerate() {
+                    let st = e.tech.apps[*app].project.unwrap().state;
+                    let v = &row.view;
+                    let plain = v.unlit.contains(&format!("TechApp{k}/InProgrs"));
+                    let black = v.colours.get(&matrix_name_rect(k)) == Some(&[0; 3]);
+                    let ghost = !v.hide.contains(&format!("GhostedR#{}", k + 1));
+                    assert_eq!(plain, st == COMPLETE);
+                    assert_eq!(black, st != COMPLETE);
+                    assert_eq!(ghost, st == VISIBLE);
+                    assert!(v.unlit.contains(&format!("TechApp{k}/highlite")));
+                    seen.insert(st);
+                }
+            }
+        }
+        assert!([VISIBLE, AVAILABLE, COMPLETE]
+            .iter()
+            .all(|s| seen.contains(s)));
+    }
+
     /// A followed technology's row goes to the top of the matrix even when
     /// it was in sight (`0x45a4c0`), but the box stays full.
     #[test]
@@ -12527,7 +12594,10 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(matrix_row_of(&rows, 20), Some(0));
         assert_eq!(matrix_row_of(&rows, 22), Some(2));
-        assert_eq!(matrix_row_of(&rows, 27), Some(4));
+        assert_eq!(matrix_row_of(&rows, 27), Some(7));
+        let fit = matrix_fit(rows.len());
+        let last = crate::scroll_bar::Bar::at(7.0 * MATRIX_ROW_STEP, fit);
+        assert!((last.above(fit) - (fit.tall - fit.room)).abs() < 0.01);
         assert_eq!(matrix_row_of(&rows, 5), None);
     }
 
