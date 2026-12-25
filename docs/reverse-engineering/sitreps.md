@@ -186,8 +186,10 @@ planet's specials) are dropped. They are not part of the state hash.
 * **Wars and contact**: a war that lapses (`0x5b2420`) tells both sides
   `WarLapse`, and contact lost (`0x5bdb90`) `LoseContact`, with the
   other empire. The contact pass (`0x67b3b0`) drops contact when either
-  empire has no senate seat and the other was not seen, so an empire's
-  line comes when it leaves the senate or is put out of it (`0x5c4d00`,
+  empire has no senate seat and the other was not seen this turn (within two
+  lanes or wormholes, see diplomacy.md), so an empire's
+  line comes when the two no longer hold planets near each other, or when
+  it leaves the senate or is put out of it (`0x5c4d00`,
   `0x5c4e00`, `0x5c4f00`, `0x5c0670`). The port does the same: in 200
   games from one turn-2 save, to turn 27, 12 lost a contact, each 5 turns
   after a bill for total war. The original's "lost contact" line on its

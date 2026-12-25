@@ -392,8 +392,9 @@ which gets it back if they grow to one unit.
 `GameState::revolts`; saves bring the holders in. Before, the port gave
 the planet at once to whoever arrived first, with however few people.
 
-Colony ships and splinter colonies still give the planet as they land,
-which is the same turn as the check. The port does not weigh them against
+Splinter colonies still give the planet as they land, which is the same turn as
+the check. (Colony ships did too until plan row 9.72; now they only put their
+people down.) The port does not weigh them against
 another empire's people who are already there.
 
 ## The order systems send in (QA 144)

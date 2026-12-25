@@ -75,8 +75,10 @@ pub use turn::{
 /// order for a share another slider pushed; 36 people on a planet nobody owns
 /// grow and move by a limit that counts their empire's technologies on its
 /// moons alone; 37 a battle starts when everyone in it has committed, the
-/// phases end for everyone together, and the host's scheduler time.
-pub const PROTOCOL: u16 = 37;
+/// phases end for everyone together, and the host's scheduler time; 38 empires
+/// meet through wormholes too, by who owned what before the turn's migration, and
+/// lose touch when no longer near.
+pub const PROTOCOL: u16 = 38;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

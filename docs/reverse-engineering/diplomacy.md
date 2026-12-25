@@ -92,17 +92,51 @@ Each system's turn (`tSystemImp` slot 44, `0x6da280`) calls `0x6db9c0`:
 when the system's owner has planets there (`tSystemImp` `+0xc`, the count
 of its planets in the system, read by slot 75), every empire that also has
 planets there, at a star one warp lane away, or two warp lanes away, is
-marked as seen (empire slot 327 sets bit `e` of `+0x6b4`). Off-road links
-(`tOffRoadLane` slot 15 returns 1) do not count. The same pass marks the
-neighbouring systems explored. The seen bits are cleared only when the
-empire is made (`0x6714a0`).
+marked as seen (empire slot 327, `0x67b470`, sets bit `e` of `+0x6b4`;
+slot 328, `0x67b490`, reads it). A star has one list of links (`+0x48`), and
+the pass skips those whose slot 15 returns 1: off-road links
+(`0x6dd780`) do, warp lanes (`0x6dd910`) and **wormholes** (`0x6dd870`) do
+not. So a wormhole counts as a lane does, as the first link or the second.
+People on a planet nobody owns, outposts among them, do not count. The same
+pass marks the neighbouring systems explored.
+
+Slot 327 is called on an empire at three places, all in `0x6db9c0`:
+`0x6dba1e` (the same star), `0x6dbabf` (one link) and `0x6dbb9e` (two). (At
+`0x6acb73` a planet calls a slot 327 of its own.) The seen bits are cleared
+when the empire is made (`0x6714a0`) and **every turn**, in slot 9
+(`0x672960`, at `0x672bf9`; `0x4ac0a0` runs it for every empire through
+`0x6b4080`). An empire sees only who is near this turn.
 
 Each empire's turn (`tEmpire` slot 44, `0x6736f0`) calls `0x67b3b0`: for
 every other empire, contact is made (`0x5bd720`, level 1) when it has been
 seen, or when both are Orion Senate members (`0x5c0c40` gives their
 Senate seat, -1 for none); otherwise contact is lost (`0x5bdb90`). Senate
 members also all meet when the Senate forms (`0x5c1000`) and when an
-empire joins it (`0x5c0ed0`). The Senate is plan 5.4; the port has none.
+empire joins it (`0x5c0ed0`).
+
+**Nothing else makes contact.** `0x5bd720` is called at `0x67b43d` (in
+`0x67b3b0`), `0x5c1060` (in `0x5c1000`), and `0x5c0f24` and `0x5c0f74` (in
+`0x5c0ed0`). No battle, bombardment, invasion, task force on the move or spy
+calls it, and `0x5be180` takes an empire with no record for an enemy: empires
+that never met attack each other and stay strangers. The original's saves show
+it: Mochlamg blockades Aequaanor's star from turn 66 to 72 with no record
+of it on turn 73, and Sazaulazet stands at Aloliss' from 81 to 87 with none on
+88.
+
+**When.** `0x6736f0` runs in ageing the galaxy, after the turn's combat, for one
+empire after another: its systems' turns (`0x6b5010`: the planets, then the
+marks above, then the colony ships landing), then contact (`0x673831`), then the
+rest. Migration (`0x6b6260`) and the planets' ownership check (`0x403a50`,
+`0x69c8b0`) come after every empire's turn. A colony ship only puts people
+down and the check gives them the planet, so a planet gained by landing,
+migration or revolt makes contact on the **next** turn.
+
+**Ported** as `diplomacy::mark_seen` and `GameState::make_contact`, run after
+the landings. Until network protocol 37 the port followed lanes only, went by the
+owners at the turn's end (one turn early) and never forgot whom an empire had
+seen (`PastRules::contact_by_lanes`). In the original's own saves no pair was
+seen to lose contact and make it again, so the forgetting rests on the code
+alone.
 
 `0x5bd720` raises an existing record's contact level (telling the local
 player `ReestablishContact`) or makes a new one (`FirstContact`). A new
@@ -822,7 +856,7 @@ that tribute moves no money.
   `0x67de50`) and the receiver's `+0x33c` (slot 305, `0x67de40`). Both
   are totals over the game: they are cleared only when the empire is made
   (`0x6714a0`) and by slot 9 (`0x672960`, which clears many of the
-  empire's figures; when it runs was not traced).
+  empire's figures, every turn: see "Meeting other empires").
 * **Readers.** `+0x33c` (slot 299, `0x677ff0`) is income in the
   turns-until-broke count (slot 281, `0x677e40`), the adviser's income
   (`0x678050`, so the net of slot 282) and the ledger's Tribute received
