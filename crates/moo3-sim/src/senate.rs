@@ -570,6 +570,8 @@ pub struct World<'a> {
     pub ranks: Option<&'a [u8]>,
     /// The [`year`] of the turn that begins.
     pub year: i64,
+    /// [`crate::PastRules::bills_lapse_in_elections`].
+    pub lapse_in_election: bool,
 }
 
 impl World<'_> {
@@ -733,21 +735,22 @@ fn resolve_bills(
     for mut b in bills {
         let stage = b.stage;
         let outcome = advance(&mut b, senate, diplomacy, world, rng);
+        let seconded = b.seconder.is_some();
         // `0x5c3c50` with `0x638610`: a total war bill against the New
         // Orions marks its proposer when proposed; theirs marks its target
-        // when seconded.
-        if b.id == BillId::Proposal(kind::TOTAL_WAR) && matches!(outcome, Outcome::Pending) {
+        // when no one seconds it.
+        if b.id == BillId::Proposal(kind::TOTAL_WAR) && !matches!(outcome, Outcome::Gone) {
             let orions = Some(crate::empire::NEW_ORIONS);
             let marked = match stage {
                 0 if b.target == orions => b.proposer,
-                1 if b.proposer == orions => b.target,
+                1 if b.proposer == orions && !seconded => b.target,
                 _ => None,
             };
             senate.smackdowns.extend(marked);
         }
         let kind = match (stage, &outcome) {
             (0, _) => Some(crate::reports::kind::BILL_PROPOSED),
-            (1, Outcome::Pending) => Some(crate::reports::kind::BILL_SECONDED),
+            (1, Outcome::Pending) if seconded => Some(crate::reports::kind::BILL_SECONDED),
             _ => None,
         };
         if let Some(kind) = kind {
@@ -891,7 +894,14 @@ fn advance(
         }
         1 => {
             if b.seconder.is_none() {
-                return Outcome::Failed;
+                // The turn an election is counted (`0x5c0ff0`), a bill no
+                // one seconded waits another turn: the bills move before the
+                // count ends the election.
+                return if senate.election && !world.lapse_in_election {
+                    Outcome::Pending
+                } else {
+                    Outcome::Failed
+                };
             }
             b.stage = 2;
             if let Some(r) = row {
@@ -1223,6 +1233,7 @@ mod tests {
         holdings: Vec<Holdings>,
         ranks: Option<Vec<u8>>,
         rng: GameRng,
+        lapse_in_election: bool,
     }
 
     impl Game {
@@ -1250,6 +1261,7 @@ mod tests {
                 parties,
                 ranks: None,
                 rng: GameRng::new(3),
+                lapse_in_election: false,
             }
         }
 
@@ -1262,6 +1274,7 @@ mod tests {
                 stars: 50,
                 ranks: self.ranks.as_deref(),
                 year: 55,
+                lapse_in_election: self.lapse_in_election,
             };
             senate_turn(&mut self.senate, &mut self.diplomacy, &world, &mut self.rng)
         }
@@ -1367,6 +1380,59 @@ mod tests {
             .senate
             .propose(EmpireId(5), kind::EXPULSION, EmpireId(1))
             .is_err());
+    }
+
+    #[test]
+    fn an_election_gives_an_unseconded_bill_another_turn() {
+        for lapse in [false, true] {
+            let mut g = Game::new(2, &[1, 1]);
+            g.lapse_in_election = lapse;
+            g.senate.next_law = 99;
+            // The election opens on the turn the bill is put forward, and is
+            // counted on the next.
+            g.senate.term = 0;
+            g.senate
+                .propose(EmpireId(0), kind::EXPULSION, EmpireId(1))
+                .unwrap();
+            g.turn();
+            assert!(g.senate.election);
+            g.senate.reports.clear();
+            g.turn();
+            assert!(!g.senate.election);
+            assert_eq!(g.senate.bills.is_empty(), lapse, "the earlier rule");
+            if lapse {
+                continue;
+            }
+            // Still waiting, and nothing is said of it.
+            assert_eq!(g.senate.bills[0].stage, 1);
+            assert!(!g.senate.reports.iter().any(|r| {
+                r.kind == crate::reports::kind::BILL_SECONDED
+                    || r.kind == crate::reports::kind::BILL_FAIL
+            }));
+            g.turn();
+            assert!(g.senate.bills.is_empty(), "with no election it lapses");
+        }
+    }
+
+    #[test]
+    fn the_new_orions_mark_whom_no_one_would_fight_with_them() {
+        for seconded in [false, true] {
+            let mut g = Game::new(3, &[1, 1, 1]);
+            g.senate.next_law = 99;
+            let target = EmpireId(2);
+            g.senate
+                .propose(crate::empire::NEW_ORIONS, kind::TOTAL_WAR, target)
+                .unwrap();
+            g.turn();
+            if seconded {
+                g.senate
+                    .second(EmpireId(1), BillId::Proposal(kind::TOTAL_WAR), Some(target))
+                    .unwrap();
+            }
+            g.turn();
+            let marked: &[EmpireId] = if seconded { &[] } else { &[target] };
+            assert_eq!(g.senate.smackdowns, marked);
+        }
     }
 
     #[test]
@@ -1484,6 +1550,7 @@ mod tests {
             stars: 0,
             ranks: None,
             year: 0,
+            lapse_in_election: false,
         };
         take_effect(&b, &mut g.senate, &mut g.diplomacy, &world);
         assert!(!g.senate.sits(EmpireId(1)));

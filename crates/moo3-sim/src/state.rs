@@ -225,6 +225,9 @@ pub struct PastRules {
     /// not rolled again; and a planet with money for its clean-up alone
     /// still splits it.
     pub before_lost_seats: bool,
+    /// A senate bill no one seconded lapses on the turn an election is
+    /// counted too, as until network protocol 26.
+    pub bills_lapse_in_elections: bool,
     /// The places of the areas queued on a planet that leaves its owner stay
     /// queued, as until network protocol 28.
     pub lost_queue_keeps_places: bool,
@@ -233,20 +236,29 @@ pub struct PastRules {
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 3] = [
+    pub const ALL: [PastRules; 4] = [
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: true,
             lost_queue_keeps_places: true,
         },
         PastRules {
             migration_by_star: false,
             before_lost_seats: true,
+            bills_lapse_in_elections: true,
             lost_queue_keeps_places: true,
         },
         PastRules {
             migration_by_star: true,
             before_lost_seats: true,
+            bills_lapse_in_elections: true,
             lost_queue_keeps_places: true,
         },
     ];
@@ -3524,6 +3536,7 @@ impl GameState {
             // The original counts turns from 1, and the turn goes up before
             // the senate meets.
             year: crate::senate::year(i64::from(self.turn) + 2),
+            lapse_in_election: self.past.bills_lapse_in_elections,
         };
         let electing = self.senate.election;
         let dues = crate::senate::senate_turn(

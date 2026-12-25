@@ -10,6 +10,7 @@ use moo3_sim::targets::List;
 use moo3_sim::{Command, GameState};
 
 use crate::screen::View;
+use crate::scroll_bar::{Across, Bar, Fit};
 
 /// The original's size, which layouts are drawn in.
 pub const WIDTH: f32 = 800.0;
@@ -1990,7 +1991,7 @@ pub const SCREENS: &[(&str, &str)] = &[
     (FOREIGN_OFFICE_FRAME, "ForeignOffice_screen_Matrix"),
     (PLANETS_FRAME, "Planets_Screen"),
     ("MainUI_ShipDesignPanel_Frame", "ShipDesignScreen"),
-    ("MainUI_VictoryPanel_Frame", "Victory_screen"),
+    (VICTORY_FRAME, VICTORY_SCREEN),
     (SITREP, "Sitrep_screen"),
     (BUILD_QUEUE, "PlanetBuildQueue"),
     (PLANET_INFO, PLANET_INFO_SCREEN),
@@ -5896,6 +5897,8 @@ pub fn design_list(e: &moo3_sim::Empire) -> Table {
 /// Rules of Engagement box (`REngEmpR`, `RlsEngDD`): drop-down menus.
 pub const ANALYSED_BOX: &str = "SelEmpDR";
 pub const ENGAGEMENT_BOX: &str = "REngEmpR";
+/// The frame that opens it, by which it is known while it is up.
+pub const VICTORY_FRAME: &str = "MainUI_VictoryPanel_Frame";
 pub const VICTORY_SCREEN: &str = "Victory_screen";
 
 /// The empires `viewer` can analyse on the victory overview (`0x45df20`):
@@ -6199,9 +6202,11 @@ const GRAPH_STEP: [f32; 4] = [25.0, 10.0, 5000.0, 500_000.0];
 /// Pixels a turn along the X axis, and turns between its numbers.
 pub const GRAPH_TURN: f32 = 5.0;
 const GRAPH_TURNS_NUMBERED: u32 = 50;
-/// The graph's rect (`PwGrfRct`), its X scroll bar and the Y scale's,
+/// The graph's rect (`PwGrfRct`), the Y scale's arrows,
 /// the Show Grid box and the turn arrows.
 pub const GRAPH_RECT: &str = "PwGrfRct";
+/// The thumbs' hooks of its two bars: along its foot, down its side.
+pub const GRAPH_THUMBS: [&str; 2] = ["PwGrfThm", "PwGrfTh2"];
 pub const Y_SCALE_DOWN: &str = "DecYAxsR";
 pub const Y_SCALE_UP: &str = "IncYAxsR";
 pub const SHOW_GRID: &str = "DspGridR";
@@ -6223,6 +6228,9 @@ pub struct HistoryView {
     pub first: usize,
     /// Every empire, met or not: the game is over (`0x958654`).
     pub all: bool,
+    /// The graph's bar along its foot and the one down its side.
+    pub across: Across,
+    pub down: Bar,
 }
 
 /// An empire on the HISTORY tab: one of the game's, or a dead one whose
@@ -6275,11 +6283,45 @@ impl Default for HistoryView {
             hidden: Vec::new(),
             first: 0,
             all: false,
+            across: Across::END,
+            down: Bar::END,
         }
     }
 }
 
 impl HistoryView {
+    /// The HISTORY tab opens (`0x460d60`): its panel is made anew, every
+    /// empire on the graph, which shows its newest turns and its foot. What
+    /// is graphed, the turn, the scale and the grid stay.
+    pub fn opens(&mut self) {
+        self.hidden.clear();
+        self.first = 0;
+        self.across = Across::END;
+        self.down = Bar::END;
+    }
+
+    /// What is graphed. The graph goes back to its foot (`0x460370`).
+    pub fn graph_by(&mut self, by: usize) {
+        self.by = by;
+        self.down = Bar::END;
+    }
+
+    /// How far a graph of `size` is scrolled in its rect.
+    pub fn scrolled(&self, size: [f32; 2], rect: [f32; 2]) -> [f32; 2] {
+        let [x, y] = graph_fits(size, rect);
+        [self.across.past(x), self.down.above(y)]
+    }
+
+    /// A press at `x` in the rect of the graph (`TurnLneB`, `0x460a70`): the
+    /// turn under it, five pixels each, rounded down. Right of the last turn
+    /// there is no graph to press, so this turn itself cannot be picked.
+    pub fn pick_turn(&mut self, state: &GameState, x: f32, size: [f32; 2], rect: [f32; 2]) {
+        let x = (x + self.scrolled(size, rect)[0]).floor();
+        if x >= 0.0 && x < (state.turn + 1) as f32 * GRAPH_TURN {
+            self.turn = Some(((x / GRAPH_TURN) as u32).max(1));
+        }
+    }
+
     /// The list `by` rows on.
     pub fn scroll(&mut self, rows: usize, by: i64) {
         let most = rows.saturating_sub(HISTORY_ROWS) as i64;
@@ -6314,7 +6356,9 @@ impl HistoryView {
 
     /// A Y scale arrow (`0x460af0`): 0.01, 0.1 with Shift, 1 with Ctrl,
     /// back to 1 with both; kept from 0.01 to 6.
+    /// The graph goes back to its foot, as it is made again (`0x45f4c0`).
     pub fn step_scale(&mut self, back: bool, shift: bool, ctrl: bool) {
+        self.down = Bar::END;
         let sign = if back { -1.0 } else { 1.0 };
         if shift && ctrl {
             self.scale = 1.0;
@@ -6329,6 +6373,14 @@ impl HistoryView {
         };
         self.scale = (self.scale + sign * by).clamp(0.01, 6.0);
     }
+}
+
+/// How the graph fits its rect across and down.
+pub fn graph_fits(size: [f32; 2], rect: [f32; 2]) -> [Fit; 2] {
+    [0, 1].map(|i| Fit {
+        room: rect[i],
+        tall: size[i],
+    })
 }
 
 /// An empire's figure in a snapshot of the power graph, as `by` reads it
@@ -6461,7 +6513,7 @@ pub fn history_graph(
             continue;
         };
         let id = them.0 as usize;
-        if h.hidden.contains(&who) || id >= moo3_sim::events::SLOTS {
+        if id >= moo3_sim::events::SLOTS {
             continue;
         }
         let mut line = Vec::new();
@@ -6483,7 +6535,9 @@ pub fn history_graph(
             line.push([turn as f32 * GRAPH_TURN, y]);
             top = top.max(y);
         }
-        if !line.is_empty() {
+        // One taken off the graph still counts for its height (`0x45f310`
+        // only hides its line).
+        if !line.is_empty() && !h.hidden.contains(&who) {
             points.push((colour, line));
         }
     }
@@ -10175,6 +10229,45 @@ pub(crate) mod tests {
         assert_eq!(h.shown_turn(&state), state.turn + 1);
         h.step_turn(&state, true, false, true);
         assert_eq!(h.shown_turn(&state), 1);
+    }
+
+    #[test]
+    fn the_history_graph_scrolls_and_a_click_picks_its_turn() {
+        let mut state = GameState::new(3, &moo3_sim::GalaxyConfig::default());
+        state.turn = 199;
+        let (size, rect) = ([1000.0, 800.0], [518.0, 362.0]);
+        let mut h = HistoryView::default();
+        h.opens();
+        // It opens on its newest turns and its foot.
+        assert_eq!(h.scrolled(size, rect), [482.0, 438.0]);
+        h.pick_turn(&state, 0.0, size, rect);
+        assert_eq!(h.turn, Some(96));
+        h.pick_turn(&state, 517.0, size, rect);
+        assert_eq!(h.turn, Some(199), "never this turn itself");
+        // A turn, the grid: the graph stays. The scale and what it graphs
+        // put it back at its foot, and leave it where it is across.
+        let [across, down] = graph_fits(size, rect);
+        h.across = h.across.press(20.0, across);
+        h.down = h.down.press(20.0, down);
+        let at = h.scrolled(size, rect);
+        assert_eq!(at, [0.0, 76.0]);
+        h.pick_turn(&state, 3.0, size, rect);
+        assert_eq!(h.turn, Some(1), "no turn 0");
+        h.step_turn(&state, false, false, false);
+        assert_eq!(h.scrolled(size, rect), at);
+        h.step_scale(false, false, false);
+        assert_eq!(h.scrolled(size, rect), [0.0, 438.0]);
+        h.down = h.down.press(20.0, down);
+        h.graph_by(2);
+        assert_eq!((h.by, h.scrolled(size, rect)), (2, [0.0, 438.0]));
+        // Short of its box the graph is not scrolled, and right of it
+        // nothing is picked.
+        let small = [100.0, 50.0];
+        assert_eq!(h.scrolled(small, rect), [0.0, 0.0]);
+        state.turn = 19;
+        h.turn = None;
+        h.pick_turn(&state, 100.0, small, rect);
+        assert_eq!(h.turn, None);
     }
 
     #[test]

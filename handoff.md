@@ -2,9 +2,11 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (SHIP DESIGN
-usable from the client) is `git show 66cc272:handoff.md`, and this thread's
-first one (the missing rules outside battles) is `git show e87f237:handoff.md`:
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before
+(seconding senate bills) is in
+[`docs/handoffs/8.5-senate-seconding/`](docs/handoffs/8.5-senate-seconding/handoff.md)
+and this thread's first one in
+[`docs/handoffs/missing-non-battle-rules/`](docs/handoffs/missing-non-battle-rules/handoff.md):
 their "Left" still stands, but for row 9.96, and so do the older handoffs they
 name.
 
@@ -23,7 +25,7 @@ are settled.
 * The rule the row was about (`0x6aea70`) never finds anything to free, so it is
   not ported.
 * `PastRules::lost_queue_keeps_places` keeps the old way for turns of older
-  saves.
+  saves. `PROTOCOL` is 29 (28 is #576's).
 
 ## Left
 
