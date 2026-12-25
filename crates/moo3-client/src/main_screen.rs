@@ -1863,9 +1863,10 @@ pub const FIGURES_BAR: &str = "GalShlfR";
 
 /// The top bar's estimate (empire slot `0x468`, `0x678030`): the ledger's
 /// income less its expenses, without the planets' gifts, which the finance
-/// screen's NET SURPLUS/DEFICIT counts.
-pub fn balance_estimate(state: &GameState, empire: EmpireId) -> i64 {
-    let (income, expenses) = ledger(state, empire, &[]);
+/// screen's NET SURPLUS/DEFICIT counts. It follows a budget order at once:
+/// the game's loop writes it anew whenever it changes (`0x4516b0`).
+pub fn balance_estimate(state: &GameState, empire: EmpireId, queued: &[Command]) -> i64 {
+    let (income, expenses) = ledger(state, empire, queued);
     net_estimate(&income, &expenses)
 }
 
@@ -1878,7 +1879,7 @@ fn net_estimate(income: &[i64; 7], expenses: &[i64; 9]) -> i64 {
 
 /// The main screen's texts for `player`'s empire (or, watching, the first
 /// living one).
-pub fn view(state: &GameState, player: Option<EmpireId>) -> View {
+pub fn view(state: &GameState, player: Option<EmpireId>, queued: &[Command]) -> View {
     let mut v = View {
         hide: view_hidden(),
         ..View::default()
@@ -1898,7 +1899,7 @@ pub fn view(state: &GameState, player: Option<EmpireId>) -> View {
     let short = |n: i64| crate::amounts::short(n, 1);
     // The estimate beside the treasury (`0x4516b0`: empire slot `0x468`,
     // the cycle's net, as `(+%balanceEst%)`, or `(%balanceEst%)` below 0).
-    let net = balance_estimate(state, empire.id);
+    let net = balance_estimate(state, empire.id, queued);
     let est = if net < 0 {
         format!("({})", short(net))
     } else {
@@ -12070,7 +12071,7 @@ pub(crate) mod tests {
     fn view_names_the_turn_and_hides_menus() {
         // The original opens on TURN 1, before any turn is played.
         let mut state = GameState::new(7, &moo3_sim::GalaxyConfig::default());
-        let v = view(&state, None);
+        let v = view(&state, None, &[]);
         assert_eq!(v.texts.get("TimeDspR").map(String::as_str), Some("TURN 1"));
         // The time display's four ways, a click stepping through them.
         let t = |way, left| TimeShown {
@@ -12980,8 +12981,12 @@ mod policy_tests {
         let c = screen_content("BudgetScreen", &s, Some(me), &names, &queued);
         let (_, costs) = budget_items(&s, e, &queued);
         println!("costs then {costs:?} ledger {:?}", ledger(&s, me, &queued));
+        // 31,331 before the clicks, less the 39,422 they add.
         let net = "NET SURPLUS/DEFICIT THIS CYCLE:  %value% AU";
-        assert_eq!(c.view.values[net], "-8,891");
+        assert_eq!(c.view.values[net], "-8,091");
+        // The top bar follows too; it leaves out the planets' gifts.
+        assert_eq!(balance_estimate(&s, me, &[]), 9_587);
+        assert_eq!(balance_estimate(&s, me, &queued), -29_835);
     }
 
     /// QA's reading of the original's DEA Productivity from Population.

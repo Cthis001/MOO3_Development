@@ -5,7 +5,7 @@
 | | Original | Port before |
 |---|---|---|
 | Grants to Planets, five clicks on the right arrow | 9,855 to 49,277 AU | 9,855 to 108,411 AU |
-| Ledger's net surplus after them | -8,891 AU | +31,331 AU |
+| Ledger's net surplus after them | -8,891 AU (QA; -8,091 by the sum, see Result) | +31,331 AU |
 | DEA Productivity from Population | 148, 148, 134, 106, 141, 135, 157, 161 | 148, 147, 134, 105, 140, 135, 156, 161 |
 | Tax Income after a click on the tax arrow | stays 3870 AU | 4006 AU at once |
 
@@ -19,3 +19,21 @@
 3. **Check** on the KLACKON turn 200 save on the PC.
 4. **Record**: `ui-layouts.md`, `original-bugs.md`, plan row, `handoff.md`; pull
    request, merge on Windows and Linux green.
+
+## Result (2026-12-25)
+
+No rule of the turn changed: the screens and what they order did.
+
+* **Step.** The original's arrow moves the thumb one pixel, 4.1 thousandths of
+  what can be spent, not 1%. All four sliders. The thumb now drags and steps
+  as the original's, and past 1000 the others give way.
+* **Net surplus.** It did not move the wrong way; it did not move. The port's
+  ledger and top bar went by last turn's costs, the original's follow an order
+  at once. After five clicks the port says -8,091: 31,331 less the 39,422 the
+  clicks add. QA read -8,891 in the original, most likely an 8 for a 0; asked.
+* **DEA Productivity** adds a half before it rounds; all eight planets match.
+* **Tax Income** follows the box only once the planet's screen is closed or
+  goes to another planet.
+
+Tested on the KLACKON turn 200 save on the PC, by the tests with `turn_200` in
+their names. Not watched in the game's window.

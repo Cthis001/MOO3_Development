@@ -602,7 +602,7 @@ moved by whole pixels and the share is read from its place.
 
 Ported in `moo3_client::budget_slider` and `main_screen::slider_orders`; the
 port gives an order only where the share or the cost differs. The top bar's
-estimate still goes by the costs of the last turn. The unrest slider's cost
+estimate follows at once too (`0x4516b0`, called by the game's loop). The unrest slider's cost
 marks are not drawn.
 
 The finance screen's BUDGET and LEDGER buttons are `SMRTAPTR` hooks whose

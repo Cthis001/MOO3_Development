@@ -193,7 +193,7 @@ fn main() -> Result<(), String> {
         println!(
             "  top bar: treasury {} ({:+}), research {}",
             e.treasury,
-            main_screen::balance_estimate(&state, me),
+            main_screen::balance_estimate(&state, me, &[]),
             e.research
         );
         let (income, expenses) = main_screen::ledger(&state, me, &[]);

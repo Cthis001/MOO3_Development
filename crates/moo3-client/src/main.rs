@@ -11464,7 +11464,7 @@ impl Hud {
         }
         if let (Some(layout), Some(mut assets)) = (self.layout.clone(), self.assets.take()) {
             let mut view = if self.main {
-                let mut v = main_screen::view(state, player);
+                let mut v = main_screen::view(state, player, queued);
                 v.open = self.open.clone();
                 // Its button's other frame, a second about (`0x734c60`).
                 self.sitrep_lit = self
