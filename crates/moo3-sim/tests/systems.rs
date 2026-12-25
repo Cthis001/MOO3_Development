@@ -12835,6 +12835,13 @@ fn industry_works_with_minerals_shared_the_same_turn() {
     assert!(without.minerals_used < without.industry_minerals_wanted);
     assert!(with.industry > without.industry);
     assert!(with.gross_product > without.gross_product);
+    // Each area keeps what it made and used, for its planet's screen.
+    let factory = planet_at(&mut mined, at, cap).body.regions[0].kept;
+    assert_eq!(factory[0].minerals, with.minerals_used);
+    assert!(factory[0].made > Fixed::ZERO);
+    assert_eq!(factory[1], Default::default());
+    let dug = planet_at(&mut mined, at, orbit).body.regions[0].kept[0].made;
+    assert!(dug > Fixed::ZERO && dug <= mine.minerals);
 }
 
 #[test]

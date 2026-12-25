@@ -3691,6 +3691,42 @@ mod tests {
         assert_eq!(now(&p), made_for(&other, &p));
     }
 
+    /// The governor judges a farm by what it made on its last turn (area
+    /// `+0x40`, `0x643e30`), not by what it would make now.
+    #[test]
+    fn a_farm_is_judged_by_what_it_made() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../moo3-data/tests/fixtures/spreadsheets");
+        let rules = moo3_data::rules::RuleSet::from_dir(&dir).unwrap();
+        let g = rules.game_rules().unwrap();
+        let config = crate::GalaxyConfig {
+            star_count: 12,
+            systems: Some(std::sync::Arc::new(g.stars.clone())),
+            races: Some(RaceRules::new(&g, 2)),
+            ..crate::GalaxyConfig::default()
+        };
+        let setup = crate::EmpireSetup {
+            name: "One".into(),
+            controller: crate::Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        };
+        let s = crate::GameState::with_empires(3, &config, &[setup]);
+        let e = &s.empires[1];
+        let mut region =
+            crate::planet_buildings::tests::region([Some(AreaKind::Farm), None, None], 3);
+        region.kept[0].made = Fixed::from_int(77);
+        let p = crate::planet_buildings::tests::planet(vec![region]);
+        let made = |estimate| {
+            let rules = s.races.as_deref().unwrap();
+            food_and_mineral_areas(rules, e, &p, estimate)[0].made
+        };
+        assert_eq!(made(false), Fixed::from_int(77));
+        assert_ne!(made(true), Fixed::from_int(77));
+    }
+
     #[test]
     fn to_int_up_is_the_originals_rounding() {
         let f = |n: i64, d: i64| Fixed::from_ratio(n, d).unwrap();

@@ -263,7 +263,7 @@ pub struct PastRules {
     pub holders_limits_whole: bool,
     /// A governor judges a farm or mine it may scrap by an estimate that
     /// leaves out the planet's infrastructure, not by what the area made on
-    /// its last turn, as until network protocol 36.
+    /// its last turn, as until network protocol 37.
     pub scraps_by_estimate: bool,
 }
 

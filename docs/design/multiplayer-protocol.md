@@ -193,29 +193,39 @@ So the played battle runs as a round between running the turn and the
 hash check (`moo3_net::battles`), only when the turn has a battle a person
 is in:
 
-1. Every machine runs the turn as usual and shows its person the battles.
-   The host starts the battles' clock.
-2. A person's orders go to the host as `BattleInput`. The host checks they
-   are only battle orders or missions and that empire's, moves any order for a moment
-   the clock has passed up to the clock (nobody's battle changes behind
-   where it is being watched), and sends them to every machine, the sender
-   too, as `BattleTick`. The host's own person's orders go the same way.
-3. Every machine adds each tick's orders to that empire's orders for the
+1. Every machine runs the turn as usual. The battles then go in the
+   original's three phases, space combat, bombardment and ground combat,
+   which everyone goes through together. A machine says once in each that its
+   person is done with it (`BattleInput` with the step `Done`), at once when
+   they have nothing in it. When every machine has, the host ends the phase
+   (`BattleTick` with the news `PhaseOver`). After the third the hash check
+   runs on the turn as it now is. The turn's orders, the battle orders in
+   them, are what the save keeps.
+2. In the space phase each person commits to their battles in the combat
+   scheduler (`Commit`: cede, watch or control). A battle starts when every
+   person in it has: the host gives the orders that say who watches or
+   controls it (`Command::TakePart`), starts its clock and tells everyone
+   (`Started`, with whom it opens for). It is `Settled` when its film has run
+   by that clock, or everyone who saw it has closed it. One battle waits while
+   someone who is to see it has another open.
+3. A person's orders go to the host as `BattleInput`. The host checks they
+   are only battle orders or missions and that empire's, moves any order for a
+   moment the battle's clock has passed up to the clock (nobody's battle
+   changes behind where it is being watched), and sends them to every machine,
+   the sender too, as `BattleTick`. The host's own person's orders go the same
+   way.
+4. Every machine adds each tick's orders to that empire's orders for the
    turn, in the order the ticks come, and runs the turn again from its
    start. A battle comes out the same up to the order's moment, so it goes
    on from there.
-4. Each machine says once that its person is done (`BattleInput` with
-   `done`): when they close the battle, a few seconds after the battles end
-   by the clock, or at once if they are in none. When every machine has,
-   the host sends the last `BattleTick` (`done`), and the hash check runs
-   on the turn as it now is. The turn's orders, the battle orders in them,
-   are what the save keeps.
 
-The combat scheduler comes up first for a person with a battle to
-schedule, and their battles open from its NEXT PHASE. A mission they pick
-(`Command::BattleMission`) goes as battle orders do; the host lets it
-through only for a battle no other person is in, since it changes how the
-whole battle goes. Where two people meet, the computer's missions stand.
+No time runs out here (until 2026-12-25 a machine took its person as done 3
+seconds after the battles' films would have ended, though they were still
+choosing). The host's option for the scheduler's time (`Settings::scheduler`)
+is each machine's to keep for its own person. A mission
+(`Command::BattleMission`) goes as battle orders do and counts until its
+battle starts, each side's own person's. Someone done with the space phase, or
+gone, has ceded every battle that has not started.
 
 A machine sends heartbeats while its person watches, so the host can tell
 a slow person from one who has gone; one who goes is dropped as in any
@@ -412,8 +422,8 @@ The first message on a new connection is
 | `PlayerLeft` / `PlayerJoined` | H→all | empire |
 | `Chat` | C→H→recipients | recipients (all, allies, enemies, one empire), text |
 | `Heartbeat` | both | sequence number, for latency display and drop detection |
-| `BattleInput` | C→H | turn, the person's battle orders (a command buffer), done flag (4.8) |
-| `BattleTick` | H→all | turn, one empire's battle orders stamped by the host's clock, done flag (4.8) |
+| `BattleInput` | C→H | turn, the person's battle orders (a command buffer), and perhaps a step: commit to a battle, close it, done with the phase (4.8) |
+| `BattleTick` | H→all | turn, one empire's battle orders stamped by the battle's clock, or news: someone committed, a battle started or is over, the phase is over (4.8) |
 | `HostChange` | new H→all | new host's empire slot |
 
 Chat is routed by the host to the listed recipients only. During a game

@@ -131,7 +131,7 @@ fn merge(list: &mut Vec<Goods>, g: Goods) {
 /// `blockaded` whether an empire's system at a star is blockaded.
 ///
 /// With it comes each port's share, as its area keeps it for the screen
-/// (`0x66f3a0`): of what each of its planet's entries earned, by its part of
+/// (`0x66f3a0`): of what each of its planet's entries earned, in whole AU, by its part of
 /// the entry's worth.
 pub fn trade(
     rates: &Rates,
@@ -183,7 +183,7 @@ pub fn trade(
                         let listed = p.reach().is_some_and(|last| jumps <= last);
                         if listed && (p.empire, p.species) == (g.empire, g.species) {
                             let part = p.worth.checked_div(g.worth).unwrap_or(Fixed::ZERO);
-                            *share += earned * rate * part;
+                            *share += Fixed::from_int((earned * rate).trunc()) * part;
                         }
                     }
                 }

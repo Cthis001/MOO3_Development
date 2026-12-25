@@ -22,7 +22,9 @@ pub mod soak;
 pub mod turn;
 pub mod wire;
 
-pub use battles::{BattleMove, BattleSide, NoBattles};
+pub use battles::{
+    BattleMove, BattleNews, BattleSide, BattleStep, Meeting, NoBattles, TakesPart, PHASES,
+};
 pub use commit::{build_id, commit_hash, data_id, new_salt, reveal_matches};
 pub use conn::{Connection, Host, NetError, Versions};
 pub use discovery::{discover, parse_address, Beacon, Found, GameInfo, Listing, LISTED_AT};
@@ -72,8 +74,9 @@ pub use turn::{
 /// 35 a person's kept tax and spending orders age as the original's do, and the
 /// order for a share another slider pushed; 36 people on a planet nobody owns
 /// grow and move by a limit that counts their empire's technologies on its
-/// moons alone; 38 a governor judges a farm or mine it may scrap by what it
-/// made (37 is another change's).
+/// moons alone; 37 a battle starts when everyone in it has committed, the
+/// phases end for everyone together, and the host's scheduler time;
+/// 38 a governor judges a farm or mine it may scrap by what it made.
 pub const PROTOCOL: u16 = 38;
 
 /// The original game's port, so existing firewall rules keep working.

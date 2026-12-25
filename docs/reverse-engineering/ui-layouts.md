@@ -2075,6 +2075,38 @@ drop-down `0x583270`):
   place (order 62 action 1 with kind 0, which also takes a queued area
   out of the queue).
 
+**What stands beside an area** (read, 2026-12-25; `0x5815e0`, `switch` on
+the area's kind). Nothing is worked out for the screen: an area keeps what
+its last turn made and the save holds it, so the panel shows last turn's
+labourers, infrastructure and taxes.
+
+| Kind | Left to right | Area |
+|---|---|---|
+| Farm, mine, research | `+%d` | `+0x40` (written in slot 29); a farm out of its climate's reach keeps its old figure |
+| Industry | made `+%d`, minerals `-%d`, food `-%d`, each only when not 0 | `+0x68`, `+0x50`, `+0x60` (slots 29 and 30) |
+| Government | `+%.f%` infrastructure, then calming | `+0x48` x 100 - 100 (slot 5), `+0x40` (slot 4) |
+| Military, recreation | a picture alone, then calming | `+0x40` (slot 4) |
+| Spaceport | `+%d` AU | `+0x60`: local travel plus its share of the planet's trade |
+
+- The first figure added stands furthest right; the calming is put before all.
+- **Calming** (`0x583430`): what the planet's areas of the kind take off
+  together, rounded, over their number, cut to a whole number; each shows
+  the same. An area's own counts all it gives its region, planet and system,
+  with the diminishing factors, but not what goes to other systems.
+- **Infrastructure** is 1 plus the base, system seat and imperial seat parts.
+  It is not the area's gain in tax collection, which the port showed before.
+- **A spaceport's share** (`0x66f3a0`): of what each of the planet's entries
+  earned at each distance, cut to whole AU (`0x69e7f0`, entry `+0x10`), the
+  port's part of the entry's worth.
+- **Just loaded** the government figures are worked out anew (`0x4ac6c0`) with
+  each area counted twice (`original-bugs.md`, row 148): Voross III of the
+  KLACKON turn 200 save shows +7%, +29% and -13, a turn later +10%, +31% and
+  -15.
+
+In the port: `Region::kept` (`economy::AreaFigures`), written by the turn and
+read from the original's saves; `structures::makes` shows it. The governor's
+scrapping of farms and mines reads the same figure (`0x643e30`).
+
 **The foot of REGIONS AND STRUCTURES** (read, 2026-12-25). Its words, its
 button's words and what the button does (`+0x68`: 0 add, 1 change, 2
 replace) are set together, and only by three kinds of line. The panel opens
@@ -2921,8 +2953,8 @@ phases' state (`0x4b63c0`) starts a countdown at that many seconds
 presses CEDE CONTROL AND COMMIT ALL REMAINING BATTLES (`CedeAllB`) on
 the scheduler, or the ground phase's unload and done buttons. With no
 limit `TimerT` is left empty. In a network game the host's setting
-travels in the game's settings (`0x4eadb0`); the port uses each
-player's own.
+travels in the game's settings (`0x4eadb0`), in the port too
+(`Settings::scheduler`).
 
 SET ALARM FOR is two spinners (`AlrmHUpR`, `AlrmHDnR`, `AlrmMUpR`,
 `AlrmMDnR`, handler `0x4559f0`) round the time `%d:%02d`: the hour runs
@@ -4386,9 +4418,8 @@ battle done, or CEDE ALL). The bombardment and ground combat phases end with the
 own words (`SCHWAIT1`, `SCHWAIT2`). COMMIT and the `CEDEALL` question are in
 [combat-and-columns.md](combat-and-columns.md), "The combat scheduler". The
 text's opacity is read for every text (`screen::text_opacity`). Not ported:
-the sound, the twinkle movies, the bombardment and ground versions. A
-network game's player in no battle still sees the plainer "waiting for the
-other players".
+the sound and the twinkle movies. In a network game the panel stays, with the
+phase's words, until everyone is done with the phase.
 
 ## Main screens filled out (6.9, 6.10)
 

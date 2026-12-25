@@ -30,7 +30,7 @@ addr	row	verdict	port	note
 0x66d120	8.9	Covered	moo3-sim/src/economy.rs	Military area capacity (area slot 18).
 0x66dc20	8.9	Covered	moo3-sim/src/economy.rs	Mining area capacity (area slot 18), same shape as farm and industry.
 0x66e2d0	8.9	Covered	moo3-sim/src/economy.rs	Recreation area capacity (area slot 18).
-0x66f3a0	8.9	N/A		Each spaceport's share of the planet's trade: only shown (economy-turn.md).
+0x66f3a0	8.9	Covered	moo3-sim/src/spaceports.rs	Each spaceport's share of the planet's trade, which its planet's structures list shows (spaceports::trade).
 0x672960	8.9	Covered	moo3-sim/src/fleet.rs	Empire slot 9: runs its sectors' slot 9 and empties the seen task force lists (0x6240b0).
 0x672c30	8.9	Covered	moo3-sim/src/government.rs	Empire slot 74: the starting government.
 0x673a20	8.9	Covered	moo3-sim/src/spending.rs	Empire slot 77: the treasury and research points from the planets' ledgers.
@@ -1495,7 +1495,7 @@ addr	row	verdict	port	note
 0x475350	9.94	Covered	moo3-client/src/main.rs	Scheduler, CEDE ALL: cedes and commits every battle not yet decided.
 0x479a80	9.94	Covered	moo3-sim/src/battle_missions.rs	An Assault with a planet keeps that planet as the side's target.
 0x47fe60	9.94	Covered	moo3-client/src/scheduler.rs	Scheduler: draws a battle's row by its state.
-0x481750	9.94	N/A		Scheduler: a row while its battle is in progress. In the port a battle is done before the row draws again, so the state never shows.
+0x481750	9.94	Covered	moo3-client/src/scheduler.rs	Scheduler: a row while its battle is in progress, which a network game shows (progress_content).
 0x484d80	9.94	Covered	moo3-client/src/main.rs	Scheduler: yes to "cede the rest of your battles" presses CEDE ALL.
 0x4d7450	9.94	Covered	moo3-client/src/battle_panel.rs	Battle screen: the attack button.
 0x4d74d0	9.94	Covered	moo3-client/src/battle_panel.rs	Battle screen: the halt button.

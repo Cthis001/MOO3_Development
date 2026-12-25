@@ -49,6 +49,10 @@ pub struct Settings {
     /// How many space battles a player may watch or control each turn
     /// (the original's `0x97a038`); `None` for no limit (-1).
     pub combats: Option<u32>,
+    /// Seconds the combat scheduler waits before it cedes the battles left:
+    /// the host's option, for everyone (`0x4eadb0`, `0x97a034`); `None`
+    /// for no limit (-1). A one-player game goes by the player's own.
+    pub scheduler: Option<u32>,
 }
 
 impl Settings {
@@ -79,6 +83,7 @@ impl Settings {
             specials: Self::SPECIALS,
             turn_timer: Self::TURN_TIMER,
             combats: Self::COMBATS,
+            scheduler: None,
         }
     }
 }
@@ -438,6 +443,7 @@ pub(crate) fn put_settings(w: &mut Writer, s: &Settings) {
     w.u8(s.specials);
     put_minutes(w, s.turn_timer);
     put_minutes(w, s.combats);
+    put_minutes(w, s.scheduler);
 }
 
 fn put_minutes(w: &mut Writer, m: Option<u32>) {
@@ -457,7 +463,8 @@ pub(crate) fn get_settings(r: &mut Reader) -> Result<Settings, WireError> {
 /// Settings as a save of `version` wrote them: from version 2 with the
 /// events, victories and combat timer, from 6 the specials setting
 /// (Average before), from 7 the turn timer (none before), from 9 the
-/// combats per turn (the default before).
+/// combats per turn (the default before), from 21 the scheduler's time
+/// (no limit before).
 fn get_settings_of(r: &mut Reader, version: u16) -> Result<Settings, WireError> {
     let rest = version >= 2;
     let galaxy = r.string()?;
@@ -484,6 +491,9 @@ fn get_settings_of(r: &mut Reader, version: u16) -> Result<Settings, WireError> 
     }
     if version >= 9 {
         s.combats = if get_flag(r)? { Some(r.u32()?) } else { None };
+    }
+    if version >= 21 {
+        s.scheduler = if get_flag(r)? { Some(r.u32()?) } else { None };
     }
     Ok(s)
 }
@@ -691,6 +701,7 @@ mod tests {
             specials: Settings::SPECIALS,
             turn_timer: Settings::TURN_TIMER,
             combats: Settings::COMBATS,
+            scheduler: None,
         }
     }
 
