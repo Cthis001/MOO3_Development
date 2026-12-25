@@ -3155,6 +3155,10 @@ pub fn ordered_planet<'a>(
                     i.scrap = *on;
                 }
             }
+            // CLEAR QUEUED, or Shift with MARK OBSOLETE.
+            Command::ClearDesignBuilds { design, started } => {
+                moo3_sim::shipyard::drop_ships(&mut p.ship_queue, |d| d == *design, *started);
+            }
             _ => {}
         }
     }
@@ -3845,6 +3849,74 @@ pub struct NewDesign {
     /// The tab has been opened: until then it shows, and a click starts
     /// from, what it opens on ([`seed_new_design`]).
     pub started: bool,
+    /// The NAME box, whose words CONFIRM DESIGN gives the design.
+    pub name: NameBox,
+    /// The parts were changed by hand since the tab opened (`0x90b080`):
+    /// leaving asks DISCARD CHANGES?. Another size, class, mission or name
+    /// does not count.
+    pub changed: bool,
+    /// The design just confirmed and the line of it that was picked: the
+    /// DESIGN CONFIRMED strip is up, and there is no design to work on
+    /// until a box is picked or the tab opens again (`0x958e80` clear).
+    pub confirmed: Option<(Box<moo3_data::ShipDesign>, Option<usize>)>,
+    /// The box over the screen, if one is up.
+    pub asks: Option<DesignAsk>,
+}
+
+/// The NAME box of the design panel (`tSRTextEditField`), and whether it
+/// takes the keys.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NameBox {
+    pub field: crate::setup::TextField,
+    pub typing: bool,
+}
+
+/// The most characters the NAME box holds (its `SRTXTEDT`).
+pub const DESIGN_NAME_MAX: usize = 20;
+
+impl NameBox {
+    /// The box showing `words`, without the keys.
+    pub fn of(words: &str) -> NameBox {
+        NameBox {
+            field: crate::setup::TextField {
+                text: words.to_owned(),
+                cursor: words.chars().count(),
+                max: DESIGN_NAME_MAX,
+                digits: false,
+            },
+            typing: false,
+        }
+    }
+
+    /// The words as drawn.
+    pub fn shown(&self) -> String {
+        self.field.shown(self.typing)
+    }
+
+    /// A key while it has them. Enter and Tab do nothing: it keeps them.
+    pub fn key(&mut self, key: &crate::setup::Key) {
+        self.field.key(key);
+    }
+}
+
+/// A box over the design panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DesignAsk {
+    /// THIS DESIGN IS INVALID (`SDSTXT21`), with OK.
+    Invalid,
+    /// DISCARD CHANGES? (`SDSTXT20`), before what the player asked for.
+    Discard(DesignLeave),
+}
+
+/// What DISCARD CHANGES? is asked before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DesignLeave {
+    /// The NEW DESIGN tab while it is open. YES only forgets that there
+    /// were changes: the design stays (`original-bugs.md`).
+    NewTab,
+    CurrentTab,
+    AutoBuild,
+    Close,
 }
 
 /// The parts box's quantity buttons and REMOVE ITEM, by their places.
@@ -3885,6 +3957,7 @@ pub fn start_design(state: &GameState, player: Option<EmpireId>, nd: &mut NewDes
     d.set_mission(nd.mission);
     if d.set_style(&catalog, nd.style) && d.set_hull(&catalog, nd.hull) {
         d.name(n);
+        nd.name = NameBox::of(&d.design.name);
         nd.draft = Some(d);
     }
 }
@@ -3965,6 +4038,7 @@ pub fn new_design_parts(
                 };
                 d.set_count(at, next);
                 nd.stale = None;
+                nd.changed = true;
             }
         }
         PartClick::Remove => {
@@ -3972,6 +4046,7 @@ pub fn new_design_parts(
                 if designer::remove_by_hand(d, &catalog, at) {
                     nd.part_pick = None;
                     nd.stale = None;
+                    nd.changed = true;
                 }
             }
         }
@@ -4890,8 +4965,9 @@ pub fn design_box_list(
 /// A click on the NEW DESIGN tab: `target` is 3 for AUTO-BUILD or 4 for
 /// CONFIRM DESIGN (the boxes before them open lists, whose lines
 /// [`set_design_box`] takes). AUTO-BUILD makes a design the way the computer empires do (`moo3_sim::designer::auto_design`), and
-/// CONFIRM DESIGN gives the order that adds it (order 54) when it may be
-/// built.
+/// CONFIRM DESIGN (`0x5185f0`) gives the order that adds it (order 54)
+/// under the name in the NAME box, or says THIS DESIGN IS INVALID when it
+/// may not be built or has no name.
 pub fn new_design_click(
     target: usize,
     state: &GameState,
@@ -4904,7 +4980,15 @@ pub fn new_design_click(
         seed_new_design(state, player, nd);
     }
     match target {
+        // Right after CONFIRM DESIGN the design AUTO-BUILD makes never
+        // shows: only the words go (`0x516b40`, `original-bugs.md`).
+        3 if nd.confirmed.is_some() => {
+            nd.name = NameBox::of("");
+            nd.stale = None;
+            None
+        }
         3 => {
+            nd.changed = false;
             let row = missions.get(nd.mission as usize)?;
             let owner = u8::try_from(e.id.0).unwrap_or(u8::MAX);
             // Colony and outpost ships go on the smallest hull that holds
@@ -4927,7 +5011,8 @@ pub fn new_design_click(
                 d
             });
             nd.failed = made.is_none();
-            if made.is_some() {
+            if let Some(d) = &made {
+                nd.name = NameBox::of(&d.design.name);
                 nd.draft = made;
                 nd.stale = None;
             }
@@ -4936,12 +5021,21 @@ pub fn new_design_click(
         }
         4 => {
             let d = nd.draft.as_ref()?;
-            if !moo3_sim::designer::check(&d.design, &catalog) {
+            let name = &nd.name.field.text;
+            if name.is_empty() || !moo3_sim::designer::check(&d.design, &catalog) {
+                nd.asks = Some(DesignAsk::Invalid);
                 return None;
             }
-            let data = d.design.to_bytes();
+            let mut design = d.design.clone();
+            design.name.clone_from(name);
+            let data = design.to_bytes();
+            // The words of the panel stay as they were; the design goes.
+            let design = Box::new(design);
+            nd.stale.get_or_insert_with(|| design.clone());
+            nd.confirmed = Some((design, nd.part_pick.take()));
             nd.draft = None;
-            nd.stale = None;
+            nd.changed = false;
+            nd.failed = false;
             Some(Command::AddDesign { data })
         }
         _ => None,
@@ -5288,11 +5382,16 @@ pub fn new_design_info(
         seed_new_design(state, player, &mut opening);
         &opening
     };
-    let (Some(d), Some(line)) = (&nd.draft, nd.part_pick) else {
+    let (d, line) = match (&nd.draft, &nd.confirmed) {
+        (Some(d), _) => (&d.design, nd.part_pick),
+        (None, Some((d, line))) => (&**d, *line),
+        (None, None) => return Vec::new(),
+    };
+    let Some(line) = line else {
         return Vec::new();
     };
-    match bucket_lines(names, &d.design).get(line) {
-        Some(l) => item_info(names, &d.design, l.item),
+    match bucket_lines(names, d).get(line) {
+        Some(l) => item_info(names, d, l.item),
         None => Vec::new(),
     }
 }
@@ -5355,6 +5454,11 @@ fn show_design(
 /// Where the design panel writes the design's name (the NAME box), its
 /// details lines, and its capacity.
 pub const DESIGN_NAME: &str = "DetlRect/@57,35";
+/// The NAME box's place in `DetlRect`, and its size.
+pub const DESIGN_NAME_AT: [f32; 2] = [57.0, 35.0];
+pub const DESIGN_NAME_BOX: ([f32; 2], [f32; 2]) = (DESIGN_NAME_AT, [191.0, 20.0]);
+/// The strip CONFIRM DESIGN lays over the details.
+pub const CONFIRMED_STRIP: &str = "ShipDesignConfirmedStripe";
 pub const DETAIL_LINES: [&str; 5] = ["@9,58", "@9,74", "@9,90", "@9,106", "@9,122"];
 pub const CAPACITY: &str = "_capacit/@38,14";
 /// CLEAR QUEUED, only on CURRENT DESIGNS (`ClrQuedB`, hidden on NEW
@@ -5407,6 +5511,7 @@ pub fn seed_new_design(state: &GameState, player: Option<EmpireId>, nd: &mut New
     nd.hull = hull.unwrap_or(0);
     nd.style = style.unwrap_or(0);
     nd.mission = last.mission;
+    nd.name = NameBox::of(&last.name);
     nd.draft = Some(d);
 }
 
@@ -5470,28 +5575,35 @@ pub fn new_design_view(
     };
     v.models.insert(DESIGN_MODEL.into(), model);
     let mut parts = Table::new("SDBucket", &[0], &[]);
-    // CONFIRM DESIGN is greyed while the design may not be built.
-    if !nd
-        .draft
-        .as_ref()
-        .is_some_and(|d| moo3_sim::designer::check(&d.design, &catalog))
-    {
+    // CONFIRM DESIGN and the four item buttons are greyed while there is no
+    // design to work on (`0x516950`), not while it may not be built.
+    if nd.draft.is_none() {
         v.buttons.insert(CONFIRM_AT.into(), 3);
+        for button in crate::design_panels::PANEL_BUTTONS {
+            v.buttons.insert(button.into(), 3);
+        }
+        v.texts.insert(CAPACITY.into(), String::new());
+        v.sizes
+            .insert(CAPACITY_BAR.into(), [CAPACITY_BAR_SIZE[0], 0.0]);
     }
     match &nd.draft {
         Some(d) => {
             parts = show_design(&mut v, names, &d.design, nd.part_pick).0;
-            if let Some(old) = &nd.stale {
-                let lines = design_details(names, old);
-                for (k, words) in DETAIL_LINES.iter().zip(lines) {
-                    v.texts.insert(format!("DetlRect/{k}"), words);
-                }
-            }
         }
         None => {
             grey_part_buttons(&mut v, None);
+            for k in DETAIL_LINES {
+                v.texts.insert(format!("DetlRect/{k}"), String::new());
+            }
         }
     }
+    if let Some(old) = &nd.stale {
+        let lines = design_details(names, old);
+        for (k, words) in DETAIL_LINES.iter().zip(lines) {
+            v.texts.insert(format!("DetlRect/{k}"), words);
+        }
+    }
+    v.texts.insert(DESIGN_NAME.into(), nd.name.shown());
     if nd.failed {
         v.texts.insert(
             format!("DetlRect/{}", DETAIL_LINES[4]),
@@ -5656,6 +5768,25 @@ pub fn mark_obsolete_order(
     })
 }
 
+/// What is picked once `picks`' design has been marked, or its mark taken
+/// off: the same line of the list, or the first when that is past its end
+/// (`0x517cd0`), and its armour line.
+pub fn picks_after_mark(
+    state: &GameState,
+    player: Option<EmpireId>,
+    picks: CurrentPicks,
+) -> CurrentPicks {
+    let left = shown_empire(state, player)
+        .and_then(|id| state.empire(id))
+        .map_or(0, |e| current_designs(state, e, picks).len())
+        .saturating_sub(usize::from(picks.hide_obsolete));
+    CurrentPicks {
+        design: if picks.design < left { picks.design } else { 0 },
+        part: 0,
+        ..picks
+    }
+}
+
 /// The design picked on CURRENT DESIGNS, with its place in the empire's
 /// list.
 fn picked_design(
@@ -5707,11 +5838,23 @@ pub fn current_design_view(
     }
     tab.checks.insert(HIDE_OBSOLETE.into(), picks.hide_obsolete);
     let mut list = Table::new(CURRENT_DESIGN_LIST, &[0], &[]);
+    // An obsolete one has a space and `(obs)` after its name, in the list
+    // only (`0x517cd0`).
+    let obsolete = worded(names, "SDSCSLOB", "(obs)");
     for &i in &shown {
-        list.rows.push(vec![e.designs[i].name.clone()]);
+        let d = &e.designs[i];
+        list.rows.push(vec![if d.obsolete {
+            format!("{} {obsolete}", d.name)
+        } else {
+            d.name.clone()
+        }]);
     }
     let mut v = View::default();
     v.buttons.insert(CONFIRM_AT.into(), 3);
+    if shown.is_empty() {
+        list.rows.push(vec![worded(names, "CMNNONE", "NONE")]);
+        v.hide.push(CLEAR_QUEUED.into());
+    }
     let line = (!shown.is_empty()).then(|| picks.design.min(shown.len() - 1));
     let Some(design) = line.and_then(|l| e.designs.get(shown[l])) else {
         grey_part_buttons(&mut v, None);
@@ -9931,6 +10074,50 @@ pub(crate) mod tests {
         }]);
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
         assert!(state.empires[1].designs.len() > before);
+    }
+
+    /// CLEAR QUEUED empties the queues a screen shows at once: ships queued
+    /// before it this turn go, begun ones stay (marked with Shift), and one
+    /// queued again after it stays.
+    #[test]
+    fn cleared_ships_leave_the_queue_at_once() {
+        let Some(mut state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = EmpireId(1);
+        let home = state.empires[1].home.unwrap();
+        let star = home.0 as usize;
+        let mut begun = state.ship_item(me, 0, 1).unwrap();
+        begun.progress = 1;
+        let planets = &mut state.galaxy.systems[star].as_mut().unwrap().planets;
+        let p = planets.iter_mut().find(|p| p.owner == Some(me)).unwrap();
+        let orbit = p.orbit;
+        p.ship_queue = vec![begun];
+        let build = |design| Command::BuildShips {
+            star: home,
+            orbit,
+            design,
+            count: 1,
+        };
+        let clear = |started| Command::ClearDesignBuilds { design: 0, started };
+        let shown = |queued: &[Command]| -> Vec<(u16, bool)> {
+            let p = ordered_planet(&state, me, (star, orbit), queued).unwrap();
+            p.ship_queue.iter().map(|i| (i.design, i.scrap)).collect()
+        };
+        let mut orders = vec![build(1), build(0)];
+        assert_eq!(shown(&orders), [(0, false), (1, false), (0, false)]);
+        orders.push(clear(false));
+        assert_eq!(shown(&orders), [(0, false), (1, false)]);
+        orders.push(build(0));
+        assert_eq!(shown(&orders), [(0, false), (1, false), (0, false)]);
+        assert_eq!(shown(&[build(0), clear(true)]), [(0, true)]);
+        // The turn does with them what was shown.
+        let mut b = moo3_sim::CommandBuffer::new(moo3_sim::Issuer::Empire(me), state.turn);
+        for o in orders {
+            b.push(o);
+        }
+        assert!(state.advance(&[b]).rejected.is_empty());
     }
 
     #[test]
