@@ -468,13 +468,37 @@ fn a_double_click_takes_an_entry_out() {
     let q = [spot[0] + size[0] / 2.0, spot[1] + size[1] / 2.0];
     d.screen.entry = None;
     let mut screen = d.screen.clone();
-    assert_eq!(screen.press(&d.game(), q, true, false), Some(Done::Stay));
+    assert_eq!(screen.right_press(&d.game(), q), None);
     assert_eq!(screen.entry, None);
     d.shift = true;
     assert!(matches!(
-        screen.press(&d.game(), q, true, false),
+        screen.right_press(&d.game(), q),
         Some(Done::Order(Command::RemoveBuild { at: 0, .. }))
     ));
+
+    // So it does on the queue's pictures (`0x574880`), whichever list is
+    // open; past the queue's end it does nothing.
+    let mut d = Desk::new(&state, at, &layouts);
+    d.shift = true;
+    d.screen.panel = Some(Panel::Economics);
+    let layers = d.screen.layers(&d.game());
+    let mut found = layers
+        .iter()
+        .filter_map(|l| l.inside("MiltBldQ", "BldItem2"));
+    let (_, corner) = found.next().unwrap();
+    let on = |x: f32| [corner[0] + x, corner[1] + 5.0];
+    let mut screen = d.screen.clone();
+    assert!(matches!(
+        screen.right_press(&d.game(), on(5.0)),
+        Some(Done::Order(Command::RemoveBuild {
+            queue: 0,
+            at: 1,
+            ..
+        }))
+    ));
+    assert_eq!((screen.queue, screen.entry), (None, None));
+    d.shift = false;
+    assert_eq!(screen.right_press(&d.game(), on(5.0)), None);
 }
 
 /// A group's own line and the numbers under it are picked apart, though

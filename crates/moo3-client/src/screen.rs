@@ -2490,16 +2490,23 @@ pub fn shown(areas: impl IntoIterator<Item = Area>) {
 /// no button behind the panel lights, as in the original, where the
 /// screen under a popup takes no input.
 pub fn cover() {
+    cover_rect([-1.0e5, -1.0e5], [2.0e5, 2.0e5]);
+}
+
+/// A panel is about to be drawn at `at` over a screen that stays in use
+/// round it: under the panel the pointer finds neither the screen's buttons
+/// nor their help.
+pub fn cover_rect(at: [f32; 2], size: [f32; 2]) {
     let all = Area {
         name: String::new(),
-        at: [-1.0e5, -1.0e5],
-        size: [2.0e5, 2.0e5],
+        at,
+        size,
         opens: None,
         clickable: false,
         label: String::new(),
         press: "butmsedwn",
         rollover: None,
-        local: [-1.0e5, -1.0e5],
+        local: at,
         lights: false,
     };
     HELPS.with(|s| {

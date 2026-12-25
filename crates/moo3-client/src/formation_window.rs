@@ -610,6 +610,17 @@ impl Window {
             .collect()
     }
 
+    /// Whether a right press at `p` does anything: on a unit of the lists
+    /// (`0x4b3160`), or to close an open menu.
+    pub fn takes_right(&self, areas: &[Area], p: [f32; 2]) -> bool {
+        let mut lists = LISTS.iter();
+        self.menu.is_some()
+            || lists.any(|list| {
+                let mut on = areas.iter().filter(|a| a.name == list.rect);
+                on.any(|a| a.contains(p) && p[0] < a.at[0] + list.bar)
+            })
+    }
+
     /// A click at `p` on the screen's `areas`, with the `right` button or
     /// `double`: either moves a unit at once.
     pub fn click(

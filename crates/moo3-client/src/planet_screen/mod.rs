@@ -744,7 +744,12 @@ impl PlanetScreen {
     pub fn pieces(&self, g: &Game, paint: &mut dyn Painter) -> Vec<Placed> {
         let mut out = Vec::new();
         let layers = self.layers(g);
-        for l in &layers {
+        for (i, l) in layers.iter().enumerate() {
+            // A side panel hides the help of what is under it.
+            let whole = l.areas().into_iter().next().filter(|_| i > 0);
+            if let Some(whole) = whole {
+                screen::cover_rect(whole.at, whole.size);
+            }
             if let Some((name, at, size)) = l.under {
                 let what = Extra::Tile(name, at, size);
                 draw(&Part { what, clip: None }, paint, &mut out);
@@ -863,6 +868,33 @@ impl PlanetScreen {
                     self.scroll.insert(TEXT_LIST, to);
                 }
                 return Some(Done::Stay);
+            }
+        }
+        None
+    }
+
+    /// A right press at `q`: with Shift down it scraps the entry of a build
+    /// queue there (`0x575a80`, and `0x574880` on the queues' pictures).
+    /// `None` when it does nothing.
+    pub fn right_press(&mut self, g: &Game, q: [f32; 2]) -> Option<Done> {
+        if !g.shift || self.menu.is_some() {
+            return None;
+        }
+        for l in self.layers(g).iter().rev() {
+            let mut spots = l.spots.iter().rev();
+            if let Some((act, ..)) = spots.find(|(_, at, size)| inside(q, *at, *size)) {
+                let Act::Entry(k) = *act else {
+                    return None;
+                };
+                screen::set_pressed(screen::LIST_PICK);
+                return Some(self.entry(g, k, true, None));
+            }
+            if let Some((queue, k)) = economics::pictured_entry(l, q) {
+                return Some(self.scrap_pictured(g, queue, k));
+            }
+            let first = l.areas().into_iter().next();
+            if first.is_some_and(|a| inside(q, a.at, a.size)) {
+                return None;
             }
         }
         None

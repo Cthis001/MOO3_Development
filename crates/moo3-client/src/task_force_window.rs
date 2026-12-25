@@ -902,6 +902,13 @@ impl Window {
         })
     }
 
+    /// Whether a right press at `p` does anything: on a ship in a ring
+    /// (`0x4de1c0`), or to close an open menu.
+    pub fn takes_right(&self, areas: &[Area], p: [f32; 2]) -> bool {
+        let ship = |(ring, slot): (usize, usize)| !self.drawn.rings[ring][slot].is_empty();
+        self.error.is_none() && (self.menu.is_some() || Window::slot_at(areas, p).is_some_and(ship))
+    }
+
     /// A click on a ship in the list or the rings: it lights up and its
     /// figures show (`0x4df490`).
     fn pick(&mut self, id: ShipId, in_ring: bool) {

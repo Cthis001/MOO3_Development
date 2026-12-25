@@ -17,7 +17,8 @@ pub fn task_forces_at(state: &GameState, player: EmpireId, star: StarId) -> Vec<
 
 /// Orders that send every one of the player's task forces at `from`
 /// straight to `to`: each route is cleared, then `to` added (order 64).
-pub fn send(state: &GameState, player: EmpireId, from: StarId, to: StarId) -> Vec<Command> {
+#[cfg(test)]
+pub(crate) fn send(state: &GameState, player: EmpireId, from: StarId, to: StarId) -> Vec<Command> {
     if from == to {
         return Vec::new();
     }

@@ -213,6 +213,18 @@ fn build_queues(g: &Game, p: &Planet, funding: &spending::Funding, l: &mut Layer
     }
 }
 
+/// The queue and the place in it of the picture at `q` ([`build_queues`]).
+pub(super) fn pictured_entry(l: &Layer, q: [f32; 2]) -> Option<(u8, u8)> {
+    let queues = ["MiltBldQ", "PlntBldQ"].into_iter().zip(0..);
+    queues
+        .flat_map(|(list, queue)| (0..3).map(move |k| (list, queue, k)))
+        .find(|(list, _, k)| {
+            let picture = l.inside(list, &format!("BldItem{}", k + 1));
+            picture.is_some_and(|(_, at)| super::inside(q, at, [32.0, 32.0]))
+        })
+        .map(|(_, queue, k)| (queue, k))
+}
+
 /// The planet as this turn's orders leave it.
 pub(super) fn ordered(g: &Game) -> Option<Planet> {
     ms::ordered_planet(g.state, g.me()?, g.at(), g.queued).map(|p| p.into_owned())
@@ -666,6 +678,15 @@ impl PlanetScreen {
         }
         self.clicked = Some(Act::Entry(k));
         Done::Stay
+    }
+
+    /// Scraps an entry by its picture; what is picked in the open build
+    /// list stays so.
+    pub(super) fn scrap_pictured(&mut self, g: &Game, queue: u8, k: u8) -> Done {
+        let held = (self.queue.replace(queue), self.entry.replace(k));
+        let done = self.build_or_scrap(g);
+        (self.queue, self.entry) = held;
+        done
     }
 
     fn open_queue(&mut self, which: Option<u8>) {
